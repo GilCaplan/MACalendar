@@ -10,6 +10,7 @@ from assistant.actions.calendar.intent import CalendarIntent
 from assistant.common.wordlists import WEEKDAY_INDEX as _WEEKDAY_NUM
 from assistant.db.colours import _AUTO_COLORS, auto_category_and_color
 from assistant.db.common import _memory_feedback, _utcnow_iso
+from assistant.db.like import LIKE_ESCAPE, like_pattern
 from assistant.db.observance import _skip_for_observance, _skip_user_day
 from assistant.db.schema import TWO_WAY_SOURCES
 from assistant.db.series import _next_date, _SeriesSeed
@@ -355,11 +356,16 @@ class EventsMixin:
 
     def search_events(self, q: str, limit: int = 50) -> list[dict]:
         """Substring match over title/location/description, soonest first."""
-        like = f"%{q}%"
+        try:
+            like = like_pattern(q)
+        except ValueError:
+            return []
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM events WHERE title LIKE ? OR location LIKE ? "
-                "OR description LIKE ? ORDER BY date, start_time LIMIT ?",
+                "SELECT * FROM events WHERE title LIKE ? " + LIKE_ESCAPE
+                + " OR location LIKE ? " + LIKE_ESCAPE
+                + " OR description LIKE ? " + LIKE_ESCAPE
+                + " ORDER BY date, start_time LIMIT ?",
                 (like, like, like, limit)).fetchall()
         return [dict(r) for r in rows]
 
