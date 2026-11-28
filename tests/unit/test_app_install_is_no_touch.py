@@ -28,6 +28,38 @@ def test_an_install_removes_nothing_but_the_bundle_it_rebuilds():
                     and not re.search(r"\bmv\b", line), f"{path.name}: {line.strip()}"
 
 
+INSTALLERS = sorted((ROOT / "install").glob("install-macalendar*"))
+# What install.py may delete, by the method that does it: the checkout it is
+# about to re-clone (guarded: it must look like a MACalendar checkout) and the
+# config.yaml it parked beside it, and the downloaded installer it asked about.
+INSTALL_PY_DELETES = {"reinstall_code": 2, "tidy_up": 1}
+
+
+def test_the_one_file_installers_remove_and_move_nothing():
+    # They fetch the code and hand over to install.py. SCRIPTS above was
+    # narrower than the rule, so the files in install/ went unchecked.
+    assert INSTALLERS, "install/ lost its one-file installers"
+    for path in INSTALLERS:
+        for line in _code(path).splitlines():
+            assert not re.search(r"\b(rm|mv|rmdir|Remove-Item|Move-Item|del|rd)\s", line), \
+                f"{path.name}: {line.strip()}"
+
+
+def test_install_py_deletes_only_its_own_checkout_and_the_downloaded_installer():
+    import ast
+    tree = ast.parse((ROOT / "install/install.py").read_text())
+    found = {}
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef) or fn.name == "_force_remove":
+            continue                 # rmtree's Windows read-only helper
+        for call in ast.walk(fn):
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) \
+                    and call.func.attr in {"rmtree", "unlink", "remove", "rmdir", "move", "rename"}:
+                found[fn.name] = found.get(fn.name, 0) + 1
+    assert found == INSTALL_PY_DELETES, \
+        f"install.py deletes or moves in {found}; only {INSTALL_PY_DELETES} are allowed"
+
+
 def test_an_install_goes_only_into_the_one_apps_folder():
     """ONE folder: /Applications/MACalendar APPs, or the folder the person
     chose in the installer ($MACALENDAR_APPS_DIR, DEVQA Q71) — never a place

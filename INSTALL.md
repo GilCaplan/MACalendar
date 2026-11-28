@@ -156,3 +156,26 @@ python3 install/install.py --root ~/MACalendar --verify
 
 For development (tests, boards): `pip install -e ".[nlp,dev]"` and read
 `CLAUDE.md`.
+
+## Keeping the installer working (developers)
+
+The apps must install cleanly at every step of development, not just at a
+release. Before any PR that adds a file, dependency, Swift file, config key or
+tab, run the fast check — a few seconds, no model, nothing installed:
+
+```bash
+scripts/check_installer.sh
+```
+
+It gathers the tests that already guard the install: every OS's plan in dry
+run (`test_installer.py`), no install path deleting or moving an app
+(`test_app_install_is_no_touch.py`, which covers `install/` as well as the
+`.app` build scripts), and every tab and `.swift` file registered
+(`test_new_tab_checklist.py`). A real install is checked with `--verify`
+above. To try a whole install without touching this machine's, give it a
+scratch home and root:
+
+```bash
+HOME=/tmp/mc-home python3 install/install.py --yes --root /tmp/mc-root \
+  --no-model --no-apps --no-autostart --no-launch --repo-url "$PWD"
+```
