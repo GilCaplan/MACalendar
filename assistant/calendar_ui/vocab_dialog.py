@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant import device_identity
 from assistant.calendar_ui import icons
 
 
@@ -201,7 +202,7 @@ class VocabDialog(QDialog):
             self._list.addItem(item)
         self._recent.clear()
         for r in self._vocab.recent[:10]:
-            src_icon = "iphone" if r.get("source") == "ios" else "mac"
+            src_icon = device_identity.icon(r.get("source"))
             fixes = r.get("corrections") or []
             parts = [("icon", src_icon), ("text", r.get("corrected", ""))]
             if fixes:
@@ -422,7 +423,7 @@ class VocabDialog(QDialog):
 
         fb_icons = {"corrected": "corrected", "rejected": "rejected", "approved": "thumbs_up"}
         for ex in self._memory.recent(100):
-            src_icon = "iphone" if ex["source"] == "ios" else "mac"
+            src_icon = device_identity.icon(ex["source"])
             ok_icon = "approved" if ex["success"] else "error"
             parts = [
                 ("icon", ok_icon), ("icon", src_icon),

@@ -90,15 +90,22 @@ def _fmt_ms(ms: int) -> str:
 # server publishes `Trace.source`, which is "ios"; the calendar window used to
 # hardcode "iPhone" on its way past, and nothing did once the HUD started
 # reading the source off the bus itself.
-_SOURCE_LABELS = {
-    "mac": "Mac", "macos": "Mac", "desktop": "Mac", "laptop": "Mac",
-    "ios": "iPhone", "iphone": "iPhone", "phone": "iPhone", "ipad": "iPad",
-    "watch": "Apple Watch", "watchos": "Apple Watch",
-}
+_SOURCE_LABELS = {"watch": "Apple Watch", "watchos": "Apple Watch"}
 
 
 def _source_label(source: str) -> str:
-    return _SOURCE_LABELS.get((source or "").strip().lower(), source or "Mac")
+    """The name a run's `source` is shown as. The desktop category is THIS
+    machine by its own name — a Linux hub was shown as "Mac" (TASKS item 62)."""
+    from assistant import device_identity
+    return _SOURCE_LABELS.get((source or "").strip().lower()) or device_identity.label(source)
+
+
+def _spoken_here(source: str) -> bool:
+    """A run from THIS machine's own desktop client — the one you are sitting
+    at, so the card needs no "from your …". It used to compare the label with
+    "Mac", which stopped meaning anything once the label became the machine's
+    own name (TASKS item 62)."""
+    return (source or "").strip().lower() in ("", "mac", "macos", "desktop", "laptop")
 
 
 def _scroll_area() -> QScrollArea:
@@ -1265,7 +1272,7 @@ class _HistoryRow(QFrame):
         did = (result.get("message") or "").strip() or "—"
         when = _dt.datetime.fromtimestamp(entry.get("ts") or 0).strftime("%d %b %H:%M")
         src = _source_label(entry.get("source") or "mac")
-        where = "" if src == "Mac" else f" · {src}"
+        where = "" if _spoken_here(entry.get("source") or "mac") else f" · {src}"
 
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)   # or :hover never fires
@@ -1792,7 +1799,8 @@ class ThinkingPanel(QFrame):
         spoke at the Mac is just "Thinking" — you know where it came from.
         """
         self._source = label = _source_label(source)
-        self._title.setText("Thinking" if label == "Mac" else f"Thinking · from your {label}")
+        here = _spoken_here(source)
+        self._title.setText("Thinking" if here else f"Thinking · from your {label}")
 
         # The timeline used to be wiped here, so the only command you could
         # ever see was the one running. Glance away while it works and the
@@ -1801,7 +1809,7 @@ class ThinkingPanel(QFrame):
         # by a divider, and the card scrolls.
         if self._rows or self._result_card is not None:
             when = _dt.datetime.now().strftime("%H:%M")
-            head = "Thinking" if label == "Mac" else f"from your {label}"
+            head = "Thinking" if here else f"from your {label}"
             div = _RunDivider(f"{when} · {head}", self._theme, self._body)
             self._history.append(div)
             self._body_lay.insertWidget(self._body_lay.indexOf(self._working), div)

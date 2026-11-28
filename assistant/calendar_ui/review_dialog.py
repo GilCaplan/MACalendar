@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant import device_identity
 from assistant.calendar_ui import icons
 from assistant.calendar_ui import styles as _styles
 
@@ -91,7 +92,7 @@ class _ReviewRow(QFrame):
         head = QHBoxLayout()
         head.setSpacing(6)
         src = QLabel()
-        src.setPixmap(icons.pixmap("iphone" if example.get("source") == "ios" else "mac",
+        src.setPixmap(icons.pixmap(device_identity.icon(example.get("source")),
                                    text2, 13))
         head.addWidget(src)
         when = QLabel(str(example.get("time", "")).replace("T", " ")[:16])

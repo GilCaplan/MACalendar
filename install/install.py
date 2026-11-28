@@ -258,6 +258,30 @@ class Installer:
         if not self.a.dry_run:
             shutil.copyfile(example, cfg)
 
+    def device_name(self) -> None:
+        """This computer's name, as the phone and History show it (TASKS item
+        62). Optional: Enter, --yes or no terminal keeps the automatic name
+        (the computer's own). --device-name / MACALENDAR_DEVICE_NAME set it
+        without asking, so a scripted install never waits on a prompt."""
+        name = self.a.device_name if self.a.device_name is not None \
+            else os.environ.get("MACALENDAR_DEVICE_NAME")
+        if name is None:
+            if self.a.yes or self.a.dry_run or not sys.stdin.isatty():
+                return
+            name = _input("\n? A name for this computer, as your phone will show it "
+                          "(Enter = its own name): ").strip()
+        if not name.strip():
+            return
+        self.say("This computer's name")
+        # The name rides in the environment, never in the command line, and is
+        # cleaned by the same function Settings uses.
+        self.run([self.venv_python(), "-c",
+                  "import os; from assistant import config_store, device_identity; "
+                  "n = device_identity.clean_name(os.environ['MC_DEVICE_NAME']); "
+                  "config_store.set_values({'device': {'name': n}}, path='config.yaml'); "
+                  "print('   ' + (n or '(automatic)'))"],
+                 cwd=self.repo, env={"MC_DEVICE_NAME": name})
+
     def role(self, role: str) -> None:
         self.say(f"This computer is: {'the primary (the brain)' if role == 'primary' else 'a model helper'}")
         self.run([self.venv_python(), "-m", "assistant.host", "--role", role], cwd=self.repo)
@@ -508,6 +532,7 @@ class Installer:
         self.code()
         self.packages()
         self.settings()
+        self.device_name()
         role = self.choose_role()
         self.role(role)
         with_jude = False
@@ -756,6 +781,8 @@ def parse(argv=None):
     p.add_argument("--jude", choices=("yes", "no"))
     p.add_argument("--yes", action="store_true", help="take every default, ask nothing")
     p.add_argument("--dry-run", action="store_true", help="print the steps, change nothing")
+    p.add_argument("--device-name", help="this computer's name as the phone shows it "
+                   "(default: its own name; also MACALENDAR_DEVICE_NAME)")
     p.add_argument("--no-model", action="store_true")
     p.add_argument("--no-apps", action="store_true")
     p.add_argument("--no-autostart", action="store_true")

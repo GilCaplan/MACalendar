@@ -245,7 +245,8 @@ def enroll(source: str, label: str = "") -> dict:
     did = f"{src}-{uuid.uuid4().hex[:16]}"
     with _registry_lock:
         reg = _load_registry()
-        reg[did] = {"label": (label or "").strip()[:64] or did,
+        from assistant.device_identity import clean_name
+        reg[did] = {"label": clean_name(label) or did,
                     "source": src, "enrolled_at": time.time(),
                     "last_seen": 0.0, "revoked": False}
         _save_registry(reg)
@@ -291,6 +292,24 @@ def revoke(device_id: str) -> bool:
         if device_id not in reg:
             return False
         reg[device_id]["revoked"] = True
+        _save_registry(reg)
+        return True
+
+
+def rename(device_id: str, label: str) -> bool:
+    """Give an enrolled device a new display name (TASKS item 62). The name
+    is cleaned like an enrolment label; an unknown id or a name with nothing
+    left after cleaning changes nothing and returns False. The id, the token
+    and the stream are untouched — a name is only what people read."""
+    from assistant.device_identity import clean_name
+    name = clean_name(label)
+    if not name:
+        return False
+    with _registry_lock:
+        reg = _load_registry()
+        if device_id not in reg:
+            return False
+        reg[device_id]["label"] = name
         _save_registry(reg)
         return True
 
