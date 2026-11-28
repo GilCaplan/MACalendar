@@ -830,6 +830,9 @@ log; nothing was dropped. If you add a second heading, you re-break it.
 
 ## Open
 
+**Q97 — History (TASKS 63): what may the engine's commit record, so History can say which DEVICE and whether a command was SPOKEN or TYPED?** (filed 2026-11-28, dev run.) History needs, per command, the device's name and how it arrived. The command memory (`intent/memory.py`, `examples`) already keeps every command durably per user — time, `source`, transcript, result, success, corrections, and every row it created or changed with the before-state — and the offline log already keeps each phone reading the hub replaced, with the difference. It records neither the device nor spoken-vs-typed. **Recommended default:** add two columns to `examples`, `device TEXT ''` and `input TEXT ''` (`voice`|`text`), migrated like `pending.device`; the engine's commit passes `state.device` (already on `EngineState`, so no contract change), and the route that received the command says which door it was (`/voice` vs `/voice/text`) through the same call, not by parsing. History is then a READ VIEW over the memory and the offline log, plus one small new per-user store only for writes that never pass the engine (manual "+" creates, item 68's JSON upload). Proceeding on this default unless Gil says otherwise; if the commit path turns out to need an `EngineState` change, it stops here instead.
+
+
 Five, added 2026-09-14 after an audit reconciled every planning doc against the
 code. The previous text here read *"nothing open"*, which had been false for a
 while: three of these were sitting in other documents marked "for Gil" and had
