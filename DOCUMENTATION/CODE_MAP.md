@@ -12,6 +12,26 @@
 > name a **file and a symbol**, which `grep` finds and which survives an edit.
 > If you add a row, name the symbol, not the line.
 
+## Which document answers what
+
+| Question | Read |
+|---|---|
+| Where are we, what is next? | `STATUS.md`, then `DOCUMENTATION/TASKS.md` (bottom: order of play) |
+| The rules for working here | `CLAUDE.md` |
+| How the whole system fits together | `DOCUMENTATION/SYSTEM.md` (`SYSTEM_MAC.md`, `SYSTEM_IPHONE.md`) |
+| The engine's stages and contracts | `assistant/engine/ARCHITECTURE.md`, `DOCUMENTATION/ENGINE.md` |
+| What a feature does and where it lives | `DOCUMENTATION/FEATURES.md` |
+| Has this been decided already? | `DEVQA.md` |
+| Every HTTP endpoint (generated) | `DOCUMENTATION/API_REFERENCE.md` |
+| How to add a tab, or host another program | `assistant/features/CONVENTION.md`, `assistant/integrations/CONVENTION.md` |
+| Phone and PC replication | `DOCUMENTATION/SYNC_PROTOCOL.md`, `assistant/sync/ARCHITECTURE.md` |
+| Google / Outlook / .ics calendars | `DOCUMENTATION/CALENDAR_SYNC.md` |
+| Which model does what | `DOCUMENTATION/MODELS.md` |
+| Measuring a change | `dataset/DATASET.md`, `dataset/METRICS.md` |
+| Installing | `INSTALL.md`; the phone and the free profile: `DOCUMENTATION/APP_STORE.md` |
+| Log format | `DOCUMENTATION/LOGGING.md` |
+| Where a symbol lives | this file |
+
 ---
 
 ## The Engine — `assistant/engine/` (THE BRAIN)
@@ -86,7 +106,10 @@ the same file and tables (the package docstring has the map):
 | Table creation, migrations | `base.StoreBase.__init__`, `_migrate_todos`; tables in `schema.py` |
 | Connection context manager | `CalendarDB._conn` (`base.py`) |
 | **Events** | `create_event`, `create_event_from_dict`, `update_event`, `delete_event` |
-| Series | `update_series`, `delete_series_from` |
+| Reading a range (every view's query) | `get_events_for_day`, `get_events_for_week`, `get_events_for_month`, `get_events_between` (`events.py`) |
+| Series: edit and delete | `update_series`, `delete_series` (all), `delete_series_from` (this and future) (`events.py`) |
+| Series: expanding occurrences | `_SeriesSeed`, `_next_date` (`series.py`) |
+| To-do ↔ event links (Q50, Q61) | `linked_todo(s)`, `link_todo`, `unlink_todo`, `create_linked_todo`, `create_linked_event`, `roll_series_todo` (the rolling to-do of a series) (`links.py` `LinksMixin`) |
 | **Todos** | `create_todo`, `get_todos`, `update_todo` (allowed-fields set), `toggle_todo_complete` |
 | | `delete_completed_todos`, `reorder_todos`, `sync_calendar_to_todos` |
 | **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `reorder_subtasks` |
@@ -222,6 +245,8 @@ Returns a tag only when the palette has it, and nothing when unsure.
 | Per-tag word lists | `KEYWORDS` |
 | The classifier | `infer_tag` |
 | Palette-aware wrappers | `suggest_tags`, `resolve_tags` |
+| Proposing a new tag from the user's titles, and the answers | `tag_discovery.py` — `candidate`, `answer`, `change_answer`, `set_hidden`, `history` |
+| The user's labelling game (the corrections the classifiers learn from) | `assistant/features/teach/` |
 
 ---
 
@@ -350,7 +375,9 @@ synced to iOS.
 | `account_panel.py` | `AccountPanel`, `_PersonCard` | the Account tab — one card per person |
 | `users_dialogs.py` | `LoginDialog`, `ChangePasswordDialog`, `UserChip` | sign-in and the toolbar chip |
 | `merged_db.py` | `MergedCalendar` | shared calendars inside your own views |
-| `event_dialog.py` | `EventDialog` | create/edit event form |
+| `event_dialog.py` | `EventDialog` | create/edit event form (`QDateEdit` with a calendar pop-up, `QTimeEdit`) |
+| `review_dialog.py` | — | review a command's result; device icon from `source` |
+| `vocab_dialog.py` | — | the vocabulary list; device icon from `source` |
 | `styles.py` | — | `get_app_style(dark)` — full Qt stylesheet; colour constants |
 
 ---
@@ -389,10 +416,68 @@ function name.
 | POST `/voice`, POST `/voice/text` | `voice_audio`, `voice_audio_stream`, `voice_text` |
 | GET `/voice/verify/<token>` — the background-check poll | `voice_verify` |
 | POST `/voice/confirm` — the Q9 confirm-create answer | `voice_confirm` |
-| Events, todos, categories, timers, counters, vocab, memory, pending | `events_list`, `event_get`, `event_ics`, `categories_*`, `timers_*`, `counters_*`, `vocab_*`, `memory_*`, `pending_*` |
+| Categories, counters, vocab, memory, pending | `categories_*`, `counters_*`, `vocab_*`, `memory_*`, `pending_*` |
+| Devices: enrol, list, revoke | `/devices/enroll`, `GET /devices`, `/devices/<id>/revoke` (the registry is `model_protocol`) |
+| Everything a tab owns (events, todos, timers, …) | its feature's `routes.py` — see "Features (tabs)" below |
 
 **`DOCUMENTATION/API_REFERENCE.md` is GENERATED** — after adding or changing an
 endpoint run `python scripts/gen_api_reference.py`; never hand-edit it.
+
+---
+
+## Features (tabs) — `assistant/features/`
+
+Our own surfaces. Each owns a folder, declares itself once to the registry and
+ships its own routes; `assistant/features/CONVENTION.md` is how to add one
+(start with `scripts/new_feature.py`).
+
+| What | Where |
+|------|-------|
+| The base class every tab implements | `features/base.py` — `Feature` |
+| The registry: all, visible, mounting every tab's routes | `features/registry.py` — `all_features`, `visible`, `register` |
+| Visibility (the `features:` map, `GET /features`) | `features/settings.py` |
+| Safe re-POST of a create from the phone's queue | `features/idempotency.py` — `idempotent_create` (keyed on `client_token`) |
+| Calendar: `/events` list, get, `.ics`, edit, series delete | `features/calendar/routes.py` — `events_list`, `event_get`, `event_ics` |
+| Tasks, Timer, Coursework, Workout, Teach | `features/<name>/routes.py` |
+| Flashcards (store, FSRS scheduling, import) | `features/flashcards/` — `store.py`, `fsrs.py`, `routes.py` (`import_set`) |
+| Ranker | `features/ranker/` |
+| Account (declared here; routes in `users/routes.py`, Mac panel `calendar_ui/account_panel.py`) | `features/account/feature.py` |
+| Jude the tab (the program behind it is `assistant/jude/`) | `features/jude/feature.py` |
+| Each Mac panel's contract (`reload`, `apply_theme`, `apply_ui_config`) | `calendar_ui/feature_panel.py` |
+
+## Devices, pairing, replication
+
+| What | Where |
+|------|-------|
+| Device registry: enrol, verify the HMAC token, revoke; per-request priority | `model_protocol.py` — `enroll`, `verify`, `revoke`, `serving`, `priority` |
+| The one door to ollama | `model_protocol.py` — `hold`, `route_post`, `seed_options` |
+| Pairing by QR or Wi-Fi: codes, discovery, this machine's name and addresses | `pairing/` — `codes.py`, `discovery.py`, `addresses.py` (`server_name`, `candidate_urls`), `routes.py` (`/devices/pair`) |
+| Replication between the hub and its replicas | `sync/hub.py` — `pull`, `apply_push`; `sync/changelog.py` — `upsert`; `sync/replica.py`; the contract in `sync/ARCHITECTURE.md` |
+| Lending this machine's model to others (Q70) | `model_hosts/` — `router.py`, `store.py`, `routes.py` |
+
+## Outside calendars and `.ics`
+
+| What | Where |
+|------|-------|
+| One event as `.ics` (escaping, folding) | `ics_export.py` — `event_to_ics`, `_escape`, `_fold` |
+| Google, Outlook, `.ics` subscriptions; connect, schedule | `calendar_sync/` — `google_sync.py`, `outlook_sync.py`, `ics_subscription.py`, `connect.py`, `scheduler.py`, `routes.py` |
+
+## The iPhone app — `MACalendar-iOS/MACalendar-iOS/`
+
+Swift files go into the Xcode project with `scripts/xcode_add.py`, never by hand.
+
+| What | Where |
+|------|-------|
+| App entry, root view, tab bar | `MACalendarApp.swift`, `Views/ContentView.swift`, `Features/FeatureRegistry.swift` |
+| Talking to the API; every write (offline-queued) | `API/APIClient.swift` — `mutate`, `mutateOrTell`; shapes in `API/Models.swift` |
+| Pairing, the signed-in user | `API/Pairing.swift`, `API/UserSession.swift` |
+| The phone's own copy: cached events, the offline queue, series drawn on the phone | `LocalStore.swift` — `cacheEvents`, `eventsForWeek`, `occurrences(of:)`, `writePending` |
+| The phone reading a command itself (Q85) | `Engine/` |
+| Calendar views and the event editor | `Features/Calendar/` — `CalendarTabView`, `DayView`, `WeekView`, `MonthGridView`, `EventDetailView` (date and times as text fields), `LinkedTodo` |
+| Tasks, Timer, Coursework, Workout, Flashcards, Ranker, Teach, Jude | `Features/<Name>/` |
+| The voice button and its "+" | `Views/VoiceButton.swift` |
+| Settings, review, vocabulary, the thinking timeline | `Views/SettingsView.swift`, `AssistantReviewView.swift`, `VocabularyView.swift`, `ThinkingView.swift` |
+| Tag and category classifiers on the phone | `TagClassifier.swift`, `CategoryClassifier.swift`, `LabelModel.swift` |
 
 ---
 
@@ -403,7 +488,7 @@ endpoint run `python scripts/gen_api_reference.py`; never hand-edit it.
 | `AppConfig` | `llm_engine`, `confirmation_level` (inert — see CLAUDE.md), `verify_fast_path`, `engine`, `nlu` |
 | `UIConfig` | `font_month/week/day/tasks/coursework`, `compact_ui`, `accent_color`, `show_week_numbers`, `show_thinking`, `thinking_corner` |
 | `TodoConfig` | `show_completed`, `sync.mode` |
-| `AudioConfig` | `silence_duration_sec`, `device_index`, `event_separator` |
+| `AudioConfig` | `sample_rate`, `silence_threshold`, `silence_duration_sec`, `max_recording_sec`, `stop_phrases`, `event_separator` |
 | `TTSConfig` | `voice`, `rate`, `mute` |
 | Loader | `load_config()` — reads `config.yaml` |
 
@@ -429,8 +514,7 @@ endpoint run `python scripts/gen_api_reference.py`; never hand-edit it.
 | Enter key in new task field does nothing | `_commit()` in `_make_new_task_row()` — check `blockSignals` not left True |
 | Expanded task row doesn't resize | `TodoItemWidget._update_item_size` |
 | Subtasks not deleted with parent task | `TodoListWidget._on_deleted` must call `delete_subtasks_for_todo()` first |
-| Voice command goes to LLM instead of fast path | `RULE_THRESHOLD = 0.80` at the front door — check `RuleParseResult.confidence`. **Verify `SUBITEM_RULE_THRESHOLD` still exists post-merge** — the branch's restructure removed the deep track's separate per-fragment re-parse (and the bar with it); if that's still true here, this row needs updating again |
-| Background verifier applying stale correction | `_detect_user_change()` in `pipeline.py` |
+| Voice command goes to LLM instead of fast path | `RULE_THRESHOLD` (`intent/rule_parser.py`), used by the front door in `engine/fastrule/fast_track.py` — check `RuleParseResult.confidence` |
 | Every command takes the deep track on a dev box | spaCy missing — `_RULE_PARSER_AVAILABLE` is False and the rule parser is disabled entirely |
 | New DB field not persisting | add to `_TODO_MIGRATIONS` **and** to `update_todo`'s `allowed` set |
 | View doesn't switch after voice action | set `view_switch` on the action class; handle the value in `CalendarWindow._handle_status` |
