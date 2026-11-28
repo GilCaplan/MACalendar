@@ -16,6 +16,8 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
+from assistant.pairing.addresses import server_name
+
 logger = logging.getLogger(__name__)
 bp = Blueprint("magic", __name__)
 
@@ -83,7 +85,7 @@ def suggest_words():
             words = suggest(name, existing, count, load_config(), source=source)
     except Exception as e:                  # noqa: BLE001 — any model failure is "no model"
         logger.warning("suggest-words: the model could not answer: %s", e)
-        return jsonify({"error": "Your Mac's model isn't available right now.", "code": 503}), 503
+        return jsonify({"error": f"The model on {server_name()} isn't available right now.", "code": 503}), 503
     return jsonify({"words": words, "source": "mac"})
 
 

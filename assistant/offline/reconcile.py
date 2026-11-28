@@ -25,6 +25,13 @@ import time
 from typing import Any
 
 from assistant.offline import log
+
+
+def _hub() -> str:
+    """The machine that re-reads the phone's command, by its own name — the
+    PC hub since Q94, not necessarily a Mac (TASKS item 62)."""
+    from assistant.pairing.addresses import server_name
+    return server_name()
 from assistant.offline.spec import MAY_COMMIT, PROTOCOL
 
 _STOP = {"a", "an", "the", "my", "to", "with", "for", "at", "on", "in", "of"}
@@ -147,7 +154,7 @@ def attach(reading: Any, resp: Any, *, source: str = "", device: str = "") -> An
         verdict, said = "unverified", ""
     elif resp.get("parse") == "error" and resp.get("pending_id") is not None:
         verdict = "pending"
-        said = ("Your Mac will read this itself as soon as its model is free — "
+        said = (f"{_hub()} will read this itself as soon as its model is free — "
                 "what the phone added stays until then.") if booked else ""
     elif not booked:
         verdict, said = "deferred", ""
@@ -157,7 +164,7 @@ def attach(reading: Any, resp: Any, *, source: str = "", device: str = "") -> An
         same = not diff["fields"] and not diff["phone_only"] and not diff["mac_only"]
         verdict = "same" if same else "changed"
         said = ("" if same else
-                "Your Mac read this differently, and its version replaced the phone's.")
+                f"{_hub()} read this differently, and its version replaced the phone's.")
 
     block = {"protocol": PROTOCOL, "verdict": verdict, "said": said,
              "mac_items": mac, "differences": diff}

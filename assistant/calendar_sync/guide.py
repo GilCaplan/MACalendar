@@ -70,7 +70,7 @@ GUIDES: list[dict] = [
                   "in Set up… on either app.",
                   "https://console.cloud.google.com/auth/clients", "Open Clients"),
         ],
-        "done": "It says Connected and the first sync starts. Your Mac keeps syncing every "
+        "done": "It says Connected and the first sync starts. This computer keeps syncing every "
                 "15 minutes, calendar open or not.",
     },
     {
