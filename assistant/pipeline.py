@@ -815,7 +815,8 @@ class Pipeline:
             else:
                 status_label = f"failed ({parse_method})"
 
-            source_label = "Mac" if source == "mac" else "iOS"
+            from assistant import device_identity
+            source_label = device_identity.label(source)
             lines = [
                 f"## [{ts}] {'SUCCESS' if success else 'FAILED'} — {source_label}\n",
                 f"**Transcript:** `{transcript}`\n\n",
@@ -927,7 +928,7 @@ class Pipeline:
         from assistant import trace_bus
         from assistant.trace import Trace
         trace = Trace(source="mac")
-        self._trace_run = trace_bus.publish_begin("Mac")
+        self._trace_run = trace_bus.publish_begin("mac")
         trace.on_step(lambda st: trace_bus.publish_step(self._trace_run, st.to_dict()))
         trace.on_boundary(lambda b: trace_bus.publish_boundary(self._trace_run, b))
         return trace

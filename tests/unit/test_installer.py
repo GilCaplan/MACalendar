@@ -483,3 +483,25 @@ def test_the_end_of_input_is_the_default_not_a_crash(inst, monkeypatch):
     src = (INSTALL / "install.py").read_text()
     # a prompt is a call with a string: none may use input() directly
     assert not re.findall(r"(?<![\w.])input\(\s*f?[\"']", src), "every prompt goes through _input"
+
+
+# -- this computer's name (TASKS item 62) -----------------------------------------
+
+def test_an_unattended_install_keeps_the_automatic_name(inst, tmp_path, monkeypatch):
+    monkeypatch.delenv("MACALENDAR_DEVICE_NAME", raising=False)
+    plan = "\n".join(_plan(inst, tmp_path, "Linux", "--yes", "--no-apps"))
+    assert "MC_DEVICE_NAME" not in plan and "device_identity" not in plan
+
+
+@pytest.mark.parametrize("how", ["flag", "env"])
+def test_a_device_name_is_set_without_a_prompt(inst, tmp_path, monkeypatch, how):
+    monkeypatch.delenv("MACALENDAR_DEVICE_NAME", raising=False)
+    extra = ["--no-apps"]
+    if how == "flag":
+        extra += ["--device-name", "Study PC"]
+    else:
+        monkeypatch.setenv("MACALENDAR_DEVICE_NAME", "Study PC")
+    monkeypatch.setattr(inst, "_input", lambda prompt: pytest.fail("asked: " + prompt))
+    plan = "\n".join(_plan(inst, tmp_path, "Linux", *extra))
+    assert "device_identity.clean_name" in plan
+    assert "Study PC" not in plan          # the name rides in the env, not the command line

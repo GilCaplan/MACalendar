@@ -475,7 +475,7 @@ class ThinkingHUD(QWidget):
             if run and run in getattr(self, "_rendered_runs", ()):
                 return
             self._on_begin()
-            self.panel.begin(source=entry.get("source") or "Mac")
+            self.panel.begin(source=entry.get("source") or "mac")
             for step in entry.get("steps") or []:
                 self.panel.add_step(step)
             res = entry.get("result") or {}
@@ -491,14 +491,14 @@ class ThinkingHUD(QWidget):
             self._on_result(res, entry.get("steps") or ())
         elif kind == "begin":
             self._on_begin()
-            self.panel.begin(source=entry.get("source") or "Mac")
+            self.panel.begin(source=entry.get("source") or "mac")
             self._start(run)
         elif kind == "step":
             # A trim can rewrite the file between the producer's begin and our
             # poll, so a step for a run we never saw open starts one.
             if run != self._current_run:
                 self._on_begin()
-                self.panel.begin(source=entry.get("source") or "Mac")
+                self.panel.begin(source=entry.get("source") or "mac")
                 self._start(run)
             step = entry.get("step") or {}
             self.panel.add_step(step)
@@ -508,7 +508,7 @@ class ThinkingHUD(QWidget):
             # our poll can leave us seeing a boundary for a run we never opened.
             if run != self._current_run:
                 self._on_begin()
-                self.panel.begin(source=entry.get("source") or "Mac")
+                self.panel.begin(source=entry.get("source") or "mac")
                 self._start(run)
             self.panel.add_boundary(entry.get("boundary") or {})
         elif kind == "result":

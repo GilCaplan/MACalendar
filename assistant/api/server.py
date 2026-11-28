@@ -842,7 +842,8 @@ def create_app() -> Flask:
     def devices_list():
         """What has enrolled, when it last spoke, and whether it is revoked —
         so the user can SEE what is talking to their assistant."""
-        return jsonify({"devices": _mp.devices()})
+        from assistant import device_identity
+        return jsonify({"devices": _mp.devices(), "this": device_identity.this_device()})
 
     @app.post("/devices/<device_id>/revoke")
     def devices_revoke(device_id: str):
@@ -855,6 +856,21 @@ def create_app() -> Flask:
             return jsonify({"error": "unknown device", "code": 404}), 404
         logger.info("Revoked device %s", device_id)
         return jsonify({"revoked": device_id})
+
+    @app.post("/devices/<device_id>/rename")
+    def devices_rename(device_id: str):
+        """Rename one enrolled device — the name every surface shows for what
+        it did. Body: {"label": "<name>"}. The name is cleaned (no control or
+        bidi characters, at most 64); one that cleans to nothing is refused."""
+        body = request.get_json(silent=True)
+        label = body.get("label") if isinstance(body, dict) else None
+        if not isinstance(label, str):
+            return jsonify({"error": "label must be a string", "code": 400}), 400
+        if device_id not in _mp.devices():
+            return jsonify({"error": "unknown device", "code": 404}), 404
+        if not _mp.rename(device_id, label):
+            return jsonify({"error": "label is empty", "code": 400}), 400
+        return jsonify({"device_id": device_id, "label": _mp.devices()[device_id]["label"]})
 
     @app.post("/voice/text")
     def voice_text():

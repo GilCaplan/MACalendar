@@ -1626,8 +1626,12 @@ def open_settings(self) -> None:
     # same panel as the menu-bar app's "Servers & logs".
     server = section("Server")
     server.addWidget(hint(
-        "This Mac is the primary — the brain. Other computers can lend it their "
+        "This computer is the primary — the brain. Other computers can lend it their "
         "model: open MACalendar Server on them and choose “A model helper”."))
+    from assistant.calendar_ui.device_name_row import DeviceNameRow
+    server.addWidget(hint("This computer's name, as the phone and History show it:"))
+    dialog.device_name_row = DeviceNameRow(dialog)
+    server.addWidget(dialog.device_name_row)
     from assistant.host.servers_panel import ServersPanel
     server.addWidget(ServersPanel(
         dialog, port=getattr(getattr(self._config, "api", None), "port", 8080)))

@@ -1,32 +1,32 @@
 # Code size, by category
 
-<!-- code-stats: {"total_files": 974, "total_lines": 255383} -->
+<!-- code-stats: {"total_files": 978, "total_lines": 255912} -->
 **Generated — do not edit by hand.** The pre-commit hook (`python -m scripts.code_stats --install-hook`) rewrites this whenever the numbers move, so it describes the commit it ships in. By hand: `python -m scripts.code_stats --write`; `--check` says whether it is current, and `tests/unit/test_code_size.py` fails once it is more than 2% out.
 
-**255,383 lines of source across 974 files.** Of that, **151,785 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
+**255,912 lines of source across 978 files.** Of that, **152,082 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
 
 | category | files | lines |
 |---|---:|---:|
-| Test code | 295 | 55,412 |
+| Test code | 297 | 55,644 |
 | iOS application | 162 | 50,101 |
-| Actions, storage & domain (DB, config, observance, .ics) | 202 | 33,622 |
-| Mac application (calendar GUI) | 48 | 29,659 |
+| Actions, storage & domain (DB, config, observance, .ics) | 203 | 33,775 |
+| Mac application (calendar GUI) | 49 | 29,752 |
 | Engine experiments & boards (not in the answer path) | 73 | 24,648 |
 | Engine (the brain, shipped path) | 62 | 22,068 |
 | Dataset & measurement tooling | 64 | 15,920 |
 | Retired (old brain, kept on purpose) | 17 | 7,618 |
 | Microphone / speech (record, STT, TTS) | 20 | 5,019 |
-| Review panel (Mac card + iOS timeline) | 6 | 4,474 |
+| Review panel (Mac card + iOS timeline) | 6 | 4,482 |
 | Model / Ollama code | 12 | 3,265 |
-| API server (the front door) | 6 | 2,272 |
-| Launch scripts | 7 | 1,305 |
-| **TOTAL** | **974** | **255,383** |
+| API server (the front door) | 6 | 2,288 |
+| Launch scripts | 7 | 1,332 |
+| **TOTAL** | **978** | **255,912** |
 
 ### By language
 
 | | files | lines |
 |---|---:|---:|
-| Python | 790 | 200,426 |
+| Python | 794 | 200,955 |
 | Swift | 170 | 53,764 |
 | shell | 12 | 994 |
 | launch script | 2 | 199 |
@@ -34,7 +34,7 @@
 Not counted above, and deliberately so:
 
 - **Data** — the utterance corpus, fitted weights and fixtures: 346,072 lines across 402 files. Bigger than the code, and not written by hand.
-- **Prose** — markdown and the published HTML explainers: 54,541 lines across 130 files.
+- **Prose** — markdown and the published HTML explainers: 54,544 lines across 130 files.
 
 ### How the categories are drawn
 
