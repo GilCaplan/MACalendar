@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import pathlib
 import platform
+import re
 import shlex
 import subprocess
 from collections import deque
@@ -32,6 +33,36 @@ def tail(name: str = API_LOG, lines: int = 200) -> list[str]:
             return [l.rstrip("\n") for l in deque(f, maxlen=lines)]
     except OSError:
         return []
+
+
+#: The level filter's choices, lowest first; a line passes at or above it.
+LEVELS = ("debug", "info", "warning", "error")
+#: The request filter: one method, "none" (hide requests), or "all".
+REQUEST_FILTERS = ("all", "none", "GET", "POST", "PUT", "PATCH", "DELETE")
+_HEAD = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+\s+(DEBUG|INFO|WARNING|ERROR|CRITICAL)\s+(\S+) — (.*)$")
+_RANK = {"DEBUG": 0, "INFO": 1, "WARNING": 2, "ERROR": 3, "CRITICAL": 3}
+
+
+def filter_lines(lines: list[str], level: str = "debug", requests: str = "all") -> list[str]:
+    """The lines a viewer asked for. `level` keeps that level and above;
+    `requests` keeps one HTTP method's lines, hides every request line
+    ("none") or keeps them all. A line with no header — a traceback's
+    continuation — goes with the line above it. Both choices come from the
+    fixed lists above; anything else raises ValueError."""
+    if level not in LEVELS or requests not in REQUEST_FILTERS:
+        raise ValueError("unknown filter")
+    floor = LEVELS.index(level)
+    out, keep = [], True
+    for ln in lines:
+        m = _HEAD.match(ln)
+        if m:
+            lvl, name, msg = m.groups()
+            keep = _RANK[lvl] >= floor
+            if keep and name == "assistant.http" and requests != "all":
+                keep = requests != "none" and msg.startswith(requests + " ")
+        if keep:
+            out.append(ln)
+    return out
 
 
 def install_file_handler(name: str = API_LOG) -> None:

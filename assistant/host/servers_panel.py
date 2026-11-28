@@ -17,6 +17,7 @@ from collections.abc import Callable
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFont, QFontDatabase
 from PyQt6.QtWidgets import (
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -215,7 +216,23 @@ class ServersPanel(QWidget):
         lay.addWidget(line)
         log_title = QLabel("Server log")
         log_title.setFont(f)
-        lay.addWidget(log_title)
+        frow = QHBoxLayout()
+        frow.addWidget(log_title)
+        frow.addStretch(1)
+        # Filters (TASKS 76): by level, and by HTTP method for request lines.
+        self.level_combo = QComboBox()
+        for value, text in (("info", "Info and above"), ("warning", "Warnings and errors"),
+                            ("error", "Errors only"), ("debug", "Everything (debug)")):
+            self.level_combo.addItem(text, value)
+        self.requests_combo = QComboBox()
+        for value, text in (("all", "All requests"), ("none", "No requests"), ("GET", "GET only"),
+                            ("POST", "POST only"), ("PUT", "PUT only"), ("PATCH", "PATCH only"),
+                            ("DELETE", "DELETE only")):
+            self.requests_combo.addItem(text, value)
+        for c in (self.level_combo, self.requests_combo):
+            c.currentIndexChanged.connect(lambda _i: self.refresh_log())
+            frow.addWidget(c)
+        lay.addLayout(frow)
         self.log = own_scrollbars(QPlainTextEdit())
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(2000)
@@ -260,7 +277,9 @@ class ServersPanel(QWidget):
         self.refresh_log()
 
     def refresh_log(self) -> None:
-        got = self._api("GET", "/servers/logs?lines=300")
+        got = self._api("GET", "/servers/logs?lines=300"
+                        f"&level={self.level_combo.currentData()}"
+                        f"&requests={self.requests_combo.currentData()}")
         lines = got.get("lines")
         if lines is None:
             return

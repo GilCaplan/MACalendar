@@ -400,6 +400,11 @@ def create_app() -> Flask:
     if not _no_bg and not _is_reload_watcher:
         warm_up_components()
 
+    # One English line per request instead of werkzeug's (TASKS 76) — first,
+    # so a request the key check refuses is logged too.
+    from assistant.api import access_log as _access_log
+    _access_log.register(app)
+
     # ------------------------------------------------------------------
     # Optional API-key auth — enforced via before_request so every route is
     # covered automatically (a per-route @decorator is easy to forget on a
