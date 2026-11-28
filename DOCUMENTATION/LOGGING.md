@@ -17,7 +17,34 @@ than a wall of grey. Implemented in `assistant/api/log_color.py`.
 | **red** | error | a parse or action failure, an unknown intent, a queue error |
 
 So one command reads as **cyan → (plain) → green**; a broken one ends **red**.
-The device emoji stays: 🖥️ Mac, 📱 iPhone, on every line.
+No emoji anywhere (DEVQA Q84); which device did something is the device's own
+name (`assistant/device_identity.py`).
+
+## The line format
+
+Every line is English and says what happened, with its key values as fields:
+
+    2026-11-28 22:00:28,731  INFO      assistant.http — GET /devices answered 200 in 3 ms (from 127.0.0.1)
+    <date time,ms>           <LEVEL>   <logger>       — <what happened, in words>
+
+- **One line per HTTP request**, from `assistant/api/access_log.py`, replacing
+  werkzeug's Apache-style line (`127.0.0.1 - - [28/Nov/2026 …] "GET …" 200 -`),
+  which read as a foreign language. The path is the route only, never the
+  query string, with control characters escaped so a URL cannot forge a line.
+- **The level matches what happened:** a 5xx is ERROR, a 4xx WARNING, anything
+  else INFO — except a GET of something the apps poll on a timer
+  (`access_log.POLLED`: `/devices`, `/servers/logs`, `/health`, …), which is
+  DEBUG so the five-second polls stay out of the log at the default level.
+- **Never interpolate a raw request value** (a body, a query string, a
+  transcript fragment beyond what the line is about) into a log message.
+
+## Filtering
+
+Settings ▸ Server and the menu-bar app's "Servers & logs" show the log with two
+filters: the level (info and above, warnings and errors, errors only,
+everything) and the requests (all, none, or one method). They are
+`GET /servers/logs?level=…&requests=…`, whose values come from fixed lists
+(`host/logs.LEVELS`, `REQUEST_FILTERS`); anything else is a 400.
 
 ## When colour is on
 

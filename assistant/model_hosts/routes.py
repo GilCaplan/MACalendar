@@ -172,4 +172,12 @@ def register(app) -> None:
             n = int(request.args.get("lines", 200))
         except ValueError:
             n = 200
-        return jsonify({"file": str(logs.path()), "lines": logs.tail(lines=n)})
+        level = request.args.get("level", "debug")
+        requests_ = request.args.get("requests", "all")
+        if level not in logs.LEVELS or requests_ not in logs.REQUEST_FILTERS:
+            return _err("level must be one of " + "|".join(logs.LEVELS) + "; requests one of "
+                        + "|".join(logs.REQUEST_FILTERS), 400)
+        # Filter a wider tail so a strict filter still fills the view.
+        lines = logs.filter_lines(logs.tail(lines=2000 if (level, requests_) != ("debug", "all")
+                                            else n), level, requests_)[-max(1, min(n, 2000)):]
+        return jsonify({"file": str(logs.path()), "lines": lines})
