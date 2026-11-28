@@ -15,8 +15,12 @@ import datetime
 
 
 def _escape(text: str) -> str:
-    return (text.replace("\\", "\\\\").replace(";", "\\;")
-                .replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n"))
+    table = {c: None for c in (*range(0x20), 0x7F) if c != 0x09}
+    table.update({ord(c): "\\n" for c in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"})
+    table[ord("\\")] = "\\\\"
+    table[ord(";")] = "\\;"
+    table[ord(",")] = "\\,"
+    return text.replace("\r\n", "\n").translate(table)
 
 
 def _fold(line: str) -> str:
