@@ -34,7 +34,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from assistant import users
+from assistant import device_identity, users
 from assistant.users import local_session, passwords, registry, sessions
 
 _DESTRUCTIVE = "#e5484d"
@@ -117,7 +117,7 @@ class LoginDialog(QDialog):
             self.password.selectAll()
             return
         u = registry.get(uid)
-        token = sessions.issue(uid, source="mac", label="Mac")
+        token = sessions.issue(uid, source="mac", label=device_identity.this_device()["name"])
         local_session.write(uid, u["username"], u["display_name"], token)
         users.set_process_default(uid)
         self.user_id = uid
@@ -134,7 +134,7 @@ def keep_signed_in(uid: str | None) -> None:
     if s.get("user_id") != uid or local_session.current_user() != uid:
         u = registry.get(uid)
         local_session.write(uid, u["username"], u["display_name"],
-                            sessions.issue(uid, source="mac", label="Mac"))
+                            sessions.issue(uid, source="mac", label=device_identity.this_device()["name"]))
     users.set_process_default(uid)
 
 

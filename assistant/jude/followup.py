@@ -134,7 +134,8 @@ def stream(chat_id: str, question: str, sources: list, window: list, *,
             except queue.Empty:
                 yield json.dumps({"type": "keepalive"}) + "\n"
         if kind == "error":
-            yield json.dumps({"type": "error", "message": f"Your Mac's model couldn't answer: {val}"}) + "\n"
+            from assistant.pairing.addresses import server_name
+            yield json.dumps({"type": "error", "message": f"The model on {server_name()} couldn't answer: {val}"}) + "\n"
             return
         yield json.dumps({"type": "token", "text": val}, ensure_ascii=False) + "\n"
         yield json.dumps({"type": "done", "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}}) + "\n"

@@ -31,6 +31,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | Method | Path | What it does |
 |---|---|---|
 | `GET` | `/devices` | What has enrolled, when it last spoke, and whether it is revoked — |
+| `POST` | `/devices/<device_id>/rename` | Rename one enrolled device — the name every surface shows for what |
 | `POST` | `/devices/<device_id>/revoke` | Retire one device. It keeps working as an ISOLATED stream rather |
 | `POST` | `/devices/enroll` | Issue this client a device id and a token. Called once, on first run. |
 | `POST` | `/devices/pair` | Enrol a device that shows a live one-time code. |

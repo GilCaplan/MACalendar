@@ -10,8 +10,6 @@ The ``tailscale`` CLI is a fallback for a setup whose interface is not visible.
 from __future__ import annotations
 
 import ipaddress
-import platform
-import socket
 import subprocess
 
 _TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
@@ -87,16 +85,10 @@ def candidate_urls(port: int, ips: list[tuple[str, str]] | None = None,
 def server_name() -> str:
     """The name a person knows this machine by ("Gil's MacBook Pro").
 
-    macOS keeps it as the ComputerName; elsewhere the host name is the best
-    there is. Never empty — it is what the phone lists and what the QR says.
+    The one chosen in the installer or Settings ▸ Server when there is one,
+    otherwise the ComputerName on macOS and the host name elsewhere
+    (`device_identity`). Never empty — it is what the phone lists and what
+    the QR says.
     """
-    if platform.system() == "Darwin":
-        try:
-            got = subprocess.run(["scutil", "--get", "ComputerName"],
-                                 capture_output=True, text=True, timeout=2)
-            if got.returncode == 0 and got.stdout.strip():
-                return got.stdout.strip()
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    host = socket.gethostname() or platform.node() or "MACalendar server"
-    return host.removesuffix(".local")
+    from assistant import device_identity
+    return device_identity.this_device()["name"]

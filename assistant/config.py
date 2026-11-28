@@ -591,6 +591,14 @@ class GoogleCalendarConfig(BaseModel):
     mirror_new_events: bool = False
 
 
+class DeviceConfig(BaseModel):
+    """This machine's display name (TASKS item 62). Empty = automatic: the
+    ComputerName on macOS, the host name elsewhere, and the platform the OS
+    reports. Read by `assistant.device_identity`, never by `source`."""
+    name: str = ""
+    platform: str = ""
+
+
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
     stt_engine: Literal["whisper", "mlx", "google"] = "whisper"
@@ -634,6 +642,7 @@ class AppConfig(BaseModel):
     observance: ObservanceConfig = ObservanceConfig()
     notifications: NotificationsConfig = NotificationsConfig()
     jude: JudeConfig = JudeConfig()
+    device: DeviceConfig = DeviceConfig()
 
     @field_validator("confirmation_level")
     @classmethod

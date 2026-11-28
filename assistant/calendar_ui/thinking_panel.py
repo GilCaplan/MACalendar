@@ -90,15 +90,14 @@ def _fmt_ms(ms: int) -> str:
 # server publishes `Trace.source`, which is "ios"; the calendar window used to
 # hardcode "iPhone" on its way past, and nothing did once the HUD started
 # reading the source off the bus itself.
-_SOURCE_LABELS = {
-    "mac": "Mac", "macos": "Mac", "desktop": "Mac", "laptop": "Mac",
-    "ios": "iPhone", "iphone": "iPhone", "phone": "iPhone", "ipad": "iPad",
-    "watch": "Apple Watch", "watchos": "Apple Watch",
-}
+_SOURCE_LABELS = {"watch": "Apple Watch", "watchos": "Apple Watch"}
 
 
 def _source_label(source: str) -> str:
-    return _SOURCE_LABELS.get((source or "").strip().lower(), source or "Mac")
+    """The name a run's `source` is shown as. The desktop category is THIS
+    machine by its own name — a Linux hub was shown as "Mac" (TASKS item 62)."""
+    from assistant import device_identity
+    return _SOURCE_LABELS.get((source or "").strip().lower()) or device_identity.label(source)
 
 
 def _scroll_area() -> QScrollArea:

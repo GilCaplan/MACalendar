@@ -138,6 +138,14 @@ pairing:
   code_minutes: 10     # how long a pairing QR code's one-time code stays valid
   require_code: false  # true = a device elsewhere can join ONLY by scanning the QR
 
+# This machine's name, as every surface shows it ("what it did", History, the
+# phone's server list, the pairing QR). Leave both empty for automatic: the
+# ComputerName on macOS, the host name elsewhere, and the platform the OS
+# reports. Settings ▸ Server changes it and can reset it to automatic.
+device:
+  name: ""        # e.g. "Study PC"
+  platform: ""    # Mac | Linux | Windows — empty = detected
+
 # Hebrew calendar + Jewish/Israeli holidays (all computed offline via pyluach)
 # Workout scheduling around Shabbat and the chagim (assistant/observance.py).
 # Sundown is computed locally with `astral` — no network calls.
