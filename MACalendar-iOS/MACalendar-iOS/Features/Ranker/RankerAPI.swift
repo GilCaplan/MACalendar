@@ -106,7 +106,7 @@ extension APIClient {
 
     private static func rankerObject(_ data: Data) throws -> [String: Any] {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw APIError.serverError("{\"error\": \"Your Mac answered with something this app could not read.\"}")
+            throw APIError.serverError("{\"error\": \"\(Hub.The) answered with something this app could not read.\"}")
         }
         return obj
     }

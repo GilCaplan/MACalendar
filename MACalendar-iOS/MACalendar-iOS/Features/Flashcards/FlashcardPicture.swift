@@ -29,7 +29,7 @@ struct FlashPicture<Overlay: View>: View {
                     // percent lands on the same spot at any size or zoom.
                     .overlay(GeometryReader { geo in overlay(geo.size) })
             } else if tried {
-                Text("This picture isn't on the phone yet — open the tab once while your Mac is reachable to download it.")
+                Text("This picture isn't on the phone yet — open the tab once while \(Hub.the) is reachable to download it.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)

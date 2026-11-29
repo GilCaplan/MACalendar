@@ -147,8 +147,8 @@ struct SettingsView: View {
                 FoldHeader("Assistant")
             } footer: {
                 Text(api.assistantEnabled
-                     ? "On: speak or type commands here and on your Mac."
-                     : "Off: nothing you say or type is acted on, here or on your Mac. "
+                     ? "On: speak or type commands here and on \(Hub.the)."
+                     : "Off: nothing you say or type is acted on, here or on \(Hub.the). "
                        + "Your calendar and to-dos work as usual.")
             }
             Section {
@@ -187,10 +187,10 @@ struct SettingsView: View {
 
             Section {
               if fold.isOpen("Connection") {
-                row("How it runs", "switch.2", .blue, settings.phoneOnly ? "This phone only" : "Mac + phone") {
+                row("How it runs", "switch.2", .blue, settings.phoneOnly ? "This phone only" : "Computer + phone") {
                     SetupGuideView()
                 }
-                row("Your Mac", "desktopcomputer", .gray, connectionSummary) { serverPage }
+                row("\(Hub.The)", "desktopcomputer", .gray, connectionSummary) { serverPage }
                 row("Servers & logs", "server.rack", .gray, "Model helpers") { ServersView() }
                 if store.pendingCount > 0 {
                     Button { showQueue = true } label: {
@@ -321,7 +321,7 @@ struct SettingsView: View {
     }
 
     private var serverPage: some View {
-        SettingsPage("Your Mac") {
+        SettingsPage("\(Hub.The)") {
                         // Live: the connection, what is waiting to sync, and
                         // the commands waiting for the Mac — the facts the top
                         // strips used to shout across every screen (2026-10-10).
@@ -383,7 +383,7 @@ struct SettingsView: View {
                                 }
                             }
 
-                            Text("Your Mac's Tailscale address. Defaults to "
+                            Text("\(Hub.The)'s Tailscale address. Defaults to "
                                  + AppSettings.defaultServerURL
                                  + " — a bare IP, host:port or MagicDNS name all work.")
                                 .font(.caption)
@@ -398,6 +398,11 @@ struct SettingsView: View {
                         .disabled(!settings.serverEnabled)
                         .opacity(settings.serverEnabled ? 1 : 0.35)
                         .animation(.easeInOut(duration: 0.2), value: settings.serverEnabled)
+
+                        Divider().padding(.vertical, 4)
+                        PhoneNameSection()
+                            .disabled(!settings.serverEnabled)
+                            .opacity(settings.serverEnabled ? 1 : 0.35)
 
                         Divider().padding(.vertical, 4)
                         BackupServerSection()
@@ -415,7 +420,7 @@ struct SettingsView: View {
                             // expression in reasonable time"). A stored String
                             // costs the checker nothing.
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Connect to your Mac")
+                                Text("Connect to \(Hub.the)")
                                 Text(serverBlurb)
                                     .font(.caption)
                                     .foregroundColor(.secondary)
@@ -636,7 +641,7 @@ struct SettingsView: View {
                             Toggle(isOn: $settings.followMyLocation) {
                                 HStack(spacing: 6) {
                                     Text("Sundown follows this device")
-                                    InfoTip("When you travel, candle lighting and nightfall are worked out for this phone's location, so series skip Shabbat at the right hour. Off: for the place set on your Mac. Your position stays on your own devices.")
+                                    InfoTip("When you travel, candle lighting and nightfall are worked out for this phone's location, so series skip Shabbat at the right hour. Off: for the place set on \(Hub.the). Your position stays on your own devices.")
                                 }
                             }
                                 .onChange(of: settings.followMyLocation) { on in
@@ -787,7 +792,7 @@ struct SettingsView: View {
                             // which fire on their own before each event" —
                             // a section that stopped existing when the day
                             // panel replaced per-event banners.
-                            Text("Sends today's events to your notifications now. This one is built on your phone, so it works with the Mac asleep; the morning summary is the Mac's, and adds your tasks.")
+                            Text("Sends today's events to your notifications now. This one is built on your phone, so it works with \(Hub.the) asleep; the morning summary is \(Hub.the)'s, and adds your tasks.")
                                 .font(.caption).foregroundColor(.secondary)
 
                             Divider()
@@ -825,11 +830,11 @@ struct SettingsView: View {
                                 Text("Quiet on Shabbat & chagim")
                             }
                                 .disabled(notifConfig == nil)
-                            Text("Holds the panel through Shabbat and yom tov, candle lighting to nightfall — computed on your Mac, never by the clock date alone.")
+                            Text("Holds the panel through Shabbat and yom tov, candle lighting to nightfall — computed on \(Hub.the), never by the clock date alone.")
                                 .font(.caption).foregroundColor(.secondary)
 
                             if notifConfig == nil {
-                                Text("The panel's time is set on your Mac — it isn't reachable right now.")
+                                Text("The panel's time is set on \(Hub.the) — it isn't reachable right now.")
                                     .font(.caption).foregroundColor(.orange)
                             }
                         }
@@ -863,7 +868,7 @@ struct SettingsView: View {
                                     Toggle(isOn: .constant(false)) {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("Show \(feature.label) Tab")
-                                            Text("Needs your Mac — Settings ▸ How it runs ▸ Mac + phone.")
+                                            Text("Needs \(Hub.the) — Settings ▸ How it runs ▸ Computer + phone.")
                                                 .font(.caption).foregroundColor(.secondary)
                                         }
                                     }
@@ -877,9 +882,9 @@ struct SettingsView: View {
                             if let refusal = visibility.lastRefusal {
                                 Text(refusal).font(.caption).foregroundColor(.orange)
                             }
-                            Text("Switched on and off on your Mac too — this "
+                            Text("Switched on and off on \(Hub.the) too — this "
                                  + "applies here straight away and travels when "
-                                 + "the Mac is reachable.")
+                                 + "\(Hub.the) is reachable.")
                                 .font(.caption).foregroundColor(.secondary)
                         }
             }
@@ -915,14 +920,14 @@ struct SettingsView: View {
                                 // before choosing (Gil, 2026-10-10). This phone's
                                 // choice only — the Mac keeps its own.
                                 MicStylePicker()
-                                Text("How the mic shows it is hearing you on this phone — each moves with how loud you are. Your Mac has its own setting.")
+                                Text("How the mic shows it is hearing you on this phone — each moves with how loud you are. \(Hub.The) has its own setting.")
                                     .font(.caption).foregroundColor(.secondary)
                             }
 
                             Toggle(isOn: $settings.transcribeOnPhone) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Transcribe on this phone")
-                                    Text("Apple's on-device recogniser writes down what you said and the words go to your Mac — it doesn't transcribe them again. Off: the recording goes to your Mac for Whisper.")
+                                    Text("Apple's on-device recogniser writes down what you said and the words go to \(Hub.the) — it doesn't transcribe them again. Off: the recording goes to \(Hub.the) for Whisper.")
                                         .font(.caption).foregroundColor(.secondary)
                                 }
                             }
@@ -931,7 +936,7 @@ struct SettingsView: View {
                             Toggle(isOn: $settings.stopWordsEnabled) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Stop on “execute”")
-                                    Text("Say execute / done / submit / confirm and the recording ends by itself (on-device, like the Mac)")
+                                    Text("Say execute / done / submit / confirm and the recording ends by itself (on-device, like \(Hub.the))")
                                         .font(.caption).foregroundColor(.secondary)
                                 }
                             }
@@ -972,8 +977,8 @@ struct SettingsView: View {
     private var panelBlurb: String {
         let at = notifConfig?.digestTime ?? "07:00"
         return settings.remindersEnabled
-            ? "One notification at \(at) with the day's events and tasks. It arrives even with your Mac asleep — this phone holds the next week's."
-            : "Off — no notifications from the calendar, on this phone or the Mac."
+            ? "One notification at \(at) with the day's events and tasks. It arrives even with \(Hub.the) asleep — this phone holds the next week's."
+            : "Off — no notifications from the calendar, on this phone or \(Hub.the)."
     }
 
     /// Take the Mac's copy of the settings both screens show.
@@ -1158,7 +1163,7 @@ private struct ObservanceDaysEditor: View {
                             .accessibilityLabel("\(week?.label ?? "Keep engine events off"): \(Self.long(day.date))")
                         }
                     } else {
-                        Text("The week appears once the Mac has answered.")
+                        Text("The week appears once \(Hub.the) has answered.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -1415,7 +1420,7 @@ struct TitleEmojiKindsView: View {
                     .accessibilityIdentifier("title-emoji-kind-\(kind.key)")
                 }
             } footer: {
-                Text("Off, words of that kind get no drawing. Shared with your Mac.")
+                Text("Off, words of that kind get no drawing. Shared with \(Hub.the).")
             }
         }
         .navigationTitle("Icon kinds")
@@ -1495,8 +1500,8 @@ private struct BackupServerSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: $settings.useBackupServer) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Use your Mac when the main server is off").font(.subheadline.weight(.semibold))
-                    Text("Your Mac keeps a synced copy. It reads commands and takes the calendar's "
+                    Text("Use \(Hub.the) when the main server is off").font(.subheadline.weight(.semibold))
+                    Text("\(Hub.The) keeps a synced copy. It reads commands and takes the calendar's "
                          + "changes, then hands them on when the main server is back.")
                         .font(.caption).foregroundColor(.secondary)
                 }
@@ -1543,18 +1548,18 @@ private struct ConnectionStatusCard: View {
         switch state {
         case .phoneOnly:   return "This phone runs on its own"
         case .off:         return "Connection switched off"
-        case .connected:   return "Connected to your Mac"
-        case .backup:      return "Main server away — using your Mac"
-        case .unreachable: return "Your Mac can't be reached"
+        case .connected:   return "Connected to \(Hub.the)"
+        case .backup:      return "Main server away — using \(Hub.the)"
+        case .unreachable: return "\(Hub.The) can't be reached"
         }
     }
 
     private var detail: String {
         switch state {
-        case .phoneOnly:   return "No Mac to sync with."
+        case .phoneOnly:   return "No server to sync with."
         case .off:         return "Changes stay on this phone until you switch it back on."
-        case .connected:   return "Everything you change goes to your Mac right away."
-        case .backup:      return "The calendar, to-dos, timers and commands go through your Mac, which passes "
+        case .connected:   return "Everything you change goes to \(Hub.the) right away."
+        case .backup:      return "The calendar, to-dos, timers and commands go through \(Hub.the), which passes "
                                 + "them on. Flashcards, Jude and the rest wait for the main server."
         case .unreachable: return "Working offline — changes are saved here and sync when it's back."
         }
@@ -1606,7 +1611,7 @@ private struct ConnectionStatusCard: View {
                 Toggle(isOn: $settings.showConnectionBanner) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Also show it at the top of the screen")
-                        Text("A strip when the Mac can't be reached or commands are waiting.")
+                        Text("A strip when \(Hub.the) can't be reached or commands are waiting.")
                             .font(.caption).foregroundColor(.secondary)
                     }
                 }
@@ -1625,7 +1630,7 @@ private struct ConnectionStatusCard: View {
             return "Running a command you spoke while offline…"
         }
         if waitingVoice > 0 {
-            return "\(waitingVoice) voice command\(waitingVoice == 1 ? "" : "s") waiting for your Mac"
+            return "\(waitingVoice) voice command\(waitingVoice == 1 ? "" : "s") waiting for \(Hub.the)"
         }
         if failedVoice > 0 { return "\(failedVoice) queued command\(failedVoice == 1 ? "" : "s") didn't run" }
         return "Queued commands ran — see what they did"
@@ -1673,7 +1678,7 @@ enum SettingsSearch {
             case .lexicon: return "How I say things"
             case .tips: return "How to talk to me"
             case .howItRuns: return "How it runs"
-            case .yourMac: return "Your Mac"
+            case .yourMac: return "\(Hub.The)"
             case .servers: return "Servers & logs"
             case .egg: return "Easter egg"
             case .account: return "Account"
@@ -1782,10 +1787,10 @@ enum SettingsSearch {
         ("How to talk to me", .tips, "tips examples help"),
 
         ("How it runs", .howItRuns, "phone only mac mode setup offline"),
-        ("Your Mac", .yourMac, "server address connect pair qr scan tailscale connection"),
+        ("\(Hub.The)", .yourMac, "server address connect pair qr scan tailscale connection"),
         ("API key", .yourMac, "key password server"),
         ("Test connection", .yourMac, "check reachable ping"),
-        ("Use your Mac when the main server is off", .yourMac, "backup server pc fallback"),
+        ("Use \(Hub.the) when the main server is off", .yourMac, "backup server pc fallback"),
         ("Servers & logs", .servers, "model helpers ollama logs"),
 
         ("Easter egg", .egg, "magic words fun"),

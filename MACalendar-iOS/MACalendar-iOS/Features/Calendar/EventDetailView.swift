@@ -180,7 +180,7 @@ struct EventDetailView: View {
                     if let note = suppressionNote {
                         Label(note, systemImage: "moon.stars")
                     } else if reminderChoice == -1 {
-                        Text("Inherit uses the category's lead time, set on your Mac. Per-event reminders are off by default — Settings › Notifications is the one summary this phone shows.")
+                        Text("Inherit uses the category's lead time, set on \(Hub.the). Per-event reminders are off by default — Settings › Notifications is the one summary this phone shows.")
                     }
                 }
                 // On a NEW event too (2026-09-25): until then a repeat could
@@ -245,7 +245,7 @@ struct EventDetailView: View {
                         .disabled(sharing || event.id <= 0)
                     } footer: {
                         if event.id <= 0 {
-                            Text("Sharing becomes available once this event has synced to your Mac.")
+                            Text("Sharing becomes available once this event has synced to \(Hub.the).")
                         }
                     }
                 }
@@ -444,7 +444,7 @@ struct EventDetailView: View {
         guard event.id > 0 else {
             // An offline temp row doesn't exist on the Mac yet, so there is no
             // series to rebuild; its own fields are already queued.
-            errorMessage = "This event hasn't synced to your Mac yet — change its repeat once it has."
+            errorMessage = "This event hasn't synced to \(Hub.the) yet — change its repeat once it has."
             return false
         }
         seriesBusy = true
@@ -462,7 +462,7 @@ struct EventDetailView: View {
             // against a database that moved on would be guesswork about
             // which instances were meant. This event's own fields were saved
             // (or queued) above; only the repeat change is refused.
-            errorMessage = "Your other changes were saved, but the repeat couldn't be — your Mac needs to be reachable to change a series."
+            errorMessage = "Your other changes were saved, but the repeat couldn't be — \(Hub.the) needs to be reachable to change a series."
             return false
         }
     }
@@ -476,7 +476,7 @@ struct EventDetailView: View {
                 dismiss()
                 onDismiss?()
             } catch {
-                errorMessage = "The series couldn't be deleted — your Mac needs to be reachable for this one."
+                errorMessage = "The series couldn't be deleted — \(Hub.the) needs to be reachable for this one."
                 onDismiss?()
             }
         }
@@ -511,7 +511,7 @@ struct EventDetailView: View {
                 shareFile = ShareFile(url: url)
             } catch {
                 sharing = false
-                errorMessage = "Couldn't fetch this event from your Mac — sharing needs the Mac reachable."
+                errorMessage = "Couldn't fetch this event from \(Hub.the) — sharing needs \(Hub.the) reachable."
             }
         }
     }

@@ -127,7 +127,7 @@ enum FeatureRegistry {
         Feature(name: "jude", label: "Jude", icon: "books.vertical",
                 order: 60,
                 note: "Ask about Torah, Talmud and halacha. Needs Jude "
-                    + "installed on your Mac — the tab says how if it isn't.",
+                    + "installed on \(Hub.the) — the tab says how if it isn't.",
                 needsMac: true, perDevice: true,
                 make: { AnyView(JudeView()) }),
         // The admin's dashboard, or a person's own account page (DEVQA Q65).

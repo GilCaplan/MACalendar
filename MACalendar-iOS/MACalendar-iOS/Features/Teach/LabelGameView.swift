@@ -182,7 +182,7 @@ struct LabelGameView: View {
             // The tab went away mid-load; nothing to say.
         } catch {
             if items.isEmpty {
-                self.error = "Your Mac isn't reachable, so there's nothing to teach right now."
+                self.error = "\(Hub.The) isn't reachable, so there's nothing to teach right now."
             }
         }
         loading = false

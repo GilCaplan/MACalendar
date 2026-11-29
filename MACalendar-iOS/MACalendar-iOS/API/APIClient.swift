@@ -214,7 +214,7 @@ class APIClient: ObservableObject {
     static let backupReadOnly = ["/health", "/changes", "/sync", "/search", "/holidays", "/digest",
                                  "/observance", "/categories", "/event_defaults", "/features", "/tips",
                                  "/occasions"]
-    static let backupHoldsReason = "waiting for the main server — your Mac stands in for the calendar only"
+    static let backupHoldsReason = "waiting for the main server — \(Hub.the) stands in for the calendar only"
 
     nonisolated static func backupServes(_ path: String, method: String) -> Bool {
         let bare = String(path.prefix(while: { $0 != "?" }))
@@ -394,7 +394,7 @@ class APIClient: ObservableObject {
     /// long request that times out says nothing about reachability.
     func request(_ path: String, method: String = "GET",
                  body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
-        if PhonePreview.current != nil { throw APIError.offline("read on this phone; the Mac reads it too") }
+        if PhonePreview.current != nil { throw APIError.offline("read on this phone; \(Hub.the) reads it too") }
         if onBackup && !Self.backupServes(path, method: method) { throw APIError.offline(Self.backupHoldsReason) }
         let isPlaceholder = base.contains("x.x.x") || base.contains("100.x")
         guard !base.isEmpty, !isPlaceholder, let url = URL(string: base + path) else {
@@ -411,7 +411,7 @@ class APIClient: ObservableObject {
         // Everything before the "?" — a probe stays a probe with query args on it.
         let isProbe = Self.probePaths.contains(path.prefix(while: { $0 != "?" }).description)
         if isBackingOff && !isProbe {
-            throw APIError.offline("not retrying yet — the Mac was unreachable a moment ago")
+            throw APIError.offline("not retrying yet — \(Hub.the) was unreachable a moment ago")
         }
         // A believed-offline probe gets a short leash: its whole job is to
         // find out quickly, and eight seconds of that per poll is the lag.
@@ -560,7 +560,7 @@ class APIClient: ObservableObject {
         let sentence = (error as? APIError)?.serverSentence ?? error.localizedDescription
         lastError = "\(what): \(sentence)"
         lastRefusal = "Couldn't \(what) — \(sentence)"
-        Self.notify(title: "Your Mac didn't accept that change", body: sentence)
+        Self.notify(title: "\(Hub.The) didn't accept that change", body: sentence)
     }
 
     /// The moment a write HAPPENED, in this phone's clock.
@@ -632,7 +632,7 @@ class APIClient: ObservableObject {
                 // silence, on whichever side it happened.
                 LocalStore.shared.removePending(change.id)
                 Self.notify(title: "One edit didn't apply",
-                            body: "That event had already been changed on your Mac, so its version was kept.")
+                            body: "That event had already been changed on \(Hub.the), so its version was kept.")
                 requestRefresh()
             } catch {
                 // The Mac answered and refused it (404 for a row that no longer
@@ -760,7 +760,7 @@ class APIClient: ObservableObject {
             } else {
                 LocalStore.shared.removeVoice(cmd.id)
             }
-            Self.notify(title: "Your Mac is running this on its own",
+            Self.notify(title: "\(Hub.The) is running this on its own",
                         body: said.isEmpty ? response.message : said)
             return false
         }
@@ -770,7 +770,7 @@ class APIClient: ObservableObject {
                                       result: response.message.isEmpty ? "Done" : response.message,
                                       response: response)
         if verdict == "changed" {
-            Self.notify(title: "Your Mac read this differently",
+            Self.notify(title: "\(Hub.The) read this differently",
                         body: [said, response.message].filter { !$0.isEmpty }.joined(separator: " "))
         } else {
             Self.notify(title: "Ran your queued command", body: response.message)
@@ -861,9 +861,9 @@ class APIClient: ObservableObject {
             return nil
         } catch APIError.serverError(let msg) {
             return msg.contains("admins only") ? "Only the admin can switch the assistant."
-                                               : "The Mac refused: \(msg)"
+                                               : "\(Hub.The) refused: \(msg)"
         } catch {
-            return "Your Mac isn't reachable — try again when it is."
+            return "\(Hub.The) isn't reachable — try again when it is."
         }
     }
 
@@ -1724,7 +1724,7 @@ class APIClient: ObservableObject {
     /// request that the caller ignores.
     func enrollIfNeeded() async {
         guard Self.deviceID.isEmpty || Self.deviceToken.isEmpty else { return }
-        let label = "iPhone · " + UIDevice.current.name
+        let label = Hub.phoneLabel
         do {
             let data = try await request("/devices/enroll", method: "POST",
                                          body: ["source": "ios", "label": label])
@@ -1744,7 +1744,7 @@ class APIClient: ObservableObject {
     /// Always replaces what is stored: a phone pairing with a server is saying
     /// which one it belongs to now. nil on success, else what to tell the person.
     func pair(code: String) async -> String? {
-        let label = "iPhone · " + UIDevice.current.name
+        let label = Hub.phoneLabel
         do {
             let data = try await request("/devices/pair", method: "POST",
                                          body: ["code": code, "source": "ios", "label": label])
@@ -1792,7 +1792,7 @@ class APIClient: ObservableObject {
         guard !base.isEmpty, let url = URL(string: base + "/voice") else {
             throw APIError.badURL
         }
-        if isBackingOff { throw APIError.offline("the Mac was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
         // Same pipeline as /voice/stream, run synchronously instead of
         // reported step by step — same 120 s budget, or a deep-track command
         // (p50 ~40 s, p95 ~84 s per dataset/RESULTS.md) times out client-side
@@ -1879,7 +1879,7 @@ class APIClient: ObservableObject {
         // A 120 s timeout is right for a Mac that is thinking and wrong for one
         // that is not there: without this the phone sat on a finished recording
         // for two minutes before queueing it.
-        if isBackingOff { throw APIError.offline("the Mac was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         authorize(&req)
@@ -1926,7 +1926,7 @@ class APIClient: ObservableObject {
         guard !base.isEmpty, let url = URL(string: base + "/voice/stream") else {
             throw APIError.badURL
         }
-        if isBackingOff { throw APIError.offline("the Mac was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         authorize(&req)
@@ -2374,7 +2374,48 @@ class APIClient: ObservableObject {
         guard let data = try? await request("/changes"),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }
+        if !onBackup { Task { await refreshHubName() } }
         return obj["token"] as? String
+    }
+
+    private var hubNameAsked: Date?
+
+    /// The hub's own name (`GET /devices` → `this.name`), at most hourly,
+    /// for every screen that used to say "your Mac" (TASKS 62). Only from
+    /// the hub: the backup is a different machine with a name of its own.
+    func refreshHubName(force: Bool = false) async {
+        if !force, let t = hubNameAsked, Date().timeIntervalSince(t) < 3600 { return }
+        hubNameAsked = Date()
+        guard !onBackup, let data = try? await request("/devices"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let this = obj["this"] as? [String: Any], let name = this["name"] as? String
+        else { return }
+        Hub.remember(name)
+    }
+
+    /// Rename this phone on the hub (`POST /devices/<id>/rename`): the name
+    /// History and the devices list show. Kept on the phone too, so a phone
+    /// that enrols again later asks for the same name. Offline it is queued
+    /// like any write. nil on success.
+    func renameThisPhone(_ raw: String) async -> String? {
+        let name = Hub.clean(raw)
+        guard !name.isEmpty else { return "Type a name first." }
+        UserDefaults.standard.set(name, forKey: Hub.phoneNameKey)
+        await enrollIfNeeded()
+        guard !Self.deviceID.isEmpty else {
+            return "Saved here; \(Hub.the) learns it the next time this phone connects."
+        }
+        do {
+            // Queued when the hub is away (or only the backup is here: the
+            // devices list is the hub's), and sent when it is back.
+            guard try await mutate("/devices/\(Self.deviceID)/rename", method: "POST",
+                                   body: ["label": name]) != nil else {
+                return "Saved here; \(Hub.the) isn't reachable, so it is sent when it is."
+            }
+            return nil
+        } catch {
+            return "\(Hub.The) didn't take the name: \(error.localizedDescription)"
+        }
     }
 
     /// Pull calendar events into the task list — the Mac's "Sync Today" button.
@@ -2426,7 +2467,7 @@ class APIClient: ObservableObject {
         struct ConfigEnvelope: Codable { let notifications: NotificationsConfig? }
         let data = try await request("/config")
         guard let n = (try decode(ConfigEnvelope.self, from: data)).notifications else {
-            throw APIError.serverError("This Mac doesn't serve a notifications config yet.")
+            throw APIError.serverError("\(Hub.The) doesn't serve a notifications config yet.")
         }
         return n
     }
@@ -2752,9 +2793,9 @@ enum APIError: LocalizedError {
         switch self {
         case .badURL:
             return "Server URL is not configured. Go to Settings and enter your "
-                + "Mac's Tailscale address (\(AppSettings.defaultServerURL))."
+                + "the server's Tailscale address (\(AppSettings.defaultServerURL))."
         case .offline(let why):
-            return "Mac is unreachable" + (why.isEmpty ? "" : " (\(why))") + " — changes saved locally and will sync when connected."
+            return "\(Hub.the) is unreachable" + (why.isEmpty ? "" : " (\(why))") + " — changes saved locally and will sync when connected."
         case .serverError(let msg):
             return msg
         }
