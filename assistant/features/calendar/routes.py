@@ -83,8 +83,10 @@ def categories_upsert():
     try:
         return jsonify(_cat.upsert(str(body.get("name", "")), body.get("color"), body.get("alt"),
                                    body.get("keywords"), body.get("add_keywords"), **durations))
-    except ValueError as e:
-        return jsonify({"error": str(e), "code": 400}), 400
+    except ValueError:
+        # A fixed message: str(e) from fromisoformat repeats the caller's
+        # input back (TASKS 64, read paths).
+        return jsonify({"error": "dates must be YYYY-MM-DD and numbers whole", "code": 400}), 400
 
 
 def _global_event_defaults(event_defaults) -> dict:
@@ -408,8 +410,9 @@ def series_update(event_id: int):
     else:
         try:
             db.update_series(series_id, rid, **data)
-        except ValueError as e:       # an end date before this event, or not a date
-            return jsonify({"error": str(e), "code": 400}), 400
+        except ValueError:            # an end date before this event, or not a date
+            return jsonify({"error": "the end date must be a date (YYYY-MM-DD), not "
+                                     "before this event", "code": 400}), 400
 
     instances = sharing.present(db.get_series_events(series_id))
     return jsonify({"series_id": sharing.public_id(series_id), "count": len(instances),
@@ -470,8 +473,10 @@ def sync_bootstrap():
         year = int(request.args.get("year") or today.year)
         month = int(request.args.get("month") or today.month)
         first = datetime.date(year, month, 1)
-    except ValueError as e:
-        return jsonify({"error": str(e), "code": 400}), 400
+    except ValueError:
+        # A fixed message: str(e) from fromisoformat repeats the caller's
+        # input back (TASKS 64, read paths).
+        return jsonify({"error": "dates must be YYYY-MM-DD and numbers whole", "code": 400}), 400
     israel = request.args.get("israel", "1") not in ("0", "false", "False")
 
     months = []
@@ -558,8 +563,10 @@ def holidays_list():
             today = datetime.date.today()
             start = today.replace(day=1)
             end = today + datetime.timedelta(days=60)
-    except ValueError as e:
-        return jsonify({"error": str(e), "code": 400}), 400
+    except ValueError:
+        # A fixed message: str(e) from fromisoformat repeats the caller's
+        # input back (TASKS 64, read paths).
+        return jsonify({"error": "dates must be YYYY-MM-DD and numbers whole", "code": 400}), 400
 
     # Settings ▸ Occasions ▸ which Jewish holidays show (display only).
     from assistant.occasions.feed import shown_holidays

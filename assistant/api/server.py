@@ -106,6 +106,20 @@ def change_token() -> str:
         return "0"
 
 
+#: The most rows one read may ask for (TASKS 64: a read endpoint caps its
+#: page so one request cannot pull or scan everything).
+MAX_PAGE = 500
+
+
+def _clamped_arg(name: str, default: int, low: int = 1, high: int = MAX_PAGE) -> int:
+    """A whole-number query argument, clamped; anything unreadable is the
+    default rather than a 500 (TASKS 64, read paths)."""
+    try:
+        return max(low, min(int(request.args.get(name, default)), high))
+    except (TypeError, ValueError):
+        return default
+
+
 def create_event_from_body(data: dict) -> tuple[dict, int]:
     """POST /events' body → the created event. Shared with /voice/confirm so an
     accepted proposal is created by exactly the code a client's own POST would
@@ -1363,7 +1377,7 @@ def create_app() -> Flask:
     @app.get("/memory")
     def memory_list():
         from assistant.intent.memory import get_memory
-        limit = int(request.args.get("limit", 50))
+        limit = _clamped_arg("limit", 50)
         return jsonify({"examples": get_memory().recent(limit), "stats": get_memory().stats()})
 
     @app.get("/memory/unreviewed")
@@ -1371,7 +1385,7 @@ def create_app() -> Flask:
         """Commands with no feedback yet, each with every row it touched
         (`assistant/intent/review.py` has the shape and the why)."""
         from assistant.intent import review
-        rows = review.unreviewed(int(request.args.get("limit", 30)))
+        rows = review.unreviewed(_clamped_arg("limit", 30))
         return jsonify({"examples": rows, "count": len(rows)})
 
     @app.post("/memory/unreviewed/skip")
