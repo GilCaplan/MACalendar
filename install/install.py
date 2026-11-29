@@ -640,14 +640,16 @@ def summary(root: Path, role: str, system: str, launched: bool = True) -> str:
              f"  Start MACalendar Server; it will sit in {where}."]
     if role == "primary":
         lines += ["  Next: in its menu choose “Pair a phone or tablet…” and point your",
-                  "  iPhone's Camera at the code. (The iPhone app itself is installed",
-                  "  from Xcode — see “iPhone & iPad App” in the README.)",
+                  "  iPhone's Camera at the code. (The first time, the iPhone app is",
+                  "  installed from Xcode — see “iPhone & iPad App” in the README; after",
+                  "  that, Update everything reinstalls it — INSTALL.md ▸ Updating every device.)",
                   "  Away from home, install Tailscale on both with the same account."]
     else:
         lines += ["  Next: in its menu choose “Helper code & log…”, then on your primary:",
                   "  MACalendar Server ▸ Servers & logs ▸ Add a helper, and type the code."]
     updater = root / "MACalendar" / "install" / "install.py"
-    lines.append(f"  To update later: python3 \"{updater}\" (or run the installer again).")
+    lines.append(f"  To update later: python3 \"{updater}\" (or run the installer again;")
+    lines.append("  from the hub, Update everything updates every device at once).")
     return "\n".join(lines)
 
 

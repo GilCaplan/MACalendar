@@ -168,7 +168,8 @@ def update_iphone(cfg, r: Run) -> None:
 # -- the checklist and the shortcut ------------------------------------------------------
 
 CHECKS = {
-    "PC": "open the calendar and the thinking card; your latest events are there.",
+    "PC": "close and reopen the calendar and the thinking card (they do not restart "
+          "themselves, so an open window still runs the old code); your latest events are there.",
     "Mac": "if the Mac shows 'codesign wants to use the key', click Always Allow (once). "
            "Open MACalendar from /Applications/MACalendar APPs.",
     "iPhone": "open MACalendar on the phone; this week shows every day's events, and "
@@ -195,19 +196,51 @@ DESKTOP = """[Desktop Entry]
 Type=Application
 Name=Update MACalendar
 Comment=Update MACalendar on this computer, the Mac and the iPhone
-Exec=x-terminal-emulator -e bash -lc "cd {repo} && ./.venv/bin/python -m assistant.host.update_all; read -rp 'Press Enter to close.' _"
+Exec={exec}
 Icon={repo}/assistant/calendar_ui/icons/refresh.svg
 Terminal=false
 Categories=Utility;
 """
 
+#: How each terminal is told to run one program. They do not agree: Ptyxis
+#: (Ubuntu's default since 25.04, and what x-terminal-emulator points to
+#: there) has no `-e`, so a shortcut written as `x-terminal-emulator -e …`
+#: opened nothing. The first one installed wins.
+TERMINALS = (("ptyxis", "ptyxis -x"), ("gnome-terminal", "gnome-terminal --"),
+             ("konsole", "konsole -e"), ("x-terminal-emulator", "x-terminal-emulator -e"),
+             ("xterm", "xterm -e"))
 
-def install_shortcut() -> pathlib.Path:
-    """The "Update MACalendar" icon in the app menu (Linux). Written outside
-    the repo, so the machine's paths never enter it."""
-    path = pathlib.Path.home() / ".local/share/applications/macalendar-update.desktop"
+LAUNCHER = """#!/usr/bin/env bash
+# Written by `python -m assistant.host.update_all --install-shortcut`.
+cd {repo} || exit 1
+./.venv/bin/python -m assistant.host.update_all
+read -rp 'Press Enter to close.' _
+"""
+
+
+def terminal_command(which=None) -> str:
+    """The terminal and its run-one-program flag. `which` is shutil.which,
+    injectable for tests."""
+    import shutil
+    which = which or shutil.which
+    for name, form in TERMINALS:
+        if which(name):
+            return form
+    raise RuntimeError("no terminal found (ptyxis, gnome-terminal, konsole, xterm)")
+
+
+def install_shortcut(which=None) -> pathlib.Path:
+    """The "Update MACalendar" icon in the app menu (Linux), and the small
+    script it runs. Both are written outside the repo, so the machine's paths
+    never enter it; the script means the shortcut needs no nested quoting."""
+    home = pathlib.Path.home()
+    script = home / ".local/share/macalendar/update.sh"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(LAUNCHER.format(repo=shlex.quote(str(REPO))))
+    script.chmod(0o755)
+    path = home / ".local/share/applications/macalendar-update.desktop"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(DESKTOP.format(repo=REPO))
+    path.write_text(DESKTOP.format(repo=REPO, exec=f"{terminal_command(which)} {script}"))
     path.chmod(0o755)
     return path
 

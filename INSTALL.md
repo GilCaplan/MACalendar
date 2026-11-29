@@ -190,6 +190,7 @@ on this computer, the Mac and the iPhone, and says what to check on each:
 ./.venv/bin/python -m assistant.host.update_all --only iphone   # one device: pc, mac, iphone
 ./.venv/bin/python -m assistant.host.update_all --dry-run       # show what would run
 ./.venv/bin/python -m assistant.host.update_all --install-shortcut   # adds "Update MACalendar" to the app menu
+                                                                     # (and the script it runs, ~/.local/share/macalendar/update.sh)
 ```
 
 Each device ends **OK**, **SKIPPED** (not set up), **NEEDS YOU** (with the
