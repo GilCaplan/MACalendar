@@ -225,11 +225,37 @@ its own edits (queued) and says the repeat change needs the Mac. A NEW
 repeating event created offline queues like any create, and the series is
 built when it reaches the Mac.
 
+## JSON upload of events and to-dos
+
+**What** (TASKS 68, 2026-11-29): `POST /upload` takes a JSON file of events and
+to-dos and creates them, answering per item — `created`, `skipped` (already
+there) or `error` (which field and why). Uploading the same file again creates
+nothing. The format, with an example, is `assistant/upload/FORMAT.md`.
+
+**Where:** `assistant/upload/` — `schema.py` (what a file may say), `apply.py`
+(creates item by item), `routes.py` (HTTP), registered by one line in
+`server.py`. The "+" button that picks a file on both apps is still open
+(TASKS 68).
+
+**How:** every field is from a fixed list, every value checked for type,
+format and range, text cleaned and capped, at most 1 MB and 500 items; errors
+name the field and never echo it. Each item then goes through the same
+`create_event_from_body` / `create_todo_from_body` as `POST /events` and
+`/todos`, so an upload cannot create anything the forms could not. Idempotent
+on the item's `client_token`, or on a key derived from its content when it
+has none. It bypasses the engine on purpose: the input is already structured,
+so a title that reads like a command is stored as a title. Tested against the
+item-64 hostile-input corpus. Found on the way: a deeply nested JSON body
+crashed EVERY route (the per-request user binding read it with
+`silent=True`, which does not catch `RecursionError`); `server._Request`
+makes it a malformed body like any other.
+
 ## The table
 
 | layer | feature | in one line | mainly lives in |
 |---|---|---|---|
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
+| backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |
 | UI | [Direct editing & undo](#direct-manipulation-editing--undo) | drag-reschedule/resize, dbl-click create, ⌘Z | views, `window.py` |
 | UI | [Morning briefing](#morning-briefing) | Brief Me: today summarised + spoken | `day_view.py` |

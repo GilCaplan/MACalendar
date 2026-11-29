@@ -210,6 +210,12 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/sync/replicas` |  |
 | `GET` | `/sync/status` | What a phone asks before standing a replica in for its hub, and before |
 
+## /upload
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/upload` |  |
+
 ## /auth
 
 | Method | Path | What it does |
