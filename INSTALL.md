@@ -198,6 +198,12 @@ exact thing to do, e.g. "unlock the iPhone near the Mac") or **FAILED**, then a
 checklist of what to look at. Set the devices once in your `config.yaml`
 (`update:` — see `config.example.yaml`); a device left empty is skipped.
 
+**On the Mac** the same command updates that Mac and the iPhone it builds
+(directly, no SSH or runner: it is already your logged-in session, which
+signing needs). `--install-shortcut` there puts **Update MACalendar.command**
+on the Desktop; double-click it and Terminal runs the update. The Mac's
+`config.yaml` needs only `update.iphone_build_id` and `update.iphone_device_id`.
+
 - **PC:** fast-forwards to `main` (never moves a checkout that is not on
   `main`), refreshes packages if `pyproject.toml` changed, restarts the
   running user services, then runs `install.py --verify`.

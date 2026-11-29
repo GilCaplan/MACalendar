@@ -133,3 +133,33 @@ def test_the_pc_checklist_says_to_reopen_the_windows():
     """Only the services restart; an open calendar or thinking card keeps the
     old code until it is reopened (CLAUDE.md: the API reloads itself, nothing else does)."""
     assert "reopen" in ua.CHECKS["PC"]
+
+
+def test_on_the_mac_it_updates_that_mac_and_builds_the_phone_here(monkeypatch):
+    """No SSH and no runner on the Mac itself: the shortcut already runs in
+    the logged-in session signing needs."""
+    r = Fake([("devicectl", 0, "BUILD_OK\nINSTALL_OK\n")])
+    ua.update_this_mac(r)
+    ua.update_iphone(_cfg(mac_host=""), r, local=True)
+    assert [s for _, s, _ in r.results] == [ua.OK, ua.OK]
+    assert any("--existing update" in c for c in r.cmds)
+    assert not any(c.startswith("ssh ") for c in r.cmds)
+
+
+def test_the_mac_default_is_this_mac_and_the_phone(monkeypatch, capsys):
+    monkeypatch.setattr(ua.sys, "platform", "darwin")
+    calls = []
+    monkeypatch.setattr(ua, "update_this_mac", lambda r: calls.append("mac") or r.done("Mac", ua.OK, "x"))
+    monkeypatch.setattr(ua, "update_iphone", lambda cfg, r, local=False: calls.append(("iphone", local))
+                        or r.done("iPhone", ua.OK, "x"))
+    monkeypatch.setattr(ua, "update_pc", lambda r: calls.append("pc"))
+    assert ua.main(["--dry-run"]) == 0
+    assert calls == ["mac", ("iphone", True)]
+
+
+def test_the_mac_shortcut_is_a_desktop_command_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(ua.pathlib.Path, "home", lambda: tmp_path)
+    (tmp_path / "Desktop").mkdir()
+    path = ua.install_mac_shortcut()
+    assert path == tmp_path / "Desktop" / "Update MACalendar.command"
+    assert path.stat().st_mode & 0o111 and "assistant.host.update_all" in path.read_text()
