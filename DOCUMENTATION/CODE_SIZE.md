@@ -1,14 +1,14 @@
 # Code size, by category
 
-<!-- code-stats: {"total_files": 1025, "total_lines": 261775} -->
+<!-- code-stats: {"total_files": 1027, "total_lines": 261966} -->
 **Generated — do not edit by hand.** The pre-commit hook (`python -m scripts.code_stats --install-hook`) rewrites this whenever the numbers move, so it describes the commit it ships in. By hand: `python -m scripts.code_stats --write`; `--check` says whether it is current, and `tests/unit/test_code_size.py` fails once it is more than 2% out.
 
-**261,775 lines of source across 1025 files.** Of that, **154,728 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
+**261,966 lines of source across 1027 files.** Of that, **154,871 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
 
 | category | files | lines |
 |---|---:|---:|
-| Test code | 326 | 58,707 |
-| iOS application | 166 | 50,719 |
+| Test code | 327 | 58,755 |
+| iOS application | 167 | 50,862 |
 | Actions, storage & domain (DB, config, observance, .ics) | 211 | 34,913 |
 | Mac application (calendar GUI) | 53 | 30,388 |
 | Engine experiments & boards (not in the answer path) | 73 | 24,648 |
@@ -20,14 +20,14 @@
 | Model / Ollama code | 12 | 3,265 |
 | API server (the front door) | 7 | 2,445 |
 | Launch scripts | 7 | 1,334 |
-| **TOTAL** | **1025** | **261,775** |
+| **TOTAL** | **1027** | **261,966** |
 
 ### By language
 
 | | files | lines |
 |---|---:|---:|
-| Python | 837 | 206,176 |
-| Swift | 174 | 54,406 |
+| Python | 838 | 206,224 |
+| Swift | 175 | 54,549 |
 | shell | 12 | 994 |
 | launch script | 2 | 199 |
 
