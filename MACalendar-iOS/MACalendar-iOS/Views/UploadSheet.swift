@@ -51,14 +51,18 @@ struct UploadSheet: View {
                         if let s = UIPasteboard.general.string { text = s }
                     } label: { Label("Paste", systemImage: "doc.on.clipboard") }
                         .accessibilityIdentifier("upload-paste")
+                    Button { Task { await copyFormat() } } label: {
+                        Label("Copy the JSON format", systemImage: "doc.on.doc")
+                    }
+                    .accessibilityIdentifier("upload-copy-format")
                     TextEditor(text: $text)
                         .font(.system(.footnote, design: .monospaced))
                         .frame(minHeight: 180)
                         .accessibilityIdentifier("upload-text")
                 } footer: {
                     Text("Paste or type plain text, one thing per line (\"dentist Tuesday at 3\", "
-                         + "\"buy milk\"), and the assistant reads each line. Or paste JSON; its format "
-                         + "is in the app's documentation (assistant/upload/FORMAT.md).")
+                         + "\"buy milk\"), and the assistant reads each line. Or paste JSON: copy "
+                         + "the format to write it, or to ask an AI to write it for you.")
                 }
                 if !result.isEmpty {
                     Section("Result") {
@@ -81,6 +85,26 @@ struct UploadSheet: View {
                 if case .success(let urls) = picked, let url = urls.first { load(url) }
             }
         }
+    }
+
+    /// The hub's format (`GET /upload/format`, the same text as FORMAT.md)
+    /// onto the clipboard. The last copy is kept, so it works away from
+    /// the server too.
+    private func copyFormat() async {
+        let key = "upload.formatText"
+        var format = UserDefaults.standard.string(forKey: key)
+        if let data = try? await api.request("/upload/format"),
+           let got = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let fresh = got["format"] as? String, !fresh.isEmpty {
+            format = fresh
+            UserDefaults.standard.set(fresh, forKey: key)
+        }
+        guard let format else {
+            result = "The format comes from the server; connect to it once, then copy."
+            return
+        }
+        UIPasteboard.general.string = format
+        result = "The JSON format is copied."
     }
 
     private func load(_ url: URL) {

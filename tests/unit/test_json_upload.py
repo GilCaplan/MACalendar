@@ -135,3 +135,10 @@ def test_deeply_nested_json_is_a_bad_request_on_any_route_not_a_crash(client, pa
     deep = "[" * 100_000 + "]" * 100_000
     resp = client.post(path, data=deep, content_type="application/json")
     assert resp.status_code < 500
+
+
+def test_the_format_is_served_word_for_word_for_the_copy_buttons(client):
+    from assistant.upload.schema import FORMAT_PATH
+    r = client.get("/upload/format")
+    assert r.status_code == 200
+    assert r.get_json()["format"] == FORMAT_PATH.read_text(encoding="utf-8")

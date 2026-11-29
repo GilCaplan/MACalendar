@@ -13,12 +13,16 @@ echoing what it held. Nothing here writes; `apply.py` does, item by item.
 from __future__ import annotations
 
 import datetime as _dt
+import pathlib
 import re
 
 from assistant.common.wordlists import WEEKDAY_INDEX
 
 VERSION = 1
 MAX_BODY_BYTES = 1024 * 1024
+#: The format, word for word: what the "Copy format" buttons put on the
+#: clipboard, enough for a person or an AI to write a file that uploads.
+FORMAT_PATH = pathlib.Path(__file__).with_name("FORMAT.md")
 MAX_ITEMS = 500
 RECURRENCES = ("daily", "weekly", "monthly", "yearly")
 PRIORITIES = ("none", "low", "medium", "high")
