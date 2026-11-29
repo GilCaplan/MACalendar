@@ -1023,7 +1023,7 @@ def _pick_business_hour_time(values: list[dict], said: str = "") -> str | None:
             h = int(normalized.split(":")[0])
             parsed.append((h, normalized))
         except Exception:
-            pass
+            logger.debug("could not parse the time", exc_info=True)
     if not parsed:
         return None
 
@@ -1529,7 +1529,7 @@ def _extract_temporal(span_text: str, today: datetime.date,
                 if got_d.weekday() == want and got_d > soonest:
                     result["date"] = soonest.isoformat()
             except ValueError:
-                pass
+                logger.debug("could not parse the weekday", exc_info=True)
 
         # THE QUALIFIER SETTLES AM/PM. A datetime with two readings ("today at
         # 6" -> 06:00 and 18:00) took the first, so "today at 6 in the evening"
@@ -1546,7 +1546,7 @@ def _extract_temporal(span_text: str, today: datetime.date,
                     _qh += 12
                 result["start_time"] = f"{_qh:02d}:{_qm}"
             except (ValueError, AttributeError):
-                pass
+                logger.debug("could not parse the hour", exc_info=True)
 
         # Apply past-datetime fallback if no future date was resolved
         if not result["date"] and "_dt_past_fallback" in result:
@@ -1654,7 +1654,7 @@ def _extract_temporal(span_text: str, today: datetime.date,
         try:
             _on = datetime.date.fromisoformat(result["date"]) if result["date"] else None
         except (TypeError, ValueError):
-            pass
+            logger.debug("could not parse the date", exc_info=True)
         _at = _time_words.resolve(_tw.word, _on or today)
         if _at:
             result["start_time"] = _at
@@ -1778,7 +1778,7 @@ def _extract_temporal(span_text: str, today: datetime.date,
             if (_eh * 60 + _em) <= (_sh * 60 + _sm) and _eh < 12 and not _end_is_am:
                 result["end_time"] = f"{_eh + 12:02d}:{_em:02d}"
         except (ValueError, AttributeError):
-            pass
+            logger.debug("could not parse the hour or minute", exc_info=True)
 
     # Post-process: business-hours PM heuristic for recognizer-extracted times.
     # "2 o'clock", "3 o'clock" etc. without explicit AM context are almost
@@ -1806,7 +1806,7 @@ def _extract_temporal(span_text: str, today: datetime.date,
                 if 1 <= _h <= 7 or (_h == 8 and not _EIGHT_OCLOCK.search(span_text)):
                     result["start_time"] = f"{_h + 12:02d}:{_m}"
             except (ValueError, AttributeError):
-                pass
+                logger.debug("could not parse the hour", exc_info=True)
 
     if not _bound_pass:
         _values_from_the_resolver(result, span_text, today)
@@ -3290,7 +3290,7 @@ def _fill_slots(span, action_name: str, temporal: dict, current_view: str) -> di
                 if names[read.weekday()] in _rec.days:
                     slots["date"] = _rec.start_date(_clock.today()).isoformat()
             except ValueError:
-                pass
+                logger.debug("could not parse the date", exc_info=True)
         if temporal.get("start_time"):
             slots["start_time"] = temporal["start_time"]
         # end_time defaults to "" so the CalendarIntent model_validator can auto-fill it
@@ -3406,7 +3406,7 @@ def _fill_slots(span, action_name: str, temporal: dict, current_view: str) -> di
                                 from assistant.common.timeutil import to_hhmm
                                 slots["new_end_time"] = to_hhmm(total)
                         except (ValueError, TypeError):
-                            pass
+                            logger.debug("could not parse the hour", exc_info=True)
         else:
             # Standard move/reschedule/rename semantics:
             #   title    → match_title
@@ -4264,7 +4264,7 @@ class RuleBasedParser:
                     try:
                         _intent.reminder_minutes = int(lead_minutes)
                     except (TypeError, ValueError):
-                        pass
+                        logger.debug("could not parse the reminder minutes", exc_info=True)
 
         # A date carried off a DROPPED, action-less span now lands on the one
         # ask that survived. Applied after the loop because the fragment falls

@@ -44,9 +44,12 @@ edited to suit another stage.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 import time
+
+logger = logging.getLogger(__name__)
 
 
 #: THE REAL CLOCK — the one `freezegun` cannot reach.
@@ -142,7 +145,7 @@ class Checkpoint:
             try:
                 self.path.unlink()
             except OSError:
-                pass
+                logger.debug("Failed to unlink checkpoint path", exc_info=True)
         self._load()
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +213,7 @@ class Checkpoint:
                         # read by new code have no such promise.
                         self._meta = row
         except OSError:
-            pass
+            logger.debug("could not read the checkpoint file back to resume", exc_info=True)
 
     def _write_meta(self, meta: dict) -> None:
         if self._fh is None:
@@ -220,7 +223,7 @@ class Checkpoint:
             self._fh.flush()
             os.fsync(self._fh.fileno())
         except OSError:
-            pass
+            logger.debug("could not write the checkpoint header line", exc_info=True)
 
     def has(self, key: str) -> bool:
         return str(key) in self._done
@@ -238,7 +241,7 @@ class Checkpoint:
                 self._fh.flush()
                 os.fsync(self._fh.fileno())
             except OSError:
-                pass
+                logger.debug("could not write a checkpoint row", exc_info=True)
         self._since_print += 1
         if self._since_print >= self.every:
             self._since_print = 0
@@ -265,7 +268,7 @@ class Checkpoint:
             try:
                 self._fh.close()
             except OSError:
-                pass
+                logger.debug("Failed to close file handle", exc_info=True)
             self._fh = None
 
     @property
