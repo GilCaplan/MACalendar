@@ -1187,12 +1187,15 @@ class APIClient: ObservableObject {
         return try decode(EventSeries.self, from: data)
     }
 
-    /// `future` keeps the instances already gone by — they are a record of
-    /// what happened, and that is what people mean when a weekly thing stops.
-    func deleteSeries(id: Int, futureOnly: Bool) async throws {
+    /// Delete part or all of a series (DEVQA Q98): `span` is just this one,
+    /// a date range (back to X, forward to Y), or the whole series. Dates are
+    /// yyyy-MM-dd from the picker, so they go in the query as they are.
+    func deleteSeries(id: Int, span: SeriesScopeSheet.Span) async throws {
         burstRefresh(seconds: 10)
-        let scope = futureOnly ? "?scope=future" : ""
-        _ = try await request("/events/\(id)/series\(scope)", method: "DELETE")
+        var q = "?scope=\(span.scope)"
+        if let f = span.from { q += "&from=\(f)" }
+        if let t = span.to { q += "&to=\(t)" }
+        _ = try await request("/events/\(id)/series\(q)", method: "DELETE")
     }
 
     // MARK: - Todos

@@ -44,12 +44,14 @@ _MERGED_READS: dict[str, Any] = {
 _BY_ID_READ = {"get_event", "get_todo", "get_series_events", "linked_todo",
                "linked_todos", "linked_event"}
 _BY_ID_WRITE = {"update_event", "delete_event", "promote_to_series", "update_series",
-                "delete_series", "delete_series_from", "create_linked_todo",
+                "delete_series", "delete_series_from", "update_series_range",
+                "delete_series_range", "create_linked_todo",
                 "update_todo", "delete_todo", "toggle_todo_complete", "link_todo",
                 "unlink_todo", "create_linked_event", "set_event_color",
                 "set_event_category", "move_event"}
 #: What "nothing happened" looks like for a refused write, per method.
-_REFUSED = {"toggle_todo_complete": False, "link_todo": False}
+_REFUSED = {"toggle_todo_complete": False, "link_todo": False,
+            "update_series_range": 0, "delete_series_range": 0}
 
 
 class MergedCalendar:
