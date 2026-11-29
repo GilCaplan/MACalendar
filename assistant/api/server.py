@@ -16,7 +16,7 @@ import sqlite3
 from typing import TYPE_CHECKING, Any
 
 import yaml
-from flask import Flask, jsonify, request
+from flask import Flask, Request, jsonify, request
 
 from assistant import model_protocol as _mp
 from assistant.config import AppConfig, ConfigError
@@ -393,8 +393,29 @@ def start_pending_retry_loop(run_transcript, interval: float = 30.0) -> None:
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 
 
+class _Request(Request):
+    """A request whose JSON body cannot crash the server by nesting.
+
+    `get_json(silent=True)` — used by about 80 routes and by the per-request
+    user binding that runs before EVERY route — swallows malformed JSON but
+    not RecursionError, so a body of 100,000 nested brackets answered 500
+    from any URL before the route ran (found 2026-11-29 by the JSON-upload
+    tests, TASKS 68). Too deep is now just another malformed body: None when
+    silent, a 400 otherwise."""
+
+    def get_json(self, force=False, silent=False, cache=True):
+        try:
+            return super().get_json(force=force, silent=silent, cache=cache)
+        except RecursionError:
+            if silent:
+                return None
+            from werkzeug.exceptions import BadRequest
+            raise BadRequest("the JSON body is nested too deeply") from None
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
+    app.request_class = _Request
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     _no_bg = os.environ.get("MACALENDAR_NO_WARMUP") == "1"   # tests
     # Under --reload, Werkzeug runs this module twice: once in the watcher that
@@ -439,6 +460,11 @@ def create_app() -> Flask:
     # a wrong key still fails first. HTTP only; lives in assistant/users/.
     from assistant.users import routes as _users_routes
     _users_routes.register(app)
+
+    # JSON upload of events and to-dos (TASKS 68): checked, then created
+    # through the same code as POST /events and /todos. HTTP only.
+    from assistant.upload import routes as _upload_routes
+    _upload_routes.register(app)
 
     # The phone's offline reader: its served spec and measured agreement
     # (assistant/offline/PROTOCOL.md). HTTP only.
