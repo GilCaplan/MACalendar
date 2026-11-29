@@ -456,6 +456,15 @@ struct AccountView: View {
                     }
                 }
 
+                // What the assistant did, on which device, and how it was asked
+                // (TASKS 63c): drawn from the hub's GET /history.
+                Section {
+                    NavigationLink { HistoryView() } label: {
+                        Label("History", systemImage: "clock.arrow.circlepath")
+                    }
+                    .accessibilityIdentifier("account-history")
+                }
+
                 if let c = created {
                     Section {
                         Text("\(c.name)'s password — shown once. They'll choose their own when they sign in.")
