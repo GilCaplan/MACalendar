@@ -160,6 +160,8 @@ class EventDialog(QDialog):
         self.delete_requested: bool = False
         self.duplicate_requested: bool = False
         self.delete_series_requested: bool = False
+        #: (from, to) when only part of a series is to go (DEVQA Q98).
+        self.delete_range: tuple[str, str] | None = None
 
         # ICS-subscribed events are always read-only (no write endpoint
         # behind a webcal/ICS link). Outlook-synced events are read-only
@@ -613,22 +615,20 @@ class EventDialog(QDialog):
 
     def _on_delete(self) -> None:
         from PyQt6.QtWidgets import QMessageBox
-        if self._event and self._event.get("series_id"):
-            msg = QMessageBox(self)
-            msg.setWindowTitle("Delete Event")
-            msg.setText("This is a repeating event.")
-            msg.setInformativeText("Do you want to delete only this instance, or the entire series?")
-            btn_only_this = msg.addButton("Only this instance", QMessageBox.ButtonRole.ActionRole)
-            btn_series = msg.addButton("Entire series", QMessageBox.ButtonRole.DestructiveRole)
-            msg.addButton(QMessageBox.StandardButton.Cancel)
-            msg.setDefaultButton(btn_only_this)  # Enter confirms; Escape/Cancel button still cancels
-            msg.exec()
-            if msg.clickedButton() == btn_only_this:
+        if self._event and self._event.get("series_id") and self._db is not None:
+            # Just this one, back to a date, forward to a date, or all (Q98).
+            from assistant.calendar_ui import series_scope
+            got = series_scope.ask(self, self._db, self._event, "Delete")
+            if got is None:
+                return
+            scope, lo, hi = got
+            if scope == "this":
                 self.delete_requested = True
-                self.accept()
-            elif msg.clickedButton() == btn_series:
+            elif scope == "all":
                 self.delete_series_requested = True
-                self.accept()
+            else:
+                self.delete_range = (lo, hi)
+            self.accept()
         else:
             title = self._event["title"] if self._event else "this event"
             reply = QMessageBox.question(
