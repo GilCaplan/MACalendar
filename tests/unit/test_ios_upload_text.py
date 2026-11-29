@@ -34,3 +34,12 @@ def test_a_paste_is_bounded():
     src = _sheet()
     assert "static let maxLines = 50" in src and "lines.count <= Self.maxLines" in src
     assert "UIPasteboard.general.string" in src
+
+
+def test_the_format_is_a_copy_button_not_a_path_to_go_and_find():
+    """Gil: "a copy button which copies to clipboard to be used"."""
+    src = _sheet()
+    assert 'api.request("/upload/format")' in src
+    assert "UIPasteboard.general.string = format" in src
+    assert "FORMAT.md)" not in src.split("Text(")[-1]          # no path in what is shown
+    assert "Copy the JSON format" in src

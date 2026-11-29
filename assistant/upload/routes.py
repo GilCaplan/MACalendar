@@ -43,6 +43,12 @@ def upload():
         return _err(str(e), 400)
 
 
+@blueprint.get("/upload/format")
+def upload_format():
+    """The format, word for word, for the phone's "Copy format" button."""
+    return jsonify({"format": schema.FORMAT_PATH.read_text(encoding="utf-8")})
+
+
 def register(app) -> None:
     """The one line `server.py` calls."""
     app.register_blueprint(blueprint)
