@@ -276,11 +276,22 @@ id shows as "Unverified device", and how it arrived (`input`: voice or text,
 from the client; unknown is shown as "Prompt", never guessed). Every string is
 plain text in the view.
 
+## Update everything
+
+**What** (TASKS 77): one command on the hub, or the "Update MACalendar"
+shortcut, brings every device to the newest `main` (the PC, then the Mac,
+then the iPhone) and ends with what to check on each. **Where:**
+`assistant/host/update_all.py`; INSTALL.md "Updating every device". **How:**
+the installer's own update and `--verify`, the Mac's logged-in runner for
+signing, and a clean phone build every time (a reused build folder once
+installed a stale app). Devices come from the gitignored `config.yaml`.
+
 ## The table
 
 | layer | feature | in one line | mainly lives in |
 |---|---|---|---|
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
+| backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |
 | hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed | `features/account/history.py`, `calendar_ui/history_view.py` |
 | backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |

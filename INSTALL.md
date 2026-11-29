@@ -179,3 +179,62 @@ scratch home and root:
 HOME=/tmp/mc-home python3 install/install.py --yes --root /tmp/mc-root \
   --no-model --no-apps --no-autostart --no-launch --repo-url "$PWD"
 ```
+
+## Updating every device ("Update everything")
+
+When `main` has new code, one command on the hub (the PC) updates MACalendar
+on this computer, the Mac and the iPhone, and says what to check on each:
+
+```bash
+./.venv/bin/python -m assistant.host.update_all            # all three, in that order
+./.venv/bin/python -m assistant.host.update_all --only iphone   # one device: pc, mac, iphone
+./.venv/bin/python -m assistant.host.update_all --dry-run       # show what would run
+./.venv/bin/python -m assistant.host.update_all --install-shortcut   # adds "Update MACalendar" to the app menu
+```
+
+Each device ends **OK**, **SKIPPED** (not set up), **NEEDS YOU** (with the
+exact thing to do, e.g. "unlock the iPhone near the Mac") or **FAILED**, then a
+checklist of what to look at. Set the devices once in your `config.yaml`
+(`update:` — see `config.example.yaml`); a device left empty is skipped.
+
+- **PC:** fast-forwards to `main` (never moves a checkout that is not on
+  `main`), refreshes packages if `pyproject.toml` changed, restarts the
+  running user services, then runs `install.py --verify`.
+- **Mac** (over SSH, key login): runs the installer's own update
+  (`install.py --existing update`), which rebuilds the apps in place in
+  `/Applications/MACalendar APPs` and restarts the server.
+- **iPhone:** the Mac builds it from scratch (a clean build every time) and
+  installs it with `devicectl`, which also renews the free profile that
+  expires about weekly.
+
+**One-time setup on the Mac.** The Mac's builds must run in your logged-in
+session (signing needs the login keychain, which an SSH login cannot use), so
+install the runner once by pasting this into the Mac's Terminal:
+
+```bash
+D=$HOME/.mc-devrun; mkdir -p $D ~/Library/LaunchAgents
+cat > $D/run.sh <<'EOS'
+#!/bin/zsh
+D=$HOME/.mc-devrun
+rm -f $D/done
+/bin/zsh $D/job.sh > $D/job.log 2>&1
+echo $? > $D/done
+EOS
+chmod +x $D/run.sh
+cat > ~/Library/LaunchAgents/com.macalendar.devrun.plist <<EOS
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.macalendar.devrun</string>
+<key>ProgramArguments</key><array><string>/bin/zsh</string><string>$D/run.sh</string></array>
+<key>RunAtLoad</key><false/>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+</dict></plist>
+EOS
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.macalendar.devrun.plist && echo "runner installed"
+```
+
+It does nothing on its own (no login item, no schedule); it runs one job when
+the PC triggers it, and its output is in `~/.mc-devrun/job.log`. Remove it with
+`launchctl bootout gui/$(id -u)/com.macalendar.devrun; rm ~/Library/LaunchAgents/com.macalendar.devrun.plist; rm -r ~/.mc-devrun`.
+The first build may show "codesign wants to use the key": click **Always Allow** once.
