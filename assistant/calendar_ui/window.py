@@ -463,7 +463,7 @@ class CalendarWindow(QMainWindow):
         try:
             self._db_mtime = _os.path.getmtime(self._db.path)
         except OSError:
-            pass
+            logger.debug("could not get the modification time of the database file", exc_info=True)
         self._sync_timer = QTimer(self)
         self._sync_timer.setInterval(5000)
         self._sync_timer.timeout.connect(self._auto_refresh_if_db_changed)
@@ -986,7 +986,7 @@ class CalendarWindow(QMainWindow):
         try:
             return datetime.date.fromisoformat(q)
         except ValueError:
-            pass
+            logger.debug("could not parse the date", exc_info=True)
         parts = q.split("/")
         if len(parts) in (2, 3) and all(p.isdigit() for p in parts):
             try:
@@ -1373,7 +1373,7 @@ class CalendarWindow(QMainWindow):
                         end_min = min(new_sh * 60 + new_sm + duration_min, 23 * 60 + 59)
                         updates["end_time"] = f"{end_min // 60:02d}:{end_min % 60:02d}"
                 except Exception:
-                    pass
+                    logger.debug("Failed to update event duration", exc_info=True)
         if event:
             before = {k: event.get(k, "") for k in ("date", "start_time", "end_time")}
             after = dict(updates)
@@ -1399,7 +1399,7 @@ class CalendarWindow(QMainWindow):
                 from assistant.heartbeat import beat
                 beat("gui")
             except Exception:
-                pass
+                logger.debug("heartbeat failed", exc_info=True)
         """Drain pipeline.status_queue on the main thread (called by QTimer)."""
         if self._pipeline is None:
             return
@@ -1434,7 +1434,7 @@ class CalendarWindow(QMainWindow):
                 if c and c.get("name"):
                     self._tag_suggestion_ready.emit(c)
             except Exception:
-                pass                      # a quiet feature: never bother anyone
+                logger.debug("could not fetch a tag suggestion", exc_info=True)   # a quiet feature: never bother anyone
 
         threading.Thread(target=_work, daemon=True, name="tag-suggest").start()
 
@@ -1469,7 +1469,7 @@ class CalendarWindow(QMainWindow):
                     req.add_header(_k, _v)
                 urllib.request.urlopen(req, timeout=5).read()
             except Exception:
-                pass
+                logger.debug("could not send the tag-suggestion answer", exc_info=True)
 
         threading.Thread(target=_post, daemon=True, name="tag-suggest-answer").start()
 
@@ -1632,7 +1632,7 @@ class CalendarWindow(QMainWindow):
         try:
             self._db_mtime = os.path.getmtime(self._db.path)
         except OSError:
-            pass
+            logger.debug("could not get the modification time of the database file", exc_info=True)
         self.reload_panels()
         self.refresh_calendar()
         from assistant.users import registry
