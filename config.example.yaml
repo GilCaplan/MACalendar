@@ -142,6 +142,17 @@ pairing:
 # phone's server list, the pairing QR). Leave both empty for automatic: the
 # ComputerName on macOS, the host name elsewhere, and the platform the OS
 # reports. Settings ▸ Server changes it and can reset it to automatic.
+update:
+  # "Update everything" (python -m assistant.host.update_all, or the "Update
+  # MACalendar" shortcut) updates this computer, then these devices. Leave a
+  # field empty to skip that device.
+  mac_host: ""            # e.g. you@100.x.y.z — the Mac over Tailscale (SSH key login)
+  mac_key: "~/.ssh/id_ed25519_mac"
+  mac_checkout: ""        # e.g. ~/Projects/MACalendar on the Mac
+  mac_python: "python3.11"
+  iphone_build_id: ""     # the phone's UDID: xcrun devicectl list devices --json-output -
+  iphone_device_id: ""    # the phone's devicectl identifier (same listing)
+
 device:
   name: ""        # e.g. "Study PC"
   platform: ""    # Mac | Linux | Windows — empty = detected
