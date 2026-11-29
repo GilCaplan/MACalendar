@@ -234,8 +234,9 @@ nothing. The format, with an example, is `assistant/upload/FORMAT.md`.
 
 **Where:** `assistant/upload/` — `schema.py` (what a file may say), `apply.py`
 (creates item by item), `routes.py` (HTTP), registered by one line in
-`server.py`. The "+" button that picks a file on both apps is still open
-(TASKS 68).
+`server.py`. On the Mac, the upload button beside the type-a-command
+button opens `calendar_ui/upload_dialog.py` (choose a file or paste JSON);
+the iPhone's "+" is still open (TASKS 68).
 
 **How:** every field is from a fixed list, every value checked for type,
 format and range, text cleaned and capped, at most 1 MB and 500 items; errors
