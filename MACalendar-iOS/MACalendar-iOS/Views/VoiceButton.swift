@@ -781,7 +781,8 @@ struct VoiceButton: View {
         inFlight = me
         Task {
             do {
-                let response = try await api.sendText(t, supportsEdit: false, supportsConfirm: true)
+                let response = try await api.sendText(t, supportsEdit: false, supportsConfirm: true,
+                                                      input: "text")
                 guard inFlight == me else { await undoAbandoned(response); return }
                 inFlight = nil
                 await handleResponse(response)
@@ -884,7 +885,8 @@ struct VoiceButton: View {
                                                          offlineReading: reading) { _ in }
                 } else {
                     r = try await api.sendText(said, supportsEdit: true, supportsConfirm: true,
-                                               offlineReading: reading)
+                                               offlineReading: reading,
+                                               input: audio != nil || heardHere ? "voice" : "text")
                 }
                 macAnswered(key: key, r, phone: phone)
             } catch APIError.offline, APIError.badURL {
@@ -1198,8 +1200,9 @@ struct VoiceButton: View {
         }
         Task {
             do {
+                // A correction of a transcript: the command was spoken.
                 let r = try await api.sendText(corrected, editedFrom: editedFrom,
-                                       supportsEdit: true, supportsConfirm: true)
+                                       supportsEdit: true, supportsConfirm: true, input: "voice")
                 await handleResponse(r)
             } catch {
                 await MainActor.run {

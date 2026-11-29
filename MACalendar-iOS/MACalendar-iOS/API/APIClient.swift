@@ -695,10 +695,12 @@ class APIClient: ObservableObject {
                 do {
                     // "edited from" only for a real edit — the phone's own
                     // transcript sent as-is is not a correction to learn from.
+                    // A typed command was queued with no recording.
                     let response = try await sendText(text, editedFrom: cmd.edited == nil ? nil : cmd.draft,
                                                       clientId: cmd.id.uuidString,
                                                       offlineReading: cmd.offlineReadingData,
-                                                      saidAt: cmd.recordedAt)
+                                                      saidAt: cmd.recordedAt,
+                                                      input: cmd.audioFile.isEmpty ? "text" : "voice")
                     if settle(cmd, response) { ran += 1 }
                 } catch APIError.offline {
                     LocalStore.shared.updateVoice(cmd.id, status: .queued)
@@ -1607,7 +1609,8 @@ class APIClient: ObservableObject {
                   supportsConfirm: Bool = false,
                   clientId: String? = nil,
                   offlineReading: Data? = nil,
-                  saidAt: Date? = nil) async throws -> VoiceResponse {
+                  saidAt: Date? = nil,
+                  input: String? = nil) async throws -> VoiceResponse {
         // Identify the client. The server treats an unlabelled caller as a
         // test, so that a curl during development cannot masquerade as a
         // command you actually gave the phone.
@@ -1622,6 +1625,10 @@ class APIClient: ObservableObject {
         // When it was SAID: a queued command's "tomorrow" is the day after
         // that, not after the resend (assistant/clock).
         if let saidAt { body["said_at"] = saidAt.timeIntervalSince1970 }
+        // How the words were produced, for History (TASKS 63c): "voice" when
+        // spoken, "text" when typed. Left out when unknown (a feature's own
+        // prompt), and the hub files that as "prompt" rather than guessing.
+        if let input, input == "voice" || input == "text" { body["input"] = input }
         // What the phone's own model read while the Mac was away — compared
         // with the Mac's reading, never executed (assistant/offline).
         if let offlineReading,
