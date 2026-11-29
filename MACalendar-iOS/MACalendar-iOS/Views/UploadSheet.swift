@@ -1,11 +1,17 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Upload events and to-dos from a JSON file (TASKS 68): the phone's "+" beside
-/// the voice button. Only the UI lives here — the hub checks and creates
-/// every item (`POST /upload`, `assistant/upload/FORMAT.md`) and answers per
-/// item. Offline it is queued like any write; replaying it is safe, because
-/// the server skips what it already has (a key per item).
+/// Add things in bulk (TASKS 68): the phone's "+" beside the voice button.
+/// Two kinds of input, and the phone only routes them — the hub does the work:
+///
+/// - **JSON** (a file or pasted, starting with `{`): `POST /upload`, where the
+///   hub checks and creates every item (`assistant/upload/FORMAT.md`) and
+///   answers per item. Offline it is queued like any write; replaying it is
+///   safe, because the server skips what it already has (a key per item).
+/// - **Plain text** (anything else): each non-empty line is a typed command,
+///   read by the assistant exactly as if typed into the mic's text box
+///   (`/voice/text`, `input: "text"`). Offline the lines join the command
+///   queue and are read when the server is back.
 struct UploadSheet: View {
     @EnvironmentObject var api: APIClient
     @Environment(\.dismiss) private var dismiss
@@ -16,6 +22,24 @@ struct UploadSheet: View {
 
     /// The server's own cap, checked here first so a big file is refused at once.
     static let maxBytes = 1024 * 1024
+    /// Pasted text is read one line at a time by the assistant; a page of
+    /// lines is a list, more is almost certainly the wrong thing pasted.
+    static let maxLines = 50
+
+    /// JSON when it opens like JSON (a list is JSON too, and gets the
+    /// "not a JSON object" answer rather than being read as commands);
+    /// anything else is commands.
+    static func isJSON(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix("{") || t.hasPrefix("[")
+    }
+
+    /// The commands in pasted text: one per non-empty line, trimmed.
+    static func commands(in text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
 
     var body: some View {
         NavigationStack {
@@ -23,12 +47,18 @@ struct UploadSheet: View {
                 Section {
                     Button { picking = true } label: { Label("Choose a JSON file", systemImage: "doc") }
                         .accessibilityIdentifier("upload-choose")
+                    Button {
+                        if let s = UIPasteboard.general.string { text = s }
+                    } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                        .accessibilityIdentifier("upload-paste")
                     TextEditor(text: $text)
                         .font(.system(.footnote, design: .monospaced))
                         .frame(minHeight: 180)
                         .accessibilityIdentifier("upload-text")
                 } footer: {
-                    Text("Or paste JSON. The format is in the app's documentation (assistant/upload/FORMAT.md).")
+                    Text("Paste or type plain text, one thing per line (\"dentist Tuesday at 3\", "
+                         + "\"buy milk\"), and the assistant reads each line. Or paste JSON; its format "
+                         + "is in the app's documentation (assistant/upload/FORMAT.md).")
                 }
                 if !result.isEmpty {
                     Section("Result") {
@@ -41,7 +71,7 @@ struct UploadSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Upload") { Task { await upload() } }
+                    Button(Self.isJSON(text) ? "Upload" : "Add") { Task { await upload() } }
                         .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("upload-send")
                 }
@@ -65,10 +95,38 @@ struct UploadSheet: View {
         busy = true; defer { busy = false }
         let raw = Data(text.utf8)
         guard raw.count <= Self.maxBytes else { result = "That is larger than 1 MB."; return }
+        guard Self.isJSON(text) else { await sendLines(); return }
         guard let doc = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
             result = "That is not a JSON object."
             return
         }
         result = await api.uploadItems(doc)
+    }
+
+    /// Each line to the assistant, in order, as a typed command. When the
+    /// server cannot be reached, that line and the rest are queued.
+    private func sendLines() async {
+        let lines = Self.commands(in: text)
+        guard !lines.isEmpty else { result = "Nothing to add."; return }
+        guard lines.count <= Self.maxLines else {
+            result = "That is \(lines.count) lines; add at most \(Self.maxLines) at a time."
+            return
+        }
+        var done: [String] = []
+        for (i, line) in lines.enumerated() {
+            do {
+                let r = try await api.sendText(line, input: "text")
+                done.append("\(i + 1). \(r.message)")
+            } catch APIError.offline, APIError.badURL {
+                for rest in lines[i...] { _ = LocalStore.shared.enqueueTyped(rest) }
+                done.append("The server is away: \(lines.count - i) saved on this phone, "
+                            + "read when it is back.")
+                break
+            } catch {
+                done.append("\(i + 1). Not added: \(error.localizedDescription)")
+            }
+            result = done.joined(separator: "\n")
+        }
+        result = done.joined(separator: "\n")
     }
 }
