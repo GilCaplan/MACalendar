@@ -155,7 +155,7 @@ and the client-token lookups every area's creates share."""
                 try:
                     conn.execute(stmt)
                 except sqlite3.OperationalError:
-                    pass                    # another process added it first
+                    logger.debug("Failed to add column", exc_info=True)  # another process added it first
 
     def table_names(self) -> set[str]:
         """Every table in the file, for health checks (`assistant doctor`)."""
@@ -223,7 +223,7 @@ and the client-token lookups every area's creates share."""
             conn.execute("UPDATE events SET category='Fitness' "
                          "WHERE category IN ('Running', 'Gym')")
         except sqlite3.OperationalError:
-            pass
+            logger.debug("Failed to update events category", exc_info=True)
 
     def _migrate_todos(self, conn: sqlite3.Connection) -> None:
         """Apply any missing todos schema migrations safely."""
@@ -250,7 +250,7 @@ and the client-token lookups every area's creates share."""
                 "UPDATE todos SET linked_event_id = NULL WHERE linked_event_id = OLD.id; "
                 "END")
         except sqlite3.OperationalError:
-            pass    # events table not created yet on a brand-new file
+            logger.debug("Failed to create trigger trg_events_unlink_todo", exc_info=True)    # events table not created yet on a brand-new file
 
     def _migrate_client_tokens(self, conn: sqlite3.Connection) -> None:
         """Give every client-creatable table a creation idempotency key.
@@ -274,13 +274,13 @@ and the client-token lookups every area's creates share."""
                     conn.execute(f"ALTER TABLE {table} "
                                  "ADD COLUMN client_token TEXT NOT NULL DEFAULT ''")
                 except sqlite3.OperationalError:
-                    pass
+                    logger.debug("Failed to add client_token column", exc_info=True)
             try:
                 conn.execute(
                     f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{table}_client_token "
                     f"ON {table}(client_token) WHERE client_token != ''")
             except sqlite3.OperationalError:
-                pass
+                logger.debug("Failed to create unique index", exc_info=True)
 
     def _migrate_workouts(self, conn: sqlite3.Connection) -> None:
         """Apply any missing workout schema migrations safely.
@@ -298,7 +298,7 @@ and the client-token lookups every area's creates share."""
                     conn.execute(stmt)
                     cache[table].add(col)
                 except sqlite3.OperationalError:
-                    pass  # already exists
+                    logger.debug("Failed to add column", exc_info=True)  # already exists
 
     def _seed_default_tags(self, conn: sqlite3.Connection) -> None:
         """Insert the built-in tag palette once (first launch after upgrade)."""

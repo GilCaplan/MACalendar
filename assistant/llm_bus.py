@@ -28,8 +28,11 @@ entirely — the same rule the NLU log and the trace bus History already apply.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
+
+logger = logging.getLogger(__name__)
 
 #: Resolved at import, like trace_bus.BUS_PATH — the stores are read at import
 #: time throughout this project and a fixture set later is too late.
@@ -80,7 +83,7 @@ def record(*, transport: str, caller: str, model: str, system: str, user: str,
         with open(_bus_path(), "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except Exception:
-        pass
+        logger.debug("Failed to write to bus file", exc_info=True)
 
 
 def note(kind: str, detail: str, **extra) -> None:
@@ -104,7 +107,7 @@ def note(kind: str, detail: str, **extra) -> None:
         with open(_bus_path(), "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except Exception:
-        pass
+        logger.debug("Failed to write entry to bus file", exc_info=True)
 
 
 #: Cheap gate before the expensive check. A line here averages well under
@@ -131,7 +134,7 @@ def _trim() -> None:
             with open(_bus_path(), "w", encoding="utf-8") as f:
                 f.writelines(lines[-MAX_ENTRIES:])
     except Exception:
-        pass
+        logger.debug("Failed to process bus entries", exc_info=True)
 
 
 def size() -> int:
@@ -164,7 +167,7 @@ def clear() -> None:
     try:
         open(_bus_path(), "w").close()
     except OSError:
-        pass
+        logger.debug("Failed to clear the log", exc_info=True)
 
 
 def caller_label() -> str:
@@ -190,5 +193,5 @@ def caller_label() -> str:
             mod = mod.removesuffix(".__init__")
             return f"{mod}.{frame.function}"
     except Exception:
-        pass
+        logger.debug("Failed to determine module and function", exc_info=True)
     return "unknown"
