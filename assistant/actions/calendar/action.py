@@ -264,6 +264,16 @@ class DeleteEventAction(BaseAction):
 # Query Schedule
 # ---------------------------------------------------------------------------
 
+def _week_start(today: _dt_module.date, config) -> _dt_module.date:
+    """The first day of "this week", by the person's own setting (ui.week_starts,
+    Sunday unless they chose Monday). It was always Monday, so on a Sunday,
+    with a Sunday-first week, "what's on this week" read the week before and
+    left out the day's own events (TASKS 65, found by the Sunday tests)."""
+    starts = str(getattr(getattr(config, "ui", None), "week_starts", "sunday") or "sunday")
+    first = 0 if starts.lower() == "monday" else 6          # date.weekday(): Mon 0 .. Sun 6
+    return today - _dt_module.timedelta(days=(today.weekday() - first) % 7)
+
+
 @register
 class QueryScheduleAction(BaseAction):
     action_name: ClassVar[str] = "query_schedule"
@@ -333,8 +343,7 @@ class QueryScheduleAction(BaseAction):
             day_label = "today"
 
         if intent.scope == "week" and named is None:
-            week_start = today - dt.timedelta(days=today.weekday())
-            events = db.get_events_for_week(week_start)
+            events = db.get_events_for_week(_week_start(today, _config))
         else:
             events = db.get_events_for_day(target_date)
 
