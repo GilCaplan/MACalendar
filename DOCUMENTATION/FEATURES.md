@@ -287,11 +287,25 @@ the installer's own update and `--verify`, the Mac's logged-in runner for
 signing, and a clean phone build every time (a reused build folder once
 installed a stale app). Devices come from the gitignored `config.yaml`.
 
+## Device names
+
+**What** (TASKS 62): every surface names a machine by its own name, never by
+the category it routes as. The hub is called by the name set on it (Settings
+▸ Server, or the installer); a phone by the name given to it. **Where:**
+`assistant/device_identity.py` (this machine), `POST /devices/<id>/rename`,
+`GET /devices` (`this`); the Mac's Account tab ▸ Enrolled devices
+(`calendar_ui/device_list.py`, Rename…); the iPhone's `API/Hub.swift` (the hub's
+name on every screen), Settings ▸ the server page ▸ Names, and a skippable
+"Name this phone" after pairing. **How:** a name is display only; the id,
+token and stream never change. Names come from outside, so they are cleaned
+(no control or bidi characters, 64 max) and shown as plain text.
+
 ## The table
 
 | layer | feature | in one line | mainly lives in |
 |---|---|---|---|
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
+| hybrid | [Device names](#device-names) | each machine by its own name; rename from Account or Settings | `device_identity.py`, `device_list.py`, `Hub.swift` |
 | backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |
 | hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed | `features/account/history.py`, `calendar_ui/history_view.py`, `HistoryView.swift` |
 | backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
