@@ -213,79 +213,143 @@ def summary(r: Run) -> int:
     bad = [d for d, s, _ in r.results if s in (FAILED, NEEDS_YOU)]
     if bad:
         print("\nNeeds you: " + ", ".join(bad) + " (see the step above).")
-    return 1 if any(s == FAILED for _, s, _ in r.results) else 0
+    if any(s == FAILED for _, s, _ in r.results):
+        return 1
+    return 2 if any(s == NEEDS_YOU for _, s, _ in r.results) else 0
+
+
+# -- running in the background, and the shortcuts ------------------------------------
+#
+# Gil, 2026-11-29: "dont even show the terminal should be in the background".
+# A shortcut runs `--background`: no window; a notification when it starts and
+# one with the result; the full output in a log, which opens by itself only
+# when a device needs you or failed (that is when there is something to read).
+
+def log_path() -> pathlib.Path:
+    home = pathlib.Path.home()
+    if sys.platform == "darwin":
+        return home / "Library/Logs/MACalendar/update.log"
+    return home / ".local/share/macalendar/update.log"
+
+
+def notify(title: str, body: str) -> None:
+    """A desktop notification. Best effort: no notifier, no notification.
+    The text goes as arguments, never spliced into a script."""
+    try:
+        if sys.platform == "darwin":
+            subprocess.run(["osascript", "-e", "on run argv", "-e",
+                            "display notification (item 2 of argv) with title (item 1 of argv)",
+                            "-e", "end run", title, body], timeout=10, capture_output=True)
+        else:
+            subprocess.run(["notify-send", "-a", "MACalendar", title, body], timeout=10,
+                           capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def open_file(path: pathlib.Path) -> None:
+    try:
+        subprocess.Popen(["open", "-t", str(path)] if sys.platform == "darwin"
+                         else ["xdg-open", str(path)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def result_line(r: Run) -> str:
+    return " · ".join(f"{d} {s}" for d, s, _ in r.results) or "nothing ran"
+
+
+def run_in_background(run) -> int:
+    """`run()` with its output in the log and the result as notifications.
+    One at a time: a second click while an update runs only says so."""
+    import fcntl
+    log = log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(log.with_suffix(".lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        notify("MACalendar update", "An update is already running.")
+        return 0
+    if log.exists():
+        log.replace(log.with_suffix(".log.1"))
+    notify("Updating MACalendar", "In the background; you will get the result here.")
+    out, sys.stdout = sys.stdout, open(log, "w", buffering=1)
+    try:
+        r, code = run()
+    except Exception as e:                      # noqa: BLE001 — say it, never vanish silently
+        print(f"\nThe update stopped: {type(e).__name__}: {e}")
+        r, code = None, 1
+    finally:
+        sys.stdout.close()
+        sys.stdout = out
+    if code == 0:
+        notify("MACalendar is up to date", result_line(r) + ". Reopen open MACalendar windows.")
+    else:
+        notify("MACalendar update needs you",
+               (result_line(r) if r else "it stopped") + ". The details are open.")
+        open_file(log)
+    return code
 
 
 DESKTOP = """[Desktop Entry]
 Type=Application
 Name=Update MACalendar
-Comment=Update MACalendar on this computer, the Mac and the iPhone
+Comment=Update MACalendar on this computer, the Mac and the iPhone (in the background)
 Exec={exec}
 Icon={repo}/assistant/calendar_ui/icons/refresh.svg
 Terminal=false
 Categories=Utility;
 """
 
-#: How each terminal is told to run one program. They do not agree: Ptyxis
-#: (Ubuntu's default since 25.04, and what x-terminal-emulator points to
-#: there) has no `-e`, so a shortcut written as `x-terminal-emulator -e …`
-#: opened nothing. The first one installed wins.
-TERMINALS = (("ptyxis", "ptyxis -x"), ("gnome-terminal", "gnome-terminal --"),
-             ("konsole", "konsole -e"), ("x-terminal-emulator", "x-terminal-emulator -e"),
-             ("xterm", "xterm -e"))
-
 LAUNCHER = """#!/usr/bin/env bash
 # Written by `python -m assistant.host.update_all --install-shortcut`.
 cd {repo} || exit 1
-./.venv/bin/python -m assistant.host.update_all
-read -rp 'Press Enter to close.' _
+exec ./.venv/bin/python -m assistant.host.update_all --background
 """
 
-
-def terminal_command(which=None) -> str:
-    """The terminal and its run-one-program flag. `which` is shutil.which,
-    injectable for tests."""
-    import shutil
-    which = which or shutil.which
-    for name, form in TERMINALS:
-        if which(name):
-            return form
-    raise RuntimeError("no terminal found (ptyxis, gnome-terminal, konsole, xterm)")
-
-
-MAC_COMMAND = """#!/bin/bash
-# Update MACalendar: this Mac and the iPhone. Double-click to run.
-# Written by `python -m assistant.host.update_all --install-shortcut`.
-cd {repo} || exit 1
-./.venv/bin/python -m assistant.host.update_all
-echo
-read -rp 'Press Enter to close.' _
+#: The Mac's shortcut is a small app (a .command file always opens Terminal).
+#: It starts the update detached and returns at once.
+MAC_APPLET = """do shell script "cd " & quoted form of "{repo}" & " && nohup ./.venv/bin/python -m assistant.host.update_all --background > /dev/null 2>&1 &"
 """
 
 
 def install_mac_shortcut() -> pathlib.Path:
-    """"Update MACalendar.command" on the Mac's Desktop: double-click opens
-    Terminal and runs it. A new file of its own — it never moves or replaces
-    an app (the no-touch rule is about /Applications/MACalendar APPs)."""
-    path = pathlib.Path.home() / "Desktop" / "Update MACalendar.command"
-    path.write_text(MAC_COMMAND.format(repo=shlex.quote(str(REPO))))
-    path.chmod(0o755)
-    return path
+    """"Update MACalendar.app" on the Mac's Desktop, built with osacompile.
+    A new bundle of its own on the Desktop — it never moves or replaces an
+    app in /Applications/MACalendar APPs (the no-touch rule). Replaces the
+    earlier Terminal-opening "Update MACalendar.command"."""
+    if '"' in str(REPO) or "\\" in str(REPO):
+        raise RuntimeError("the checkout's path has a quote or backslash in it")
+    desk = pathlib.Path.home() / "Desktop"
+    app = desk / "Update MACalendar.app"
+    src = log_path().parent / "update-shortcut.applescript"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text(MAC_APPLET.format(repo=REPO))
+    subprocess.run(["osacompile", "-o", str(app), str(src)], check=True, capture_output=True)
+    old = desk / "Update MACalendar.command"
+    if old.exists() and "assistant.host.update_all" in old.read_text():
+        old.unlink()                             # ours, superseded — nothing else is touched
+    return app
 
 
-def install_shortcut(which=None) -> pathlib.Path:
-    """The "Update MACalendar" icon in the app menu (Linux), and the small
-    script it runs. Both are written outside the repo, so the machine's paths
-    never enter it; the script means the shortcut needs no nested quoting."""
+def install_shortcut() -> pathlib.Path:
+    """The "Update MACalendar" icon in the app menu and on the Desktop
+    (Linux), and the small script it runs. Written outside the repo, so the
+    machine's paths never enter it."""
     home = pathlib.Path.home()
     script = home / ".local/share/macalendar/update.sh"
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text(LAUNCHER.format(repo=shlex.quote(str(REPO))))
     script.chmod(0o755)
+    entry = DESKTOP.format(repo=REPO, exec=script)
     path = home / ".local/share/applications/macalendar-update.desktop"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(DESKTOP.format(repo=REPO, exec=f"{terminal_command(which)} {script}"))
-    path.chmod(0o755)
+    for where in (path, home / "Desktop" / "macalendar-update.desktop"):
+        if where.parent.is_dir() or where == path:
+            where.parent.mkdir(parents=True, exist_ok=True)
+            where.write_text(entry)
+            where.chmod(0o755)
     return path
 
 
@@ -295,11 +359,21 @@ def main(argv=None) -> int:
                    "the PC, this Mac and the iPhone on a Mac)")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--install-shortcut", action="store_true")
+    p.add_argument("--background", action="store_true",
+                   help="no window: notifications and a log (what the shortcuts run)")
     a = p.parse_args(argv)
+    if a.background:
+        return run_in_background(lambda: _run(p, a))
     on_mac = sys.platform == "darwin"
     if a.install_shortcut:
         print(f"Installed {install_mac_shortcut() if on_mac else install_shortcut()}")
         return 0
+    return _run(p, a)[1]
+
+
+def _run(p, a) -> tuple[Run, int]:
+    """Parse-free body of main: (the run, its exit code)."""
+    on_mac = sys.platform == "darwin"
     from assistant.config import load_config
     cfg = load_config().update
     want = {x.strip() for x in (a.only or ("mac,iphone" if on_mac else "pc,mac,iphone")).split(",")}
@@ -318,7 +392,7 @@ def main(argv=None) -> int:
                 r.done("iPhone", SKIPPED, "the Mac step did not finish")
             else:
                 update_iphone(cfg, r, local=True)
-        return summary(r)
+        return r, summary(r)
     if "pc" in want:
         update_pc(r)
     if "mac" in want:
@@ -328,7 +402,7 @@ def main(argv=None) -> int:
             r.done("iPhone", SKIPPED, "the Mac step did not finish; the phone is built by the Mac")
         else:
             update_iphone(cfg, r)
-    return summary(r)
+    return r, summary(r)
 
 
 if __name__ == "__main__":
