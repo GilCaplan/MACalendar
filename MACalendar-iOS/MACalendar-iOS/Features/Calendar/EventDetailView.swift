@@ -30,7 +30,18 @@ struct EventDetailView: View {
     @State private var endDefaulted = false
     @State private var seriesCount = 0
     @State private var seriesBusy = false
-    @State private var confirmSeriesDelete = false
+    /// Which events a series edit or delete reaches (DEVQA Q98): asked in
+    /// SeriesScopeSheet, then carried into save() / removeSeries.
+    enum ScopeAsk: String, Identifiable { case change, delete; var id: String { rawValue } }
+    @State private var scopeAsk: ScopeAsk?
+    @State private var chosenSpan: SeriesScopeSheet.Span?
+    @State private var seriesFirst: Date?
+    @State private var seriesLast: Date?
+    /// What may differ between the events of one series: the rest (the date,
+    /// the repeat) belongs to each event or to the whole series.
+    static let partFields: Set<String> = ["title", "start_time", "end_time", "location",
+                                          "attendees", "description", "category",
+                                          "reminder_minutes", "color"]
     @State private var confirmDelete = false
     @State private var errorMessage: String?
     @State private var sharing = false
@@ -192,7 +203,7 @@ struct EventDetailView: View {
                                isSeries: !isNew && !event.recurrence.isEmpty,
                                seriesCount: seriesCount,
                                busy: seriesBusy,
-                               deleteSeries: isNew ? nil : { confirmSeriesDelete = true })
+                               deleteSeries: isNew ? nil : { scopeAsk = .delete })
                 .onChange(of: recurrence) { newValue in
                     // Something being made to repeat is offered an end a
                     // month after it — most repeating things stop. An
@@ -202,19 +213,6 @@ struct EventDetailView: View {
                         recurrenceEnd = RepeatHint.monthAfter(date)
                         endDefaulted = true
                     }
-                }
-                // Never presented on a new event: there is no Delete series
-                // button there to set it.
-                .confirmationDialog("Delete the whole series?",
-                                    isPresented: $confirmSeriesDelete,
-                                    titleVisibility: .visible) {
-                    Button("Delete this and future", role: .destructive) {
-                        removeSeries(futureOnly: true)
-                    }
-                    Button("Delete every instance", role: .destructive) {
-                        removeSeries(futureOnly: false)
-                    }
-                    Button("Cancel", role: .cancel) {}
                 }
                 // The event body. This is where a planned session keeps the
                 // part that matters — "2 × 10 min @ 4:40 — 2 min jog between" —
@@ -274,6 +272,14 @@ struct EventDetailView: View {
             }
             .disabled(isReadOnly)
             .onAppear(perform: loadSeriesCount)
+            // Never asked on a new event: there is no series yet.
+            .sheet(item: $scopeAsk) { ask in
+                let day = ISO8601DateFormatter.yyyyMMdd.date(from: event.date) ?? Date()
+                SeriesScopeSheet(verb: ask == .delete ? "Delete" : "Change", day: day,
+                                 first: seriesFirst ?? day, last: seriesLast ?? day) { span in
+                    if ask == .delete { removeSeries(span) } else { chosenSpan = span; save() }
+                }
+            }
             .navigationTitle(isNew ? "New Event" : "Edit Event")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -341,6 +347,12 @@ struct EventDetailView: View {
 
     private func save() {
         guard !saving else { return }
+        // A content edit to one event of a series: ask how far it reaches
+        // first (DEVQA Q98). A rule change goes to the whole series anyway.
+        if !isNew && !event.recurrence.isEmpty && !ruleChanged && chosenSpan == nil {
+            scopeAsk = .change
+            return
+        }
         // The end is inclusive and may not precede the event: if the date was
         // moved past it, the end moves with it rather than describing a
         // series with no room in it.
@@ -382,6 +394,27 @@ struct EventDetailView: View {
                     // to Inherit. The offline patchEvent path reads the same
                     // convention.
                     fields["reminder_minutes"] = reminderChoice == -1 ? NSNull() : reminderChoice
+                    if let span = chosenSpan, span.scope != "this" {
+                        // More than this one: the hub changes the span (only
+                        // what may differ between events of a series).
+                        var part = fields.filter { Self.partFields.contains($0.key) }
+                        part["scope"] = span.scope
+                        if let f = span.from { part["from"] = f }
+                        if let t = span.to { part["to"] = t }
+                        chosenSpan = nil
+                        do {
+                            _ = try await api.updateSeries(id: event.id, fields: part)
+                        } catch APIError.offline, APIError.badURL {
+                            saving = false
+                            errorMessage = "Changing more than one event needs the server reachable; nothing was changed."
+                            return
+                        }
+                        saving = false
+                        dismiss()
+                        onDismiss?()
+                        return
+                    }
+                    chosenSpan = nil
                     try await api.updateEvent(id: event.id, fields: fields)
                     if ruleChanged {
                         // The rule goes to the whole series — the hint under
@@ -432,6 +465,10 @@ struct EventDetailView: View {
         Task {
             if let s = try? await api.eventSeries(id: event.id) {
                 seriesCount = s.count
+                // The picker's date limits: the series' first and last day.
+                let days = s.instances.compactMap { ISO8601DateFormatter.yyyyMMdd.date(from: $0.date) }
+                seriesFirst = days.min()
+                seriesLast = days.max()
             }
         }
     }
@@ -467,12 +504,12 @@ struct EventDetailView: View {
         }
     }
 
-    private func removeSeries(futureOnly: Bool) {
+    private func removeSeries(_ span: SeriesScopeSheet.Span) {
         seriesBusy = true
         Task {
             defer { seriesBusy = false }
             do {
-                try await api.deleteSeries(id: event.id, futureOnly: futureOnly)
+                try await api.deleteSeries(id: event.id, span: span)
                 dismiss()
                 onDismiss?()
             } catch {

@@ -1232,7 +1232,13 @@ class CalendarWindow(QMainWindow):
             ev_id = event.get("id")
             series_id = event.get("series_id")
 
-            if dialog.delete_series_requested and series_id:
+            if dialog.delete_range and series_id:
+                # Part of a series (DEVQA Q98). Not undoable, like the whole
+                # series: it would mean snapshotting every occurrence.
+                count = self._db.delete_series_range(series_id, *dialog.delete_range)
+                self.refresh_calendar()
+                self.show_toast(f"Deleted {count} events in the series")
+            elif dialog.delete_series_requested and series_id:
                 # Series-wide delete isn't captured for undo (would require
                 # snapshotting every instance) — Cmd+Z after this reaches
                 # further back to the last undoable action instead.
@@ -1306,17 +1312,19 @@ class CalendarWindow(QMainWindow):
                         self.show_toast(f"Updated series \"{dialog.event_data['title']}\" "
                                         f"— {n} events")
                     elif series_id:
-                        msg = QMessageBox(self)
-                        msg.setWindowTitle("Update Recurring Event")
-                        msg.setText("This is a repeating event.")
-                        msg.setInformativeText("Do you want to update only this instance, or the entire series?")
-                        btn_only_this = msg.addButton("Only this instance", QMessageBox.ButtonRole.ActionRole)
-                        btn_series = msg.addButton("Entire series", QMessageBox.ButtonRole.AcceptRole)
-                        msg.addButton(QMessageBox.StandardButton.Cancel)
-                        msg.setDefaultButton(btn_only_this)
-                        msg.exec()
+                        # Just this one, back to a date, forward to a date, or
+                        # all of it (DEVQA Q98).
+                        from assistant.calendar_ui import series_scope
+                        got = series_scope.ask(self, self._db, event, "Change")
+                        scope = got[0] if got else None
 
-                        if msg.clickedButton() == btn_only_this:
+                        if scope == "range":
+                            fields = series_scope.range_fields(dialog.event_data,
+                                                               self._db.RANGE_FIELDS)
+                            n = self._db.update_series_range(series_id, got[1], got[2], **fields)
+                            self.refresh_calendar()
+                            self.show_toast(f"Updated {n} events of \"{dialog.event_data['title']}\"")
+                        elif scope == "this":
                             before = self._event_content_fields(event)
                             after = dict(dialog.event_data)
                             self._db.update_event(ev_id, **after)
@@ -1327,7 +1335,7 @@ class CalendarWindow(QMainWindow):
                             )
                             self.refresh_calendar()
                             self.show_toast(f"Updated this instance of \"{dialog.event_data['title']}\"")
-                        elif msg.clickedButton() == btn_series:
+                        elif scope == "all":
                             # Series-wide update isn't captured for undo either.
                             self._db.update_series(series_id, ev_id, **dialog.event_data)
                             self.refresh_calendar()
