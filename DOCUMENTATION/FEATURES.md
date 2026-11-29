@@ -266,8 +266,9 @@ a phone's command and changed it, both readings. Filter by spoken, typed,
 other prompts or fixed by the hub.
 
 **Where:** `GET /history` (`features/account/history.py`, `routes.py`); the
-Mac's `calendar_ui/history_view.py` in the Account panel. The iPhone's view is
-63c.
+Mac's `calendar_ui/history_view.py` in the Account panel; the iPhone's
+`Views/HistoryView.swift` (Account ▸ History), which shows its last copy,
+labelled, when the hub is away (the backup holds no command memory).
 
 **How:** a read view, not a new log: the command memory (`intent/memory.py`,
 per user, durable) joined with the offline log (each phone reading the hub
@@ -292,7 +293,7 @@ installed a stale app). Devices come from the gitignored `config.yaml`.
 |---|---|---|---|
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
 | backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |
-| hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed | `features/account/history.py`, `calendar_ui/history_view.py` |
+| hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed | `features/account/history.py`, `calendar_ui/history_view.py`, `HistoryView.swift` |
 | backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |
 | UI | [Direct editing & undo](#direct-manipulation-editing--undo) | drag-reschedule/resize, dbl-click create, ⌘Z | views, `window.py` |

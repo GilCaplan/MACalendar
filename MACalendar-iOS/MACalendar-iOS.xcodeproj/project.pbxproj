@@ -158,6 +158,7 @@
 		0BD1A50E08BF047389CF1F14 /* RankerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 190C3AFD04537462C0379672 /* RankerStore.swift */; };
 		97A5E0A7F278B8A043BD277E /* SettingsSearchUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96CB121460B1ADD89CEBF3BD /* SettingsSearchUITests.swift */; };
 		CB0ED70058D85E43A36F6D75 /* UploadSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A68A23DB8A3CDC11E8FEB5A7 /* UploadSheet.swift */; };
+		24BAA35A588E3D9ADC247386 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC4AE00A67A5CF2D209D3CA7 /* HistoryView.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -318,6 +319,7 @@
 		190C3AFD04537462C0379672 /* RankerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankerStore.swift; sourceTree = "<group>"; };
 		96CB121460B1ADD89CEBF3BD /* SettingsSearchUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSearchUITests.swift; sourceTree = "<group>"; };
 		A68A23DB8A3CDC11E8FEB5A7 /* UploadSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadSheet.swift; sourceTree = "<group>"; };
+		DC4AE00A67A5CF2D209D3CA7 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -536,6 +538,7 @@
 				AA00009F00000000000000B1 /* CategoriesView.swift */,
 				AA00009C00000000000000B1 /* AssistantIcons.swift */,
 				A68A23DB8A3CDC11E8FEB5A7 /* UploadSheet.swift */,
+				DC4AE00A67A5CF2D209D3CA7 /* HistoryView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -972,6 +975,7 @@
 				A5167AC0EEA5BBA184D38C2D /* RankerEngine.swift in Sources */,
 				0BD1A50E08BF047389CF1F14 /* RankerStore.swift in Sources */,
 				CB0ED70058D85E43A36F6D75 /* UploadSheet.swift in Sources */,
+				24BAA35A588E3D9ADC247386 /* HistoryView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
