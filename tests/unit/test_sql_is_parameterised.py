@@ -58,6 +58,9 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/db/events.py::EventsMixin.update_event": (
         "set_clause built from allowed column-name whitelist"
     ),
+    "assistant/db/events.py::EventsMixin.update_series_range": (
+        "set_clause built from the RANGE_FIELDS column whitelist"
+    ),
     "assistant/db/events.py::EventsMixin.update_series": (
         "set_clause built from allowed common column-name whitelist"
     ),

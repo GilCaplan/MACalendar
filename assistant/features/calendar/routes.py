@@ -364,6 +364,29 @@ def series_get(event_id: int):
     })
 
 
+#: How much of a series an edit or a delete reaches (DEVQA Q98).
+SCOPES = ("all", "this", "range")
+_EARLIEST, _LATEST = "0001-01-01", "9999-12-31"
+
+
+def _scope_range(scope: str, event: dict, frm, to):
+    """(from, to) dates for a scoped edit or delete, or an error message.
+    `this` is the occurrence's own day; `range` takes ISO dates, either end
+    open ("back to X" is from=X to=this day, "forward to Y" from=this day
+    to=Y). Messages are fixed text: nothing the caller sent is repeated."""
+    day = str(event.get("date") or "")
+    if scope == "this":
+        return (day, day), None
+    try:
+        lo = datetime.date.fromisoformat(frm).isoformat() if frm else _EARLIEST
+        hi = datetime.date.fromisoformat(to).isoformat() if to else _LATEST
+    except (TypeError, ValueError):
+        return None, "from and to must be dates, YYYY-MM-DD"
+    if lo > hi:
+        return None, "from must not be after to"
+    return (lo, hi), None
+
+
 @blueprint.patch("/events/<int:event_id>/series")
 def series_update(event_id: int):
     """Edit the SERIES through one of its instances.
@@ -391,6 +414,28 @@ def series_update(event_id: int):
     if base and str(event.get("updated_at") or "") not in ("", base):
         return jsonify({"error": "Event changed on the Mac since you edited it",
                         "code": 409, "current": sharing.present(event)}), 409
+
+    scope = str(data.pop("scope", "all") or "all")
+    frm, to = data.pop("from", None), data.pop("to", None)
+    if scope not in SCOPES:
+        return jsonify({"error": "scope must be one of " + "|".join(SCOPES), "code": 400}), 400
+    if scope != "all":
+        # Part of a series (DEVQA Q98): content only; the shape is whole-series.
+        series_id = _series_id_of(event)
+        if series_id is None:
+            return jsonify({"error": "This event does not repeat", "code": 400}), 400
+        span, err = _scope_range(scope, event, frm, to)
+        if err:
+            return jsonify({"error": err, "code": 400}), 400
+        try:
+            db.update_series_range(series_id, span[0], span[1], **data)
+        except ValueError:
+            return jsonify({"error": "only title, times, place, description, colour, "
+                                     "category and reminder can change for part of a "
+                                     "series", "code": 400}), 400
+        instances = sharing.present(db.get_series_events(series_id))
+        return jsonify({"series_id": sharing.public_id(series_id), "count": len(instances),
+                        "instances": instances})
 
     cadence = str(data.get("recurrence", event.get("recurrence") or "")).strip()
     if cadence and cadence not in ("daily", "weekly", "monthly", "yearly"):
@@ -421,7 +466,8 @@ def series_update(event_id: int):
 
 @blueprint.delete("/events/<int:event_id>/series")
 def series_delete(event_id: int):
-    """Delete the whole series, or `?scope=future` for this one and later.
+    """Delete the whole series, `?scope=future` for this one and later,
+    `?scope=this` for just this one, or `?scope=range&from=&to=` (DEVQA Q98).
 
     `scope=future` is the one people actually want when a weekly thing stops:
     the instances already gone by are a record of what happened.
@@ -436,10 +482,19 @@ def series_delete(event_id: int):
     if series_id is None:
         db.delete_event(rid)
         return jsonify({"deleted": 1, "series_id": None})
-    if request.args.get("scope") == "future":
+    scope = request.args.get("scope") or "all"
+    if scope == "future":
         removed = db.delete_series_from(series_id, str(event.get("date") or ""))
-    else:
+    elif scope == "all":
         removed = db.delete_series(series_id)
+    elif scope in ("this", "range"):
+        # Part of a series (DEVQA Q98): this one, back to X, or forward to Y.
+        span, err = _scope_range(scope, event, request.args.get("from"), request.args.get("to"))
+        if err:
+            return jsonify({"error": err, "code": 400}), 400
+        removed = db.delete_series_range(series_id, span[0], span[1])
+    else:
+        return jsonify({"error": "scope must be all|future|this|range", "code": 400}), 400
     return jsonify({"deleted": removed, "series_id": sharing.public_id(series_id)})
 
 

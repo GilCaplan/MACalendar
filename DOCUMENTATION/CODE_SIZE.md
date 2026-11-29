@@ -1,15 +1,15 @@
 # Code size, by category
 
-<!-- code-stats: {"total_files": 1009, "total_lines": 259370} -->
+<!-- code-stats: {"total_files": 1010, "total_lines": 259598} -->
 **Generated — do not edit by hand.** The pre-commit hook (`python -m scripts.code_stats --install-hook`) rewrites this whenever the numbers move, so it describes the commit it ships in. By hand: `python -m scripts.code_stats --write`; `--check` says whether it is current, and `tests/unit/test_code_size.py` fails once it is more than 2% out.
 
-**259,370 lines of source across 1009 files.** Of that, **153,232 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
+**259,598 lines of source across 1010 files.** Of that, **153,337 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
 
 | category | files | lines |
 |---|---:|---:|
-| Test code | 318 | 57,952 |
+| Test code | 319 | 58,075 |
 | iOS application | 162 | 50,101 |
-| Actions, storage & domain (DB, config, observance, .ics) | 210 | 34,377 |
+| Actions, storage & domain (DB, config, observance, .ics) | 210 | 34,482 |
 | Mac application (calendar GUI) | 51 | 30,072 |
 | Engine experiments & boards (not in the answer path) | 73 | 24,648 |
 | Engine (the brain, shipped path) | 62 | 22,131 |
@@ -20,13 +20,13 @@
 | Model / Ollama code | 12 | 3,265 |
 | API server (the front door) | 7 | 2,445 |
 | Launch scripts | 7 | 1,332 |
-| **TOTAL** | **1009** | **259,370** |
+| **TOTAL** | **1010** | **259,598** |
 
 ### By language
 
 | | files | lines |
 |---|---:|---:|
-| Python | 825 | 204,413 |
+| Python | 826 | 204,641 |
 | Swift | 170 | 53,764 |
 | shell | 12 | 994 |
 | launch script | 2 | 199 |
@@ -34,7 +34,7 @@
 Not counted above, and deliberately so:
 
 - **Data** — the utterance corpus, fitted weights and fixtures: 346,072 lines across 402 files. Bigger than the code, and not written by hand.
-- **Prose** — markdown and the published HTML explainers: 54,677 lines across 131 files.
+- **Prose** — markdown and the published HTML explainers: 54,695 lines across 131 files.
 
 ### How the categories are drawn
 
