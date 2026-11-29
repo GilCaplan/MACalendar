@@ -91,22 +91,118 @@ def test_a_device_not_configured_is_skipped():
     assert [s for _, s, _ in r.results] == [ua.SKIPPED, ua.SKIPPED]
 
 
-def test_the_summary_fails_only_on_a_real_failure(capsys):
+def test_the_summary_exit_code_says_failed_needs_you_or_fine(capsys):
+    """1 failed, 2 needs you, 0 fine: the background run opens the log on
+    anything but 0, because then there is something to read."""
     r = ua.Run(dry=True)
-    r.results = [("PC", ua.OK, "x"), ("iPhone", ua.NEEDS_YOU, "unlock")]
+    r.results = [("PC", ua.OK, "x")]
     assert ua.summary(r) == 0
+    r.results.append(("iPhone", ua.NEEDS_YOU, "unlock"))
+    assert ua.summary(r) == 2
     assert "Needs you: iPhone" in capsys.readouterr().out
     r.results.append(("Mac", ua.FAILED, "boom"))
     assert ua.summary(r) == 1
 
 
-def test_the_shortcut_is_written_outside_the_repo(tmp_path, monkeypatch):
+def test_the_pc_shortcut_runs_in_the_background_with_no_terminal(tmp_path, monkeypatch):
     monkeypatch.setattr(ua.pathlib.Path, "home", lambda: tmp_path)
+    (tmp_path / "Desktop").mkdir()
     path = ua.install_shortcut()
-    assert path.is_relative_to(tmp_path) and "assistant.host.update_all" in path.read_text()
+    script = tmp_path / ".local/share/macalendar/update.sh"
+    entry = path.read_text()
+    assert path.is_relative_to(tmp_path)
+    assert f"Exec={script}" in entry and "Terminal=false" in entry
+    assert "--background" in script.read_text()
+    assert (tmp_path / "Desktop/macalendar-update.desktop").read_text() == entry
+
+
+class _Notes:
+    def __init__(self, monkeypatch, tmp_path):
+        self.sent, self.opened = [], []
+        monkeypatch.setattr(ua, "log_path", lambda: tmp_path / "update.log")
+        monkeypatch.setattr(ua, "notify", lambda t, b: self.sent.append((t, b)))
+        monkeypatch.setattr(ua, "open_file", lambda p: self.opened.append(p))
+
+
+def _ran(*results):
+    r = ua.Run(dry=True)
+    r.results = list(results)
+    return r
+
+
+def test_a_clean_background_run_only_notifies(tmp_path, monkeypatch):
+    n = _Notes(monkeypatch, tmp_path)
+
+    def run():
+        print("step output")
+        return _ran(("PC", ua.OK, "x"), ("Mac", ua.OK, "y")), 0
+    assert ua.run_in_background(run) == 0
+    assert n.sent[0][0] == "Updating MACalendar"
+    assert n.sent[-1] == ("MACalendar is up to date",
+                          "PC OK · Mac OK. Reopen open MACalendar windows.")
+    assert not n.opened and "step output" in (tmp_path / "update.log").read_text()
+
+
+def test_a_background_run_that_needs_you_opens_the_log(tmp_path, monkeypatch):
+    n = _Notes(monkeypatch, tmp_path)
+    assert ua.run_in_background(lambda: (_ran(("iPhone", ua.NEEDS_YOU, "unlock")), 2)) == 2
+    assert n.sent[-1][0] == "MACalendar update needs you"
+    assert n.opened == [tmp_path / "update.log"]
+
+
+def test_a_crash_in_the_background_is_said_not_swallowed(tmp_path, monkeypatch):
+    n = _Notes(monkeypatch, tmp_path)
+
+    def run():
+        raise RuntimeError("no config")
+    assert ua.run_in_background(run) == 1
+    assert "no config" in (tmp_path / "update.log").read_text() and n.opened
+
+
+def test_a_second_click_while_one_runs_does_not_start_another(tmp_path, monkeypatch):
+    import fcntl
+    n = _Notes(monkeypatch, tmp_path)
+    held = open(tmp_path / "update.lock", "w")
+    fcntl.flock(held, fcntl.LOCK_EX)
+    ran = []
+    assert ua.run_in_background(lambda: ran.append(1)) == 0
+    assert not ran and n.sent == [("MACalendar update", "An update is already running.")]
+
+
+def test_the_mac_applet_starts_the_update_detached():
+    src = ua.MAC_APPLET.format(repo="CHECKOUT")
+    assert "--background" in src and "nohup" in src and src.rstrip().endswith('&"')
 
 
 @pytest.mark.parametrize("only", ["pc,cloud", "everything"])
 def test_unknown_devices_are_refused(only):
     with pytest.raises(SystemExit):
         ua.main(["--only", only, "--dry-run"])
+
+
+def test_the_pc_checklist_says_to_reopen_the_windows():
+    """Only the services restart; an open calendar or thinking card keeps the
+    old code until it is reopened (CLAUDE.md: the API reloads itself, nothing else does)."""
+    assert "reopen" in ua.CHECKS["PC"]
+
+
+def test_on_the_mac_it_updates_that_mac_and_builds_the_phone_here(monkeypatch):
+    """No SSH and no runner on the Mac itself: the shortcut already runs in
+    the logged-in session signing needs."""
+    r = Fake([("devicectl", 0, "BUILD_OK\nINSTALL_OK\n")])
+    ua.update_this_mac(r)
+    ua.update_iphone(_cfg(mac_host=""), r, local=True)
+    assert [s for _, s, _ in r.results] == [ua.OK, ua.OK]
+    assert any("--existing update" in c for c in r.cmds)
+    assert not any(c.startswith("ssh ") for c in r.cmds)
+
+
+def test_the_mac_default_is_this_mac_and_the_phone(monkeypatch, capsys):
+    monkeypatch.setattr(ua.sys, "platform", "darwin")
+    calls = []
+    monkeypatch.setattr(ua, "update_this_mac", lambda r: calls.append("mac") or r.done("Mac", ua.OK, "x"))
+    monkeypatch.setattr(ua, "update_iphone", lambda cfg, r, local=False: calls.append(("iphone", local))
+                        or r.done("iPhone", ua.OK, "x"))
+    monkeypatch.setattr(ua, "update_pc", lambda r: calls.append("pc"))
+    assert ua.main(["--dry-run"]) == 0
+    assert calls == ["mac", ("iphone", True)]
