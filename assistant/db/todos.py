@@ -7,6 +7,7 @@ import json
 import sqlite3
 
 from assistant.db.common import _memory_feedback, _utcnow_iso
+from assistant.db.like import LIKE_ESCAPE, like_pattern
 
 
 class TodosMixin:
@@ -47,11 +48,15 @@ class TodosMixin:
 
     def search_todos(self, q: str, limit: int = 50) -> list[dict]:
         """Substring match over title/notes; open tasks first, then done."""
-        like = f"%{q}%"
+        try:
+            like = like_pattern(q)
+        except ValueError:
+            return []
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM todos WHERE title LIKE ? OR notes LIKE ? "
-                "ORDER BY completed, position LIMIT ?",
+                "SELECT * FROM todos WHERE title LIKE ? " + LIKE_ESCAPE
+                + " OR notes LIKE ? " + LIKE_ESCAPE
+                + " ORDER BY completed, position LIMIT ?",
                 (like, like, limit)).fetchall()
         return [dict(r) for r in rows]
 
@@ -459,7 +464,15 @@ class TodosMixin:
         """Remove a tag from the palette and strip it from every todo."""
         with self._conn() as conn:
             conn.execute("DELETE FROM todo_tags WHERE name = ?", (name,))
-            rows = conn.execute("SELECT id, tags FROM todos WHERE tags LIKE ?", (f"%{name}%",)).fetchall()
+            try:
+                pattern = like_pattern(name)
+            except ValueError:
+                rows = conn.execute("SELECT id, tags FROM todos").fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, tags FROM todos WHERE tags LIKE ? " + LIKE_ESCAPE,
+                    (pattern,),
+                ).fetchall()
             for r in rows:
                 tags = self._decode_tags({"tags": r["tags"]})["tags"]
                 kept = [t for t in tags if t.lower() != name.lower()]
