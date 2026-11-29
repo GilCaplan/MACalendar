@@ -384,8 +384,17 @@ def start_pending_retry_loop(run_transcript, interval: float = 30.0) -> None:
     _threading.Thread(target=_loop, daemon=True, name="pending-retry").start()
 
 
+# The largest request body the API reads at all (413 beyond it), so one
+# request cannot make it hold an unbounded upload in memory. Generous on
+# purpose: a replica's 500-row sync push with to-do attachments, or several
+# Ranker screenshots, are legitimate and large. Routes that take a single
+# file keep their own tighter caps (flashcard import 5 MB, vocab 5 MB).
+MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     _no_bg = os.environ.get("MACALENDAR_NO_WARMUP") == "1"   # tests
     # Under --reload, Werkzeug runs this module twice: once in the watcher that
     # does nothing but restart the child, and once in the child that serves. The

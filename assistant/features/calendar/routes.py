@@ -195,8 +195,8 @@ def events_list():
         # every calendar this viewer can see — their own, anyone sharing with
         # them, and (the admin) anyone toggled into his view (DEVQA Q65)
         rows = sharing.gather(fetch, sort_key=sharing.event_order)
-    except ValueError as e:
-        return jsonify({"error": str(e), "code": 400}), 400
+    except ValueError:
+        return jsonify({"error": "dates must be YYYY-MM-DD", "code": 400}), 400
 
     from assistant.engine.label.title_icons import attach
     from assistant.notify import annotate
