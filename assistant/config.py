@@ -599,6 +599,17 @@ class DeviceConfig(BaseModel):
     platform: str = ""
 
 
+class UpdateConfig(BaseModel):
+    """Where "Update everything" reaches (TASKS 77). Per machine, in the
+    gitignored config.yaml; empty means skip that device."""
+    mac_host: str = ""              # user@address of the Mac (Tailscale), "" = no Mac
+    mac_key: str = "~/.ssh/id_ed25519_mac"
+    mac_checkout: str = ""          # the Mac's MACalendar checkout
+    mac_python: str = "python3.11"  # what stage one picks on the Mac
+    iphone_build_id: str = ""       # xcodebuild destination id (the phone's UDID)
+    iphone_device_id: str = ""      # devicectl device id
+
+
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
     stt_engine: Literal["whisper", "mlx", "google"] = "whisper"
@@ -643,6 +654,7 @@ class AppConfig(BaseModel):
     notifications: NotificationsConfig = NotificationsConfig()
     jude: JudeConfig = JudeConfig()
     device: DeviceConfig = DeviceConfig()
+    update: UpdateConfig = UpdateConfig()
 
     @field_validator("confirmation_level")
     @classmethod

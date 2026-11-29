@@ -456,6 +456,7 @@ ships its own routes; `assistant/features/CONVENTION.md` is how to add one
 | Pairing by QR or Wi-Fi: codes, discovery, this machine's name and addresses | `pairing/` — `codes.py`, `discovery.py`, `addresses.py` (`server_name`, `candidate_urls`), `routes.py` (`/devices/pair`) |
 | Replication between the hub and its replicas | `sync/hub.py` — `pull`, `apply_push`; `sync/changelog.py` — `upsert`; `sync/replica.py`; the contract in `sync/ARCHITECTURE.md` |
 | Lending this machine's model to others (Q70) | `model_hosts/` — `router.py`, `store.py`, `routes.py` |
+| Update everything: PC, Mac, iPhone (TASKS 77) | `host/update_all.py` — `update_pc`, `update_mac`, `update_iphone`, `summary`, `install_shortcut` |
 
 ## Outside calendars and `.ics`
 
