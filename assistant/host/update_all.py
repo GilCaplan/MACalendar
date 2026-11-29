@@ -139,14 +139,34 @@ def update_mac(cfg, r: Run) -> None:
 
 # -- the iPhone --------------------------------------------------------------------
 
-def iphone_job(checkout: str, build_id: str, device_id: str) -> str:
+#: A build that prints nothing for this long is stuck, not slow: a clean
+#: build logs steadily. Seen 2026-11-30: xcodebuild sat 20 minutes in Xcode's
+#: plug-in scan, blocked on a file's date, with an empty log; killed and run
+#: again it built. So a stall is killed and retried once, then said.
+BUILD_IDLE_LIMIT = 300
+
+
+def iphone_job(checkout: str, build_id: str, device_id: str,
+               idle_limit: int = BUILD_IDLE_LIMIT, tick: int = 10) -> str:
     """Build the phone app clean from `checkout` and install it: run on a Mac."""
+    log = "/tmp/mc-update-build.log"
     return (f"cd {checkout}/MACalendar-iOS || exit 3\n"
-            "xcodebuild -project MACalendar-iOS.xcodeproj -scheme MACalendar-iOS "
+            "build() {\n"
+            "  xcodebuild -project MACalendar-iOS.xcodeproj -scheme MACalendar-iOS "
             f"-configuration Debug -destination id={build_id} "
-            "-derivedDataPath /tmp/mc-update-dd -allowProvisioningUpdates clean build "
-            "> /tmp/mc-update-build.log 2>&1 || { grep -m5 'error:' /tmp/mc-update-build.log; "
-            "echo BUILD_FAILED; exit 4; }\n"
+            f"-derivedDataPath /tmp/mc-update-dd -allowProvisioningUpdates clean build > {log} 2>&1 &\n"
+            "  P=$!; last=-1; idle=0\n"
+            "  while kill -0 $P 2>/dev/null; do\n"
+            f"    sleep {int(tick)}; n=$(wc -c < {log})\n"
+            f"    if [ \"$n\" = \"$last\" ]; then idle=$((idle+{int(tick)})); else idle=0; last=$n; fi\n"
+            f"    if [ $idle -ge {int(idle_limit)} ]; then kill $P; wait $P 2>/dev/null; return 99; fi\n"
+            "  done\n"
+            "  wait $P\n"
+            "}\n"
+            "build; rc=$?\n"
+            "if [ $rc = 99 ]; then echo BUILD_STALLED_RETRYING; build; rc=$?; fi\n"
+            "if [ $rc = 99 ]; then echo BUILD_STALLED; exit 6; fi\n"
+            f"if [ $rc != 0 ]; then grep -m5 'error:' {log}; echo BUILD_FAILED; exit 4; fi\n"
             "echo BUILD_OK\n"
             "xcrun devicectl device install app --device "
             f"{device_id} /tmp/mc-update-dd/Build/Products/Debug-iphoneos/"
@@ -171,6 +191,11 @@ def update_iphone(cfg, r: Run, *, local: bool = False) -> None:
     out = got.stdout or ""
     if "INSTALL_OK" in out or r.dry:
         return r.done("iPhone", OK, "built and installed")
+    lines = set(out.splitlines())
+    if "BUILD_STALLED" in lines:
+        return r.done("iPhone", NEEDS_YOU, "Xcode stalled twice on the Mac before building "
+                      "anything. Open Xcode on the Mac once (it may be showing a question), "
+                      "then run Update again with --only iphone.")
     if "BUILD_FAILED" in out:
         return r.done("iPhone", FAILED, "the app did not build:\n" + out[-1200:])
     if "INSTALL_FAILED" in out:
