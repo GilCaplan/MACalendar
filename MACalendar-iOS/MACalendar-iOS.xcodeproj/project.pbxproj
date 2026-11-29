@@ -157,6 +157,7 @@
 		A5167AC0EEA5BBA184D38C2D /* RankerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0769C750C0D30943A11D674 /* RankerEngine.swift */; };
 		0BD1A50E08BF047389CF1F14 /* RankerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 190C3AFD04537462C0379672 /* RankerStore.swift */; };
 		97A5E0A7F278B8A043BD277E /* SettingsSearchUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96CB121460B1ADD89CEBF3BD /* SettingsSearchUITests.swift */; };
+		CB0ED70058D85E43A36F6D75 /* UploadSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A68A23DB8A3CDC11E8FEB5A7 /* UploadSheet.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -316,6 +317,7 @@
 		F0769C750C0D30943A11D674 /* RankerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankerEngine.swift; sourceTree = "<group>"; };
 		190C3AFD04537462C0379672 /* RankerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankerStore.swift; sourceTree = "<group>"; };
 		96CB121460B1ADD89CEBF3BD /* SettingsSearchUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSearchUITests.swift; sourceTree = "<group>"; };
+		A68A23DB8A3CDC11E8FEB5A7 /* UploadSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadSheet.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -533,6 +535,7 @@
 				AA00009E00000000000000B1 /* AssistantReviewView.swift */,
 				AA00009F00000000000000B1 /* CategoriesView.swift */,
 				AA00009C00000000000000B1 /* AssistantIcons.swift */,
+				A68A23DB8A3CDC11E8FEB5A7 /* UploadSheet.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -968,6 +971,7 @@
 				135421C46A8B662E6B1F6A41 /* RankerRecipeView.swift in Sources */,
 				A5167AC0EEA5BBA184D38C2D /* RankerEngine.swift in Sources */,
 				0BD1A50E08BF047389CF1F14 /* RankerStore.swift in Sources */,
+				CB0ED70058D85E43A36F6D75 /* UploadSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
