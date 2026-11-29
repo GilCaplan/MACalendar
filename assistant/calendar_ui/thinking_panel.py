@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import html as _html
+import logging
 import time as _time
 
 from PyQt6.QtCore import (
@@ -72,6 +73,8 @@ _STAGE_ICONS = {
     "llm": "llm", "validate": "validate", "execute": "execute",
     "verify": "verify", "done": "done", "error": "error",
 }
+
+logger = logging.getLogger(__name__)
 
 
 def _fmt_ms(ms: int) -> str:
@@ -1088,7 +1091,10 @@ class QuickFixDialog(QDialog):
             from assistant.stt.vocab import get_vocab
             get_vocab().add_alias(self._wrong, right)
         except Exception:
-            pass
+            # The person's correction is lost if this fails, so it is never
+            # silent (TASKS 58; found by the delegated sweep 2026-11-29).
+            logger.warning("Could not save the vocabulary fix for a misheard word",
+                           exc_info=True)
         self.accept()
 
 
@@ -2169,7 +2175,9 @@ class ThinkingPanel(QFrame):
             from assistant.intent.memory import get_memory
             get_memory().set_feedback(int(result["memory_id"]), value)
         except Exception:
-            pass
+            # The person's verdict on a command is lost if this fails (TASKS 58).
+            logger.warning("Could not save feedback %r on command %r", value,
+                           result.get("memory_id"), exc_info=True)
 
     # ------------------------------------------------------------ presence
 
