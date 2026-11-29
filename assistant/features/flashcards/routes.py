@@ -32,6 +32,7 @@ from assistant.features.flashcards.store import FlashcardError, FlashcardStore
 blueprint = Blueprint("flashcards", __name__)
 
 FORMAT_MD = os.path.join(os.path.dirname(__file__), "FORMAT.md")
+MAX_IMPORT_BYTES = 5 * 1024 * 1024
 
 
 def _store() -> FlashcardStore:
@@ -189,8 +190,11 @@ def import_set():
     store = _store()
     f = request.files.get("file")
     if f is not None:
+        raw = f.read(MAX_IMPORT_BYTES + 1)
+        if len(raw) > MAX_IMPORT_BYTES:
+            return _bad(ValueError("Import file is too large."), 413)
         mode = request.form.get("mode", "replace")
-        return jsonify({"imported": store.import_file(f.filename or "set.yaml", f.read(), mode=mode)})
+        return jsonify({"imported": store.import_file(f.filename or "set.yaml", raw, mode=mode)})
     d = _body()
     doc = d.get("doc")
     if doc is None and d.get("yaml"):
