@@ -62,6 +62,7 @@ struct VoiceButton: View {
     @State private var hintTask: Task<Void, Never>?
     /// Typing instead of speaking (Gil, 2026-10-01): the sheet, and its text.
     @State private var typing = false
+    @State private var uploading = false
     @State private var typed = ""
 
     var body: some View {
@@ -70,7 +71,27 @@ struct VoiceButton: View {
         // (Gil, 2026-10-01: intuitive without taking too much space).
         micWithChips
             .overlay(alignment: .bottomLeading) { keyboardButton.offset(x: -10, y: 6) }
+            .overlay(alignment: .bottomTrailing) { uploadButton.offset(x: 10, y: 6) }
             .sheet(isPresented: $typing) { typeSheet }
+            .sheet(isPresented: $uploading) { UploadSheet().environmentObject(api) }
+    }
+
+    /// Upload events and to-dos from a JSON file (TASKS 68) — the "+" on the
+    /// mic's other edge, the same small badge as the keyboard.
+    private var uploadButton: some View {
+        Button { uploading = true } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(.primary)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(.regularMaterial))
+                .overlay(Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 0.5))
+                .shadow(radius: 1.5)
+                .frame(width: 40, height: 40)
+                .contentShape(Circle())
+        }
+        .accessibilityIdentifier("upload-button")
+        .accessibilityLabel("Upload events and to-dos")
     }
 
     /// Type a command instead of saying it — everything after is the spoken
