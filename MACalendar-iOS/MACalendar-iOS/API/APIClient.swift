@@ -207,7 +207,7 @@ class APIClient: ObservableObject {
     /// hub, and the brain that reads a command into it. An allow-list on
     /// purpose — a route nobody listed waits on the phone, which is safe; a
     /// deny-list would let a forgotten one write to a copy that never syncs.
-    static let backupReadWrite = ["/events", "/todos", "/tags", "/timers", "/timer_sessions", "/counters",
+    static let backupReadWrite = ["/events", "/todos", "/upload", "/tags", "/timers", "/timer_sessions", "/counters",
                                   "/counter_presses", "/courses", "/assignments", "/workout",
                                   "/voice", "/offline", "/pending"]
     /// Read there, written only on the main server (each has a store of its own).
@@ -2768,6 +2768,30 @@ enum APIError: LocalizedError {
               let sentence = obj["error"] as? String
         else { return nil }
         return sentence
+    }
+}
+
+// MARK: - JSON upload (TASKS 68)
+
+extension APIClient {
+    /// POST /upload and say, in a line or two, what the hub did. Offline it is
+    /// queued (`mutate`), which is safe: the hub skips items it already has.
+    func uploadItems(_ doc: [String: Any]) async -> String {
+        do {
+            guard let data = try await mutate("/upload", method: "POST", body: doc) else {
+                return "Saved on this phone; it uploads when the server is back."
+            }
+            let got = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            var lines = ["\(got["created"] as? Int ?? 0) added, \(got["skipped"] as? Int ?? 0) already there, "
+                         + "\(got["errors"] as? Int ?? 0) with problems."]
+            for r in (got["results"] as? [[String: Any]]) ?? [] where (r["status"] as? String) == "error" {
+                let kind = (r["kind"] as? String) == "event" ? "Event" : "To-do"
+                lines.append("\(kind) \((r["index"] as? Int ?? 0) + 1): \(r["error"] as? String ?? "")")
+            }
+            return lines.joined(separator: "\n")
+        } catch {
+            return "Not uploaded: \(error.localizedDescription)"
+        }
     }
 }
 
