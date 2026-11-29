@@ -37,6 +37,8 @@ FEEDBACK_CORRECTED = "corrected"
 FEEDBACK_REJECTED = "rejected"
 FEEDBACK_SKIPPED = "skipped"     # dismissed from the review list without a verdict
 
+INPUTS = ("voice", "text")
+
 # How long after a voice command an edit/delete of the created record still
 # counts as feedback on that command.
 FEEDBACK_WINDOW_SEC = 24 * 3600
@@ -80,7 +82,9 @@ CREATE TABLE IF NOT EXISTS examples (
     -- number and there was previously no way to ask, afterwards, whether the
     -- threshold was in the right place: the score was computed, used, and
     -- discarded on every command.
-    confidence    REAL    NOT NULL DEFAULT -1
+    confidence    REAL    NOT NULL DEFAULT -1,
+    device        TEXT    NOT NULL DEFAULT '',
+    input         TEXT    NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS example_records (
     example_id   INTEGER NOT NULL,
@@ -168,6 +172,10 @@ class CommandMemory:
         existing = {r[1] for r in c.execute("PRAGMA table_info(examples)")}
         if "confidence" not in existing:
             c.execute("ALTER TABLE examples ADD COLUMN confidence REAL NOT NULL DEFAULT -1")
+        if "device" not in existing:
+            c.execute("ALTER TABLE examples ADD COLUMN device TEXT NOT NULL DEFAULT ''")
+        if "input" not in existing:
+            c.execute("ALTER TABLE examples ADD COLUMN input TEXT NOT NULL DEFAULT ''")
         existing_records = {r[1] for r in c.execute("PRAGMA table_info(example_records)")}
         if "action_index" not in existing_records:
             c.execute("ALTER TABLE example_records ADD COLUMN action_index INTEGER NOT NULL DEFAULT -1")
@@ -199,7 +207,8 @@ class CommandMemory:
                parse_path: str = "", actions: Iterable[tuple[str, Any]] = (),
                result: str = "", success: bool = True, llm_ms: int = 0,
                total_ms: int = 0, records: Iterable[tuple[str, int, str, int]] = (),
-               confidence: float = -1.0, before: dict | None = None) -> int:
+               confidence: float = -1.0, before: dict | None = None,
+               device: str = "") -> int:
         """Store one command. ``actions`` = (action_name, intent|dict) pairs.
 
         ``records`` = (record_type, record_id, action, action_index) for rows
@@ -222,11 +231,11 @@ class CommandMemory:
         with self._lock, self._conn() as c:
             cur = c.execute(
                 "INSERT INTO examples (ts, source, raw_transcript, transcript, parse_path, "
-                "actions_json, result, success, llm_ms, total_ms, confidence) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "actions_json, result, success, llm_ms, total_ms, confidence, device) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (time.time(), source, raw_transcript or transcript, transcript, parse_path,
                  json.dumps(acts, ensure_ascii=False), result, int(success), llm_ms, total_ms,
-                 float(confidence)),
+                 float(confidence), device or ""),
             )
             ex_id = int(cur.lastrowid)
             for rtype, rid, action, action_index in records:
@@ -264,6 +273,14 @@ class CommandMemory:
                 (feedback, json.dumps(correction, ensure_ascii=False) if correction is not None else None,
                  notes, notes, example_id),
             )
+            return cur.rowcount > 0
+
+    def set_input(self, example_id: int, input: str) -> bool:
+        """Tag how a command arrived ('voice' or 'text')."""
+        if input not in INPUTS:
+            raise ValueError(f"bad input value {input!r}")
+        with self._lock, self._conn() as c:
+            cur = c.execute("UPDATE examples SET input=? WHERE id=?", (input, example_id))
             return cur.rowcount > 0
 
     def feedback_for_record(self, record_type: str, record_id: int, feedback: str,
@@ -445,6 +462,49 @@ class CommandMemory:
         with self._conn() as c:
             rows = c.execute("SELECT * FROM examples ORDER BY ts DESC LIMIT ?", (limit,)).fetchall()
         return [self._row_to_dict(r) for r in rows]
+
+    def history(self, since_ts: float, limit: int = 200) -> list[dict[str, Any]]:
+        """Non-test commands since ``since_ts`` (newest first) with affected records."""
+        clamped = max(1, min(int(limit), 500))
+        cutoff = float(since_ts)
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT id, ts, source, device, input, transcript, result, success, feedback "
+                "FROM examples WHERE ts >= ? AND COALESCE(source, '') != 'test' "
+                "ORDER BY ts DESC, id DESC LIMIT ?",
+                (cutoff, clamped),
+            ).fetchall()
+            rec_rows = c.execute(
+                "SELECT example_id, record_type, record_id, action, before_json "
+                "FROM example_records WHERE example_id IN ("
+                "SELECT id FROM examples WHERE ts >= ? AND COALESCE(source, '') != 'test' "
+                "ORDER BY ts DESC, id DESC LIMIT ?"
+                ") ORDER BY action_index, rowid",
+                (cutoff, clamped),
+            ).fetchall()
+        by_example: dict[int, list[dict[str, Any]]] = {}
+        for rec in rec_rows:
+            by_example.setdefault(int(rec["example_id"]), []).append({
+                "record_type": rec["record_type"],
+                "record_id": rec["record_id"],
+                "action": rec["action"],
+                "before_json": rec["before_json"],
+            })
+        return [
+            {
+                "id": r["id"],
+                "ts": r["ts"],
+                "source": r["source"],
+                "device": r["device"],
+                "input": r["input"],
+                "transcript": r["transcript"],
+                "result": r["result"],
+                "success": bool(r["success"]),
+                "feedback": r["feedback"],
+                "records": by_example.get(int(r["id"]), []),
+            }
+            for r in rows
+        ]
 
     def get(self, example_id: int) -> dict[str, Any] | None:
         with self._conn() as c:
