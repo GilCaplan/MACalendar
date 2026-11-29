@@ -392,6 +392,13 @@ struct CalendarTabView: View {
     /// Bumped by every loadMonth(); only the newest one's answers are drawn.
     @State private var monthLoadGeneration = 0
 
+    /// THE RULE for `monthEvents` (TASKS 65): it must hold every day that ANY
+    /// view of this tab can draw — the month grid's edge days and a week that
+    /// straddles a month edge included — so it is always the viewed month AND
+    /// the month either side (a week or a grid edge can never reach further).
+    /// `tests/unit/test_ios_week_month_edge.py` holds this; loading only the
+    /// viewed month is the bug that left a week's December days blank.
+    ///
     /// Several months' events as one list: each row once (by id), in date
     /// and time order.
     static func merged(_ batches: [[CalendarEvent]]) -> [CalendarEvent] {
