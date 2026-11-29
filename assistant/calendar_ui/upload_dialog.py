@@ -62,8 +62,8 @@ class UploadDialog(QDialog):
         self.setWindowTitle("Upload events and to-dos")
         self._port, self._headers, self._post = port, headers or {}, post
         lay = QVBoxLayout(self)
-        hint = QLabel("Choose a JSON file, or paste JSON below. The format is in "
-                      "assistant/upload/FORMAT.md.")
+        hint = QLabel("Choose a JSON file, or paste JSON below. Copy the format to "
+                      "write one, or to ask an AI to write it for you.")
         hint.setWordWrap(True)
         hint.setTextFormat(Qt.TextFormat.PlainText)
         lay.addWidget(hint)
@@ -72,9 +72,11 @@ class UploadDialog(QDialog):
         lay.addWidget(self.text, 1)
         row = QHBoxLayout()
         self.choose_button = QPushButton("Choose file…")
+        self.copy_button = QPushButton("Copy format")
         self.upload_button = QPushButton("Upload")
         self.upload_button.setDefault(True)
         row.addWidget(self.choose_button)
+        row.addWidget(self.copy_button)
         row.addStretch(1)
         row.addWidget(self.upload_button)
         lay.addLayout(row)
@@ -84,8 +86,22 @@ class UploadDialog(QDialog):
         self.result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.result)
         self.choose_button.clicked.connect(lambda: self.choose_file())
+        self.copy_button.clicked.connect(lambda: self.copy_format())
         self.upload_button.clicked.connect(lambda: self.upload())
         self.resize(520, 420)
+
+    def copy_format(self) -> None:
+        """The JSON format (assistant/upload/FORMAT.md) onto the clipboard.
+        It ships beside this app, so this works with the server away too."""
+        from PyQt6.QtWidgets import QApplication
+
+        from assistant.upload.schema import FORMAT_PATH
+        try:
+            QApplication.clipboard().setText(FORMAT_PATH.read_text(encoding="utf-8"))
+        except OSError:
+            self.result.setText("The format could not be read.")
+            return
+        self.result.setText("The format is copied.")
 
     def choose_file(self, path: str | None = None) -> None:
         if path is None:
