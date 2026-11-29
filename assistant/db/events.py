@@ -18,6 +18,21 @@ from assistant.db.series import _next_date, _SeriesSeed
 logger = logging.getLogger(__name__)
 
 
+def _store_recur_days(conn, first_id: int, recurrence: str, days) -> None:
+    """The series' weekdays, on every row of it (2026-09-24). The column is
+    served to the clients and was never written: "every tuesday and
+    thursday" expanded onto both days and then recorded '', so anything that
+    later read the series back saw a one-day weekly series. Shared by the
+    voice path and the manual one so they cannot drift again."""
+    days = [d for d in days if d in _WEEKDAY_NUM]
+    if recurrence != "weekly" or len(days) < 2:
+        return
+    row = conn.execute("SELECT series_id FROM events WHERE id = ?", (first_id,)).fetchone()
+    sid = row[0] if row and row[0] is not None else first_id
+    conn.execute("UPDATE events SET recur_days = ? WHERE id = ? OR series_id = ?",
+                 (",".join(days), first_id, sid))
+
+
 class EventsMixin:
     """Events: create (single and repeating), read, update, delete, reminders."""
 
@@ -93,19 +108,8 @@ class EventsMixin:
                 self._create_series_instances(
                     conn, first_id, intent, recurrence, recur_until, color, category
                 )
-                # The series' weekdays, on every row of it (2026-09-24). The
-                # column has existed since recur_days did, is served to the
-                # clients, and was never written: "every tuesday and thursday"
-                # expanded onto both days and then recorded '' — so anything
-                # that later reads the series back saw a one-day weekly series.
-                days = [d for d in (getattr(intent, "recur_days", None) or [])
-                        if d in _WEEKDAY_NUM]
-                if recurrence == "weekly" and len(days) > 1:
-                    row = conn.execute("SELECT series_id FROM events WHERE id = ?",
-                                       (first_id,)).fetchone()
-                    sid = row[0] if row and row[0] is not None else first_id
-                    conn.execute("UPDATE events SET recur_days = ? WHERE id = ? OR series_id = ?",
-                                 (",".join(days), first_id, sid))
+                _store_recur_days(conn, first_id, recurrence,
+                                  getattr(intent, "recur_days", None) or [])
 
         return first_id
 
@@ -301,10 +305,16 @@ class EventsMixin:
                 # generated uncategorised here (the 2026-09-10 fix reached only
                 # the voice path's `create_event`), so a series typed into the
                 # dialog had one coloured-by-category event and the rest grey.
+                seed = _SeriesSeed(data)
                 self._create_series_instances(
-                    conn, first_id, _SeriesSeed(data), recurrence, recur_until,
+                    conn, first_id, seed, recurrence, recur_until,
                     data.get("color", "#0078d4"), category,
                 )
+                # The manual path never stored the weekdays either (found
+                # 2026-11-29 by the Sunday tests): a "sunday and wednesday"
+                # series made in the "+" form expanded onto both days, then
+                # read back as a one-day weekly series.
+                _store_recur_days(conn, first_id, recurrence, seed.recur_days)
 
         return first_id
 
