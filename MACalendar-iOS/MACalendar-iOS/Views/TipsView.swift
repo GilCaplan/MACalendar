@@ -61,7 +61,7 @@ struct TipsView: View {
             payload = try await api.tips()
             error = nil
         } catch {
-            if payload == nil { self.error = "Couldn't reach the Mac to load the tips." }
+            if payload == nil { self.error = "Couldn't reach \(Hub.the) to load the tips." }
         }
     }
 }

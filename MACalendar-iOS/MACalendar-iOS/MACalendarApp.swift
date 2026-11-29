@@ -55,7 +55,7 @@ struct MACalendarApp: App {
                 .environmentObject(api)
                 .preferredColorScheme(settings.theme == "dark" ? .dark : .light)
                 .tint(settings.accentColor)
-                .modifier(PairingOverlay())
+                .modifier(PairingOverlay(api: api))
                 // Festival days: the once-a-day greeting and the festival icon.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     EggStore.shared.festivalTick()

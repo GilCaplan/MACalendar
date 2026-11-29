@@ -1357,7 +1357,7 @@ class LocalStore: ObservableObject {
                     "title": it.title, "date": it.date, "start_time": it.start,
                     "end_time": end,
                     "recurrence": it.recurrence == "none" ? "" : it.recurrence,
-                    "description": "Added on this phone while your Mac was away — your Mac will check it.",
+                    "description": "Added on this phone while \(Hub.the) was away — \(Hub.the) will check it.",
                 ])
                 evs.append(e.id)
                 said.append("'\(it.title)' on \(it.date)" + (it.start.isEmpty ? "" : " at \(it.start)")

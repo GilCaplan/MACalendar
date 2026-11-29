@@ -777,7 +777,7 @@ struct JudeView: View {
     private func offlineLine(_ status: JudeStatus) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "wifi.exclamationmark").font(.caption)
-            Text("Can't reach your Mac right now — History still opens; asking needs the Mac.")
+            Text("Can't reach \(Hub.the) right now — History still opens; asking needs \(Hub.the).")
                 .font(.caption2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -838,7 +838,7 @@ struct JudeView: View {
                           : draft.trimmingCharacters(in: .whitespaces) + " " + text
                 } catch {
                     dictateError = (error as? APIError)?.serverSentence
-                        ?? "Couldn't reach your Mac to transcribe that."
+                        ?? "Couldn't reach \(Hub.the) to transcribe that."
                 }
             }
         } else {

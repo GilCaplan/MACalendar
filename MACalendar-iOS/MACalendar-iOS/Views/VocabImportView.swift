@@ -112,7 +112,7 @@ struct VocabImportView: View {
                         Color.black.opacity(0.15).ignoresSafeArea()
                         VStack(spacing: 10) {
                             ProgressView()
-                            Text("Scanning on your Mac…").font(.footnote)
+                            Text("Scanning on \(Hub.the)…").font(.footnote)
                         }
                         .padding(20).background(.regularMaterial).cornerRadius(12)
                     }
@@ -145,9 +145,9 @@ struct VocabImportView: View {
     private var privacySection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Label("Stays on your Mac", systemImage: "lock.shield")
+                Label("Stays on \(Hub.the)", systemImage: "lock.shield")
                     .font(.subheadline.weight(.semibold))
-                Text("The text you import is scanned once for names and words the speech recogniser tends to get wrong. Only the words you tick are saved (to a file on your Mac). The messages themselves are not stored, not uploaded, and not sent to any AI service.")
+                Text("The text you import is scanned once for names and words the speech recogniser tends to get wrong. Only the words you tick are saved (to a file on \(Hub.the)). The messages themselves are not stored, not uploaded, and not sent to any AI service.")
                     .font(.footnote).foregroundColor(.secondary)
             }
             .padding(.vertical, 2)
@@ -256,7 +256,7 @@ struct VocabImportView: View {
         textFocused = false
         loading = true; defer { loading = false }
         do { show(try await api.vocabImport(text: text)) }
-        catch { self.error = "Couldn't reach the Mac: \(error.localizedDescription)" }
+        catch { self.error = "Couldn't reach \(Hub.the): \(error.localizedDescription)" }
     }
 
     private func scanCalendar() async {

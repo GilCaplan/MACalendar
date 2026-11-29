@@ -103,7 +103,7 @@ struct FlashcardsView: View {
                 Task { refusal = await store.deleteSet(s.id, api: api) }
             }
         } message: { s in
-            Text("\(s.cards) cards and everything you learned on them go, on the Mac too.")
+            Text("\(s.cards) cards and everything you learned on them go, on \(Hub.the) too.")
         }
         .confirmationDialog("Delete this subject?", isPresented: Binding(
             get: { confirmDeleteSubject != nil }, set: { if !$0 { confirmDeleteSubject = nil } }),
@@ -170,14 +170,14 @@ struct FlashcardsView: View {
                 if store.subjects.isEmpty, let why = store.unreachableReason, !store.reachedMac {
                     Text("No flashcards on this phone yet")
                         .font(.title3.weight(.semibold))
-                    Text("\(why) Your sets download the first time this tab reaches your Mac; after that they stay on the phone, so you can study anywhere.")
+                    Text("\(why) Your sets download the first time this tab reaches \(Hub.the); after that they stay on the phone, so you can study anywhere.")
                         .multilineTextAlignment(.center)
                         .foregroundColor(.secondary)
                         .accessibilityIdentifier("flashcards-empty")
                 } else {
                     Text("No flashcard sets yet")
                         .font(.title3.weight(.semibold))
-                    Text("Import a set file (.yaml, .json or a .zip with its pictures), make one here with New set, or ask an agent to make flashcards and drop the file in the flashcards inbox on your Mac — it comes in the next time this tab opens.")
+                    Text("Import a set file (.yaml, .json or a .zip with its pictures), make one here with New set, or ask an agent to make flashcards and drop the file in the flashcards inbox on \(Hub.the) — it comes in the next time this tab opens.")
                         .multilineTextAlignment(.center)
                         .foregroundColor(.secondary)
                         .accessibilityIdentifier("flashcards-empty")
@@ -446,7 +446,7 @@ struct FlashcardsView: View {
             .pickerStyle(.segmented)
 
             if missing > 0 {
-                Text("\(missing) of the ticked sets aren't on this phone yet. They download the next time the tab reaches your Mac.")
+                Text("\(missing) of the ticked sets aren't on this phone yet. They download the next time the tab reaches \(Hub.the).")
                     .font(.footnote).foregroundColor(.secondary)
             }
 
@@ -576,7 +576,7 @@ struct FlashcardsView: View {
                                                             : lines.joined(separator: "\n"))
             await store.refresh(api: api)
         } catch APIError.offline, APIError.badURL {
-            importReport = ImportReport(text: "Importing needs your Mac — it reads the file and keeps the set. Try again when the phone can reach it; the sets already here still work offline.")
+            importReport = ImportReport(text: "Importing needs \(Hub.the) — it reads the file and keeps the set. Try again when the phone can reach it; the sets already here still work offline.")
         } catch {
             importReport = ImportReport(text: FlashcardStore.sentence(for: error))
         }

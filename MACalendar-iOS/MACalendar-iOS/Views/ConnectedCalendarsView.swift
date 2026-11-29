@@ -187,13 +187,13 @@ struct ConnectedCalendarsView: View {
             Section {
                 if let s = status {
                     Text(s.enabled
-                         ? "Your Mac syncs every \(s.intervalMinutes) min, calendar open or not. Last run \(Self.when(s.lastRun?.finished))\(s.running ? " · syncing now…" : "")."
-                         : "Automatic sync is switched off on the Mac.")
+                         ? "\(Hub.The) syncs every \(s.intervalMinutes) min, calendar open or not. Last run \(Self.when(s.lastRun?.finished))\(s.running ? " · syncing now…" : "")."
+                         : "Automatic sync is switched off on \(Hub.the).")
                         .font(.footnote).foregroundColor(.secondary)
                 } else if let e = loadError {
                     Text(e).font(.footnote).foregroundColor(.secondary)
                 } else {
-                    HStack { ProgressView(); Text("Asking your Mac…").foregroundColor(.secondary) }
+                    HStack { ProgressView(); Text("Asking \(Hub.the)…").foregroundColor(.secondary) }
                 }
                 if let n = note {
                     Text(n).font(.footnote)
@@ -266,7 +266,7 @@ struct ConnectedCalendarsView: View {
             Button("Cancel", role: .cancel) { setupFor = nil }
         } message: {
             Text(setupFor == "google"
-                 ? "From Google Cloud → Clients → your iOS client (bundle id com.macalendar.app). The Mac's Desktop client is added from the Mac. See “How to connect”."
+                 ? "From Google Cloud → Clients → your iOS client (bundle id com.macalendar.app). \(Hub.The)'s Desktop client is added from \(Hub.the). See “How to connect”."
                  : "The Application (client) ID of your app registration. See “How to connect”.")
         }
     }
@@ -319,7 +319,7 @@ struct ConnectedCalendarsView: View {
         } footer: {
             if let p, !canConnect(key, p), !p.connected {
                 Text(key == "google" && p.setup["mac"] == true
-                     ? "Set up for signing in from the Mac only — connect from the Mac's Settings, or add an iOS client id (the last step of the guide)."
+                     ? "Set up for signing in from \(Hub.the) only — connect from \(Hub.the)'s Settings, or add an iOS client id (the last step of the guide)."
                      : "Set-up needed — a free one-time registration. “How to connect” walks you through it.")
             }
         }
@@ -366,13 +366,13 @@ struct ConnectedCalendarsView: View {
             let flow = try await api.startCalendarConnect(provider: key)
             if key == "google" {
                 guard let url = URL(string: flow.authUrl ?? ""), let scheme = flow.callbackScheme else {
-                    note = "Your Mac did not return a sign-in address."
+                    note = "\(Hub.The) did not return a sign-in address."
                     return
                 }
                 let callback = try await webAuth.signIn(url: url, callbackScheme: scheme)
                 let done = try await api.completeGoogleConnect(flowID: flow.id,
                                                                callbackURL: callback.absoluteString)
-                note = "Google connected\(Self.asAccount(done.account)). The first sync is running on your Mac."
+                note = "Google connected\(Self.asAccount(done.account)). The first sync is running on \(Hub.the)."
             } else {
                 deviceFlow = flow
                 let done = try await waitForFlow(flow.id)
@@ -416,7 +416,7 @@ struct ConnectedCalendarsView: View {
     private func syncNow() async {
         do {
             try await api.syncCalendarsNow()
-            note = "Syncing on your Mac…"
+            note = "Syncing on \(Hub.the)…"
             await load()
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             api.requestRefresh()
@@ -430,7 +430,7 @@ struct ConnectedCalendarsView: View {
             try await api.addCalendarSubscription(label: newLabel.trimmingCharacters(in: .whitespaces), url: url)
             newLabel = ""; newURL = ""
             try? await api.syncCalendarsNow()
-            note = "Link added — syncing on your Mac."
+            note = "Link added — syncing on \(Hub.the)."
         } catch { say(error) }
         await load()
     }
@@ -443,7 +443,7 @@ struct ConnectedCalendarsView: View {
         do {
             if key == "google" { try await api.saveCalendarClientID(googleIOS: text) }
             else { try await api.saveCalendarClientID(outlook: text) }
-            note = "Saved on your Mac — you can connect now."
+            note = "Saved on \(Hub.the) — you can connect now."
         } catch { say(error) }
         await load()
     }

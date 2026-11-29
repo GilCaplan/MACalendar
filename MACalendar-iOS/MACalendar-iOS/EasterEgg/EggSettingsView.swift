@@ -34,7 +34,7 @@ struct EggSettingsView: View {
                 TitleEmojiPicker()
             } footer: {
                 Text("Say a magic word and its picture plays across the screen. Your commands still run as usual; "
-                     + "a magic word said on its own is just for fun and isn't sent to your Mac.")
+                     + "a magic word said on its own is just for fun and isn't sent to \(Hub.the).")
             }
 
             if store.settings.enabled, !store.conflicts.isEmpty {
@@ -214,7 +214,7 @@ struct EggSettingsView: View {
                         DatePicker("Until", selection: minutes($store.settings.quietTo), displayedComponents: .hourAndMinute)
                     }
                 } } header: { FoldHeader("egg.Surprise", label: "Keep it a surprise") } footer: { if fold.isOpen("egg.Surprise") {
-                    Text("Held back, a magic word said on its own still isn't sent to your Mac.")
+                    Text("Held back, a magic word said on its own still isn't sent to \(Hub.the).")
                 } }
 
                 Section { if fold.isOpen("egg.Made") {

@@ -55,7 +55,7 @@ enum JudeOnDevice {
     #if canImport(FoundationModels)
     @available(iOS 26.0, *)
     static func explain(_ error: Error) -> String {
-        let fix = " The sources are below; switch \"Answer on\" to your Mac for a written answer."
+        let fix = " The sources are below; switch \"Answer on\" to \(Hub.the) for a written answer."
         guard let e = error as? LanguageModelSession.GenerationError else {
             return "Apple's on-device model couldn't write an answer here." + fix
         }

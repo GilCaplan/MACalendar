@@ -37,7 +37,7 @@ extension APIClient {
         do {
             data = try await request("/jude/status")
         } catch APIError.badURL {
-            return unavailable("Set your Mac's address in Settings first — Jude "
+            return unavailable("Set \(Hub.the)'s address in Settings first — Jude "
                                + "does its thinking there.")
         } catch APIError.serverError {
             // The Mac answered, and not with a status. There is no
@@ -45,19 +45,19 @@ extension APIClient {
             // likely story — telling the user their Mac is unreachable when it
             // just replied is the one answer that sends them looking in the
             // wrong place.
-            return unavailable("Your Mac answered, but its assistant has no Jude "
+            return unavailable("\(Hub.The) answered, but its assistant has no Jude "
                                + "endpoint — it is probably an older version. "
-                               + "Update MACalendar on the Mac.")
+                               + "Update MACalendar on \(Hub.the).")
         } catch {
-            return unavailable("Your Mac isn't reachable. Jude does its thinking "
-                               + "there, so this needs the Mac awake and on the "
+            return unavailable("\(Hub.The) isn't reachable. Jude does its thinking "
+                               + "there, so this needs \(Hub.the) awake and on the "
                                + "tailnet.")
         }
 
         guard let st = try? JSONDecoder().decode(JudeStatus.self, from: data) else {
             // Reached the route and could not read the answer: still not an
             // unreachable Mac.
-            return unavailable("Your Mac answered with something this app could "
+            return unavailable("\(Hub.The) answered with something this app could "
                                + "not read. It may be a different version.")
         }
         return st
@@ -87,7 +87,7 @@ extension APIClient {
         guard !base.isEmpty, let url = URL(string: base + "/jude/chat") else {
             throw APIError.badURL
         }
-        if isBackingOff { throw APIError.offline("the Mac was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
         // Jude's chats are one machine's: a question asked of the backup would
         // be answered into a history the main server never sees (DEVQA Q96).
         if onBackup { throw APIError.offline(Self.backupHoldsReason) }

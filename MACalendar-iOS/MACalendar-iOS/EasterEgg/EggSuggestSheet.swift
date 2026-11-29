@@ -41,7 +41,7 @@ struct EggSuggestSheet: View {
                     }
                     if source == .phone && api.settings.serverEnabled && api.isOnline {
                         Button { generate(preferMac: true, more: false) } label: {
-                            Label("Ask my Mac instead (a stronger model)", systemImage: "desktopcomputer")
+                            Label("Ask my computer instead (a stronger model)", systemImage: "desktopcomputer")
                         }
                         .disabled(working)
                     }

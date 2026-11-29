@@ -149,7 +149,7 @@ final class UserSession: ObservableObject {
               let userObj = got["user"],
               let u = try? JSONDecoder().decode(SessionUser.self,
                                                 from: JSONSerialization.data(withJSONObject: userObj))
-        else { throw APIError.serverError("The Mac's answer to sign-in was not understood") }
+        else { throw APIError.serverError("\(Hub.The)'s answer to sign-in was not understood") }
         Self.saveToken(token)
         adopt(u)
         remember(u)

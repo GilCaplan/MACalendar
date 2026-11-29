@@ -161,11 +161,11 @@ final class MicAndConnectionUITests: XCTestCase {
     func testYourMacShowsTheConnectionAndTheQueueLive() throws {
         let app = try launch(seedQueue: true)
         app.buttons["tab-settings"].firstMatch.tap()
-        let row = settingsRow(app, "Your Mac")
+        let row = settingsRow(app, "Your computer")   // no hub name stored on a fresh simulator (Hub.The)
         shot(app, "settings-your-mac-row")
         row.tap()
         let status = element(app, "connection-status")
-        XCTAssertTrue(status.waitForExistence(timeout: 8), "no status card on Your Mac")
+        XCTAssertTrue(status.waitForExistence(timeout: 8), "no status card on the server page")
         let reached = NSPredicate(format: "label CONTAINS %@", "can't be reached")
         expectation(for: reached, evaluatedWith: status)
         waitForExpectations(timeout: 20)                  // flips once the first request fails

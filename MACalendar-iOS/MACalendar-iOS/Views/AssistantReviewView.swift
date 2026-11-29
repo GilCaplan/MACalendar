@@ -101,7 +101,7 @@ struct AssistantReviewView: View {
             // A cancelled request (sheet closed / view refreshed mid-flight) is not an outage.
             if error is CancellationError || (error as? URLError)?.code == .cancelled
                 || error.localizedDescription.lowercased().contains("cancel") { return }
-            self.error = "Couldn't reach the Mac: \(error.localizedDescription)"
+            self.error = "Couldn't reach \(Hub.the): \(error.localizedDescription)"
         }
     }
 
