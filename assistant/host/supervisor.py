@@ -12,6 +12,7 @@ No Qt here, so it can be tested and reused without a window.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import platform
 import shutil
@@ -23,6 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OLLAMA_PORT = 11434
+
+logger = logging.getLogger(__name__)
 
 #: A Mac app runs with the bare system PATH (/usr/bin:/bin:…), where neither
 #: ollama nor tailscale is found (2026-09-28, the "auto quit" launcher bug).
@@ -210,7 +213,7 @@ class Stack:
             try:
                 os.kill(pid, _signal.SIGTERM)
             except OSError:
-                pass
+                logger.debug("could not send SIGTERM to a listener", exc_info=True)
         import time
         deadline = time.monotonic() + 10
         while port_open(self.port) and time.monotonic() < deadline:
@@ -268,7 +271,7 @@ class Stack:
                 out["devices"] = sum(1 for d in devs
                                      if not d.get("revoked") and d.get("source") != "test")
             except Exception:
-                pass
+                logger.debug("could not fetch device information", exc_info=True)
         return out
 
 
