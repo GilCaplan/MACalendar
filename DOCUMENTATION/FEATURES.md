@@ -251,11 +251,31 @@ crashed EVERY route (the per-request user binding read it with
 `silent=True`, which does not catch `RecursionError`); `server._Request`
 makes it a malformed body like any other.
 
+## History: what was done, where, and how
+
+**What** (TASKS 63, 2026-11-29): Account ▸ History lists every command the
+assistant handled for you, grouped by day: when, on which device (by its own
+name), whether it was spoken or typed, what it did, and, when the hub re-read
+a phone's command and changed it, both readings. Filter by spoken, typed,
+other prompts or fixed by the hub.
+
+**Where:** `GET /history` (`features/account/history.py`, `routes.py`); the
+Mac's `calendar_ui/history_view.py` in the Account panel. The iPhone's view is
+63c.
+
+**How:** a read view, not a new log: the command memory (`intent/memory.py`,
+per user, durable) joined with the offline log (each phone reading the hub
+replaced). Each command records the device the SERVER verified, so a spoofed
+id shows as "Unverified device", and how it arrived (`input`: voice or text,
+from the client; unknown is shown as "Prompt", never guessed). Every string is
+plain text in the view.
+
 ## The table
 
 | layer | feature | in one line | mainly lives in |
 |---|---|---|---|
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
+| hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed | `features/account/history.py`, `calendar_ui/history_view.py` |
 | backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |
 | UI | [Direct editing & undo](#direct-manipulation-editing--undo) | drag-reschedule/resize, dbl-click create, ⌘Z | views, `window.py` |
