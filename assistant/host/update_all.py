@@ -5,8 +5,10 @@
     python -m assistant.host.update_all --dry-run   # say what would run
     python -m assistant.host.update_all --install-shortcut   # the "Update MACalendar" icon
 
-Run on the hub (the PC). Each step prints what it does and ends OK, SKIPPED
-or NEEDS YOU, with the exact thing to do; a checklist at the end says what to
+Run on the hub (the PC) for every device. On the Mac it updates that Mac and
+the iPhone (no SSH, no runner: it is already the logged-in session), and
+`--install-shortcut` puts "Update MACalendar.command" on its Desktop. Each
+step prints what it does and ends OK, SKIPPED or NEEDS YOU, with the exact thing to do; a checklist at the end says what to
 look at on each device. Where a device is is per machine, in the gitignored
 config.yaml (`update:`), never in the repo (TASKS 77).
 
@@ -137,23 +139,35 @@ def update_mac(cfg, r: Run) -> None:
 
 # -- the iPhone --------------------------------------------------------------------
 
-def update_iphone(cfg, r: Run) -> None:
-    say("The iPhone (built and installed by the Mac)")
-    if not (cfg.mac_host and cfg.iphone_build_id and cfg.iphone_device_id):
+def iphone_job(checkout: str, build_id: str, device_id: str) -> str:
+    """Build the phone app clean from `checkout` and install it: run on a Mac."""
+    return (f"cd {checkout}/MACalendar-iOS || exit 3\n"
+            "xcodebuild -project MACalendar-iOS.xcodeproj -scheme MACalendar-iOS "
+            f"-configuration Debug -destination id={build_id} "
+            "-derivedDataPath /tmp/mc-update-dd -allowProvisioningUpdates clean build "
+            "> /tmp/mc-update-build.log 2>&1 || { grep -m5 'error:' /tmp/mc-update-build.log; "
+            "echo BUILD_FAILED; exit 4; }\n"
+            "echo BUILD_OK\n"
+            "xcrun devicectl device install app --device "
+            f"{device_id} /tmp/mc-update-dd/Build/Products/Debug-iphoneos/"
+            "MACalendar-iOS.app > /tmp/mc-update-install.log 2>&1 "
+            "|| { grep -m2 -i 'error' /tmp/mc-update-install.log; echo INSTALL_FAILED; exit 5; }\n"
+            "echo INSTALL_OK\n")
+
+
+def update_iphone(cfg, r: Run, *, local: bool = False) -> None:
+    """From the hub, through the Mac's runner; on the Mac itself (`local`),
+    directly — a double-clicked shortcut already runs in the logged-in
+    session that signing needs."""
+    say("The iPhone (built and installed by " + ("this Mac)" if local else "the Mac)"))
+    if not (cfg.iphone_build_id and cfg.iphone_device_id) or not (local or cfg.mac_host):
         return r.done("iPhone", SKIPPED, "no iPhone set in config.yaml (update.iphone_*)")
-    job = (f"cd {cfg.mac_checkout}/MACalendar-iOS || exit 3\n"
-           "xcodebuild -project MACalendar-iOS.xcodeproj -scheme MACalendar-iOS "
-           f"-configuration Debug -destination id={cfg.iphone_build_id} "
-           "-derivedDataPath /tmp/mc-update-dd -allowProvisioningUpdates clean build "
-           "> /tmp/mc-update-build.log 2>&1 || { grep -m5 'error:' /tmp/mc-update-build.log; "
-           "echo BUILD_FAILED; exit 4; }\n"
-           "echo BUILD_OK\n"
-           "xcrun devicectl device install app --device "
-           f"{cfg.iphone_device_id} /tmp/mc-update-dd/Build/Products/Debug-iphoneos/"
-           "MACalendar-iOS.app > /tmp/mc-update-install.log 2>&1 "
-           "|| { grep -m2 -i 'error' /tmp/mc-update-install.log; echo INSTALL_FAILED; exit 5; }\n"
-           "echo INSTALL_OK\n")
-    got = _runner_job(cfg, r, job)
+    if local:
+        got = r.sh(["bash", "-c", iphone_job(shlex.quote(str(REPO)), cfg.iphone_build_id,
+                                            cfg.iphone_device_id)], timeout=2400)
+    else:
+        got = _runner_job(cfg, r, iphone_job(cfg.mac_checkout, cfg.iphone_build_id,
+                                             cfg.iphone_device_id))
     out = got.stdout or ""
     if "INSTALL_OK" in out or r.dry:
         return r.done("iPhone", OK, "built and installed")
@@ -163,6 +177,16 @@ def update_iphone(cfg, r: Run) -> None:
         return r.done("iPhone", NEEDS_YOU, "the phone could not be reached. Unlock it, keep it "
                       "near the Mac on the same Wi-Fi, then run Update again with --only iphone.")
     r.done("iPhone", FAILED, out[-800:] or "the Mac did not answer")
+
+
+def update_this_mac(r: Run) -> None:
+    """On the Mac itself: the installer's own update, right here."""
+    say("This Mac")
+    got = r.sh([sys.executable, REPO / "install/install.py", "--root", REPO.parent,
+                "--existing", "update", "--yes", "--no-model"], cwd=REPO, timeout=2400)
+    if got.returncode != 0 and not r.dry:
+        return r.done("Mac", FAILED, "the update stopped:\n" + (got.stdout or got.stderr)[-1500:])
+    r.done("Mac", OK, "code updated, apps rebuilt in place, server restarted, check passed")
 
 
 # -- the checklist and the shortcut ------------------------------------------------------
@@ -229,6 +253,26 @@ def terminal_command(which=None) -> str:
     raise RuntimeError("no terminal found (ptyxis, gnome-terminal, konsole, xterm)")
 
 
+MAC_COMMAND = """#!/bin/bash
+# Update MACalendar: this Mac and the iPhone. Double-click to run.
+# Written by `python -m assistant.host.update_all --install-shortcut`.
+cd {repo} || exit 1
+./.venv/bin/python -m assistant.host.update_all
+echo
+read -rp 'Press Enter to close.' _
+"""
+
+
+def install_mac_shortcut() -> pathlib.Path:
+    """"Update MACalendar.command" on the Mac's Desktop: double-click opens
+    Terminal and runs it. A new file of its own — it never moves or replaces
+    an app (the no-touch rule is about /Applications/MACalendar APPs)."""
+    path = pathlib.Path.home() / "Desktop" / "Update MACalendar.command"
+    path.write_text(MAC_COMMAND.format(repo=shlex.quote(str(REPO))))
+    path.chmod(0o755)
+    return path
+
+
 def install_shortcut(which=None) -> pathlib.Path:
     """The "Update MACalendar" icon in the app menu (Linux), and the small
     script it runs. Both are written outside the repo, so the machine's paths
@@ -247,20 +291,34 @@ def install_shortcut(which=None) -> pathlib.Path:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Update MACalendar on every device.")
-    p.add_argument("--only", default="pc,mac,iphone", help="pc,mac,iphone (any of them)")
+    p.add_argument("--only", default="", help="pc,mac,iphone (any of them; default: all on "
+                   "the PC, this Mac and the iPhone on a Mac)")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--install-shortcut", action="store_true")
     a = p.parse_args(argv)
+    on_mac = sys.platform == "darwin"
     if a.install_shortcut:
-        print(f"Installed {install_shortcut()}")
+        print(f"Installed {install_mac_shortcut() if on_mac else install_shortcut()}")
         return 0
     from assistant.config import load_config
     cfg = load_config().update
-    want = {x.strip() for x in a.only.split(",")}
+    want = {x.strip() for x in (a.only or ("mac,iphone" if on_mac else "pc,mac,iphone")).split(",")}
     unknown = want - {"pc", "mac", "iphone"}
     if unknown:
         p.error("--only takes pc, mac and iphone")
     r = Run(a.dry_run)
+    if on_mac:
+        # The Mac updates itself and the phone it builds; the hub updates itself.
+        if "pc" in want:
+            r.done("PC", SKIPPED, "run Update on the PC for the PC (the Mac does not reach it)")
+        if "mac" in want:
+            update_this_mac(r)
+        if "iphone" in want:
+            if any(d == "Mac" and s == FAILED for d, s, _ in r.results):
+                r.done("iPhone", SKIPPED, "the Mac step did not finish")
+            else:
+                update_iphone(cfg, r, local=True)
+        return summary(r)
     if "pc" in want:
         update_pc(r)
     if "mac" in want:
