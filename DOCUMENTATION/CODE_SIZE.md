@@ -1,15 +1,15 @@
 # Code size, by category
 
-<!-- code-stats: {"total_files": 989, "total_lines": 257016} -->
+<!-- code-stats: {"total_files": 991, "total_lines": 257412} -->
 **Generated — do not edit by hand.** The pre-commit hook (`python -m scripts.code_stats --install-hook`) rewrites this whenever the numbers move, so it describes the commit it ships in. By hand: `python -m scripts.code_stats --write`; `--check` says whether it is current, and `tests/unit/test_code_size.py` fails once it is more than 2% out.
 
-**257,016 lines of source across 989 files.** Of that, **152,283 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
+**257,412 lines of source across 991 files.** Of that, **152,296 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
 
 | category | files | lines |
 |---|---:|---:|
-| Test code | 306 | 56,547 |
+| Test code | 308 | 56,930 |
 | iOS application | 162 | 50,101 |
-| Actions, storage & domain (DB, config, observance, .ics) | 204 | 33,893 |
+| Actions, storage & domain (DB, config, observance, .ics) | 204 | 33,897 |
 | Mac application (calendar GUI) | 49 | 29,752 |
 | Engine experiments & boards (not in the answer path) | 73 | 24,648 |
 | Engine (the brain, shipped path) | 62 | 22,068 |
@@ -18,15 +18,15 @@
 | Microphone / speech (record, STT, TTS) | 20 | 5,019 |
 | Review panel (Mac card + iOS timeline) | 6 | 4,482 |
 | Model / Ollama code | 12 | 3,265 |
-| API server (the front door) | 7 | 2,371 |
+| API server (the front door) | 7 | 2,380 |
 | Launch scripts | 7 | 1,332 |
-| **TOTAL** | **989** | **257,016** |
+| **TOTAL** | **991** | **257,412** |
 
 ### By language
 
 | | files | lines |
 |---|---:|---:|
-| Python | 805 | 202,059 |
+| Python | 807 | 202,455 |
 | Swift | 170 | 53,764 |
 | shell | 12 | 994 |
 | launch script | 2 | 199 |
