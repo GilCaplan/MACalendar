@@ -75,3 +75,12 @@ def test_a_refused_file_shows_the_servers_reason():
     assert upload_dialog.summarise(400, {"error": "at most 500 items per file"}) == \
         "Not uploaded: at most 500 items per file"
     assert "isn't answering" in upload_dialog.summarise(0, {"error": "The server isn't answering."})
+
+
+def test_copy_format_puts_the_whole_format_on_the_clipboard(dialog, qapp):
+    """Gil: a copy button rather than a message saying where the format is."""
+    from assistant.upload.schema import FORMAT_PATH
+    d, _ = dialog
+    QTest.mouseClick(d.copy_button, Qt.MouseButton.LeftButton)
+    assert qapp.clipboard().text() == FORMAT_PATH.read_text(encoding="utf-8")
+    assert "copied" in d.result.text()

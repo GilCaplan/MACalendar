@@ -215,6 +215,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | Method | Path | What it does |
 |---|---|---|
 | `POST` | `/upload` |  |
+| `GET` | `/upload/format` | The format, word for word, for the phone's "Copy format" button. |
 
 ## /auth
 
