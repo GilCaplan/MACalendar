@@ -262,8 +262,9 @@ class Stack:
             from assistant.pairing.addresses import candidate_urls
             out["urls"] = candidate_urls(self.port)
             try:
-                devs = _get(f"http://127.0.0.1:{self.port}/devices",
-                            headers=api_headers()).get("devices", [])
+                raw = _get(f"http://127.0.0.1:{self.port}/devices",
+                           headers=api_headers()).get("devices", {})
+                devs = raw.values() if isinstance(raw, dict) else (raw or ())
                 out["devices"] = sum(1 for d in devs
                                      if not d.get("revoked") and d.get("source") != "test")
             except Exception:
