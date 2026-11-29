@@ -246,7 +246,7 @@ struct VocabularyView: View {
         loading = true
         defer { loading = false }
         do { state = try await api.vocab(); error = nil }
-        catch { self.error = "Couldn't reach the Mac: \(error.localizedDescription)" }
+        catch { self.error = "Couldn't reach \(Hub.the): \(error.localizedDescription)" }
     }
 
     private func addWord() async {

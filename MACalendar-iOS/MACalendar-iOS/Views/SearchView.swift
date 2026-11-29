@@ -100,7 +100,7 @@ struct SearchView: View {
                 RoundedRectangle(cornerRadius: Theme.radiusMD)
                     .fill(Color(.secondarySystemBackground))
             )
-            Text("Searches what's cached on this phone — works away from your Mac.")
+            Text("Searches what's cached on this phone — works away from \(Hub.the).")
                 .font(.caption2)
                 .foregroundColor(.secondary)
         }

@@ -96,7 +96,7 @@ struct JudeChatList: View {
             Image(systemName: "text.book.closed")
                 .font(.system(size: 34)).foregroundColor(.secondary)
             Text("No conversations yet").font(.headline)
-            Text("Anything you ask Jude is kept on the Mac, so you can come back to it.")
+            Text("Anything you ask Jude is kept on \(Hub.the), so you can come back to it.")
                 .font(.footnote).foregroundColor(.secondary)
                 .multilineTextAlignment(.center).padding(.horizontal, 32)
         }

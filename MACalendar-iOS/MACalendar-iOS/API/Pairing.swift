@@ -34,7 +34,7 @@ struct PairLink: Equatable {
         func one(_ k: String) -> String { items.first { $0.name == k }?.value ?? "" }
         urls = items.filter { $0.name == "u" }.compactMap(\.value).filter { !$0.isEmpty }
         code = one("c")
-        name = one("n").isEmpty ? "your Mac" : one("n")
+        name = one("n").isEmpty ? "\(Hub.the)" : one("n")
         key = one("k")
         guard !urls.isEmpty else { return nil }
     }
@@ -104,6 +104,7 @@ final class PairingCenter: ObservableObject {
             await api.enrollIfNeeded()
         }
         _ = try? await api.health()        // a success marks the Mac reachable
+        await api.refreshHubName(force: true)   // the hub's own name, for every screen
         state = .done(link.name)
     }
 }
@@ -151,7 +152,10 @@ final class ServerBrowser: ObservableObject {
 /// The banner and the answer, shown over whatever screen is up when a
 /// scanned code opens the app.
 struct PairingOverlay: ViewModifier {
+    /// Passed in: this modifier sits outside the view the environment is set on.
+    let api: APIClient
     @ObservedObject private var center = PairingCenter.shared
+    @State private var phoneName = ""
 
     func body(content: Content) -> some View {
         content
@@ -172,9 +176,24 @@ struct PairingOverlay: ViewModifier {
                 get: { alertTitle != "" },
                 set: { if !$0 { center.state = .idle } })
             ) {
-                Button("OK") { center.state = .idle }
+                if case .done = center.state {
+                    // "Name this phone" (TASKS 62): skippable, and changeable
+                    // later in Settings. What the hub shows in History.
+                    TextField("This phone's name", text: $phoneName)
+                    Button("Save name") {
+                        let name = phoneName
+                        Task { _ = await api.renameThisPhone(name) }
+                        center.state = .idle
+                    }
+                    Button("Skip", role: .cancel) { center.state = .idle }
+                } else {
+                    Button("OK") { center.state = .idle }
+                }
             } message: {
                 Text(alertMessage)
+            }
+            .onChange(of: alertTitle) { _ in
+                if case .done = center.state { phoneName = Hub.phoneLabel }
             }
     }
 
@@ -188,7 +207,7 @@ struct PairingOverlay: ViewModifier {
 
     private var alertMessage: String {
         switch center.state {
-        case let .done(name): return "This device now uses \(name). You can close MACalendar Server's pairing window."
+        case let .done(name): return "This device now uses \(name). You can close MACalendar Server's pairing window. Name this phone, so \(name) can tell it apart:"
         case let .failed(msg): return msg
         default: return ""
         }
@@ -240,7 +259,7 @@ struct NearbyServers: View {
                 }
                 .buttonStyle(.plain)
             }
-            Text("Away from home? On your Mac click MACalendar Server in the menu bar ▸ "
+            Text("Away from home? On \(Hub.the) click MACalendar Server in the menu bar ▸ "
                  + "Pair a phone or tablet, and point this phone's Camera at the code.")
                 .font(.caption).foregroundColor(.secondary)
         }

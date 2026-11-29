@@ -278,7 +278,7 @@ struct TimerView: View {
                 }
                 Section {
                     Toggle("Show archived", isOn: $showArchived)
-                    Text("Same timers and counters as the Mac's Timer tab — start on one device, stop on the other.")
+                    Text("Same timers and counters as \(Hub.the)'s Timer tab — start on one device, stop on the other.")
                         .font(.footnote).foregroundColor(.secondary)
                 }
             }
@@ -340,7 +340,7 @@ struct TimerView: View {
             error = nil
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
-            self.error = "Couldn't reach the Mac: \(error.localizedDescription)"
+            self.error = "Couldn't reach \(Hub.the): \(error.localizedDescription)"
         }
     }
 

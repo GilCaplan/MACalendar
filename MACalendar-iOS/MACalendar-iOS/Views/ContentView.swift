@@ -659,7 +659,7 @@ struct ContentView: View {
         let failed  = store.pendingVoice.filter { $0.status == .failed }.count
         if running > 0 { return "Running a command you spoke while offline…" }
         if waiting > 0 {
-            return "\(waiting) command\(waiting == 1 ? "" : "s") waiting for your Mac"
+            return "\(waiting) command\(waiting == 1 ? "" : "s") waiting for \(Hub.the)"
         }
         if failed > 0 { return "\(failed) queued command\(failed == 1 ? "" : "s") didn't run" }
         return "Your queued command\(store.pendingVoice.count == 1 ? "" : "s") ran"
@@ -701,8 +701,8 @@ struct VoiceQueueView: View {
             List {
                 Section {
                     Text(api.isOnline
-                         ? "Your Mac is reachable — anything still waiting runs within a few seconds."
-                         : "Your Mac isn't reachable. These are kept on this phone and run as soon as it is.")
+                         ? "\(Hub.The) is reachable — anything still waiting runs within a few seconds."
+                         : "\(Hub.The) isn't reachable. These are kept on this phone and run as soon as it is.")
                         .font(.footnote).foregroundColor(.secondary)
                 }
                 ForEach(store.pendingVoice) { cmd in
@@ -819,15 +819,15 @@ struct VoiceQueueView: View {
         case .queued:
             if cmd.heldForEdit { return "Editing — won't send until you're done" }
             if cmd.edited != nil { return "Edited — will send as text" }
-            if cmd.draft.isEmpty { return "Recorded — waiting for your Mac" }
-            if cmd.hasProvisional { return "Added on this phone — your Mac will check it" }
-            return "Heard on this phone — waiting for your Mac"
+            if cmd.draft.isEmpty { return "Recorded — waiting for \(Hub.the)" }
+            if cmd.hasProvisional { return "Added on this phone — \(Hub.the) will check it" }
+            return "Heard on this phone — waiting for \(Hub.the)"
         case .running: return "Running now…"
-        case .waiting: return "Your Mac is running this itself — the phone's version stays until then"
+        case .waiting: return "\(Hub.The) is running this itself — the phone's version stays until then"
         case .done:
             switch cmd.offlineVerdict {
-            case "same":    return "Done — your Mac agreed with the phone"
-            case "changed": return "Done — your Mac read it differently and replaced it"
+            case "same":    return "Done — \(Hub.the) agreed with the phone"
+            case "changed": return "Done — \(Hub.the) read it differently and replaced it"
             default:        return "Done"
             }
         case .failed:  return "Didn't run"
@@ -882,12 +882,12 @@ struct QueuedCommandDetail: View {
                         }
                         if cmd.status == .running {
                             Section {
-                                Text("Your Mac is running this now. The full run — every step and what it made — appears here the moment it finishes.")
+                                Text("\(Hub.The) is running this now. The full run — every step and what it made — appears here the moment it finishes.")
                                     .font(.footnote).foregroundColor(.secondary)
                             }
                         }
                         if !cmd.result.isEmpty {
-                            Section(cmd.status == .failed ? "Why it didn't run" : "Your Mac's reply") {
+                            Section(cmd.status == .failed ? "Why it didn't run" : "\(Hub.The)'s reply") {
                                 Text(cmd.result).textSelection(.enabled)
                             }
                         }
@@ -912,11 +912,11 @@ struct QueuedCommandDetail: View {
 
     private func status(_ cmd: PendingVoiceCommand) -> String {
         switch cmd.status {
-        case .queued:  return cmd.heldForEdit ? "Being edited" : "Waiting for your Mac"
-        case .running: return "Running on your Mac"
+        case .queued:  return cmd.heldForEdit ? "Being edited" : "Waiting for \(Hub.the)"
+        case .running: return "Running on \(Hub.the)"
         case .done:    return "Done"
         case .failed:  return "Didn't run"
-        case .waiting: return "Your Mac is running it itself"
+        case .waiting: return "\(Hub.The) is running it itself"
         }
     }
 
@@ -953,7 +953,7 @@ struct QueuedCommandEditor: View {
                 } header: {
                     Text("What this phone heard")
                 } footer: {
-                    Text("Your Mac transcribes the recording properly when it's "
+                    Text("\(Hub.The) transcribes the recording properly when it's "
                          + "back, so you only need to touch this if the phone got "
                          + "it wrong. If you do edit it, the text you leave here "
                          + "is what runs — the recording is not used.")

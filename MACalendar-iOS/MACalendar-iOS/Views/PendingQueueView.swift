@@ -47,7 +47,7 @@ struct PendingQueueView: View {
                        role: .destructive) { store.clearPending() }
                 Button("Keep them", role: .cancel) {}
             } message: {
-                Text("They have not reached your Mac, so discarding them undoes "
+                Text("They have not reached \(Hub.the), so discarding them undoes "
                      + "them here too. This cannot be undone.")
             }
             .alert("Cancelled together", isPresented: .constant(cascaded != nil)) {
@@ -64,7 +64,7 @@ struct PendingQueueView: View {
                 .foregroundColor(.secondary)
             Text("Nothing waiting").font(.headline)
             Text(settings.serverEnabled
-                 ? "Everything you have done is on your Mac."
+                 ? "Everything you have done is on \(Hub.the)."
                  : "Anything you change while offline will appear here.")
                 .font(.caption).foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -93,7 +93,7 @@ struct PendingQueueView: View {
                 Text(settings.serverEnabled
                      ? "These are being sent now. Anything you cancel here will not be sent."
                      : "These will be sent, in this order, when you switch "
-                       + "“Connect to your Mac” back on.")
+                       + "“Connect to \(Hub.the)” back on.")
             }
         }
     }

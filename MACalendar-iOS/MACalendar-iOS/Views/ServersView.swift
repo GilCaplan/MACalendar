@@ -73,7 +73,7 @@ struct ServersView: View {
                         HStack(spacing: 12) {
                             Circle().fill(color(h)).frame(width: 10, height: 10)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(h.kind == "this" ? "This Mac (\(h.name))" : h.name)
+                                Text(h.kind == "this" ? "This server (\(h.name))" : h.name)
                                 Text(detail(h)).font(.caption).foregroundColor(.secondary)
                             }
                             Spacer()
@@ -84,7 +84,7 @@ struct ServersView: View {
                     Text("Where model calls run")
                 } footer: {
                     Text("In this order: a call goes to the first computer that is up and has the "
-                         + "same model. Add helpers or change the order on the Mac — MACalendar "
+                         + "same model. Add helpers or change the order on \(Hub.the) — MACalendar "
                          + "Server ▸ Servers & logs.")
                 }
             }
@@ -121,7 +121,7 @@ struct ServersView: View {
             info = try await api.servers()
             error = nil
         } catch {
-            self.error = "Couldn't read the servers — is your Mac reachable?"
+            self.error = "Couldn't read the servers — is \(Hub.the) reachable?"
         }
         await loadLog()
     }

@@ -89,7 +89,7 @@ struct CategoriesView: View {
     private func load() async {
         loading = true; defer { loading = false }
         do { cats = try await api.categories(); error = nil }
-        catch { self.error = "Couldn't reach the Mac: \(error.localizedDescription)" }
+        catch { self.error = "Couldn't reach \(Hub.the): \(error.localizedDescription)" }
     }
 
     /// "90 min · 15 min gap" for a category with its own event defaults.
@@ -101,7 +101,7 @@ struct CategoriesView: View {
 
     private func recolor(force: Bool) async {
         let n = await api.recolorEvents(force: force)
-        recolorResult = n.map { "\($0) event\($0 == 1 ? "" : "s") updated" } ?? "Failed — is the Mac reachable?"
+        recolorResult = n.map { "\($0) event\($0 == 1 ? "" : "s") updated" } ?? "Failed — is \(Hub.the) reachable?"
         api.requestRefresh()
     }
 }

@@ -55,7 +55,7 @@ struct FlashcardEditorView: View {
                     .listStyle(.insetGrouped)
                     .navigationTitle(set.name)
                 } else {
-                    Text("This set's cards aren't on the phone yet. Open the tab while your Mac is reachable and they download.")
+                    Text("This set's cards aren't on the phone yet. Open the tab while \(Hub.the) is reachable and they download.")
                         .multilineTextAlignment(.center)
                         .foregroundColor(.secondary)
                         .padding(24)
@@ -302,9 +302,9 @@ struct CardForm: View {
                 Label(card.image == nil ? "Choose a picture" : "Change picture", systemImage: "photo")
             }
             .disabled(uploading)
-            if uploading { ProgressView("Sending the picture to your Mac…") }
+            if uploading { ProgressView("Sending the picture to \(Hub.the)…") }
         } footer: {
-            Text("The picture is kept on your Mac beside the set, so adding one needs the Mac reachable.")
+            Text("The picture is kept on \(Hub.the) beside the set, so adding one needs \(Hub.the) reachable.")
         }
     }
 
@@ -312,7 +312,7 @@ struct CardForm: View {
 
     private func upload(_ item: PhotosPickerItem) async {
         guard setId > 0 else {
-            error = "This set hasn't reached your Mac yet. Pictures are stored there, so add picture cards once the set has synced."
+            error = "This set hasn't reached \(Hub.the) yet. Pictures are stored there, so add picture cards once the set has synced."
             return
         }
         uploading = true
@@ -331,7 +331,7 @@ struct CardForm: View {
             card.image = path
             error = nil
         } catch APIError.offline, APIError.badURL {
-            error = "Adding a picture needs your Mac — it keeps the picture beside the set. Try again when the phone can reach it."
+            error = "Adding a picture needs \(Hub.the) — it keeps the picture beside the set. Try again when the phone can reach it."
         } catch {
             self.error = FlashcardStore.sentence(for: error)
         }

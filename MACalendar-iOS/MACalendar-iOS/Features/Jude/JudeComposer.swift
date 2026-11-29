@@ -112,7 +112,7 @@ struct JudeComposer: View {
                 Text("Listening… tap ■ when you are done")
                     .font(.caption2).foregroundColor(.secondary)
             } else if isTranscribing {
-                Text("Turning that into words on your Mac…")
+                Text("Turning that into words on \(Hub.the)…")
                     .font(.caption2).foregroundColor(.secondary)
             }
         }
@@ -161,7 +161,7 @@ struct JudeComposer: View {
             .frame(width: 76)
             .disabled(isBusy || !JudeOnDevice.isAvailable)
             .accessibilityLabel("Answer on")
-            .accessibilityValue(settings.judeAnswerOnPhone ? "This phone" : "Mac")
+            .accessibilityValue(settings.judeAnswerOnPhone ? "This phone" : Hub.The)
             .accessibilityIdentifier("jude-answer-on")
 
             Picker("Language", selection: $lang) {

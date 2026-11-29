@@ -320,9 +320,9 @@ final class FlashcardStore: ObservableObject {
     static func sentence(for error: Error) -> String {
         if let e = error as? APIError {
             switch e {
-            case .badURL: return "Set your Mac's address in Settings first."
-            case .offline: return "Your Mac isn't reachable right now."
-            case .serverError: return e.serverSentence ?? "Your Mac answered with something this app could not read."
+            case .badURL: return "Set \(Hub.the)'s address in Settings first."
+            case .offline: return "\(Hub.The) isn't reachable right now."
+            case .serverError: return e.serverSentence ?? "\(Hub.The) answered with something this app could not read."
             }
         }
         return error.localizedDescription

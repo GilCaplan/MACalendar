@@ -66,7 +66,7 @@ enum EggWordSuggester {
         if macReachable {
             switch await onMac(thing, existing: existing, count: count, api: api) {
             case .success(let words) where !words.isEmpty: return Result(words: words, source: .mac)
-            case .success: return Result(source: .mac, problem: "Your Mac couldn't think of any new words for “\(thing)”.")
+            case .success: return Result(source: .mac, problem: "\(Hub.The) couldn't think of any new words for “\(thing)”.")
             case .failure(let why): if !phoneCan { return Result(problem: why.text) }
             }
         }
@@ -76,7 +76,7 @@ enum EggWordSuggester {
         }
         if !phoneCan && !macReachable {
             return Result(problem: "No model is available to suggest words: this iPhone needs Apple Intelligence "
-                          + "(iOS 26), and your Mac isn't connected.")
+                          + "(iOS 26), and \(Hub.the) isn't connected.")
         }
         let why = lastPhoneError.map { " (\($0))" } ?? ""
         return Result(problem: "No new words came back for “\(thing)”\(why) — try again, or add your own.")
@@ -104,7 +104,7 @@ enum EggWordSuggester {
             let reply = try JSONDecoder().decode(MacReply.self, from: data)
             return .success(clean(reply.words ?? [], name: thing, existing: existing, count: count))
         } catch {
-            return .failure(MacError("Your Mac's model couldn't be reached."))
+            return .failure(MacError("\(Hub.The)'s model couldn't be reached."))
         }
     }
 

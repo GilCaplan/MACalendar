@@ -119,15 +119,15 @@ enum OfflineReader {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             switch SystemLanguageModel.default.availability {
-            case .available: return "Ready — commands are read on this device when your Mac is away."
-            case .unavailable(.deviceNotEligible): return "This device can't run Apple's on-device model, so offline commands wait for your Mac."
+            case .available: return "Ready — commands are read on this device when \(Hub.the) is away."
+            case .unavailable(.deviceNotEligible): return "This device can't run Apple's on-device model, so offline commands wait for \(Hub.the)."
             case .unavailable(.appleIntelligenceNotEnabled): return "Turn on Apple Intelligence in iOS Settings to read commands offline."
             case .unavailable(.modelNotReady): return "Apple's model is still downloading."
             case .unavailable: return "Apple's on-device model isn't available right now."
             }
         }
         #endif
-        return "Needs iOS 26 — offline commands wait for your Mac."
+        return "Needs iOS 26 — offline commands wait for \(Hub.the)."
     }
 
     // MARK: the spec
