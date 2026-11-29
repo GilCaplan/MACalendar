@@ -59,14 +59,18 @@ def test_the_read_write_routes_write_the_replicated_file(tmp_path, monkeypatch):
     by_prefix = {"/events": "events", "/todos": "todos", "/tags": "todo_tags", "/timers": "timers",
                  "/timer_sessions": "timer_sessions", "/counters": "counters",
                  "/counter_presses": "counter_presses", "/courses": "courses",
-                 "/assignments": "assignments", "/workout": "workout_sessions"}
+                 "/assignments": "assignments", "/workout": "workout_sessions",
+                 # an upload creates events and to-dos (assistant/upload/apply.py)
+                 "/upload": ("events", "todos")}
     # The brain, not a table: what it books is events and to-dos, which are above.
     brain = {"/voice", "/offline", "/pending"}
     for p in _swift_list("backupReadWrite"):
         if p in brain:
             continue
         assert p in by_prefix, f"{p}: say which replicated table it writes"
-        assert by_prefix[p] in replicated, f"{p} writes {by_prefix[p]}, which does not replicate"
+        tables = by_prefix[p] if isinstance(by_prefix[p], tuple) else (by_prefix[p],)
+        for t in tables:
+            assert t in replicated, f"{p} writes {t}, which does not replicate"
 
 
 def test_the_phone_hands_back_only_when_the_mac_has_sent_everything():
