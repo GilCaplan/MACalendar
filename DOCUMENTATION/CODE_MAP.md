@@ -443,7 +443,7 @@ ships its own routes; `assistant/features/CONVENTION.md` is how to add one
 | Flashcards (store, FSRS scheduling, import) | `features/flashcards/` — `store.py`, `fsrs.py`, `routes.py` (`import_set`) |
 | Ranker | `features/ranker/` |
 | Account (declared here; routes in `users/routes.py`, Mac panel `calendar_ui/account_panel.py`) | `features/account/feature.py` |
-| History: what was done, on which device, spoken or typed, and the hub's fixes (`GET /history`) | `features/account/history.py` — `entries`, `device_label`; `routes.py`; data in `intent/memory.py` — `history`, `set_input` |
+| History: what was done, on which device, spoken or typed, and the hub's fixes (`GET /history`) | `features/account/history.py` — `entries`, `device_label`; `routes.py`; data in `intent/memory.py` — `history`, `set_input`; the Mac view `calendar_ui/history_view.py` — `HistoryView`, `fetch_history` |
 | Jude the tab (the program behind it is `assistant/jude/`) | `features/jude/feature.py` |
 | Each Mac panel's contract (`reload`, `apply_theme`, `apply_ui_config`) | `calendar_ui/feature_panel.py` |
 
