@@ -162,8 +162,13 @@ other machines. Tests: `test_pairing.py`, `test_host_app.py`.
 **What.** A repeating event is a linked group, not a pile of rows. Change its
 cadence or its end date from any instance — on the Mac or the phone — and the
 later instances are rebuilt: extending the end date ADDS them, shortening it
-TRIMS them. Deleting offers "this and future" as well as "all", because the
-instances already gone by are a record of what happened.
+TRIMS them. **An edit or a delete picks its own range** (DEVQA Q98, Gil
+2026-11-29): the whole series, just this occurrence, this one back to a date
+X, or this one forward to a date Y — one rule, the occurrences dated in
+[from, to]. Part of a series may change its content (title, times, place,
+description, colour, category, reminder); its shape (cadence, end date) is
+whole-series only. Deleting a range that holds the series' first occurrence
+leaves the rest linked as one series.
 
 **Where.** `events.series_id` links them (NULL = a one-off). The Mac's event
 dialog has had its interval picker for a long time; the phone got one on
@@ -171,7 +176,8 @@ dialog has had its interval picker for a long time; the phone got one on
 
     GET    /events/<id>/series              every instance + the rule
     PATCH  /events/<id>/series              edit the SERIES through an instance
-    DELETE /events/<id>/series[?scope=future]
+                                            body "scope": all | this | range, "from", "to"
+    DELETE /events/<id>/series[?scope=all|future|this|range&from=&to=]
 
 **How.** `db.update_series` propagates the series-wide fields to every
 instance and regenerates the future ones whenever the schedule changes;
