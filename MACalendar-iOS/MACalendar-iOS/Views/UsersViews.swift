@@ -94,7 +94,7 @@ struct LoginView: View {
             .cornerRadius(Theme.radiusMD)
             .disabled(busy || username.isEmpty)
             Spacer()
-            Text(api.isOnline ? "Connected to your Mac" : "Your Mac isn't reachable right now")
+            Text(api.isOnline ? "Connected to \(Hub.the)" : "\(Hub.The) isn't reachable right now")
                 .font(.caption).foregroundColor(.secondary)
         }
         .padding(28)
@@ -131,9 +131,9 @@ struct LoginView: View {
         } catch APIError.serverError(let msg) {
             error = msg.contains("too many") ? "Too many tries — wait half a minute."
                   : msg.contains("wrong") ? "That username and password don't match."
-                  : "The Mac said: \(msg)"
+                  : "\(Hub.The) said: \(msg)"
         } catch {
-            self.error = "Your Mac isn't reachable. Sign in once it is."
+            self.error = "\(Hub.The) isn't reachable. Sign in once it is."
         }
     }
 }
@@ -608,8 +608,8 @@ struct AccountView: View {
                         Button("Delete my account…", role: .destructive) { deletePassword = ""; deleting = true }
                             .accessibilityIdentifier("delete-my-account")
                     } footer: {
-                        Text("Removes you from this Mac and signs you out everywhere. Your calendar is set aside on the Mac, "
-                             + "not shared with anyone, so the owner of the Mac can restore it if this was a mistake.")
+                        Text("Removes you from \(Hub.the) and signs you out everywhere. Your calendar is set aside on \(Hub.the), "
+                             + "not shared with anyone, so the owner of \(Hub.the) can restore it if this was a mistake.")
                     }
                 }
             } else {
@@ -851,7 +851,7 @@ struct PersonView: View {
                     Section {
                         Button("Remove this account…", role: .destructive) { confirmRemove = true }
                     } footer: {
-                        Text("Signs them out everywhere and takes them off this Mac. Their calendar is set aside on the Mac, not erased.")
+                        Text("Signs them out everywhere and takes them off \(Hub.the). Their calendar is set aside on \(Hub.the), not erased.")
                     }
                 }
 
@@ -915,7 +915,7 @@ struct PersonView: View {
             let data = try await api.request("/admin/users/\(personID)/password", method: "POST", body: [:])
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             revealed = obj["password"] as? String
-            note = revealed == nil ? "Couldn't reset it: the Mac sent no password." : ""
+            note = revealed == nil ? "Couldn't reset it: \(Hub.the) sent no password." : ""
         } catch {
             note = "Couldn't reset it: \(error.localizedDescription)"
         }

@@ -110,7 +110,7 @@ struct LexiconView: View {
         } catch {
             // The lists live on the Mac, so there is nothing sensible to show
             // from the cache — say so plainly rather than an empty screen.
-            self.error = "Your Mac isn't reachable, so these can't be loaded or "
+            self.error = "\(Hub.The) isn't reachable, so these can't be loaded or "
                        + "changed right now."
         }
     }

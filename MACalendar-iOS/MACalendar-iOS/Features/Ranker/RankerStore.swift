@@ -236,7 +236,7 @@ final class RankerStore: ObservableObject {
         guard var e = history.first(where: { $0.id == id }) else { return "That search is no longer kept." }
         if e.table == nil {
             guard let full = try? await api.rankerHistoryEntry(id), full.table != nil else {
-                return "This search's table is on your Mac — open it again when the Mac is reachable."
+                return "This search's table is on \(Hub.the) — open it again when \(Hub.the) is reachable."
             }
             e.table = full.table
             e.rowCount = full.rowCount
@@ -349,7 +349,7 @@ final class RankerStore: ObservableObject {
 
     static func sentence(_ error: Error) -> String {
         if let e = error as? APIError, case .serverError = e {
-            return e.serverSentence ?? "Your Mac answered with something this app could not read."
+            return e.serverSentence ?? "\(Hub.The) answered with something this app could not read."
         }
         return error.localizedDescription
     }

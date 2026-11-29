@@ -141,7 +141,7 @@ extension APIClient {
                                          fields: ["path": "images/\(filename)"])
         guard let obj = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],
               let path = obj["path"] as? String else {
-            throw APIError.serverError("{\"error\": \"The Mac stored the picture but did not say where.\"}")
+            throw APIError.serverError("{\"error\": \"\(Hub.The) stored the picture but did not say where.\"}")
         }
         return path
     }
@@ -172,7 +172,7 @@ extension APIClient {
         guard settings.serverEnabled else {
             throw APIError.offline("working offline — the server is switched off in Settings")
         }
-        if isBackingOff { throw APIError.offline("the Mac was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
         var req = URLRequest(url: url, timeoutInterval: 60)
         req.httpMethod = "POST"
         authorize(&req)

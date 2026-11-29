@@ -350,7 +350,7 @@ struct VoiceButton: View {
         .alert("The assistant is off", isPresented: $offNote) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Turn it on in Settings ▸ Assistant (here or on your Mac).")
+            Text("Turn it on in Settings ▸ Assistant (here or on \(Hub.the)).")
         }
         // Turning "speak replies" off should stop the sentence already being
         // read, not just suppress the next one. The guards at the call sites
@@ -518,7 +518,7 @@ struct VoiceButton: View {
         showThinking = false
         if settings.showThinking {
             steps.append(TraceStep(stage: "verify", title: then == .cancel ? "Cancelled" : "Stopped — recording again",
-                                   detail: "Anything this command adds will be removed when your Mac answers.",
+                                   detail: "Anything this command adds will be removed when \(Hub.the) answers.",
                                    ms: 0, atMs: steps.last?.atMs ?? 0, ok: true))
         }
         finished = true
@@ -697,7 +697,7 @@ struct VoiceButton: View {
             if settings.showThinking {
                 steps = [heard.isEmpty
                     ? TraceStep(stage: "stt", title: "Sending",
-                                detail: "Uploading audio to your Mac…" + captureNote,
+                                detail: "Uploading audio to \(Hub.the)…" + captureNote,
                                 ms: 0, atMs: 0, ok: true)
                     : TraceStep(stage: "stt", title: "Heard on your phone",
                                 detail: heard + captureNote, ms: 0, atMs: 0, ok: true)]
@@ -804,9 +804,9 @@ struct VoiceButton: View {
                     steps.append(TraceStep(stage: "verify",
                                            title: booked.isEmpty ? "Saved for later" : "Read on this phone",
                                            detail: booked.isEmpty
-                                               ? "Your Mac isn't reachable. This command is queued and runs as soon as it's back."
+                                               ? "\(Hub.The) isn't reachable. This command is queued and runs as soon as it's back."
                                                : "Added on this phone: " + booked.joined(separator: "; ")
-                                                 + ". Your Mac will check it when it's back.",
+                                                 + ". \(Hub.The) will check it when it's back.",
                                            ms: 0, atMs: 0, ok: true))
                 }
                 finished = true
@@ -856,8 +856,8 @@ struct VoiceButton: View {
             eggPlayed = EggStore.shared.heard(said, bare: false)
             steps = out.steps
             if settings.showThinking {
-                steps.append(TraceStep(stage: "verify", title: "Your Mac is checking it",
-                                       detail: "Done on this phone. Your Mac reads it too, and its version wins.",
+                steps.append(TraceStep(stage: "verify", title: "\(Hub.The) is checking it",
+                                       detail: "Done on this phone. \(Hub.The) reads it too, and its version wins.",
                                        ms: 0, atMs: 0, ok: true))
             }
             checkOnMac(key: key, said: said, audio: audio, heardHere: heardHere, phone: out)
@@ -938,13 +938,13 @@ struct VoiceButton: View {
         // that did nothing at all where the phone did something is too.
         let differed = r.offline?.verdict == "changed"
             || (phone.changed && (r.committed ?? []).isEmpty)
-        let line = "Your Mac corrected it: " + r.message
+        let line = "\(Hub.The) corrected it: " + r.message
         if settings.showThinking {
-            steps.append(TraceStep(stage: "verify", title: differed ? "Your Mac corrected it" : "Your Mac agrees",
+            steps.append(TraceStep(stage: "verify", title: differed ? "\(Hub.The) corrected it" : "\(Hub.The) agrees",
                                    detail: r.message, ms: 0, atMs: steps.last?.atMs ?? 0, ok: true))
         }
         if differed {
-            showHint(ReplyHint(code: "mac-corrected", headline: "Your Mac read it differently", body: r.message))
+            showHint(ReplyHint(code: "mac-corrected", headline: "\(Hub.The) read it differently", body: r.message))
             if settings.speakReplies, status == .idle { player.speak(line, voiceIdentifier: settings.ttsVoice) }
         }
     }
@@ -1006,7 +1006,7 @@ struct VoiceButton: View {
                 let line = settings.phoneOnly
                     ? "Added: " + booked.joined(separator: "; ") + "."
                     : "Added on this phone: " + booked.joined(separator: "; ")
-                      + ". Your Mac will check it when it's back."
+                      + ". \(Hub.The) will check it when it's back."
                 if settings.showThinking {
                     steps.append(TraceStep(stage: "verify", title: "Read on this phone",
                                            detail: line, ms: 0, atMs: steps.last?.atMs ?? 0, ok: true))
@@ -1016,8 +1016,8 @@ struct VoiceButton: View {
                 steps.append(TraceStep(stage: "verify", title: "Saved for later",
                                        detail: settings.phoneOnly
                                            ? "Reading commands on this phone needs Apple Intelligence (iOS 26). "
-                                             + "It's kept, and runs if you set up a Mac later."
-                                           : "Your Mac isn't reachable. This command is queued and will "
+                                             + "It's kept, and runs if you set up a computer later."
+                                           : "\(Hub.The) isn't reachable. This command is queued and will "
                                              + "run — and tell you what it did — as soon as it's back.",
                                        ms: 0, atMs: steps.last?.atMs ?? 0, ok: true))
             }
@@ -1029,7 +1029,7 @@ struct VoiceButton: View {
 
         if settings.showThinking {
             steps.append(TraceStep(stage: "verify", title: "Lost the live connection",
-                                   detail: "The Mac keeps running the command — checking what it did…",
+                                   detail: "\(Hub.The) keeps running the command — checking what it did…",
                                    ms: 0, atMs: steps.last?.atMs ?? 0, ok: true))
         }
         api.burstRefresh()
@@ -1043,7 +1043,7 @@ struct VoiceButton: View {
             if let ran = await api.recentCommands(limit: 3)
                 .first(where: { $0.ts >= sentAt.timeIntervalSince1970 - 1 }) {
                 if settings.showThinking {
-                    steps.append(TraceStep(stage: "done", title: "Finished on the Mac",
+                    steps.append(TraceStep(stage: "done", title: "Finished on \(Hub.the)",
                                            detail: ran.result.isEmpty ? ran.transcript : ran.result,
                                            ms: 0, atMs: steps.last?.atMs ?? 0, ok: true))
                 }
@@ -1058,7 +1058,7 @@ struct VoiceButton: View {
         }
 
         if settings.showThinking {
-            steps.append(TraceStep(stage: "error", title: "Couldn't reach the Mac",
+            steps.append(TraceStep(stage: "error", title: "Couldn't reach \(Hub.the)",
                                    detail: error.localizedDescription, ms: 0,
                                    atMs: steps.last?.atMs ?? 0, ok: false))
         }
@@ -1364,7 +1364,7 @@ struct TypeCommandSheet: View {
                 .accessibilityIdentifier("type-command-send")
                 .accessibilityLabel("Send")
             }
-            Text("Same as saying it: it runs on your Mac, and the thinking panel shows what it did.")
+            Text("Same as saying it: it runs on \(Hub.the), and the thinking panel shows what it did.")
                 .font(.caption).foregroundColor(.secondary)
         }
         .padding()

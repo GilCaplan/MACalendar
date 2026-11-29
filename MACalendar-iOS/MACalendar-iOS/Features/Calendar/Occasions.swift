@@ -151,7 +151,7 @@ extension APIClient {
                let e = obj["error"] as? String { return e.prefix(1).uppercased() + e.dropFirst() }
             return msg
         } catch {
-            return "Your Mac isn't reachable — try again when it is."
+            return "\(Hub.The) isn't reachable — try again when it is."
         }
     }
 
@@ -252,7 +252,7 @@ struct OccasionEditor: View {
                         Button("Delete", role: .destructive) {
                             Task {
                                 if await api.deleteOccasion(occasion.id) { onDone(); dismiss() }
-                                else { error = "Couldn't delete — is your Mac reachable?" }
+                                else { error = "Couldn't delete — is \(Hub.the) reachable?" }
                             }
                         }
                     }
@@ -435,7 +435,7 @@ struct OccasionsSettingsView: View {
                 Button {
                     Task {
                         let n = (try? await api.vocabAddPresets(["chagim", "hebrew_months"])) ?? -1
-                        teachNote = n < 0 ? "Couldn't reach the Mac." : n == 0
+                        teachNote = n < 0 ? "Couldn't reach \(Hub.the)." : n == 0
                             ? "Already in your vocabulary." : "Added \(n) word\(n == 1 ? "" : "s")."
                     }
                 } label: {

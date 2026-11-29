@@ -806,7 +806,7 @@ struct RankerHistorySheet: View {
                                 titleVisibility: .visible, presenting: confirmDelete) { e in
                 Button("Delete", role: .destructive) { store.deleteHistory(e.id, api: api) }
             } message: { e in
-                Text("\(e.name) will be gone from this phone and your Mac.")
+                Text("\(e.name) will be gone from this phone and \(Hub.the).")
             }
             .alert("Couldn't open it", isPresented: Binding(
                 get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {

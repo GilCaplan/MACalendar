@@ -90,7 +90,7 @@ struct VocabOnboardingView: View {
                     .font(.system(size: 44)).foregroundColor(settings.accentColor)
                 Text("Speech recognition is trained on English. Names, Hebrew words and places it has never heard get mangled — “Shaul” becomes “Shawl”.")
                 Text("Answer a few quick questions (skip any you like). The assistant will hear those words correctly from now on, and keep learning from your fixes.")
-                Label("Stored only on your Mac — never uploaded or committed.", systemImage: "lock.fill")
+                Label("Stored only on \(Hub.the) — never uploaded or committed.", systemImage: "lock.fill")
                     .font(.footnote).foregroundColor(.secondary)
                 if p.wordCount > 0 {
                     Text("You already have \(p.wordCount) words. Anything you add here is merged in.")
@@ -164,7 +164,7 @@ struct VocabOnboardingView: View {
 
     private func load() async {
         do { payload = try await api.vocabOnboarding(); error = nil }
-        catch { self.error = "Couldn't reach the Mac: \(error.localizedDescription)" }
+        catch { self.error = "Couldn't reach \(Hub.the): \(error.localizedDescription)" }
     }
 
     private func save() async {
