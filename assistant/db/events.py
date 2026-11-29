@@ -796,6 +796,56 @@ class EventsMixin:
             )
             return cur.rowcount
 
+    #: What a RANGE of a series may change (DEVQA Q98). Shape fields —
+    #: recurrence, recurrence_end, recur_days — are whole-series only, because
+    #: changing them regenerates the occurrences.
+    RANGE_FIELDS = ("title", "start_time", "end_time", "attendees", "location",
+                    "description", "color", "category", "reminder_minutes")
+
+    def update_series_range(self, series_id: int, from_date: str, to_date: str,
+                            **fields) -> int:
+        """Change the occurrences of a series whose dates fall in [from, to]
+        (DEVQA Q98: just this one, back to X, forward to Y). Only RANGE_FIELDS;
+        anything else is a ValueError. Returns how many rows changed."""
+        bad = set(fields) - set(self.RANGE_FIELDS)
+        if bad:
+            raise ValueError("only content can change for part of a series")
+        if not fields:
+            return 0
+        cols = [k for k in self.RANGE_FIELDS if k in fields]   # names from the whitelist
+        set_clause = ", ".join(f"{k} = ?" for k in cols)
+        with self._conn() as conn:
+            cur = conn.execute(
+                f"UPDATE events SET {set_clause}, updated_at = ? "
+                "WHERE (series_id = ? OR id = ?) AND date >= ? AND date <= ?",
+                [fields[k] for k in cols] + [_utcnow_iso(), series_id, series_id,
+                                             from_date, to_date])
+            return cur.rowcount
+
+    def delete_series_range(self, series_id: int, from_date: str, to_date: str) -> int:
+        """Delete the occurrences of a series dated in [from, to] (DEVQA Q98).
+        The series hangs off its root row; if the root goes, the earliest
+        surviving occurrence becomes the root so the rest stay one series."""
+        with self._conn() as conn:
+            root = conn.execute("SELECT date FROM events WHERE id = ?", (series_id,)).fetchone()
+            if root is not None and from_date <= root["date"] <= to_date:
+                heir = conn.execute(
+                    "SELECT id FROM events WHERE (series_id = ? OR id = ?) "
+                    "AND (date < ? OR date > ?) ORDER BY date, start_time LIMIT 1",
+                    (series_id, series_id, from_date, to_date)).fetchone()
+                if heir is not None:
+                    conn.execute("UPDATE events SET series_id = ? "
+                                 "WHERE (series_id = ? OR id = ?) AND (date < ? OR date > ?)",
+                                 (heir["id"], series_id, series_id, from_date, to_date))
+            conn.execute("DELETE FROM todos WHERE linked_event_id IN "
+                         "(SELECT id FROM events WHERE (series_id = ? OR id = ?) "
+                         "AND date >= ? AND date <= ?)",
+                         (series_id, series_id, from_date, to_date))
+            cur = conn.execute("DELETE FROM events WHERE (series_id = ? OR id = ?) "
+                               "AND date >= ? AND date <= ?",
+                               (series_id, series_id, from_date, to_date))
+            return cur.rowcount
+
     def delete_series_from(self, series_id: int, from_date: str) -> int:
         """Delete this event and all future instances in the series.
 
