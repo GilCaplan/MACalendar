@@ -9,8 +9,9 @@ sign-in policy, auto sign-out, what he sees of whom, vocabulary sharing,
 resets, sign-outs); anyone else gets their own sharing, their two settings,
 their password, and Sign out.
 
-Its routes are `assistant/users/routes.py` (the users surface owns them), so
-this declaration ships no blueprint. NOT pinned — Gil asked for it as a
+Its sign-in, people and sharing routes are `assistant/users/routes.py` (the
+users surface owns them); its own History route (`GET /history`, TASKS 63)
+ships here, in `features/account/routes.py`. NOT pinned — Gil asked for it as a
 switch in Settings › Tabs like the others (2026-09-28). Hiding it hides no
 control: the Mac's toolbar chip and the phone's Settings › Account still reach
 the same pages, sign-out included.
@@ -29,6 +30,10 @@ class AccountFeature(Feature):
     order = 90
     pinned = False
     default_visible = True
+
+    def blueprint(self):
+        from assistant.features.account.routes import blueprint
+        return blueprint
 
     def panel(self):
         from assistant.calendar_ui.account_panel import AccountPanel

@@ -253,6 +253,12 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `PUT` | `/admin/view/<uid>` |  |
 | `PUT` | `/admin/vocab_share/<uid>` |  |
 
+## /history
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/history` |  |
+
 ## /categories
 
 | Method | Path | What it does |
