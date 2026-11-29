@@ -169,6 +169,10 @@ X, or this one forward to a date Y — one rule, the occurrences dated in
 description, colour, category, reminder); its shape (cadence, end date) is
 whole-series only. Deleting a range that holds the series' first occurrence
 leaves the rest linked as one series.
+Both editors ask with the same four choices (the Mac's
+`calendar_ui/series_scope.py`, the phone's `SeriesScopeSheet.swift`), the dates
+kept inside the series; an edit of one event's content asks first, a change of
+the repeat goes to the whole series as before.
 
 **Where.** `events.series_id` links them (NULL = a one-off). The Mac's event
 dialog has had its interval picker for a long time; the phone got one on
