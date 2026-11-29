@@ -1,3 +1,15 @@
+- **2026-11-29 — Q98 (A SERIES EDIT OR DELETE PICKS ITS OWN RANGE)**, Gil,
+  asked whether renaming a series "from this one" should also rename past
+  occurrences (it did): *"series should be able to decide regarding all of
+  it, just current event, current going back until date x, or current going
+  forward until date Y and make edits according to that configuration"*. So
+  an edit or a delete made through one occurrence takes a SCOPE: the whole
+  series, just this occurrence, this one back to a date X, or this one
+  forward to a date Y — one rule, the occurrences whose dates fall in
+  [from, to]. What changes the series' SHAPE (its cadence, its end date) is
+  whole-series only, because it regenerates the occurrences. Settles TASKS 71's
+  "this and previous" (FEATURES.md "Recurring series" had kept past instances
+  as a record; that is now one of the scopes, chosen, not the only answer).
 - **2026-10-25 — Q96 (THE MAC STANDS IN WHILE THE PC IS AWAY)**, Gil, asked
   whether the Mac is the backup when the PC is off (it was not: the phone
   had one address, and with the PC away it worked from its own copy until the
