@@ -437,6 +437,7 @@ ships its own routes; `assistant/features/CONVENTION.md` is how to add one
 | The registry: all, visible, mounting every tab's routes | `features/registry.py` — `all_features`, `visible`, `register` |
 | Visibility (the `features:` map, `GET /features`) | `features/settings.py` |
 | Safe re-POST of a create from the phone's queue | `features/idempotency.py` — `idempotent_create` (keyed on `client_token`) |
+| JSON upload of events and to-dos (`POST /upload`) | `upload/schema.py` — `event`, `todo`, `document`; `upload/apply.py` — `run`, `content_token`; `upload/FORMAT.md` |
 | Calendar: `/events` list, get, `.ics`, edit, series delete | `features/calendar/routes.py` — `events_list`, `event_get`, `event_ics` |
 | Tasks, Timer, Coursework, Workout, Teach | `features/<name>/routes.py` |
 | Flashcards (store, FSRS scheduling, import) | `features/flashcards/` — `store.py`, `fsrs.py`, `routes.py` (`import_set`) |
