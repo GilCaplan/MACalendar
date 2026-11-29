@@ -25,6 +25,7 @@ wiped a new user's shown-once password; test_account_tab_controls.py).
 from __future__ import annotations
 
 import datetime as _dt
+import html as _html
 import os
 
 from PyQt6.QtCore import QBuffer, QIODevice, Qt
@@ -570,6 +571,13 @@ class AccountPanel(FeaturePanel):
             self._devices(self._devices_lay, pal)
             col.addWidget(dev)
 
+        # What was done, on which device, spoken or typed (TASKS 63b).
+        self._section(col, "History", pal)
+        from assistant.calendar_ui.history_view import HistoryView
+        self.history = HistoryView(fetch=self._fetch_history)
+        col.addWidget(self.history)
+        self.history.reload()
+
         col.addSpacing(10)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -605,6 +613,17 @@ class AccountPanel(FeaturePanel):
     # -- pieces ---------------------------------------------------------------
 
     @staticmethod
+    def _fetch_history() -> list:
+        """This person's History from the API (the panel is its client)."""
+        from assistant.calendar_ui.history_view import fetch_history
+        from assistant.config import load_config
+        api = getattr(load_config(), "api", None)
+        headers = dict(local_session.headers())
+        if getattr(api, "key", None):
+            headers["X-API-Key"] = api.key
+        return fetch_history(getattr(api, "port", 8080), headers)
+
+    @staticmethod
     def _section(col, text: str, pal: dict) -> None:
         h = QLabel(text.upper())
         h.setStyleSheet(f"font-size:11px; font-weight:700; letter-spacing:1px; color:{pal['muted']};")
@@ -632,7 +651,10 @@ class AccountPanel(FeaturePanel):
             u = registry.get(r["user_id"]) or {}
             where = r.get("label") or r.get("source") or "device"
             seen = _dt.datetime.fromtimestamp(r.get("last_seen", 0)).strftime("%d %b %H:%M")
-            line = QLabel(f"<b>{u.get('display_name', '?')}</b> — {where}  "
+            # Escaped: a display name and a device label come from outside (a
+            # device names itself when it enrols), and this label is rich text.
+            line = QLabel(f"<b>{_html.escape(str(u.get('display_name', '?')))}</b> — "
+                          f"{_html.escape(str(where))}  "
                           f"<span style='color:{pal['muted']}'>last seen {seen}</span>")
             line.setStyleSheet(f"font-size:13px; color:{pal['text']};")
             lay.addWidget(line)
