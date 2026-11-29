@@ -183,6 +183,9 @@ def attach(reading: Any, resp: Any, *, source: str = "", device: str = "") -> An
             "phone_items": phone, "mac_items": mac,
             "verdict": verdict, "differences": diff,
             "mac_parse": resp.get("parse"),
+            # Which command this was, so History can show the hub's fix on it
+            # (TASKS 63). None when the engine kept no memory row.
+            "memory_id": resp.get("memory_id"),
         })
     except OSError:
         pass                    # a full disk must not fail the command itself
