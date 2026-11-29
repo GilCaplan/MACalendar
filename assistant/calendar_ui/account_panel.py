@@ -571,6 +571,15 @@ class AccountPanel(FeaturePanel):
             self._devices(self._devices_lay, pal)
             col.addWidget(dev)
 
+            # Every enrolled device, by the name History shows for it (TASKS 62).
+            self._section(col, "Enrolled devices", pal)
+            from assistant.calendar_ui.device_list import DeviceList, fetch_devices, rename_device
+            port, headers = self._api_target()
+            self.device_list = DeviceList(
+                fetch=lambda: fetch_devices(port, headers),
+                rename=lambda did, name: rename_device(did, name, port, headers))
+            col.addWidget(self.device_list)
+
         # What was done, on which device, spoken or typed (TASKS 63b).
         self._section(col, "History", pal)
         from assistant.calendar_ui.history_view import HistoryView
@@ -613,15 +622,21 @@ class AccountPanel(FeaturePanel):
     # -- pieces ---------------------------------------------------------------
 
     @staticmethod
-    def _fetch_history() -> list:
-        """This person's History from the API (the panel is its client)."""
-        from assistant.calendar_ui.history_view import fetch_history
+    def _api_target() -> tuple[int, dict]:
+        """The local API's port and this person's headers (the panel is its client)."""
         from assistant.config import load_config
         api = getattr(load_config(), "api", None)
         headers = dict(local_session.headers())
         if getattr(api, "key", None):
             headers["X-API-Key"] = api.key
-        return fetch_history(getattr(api, "port", 8080), headers)
+        return getattr(api, "port", 8080), headers
+
+    @staticmethod
+    def _fetch_history() -> list:
+        """This person's History from the API (the panel is its client)."""
+        from assistant.calendar_ui.history_view import fetch_history
+        port, headers = AccountPanel._api_target()
+        return fetch_history(port, headers)
 
     @staticmethod
     def _section(col, text: str, pal: dict) -> None:
