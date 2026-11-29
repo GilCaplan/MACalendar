@@ -1,0 +1,77 @@
+"""The Mac's upload dialog (TASKS 68): clicked for real, widgets held by
+reference, the server faked — what it sends, and what it tells the person."""
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+pytest.importorskip("PyQt6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+from assistant.calendar_ui import upload_dialog  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def dialog(qapp):
+    sent = []
+
+    def fake_post(raw, port, headers):
+        sent.append((json.loads(raw), port, headers))
+        return 200, {"created": 1, "skipped": 0, "errors": 1, "results": [
+            {"kind": "event", "index": 0, "status": "created", "id": 7},
+            {"kind": "todo", "index": 0, "status": "error", "error": "title is required"}]}
+    d = upload_dialog.UploadDialog(port=8123, headers={"X-Session-Token": "t"}, post=fake_post)
+    d.show()
+    yield d, sent
+    d.close()
+    d.deleteLater()
+
+
+def test_upload_with_nothing_entered_says_so_and_sends_nothing(dialog):
+    d, sent = dialog
+    QTest.mouseClick(d.upload_button, Qt.MouseButton.LeftButton)
+    assert sent == [] and "first" in d.result.text()
+
+
+def test_pasted_json_is_sent_with_the_session_and_the_answer_is_shown(dialog):
+    d, sent = dialog
+    doc = {"events": [{"title": "Lunch", "date": "2026-12-03", "start_time": "12:00",
+                       "end_time": "13:00"}], "todos": [{}]}
+    d.text.setPlainText(json.dumps(doc))
+    QTest.mouseClick(d.upload_button, Qt.MouseButton.LeftButton)
+    assert sent == [(doc, 8123, {"X-Session-Token": "t"})]
+    assert "1 added" in d.result.text() and "To-do 1: title is required" in d.result.text()
+    assert d.result.textFormat() == Qt.TextFormat.PlainText
+
+
+def test_a_chosen_file_fills_the_box(dialog, tmp_path):
+    d, _ = dialog
+    f = tmp_path / "items.json"
+    f.write_text('{"todos": [{"title": "Water plants"}]}')
+    d.choose_file(str(f))
+    assert "Water plants" in d.text.toPlainText()
+
+
+def test_a_file_over_the_cap_is_refused_before_sending(dialog, tmp_path):
+    d, sent = dialog
+    f = tmp_path / "big.json"
+    f.write_bytes(b"x" * (upload_dialog.MAX_BYTES + 1))
+    d.choose_file(str(f))
+    assert "larger than 1 MB" in d.result.text() and sent == []
+
+
+def test_a_refused_file_shows_the_servers_reason():
+    assert upload_dialog.summarise(400, {"error": "at most 500 items per file"}) == \
+        "Not uploaded: at most 500 items per file"
+    assert "isn't answering" in upload_dialog.summarise(0, {"error": "The server isn't answering."})

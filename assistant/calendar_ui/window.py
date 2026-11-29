@@ -571,6 +571,17 @@ class CalendarWindow(QMainWindow):
 
         self._update_title()
 
+    def _open_upload(self) -> None:
+        from assistant.calendar_ui.upload_dialog import UploadDialog
+        from assistant.users import local_session as _ls
+        api = getattr(self._config, "api", None)
+        headers = dict(_ls.headers())
+        if getattr(api, "key", None):
+            headers["X-API-Key"] = api.key
+        dlg = UploadDialog(self, port=getattr(api, "port", 8080), headers=headers)
+        self._upload_dialog = dlg                    # held: tests click it, never walk the tree
+        dlg.exec()          # the window's DB-change poll redraws the views after
+
     def _build_toolbar(self) -> QWidget:
         from PyQt6.QtWidgets import QFrame
         bar = QWidget()
@@ -739,6 +750,17 @@ class CalendarWindow(QMainWindow):
         self._type_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._type_btn.clicked.connect(self._open_type_box)
         layout.addWidget(self._type_btn, alignment=v_center)
+
+        # Upload events and to-dos from a JSON file (TASKS 68) — the "+" beside
+        # the voice controls, as on the phone.
+        self._upload_btn = QPushButton("")
+        self._upload_btn.setObjectName("icon_btn")
+        self._upload_btn.setFixedSize(30, 30)
+        self._upload_btn.setIcon(icons.icon("upload", None, 15))
+        self._upload_btn.setToolTip("Upload events and to-dos from a JSON file")
+        self._upload_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._upload_btn.clicked.connect(lambda: self._open_upload())
+        layout.addWidget(self._upload_btn, alignment=v_center)
         self._update_theme_btn()                 # draws the keyboard in the theme's ink
 
         # The live level beside the mic while it listens (mic_meter.py).
