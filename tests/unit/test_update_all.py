@@ -170,7 +170,7 @@ def test_a_second_click_while_one_runs_does_not_start_another(tmp_path, monkeypa
 
 
 def test_the_mac_applet_starts_the_update_detached():
-    src = ua.MAC_APPLET.format(repo="/Users/x/P/MACalendar")
+    src = ua.MAC_APPLET.format(repo="CHECKOUT")
     assert "--background" in src and "nohup" in src and src.rstrip().endswith('&"')
 
 
