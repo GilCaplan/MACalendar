@@ -206,3 +206,49 @@ def test_the_mac_default_is_this_mac_and_the_phone(monkeypatch, capsys):
     monkeypatch.setattr(ua, "update_pc", lambda r: calls.append("pc"))
     assert ua.main(["--dry-run"]) == 0
     assert calls == ["mac", ("iphone", True)]
+
+
+def _run_job(tmp_path, fake_xcodebuild: str):
+    """The iPhone job for real, with fake xcodebuild / xcrun on PATH."""
+    import os
+    import stat
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (tmp_path / "MACalendar-iOS").mkdir()
+    for name, body in (("xcodebuild", fake_xcodebuild), ("xcrun", "exit 0")):
+        f = bin_ / name
+        f.write_text("#!/bin/bash\n" + body + "\n")
+        f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    job = ua.iphone_job(str(tmp_path), "B", "D", idle_limit=2, tick=1)
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}")
+    return subprocess.run(["bash", "-c", job], capture_output=True, text=True, env=env, timeout=60)
+
+
+def test_a_build_that_goes_silent_is_killed_and_retried_once(tmp_path):
+    """2026-11-30: xcodebuild sat 20 min with an empty log; the update waited."""
+    flag = tmp_path / "ran-once"
+    got = _run_job(tmp_path, f'if [ -f {flag} ]; then echo compiling; exit 0; fi; touch {flag}; sleep 30')
+    assert "BUILD_STALLED_RETRYING" in got.stdout and "INSTALL_OK" in got.stdout
+
+
+def test_a_build_that_stalls_twice_stops_and_says_so(tmp_path):
+    got = _run_job(tmp_path, "sleep 30")
+    assert got.returncode == 6 and "BUILD_STALLED" in got.stdout.splitlines()
+    r = Fake([("devicectl", 6, got.stdout)])
+    ua.update_iphone(_cfg(), r)
+    assert r.results[-1][1] == ua.NEEDS_YOU and "Xcode" in r.results[-1][2]
+
+
+def test_a_stall_then_a_real_error_is_reported_as_the_error(tmp_path):
+    flag = tmp_path / "ran-once"
+    got = _run_job(tmp_path, f'if [ -f {flag} ]; then echo "x.swift: error: nope"; exit 65; fi; '
+                             f'touch {flag}; sleep 30')
+    assert got.returncode == 4
+    r = Fake([("devicectl", 4, got.stdout)])
+    ua.update_iphone(_cfg(), r)
+    assert r.results[-1][1] == ua.FAILED and "nope" in r.results[-1][2]
+
+
+def test_a_steady_build_is_left_alone(tmp_path):
+    got = _run_job(tmp_path, "for i in 1 2 3 4; do echo step $i; sleep 1; done")
+    assert "BUILD_STALLED" not in got.stdout and "INSTALL_OK" in got.stdout
