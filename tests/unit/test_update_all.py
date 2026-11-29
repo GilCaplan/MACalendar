@@ -102,11 +102,34 @@ def test_the_summary_fails_only_on_a_real_failure(capsys):
 
 def test_the_shortcut_is_written_outside_the_repo(tmp_path, monkeypatch):
     monkeypatch.setattr(ua.pathlib.Path, "home", lambda: tmp_path)
-    path = ua.install_shortcut()
-    assert path.is_relative_to(tmp_path) and "assistant.host.update_all" in path.read_text()
+    path = ua.install_shortcut(which=lambda n: n == "xterm")
+    script = tmp_path / ".local/share/macalendar/update.sh"
+    assert path.is_relative_to(tmp_path)
+    assert "assistant.host.update_all" in script.read_text()
+    assert f"Exec=xterm -e {script}" in path.read_text()
+
+
+@pytest.mark.parametrize("installed, expect", [
+    ("ptyxis", "ptyxis -x"),                   # Ubuntu 25.04+: no -e at all
+    ("gnome-terminal", "gnome-terminal --"),
+    ("xterm", "xterm -e"),
+])
+def test_the_shortcut_uses_each_terminals_own_run_flag(installed, expect):
+    assert ua.terminal_command(which=lambda n: n == installed) == expect
+
+
+def test_ptyxis_wins_over_its_x_terminal_emulator_alias():
+    """x-terminal-emulator IS ptyxis on Ubuntu 25.04+, and `-e` there runs nothing."""
+    assert ua.terminal_command(which=lambda n: n in ("ptyxis", "x-terminal-emulator")) == "ptyxis -x"
 
 
 @pytest.mark.parametrize("only", ["pc,cloud", "everything"])
 def test_unknown_devices_are_refused(only):
     with pytest.raises(SystemExit):
         ua.main(["--only", only, "--dry-run"])
+
+
+def test_the_pc_checklist_says_to_reopen_the_windows():
+    """Only the services restart; an open calendar or thinking card keeps the
+    old code until it is reopened (CLAUDE.md: the API reloads itself, nothing else does)."""
+    assert "reopen" in ua.CHECKS["PC"]
