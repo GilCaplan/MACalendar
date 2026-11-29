@@ -189,9 +189,14 @@ on this computer, the Mac and the iPhone, and says what to check on each:
 ./.venv/bin/python -m assistant.host.update_all            # all three, in that order
 ./.venv/bin/python -m assistant.host.update_all --only iphone   # one device: pc, mac, iphone
 ./.venv/bin/python -m assistant.host.update_all --dry-run       # show what would run
-./.venv/bin/python -m assistant.host.update_all --install-shortcut   # adds "Update MACalendar" to the app menu
-                                                                     # (and the script it runs, ~/.local/share/macalendar/update.sh)
+./.venv/bin/python -m assistant.host.update_all --install-shortcut   # "Update MACalendar" in the app menu and on the Desktop
 ```
+
+**The shortcuts run in the background** (no terminal): a notification when
+the update starts and one with the result. The full output is in a log
+(`~/.local/share/macalendar/update.log`; on the Mac
+`~/Library/Logs/MACalendar/update.log`), which opens by itself only when a
+device needs you or failed.
 
 Each device ends **OK**, **SKIPPED** (not set up), **NEEDS YOU** (with the
 exact thing to do, e.g. "unlock the iPhone near the Mac") or **FAILED**, then a
@@ -200,8 +205,8 @@ checklist of what to look at. Set the devices once in your `config.yaml`
 
 **On the Mac** the same command updates that Mac and the iPhone it builds
 (directly, no SSH or runner: it is already your logged-in session, which
-signing needs). `--install-shortcut` there puts **Update MACalendar.command**
-on the Desktop; double-click it and Terminal runs the update. The Mac's
+signing needs). `--install-shortcut` there puts **Update MACalendar.app** on
+the Desktop. The Mac's
 `config.yaml` needs only `update.iphone_build_id` and `update.iphone_device_id`.
 
 - **PC:** fast-forwards to `main` (never moves a checkout that is not on
