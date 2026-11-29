@@ -392,6 +392,21 @@ struct CalendarTabView: View {
     /// Bumped by every loadMonth(); only the newest one's answers are drawn.
     @State private var monthLoadGeneration = 0
 
+    /// THE RULE for `monthEvents` (TASKS 65): it must hold every day that ANY
+    /// view of this tab can draw — the month grid's edge days and a week that
+    /// straddles a month edge included — so it is always the viewed month AND
+    /// the month either side (a week or a grid edge can never reach further).
+    /// `tests/unit/test_ios_week_month_edge.py` holds this; loading only the
+    /// viewed month is the bug that left a week's December days blank.
+    ///
+    /// Several months' events as one list: each row once (by id), in date
+    /// and time order.
+    static func merged(_ batches: [[CalendarEvent]]) -> [CalendarEvent] {
+        var seen = Set<Int>()
+        return batches.joined().filter { seen.insert($0.id).inserted }
+            .sorted { ($0.date, $0.startTime) < ($1.date, $1.startTime) }
+    }
+
     private func loadMonth() async {
         // One navigation starts several overlapping loads (an explicit Task
         // plus onChange of the viewed date); only the newest may draw, or an
@@ -420,7 +435,17 @@ struct CalendarTabView: View {
         // offline circuit breaker).
         let startStr = ISO8601DateFormatter.yyyyMMdd.string(from: start)
         let endStr = ISO8601DateFormatter.yyyyMMdd.string(from: end)
-        let cachedEvents = LocalStore.shared.eventsForMonth(year, month)
+        // The months either side come too (TASKS 65, Gil 2026-11-29: "this
+        // week just Sunday showing, not Tuesday, Thursday"). The week view is
+        // handed these events, and a week can straddle a month edge (Sun 29
+        // Nov to Sat 5 Dec): only the viewed month was loaded, so the
+        // December days of that week were blank on the phone while the PC,
+        // which reads the week itself, showed them. The Shabbat lines and the
+        // occasions below already loaded a week either side for this reason.
+        let neighbours = [-1, 1].compactMap { cal.date(byAdding: .month, value: $0, to: start) }
+            .map { (cal.component(.year, from: $0), cal.component(.month, from: $0)) }
+        let cachedEvents = Self.merged([LocalStore.shared.eventsForMonth(year, month)]
+            + neighbours.map { LocalStore.shared.eventsForMonth($0.0, $0.1) })
         if !cachedEvents.isEmpty { monthEvents = cachedEvents }
         if showHolidays {
             let cachedHolidays = LocalStore.shared.holidaysBetween(startStr, endStr)
@@ -451,11 +476,17 @@ struct CalendarTabView: View {
         // rather than blanking the month on screen.
         async let eventsResult: [CalendarEvent] = (try? await api.eventsForMonth(year: year, month: month))
             ?? LocalStore.shared.eventsForMonth(year, month)
+        async let beforeResult: [CalendarEvent] = (try? await api.eventsForMonth(
+            year: neighbours[0].0, month: neighbours[0].1))
+            ?? LocalStore.shared.eventsForMonth(neighbours[0].0, neighbours[0].1)
+        async let afterResult: [CalendarEvent] = (try? await api.eventsForMonth(
+            year: neighbours[1].0, month: neighbours[1].1))
+            ?? LocalStore.shared.eventsForMonth(neighbours[1].0, neighbours[1].1)
         async let holidaysResult: [Holiday] = fetchHolidays(showHolidays: showHolidays, start: start, end: end, israel: israel)
         async let holyResult: [HolyWindow] = showHoly
             ? api.holyWindows(start: holyFrom, end: holyTo, israel: israel) : []
 
-        let events = await eventsResult
+        let events = Self.merged([await eventsResult, await beforeResult, await afterResult])
         guard current() else { return }
         monthEvents = events
         loadingMonth = false
