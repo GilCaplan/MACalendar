@@ -112,6 +112,8 @@ def workout_template_approve(template_id: str):
 @blueprint.get("/workout/sessions")
 def workout_sessions_list():
     limit = request.args.get("limit", type=int)
+    # Capped like every read (TASKS 64): one request cannot pull every session.
+    limit = 500 if limit is None else max(1, min(limit, 500))
     start_date = request.args.get("start_date")
     end_date = request.args.get("end_date")
     rows = get_db().get_workout_sessions(limit=limit, start_date=start_date, end_date=end_date)
