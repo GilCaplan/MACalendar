@@ -102,7 +102,7 @@ you can run stage two directly:
 | Linux | the package step runs `sudo`; if it cannot prompt, ask them to run the `sudo apt-get install …` line the installer printed. |
 | Windows, no winget | "Install *App Installer* from the Microsoft Store." |
 | macOS, first launch of each app | "If macOS asks whether MACalendar may access your Desktop or microphone, click Allow." |
-| iPhone | the iPhone app is installed from Xcode (README ▸ *iPhone & iPad App*); then the phone joins by scanning the QR in MACalendar Server ▸ Pair a phone or tablet. |
+| iPhone | the iPhone app is installed from Xcode the first time (README ▸ *iPhone & iPad App*), and after that by Update everything on the hub (`python -m assistant.host.update_all`, INSTALL.md ▸ *Updating every device*); then the phone joins by scanning the QR in MACalendar Server ▸ Pair a phone or tablet. |
 
 ## 4. Check the result
 
