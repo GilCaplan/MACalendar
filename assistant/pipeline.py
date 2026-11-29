@@ -265,7 +265,7 @@ class Pipeline:
             t_start = time.perf_counter()
             trace = self._trace_begin()
             trace.step(STT, "Typed", text)
-            self._send_transcript(text, trace, t_start, raw_transcript=text)
+            self._send_transcript(text, trace, t_start, raw_transcript=text, spoken=False)
         finally:
             self._busy.clear()
             self._phase = STATUS_IDLE
@@ -520,7 +520,7 @@ class Pipeline:
 
     def _send_transcript(self, transcript: str, trace, t_start: float, *,
                          combine: bool = False, raw_transcript: str = "",
-                         corrections: list | None = None) -> None:
+                         corrections: list | None = None, spoken: bool = True) -> None:
         """Everything after the words are known, spoken or typed: combine mode,
         the view context, magic words, then the brain. One road for both, so a
         typed command behaves exactly like the same words said."""
@@ -564,11 +564,12 @@ class Pipeline:
         self._set_status(STATUS_PROCESSING, f'"{snippet}"')
 
         self._process_transcript(transcript, trace, t_start,
-                                 raw_transcript=raw_transcript, corrections=corrections)
+                                 raw_transcript=raw_transcript, corrections=corrections,
+                                 spoken=spoken)
 
     def _process_transcript(self, transcript: str, trace, t_start: float, *,
                             raw_transcript: str = "", corrections: list | None = None,
-                            edited_from: str = "") -> bool:
+                            edited_from: str = "", spoken: bool | None = None) -> bool:
         """Hand the transcript to the brain and render the answer.
 
         The Mac used to parse and execute here, in this process, with its own
@@ -621,6 +622,9 @@ class Pipeline:
         }
         if edited_from:
             payload["edited_from"] = edited_from
+        if spoken is not None:
+            # Spoken at the Mac or typed into it — History shows which (TASKS 63).
+            payload["input"] = "voice" if spoken else "text"
         if self._trace_run:
             payload["trace_run"] = self._trace_run
 

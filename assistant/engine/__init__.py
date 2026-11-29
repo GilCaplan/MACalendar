@@ -1468,6 +1468,9 @@ def _record_memory(state: EngineState, cfg, result_msg: str,
             records=[ex.record for ex in state.executed if ex.record],
             before=_before_rows(state),
             confidence=state.rule_confidence,
+            # The identity the SERVER concluded, not the one claimed, so a
+            # spoofed id cannot put a name on a command (TASKS 63, Q97).
+            device=state.stream or state.device,
         )
     except Exception as e:
         logger.warning("Memory record failed: %s", e)

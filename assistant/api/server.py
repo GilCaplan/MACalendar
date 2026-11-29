@@ -12,6 +12,7 @@ import hashlib
 import logging
 import os
 import re
+import sqlite3
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -550,12 +551,22 @@ def create_app() -> Flask:
     # Voice endpoints
     # ------------------------------------------------------------------
 
+    def _arrived(body: dict) -> str:
+        """`/voice/text`'s word for how the words were produced: the client's
+        `input` ("voice"|"text") when it says, a `heard_on` recogniser means
+        spoken, and otherwise "" — unknown, never guessed (TASKS 63)."""
+        said = body.get("input")
+        if said in ("voice", "text"):
+            return said
+        return "voice" if (body.get("heard_on") or "").strip() else ""
+
     def _run_transcript(transcript: str, trace: Trace | None = None,
                         source: str = "ios", device: str = "",
                         stream: str = "", current_view: str = "month",
                         trace_run: str | None = None,
                         supports_edit: bool = False,
-                        supports_confirm: bool = False) -> dict[str, Any]:
+                        supports_confirm: bool = False,
+                        arrived: str = "") -> dict[str, Any]:
         """The brain lives in assistant.engine now — the 7-step deep track
         (DOCUMENTATION/ENGINE.md). This wrapper exists so every voice route
         and the pending-retry loop share one entry point.
@@ -569,6 +580,16 @@ def create_app() -> Flask:
                            current_view=current_view, trace_run=trace_run,
                            supports_edit=supports_edit,
                            supports_confirm=supports_confirm)
+        # How the command arrived — spoken or typed — for History (TASKS 63,
+        # DEVQA Q97). HTTP metadata about the request, stamped on the memory
+        # row the engine wrote; "" (a retry, an old client) leaves it unknown.
+        if arrived and resp.get("memory_id") is not None:
+            try:
+                from assistant.intent.memory import get_memory
+                get_memory().set_input(int(resp["memory_id"]), arrived)
+            except (ValueError, OSError, sqlite3.Error) as e:
+                logger.warning("Could not record how command %s arrived: %s",
+                               resp.get("memory_id"), e)
         if resp.get("parse") == "confirm_create" and resp.get("proposal"):
             import uuid as _uuid
             _confirm_sweep()
@@ -674,7 +695,8 @@ def create_app() -> Flask:
         trace.step(STT, "Heard", transcript, transcript=transcript)
         return _run_transcript(transcript, trace, source="ios",
                                supports_edit=_supports_edit(),
-                               supports_confirm=_supports_confirm())
+                               supports_confirm=_supports_confirm(),
+                               arrived="voice")
 
     @app.post("/voice/transcribe")
     def voice_transcribe():
@@ -788,7 +810,9 @@ def create_app() -> Flask:
                 with _clock.said_at(said):
                     result = _run_transcript(transcript, trace, source="ios",
                                              supports_edit=edit_ok,
-                                             supports_confirm=confirm_ok)
+                                             supports_confirm=confirm_ok,
+                                             arrived="text" if text_cmd and not heard_on
+                                             else "voice")
                 # Phone first (DEVQA Q87): what the phone read and booked while
                 # this ran is compared with what the engine did, as on a resend.
                 from assistant.offline import reconcile as _offline
@@ -973,7 +997,8 @@ def create_app() -> Flask:
                 resp = _run_transcript(transcript, source=src, device=dev,
                                        stream=stream, current_view=view,
                                        trace_run=run, supports_edit=edit_ok,
-                                       supports_confirm=confirm_ok)
+                                       supports_confirm=confirm_ok,
+                                       arrived=_arrived(body))
             from assistant.offline import reconcile as _offline
             return _offline.attach(body.get("offline_reading"), resp,
                                    source=src, device=dev)
