@@ -547,6 +547,15 @@ struct CalendarTabView: View {
         let holy = showHoly ? await holyResult : []
         guard current() else { return }
         monthHolyWindows = holy
+            // Each day's kind colour (TASKS 78): the month and a week either side,
+        // which covers the week view's edges too. Last, after the cache is drawn,
+        // and in its own task, so it never holds the month up.
+        if settings.showHolidays,
+           let first = Calendar.current.date(from: DateComponents(year: year, month: month, day: 1)),
+           let from = Calendar.current.date(byAdding: .day, value: -7, to: first),
+           let to = Calendar.current.date(byAdding: .day, value: 38, to: first) {
+            Task { await DayTints.shared.ensure(api: api, from: from, to: to) }
+        }
     }
 
     private func fetchHolidays(showHolidays: Bool, start: Date, end: Date, israel: Bool) async -> [Holiday] {
