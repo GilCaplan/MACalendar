@@ -1,0 +1,48 @@
+name: Code size
+
+# DOCUMENTATION/CODE_SIZE.md describes MAIN only (Gil, 2026-11-30). Branches
+# used to regenerate it in a pre-commit hook, so every open pull request
+# carried its own copy and conflicted with every other one after each merge.
+# Now it is rewritten here, after each push to main, and committed only when
+# the counts moved. A push made with GITHUB_TOKEN starts no workflow, so this
+# commit does not re-trigger itself or the tests.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: code-size
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Regenerate and commit if it moved
+        run: |
+          python -m scripts.code_stats --write
+          if git diff --quiet -- DOCUMENTATION/CODE_SIZE.md; then
+            echo "CODE_SIZE.md is current"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git add DOCUMENTATION/CODE_SIZE.md
+          git commit -m "CODE_SIZE.md: regenerated for main"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
