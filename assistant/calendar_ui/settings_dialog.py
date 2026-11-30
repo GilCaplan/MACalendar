@@ -659,27 +659,54 @@ def open_settings(self) -> None:
     tint_days_cb.setToolTip(
         "Shabbat, chag, chol hamoed, fasts, festive days (Chanukah, Purim …)\n"
         "and Israeli national days each get their own colour, the whole day.\n"
-        "Only how the day looks: booking is never blocked by it. Colours can\n"
-        "be changed in config.yaml (hebrew_calendar.day_colors).")
+        "Only how the day looks: booking is never blocked by it. Click a\n"
+        "colour below to change it.")
     tint_days_cb.setChecked(bool(getattr(self._config.hebrew_calendar, "tint_days", True)))
     hebrew.addWidget(tint_days_cb)
     from assistant import observance as _ob
-    legend = QHBoxLayout()
-    legend.setSpacing(10)
-    for _kind, _words in _ob.DISPLAY_KINDS:
-        sw = QLabel()
-        sw.setFixedSize(12, 12)
-        sw.setStyleSheet(f"background: {_ob.day_colors()[_kind]}; border-radius: 3px;")
+    # The legend IS the colour setting (Gil, 2026-11-30: "make it configurable
+    # what colors gets each one"): click a swatch to pick its colour; only a
+    # colour that differs from the built-in one is saved.
+    day_colour_buttons: dict[str, QPushButton] = {}
+    legend = QGridLayout()
+    legend.setHorizontalSpacing(12)
+    legend.setVerticalSpacing(4)
+    _current = _ob.day_colors()
+    for _i, (_kind, _words) in enumerate(_ob.DISPLAY_KINDS):
+        sw = QPushButton()
+        sw.setObjectName(f"day_colour_{_kind}")
+        sw.setFixedSize(28, 16)
+        sw.setToolTip(f"Colour for {_words}: click to change")
+        sw.setProperty("hex", _current[_kind])
+        sw.setStyleSheet(f"background: {_current[_kind]}; border-radius: 4px; border: none;")
+
+        def _pick_day(_b=sw, _w=_words):
+            _c = QColorDialog.getColor(QColor(_b.property("hex")), dialog, f"Colour for {_w}")
+            if _c.isValid():
+                _b.setProperty("hex", _c.name())
+                _b.setStyleSheet(f"background: {_c.name()}; border-radius: 4px; border: none;")
+        sw.clicked.connect(lambda _c=False, _f=_pick_day: _f())
+        day_colour_buttons[_kind] = sw
         lab = QLabel(_words)
         lab.setTextFormat(Qt.TextFormat.PlainText)
         lab.setObjectName(f"day_kind_legend_{_kind}")
-        row = QHBoxLayout()
-        row.setSpacing(4)
-        row.addWidget(sw)
-        row.addWidget(lab)
-        legend.addLayout(row)
-    legend.addStretch()
+        legend.addWidget(sw, _i // 2, (_i % 2) * 2)
+        legend.addWidget(lab, _i // 2, (_i % 2) * 2 + 1)
     hebrew.addLayout(legend)
+    reset_day_colours = QPushButton("Default colours")
+    reset_day_colours.setObjectName("day_colours_reset")
+
+    def _reset_day_colours():
+        for _k, _b in day_colour_buttons.items():
+            _h = _ob.DEFAULT_DAY_COLORS[_k]
+            _b.setProperty("hex", _h)
+            _b.setStyleSheet(f"background: {_h}; border-radius: 4px; border: none;")
+    reset_day_colours.clicked.connect(lambda _c=False: _reset_day_colours())
+    hebrew.addWidget(reset_day_colours, alignment=Qt.AlignmentFlag.AlignLeft)
+
+    def _day_colour_overrides() -> dict:
+        return {k: str(b.property("hex")) for k, b in day_colour_buttons.items()
+                if str(b.property("hex")).lower() != _ob.DEFAULT_DAY_COLORS[k].lower()}
     # DEVQA Q59 (Gil, 2026-09-26): the rule is a master switch. The label says
     # what it does NOW — a one-off is added with a note, not refused.
     observance_cb = QCheckBox("Keep engine-made events off Shabbat && yom tov")
@@ -1740,6 +1767,7 @@ def open_settings(self) -> None:
         self._config.hebrew_calendar.israel_holidays = hebrew_israel_cb.isChecked()
         self._config.hebrew_calendar.show_shabbat_times = shabbat_lines_cb.isChecked()
         self._config.hebrew_calendar.tint_days = tint_days_cb.isChecked()
+        self._config.hebrew_calendar.day_colors = _day_colour_overrides()
         # Persist — one section-scoped, comment-preserving write
         # (assistant/config_store). Each setting names its section, so a
         # `rate:` under tts can never clobber a rate elsewhere, and keys
@@ -1795,7 +1823,8 @@ def open_settings(self) -> None:
                                     "show_holidays": hebrew_holidays_cb.isChecked(),
                                     "israel_holidays": hebrew_israel_cb.isChecked(),
                                     "show_shabbat_times": shabbat_lines_cb.isChecked(),
-                                    "tint_days": tint_days_cb.isChecked()},
+                                    "tint_days": tint_days_cb.isChecked(),
+                                    "day_colors": _day_colour_overrides()},
                 # Read by observance.is_enabled() in the API process, which
                 # loads config.yaml itself — nothing to apply in-memory here.
                 "observance": {"enabled": observance_cb.isChecked()},
