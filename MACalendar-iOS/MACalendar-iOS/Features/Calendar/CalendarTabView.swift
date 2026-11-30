@@ -33,6 +33,24 @@ final class CalendarNavigator: ObservableObject {
     }
 
     func reload() { reloadToken &+= 1 }
+
+    /// An event to open in its sheet, from outside the calendar: a task's
+    /// "Open Event" (TASKS 70). The calendar shows its day and opens it.
+    @Published var openEventId: Int? = nil
+
+    func open(eventId: Int) {
+        if let e = LocalStore.shared.event(eventId), let d = DateFormatter.isoDay.date(from: e.date) {
+            show(d)
+        }
+        openEventId = eventId
+    }
+}
+
+/// A to-do to bring into view in Tasks: an event's "Show in Tasks" (TASKS 70).
+final class TaskFocus: ObservableObject {
+    static let shared = TaskFocus()
+    @Published var todoId: Int? = nil
+    private init() {}
 }
 
 /// The Calendar feature's tab: month / week / day, the create button and the
@@ -75,6 +93,8 @@ struct CalendarTabView: View {
     @State private var monthHolyWindows: [HolyWindow] = []
     @State private var loadingMonth = false
     @State private var showCreateSheet = false
+    /// An event opened from outside the calendar (a task's "Open Event").
+    @State private var openedEvent: CalendarEvent?
     @State private var showSearch = false
 
     enum CalendarMode: String { case month, week, day }
@@ -305,6 +325,15 @@ struct CalendarTabView: View {
         // foreground sync, the /changes poll). The view may have been off screen
         // when it happened, so this is where that lands rather than at the call site.
         .onChange(of: nav.reloadToken) { _ in Task { await loadMonth() } }
+        // A task's "Open Event" (TASKS 70): its day is already showing; open it.
+        .onReceive(nav.$openEventId) { id in
+            guard let id else { return }
+            nav.openEventId = nil
+            if let e = LocalStore.shared.event(id) { openedEvent = e }
+        }
+        .sheet(item: $openedEvent) { ev in
+            EventDetailView(event: ev, onDismiss: { nav.reload() })
+        }
         .sheet(isPresented: $showCreateSheet) {
             let year    = Calendar.current.component(.year,  from: nav.selectedDate)
             let month   = Calendar.current.component(.month, from: nav.selectedDate)

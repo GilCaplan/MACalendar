@@ -441,8 +441,8 @@ private struct WeekEventBlock: View {
                 // word or two per line, so a one- or two-line cap cut titles.
                 GeometryReader { geo in
                     let room = (strip > 0 ? min(strip, geo.size.width) : geo.size.width) - 6
-                    let size = Self.fitting(event.ownerPrefix + event.title, base: settings.fontWeek, width: room)
-                    IconTitle(title: event.ownerPrefix + event.title, icons: event.icons, size: size)
+                    let size = Self.fitting(event.ownerPrefix + event.donePrefix + event.title, base: settings.fontWeek, width: room)
+                    IconTitle(title: event.ownerPrefix + event.donePrefix + event.title, icons: event.icons, size: size)
                         .font(.system(size: size, weight: .semibold))
                         .foregroundColor(Color.onColor(hex: event.color.isEmpty ? settings.accentColorHex : event.color))
                         .lineLimit(max(1, Int((height - 4) / (size * 1.2))))

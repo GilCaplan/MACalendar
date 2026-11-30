@@ -129,7 +129,7 @@ private struct EventResultRow: View {
                 .fill(Color(hex: event.color) ?? settings.accentColor)
                 .frame(width: 4, height: 36)
             VStack(alignment: .leading, spacing: 2) {
-                IconTitle(title: event.ownerPrefix + event.title, icons: event.icons)
+                IconTitle(title: event.ownerPrefix + event.donePrefix + event.title, icons: event.icons)
                     .lineLimit(1)
                 Text(event.displayTime.isEmpty ? dayLabel : "\(dayLabel) · \(event.displayTime)")
                     .font(.caption)
