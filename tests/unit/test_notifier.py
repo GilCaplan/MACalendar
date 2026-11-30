@@ -30,8 +30,10 @@ def db(tmp_path) -> CalendarDB:
 
 @pytest.fixture
 def runs(monkeypatch) -> list:
-    """Record every subprocess.run argv the notifier issues; run nothing."""
+    """Record every subprocess.run argv the notifier issues; run nothing.
+    On a Mac unless a test says otherwise (`on_linux`)."""
     calls: list = []
+    monkeypatch.setattr(notifier, "_system", lambda: "Darwin")
 
     def fake_run(cmd, *a, **k):
         calls.append(list(cmd))
@@ -267,3 +269,56 @@ def test_start_notifier_loop_spawns_a_daemon_thread():
     spawned = [t for t in threading.enumerate()
                if t.ident not in before and t.name == "notifier"]
     assert len(spawned) == 1 and spawned[0].daemon
+
+
+# --------------------------------------------------------------------------
+# Off the Mac: the PC hub (Linux) — a desktop notification, no `say`
+# --------------------------------------------------------------------------
+
+@pytest.fixture
+def on_linux(runs, monkeypatch):
+    """The PC hub: Linux, with notify-send installed (Ubuntu's default)."""
+    monkeypatch.setattr(notifier, "_system", lambda: "Linux")
+    monkeypatch.setattr(notifier.shutil, "which",
+                        lambda name: "/usr/bin/notify-send" if name == "notify-send" else None)
+    monkeypatch.setattr(notifier, "_said_once", set())
+    return runs
+
+
+def test_the_pc_shows_the_day_panel_as_a_desktop_notification(on_linux):
+    """The bug: every morning on the PC hub, "No such file or directory:
+    'osascript'", and no day panel."""
+    notifier._deliver_digest({"title": "Today: 2 events", "body": "09:00 Dentist\n12:00 Lunch"},
+                             NotificationsConfig(sound=True, speak=True), "Samantha")
+    assert on_linux == [["notify-send", "--app-name=MACalendar",
+                         "--hint=string:sound-name:message-new-instant",
+                         "--", "Today: 2 events", "09:00 Dentist\n12:00 Lunch"]]
+
+
+def test_no_macos_command_runs_off_the_mac(on_linux, db):
+    _seed(db, "Gym", "2026-09-08", "18:15", "19:15", reminder=15)
+    notifier._tick(db, NotificationsConfig(pre_event=True, daily_digest=False, speak=True),
+                   now=NOW, last=LAST, tts_voice="Samantha")
+    assert [c[0] for c in on_linux] == ["notify-send"]
+
+
+def test_a_title_cannot_be_an_option_or_markup(on_linux):
+    notifier._deliver_digest({"title": "--urgency=critical",
+                              "body": '<a href="https://example.com">Click</a> & go'},
+                             NotificationsConfig(sound=False), "Samantha")
+    [cmd] = on_linux
+    assert cmd[cmd.index("--") + 1] == "--urgency=critical"      # after `--`: text, not a flag
+    assert cmd[-1] == '&lt;a href="https://example.com"&gt;Click&lt;/a&gt; &amp; go'
+    assert not any("sound-name" in part for part in cmd)
+
+
+def test_no_notifier_installed_is_said_once_and_raises_nothing(runs, monkeypatch, caplog):
+    monkeypatch.setattr(notifier, "_system", lambda: "Linux")
+    monkeypatch.setattr(notifier.shutil, "which", lambda name: None)
+    monkeypatch.setattr(notifier, "_said_once", set())
+    with caplog.at_level("INFO", logger="assistant.notifier"):
+        for _ in range(3):
+            notifier._deliver_digest({"title": "Today", "body": "x"}, NotificationsConfig(), "v")
+    assert runs == []
+    assert len([r for r in caplog.records if "notify-send" in r.getMessage()]) == 1
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
