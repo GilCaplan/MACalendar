@@ -136,6 +136,20 @@ class TodoConfig(BaseModel):
     # client could still stack copies — which is exactly how 45 "buy groceries"
     # rows accumulated (2026-08-31..09-07). 0 disables the net.
     duplicate_window_seconds: int = 120
+    # A SECOND tag (DEVQA Q100, Gil 2026-11-30: "allow secondary tag if the
+    # probability without looking at the primary tag is high enough … default
+    # on"): added only when another tag's OWN score (one-vs-rest, never
+    # conditioned on the first) reaches the threshold. Settings ▸ Tasks.
+    second_tag: bool = True
+    second_tag_threshold: float = 0.6
+
+    @field_validator("second_tag_threshold")
+    @classmethod
+    def _threshold(cls, v: float) -> float:
+        v = float(v)
+        if not 0.3 <= v <= 0.99:
+            raise ValueError("second_tag_threshold is between 0.3 and 0.99")
+        return v
 
 
 # The longest fade delay the HUD honours (ui.thinking_hide_after_sec): a
