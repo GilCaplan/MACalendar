@@ -868,6 +868,8 @@ class WeekView(QWidget):
         week_end = self._week_start + datetime.timedelta(days=6)
         todos_by_date: dict[str, list] = {}
         for t in self._db.get_todos(include_completed=False):
+            if t.get("linked_event_id"):
+                continue        # its event stands for it (TASKS 70): never drawn twice
             due = t.get("due_date", "")
             if due:
                 try:
