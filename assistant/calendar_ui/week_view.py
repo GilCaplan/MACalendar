@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
 logger = logging.getLogger(__name__)
@@ -403,6 +404,11 @@ class DayColumn(QWidget):
         if self._overlay:
             self._overlay.raise_()
 
+    def set_day_tint(self, color: str) -> None:
+        """The whole day's colour by its kind (TASKS 78); "" for none."""
+        self._day_tint = color or ""
+        self.update()
+
     def set_holy_windows(self, windows) -> None:
         """The Shabbat / yom tov windows touching this day (local time); [] hides them."""
         self._holy_windows = holy_times.for_day(windows, self.date)
@@ -613,8 +619,9 @@ class DayColumn(QWidget):
         dark = _styles._dark
         border_color = _styles.D_GRAY_BORDER if dark else GRAY_BORDER
         painter = QPainter(self)
-        # The faint Shabbat wash, under the events (they are child widgets
-        # and paint after this).
+        # The whole day by its kind (TASKS 78), then the Shabbat wash over it,
+        # both under the events (they are child widgets and paint after this).
+        day_tint.paint(painter, self.rect(), getattr(self, "_day_tint", ""), dark)
         if self._holy_windows:
             holy_times.paint_tint(painter, self.date, self._holy_windows,
                                   self.hour_height, self.width(), dark)
@@ -819,8 +826,13 @@ class WeekView(QWidget):
                 if self._hebrew_config else True
             windows = holy_times.windows_for(
                 self._week_start, self._week_start + datetime.timedelta(days=6), israel)
+        tints = {}
+        if day_tint.enabled(self._hebrew_config):
+            tints = day_tint.colors_for(self._week_start, self._week_start + datetime.timedelta(days=6),
+                                        getattr(self._hebrew_config, "israel_holidays", True))
         for col in self._day_columns:
             col.set_holy_windows(windows)
+            col.set_day_tint(tints.get(col.date, ""))
 
     def apply_theme(self, dark: bool) -> None:
         """Switch between light and dark theme and rebuild."""
