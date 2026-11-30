@@ -53,6 +53,7 @@ from PyQt6.QtWidgets import (
 
 import assistant.calendar_ui.styles as _styles
 from assistant.calendar_ui.dialog_utils import install_enter_confirms
+from assistant.calendar_ui.plain import plain
 from assistant.db import CalendarDB, counter_press_amount, open_presses
 
 # ---------------------------------------------------------------------------
@@ -1109,7 +1110,7 @@ class SessionRow(QWidget):
         layout.addWidget(self._dot)
 
         # Title
-        self._title_lbl = QLabel()
+        self._title_lbl = plain(QLabel())
         self._title_lbl.setMinimumWidth(120)
         layout.addWidget(self._title_lbl)
 
@@ -1346,7 +1347,7 @@ class TimerCard(QWidget):
         header.addWidget(self._dot)
 
         # Title (click to edit)
-        self._title_lbl = QLabel()
+        self._title_lbl = plain(QLabel())
         title_font = QFont()
         title_font.setPointSize(13)
         title_font.setWeight(QFont.Weight.DemiBold)
@@ -2061,7 +2062,7 @@ class CounterCard(QWidget):
         self._dot.setFixedWidth(20)
         header.addWidget(self._dot)
 
-        self._title_lbl = QLabel()
+        self._title_lbl = plain(QLabel())
         title_font = QFont()
         title_font.setPointSize(13)
         title_font.setWeight(QFont.Weight.DemiBold)

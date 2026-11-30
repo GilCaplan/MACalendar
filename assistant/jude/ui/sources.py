@@ -8,6 +8,7 @@ translation, and anyone who wants it will ask for it.
 
 from __future__ import annotations
 
+import html
 import re
 import urllib.parse
 
@@ -79,7 +80,7 @@ class SourceCard(QFrame):
         head = QHBoxLayout()
         head.setSpacing(8)
         ref = QLabel(
-            f"<a href='{sefaria_url(source)}' style='color:{theme.accent};"
+            f"<a href='{html.escape(sefaria_url(source), quote=True)}' style='color:{theme.accent};"
             f" text-decoration:none;'>{_escape(source.get('ref'))}</a>")
         ref.setOpenExternalLinks(True)     # Sefaria belongs in a browser, not in here
         ref.setToolTip("Open on Sefaria")

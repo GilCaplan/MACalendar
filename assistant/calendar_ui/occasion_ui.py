@@ -33,6 +33,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui.plain import plain, tip
+
 logger = logging.getLogger(__name__)
 
 KIND_LABELS = {"birthday": "Birthday", "anniversary": "Anniversary", "yahrzeit": "Yahrzeit",
@@ -75,18 +77,18 @@ class OccasionBanner(QLabel):
         self._font_size = font_size
         self._icon = ICON.get(banner.get("kind"), "star")
         self._text = banner.get("title", "")
-        self.setText(self._text)
+        plain(self).setText(self._text)
         self.setFixedHeight(20)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setStyleSheet("background: transparent;")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         if banner.get("editable"):
-            self.setToolTip(f"{banner.get('title')} — click to edit")
+            self.setToolTip(tip(f"{banner.get('title')} — click to edit"))
         else:
             src = SOURCE_LABELS.get(banner.get("source"), banner.get("source", ""))
-            self.setToolTip(f"{banner.get('title')}\nFrom the {src} — switch it in "
-                            "Settings ▸ Occasions")
+            self.setToolTip(tip(f"{banner.get('title')}\nFrom the {src} — switch it in "
+                                "Settings ▸ Occasions"))
 
     def paintEvent(self, _event):  # noqa: ARG002
         p = QPainter(self)
@@ -451,7 +453,7 @@ class CountdownList(QWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet("QPushButton#countdown_row { text-align: left; border: none;"
                             " padding: 3px 4px; }")
-            b.setToolTip(f"{c['title']} — {c['date']}. Click to edit.")
+            b.setToolTip(tip(f"{c['title']} — {c['date']}. Click to edit."))
             b.clicked.connect(lambda _c=False, oid=c["id"]: self._edit(oid))
             self._lay.addWidget(b)
 
