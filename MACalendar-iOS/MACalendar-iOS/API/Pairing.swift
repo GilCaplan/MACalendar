@@ -259,7 +259,8 @@ struct NearbyServers: View {
                 }
                 .buttonStyle(.plain)
             }
-            Text("Away from home? On \(Hub.the) click MACalendar Server in the menu bar ▸ "
+            // Not "in the menu bar": that is a Mac's, and the server may be a PC.
+            Text("Away from home? On \(Hub.the) open MACalendar Server ▸ "
                  + "Pair a phone or tablet, and point this phone's Camera at the code.")
                 .font(.caption).foregroundColor(.secondary)
         }
