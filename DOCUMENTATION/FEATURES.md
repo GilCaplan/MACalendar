@@ -1840,7 +1840,8 @@ and tasks for today"*). It replaced a stream of "starting soon" banners.
 
 **Where:** `assistant/notify.py` — `digest_verdict` (when, and whether a
 Shabbat/yom tov window holds it) and `build_digest` (what it says);
-`GET /digest[?date=]` serves it; the Mac fires it from `notifier.py`
+`GET /digest[?date=]` serves it; the computer running the API fires it from
+`notifier.py` (a macOS banner on a Mac, `notify-send` on the Linux PC hub)
 (`DIGEST_KEY`, a negative sentinel in `reminder_log`, is the once-a-day
 guard — the same UNIQUE row that dedupes reminders); the switch is
 `notifications.daily_digest`, writable through the existing `PATCH /config`.
@@ -1965,7 +1966,8 @@ WHOLE day's events (not just what's left, and not gated on the reminders
 toggle or a horizon), phrased the same way the Mac's own "Brief Me" reads it
 aloud ("You have 3 events today: X at 9, Y at noon, and Z at 5").
 **Where:** policy `assistant/notify.py`; store `events.reminder_minutes` +
-`reminder_log` (`db.py`); Mac thread `assistant/notifier.py` (osascript);
+`reminder_log` (`db.py`); API thread `assistant/notifier.py` (osascript on a
+Mac, notify-send on Linux; speech only where macOS's `say` exists);
 settings `settings_dialog.py` + iOS `SettingsView`; phone
 `ReminderScheduler.swift` + `NotificationRouter` (tap deep-links to the
 event); per-event picker **on the iPhone only** — `EventDetailView.swift:124`
