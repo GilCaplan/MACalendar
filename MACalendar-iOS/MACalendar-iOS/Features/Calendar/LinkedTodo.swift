@@ -209,6 +209,7 @@ struct EventPickerSheet: View {
 /// Dated to-dos on the calendar (TASKS 70, gap 4): the Mac draws each open
 /// to-do with a due date on its day; the phone now shows them too. A linked
 /// one is left out, as on the Mac: its event already stands for it.
+@MainActor
 enum CalendarTodos {
     static func due(on day: String) -> [Todo] {
         LocalStore.shared.allTodos(list: nil, includeCompleted: false)
