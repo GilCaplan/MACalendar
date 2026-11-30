@@ -122,13 +122,23 @@ class LinksMixin:
             (ev["series_id"], ev["series_id"], event_id, ev["date"], not_before or "")).fetchone()
 
     @staticmethod
-    def _move_link(conn, todo_id: int, row) -> None:
+    def _move_link(conn, todo_id: int, row) -> bool:
+        """Move a series' to-do onto occurrence `row`. An event has ONE to-do
+        (a unique index), so when `row` already has its own — "add to-do" was
+        used on two dates of one series — nothing moves and this says False;
+        each caller then does what it does when there is no next occurrence.
+        Moving anyway raised IntegrityError, a 500 on a plain delete."""
+        taken = conn.execute("SELECT 1 FROM todos WHERE linked_event_id = ? AND id != ?",
+                             (row["id"], todo_id)).fetchone()
+        if taken:
+            return False
         today = datetime.date.today().isoformat()
         conn.execute(
             "UPDATE todos SET linked_event_id = ?, due_date = ?, list = ?, completed = 0, "
             "completed_at = '', updated_at = ? WHERE id = ?",
             (row["id"], row["date"], "today" if row["date"] <= today else "general",
              _utcnow_iso(), todo_id))
+        return True
 
     def roll_series_todo(self, todo_id: int) -> bool:
         """Tick a to-do linked to a series: move it to the next occurrence from
@@ -142,8 +152,7 @@ class LinksMixin:
             nxt = self._next_instance(conn, int(event_id), datetime.date.today().isoformat())
             if nxt is None:
                 return False
-            self._move_link(conn, todo_id, nxt)
-        return True
+            return self._move_link(conn, todo_id, nxt)
 
     def _follow_event(self, conn, event_id: int, updates: dict) -> None:
         """Carry an event's new title or date onto its linked to-do."""
