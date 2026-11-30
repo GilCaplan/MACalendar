@@ -855,6 +855,8 @@ log; nothing was dropped. If you add a second heading, you re-break it.
 
 **The ask:** yes or no to (1), and separately to (2). A yes to (1) starts with categories, the smallest.
 
+**ANSWERED 2026-11-30 (Gil): yes to both** — *"Fine by me, can have orm or pydantic classes around them accordingly."* (1) then (2), in that order, vocabulary as its own step with the round-trip test first. Each moved store gets a pydantic row model (the project's existing typing tool; an ORM would be a second way to reach one SQLite file), validating what goes in and comes out. Starts with categories.
+
 
 Five, added 2026-09-14 after an audit reconciled every planning doc against the
 code. The previous text here read *"nothing open"*, which had been false for a
