@@ -62,12 +62,13 @@ def app():
 
 
 def test_every_mac_view_marks_the_event_done(app, monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QLabel
+
     from assistant import users
     from assistant.calendar_ui.window import CalendarWindow
     from assistant.config import load_config
     from assistant.db import CalendarDB
     from assistant.users import paths
-    from PyQt6.QtWidgets import QLabel
     monkeypatch.setenv("MACALENDAR_USERS", str(tmp_path / "users.json"))
     monkeypatch.setenv("MACALENDAR_SESSIONS", str(tmp_path / "sessions.json"))
     monkeypatch.setenv("MACALENDAR_SESSION_FILE", str(tmp_path / "session.json"))
