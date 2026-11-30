@@ -387,9 +387,15 @@ class Installer:
                 print("   Left the existing apps alone.")
                 return
             print(f"   into {self.apps_dir}")
+            # An app that comes out identical keeps its Desktop approval, so a
+            # routine update asks nothing. A reinstall is a fresh start and
+            # clears the decisions too, in case one is stuck on Don't Allow.
+            env = {"MACALENDAR_APPS_DIR": str(self.apps_dir)}
+            if self.state == "reinstall":
+                env["MACALENDAR_RESET_APPROVALS"] = "1"
             for name in names:
                 self.run(["bash", self.repo / "scripts" / "build_apps.sh", "--install", name],
-                         env={"MACALENDAR_APPS_DIR": str(self.apps_dir)})
+                         env=env)
             # so the Server's "Open calendar" and "Open at login" find them
             self.run([self.venv_python(), "-c",
                       f"from assistant.host import role; role.remember('apps_dir', {str(self.apps_dir)!r})"],
