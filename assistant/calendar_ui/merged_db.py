@@ -218,6 +218,12 @@ class MergedCalendar:
         return call
 
 
+def done_prefix(row: dict) -> str:
+    """"✓ " before an event whose linked to-do is ticked (TASKS 70): the
+    event stays booked, and now reads as done. Display only, like owner_prefix."""
+    return "✓ " if row.get("linked_todo_done") == 1 else ""
+
+
 def owner_prefix(row: dict) -> str:
     """"Dana · " before a shared row's title in the views — display only, so an
     edit can never save the prefix into the title."""
