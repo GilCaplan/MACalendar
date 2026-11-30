@@ -610,3 +610,50 @@ def test_the_jewish_calendar_switch_sets_every_part(app, real_config, odd_catego
     data = yaml.safe_load(cfg_file.read_text())
     assert data["hebrew_calendar"]["show_holidays"] is False and data["hebrew_calendar"]["display_mode"] == "english"
     assert data["observance"]["enabled"] is False
+
+
+def test_test_audio_on_a_computer_with_no_voice_says_so(app, real_config, monkeypatch):
+    """The PC hub has no `say`: Test Audio used to fail silently in a thread.
+    Now it goes through the Speaker and the window says why nothing plays."""
+    import subprocess
+
+    from assistant.tts import speaker
+    monkeypatch.setattr(speaker.shutil, "which", lambda name: None)
+    started: list = []
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(a))
+    cfg, _ = real_config
+    toasts: list = []
+    window = _Window(cfg)
+    window.show_toast = lambda msg, *a: toasts.append(msg)
+    failures: list = []
+
+    def interact(dlg):
+        mute = next(cb for cb in dlg.findChildren(QCheckBox) if cb.text() == "Mute voice output")
+        mute.setChecked(False)
+        test = next(b for b in dlg.findChildren(QPushButton) if b.text() == "Test Audio")
+        _click(test)
+        dlg.reject()
+
+    _drive(interact, failures)
+    open_settings(window)
+    if failures:
+        raise failures[0]
+    assert toasts == ["This computer has no voice for replies; they show on screen."]
+    assert started == []
+
+
+def test_the_speaker_never_raises_where_say_is_missing(monkeypatch):
+    """`Popen` of a missing program raises; out of a Qt slot that aborts the app."""
+    from assistant.config import TTSConfig
+    from assistant.tts import speaker
+    monkeypatch.setattr(speaker.shutil, "which", lambda name: "/usr/bin/say")
+
+    def missing(*a, **k):
+        raise FileNotFoundError("say")
+    monkeypatch.setattr(speaker.subprocess, "Popen", missing)
+    monkeypatch.setattr(speaker.subprocess, "run", missing)
+    s = speaker.Speaker(TTSConfig(mute=False))
+    s.speak("hello")
+    s.speak_sync("hello")
+    monkeypatch.setattr(speaker.shutil, "which", lambda name: None)
+    assert speaker.available() is False

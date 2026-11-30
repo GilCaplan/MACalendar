@@ -1,4 +1,4 @@
-"""Best-effort notification banners on the Mac.
+"""Best-effort notification banners on this computer.
 
 Since 2026-09-11 the notification this sends is THE DAY PANEL: one summary of
 today's events and tasks, at `notifications.digest_time`, on or off. The
@@ -15,7 +15,11 @@ the config — so a notifications edit takes effect on the API's `--reload`
 restart without touching this loop — and considers today's and tomorrow's
 events, a horizon that covers any lead up to 24 hours.
 
-Delivery is strictly local: `osascript` banners and, optionally, `say`.
+Delivery is strictly local: on a Mac an `osascript` banner and, optionally,
+`say`; elsewhere (the PC hub, Linux) a desktop notification through
+`notify-send`, and no speech — `say` is macOS's and there is no stand-in yet.
+Until 2026-11-30 the Mac's commands were the only ones, so the PC hub's day
+panel failed every morning on "No such file or directory: 'osascript'".
 No sockets — the offline rule (`tests/unit/test_offline.py`) applies to
 this module verbatim. The re-fire guard is the DB's `reminder_log` table
 (UNIQUE on event_id + fires_at): the API restarts on every source edit
@@ -27,7 +31,10 @@ Mac stack happens to be up. Nothing may raise out of the loop.
 from __future__ import annotations
 
 import datetime
+import html
 import logging
+import platform
+import shutil
 import subprocess
 import threading
 import time
@@ -49,6 +56,61 @@ def _applescript(s: str) -> str:
     multi-line description can never break the literal."""
     return (str(s).replace("\\", "\\\\").replace('"', '\\"')
             .replace("\n", " ").replace("\r", " "))
+
+
+def _system() -> str:
+    """Which computer this is ("Darwin", "Linux", ...); tests pin it."""
+    return platform.system()
+
+
+_said_once: set[str] = set()
+
+
+def _once(key: str, message: str) -> None:
+    """Say a standing fact about this computer once per process, not per tick."""
+    if key not in _said_once:
+        _said_once.add(key)
+        logger.info(message)
+
+
+def _banner(title: str, body: str, sound: bool) -> None:
+    """One desktop notification on THIS computer. Never raises.
+
+    Mac: AppleScript's banner, text escaped into the literal (argv-style, no
+    shell). Elsewhere: `notify-send`, the text as arguments after `--` (so a
+    title starting with "-" is never an option) and the body's markup
+    escaped, because the freedesktop body IS markup and a shared calendar's
+    title must not become a link."""
+    if _system() == "Darwin":
+        script = (f'display notification "{_applescript(body)}" '
+                  f'with title "{_applescript(title)}"')
+        if sound:
+            script += ' sound name "Glass"'
+        cmd = ["osascript", "-e", script]
+    else:
+        if shutil.which("notify-send") is None:
+            _once("banner", "notifier: this computer has no notify-send, so no banners")
+            return
+        cmd = ["notify-send", "--app-name=MACalendar"]
+        if sound:
+            cmd.append("--hint=string:sound-name:message-new-instant")
+        cmd += ["--", str(title), html.escape(str(body), quote=False)]
+    try:
+        subprocess.run(cmd, capture_output=True, timeout=10)
+    except Exception as exc:
+        logger.warning("notifier: banner failed: %s", exc)
+
+
+def _say(text: str, voice: str) -> None:
+    """Speak `text` with macOS's `say`; silent elsewhere. Never raises."""
+    if _system() != "Darwin":
+        _once("say", "notifier: speaking needs macOS's `say`; skipped on this computer")
+        return
+    try:
+        # argv-style, so the text can never read as a flag of `say` itself
+        subprocess.run(["say", "-v", voice, text], capture_output=True, timeout=60)
+    except Exception as exc:
+        logger.warning("notifier: say failed: %s", exc)
 
 
 def _event_start(event: dict) -> datetime.datetime | None:
@@ -76,26 +138,11 @@ def _body(event: dict, minutes: int, late: bool) -> str:
 
 
 def _deliver(title: str, body: str, cfg, tts_voice: str, minutes: int) -> None:
-    """Local-only delivery: an osascript banner, optionally spoken. Failures
-    are logged, never raised — a banner is a nicety, not a duty."""
-    script = (f'display notification "{_applescript(body)}" '
-              f'with title "{_applescript(title)}"')
-    if getattr(cfg, "sound", False):
-        script += ' sound name "Glass"'
-    try:
-        subprocess.run(["osascript", "-e", script],
-                       capture_output=True, timeout=10)
-    except Exception as exc:
-        logger.warning("notifier: osascript banner failed: %s", exc)
+    """Local-only delivery: a banner, optionally spoken. Failures are logged,
+    never raised — a banner is a nicety, not a duty."""
+    _banner(title, body, bool(getattr(cfg, "sound", False)))
     if getattr(cfg, "speak", False):
-        try:
-            # argv-style and prefixed, so a title can never read as a flag.
-            subprocess.run(
-                ["say", "-v", tts_voice,
-                 f"Heads up — {title} in {minutes} minutes."],
-                capture_output=True, timeout=60)
-        except Exception as exc:
-            logger.warning("notifier: say failed: %s", exc)
+        _say(f"Heads up — {title} in {minutes} minutes.", tts_voice)
 
 
 def _publish_trace(action: str, event: dict, reason: str | None = None) -> None:
@@ -229,21 +276,10 @@ def _deliver_digest(panel: dict, cfg, tts_voice: str) -> None:
     putting the wording in the policy module rather than in each client.
     """
     body = panel.get("body") or "Nothing on."
-    script = (f'display notification "{_applescript(body)}" '
-              f'with title "{_applescript(panel.get("title") or "Today")}"')
-    if getattr(cfg, "sound", False):
-        script += ' sound name "Glass"'
-    try:
-        subprocess.run(["osascript", "-e", script], capture_output=True, timeout=10)
-    except Exception as exc:
-        logger.warning("notifier: day panel banner failed: %s", exc)
+    title = panel.get("title") or "Today"
+    _banner(title, body, bool(getattr(cfg, "sound", False)))
     if getattr(cfg, "speak", False):
-        try:
-            spoken = (panel.get("title") or "Today") + ". " + body.replace("\n", ". ")
-            subprocess.run(["say", "-v", tts_voice, spoken],
-                           capture_output=True, timeout=60)
-        except Exception as exc:
-            logger.warning("notifier: day panel say failed: %s", exc)
+        _say(title + ". " + body.replace("\n", ". "), tts_voice)
 
 
 def _tick(db, cfg, now: datetime.datetime, last: datetime.datetime, *,
@@ -293,7 +329,7 @@ def mac_user() -> tuple[str | None, bool]:
 
 
 def start_notifier_loop(interval: float = 30.0) -> None:
-    """Daemon: deliver due pre-event reminders as macOS banners.
+    """Daemon: deliver the day panel (and any due reminders) as banners.
 
     Mirrors start_pending_retry_loop: sleep first, re-read config every tick
     (an edit lands on the API's --reload restart), catch-all so nothing
