@@ -15,7 +15,7 @@ pytest.importorskip("PyQt6")
 from PyQt6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PyQt6.QtGui import QContextMenuEvent  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QCheckBox, QPushButton  # noqa: E402
 
 from assistant.actions.calendar.intent import CalendarIntent  # noqa: E402
 from assistant.calendar_ui.event_dialog import EventDialog  # noqa: E402
@@ -93,7 +93,7 @@ def test_the_event_dialog_adds_and_unlinks_a_todo(app, db):
     _click(dlg, "add_linked_todo")
     todo = db.linked_todo(ev)
     assert todo["title"] == "dentist" and todo["due_date"] == DAY
-    assert "dentist" in dlg.findChild(QLabel, "linked_todo_label").text()
+    assert "dentist" in dlg.findChild(QCheckBox, "linked_todo_label").text()
     _click(dlg, "unlink_todo")
     assert db.linked_todo(ev) is None and db.get_todo(todo["id"]) is not None
     assert dlg.findChild(QPushButton, "add_linked_todo") is not None
@@ -165,3 +165,87 @@ def test_the_task_menu_links_to_an_existing_event(app, db):
     _menu_pick(row, "Link to an event…")
     _raise_errors()
     assert db.get_todo(todo_id)["linked_event_id"] == ev
+
+
+# -- one tap between the two (TASKS 70, gap 3) --------------------------------------
+
+def test_the_event_dialog_ticks_its_todo(app, db):
+    ev = _event(db)
+    tid = db.create_linked_todo(ev)
+    dlg = EventDialog(event=db.get_event(ev), db=db)
+    dlg.show()
+    box = dlg.findChild(QCheckBox, "linked_todo_label")
+    assert not box.isChecked()
+    QTest.mouseClick(box, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert db.get_todo(tid)["completed"]
+    box = dlg.findChild(QCheckBox, "linked_todo_label")       # re-rendered
+    assert box.isChecked()
+    QTest.mouseClick(box, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert not db.get_todo(tid)["completed"]
+    dlg.reject()
+
+
+def test_show_in_tasks_saves_like_ok_and_names_the_todo(app, db):
+    ev = _event(db)
+    tid = db.create_linked_todo(ev)
+    dlg = EventDialog(event=db.get_event(ev), db=db)
+    dlg.show()
+    _click(dlg, "show_linked_todo")
+    assert dlg.result() == EventDialog.DialogCode.Accepted
+    assert dlg.show_todo_after == tid and dlg.event_data["title"] == "dentist"
+
+
+def test_the_task_menu_opens_its_event(app, db):
+    from PyQt6.QtWidgets import QWidget
+
+    from assistant.calendar_ui.todo_view import TodoItemWidget
+    ev = _event(db, "haircut")
+    todo_id = db.create_linked_todo(ev)
+    opened = []
+
+    class Host(QWidget):
+        def _on_event_clicked(self, event):
+            opened.append(event["id"])
+
+    host = Host()
+    row = TodoItemWidget(db.get_todo(todo_id), db, parent=host)
+    host.show()
+    _menu_pick(row, "Open event: " + __import__(
+        "assistant.calendar_ui.link_picker", fromlist=["event_label"]).event_label(db.get_event(ev)))
+    assert opened == [ev]
+
+
+def test_the_window_goes_to_the_todo_and_says_when_it_is_hidden(app, monkeypatch, tmp_path):
+    import os
+
+    from assistant import users
+    from assistant.calendar_ui.window import CalendarWindow
+    from assistant.config import load_config
+    from assistant.users import paths
+    monkeypatch.setenv("MACALENDAR_USERS", str(tmp_path / "users.json"))
+    monkeypatch.setenv("MACALENDAR_SESSIONS", str(tmp_path / "sessions.json"))
+    monkeypatch.setenv("MACALENDAR_SESSION_FILE", str(tmp_path / "session.json"))
+    users.set_process_default(None)
+    real = CalendarDB(paths.resolve(os.environ["MACALENDAR_DB"]))
+    open_id = real.create_todo("reveal me")
+    done_id = real.create_todo("done already")
+    real.toggle_todo_complete(done_id)
+
+    class _Pipeline:
+        current_view = "month"
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+    w = CalendarWindow(config=load_config().model_copy(deep=True))
+    w._pipeline = _Pipeline()
+    w.show()
+    toasts = []
+    monkeypatch.setattr(w, "show_toast", lambda msg, *a, **k: toasts.append(msg))
+    w.show_todo(open_id)
+    assert w._view_mode == "tasks" and not toasts
+    w.show_todo(done_id)
+    assert toasts and "completed" in toasts[-1]
+    w.close()
