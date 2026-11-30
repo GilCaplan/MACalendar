@@ -3,7 +3,7 @@
     python -m scripts.code_stats            # print the report
     python -m scripts.code_stats --write    # rewrite DOCUMENTATION/CODE_SIZE.md
     python -m scripts.code_stats --check    # exit 1 if the file has drifted
-    python -m scripts.code_stats --install-hook   # refresh it on every commit
+    python -m scripts.code_stats --install-hook   # refresh it on commits to main
 
 A hand-typed line count is stale the day after it is written, so this counts
 from `git ls-files` — tracked files only, so a virtualenv or a scratch run can
@@ -199,13 +199,11 @@ def render(s: dict) -> str:
         "# Code size, by category",
         "",
         f"<!-- code-stats: {stamp} -->",
-        "**Generated — do not edit by hand.** The pre-commit hook "
-        "(`python -m scripts.code_stats --install-hook`) rewrites this whenever "
-        "the numbers move, so it describes the commit it ships in. By hand: "
-        "`python -m scripts.code_stats --write`; "
-        "`--check` says whether it is current, and "
-        "`tests/unit/test_code_size.py` fails once it is more than "
-        f"{DRIFT_PCT:g}% out.",
+        "**Generated — do not edit by hand.** It describes `main` only: "
+        "`.github/workflows/code-size.yml` rewrites it after each push to "
+        "`main`, and branches leave it alone so pull requests never conflict "
+        "on it. By hand: `python -m scripts.code_stats --write`; "
+        "`--check` says whether it is current.",
         "",
         f"**{s['total_lines']:,} lines of source across {s['total_files']} files.** "
         f"Of that, **{live:,} lines are the live product** — the rest is tests, "
