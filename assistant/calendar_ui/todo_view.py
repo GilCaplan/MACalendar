@@ -35,6 +35,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.calendar_ui.dialog_utils import install_enter_confirms
+from assistant.calendar_ui.plain import plain
 from assistant.calendar_ui.styles import (
     BLUE,
     BLUE_DARK,
@@ -948,7 +949,7 @@ class TodoItemWidget(QWidget):
             title_row.addWidget(art)
 
         # Title label (click to edit)
-        self._label = QLabel(self._todo["title"])
+        self._label = plain(QLabel(self._todo["title"]))
         self._label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._label.setCursor(Qt.CursorShape.IBeamCursor)
         self._label.mousePressEvent = self._start_edit  # type: ignore[assignment]

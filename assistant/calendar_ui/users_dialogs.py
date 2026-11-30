@@ -35,6 +35,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant import device_identity, users
+from assistant.calendar_ui.plain import esc
 from assistant.users import local_session, passwords, registry, sessions
 
 _DESTRUCTIVE = "#e5484d"
@@ -241,7 +242,7 @@ class AccountDialog(QDialog):
 
         head = QHBoxLayout()
         head.addWidget(_dot(me["color"], 14))
-        name = QLabel(f"<b>{me['display_name']}</b>  <span style='color:gray'>@{me['username']}"
+        name = QLabel(f"<b>{esc(me['display_name'])}</b>  <span style='color:gray'>@{esc(me['username'])}"
                       f"{' · admin' if me['role'] == 'admin' else ''}</span>")
         head.addWidget(name)
         head.addStretch(1)
