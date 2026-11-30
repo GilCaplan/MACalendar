@@ -47,6 +47,7 @@ import datetime
 import functools
 import json
 import os
+import re
 from typing import Literal
 
 from astral import LocationInfo
@@ -629,6 +630,79 @@ def day_kind(date: datetime.date, israel: bool = True) -> DayKind:
     return "ordinary"
 
 
+#: What a day LOOKS like on the calendar (Gil, 2026-11-30: "a different colour
+#: per type … for the whole day … similar to Shabbat. But allow events to be
+#: made for those days without it being blocked"). Display only: what the
+#: engine may book is still `day_kind` and the Q60 switches, unchanged.
+DisplayKind = Literal["shabbat", "chag", "chol_hamoed", "fast_major", "fast_minor",
+                      "festive", "national", "ordinary"]
+
+#: In the order a legend lists them, with the words it uses.
+DISPLAY_KINDS: list[tuple[str, str]] = [
+    ("shabbat", "Shabbat"),
+    ("chag", "Chag (yom tov)"),
+    ("chol_hamoed", "Chol hamoed"),
+    ("fast_major", "Major fast"),
+    ("fast_minor", "Minor fast"),
+    ("festive", "Festive day (Chanukah, Purim …)"),
+    ("national", "Israeli national day"),
+]
+
+#: Default colours, overridable per kind in `hebrew_calendar.day_colors`.
+DEFAULT_DAY_COLORS: dict[str, str] = {
+    "shabbat": "#d4a72c",
+    "chag": "#c2410c",
+    "chol_hamoed": "#65a30d",
+    "fast_major": "#4b5563",
+    "fast_minor": "#9ca3af",
+    "festive": "#0e9f8c",
+    "national": "#2563a8",
+}
+
+
+def display_kind(date: datetime.date, israel: bool = True) -> DisplayKind:
+    """Chag outranks Shabbat (it is the bigger day; both look holy), Shabbat
+    outranks the rest (Shabbat Chanukah is drawn as Shabbat), Yom Kippur is
+    chag. Tisha B'Av is the major fast; every other fast is minor."""
+    kind = day_kind(date, israel)
+    if kind == "yom_tov":
+        return "chag"
+    if kind in ("shabbat", "chol_hamoed"):
+        return kind
+    if kind == "fast":
+        return "fast_minor" if is_minor_fast(date) else "fast_major"
+    try:
+        hol = HebrewDate.from_pydate(date).holiday(israel=israel) or ""
+    except Exception:            # noqa: BLE001 — no name is an ordinary day
+        hol = ""
+    if hol:
+        return "festive"
+    if _is_national_day(date):
+        return "national"
+    return "ordinary"
+
+
+def _is_national_day(date: datetime.date) -> bool:
+    try:
+        from assistant.hebrew_calendar import enumerate_holidays
+        return any(h.category == "modern" for h in enumerate_holidays(date, date))
+    except Exception:            # noqa: BLE001
+        return False
+
+
+def day_colors() -> dict[str, str]:
+    """The colour per display kind: the defaults, with the user's overrides."""
+    out = dict(DEFAULT_DAY_COLORS)
+    try:
+        from assistant.config import load_config
+        for k, v in (load_config().hebrew_calendar.day_colors or {}).items():
+            if k in out and isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+                out[k] = v
+    except Exception:            # noqa: BLE001 — no config is the defaults
+        pass
+    return out
+
+
 def day_name(date: datetime.date, israel: bool = True) -> str:
     """What to call the day on a settings row: 'Shabbat · Shmini Atzeres',
     'Chol hamoed Succos', 'Tzom Gedalia', 'Chanukah', or '' on a plain day."""
@@ -689,14 +763,19 @@ def whole_day_kept_off(date: datetime.date, israel: bool = True) -> bool:
     return day_kind(date, israel) not in HOLY_KINDS and kept_off(date, israel)
 
 
-def day_info(date: datetime.date, israel: bool = True) -> dict:
-    """One row of `GET /observance/days` and the settings lists."""
+def day_info(date: datetime.date, israel: bool = True, colors: dict | None = None) -> dict:
+    """One row of `GET /observance/days` and the settings lists. `colors` is
+    read once by a caller listing many days, not once a day."""
     override = day_override(date)
+    colors = colors if colors is not None else day_colors()
     return {
         "date": date.isoformat(),
         "weekday": date.strftime("%a"),
         "kind": day_kind(date, israel),
         "name": day_name(date, israel),
+        # What the day looks like (display only; `kind` is what gates).
+        "display_kind": (dk := display_kind(date, israel)),
+        "color": colors.get(dk, ""),
         "default_kept_off": default_kept_off(date, israel),
         "kept_off": kept_off(date, israel),
         "override": override,
@@ -704,9 +783,9 @@ def day_info(date: datetime.date, israel: bool = True) -> dict:
 
 
 def days_info(start: datetime.date, end: datetime.date, israel: bool = True) -> list[dict]:
-    out, cur = [], start
+    out, cur, colors = [], start, day_colors()
     while cur <= end:
-        out.append(day_info(cur, israel))
+        out.append(day_info(cur, israel, colors))
         cur += datetime.timedelta(days=1)
     return out
 

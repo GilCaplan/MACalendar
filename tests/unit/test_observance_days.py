@@ -223,7 +223,9 @@ def test_days_route_round_trips_and_resets(client, store):
     tue = next(d for d in body["days"] if d["date"] == "2026-09-29")
     assert tue == {"date": "2026-09-29", "weekday": "Tue", "kind": "chol_hamoed",
                    "name": "Chol hamoed Succos", "default_kept_off": False,
-                   "kept_off": False, "override": None}
+                   "kept_off": False, "override": None,
+                   "display_kind": "chol_hamoed", "color": "#65a30d"}
+    assert [k for k, _w, _c in body["legend"]][:2] == ["shabbat", "chag"]
 
     row = client.put("/observance/days", json={"date": "2026-09-29", "kept_off": True}).get_json()
     assert row["kept_off"] is True and row["override"] == "keep_off"
