@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import subprocess
 
 import pytest
 
@@ -28,7 +29,20 @@ def stats():
     return code_stats.collect()
 
 
+def _on_main() -> bool:
+    try:
+        head = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=code_stats.ROOT,
+                              capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return head == "main"
+
+
 def test_the_written_breakdown_is_not_stale(stats):
+    """MAIN ONLY (Gil, 2026-11-30): on a branch the doc is stale on purpose,
+    and in CI `.github/workflows/code-size.yml` is what keeps main current."""
+    if os.environ.get("GITHUB_ACTIONS") or not _on_main():
+        pytest.skip("CODE_SIZE.md describes main; the code-size workflow keeps it current")
     pct, was = code_stats.drift(stats)
     claimed = was.get("total_lines") if was else None
     assert pct <= code_stats.DRIFT_PCT, (
@@ -72,3 +86,15 @@ def test_the_readme_points_at_the_generated_file_and_carries_no_count():
     text = README.read_text(encoding="utf-8")
     assert "DOCUMENTATION/CODE_SIZE.md" in text, (
         "README.md no longer links to the code-size breakdown")
+
+
+def test_branches_leave_the_doc_alone_and_main_is_refreshed_after_each_push():
+    """A branch that rewrote the doc conflicted with every other open PR after
+    each merge. The hook exits on anything but main; the workflow refreshes main."""
+    root = pathlib.Path(code_stats.ROOT)
+    hook = (root / code_stats.HOOKS_DIR / "pre-commit").read_text(encoding="utf-8")
+    gate = hook.index('= "main" ] || exit 0')
+    assert gate < hook.index("scripts.code_stats --write"), "the main-only gate must come first"
+    flow = (root / ".github" / "workflows" / "code-size.yml").read_text(encoding="utf-8")
+    assert "branches: [main]" in flow and "pull_request" not in flow
+    assert "scripts.code_stats --write" in flow and "contents: write" in flow
