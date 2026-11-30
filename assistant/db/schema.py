@@ -511,6 +511,38 @@ CREATE TABLE IF NOT EXISTS activity (
 )
 """
 
+#: Event categories (DEVQA Q99): what the user changed over the built-ins in
+#: `actions/calendar/categories.py`. A NULL column means "the built-in's value";
+#: keywords is a JSON list. Rows, so they reach a replica like any table.
+_CREATE_CATEGORIES_TABLE = """
+CREATE TABLE IF NOT EXISTS categories (
+    name              TEXT PRIMARY KEY COLLATE NOCASE,
+    color             TEXT,
+    alt               TEXT,
+    keywords          TEXT,
+    default_minutes   INTEGER,
+    chain_gap_minutes INTEGER,
+    position          INTEGER NOT NULL DEFAULT 0,
+    updated_at        TEXT    NOT NULL DEFAULT ''
+)
+"""
+
+#: Built-in categories the user removed.
+_CREATE_CATEGORY_REMOVED_TABLE = """
+CREATE TABLE IF NOT EXISTS category_removed (
+    name TEXT PRIMARY KEY COLLATE NOCASE
+)
+"""
+
+#: Which categories FILE was last taken in (path, size, mtime), so a file that
+#: changes is taken in again and one that has not is never read twice.
+_CREATE_CATEGORY_IMPORTS_TABLE = """
+CREATE TABLE IF NOT EXISTS category_imports (
+    path  TEXT PRIMARY KEY,
+    stamp TEXT NOT NULL
+)
+"""
+
 #: The schema this code writes, stamped into the file as `PRAGMA user_version`
 #: once every migration has run. Bump it with any migration you add. A file
 #: stamped HIGHER was written by newer code than this, which is worth a

@@ -22,8 +22,9 @@ STATE = "_sync_state"
 
 #: Per machine, never replicated: calendar-account sign-ins and their delete
 #: ledger (each server would import the same Google events twice), and the
-#: reminders this machine has already shown.
-EXCLUDED = frozenset({"calendar_sources", "calendar_sync_deletes", "reminder_log"})
+#: reminders this machine has already shown, and which categories file it took in.
+EXCLUDED = frozenset({"calendar_sources", "calendar_sync_deletes", "reminder_log",
+                      "category_imports"})   # which local file this machine took in
 
 #: Integer ids other rows point at: when a replica's new row must take another
 #: id (the hub gave that one to the phone meanwhile), these columns follow it.

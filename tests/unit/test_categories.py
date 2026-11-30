@@ -8,7 +8,7 @@ from assistant.actions.calendar import categories as cat
 
 
 @pytest.fixture(autouse=True)
-def _isolated_categories(tmp_path, monkeypatch):
+def _isolated_categories(tmp_path, monkeypatch, fresh_calendar):
     monkeypatch.setattr(cat, "CATEGORIES_PATH", str(tmp_path / "categories.json"))
     cat._cache = None; cat._mtime = -1.0
     yield
