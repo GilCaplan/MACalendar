@@ -44,12 +44,26 @@ ICONS="$REPO/assistant/calendar_ui/assets"
 APPS_DIR="${MACALENDAR_APPS_DIR:-/Applications/$FOLDER}"
 
 # `--install MACalendar` rebuilds just that one bundle (in place, like all of
-# them): rebuilding the other three would reset their Desktop approvals too.
+# them).
 ONLY="${2:-}"
+
+# A rebuild that changes nothing must not cost an approval (2026-11-30). macOS
+# files a Desktop approval for these ad-hoc-signed apps under the code
+# signature's hash, and the build is deterministic: the same launcher, icon
+# and plist seal to the same hash, byte for byte. Resetting the approval on
+# EVERY install is what made each update re-ask, and with nobody at the Mac the
+# relaunched Server sat waiting on that prompt and never came back. So the
+# approval is reset only for a bundle whose hash changed (or that is new), and
+# MACALENDAR_RESET_APPROVALS=1 resets it anyway: a reinstall, or a decision
+# stuck on "Don't Allow".
+CHANGED=" "
+cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
 
 build() {
   local out="$1" name="$2" bundle="$3" icon="$4" cmd="$5" agent="$6"
   if [[ -n "$ONLY" && "$name" != "$ONLY" ]]; then return 0; fi
+  local before=""
+  [[ -d "$out" ]] && before="$(cdhash "$out")"
   rm -rf "$out"
   osacompile -o "$out" -e \
     "do shell script \"mkdir -p ~/.assistant_tools && $cmd >> ~/.assistant_tools/$(echo "$name" | tr 'A-Z ' 'a-z-')-launch.log 2>&1 &\""
@@ -96,7 +110,12 @@ build() {
     fi
   fi
   touch "$out"
-  echo "  built  $name  ($bundle)"
+  if [[ -n "$before" && "$(cdhash "$out")" == "$before" ]]; then
+    echo "  same   $name  ($bundle): identical to the one it replaced, so its Desktop approval stays"
+  else
+    CHANGED="$CHANGED$bundle "
+    echo "  built  $name  ($bundle)"
+  fi
 }
 
 # Explicit calls rather than a delimited list: zsh's `IFS=... read <<<` split
@@ -126,14 +145,16 @@ build_all_into() {
 build_all_into "$REPO/$FOLDER"
 
 if [[ "${1:-}" == "--install" ]]; then
+  CHANGED=" "                       # only what changed in the installed folder counts
   build_all_into "$APPS_DIR"
   # NO TOUCH (Gil, 2026-09-26: the apps "should be a no touch — never move or
   # delete them"). This used to rm -rf every "stray" copy on the Desktop and in
   # /Applications, and on 2026-09-18 that is how the Desktop icons vanished.
   # An install now only REBUILDS the four bundles inside /Applications/$FOLDER,
   # in place; any other copy, anywhere, is left exactly where it is.
-  # Clear any half-recorded privacy decision against these identities, so macOS
-  # asks again on the next launch instead of silently refusing forever.
+  # Clear any half-recorded privacy decision against an identity that CHANGED,
+  # so macOS asks again on the next launch instead of silently refusing
+  # forever; an unchanged one keeps its approval (CHANGED, above).
   # A one-app rebuild resets ONLY that app's decision. Special-casing one name
   # left the others resetting all four: `--install "MACalendar Server"` cost
   # every app its Desktop approval (2026-09-29).
@@ -145,10 +166,20 @@ if [[ "${1:-}" == "--install" ]]; then
     "Jude")              bundles=(com.macalendar.jude) ;;
     *) echo "unknown app: $ONLY (MACalendar | MACalendar Server | MACalendar HUD | Jude)" >&2; exit 1 ;;
   esac
+  asks=""
   for bundle in "${bundles[@]}"; do
+    case "$CHANGED" in
+      *" $bundle "*) ;;
+      *) [[ "${MACALENDAR_RESET_APPROVALS:-}" == "1" ]] || continue ;;
+    esac
     tccutil reset SystemPolicyDesktopFolder "$bundle" 2>/dev/null || true
+    asks="yes"
   done
   echo
-  echo "All four are in $APPS_DIR."
-  echo "Launch each once and APPROVE the Desktop prompt if it appears."
+  echo "The apps are in $APPS_DIR."
+  if [[ -n "$asks" ]]; then
+    echo "Launch each new one once and APPROVE the Desktop prompt if it appears."
+  else
+    echo "Nothing about them changed: they keep their Desktop approvals."
+  fi
 fi

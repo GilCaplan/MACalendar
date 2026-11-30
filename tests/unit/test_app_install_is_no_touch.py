@@ -111,3 +111,31 @@ def test_a_one_app_rebuild_resets_only_that_apps_desktop_approval():
         line = re.search(rf'^\s*"{re.escape(name)}"\)\s*bundles=\(([^)]*)\)', case, re.M)
         assert line, f"no reset case for {name}"
         assert line.group(1).split() == [bundle], (name, line.group(1))
+
+
+def test_a_rebuild_that_changes_nothing_keeps_its_desktop_approval():
+    """2026-11-30: every update reset every app's Desktop approval, so the
+    relaunched Server sat on macOS's question with nobody at the Mac and never
+    came back. The approval is filed under the code signature's hash and the
+    build is deterministic (built twice on the Mac: byte-identical, and the
+    same hash as the installed apps), so each script takes the hash BEFORE it
+    removes the old bundle and resets only when the new one differs, unless
+    MACALENDAR_RESET_APPROVALS=1 (a reinstall)."""
+    for path in SCRIPTS:
+        code = _code(path)
+        assert code.index('before="$(cdhash "$out")"') < code.index('rm -rf "$out"'), path.name
+        assert code.index("codesign --force") < code.index('"$(cdhash "$out")" == "$before"'), path.name
+        reset = code.index("tccutil reset")
+        gate = code.rfind("CHANGED", 0, reset)
+        assert gate != -1 and "MACALENDAR_RESET_APPROVALS" in code[gate - 400:reset], path.name
+    loop = _code(SCRIPTS[0])
+    loop = loop[loop.index('for bundle in "${bundles[@]}"'):]
+    assert loop.index('case "$CHANGED" in') < loop.index("tccutil reset"), \
+        "build_apps.sh: each app's reset must be gated on that app having changed"
+
+
+def test_only_a_reinstall_clears_the_approvals_on_purpose():
+    src = (ROOT / "install/install.py").read_text()
+    at = src.index('env["MACALENDAR_RESET_APPROVALS"] = "1"')
+    assert 'if self.state == "reinstall":' in src[at - 120:at]
+    assert src.count("MACALENDAR_RESET_APPROVALS") == 1
