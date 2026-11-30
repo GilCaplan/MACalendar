@@ -41,6 +41,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.calendar_ui.dialog_utils import install_enter_confirms
+from assistant.calendar_ui.plain import esc, plain
 from assistant.calendar_ui.styles import (
     D_GRAY_BORDER,
     D_GRAY_TEXT,
@@ -146,7 +147,7 @@ class _AssignmentRow(QWidget):
         layout.addWidget(self._check_btn)
 
         # Title
-        self._title_lbl = QLabel(self._row["title"])
+        self._title_lbl = plain(QLabel(self._row["title"]))
         self._title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         if self._row["completed"]:
             self._title_lbl.setStyleSheet(f"text-decoration: line-through; color: #888; font-size: {self._font_size}px;")
@@ -248,9 +249,9 @@ class _CourseItem(QWidget):
         name = course.get("name", "Unnamed Course")
         num_size = max(font_size - 3, 9)
         if num:
-            text.setText(f'<span style="font-size:{num_size}px; color:#888;">{num}</span><br><b style="font-size:{font_size}px;">{name}</b>')
+            text.setText(f'<span style="font-size:{num_size}px; color:#888;">{esc(num)}</span><br><b style="font-size:{font_size}px;">{esc(name)}</b>')
         else:
-            text.setText(f'<b style="font-size:{font_size}px;">{name}</b>')
+            text.setText(f'<b style="font-size:{font_size}px;">{esc(name)}</b>')
         text.setWordWrap(True)
         layout.addWidget(text, stretch=1)
 
@@ -297,7 +298,7 @@ class _AssignmentPanel(QWidget):
         title_row = QHBoxLayout()
         title_row.setSpacing(10)
 
-        self._title_lbl = QLabel("Select a course")
+        self._title_lbl = plain(QLabel("Select a course"))
         f = QFont()
         f.setPointSize(16)
         f.setWeight(QFont.Weight.DemiBold)
@@ -316,7 +317,7 @@ class _AssignmentPanel(QWidget):
 
         hlayout.addLayout(title_row)
 
-        self._number_lbl = QLabel()
+        self._number_lbl = plain(QLabel())
         self._number_lbl.setStyleSheet(f"color: {GRAY_TEXT}; font-size: 11px;")
         hlayout.addWidget(self._number_lbl)
 

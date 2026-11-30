@@ -34,6 +34,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui.plain import esc
+
 PROVIDERS = (("google", "Google Calendar"), ("outlook", "Outlook Calendar"))
 _POLL_MS = 1500
 _POLL_LIMIT = 15 * 60 * 1000 // _POLL_MS         # a sign-in expires in 15 minutes
@@ -238,7 +240,7 @@ class ConnectedCalendarsSection(QWidget):
         dlg.setWindowTitle("Connect Outlook")
         v = QVBoxLayout(dlg)
         v.addWidget(QLabel("Sign in at the Microsoft page and enter this code:"))
-        code = QLabel(f"<span style='font-size:22px; font-weight:600'>{flow.get('user_code', '')}</span>")
+        code = QLabel(f"<span style='font-size:22px; font-weight:600'>{esc(flow.get('user_code', ''))}</span>")
         code.setObjectName("outlook_user_code")
         code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(code, alignment=Qt.AlignmentFlag.AlignHCenter)
