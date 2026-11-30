@@ -1025,6 +1025,18 @@ class APIClient: ObservableObject {
             ? HebrewCalendar.holyWindows(from: s, to: e, israel: israel, place: .current) : cached
     }
 
+    /// The colour of each day in [start, end] (TASKS 78), "" for an ordinary
+    /// one; nil when the Mac did not answer (the caller keeps its cache).
+    func dayTintColors(start: Date, end: Date) async -> [String: String]? {
+        struct Row: Decodable { let date: String; let color: String? }
+        struct Payload: Decodable { let days: [Row] }
+        let s = ISO8601DateFormatter.yyyyMMdd.string(from: start)
+        let e = ISO8601DateFormatter.yyyyMMdd.string(from: end)
+        guard let data = try? await request("/observance/days?start=\(s)&end=\(e)"),
+              let p = try? decode(Payload.self, from: data) else { return nil }
+        return Dictionary(p.days.map { ($0.date, $0.color ?? "") }, uniquingKeysWith: { _, b in b })
+    }
+
     // MARK: - Bootstrap (one round trip for a cold start)
 
     /// Everything a cold start needs, in one request — see
