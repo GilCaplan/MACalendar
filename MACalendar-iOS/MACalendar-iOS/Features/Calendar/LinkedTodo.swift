@@ -205,3 +205,19 @@ struct EventPickerSheet: View {
         events = out.sorted { ($0.date, $0.startTime) < ($1.date, $1.startTime) }
     }
 }
+
+/// Dated to-dos on the calendar (TASKS 70, gap 4): the Mac draws each open
+/// to-do with a due date on its day; the phone now shows them too. A linked
+/// one is left out, as on the Mac: its event already stands for it.
+enum CalendarTodos {
+    static func due(on day: String) -> [Todo] {
+        LocalStore.shared.allTodos(list: nil, includeCompleted: false)
+            .filter { $0.dueDate == day && $0.linkedEventId == nil }
+    }
+
+    /// Tap: go to it in Tasks, scrolled into view and lit.
+    static func open(_ todo: Todo) {
+        TaskFocus.shared.todoId = todo.id
+        FeatureRouter.shared.show("tasks")
+    }
+}
