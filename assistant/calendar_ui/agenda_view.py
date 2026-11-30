@@ -67,8 +67,8 @@ class _EventRow(QFrame):
             art.setPixmap(_icons.pixmap(name, None, 14))
             lay.addWidget(art)
 
-        from assistant.calendar_ui.merged_db import owner_prefix
-        self._title_label = plain(QLabel(owner_prefix(event) + event.get("title", "")))
+        from assistant.calendar_ui.merged_db import done_prefix, owner_prefix
+        self._title_label = plain(QLabel(owner_prefix(event) + done_prefix(event) + event.get("title", "")))
         self._title_label.setObjectName("agenda_row_title")
         lay.addWidget(self._title_label)
 
