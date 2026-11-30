@@ -2455,6 +2455,17 @@ you changed** list (swipe to put a day back; DatePicker + Keep off / Allow +
 Set), each change one `PUT /observance/days`, queued offline, every day named
 by the server.
 
+### Each kind of day in its own colour (TASKS 78)
+**What:** every Jewish day is tinted, the whole day, by its kind: Shabbat,
+chag (yom tov; Yom Kippur too), chol hamoed, a major fast (Tisha B'Av), a minor
+fast, a festive day (Chanukah, Purim, Tu BiShvat, Lag BaOmer), an Israeli
+national day. Display only: Chanukah, Purim, the fasts and chol hamoed stay
+bookable; Shabbat and chag keep the Q60 switch.
+**Where:** `observance.display_kind`, `DISPLAY_KINDS`, `DEFAULT_DAY_COLORS`,
+`day_colors()`; config `hebrew_calendar.tint_days` and `day_colors`;
+`GET /observance/days` rows carry `display_kind` and `color`, and the answer a
+`legend`. Mac and phone tints follow in their own PRs.
+
 ### Shabbat & yom tov lines
 **What:** A yellow line on the Day and Week grids, on both apps, at the exact
 minute Shabbat or yom tov begins (candle lighting on the eve) and another where

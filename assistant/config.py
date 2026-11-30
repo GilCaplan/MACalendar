@@ -4,7 +4,7 @@ import os
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from assistant.exceptions import ConfigError
 
@@ -248,6 +248,12 @@ class HebrewCalendarConfig(BaseModel):
     # Yellow lines on the Day and Week grids at the exact minute Shabbat / yom
     # tov begins (candle lighting) and ends (tzeit), from observance.py.
     show_shabbat_times: bool = True
+    # Each kind of day tinted, the whole day, in its own colour (2026-11-30):
+    # shabbat, chag, chol_hamoed, fast_major, fast_minor, festive, national.
+    # Display only: what may be booked is the observance switches' business.
+    tint_days: bool = True
+    # Overrides of observance.DEFAULT_DAY_COLORS, "#rrggbb" per kind.
+    day_colors: dict[str, str] = Field(default_factory=dict)
 
 
 class ObservanceConfig(BaseModel):
