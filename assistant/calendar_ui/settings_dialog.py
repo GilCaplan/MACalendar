@@ -76,7 +76,8 @@ def _ui_state() -> QSettings:
 #: The phone's grouping (MACalendar-iOS Views/SettingsView.swift), so the two
 #: Settings screens read alike. A section missing here lands under "More".
 _SECTION_GROUPS = (
-    ("Calendar", ("Appearance", "Events", "Hebrew Calendar", "Occasions", "Connected Calendars")),
+    ("Calendar", ("Appearance", "Events", "Tasks", "Hebrew Calendar", "Occasions",
+                  "Connected Calendars")),
     ("Notifications & tabs", ("Notifications", "Tabs")),
     ("Assistant", ("Assistant", "Voice")),
     ("Connection", ("Server",)),
@@ -1103,6 +1104,32 @@ def open_settings(self) -> None:
         "Only when the words say no end — “until …” always wins — and the reply "
         "names the end it chose."))
 
+    # ── Tasks ─────────────────────────────────────────────────────
+    # A to-do's second tag (DEVQA Q100, Gil 2026-11-30: default on, the
+    # threshold tunable, "make sure intuitive where the switch is").
+    tasks_box = section("Tasks")
+    todo_cfg = getattr(self._config, "todo", None)
+    second_tag_cb = QCheckBox("Add a second tag when another one fits on its own")
+    second_tag_cb.setObjectName("second_tag_cb")
+    second_tag_cb.setChecked(bool(getattr(todo_cfg, "second_tag", True)))
+    tasks_box.addWidget(second_tag_cb)
+    sure_row = QHBoxLayout()
+    sure_row.addSpacing(24)
+    sure_row.addWidget(QLabel("How sure it must be:"))
+    second_tag_spin = QSpinBox()
+    second_tag_spin.setObjectName("second_tag_threshold_spin")
+    second_tag_spin.setRange(30, 99)
+    second_tag_spin.setSuffix(" %")
+    second_tag_spin.setValue(round(100 * float(getattr(todo_cfg, "second_tag_threshold", 0.6))))
+    second_tag_spin.setEnabled(second_tag_cb.isChecked())
+    second_tag_cb.toggled.connect(second_tag_spin.setEnabled)
+    sure_row.addWidget(second_tag_spin)
+    sure_row.addStretch()
+    tasks_box.addLayout(sure_row)
+    tasks_box.addWidget(hint(
+        "Every to-do keeps its main tag. A second is added only when that tag "
+        "alone scores this high, judged without the first. Higher = fewer second tags."))
+
     # ── Notifications ─────────────────────────────────────────────
     notif = section("Notifications")
     notif_cfg = getattr(self._config, "notifications", None)
@@ -1737,6 +1764,9 @@ def open_settings(self) -> None:
         self._config.audio.event_separator = sep_edit.text().strip()
         self._config.hebrew_calendar.display_mode = hebrew_mode_combo.currentData()
         self._config.hebrew_calendar.show_holidays = hebrew_holidays_cb.isChecked()
+        if todo_cfg is not None:
+            todo_cfg.second_tag = second_tag_cb.isChecked()
+            todo_cfg.second_tag_threshold = second_tag_spin.value() / 100
         self._config.hebrew_calendar.israel_holidays = hebrew_israel_cb.isChecked()
         self._config.hebrew_calendar.show_shabbat_times = shabbat_lines_cb.isChecked()
         self._config.hebrew_calendar.tint_days = tint_days_cb.isChecked()
@@ -1788,6 +1818,8 @@ def open_settings(self) -> None:
                            "enabled": assistant_on_cb.isChecked()},
                 # Read by event_defaults in whichever process asks (the API
                 # re-reads on the file's mtime), and by the New Event dialog.
+                "todo": {"second_tag": second_tag_cb.isChecked(),
+                         "second_tag_threshold": second_tag_spin.value() / 100},
                 "events": {"event_length_minutes": event_length_spin.value(),
                            "chain_gap_minutes": chain_gap_spin.value(),
                            **{k: sp.value() for k, sp in series_spins.items()}},
