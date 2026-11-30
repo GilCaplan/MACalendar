@@ -992,6 +992,8 @@ before you rule:
 
 **Q101 — The daily-reading tab (TASKS 79): when a day is missed, does the schedule move on or wait?** (filed 2026-11-30, plan only; nothing is built before item 73.) **(a) The calendar keeps going** (day N is always chapter N, as in a daf-yomi cycle; a missed day is left for the reader to catch up), or **(b) it waits** (the next chapter shows only once the last is marked read, so the plan never runs ahead of the reader). **Recommended default: (b)**, matching "commit myself to it", with (a) as a per-plan setting.
 
+**ANSWERED 2026-11-30 (Gil): (a) by default, (b) as a setting** — *"the default option should be just move on to the next day. If the person does mark it, then it can be like on the calendar, it shows like a yes and no, sort of like on the Garmin when it shows what days you have done runs or exercise."* So each plan has a `on_missed_day: move_on | wait` setting, default `move_on`; a day's chapter is fixed by its date. A chapter marked read shows that DAY as done on the calendar (a done/not-done mark per day, like a training log's activity calendar), and an unmarked past day shows as not done, so a streak and its gaps are visible at a glance.
+
 ## Answered (log)
 
 - **2026-09-17 — Q23: the lock-screen card is the day's AGENDA, not a
