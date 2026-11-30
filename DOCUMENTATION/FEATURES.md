@@ -2472,7 +2472,9 @@ bookable; Shabbat and chag keep the Q60 switch.
 `legend`. **On the Mac** (`calendar_ui/day_tint.py`) the month cells, week
 columns and day timeline take a faint wash of the day's colour, under the
 events and under the Shabbat wash; Settings ▸ Hebrew Calendar has "Colour each
-day by its kind" and the legend. The phone follows in its own PR.
+day by its kind" and the legend, whose swatches ARE the colour setting:
+click one to pick its colour, "Default colours" to undo; only a colour that
+differs from the built-in is saved (`hebrew_calendar.day_colors`). The phone follows in its own PR.
 
 ### Shabbat & yom tov lines
 **What:** A yellow line on the Day and Week grids, on both apps, at the exact
