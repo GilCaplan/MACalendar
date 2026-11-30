@@ -11,6 +11,7 @@ Flask test client and scratch stores only (`tests/conftest.py`).
 """
 from __future__ import annotations
 
+import json
 import re
 import uuid
 
@@ -21,7 +22,9 @@ from assistant.users import registry, sharing
 
 MARK = "zqxsecretmark"           # in the first person's data only
 DAY = "2026-12-01"
-_RUN = uuid.uuid4().hex[:8]     # workout ids are the client's: unique per run, or a shared scratch store 409s
+#: Workout ids are the client's, and a person's folder can outlive one test:
+#: "@RUN@" in a seed becomes a fresh suffix for each test, or a reseed answers 409.
+_RUN = "@RUN@"
 
 #: (method, path, body) that put the marker into the first person's stores.
 SEEDS = [
@@ -87,7 +90,9 @@ def world(tmp_path, monkeypatch):
     c = app.test_client()
     tok = {n: c.post("/auth/login", json={"username": n, "password": f"{n}-pass"}
                      ).get_json()["session_token"] for n in ("dana", "noa")}
+    run = uuid.uuid4().hex[:8]
     for method, path, body in SEEDS:
+        body = json.loads(json.dumps(body).replace("@RUN@", run))
         got = c.open(path, method=method, json=body, headers=_h(tok["dana"]))
         assert got.status_code in (200, 201), (path, got.get_data(as_text=True)[:200])
     _command_memory(owner)
