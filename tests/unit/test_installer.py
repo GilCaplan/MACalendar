@@ -505,3 +505,35 @@ def test_a_device_name_is_set_without_a_prompt(inst, tmp_path, monkeypatch, how)
     plan = "\n".join(_plan(inst, tmp_path, "Linux", *extra))
     assert "device_identity.clean_name" in plan
     assert "Study PC" not in plan          # the name rides in the env, not the command line
+
+
+# -- the engine's shipped models must load (2026-11-30) ---------------------------
+# scikit-learn sat in the dev extra under a comment saying the engine never
+# imports it, while the label classifier and the kind router had become joblib
+# files the engine LOADS. The PC hub was installed without dev extras, both
+# models loaded as None, and the engine fell back to its rules without a word.
+
+def test_a_model_loaded_at_run_time_has_its_library_in_the_core_dependencies():
+    import tomllib
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    core = {re.split(r"[<>=!~\[ ;]", d, maxsplit=1)[0].strip().lower() for d in deps}
+    loaders = [p.relative_to(ROOT).as_posix() for p in (ROOT / "assistant").rglob("*.py")
+               if "experiments" not in p.parts and p.name != "train.py"
+               and "joblib.load(" in p.read_text()]
+    assert loaders, "no run-time model loader found: update this test"
+    assert "scikit-learn" in core, f"{loaders} load scikit-learn models at run time"
+
+
+def test_the_install_check_names_a_model_that_does_not_load(inst, monkeypatch):
+    src = inst._VERIFY
+    ns: dict = {}
+    exec(src[src.index("def engine_models():"):src.index("def model():")], ns)
+    from assistant.engine.decompose_validate import kind_router
+    from assistant.engine.label.model import LabelModel
+    monkeypatch.setattr(LabelModel, "_read", classmethod(lambda cls, kind, path: None))
+    monkeypatch.setattr(kind_router, "load", lambda path=None: None)
+    good, detail = ns["engine_models"]()
+    assert not good
+    assert "event labels" in detail and "task labels" in detail and "kind router" in detail
+    assert "pip install -e ." in detail
+    assert 'check("the engine\'s models", engine_models)' in src
