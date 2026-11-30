@@ -266,8 +266,11 @@ makes it a malformed body like any other.
 **What** (TASKS 63, 2026-11-29): Account ▸ History lists every command the
 assistant handled for you, grouped by day: when, on which device (by its own
 name), whether it was spoken or typed, what it did, and, when the hub re-read
-a phone's command and changed it, both readings. Filter by spoken, typed,
-other prompts or fixed by the hub.
+a phone's command and changed it, both readings. Since 63d (2026-11-30) it
+also lists what was done BY HAND (an editor, the "+" sheet, the Mac window, a
+to-do ticked) and BY UPLOAD (a JSON file), each with the device and the item
+as it was, so a deleted event keeps its name. Filter by spoken, typed, other
+prompts, by hand, uploaded or fixed by the hub.
 
 **Where:** `GET /history` (`features/account/history.py`, `routes.py`); the
 Mac's `calendar_ui/history_view.py` in the Account panel; the iPhone's
@@ -280,6 +283,14 @@ replaced). Each command records the device the SERVER verified, so a spoofed
 id shows as "Unverified device", and how it arrived (`input`: voice or text,
 from the client; unknown is shown as "Prompt", never guessed). Every string is
 plain text in the view.
+Writes that never pass the engine are recorded at the two doors they use,
+by `features/account/activity.py`: request hooks on the API's own
+create/change/delete routes and POST /upload (keyed on each route's rule; the
+device is the one the request's `X-Device-Id`/`X-Device-Token` prove, which
+the phone now sends on every request), and the Mac window's database facade
+(`calendar_ui/merged_db.py` `_BY_HAND`). They go into an `activity` table of
+the person's calendar file (`db/activity.py`), so the sync copies a change
+made on the Mac to the hub's History. Kept `history.keep_days` (365).
 
 ## Update everything
 
@@ -311,7 +322,7 @@ token and stream never change. Names come from outside, so they are cleaned
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
 | hybrid | [Device names](#device-names) | each machine by its own name; rename from Account or Settings | `device_identity.py`, `device_list.py`, `Hub.swift` |
 | backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |
-| hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed | `features/account/history.py`, `calendar_ui/history_view.py`, `HistoryView.swift` |
+| hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed; what was done by hand or by upload | `features/account/history.py`, `calendar_ui/history_view.py`, `HistoryView.swift` |
 | backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |
 | UI | [Direct editing & undo](#direct-manipulation-editing--undo) | drag-reschedule/resize, dbl-click create, ⌘Z | views, `window.py` |

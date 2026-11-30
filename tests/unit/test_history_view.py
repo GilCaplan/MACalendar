@@ -119,3 +119,32 @@ def test_device_list_escapes_names_and_labels(qapp, monkeypatch):
     assert "&lt;img src=x&gt;phone" in shown and "&lt;b&gt;Eve&lt;/b&gt;" in shown
     assert "<img" not in shown
     host.deleteLater()
+
+
+BY_HAND = [
+    {"id": -2, "at": NOW.isoformat(), "type": "manual", "device": "Studio Mac", "said": "",
+     "did": "Created event: Swim, 2026-12-04 07:00", "ok": True,
+     "changes": [{"record_type": "event", "record_id": 4, "action": "created"}], "fixed": None},
+    {"id": -1, "at": NOW.isoformat(), "type": "upload", "device": "Kitchen phone", "said": "",
+     "did": "Created to-do: <i>Goggles</i>", "ok": True, "changes": [], "fixed": None},
+    ENTRIES[0],
+]
+
+
+def test_done_by_hand_or_uploaded_reads_as_what_was_done(qapp):
+    """TASKS 63d: nothing was said, so the heading is what was done."""
+    v = history_view.HistoryView(fetch=lambda: BY_HAND)
+    v.show()
+    v.reload_now()
+    heads = [h for _, h in _heads(v)]
+    assert "By hand on Studio Mac: Created event: Swim, 2026-12-04 07:00" in heads[0]
+    assert "Uploaded on Kitchen phone: Created to-do: <i>Goggles</i>" in heads[1]   # literal text
+    first = v.tree.topLevelItem(0).child(0)
+    assert not [first.child(i).text(0) for i in range(first.childCount())
+                if first.child(i).text(0).startswith("Did:")], "the heading already says it"
+    _pick(v.filter_combo, "manual")
+    assert [h for _, h in _heads(v)] == [heads[0]]
+    _pick(v.filter_combo, "upload")
+    assert [h for _, h in _heads(v)] == [heads[1]]
+    v.close()
+    v.deleteLater()

@@ -37,9 +37,14 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
         switch type {
         case "voice": return "Spoken"
         case "text": return "Typed"
+        case "manual": return "By hand"
+        case "upload": return "Uploaded"
         default: return "Prompt"
         }
     }
+    /// Done in an editor or a JSON upload (TASKS 63d): nothing was said, so
+    /// the row reads as what was done.
+    var notSaid: Bool { type == "manual" || type == "upload" }
     static let iso = ISO8601DateFormatter()
 }
 
@@ -47,7 +52,7 @@ private struct HistoryResponse: Codable { let entries: [HistoryEntry] }
 
 /// The filter: a kind of input, or "fixed by the hub" (a view, not a type).
 enum HistoryFilter: String, CaseIterable, Identifiable {
-    case all, voice, text, prompt, fixed
+    case all, voice, text, prompt, manual, upload, fixed
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -55,6 +60,8 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .voice: return "Spoken"
         case .text: return "Typed"
         case .prompt: return "Other"
+        case .manual: return "By hand"
+        case .upload: return "Uploaded"
         case .fixed: return "Fixed"
         }
     }
@@ -124,10 +131,11 @@ struct HistoryView: View {
     var body: some View {
         List {
             Section {
+                // A menu: seven choices do not fit one segmented row.
                 Picker("Show", selection: $filter) {
                     ForEach(HistoryFilter.allCases) { Text($0.label).tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 .accessibilityIdentifier("history-filter")
                 if model.fromCache {
                     Label("The hub is away: this is the last copy this phone saw.",
@@ -179,7 +187,7 @@ private struct HistoryRow: View {
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
             VStack(alignment: .leading, spacing: 6) {
-                if !entry.did.isEmpty {
+                if !entry.did.isEmpty && !entry.notSaid {
                     Text(entry.did).font(.subheadline)
                 }
                 if let changes = entry.changes, !changes.isEmpty {
@@ -201,7 +209,7 @@ private struct HistoryRow: View {
             .textSelection(.enabled)
         } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.said.isEmpty ? "(nothing was said)" : entry.said)
+                Text(entry.notSaid ? entry.did : (entry.said.isEmpty ? "(nothing was said)" : entry.said))
                     .lineLimit(open ? nil : 2)
                 HStack(spacing: 6) {
                     Image(systemName: entry.ok ? "checkmark.circle" : "exclamationmark.circle")

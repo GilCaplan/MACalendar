@@ -52,6 +52,27 @@ _BY_ID_WRITE = {"update_event", "delete_event", "promote_to_series", "update_ser
 #: What "nothing happened" looks like for a refused write, per method.
 _REFUSED = {"toggle_todo_complete": False, "link_todo": False,
             "update_series_range": 0, "delete_series_range": 0}
+#: The window's writes History lists (TASKS 63d): they go straight to the file,
+#: so nothing else sees them. name -> (record type, action, where the row is):
+#: "arg" is the first argument (a row id as the window knows it, maybe another
+#: person's), "result" is the id the call returns. A series call's first
+#: argument is the series' id, which is its first event's.
+_BY_HAND = {
+    "create_event_from_dict": ("event", "created", "result"),
+    "update_event": ("event", "changed", "arg"),
+    "move_event": ("event", "changed", "arg"),
+    "delete_event": ("event", "deleted", "arg"),
+    "update_series": ("event", "changed", "arg"),
+    "update_series_range": ("event", "changed", "arg"),
+    "delete_series": ("event", "deleted", "arg"),
+    "delete_series_range": ("event", "deleted", "arg"),
+    "create_linked_event": ("event", "created", "result"),
+    "create_todo": ("todo", "created", "result"),
+    "update_todo": ("todo", "changed", "arg"),
+    "toggle_todo_complete": ("todo", "completed", "arg"),
+    "delete_todo": ("todo", "deleted", "arg"),
+    "create_linked_todo": ("todo", "created", "result"),
+}
 
 
 class MergedCalendar:
@@ -76,9 +97,83 @@ class MergedCalendar:
             return self._merged(name)
         if name in _BY_ID_READ:
             return self._by_id(name, edit=False)
-        if name in _BY_ID_WRITE:
-            return self._by_id(name, edit=True)
-        return getattr(self._own, name)
+        fn = self._by_id(name, edit=True) if name in _BY_ID_WRITE else getattr(self._own, name)
+        return self._by_hand(name, fn) if name in _BY_HAND else fn
+
+    # -- History: what was done here by hand (TASKS 63d) -----------------------------
+
+    def _by_hand(self, name: str, fn):
+        record_type, action, where = _BY_HAND[name]
+
+        def call(*args, **kwargs):
+            try:
+                target = self._target(args[0]) if args and where == "arg" else None
+                before = self._row(record_type, target) if target else None
+            except Exception:    # noqa: BLE001 — an unreadable id is the write's to refuse
+                logger.debug("History: no snapshot for %s", name, exc_info=True)
+                target = before = None
+            out = fn(*args, **kwargs)
+            try:
+                self._record(name, record_type, action, where, args, kwargs, target, before, out)
+            except Exception:    # noqa: BLE001 — History never fails the window's write
+                logger.warning("History: could not record %s", name, exc_info=True)
+            return out
+        return call
+
+    def _target(self, any_id):
+        """(file, row id) the window's id names, or None when this user may
+        not change it (the write is then refused, and nothing happened)."""
+        if not sharing.active():
+            return self._own, int(any_id)
+        viewer = users.current()
+        try:
+            owner, rid = sharing.decode(any_id)
+        except (sharing.NotFound, TypeError, ValueError):
+            return None
+        owner = owner or viewer
+        if owner == viewer:
+            return self._own, rid
+        if not (sharing.can_view(viewer, owner) and sharing.can_edit(viewer, owner)):
+            return None
+        from assistant.db import get_db
+        with users.bind(owner):
+            return get_db(), rid
+
+    @staticmethod
+    def _row(record_type: str, target):
+        db, rid = target
+        return (db.get_event(rid) if record_type == "event" else db.get_todo(rid)) or None
+
+    def _record(self, name, record_type, action, where, args, kwargs, target, before, out) -> None:
+        from assistant.features.account import activity
+        if where == "result":
+            if not out or isinstance(out, bool):
+                return
+            if name.startswith("create_linked_"):
+                source = self._target(args[0]) if args else None
+                if source is None:
+                    return
+                target = (source[0], int(out))
+            else:
+                target = (self._own, int(out))
+            row = self._row(record_type, target)
+        else:
+            if target is None or before is None or out is False:
+                return
+            if name == "update_todo" and "completed" in kwargs and set(kwargs) <= {
+                    "completed", "completed_at"}:
+                action = "completed" if kwargs["completed"] else "reopened"
+            elif name == "toggle_todo_complete":
+                action = "reopened" if before.get("completed") else "completed"
+            row = before if action == "deleted" else (self._row(record_type, target) or before)
+        words = activity.describe(record_type, row)
+        if name in ("update_series", "delete_series"):
+            words += " (the whole series)"
+        elif name in ("update_series_range", "delete_series_range") and len(args) >= 3:
+            words += f" (from {activity.plain(args[1])} to {activity.plain(args[2])})"
+        activity.record(target[0], kind="manual", action=action, record_type=record_type,
+                        row=row, record_id=target[1], what=words, source="mac",
+                        machine=activity.this_machine())
 
     # -- reads over every visible calendar -----------------------------------
 

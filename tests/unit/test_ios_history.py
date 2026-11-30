@@ -58,3 +58,30 @@ def test_the_hub_alone_serves_history():
 
 def test_account_opens_history():
     assert "HistoryView()" in ios_source("UsersViews.swift")
+
+
+def test_the_phone_can_filter_every_kind_the_hub_sends():
+    """TASKS 63d added "manual" and "upload"; a kind the filter lacks would
+    only ever show under Everything."""
+    from assistant.features.account import history
+    src = ios_source("HistoryView.swift")
+    cases = re.search(r"enum HistoryFilter[^{]*\{\s*case ([^\n]+)", src).group(1)
+    have = {c.strip() for c in cases.split(",")}
+    assert set(history.TYPES) <= have, set(history.TYPES) - have
+    assert ".pickerStyle(.menu)" in src, "seven choices do not fit a segmented row"
+
+
+def test_every_request_names_the_device_with_its_proof():
+    """History names who did an edit by hand from these two headers (the hub
+    verifies the token); a name the phone merely states is never shown."""
+    src = ios_source("APIClient.swift")
+    body = src[src.index("func authorize(_ req: inout URLRequest)"):]
+    body = body[:body.index("\n    }\n")]
+    assert 'forHTTPHeaderField: "X-Device-Id"' in body
+    assert 'forHTTPHeaderField: "X-Device-Token"' in body
+
+
+def test_a_row_done_by_hand_reads_as_what_was_done():
+    src = ios_source("HistoryView.swift")
+    assert 'type == "manual" || type == "upload"' in src
+    assert "entry.notSaid ? entry.did" in src

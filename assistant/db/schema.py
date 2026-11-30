@@ -487,6 +487,30 @@ _TAG_SUGGESTION_MIGRATIONS = [
     "ALTER TABLE tag_suggestion_state ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
 ]
 
+#: What was done by hand or by upload, for History (TASKS 63d, DEVQA Q97): a
+#: command is already in the command memory, a write that never passes the
+#: engine is not. Written by `features/account/activity.py` at the API's
+#: create/change/delete routes, POST /upload and the Mac window; read by
+#: `features/account/history.py`. A table of THIS file on purpose, so the sync
+#: triggers copy it like any other: a change made in the Mac's window while the
+#: Mac is a replica reaches the hub's History, and so the phone's. `what` is the
+#: item in plain words as it was then, so a deleted event keeps its name.
+_CREATE_ACTIVITY_TABLE = """
+CREATE TABLE IF NOT EXISTS activity (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    at          REAL    NOT NULL,               -- unix time
+    kind        TEXT    NOT NULL,               -- manual | upload
+    action      TEXT    NOT NULL,               -- created | changed | deleted | completed | reopened
+    record_type TEXT    NOT NULL,               -- event | todo
+    event_id    INTEGER,
+    todo_id     INTEGER,
+    what        TEXT    NOT NULL DEFAULT '',
+    source      TEXT    NOT NULL DEFAULT '',    -- mac | ios: the kind of client
+    device      TEXT    NOT NULL DEFAULT '',    -- the stream the server concluded (model_protocol)
+    machine     TEXT    NOT NULL DEFAULT ''     -- the computer's own name, for its own window
+)
+"""
+
 #: The schema this code writes, stamped into the file as `PRAGMA user_version`
 #: once every migration has run. Bump it with any migration you add. A file
 #: stamped HIGHER was written by newer code than this, which is worth a
@@ -494,7 +518,8 @@ _TAG_SUGGESTION_MIGRATIONS = [
 #: 1 = the schema at the per-area split (2026-10-30), tag suggestions included.
 #: 2 = timers and counters say which way the money runs (`direction`).
 #: 3 = each counter press records the cash-out that paid it (`payout_id`).
-SCHEMA_VERSION = 3
+#: 4 = History's `activity` table (things done by hand or by upload).
+SCHEMA_VERSION = 4
 
 _CREATE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_events_date      ON events(date);
@@ -515,4 +540,5 @@ CREATE INDEX IF NOT EXISTS idx_workout_set_logs_session  ON workout_set_logs(ses
 CREATE INDEX IF NOT EXISTS idx_workout_plan_items_date   ON workout_plan_items(date);
 CREATE INDEX IF NOT EXISTS idx_workout_plan_items_plan   ON workout_plan_items(plan_id, date);
 CREATE INDEX IF NOT EXISTS idx_workout_plan_items_event  ON workout_plan_items(event_id);
+CREATE INDEX IF NOT EXISTS idx_activity_at       ON activity(at);
 """

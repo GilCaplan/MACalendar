@@ -14,6 +14,7 @@ cleaner and better"). Each area's code lives in its own module and
     coursework.py  courses and assignments
     workout.py     exercises, templates, plans, sessions
     sources.py     connected calendars and sync bookkeeping
+    activity.py    History's rows for what was done by hand or by upload
     series.py / observance.py / colours.py / common.py   shared helpers
     verify.py      `python -m assistant.db.verify`: check a real file, on a copy
 
@@ -37,6 +38,7 @@ import threading
 # rather than merely unhelpful.
 RECURRENCE_SKIPS_OBSERVANCE = True
 
+from assistant.db.activity import ActivityMixin
 from assistant.db.base import StoreBase
 from assistant.db.colours import _AUTO_COLORS, _neighbour_colors, auto_category_and_color  # noqa: F401
 from assistant.db.common import (  # noqa: F401
@@ -106,7 +108,7 @@ from assistant.db.workout import WorkoutMixin
 
 
 class CalendarDB(EventsMixin, LinksMixin, TodosMixin, TimersMixin, CourseworkMixin,
-                 WorkoutMixin, SourcesMixin, StoreBase):
+                 WorkoutMixin, SourcesMixin, ActivityMixin, StoreBase):
     """Thread-safe SQLite store for the user's calendar.db.
 
     The areas are mixins over one connection and one file (see the module

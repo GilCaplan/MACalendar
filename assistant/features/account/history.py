@@ -4,7 +4,9 @@ A READ VIEW, not a new record (TASKS 63, DEVQA Q97). Every command already
 leaves a durable, per-user row in the command memory (`intent/memory.py`:
 what was said, the result, every row it created or changed with the
 before-state), and every phone reading the hub replaced leaves one in the
-offline log (`offline/log.py`, with the differences). History joins the two;
+offline log (`offline/log.py`, with the differences). History joins the two,
+plus what was done by hand or by upload, which never passes the engine and so
+has its own small table in the person's calendar file (`activity.py`, 63d).
 `trace_bus.jsonl` is not used, because it is capped and calls itself
 transient.
 
@@ -14,11 +16,18 @@ engine's reply, and the Mac and phone render it as plain text.
 from __future__ import annotations
 
 import datetime as _dt
+import logging
 import time
 
-#: How a command arrived. "prompt" is a command whose kind was not recorded
-#: (older rows, the pending-queue retry, clients that do not say).
-TYPES = ("voice", "text", "prompt")
+#: How it arrived. "prompt" is a command whose kind was not recorded (older
+#: rows, the pending-queue retry, clients that do not say); "manual" was done
+#: by hand in an editor, "upload" came in a JSON upload (`activity.py`).
+TYPES = ("voice", "text", "prompt", "manual", "upload")
+_DONE = {"created": "Created", "changed": "Changed", "deleted": "Deleted",
+         "completed": "Completed", "reopened": "Reopened"}
+_NOUN = {"event": "event", "todo": "to-do"}
+logger = logging.getLogger(__name__)
+
 MAX_DAYS = 365
 MAX_LIMIT = 500
 
@@ -56,6 +65,38 @@ def _fixes() -> dict[int, dict]:
     return out
 
 
+def _activity(since: float, limit: int) -> list[dict]:
+    """What was done by hand or by upload, as History entries. Their ids are
+    NEGATIVE (the table's own, sign flipped): a command's id is positive, so
+    the two never collide in a client that keys rows by id."""
+    from assistant.db import get_db
+    try:
+        rows = get_db().get_activity(since=since, limit=limit)
+    except Exception:            # noqa: BLE001 — a missing table never hides the commands
+        logger.debug("History: no activity rows", exc_info=True)
+        return []
+    out = []
+    for a in rows:
+        if a.get("source") == "test" or a.get("kind") not in ("manual", "upload"):
+            continue
+        rid = a.get("event_id") if a.get("record_type") == "event" else a.get("todo_id")
+        out.append({
+            "id": -int(a["id"]),
+            "at": _dt.datetime.fromtimestamp(float(a["at"])).astimezone().isoformat(timespec="seconds"),
+            "_ts": float(a["at"]),
+            "type": a["kind"],
+            "device": a.get("machine") or device_label(a.get("source") or "", a.get("device") or ""),
+            "said": "",
+            "did": f"{_DONE.get(a.get('action'), 'Changed')} "
+                   f"{_NOUN.get(a.get('record_type'), 'item')}: {a.get('what') or ''}".strip(),
+            "ok": True,
+            "changes": [{"record_type": a.get("record_type"), "record_id": rid,
+                         "action": a.get("action")}] if rid is not None else [],
+            "fixed": None,
+        })
+    return out
+
+
 def entries(days: int = 30, limit: int = 200, kind: str | None = None) -> list[dict]:
     """Newest first. `days` and `limit` are clamped; `kind` filters by TYPES.
     Raises ValueError for an unknown `kind` (the route turns it into a 400)."""
@@ -65,10 +106,14 @@ def entries(days: int = 30, limit: int = 200, kind: str | None = None) -> list[d
     limit = max(1, min(int(limit), MAX_LIMIT))
     from assistant.intent.memory import get_memory
     from assistant.pairing.addresses import server_name
-    rows = get_memory().history(since_ts=time.time() - days * 86400, limit=limit)
-    fixes = _fixes()
+    since = time.time() - days * 86400
+    rows = [] if kind in ("manual", "upload") else \
+        get_memory().history(since_ts=since, limit=limit)
+    fixes = _fixes() if rows else {}
     hub = server_name()
     out = []
+    if kind not in ("voice", "text", "prompt"):
+        out.extend(a for a in _activity(since, limit) if kind is None or a["type"] == kind)
     for r in rows:
         typ = r.get("input") if r.get("input") in ("voice", "text") else "prompt"
         if kind is not None and typ != kind:
@@ -85,5 +130,9 @@ def entries(days: int = 30, limit: int = 200, kind: str | None = None) -> list[d
             "changes": [{"record_type": c["record_type"], "record_id": c["record_id"],
                          "action": c["action"]} for c in r.get("records") or []],
             "fixed": dict(fix, by=hub) if fix else None,
+            "_ts": float(r["ts"]),
         })
-    return out
+    out.sort(key=lambda e: e["_ts"], reverse=True)
+    for e in out:
+        del e["_ts"]
+    return out[:limit]
