@@ -116,11 +116,12 @@ def test_nothing_is_skipped_when_observance_cannot_be_computed(monkeypatch):
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
+    # An explicit path is all it needs. It used to importlib.reload(assistant.db),
+    # which left every module that had already imported get_db holding the OLD
+    # one, with its own caches, for the rest of the run (conftest's
+    # no_get_db_left_behind found it).
     monkeypatch.setenv("MACALENDAR_DB", str(tmp_path / "c.db"))
-    import importlib
-
     import assistant.db as dbmod
-    importlib.reload(dbmod)
     return dbmod.CalendarDB(str(tmp_path / "c.db"))
 
 
