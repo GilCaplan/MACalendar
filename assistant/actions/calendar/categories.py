@@ -9,8 +9,11 @@ personal vocabulary count as Social/Meeting, and unknown → Personal (the
 shade; when two events sit next to each other on the same day with the same
 colour, the second one takes the shade so neighbours are never identical.
 
-Users can add/remove/rename categories, change colours and keywords; overrides
-live in ~/.assistant_tools/categories.json (local only).
+Users can add/remove/rename categories, change colours and keywords. What they
+changed is stored as rows in their calendar file (DEVQA Q99, `db/categories.py`),
+so it reaches a replica like the events it colours. A categories.json (the old
+store, or a fixture a board points MACALENDAR_CATEGORIES at) is TAKEN IN when
+it appears or changes, and never written or moved.
 """
 
 from __future__ import annotations
@@ -166,51 +169,90 @@ _cache: dict[str, Any] | None = None
 _mtime: tuple | float = -1.0
 
 
+def _store():
+    """The calendar these categories belong to (the bound user's)."""
+    from assistant.db import get_db
+    return get_db()
+
+
+def _take_in_file(db) -> None:
+    """A categories FILE that appeared or changed since it was last read is
+    the user's word: it replaces what is stored. Remembered by (size, mtime)
+    so an unchanged file is read once. A replica never takes one in: its
+    categories arrive from the hub, and its own old file would push stale
+    copies back. The file itself is never written, moved or deleted."""
+    path = str(_categories_path())
+    try:
+        st = os.stat(path)
+    except OSError:
+        return
+    stamp = f"{st.st_size}:{st.st_mtime_ns}"
+    if db.category_import_stamp(path) == stamp:
+        return
+    if _is_replica():
+        db.set_category_import_stamp(path, stamp)
+        return
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        if not isinstance(doc, dict):
+            raise ValueError("not a categories document")
+    except Exception:                    # noqa: BLE001 — a broken file is skipped, as before
+        doc = None
+    if doc is not None:
+        db.save_category_doc(doc)
+    db.set_category_import_stamp(path, stamp)
+
+
+def _is_replica() -> bool:
+    try:
+        from assistant.config import load_config
+        return bool(load_config().sync.hub)
+    except Exception:                    # noqa: BLE001 — no config is a hub of its own
+        return False
+
+
+def _user_doc() -> dict[str, Any]:
+    db = _store()
+    _take_in_file(db)
+    return db.category_doc()
+
+
 def _load() -> dict[str, Any]:
-    """Merged categories: defaults + user overrides (added/removed/edited)."""
+    """Merged categories: defaults + what the user changed (added/removed/edited)."""
     global _cache, _mtime
     with _lock:
-        try:
-            m = (_categories_path(), os.path.getmtime(_categories_path()))
-        except OSError:
-            m = (_categories_path(), -1.0)
-        # keyed on the PATH as well as the mtime: two users' files can share
-        # a timestamp, and one must never be handed the other's categories
+        db = _store()
+        _take_in_file(db)
+        # keyed on the FILE as well as what it holds: two users' stores can
+        # hold the same counts, and one must never be handed the other's
+        m = (str(db.path), db.category_stamp())
         if _cache is not None and m == _mtime:
             return _cache
         data = {"categories": [dict(c, keywords=list(c["keywords"])) for c in DEFAULTS], "removed": []}
-        if m[1] >= 0:
-            try:
-                with open(_categories_path(), encoding="utf-8") as f:
-                    user = json.load(f)
-                by = {c["name"]: c for c in data["categories"]}
-                for c in user.get("categories", []):
-                    name = str(c.get("name", "")).strip()
-                    if not name:
-                        continue
-                    if name in by:
-                        target = by[name]
-                        target.update({k: v for k, v in c.items() if k in ("color", "alt", "keywords", "name")})
-                    else:
-                        # Appended, not registered in `by`: a custom name that
-                        # appears twice in a hand-edited file stays two rows,
-                        # as it always has (test_settings_real_shapes).
-                        target = {"name": name, "color": c.get("color", "#64748b"),
-                                  "alt": c.get("alt", c.get("color", "#475569")),
-                                  "keywords": list(c.get("keywords", [])), "custom": True}
-                        data["categories"].append(target)
-                    # The two per-category event defaults (DEVQA Q51). Absent
-                    # or null = follow the global setting; only a number that
-                    # survives the same bounds `upsert` enforces is carried.
-                    for k in DURATION_FIELDS:
-                        v = _minutes_or_none(k, c.get(k))
-                        if v is not None:
-                            target[k] = v
-                removed = set(user.get("removed", []))
-                data["categories"] = [c for c in data["categories"] if c["name"] not in removed or c["name"] == "Personal"]
-                data["removed"] = sorted(removed)
-            except Exception:
-                pass
+        user = db.category_doc()
+        by = {c["name"]: c for c in data["categories"]}
+        for c in user.get("categories", []):
+            name = str(c.get("name", "")).strip()
+            if not name:
+                continue
+            if name in by:
+                target = by[name]
+                target.update({k: v for k, v in c.items() if k in ("color", "alt", "keywords", "name")})
+            else:
+                target = {"name": name, "color": c.get("color", "#64748b"),
+                          "alt": c.get("alt", c.get("color", "#475569")),
+                          "keywords": list(c.get("keywords", [])), "custom": True}
+                data["categories"].append(target)
+            # The two per-category event defaults (DEVQA Q51). Absent = follow
+            # the global setting.
+            for k in DURATION_FIELDS:
+                v = _minutes_or_none(k, c.get(k))
+                if v is not None:
+                    target[k] = v
+        removed = set(user.get("removed", []))
+        data["categories"] = [c for c in data["categories"] if c["name"] not in removed or c["name"] == "Personal"]
+        data["removed"] = sorted(removed)
         _cache, _mtime = data, m
         return data
 
@@ -218,11 +260,7 @@ def _load() -> dict[str, Any]:
 def _save(data: dict[str, Any]) -> None:
     global _cache, _mtime
     with _lock:
-        os.makedirs(os.path.dirname(_categories_path()), exist_ok=True)
-        tmp = _categories_path() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, _categories_path())
+        _store().save_category_doc(data)
         _cache = None; _mtime = -1.0
 
 
@@ -258,14 +296,7 @@ def upsert(name: str, color: str | None = None, alt: str | None = None,
                          ("chain_gap_minutes", chain_gap_minutes)):
         if value is not _UNSET:
             durations[field] = None if value is None else _check_minutes(field, value)
-    data = _load()
-    user = {"categories": [], "removed": list(data.get("removed", []))}
-    if os.path.exists(_categories_path()):
-        try:
-            with open(_categories_path(), encoding="utf-8") as f:
-                user = json.load(f)
-        except Exception:
-            pass
+    user = _user_doc()
     user.setdefault("categories", []); user.setdefault("removed", [])
     entry = next((c for c in user["categories"] if c.get("name", "").lower() == name.lower()), None)
     if entry is None:
@@ -293,13 +324,7 @@ def remove(name: str) -> bool:
     data = _load()
     if not any(c["name"].lower() == name.lower() for c in data["categories"]):
         return False
-    user = {"categories": [], "removed": []}
-    if os.path.exists(_categories_path()):
-        try:
-            with open(_categories_path(), encoding="utf-8") as f:
-                user = json.load(f)
-        except Exception:
-            pass
+    user = _user_doc()
     user.setdefault("categories", []); user.setdefault("removed", [])
     user["categories"] = [c for c in user["categories"] if c.get("name", "").lower() != name.lower()]
     if name not in user["removed"]:

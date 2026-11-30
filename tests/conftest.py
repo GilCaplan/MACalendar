@@ -670,3 +670,16 @@ def no_get_db_left_behind(request):
             sys.modules[name].get_db = real     # repair, so one leak is reported once
         pytest.fail(f"{request.node.nodeid} left a stand-in get_db behind:\n" + "\n".join(held)
                     + "\nSteer assistant.db._db_instance instead of replacing get_db.")
+
+
+@pytest.fixture
+def fresh_calendar(tmp_path, monkeypatch):
+    """A calendar file of this test's own, which the REAL get_db() returns
+    (nobody bound): for stores that live in the calendar, such as categories
+    (DEVQA Q99). Steered, never replaced (see no_get_db_left_behind)."""
+    import assistant.db as db_module
+    from assistant import users
+    db = db_module.CalendarDB(path=str(tmp_path / "fresh_calendar.db"))
+    monkeypatch.setattr(db_module, "_db_instance", db)
+    monkeypatch.setattr(users, "current", lambda: None)
+    return db

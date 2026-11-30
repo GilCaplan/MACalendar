@@ -40,6 +40,7 @@ RECURRENCE_SKIPS_OBSERVANCE = True
 
 from assistant.db.activity import ActivityMixin
 from assistant.db.base import StoreBase
+from assistant.db.categories import CategoriesMixin
 from assistant.db.colours import _AUTO_COLORS, _neighbour_colors, auto_category_and_color  # noqa: F401
 from assistant.db.common import (  # noqa: F401
     _OWN_WRITES,
@@ -108,7 +109,7 @@ from assistant.db.workout import WorkoutMixin
 
 
 class CalendarDB(EventsMixin, LinksMixin, TodosMixin, TimersMixin, CourseworkMixin,
-                 WorkoutMixin, SourcesMixin, ActivityMixin, StoreBase):
+                 WorkoutMixin, SourcesMixin, ActivityMixin, CategoriesMixin, StoreBase):
     """Thread-safe SQLite store for the user's calendar.db.
 
     The areas are mixins over one connection and one file (see the module
