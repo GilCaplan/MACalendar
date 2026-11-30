@@ -125,8 +125,8 @@ class EventBlock(QLabel):
         super().__init__(parent)
         self.event = event
         self._color = event.get("color", BLUE)
-        from assistant.calendar_ui.merged_db import owner_prefix  # display only
-        self._title_raw = owner_prefix(event) + event.get("title", "")
+        from assistant.calendar_ui.merged_db import done_prefix, owner_prefix  # display only
+        self._title_raw = owner_prefix(event) + done_prefix(event) + event.get("title", "")
         self._title_html = _html.escape(self._title_raw)
         from assistant.calendar_ui import view_prefs as _vpt
         self._icons = _vpt.title_icons(event.get("title", ""))

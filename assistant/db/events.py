@@ -33,6 +33,13 @@ def _store_recur_days(conn, first_id: int, recurrence: str, days) -> None:
                  (",".join(days), first_id, sid))
 
 
+#: Every read of events says whether it has a linked to-do and whether that is
+#: done (TASKS 70): `linked_todo_done` is None with no link, else 0/1. One row
+#: per event: an event has at most one to-do (a unique index). Module-level so
+#: test_sql_is_parameterised reads it as a constant.
+_EVENTS_WITH_TODO = ("SELECT e.*, t.completed AS linked_todo_done FROM events e "
+                     "LEFT JOIN todos t ON t.linked_event_id = e.id ")
+
 class EventsMixin:
     """Events: create (single and repeating), read, update, delete, reminders."""
 
@@ -327,7 +334,7 @@ class EventsMixin:
         prefix = f"{year:04d}-{month:02d}"
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM events WHERE date LIKE ? ORDER BY date, start_time",
+                _EVENTS_WITH_TODO + "WHERE e.date LIKE ? ORDER BY e.date, e.start_time",
                 (f"{prefix}%",),
             ).fetchall()
         return [dict(r) for r in rows]
@@ -337,7 +344,7 @@ class EventsMixin:
         end_date = start_date + datetime.timedelta(days=6)
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM events WHERE date >= ? AND date <= ? ORDER BY date, start_time",
+                _EVENTS_WITH_TODO + "WHERE e.date >= ? AND e.date <= ? ORDER BY e.date, e.start_time",
                 (start_date.isoformat(), end_date.isoformat()),
             ).fetchall()
         return [dict(r) for r in rows]
@@ -345,7 +352,7 @@ class EventsMixin:
     def get_events_for_day(self, date: datetime.date) -> list[dict]:
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM events WHERE date = ? ORDER BY start_time",
+                _EVENTS_WITH_TODO + "WHERE e.date = ? ORDER BY e.start_time",
                 (date.isoformat(),),
             ).fetchall()
         return [dict(r) for r in rows]
@@ -354,14 +361,14 @@ class EventsMixin:
         """Every event from `start` to `end` inclusive, in time order."""
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM events WHERE date BETWEEN ? AND ? ORDER BY date, start_time",
+                _EVENTS_WITH_TODO + "WHERE e.date BETWEEN ? AND ? ORDER BY e.date, e.start_time",
                 (start.isoformat(), end.isoformat()),
             ).fetchall()
         return [dict(r) for r in rows]
 
     def get_event(self, event_id: int) -> dict | None:
         with self._conn() as conn:
-            row = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+            row = conn.execute(_EVENTS_WITH_TODO + "WHERE e.id = ?", (event_id,)).fetchone()
         return dict(row) if row else None
 
     def search_events(self, q: str, limit: int = 50) -> list[dict]:
