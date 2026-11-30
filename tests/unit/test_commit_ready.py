@@ -7,7 +7,6 @@ model is called, exactly once, and the final commit skips them.
 """
 from __future__ import annotations
 
-import os
 import sqlite3
 
 
@@ -26,6 +25,7 @@ def test_rule_built_objects_are_saved_before_the_model_and_only_once(registry_wi
     cross = [s for s in steps if s.get("stage") == "verify"]
     if cross:                                   # saved BEFORE the judge/model step
         assert executes[0]["at_ms"] <= cross[0]["at_ms"], steps
-    db = sqlite3.connect(os.environ["MACALENDAR_DB"])
+    from assistant.db import get_db
+    db = sqlite3.connect(str(get_db().path))      # the file the engine writes, not an assumed path
     titles = [r[0] for r in db.execute("select title from events")]
     assert titles.count("walk val") == 1, titles              # never written twice

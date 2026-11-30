@@ -22,7 +22,6 @@ the assertion to match a claim the engine does not make.
 """
 from __future__ import annotations
 
-import os
 import sqlite3
 
 import pytest
@@ -61,7 +60,8 @@ def _empty_calendar():
     # Each tip is a standalone example said to an empty calendar. Since the
     # same event is no longer booked twice (2026-09-28), an earlier test's
     # "dentist tomorrow at 4" made tip 1's identical sentence a duplicate.
-    db = sqlite3.connect(os.environ["MACALENDAR_DB"])
+    from assistant.db import get_db
+    db = sqlite3.connect(str(get_db().path))      # the file the engine writes
     for table in ("events", "todos"):
         try:
             db.execute(f"delete from {table}")
@@ -93,7 +93,11 @@ def _screen(where: str) -> str:
 
 
 def _run(said: str, confirm: bool = False):
-    db = sqlite3.connect(os.environ["MACALENDAR_DB"])
+    # The file the engine writes, read through get_db() rather than assumed
+    # from MACALENDAR_DB: what get_db resolves to depends on the run before it
+    # (a bound user, a steered instance), and a raw path read the wrong file.
+    from assistant.db import get_db
+    db = sqlite3.connect(str(get_db().path))
     db.row_factory = sqlite3.Row
 
     def high(table):
