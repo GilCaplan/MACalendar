@@ -44,6 +44,8 @@ struct EventDetailView: View {
                                           "reminder_minutes", "color"]
     @State private var confirmDelete = false
     @State private var errorMessage: String?
+    /// Typing the date is the secondary way in (TASKS 69): the calendar pop-up first.
+    @State private var typingDate = false
     @State private var sharing = false
     @State private var shareFile: ShareFile?
     /// How long an event lasts when only its start is set — Settings › Events,
@@ -135,28 +137,37 @@ struct EventDetailView: View {
                             .foregroundColor(.secondary)
                     }
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        TextField("Date (YYYY-MM-DD)", text: $date)
-                            .keyboardType(.numbersAndPunctuation)
-                            .onSubmit { if !saving && !title.isEmpty { save() } }
-                        if let label = parsedDayLabel {
-                            Text(label)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                    // TASKS 69: a native calendar pop-up is the main way to set the
+                    // day; typing it is one tap further. Both write the same
+                    // "YYYY-MM-DD" string the Mac stores.
+                    DatePicker("Date", selection: EventClock.day($date), displayedComponents: .date)
+                        .accessibilityIdentifier("event-date")
+                    if typingDate {
+                        VStack(alignment: .leading, spacing: 2) {
+                            TextField("Date (YYYY-MM-DD)", text: $date)
+                                .keyboardType(.numbersAndPunctuation)
+                                .onSubmit { if !saving && !title.isEmpty { save() } }
+                            if let label = parsedDayLabel {
+                                Text(label)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
                         }
                     }
+                    Button(typingDate ? "Done typing" : "Type a date instead") { typingDate.toggle() }
+                        .font(.caption)
 
-                    HStack {
-                        TextField("Start (HH:MM)", text: $startTime)
-                            .keyboardType(.numbersAndPunctuation)
+                    Toggle("All day", isOn: allDay)
+                    if !allDay.wrappedValue {
+                        DatePicker("Starts", selection: EventClock.time($startTime),
+                                   displayedComponents: .hourAndMinute)
+                            .accessibilityIdentifier("event-start")
                             .onChange(of: startTime) { newVal in
                                 autoUpdateEndTime(from: newVal)
                             }
-                            .onSubmit { if !saving && !title.isEmpty { save() } }
-                        Text("–")
-                        TextField("End (HH:MM)", text: $endTime)
-                            .keyboardType(.numbersAndPunctuation)
-                            .onSubmit { if !saving && !title.isEmpty { save() } }
+                        DatePicker("Ends", selection: EventClock.time($endTime),
+                                   displayedComponents: .hourAndMinute)
+                            .accessibilityIdentifier("event-end")
                     }
                 }
                 Section(header: Text("Details")) {
@@ -310,6 +321,20 @@ struct EventDetailView: View {
     /// When the user changes the start time, push the end to start + the
     /// default length (DEVQA Q51) — capped at 23:59, as the Mac's engine caps
     /// it, rather than wrapping to an end before the start.
+    /// An all-day event has no times at all (the Mac's own shape). Turning it
+    /// off gives the next hour and the default length, as a new event gets.
+    private var allDay: Binding<Bool> {
+        Binding(get: { startTime.isEmpty && endTime.isEmpty },
+                set: { on in
+                    if on {
+                        startTime = ""; endTime = ""
+                    } else {
+                        startTime = EventClock.nextHour()
+                        endTime = EventDefaults.end(from: startTime, minutes: lengthMinutes) ?? startTime
+                    }
+                })
+    }
+
     private func autoUpdateEndTime(from start: String) {
         if let end = EventDefaults.end(from: start, minutes: lengthMinutes) {
             endTime = end
@@ -347,6 +372,10 @@ struct EventDetailView: View {
 
     private func save() {
         guard !saving else { return }
+        if let problem = EventClock.problem(date: date, start: startTime, end: endTime) {
+            errorMessage = problem
+            return
+        }
         // A content edit to one event of a series: ask how far it reaches
         // first (DEVQA Q98). A rule change goes to the whole series anyway.
         if !isNew && !event.recurrence.isEmpty && !ruleChanged && chosenSpan == nil {
@@ -761,4 +790,57 @@ private struct ShareSheet: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+
+/// The editor's date and time controls over the strings the Mac stores
+/// ("YYYY-MM-DD", "HH:MM"; TASKS 69). Fixed POSIX formats: a phone set to
+/// another calendar or a 12-hour clock still writes what the server reads.
+enum EventClock {
+    static let dayFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static let clockFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    /// A typed day that does not parse shows today in the picker and is left
+    /// as typed until the picker is used, so nothing is overwritten unasked.
+    static func day(_ text: Binding<String>) -> Binding<Date> {
+        Binding(get: { dayFormat.date(from: text.wrappedValue) ?? Date() },
+                set: { text.wrappedValue = dayFormat.string(from: $0) })
+    }
+
+    static func time(_ text: Binding<String>) -> Binding<Date> {
+        Binding(get: { clockFormat.date(from: text.wrappedValue) ?? clockFormat.date(from: "09:00")! },
+                set: { text.wrappedValue = clockFormat.string(from: $0) })
+    }
+
+    /// The next whole hour from now, kept on today ("23:00" at the latest).
+    static func nextHour(now: Date = Date()) -> String {
+        let h = Calendar(identifier: .gregorian).component(.hour, from: now)
+        return String(format: "%02d:00", min(h + 1, 23))
+    }
+
+    /// Why this cannot be saved, or nil. The end must come after the start.
+    static func problem(date: String, start: String, end: String) -> String? {
+        if dayFormat.date(from: date) == nil {
+            return "The date isn't a date: use the calendar, or type it as YYYY-MM-DD."
+        }
+        if start.isEmpty && end.isEmpty { return nil }                 // all day
+        if end.isEmpty { return clockFormat.date(from: start) == nil ? "Times are hours and minutes, like 09:30." : nil }
+        guard let s = clockFormat.date(from: start), let e = clockFormat.date(from: end) else {
+            return "Times are hours and minutes, like 09:30."
+        }
+        return e > s ? nil : "An event has to end after it starts."
+    }
 }
