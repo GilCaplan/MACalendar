@@ -209,18 +209,18 @@ def test_the_mac_default_is_this_mac_and_the_phone(monkeypatch, capsys):
     assert calls == ["mac", ("iphone", True)]
 
 
-def _run_job(tmp_path, fake_xcodebuild: str):
+def _run_job(tmp_path, fake_xcodebuild: str, fake_xcrun: str = "exit 0", device: str = "D"):
     """The iPhone job for real, with fake xcodebuild / xcrun on PATH."""
     import os
     import stat
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     (tmp_path / "MACalendar-iOS").mkdir()
-    for name, body in (("xcodebuild", fake_xcodebuild), ("xcrun", "exit 0")):
+    for name, body in (("xcodebuild", fake_xcodebuild), ("xcrun", fake_xcrun)):
         f = bin_ / name
         f.write_text("#!/bin/bash\n" + body + "\n")
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
-    job = ua.iphone_job(str(tmp_path), "B", "D", idle_limit=2, tick=1)
+    job = ua.iphone_job(str(tmp_path), "B", device, idle_limit=2, tick=1)
     env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}")
     return subprocess.run(["bash", "-c", job], capture_output=True, text=True, env=env, timeout=60)
 
@@ -302,3 +302,40 @@ def test_the_check_reads_the_configured_port_and_has_an_end():
 def test_the_apps_note_says_rebuilt_or_unchanged():
     assert ua.apps_note(SAME) == "apps unchanged, so they keep their Desktop access"
     assert ua.apps_note(SAME + BUILT).startswith("apps rebuilt: MACalendar Server")
+
+
+# -- a phone the Mac cannot see needs YOU, not a bug report (2026-11-30) --------
+# The update said FAILED: "Unable to find a destination", with the phone
+# listed as unavailable on the Mac. Nothing was broken; the phone was away.
+
+PHONE = "70FC0000-TEST-0000-0000-000000000000"
+LISTING = ("cat <<'L'\nName  Hostname  Identifier  State  Model\n"
+           f"phone  phone.local  {PHONE}  unavailable  iPhone\nL")
+
+
+def test_an_unavailable_phone_is_said_before_any_build(tmp_path):
+    built = tmp_path / "built"
+    got = _run_job(tmp_path, f"touch {built}; exit 0", fake_xcrun=LISTING, device=PHONE)
+    assert got.returncode == 10 and "PHONE_AWAY" in got.stdout.splitlines()
+    assert not built.exists(), "no build is started for a phone that is not there"
+
+
+def test_xcode_not_finding_the_phone_is_the_same_answer(tmp_path):
+    got = _run_job(tmp_path, 'echo "xcodebuild: error: Unable to find a destination matching '
+                             'the provided destination specifier:"; exit 70', device=PHONE)
+    assert got.returncode == 10 and "PHONE_AWAY" in got.stdout.splitlines()
+    assert "BUILD_FAILED" not in got.stdout
+
+
+def test_a_phone_that_is_there_is_built(tmp_path):
+    listing = LISTING.replace("unavailable", "available (paired)")
+    got = _run_job(tmp_path, "echo compiling; exit 0", fake_xcrun=listing, device=PHONE)
+    assert "INSTALL_OK" in got.stdout and "PHONE_AWAY" not in got.stdout
+
+
+def test_a_phone_away_needs_you_with_what_to_do():
+    r = Fake([("devicectl", 10, "PHONE_AWAY\n")])
+    ua.update_iphone(_cfg(), r)
+    device, status, note = r.results[-1]
+    assert (device, status) == ("iPhone", ua.NEEDS_YOU)
+    assert "Unlock" in note and "--only iphone" in note
