@@ -1,15 +1,17 @@
 name: Code size
 
-# DOCUMENTATION/CODE_SIZE.md describes MAIN only (Gil, 2026-11-30). Branches
-# used to regenerate it in a pre-commit hook, so every open pull request
-# carried its own copy and conflicted with every other one after each merge.
-# Now it is rewritten here, after each push to main, and committed only when
-# the counts moved. A push made with GITHUB_TOKEN starts no workflow, so this
-# commit does not re-trigger itself or the tests.
+# DOCUMENTATION/CODE_SIZE.md describes MAIN only (Gil, 2026-11-30), refreshed
+# ONCE A DAY rather than on every push (Gil, same day: "when we are doing a lot
+# of commits we don't need to recalculate each time, but in a way that's easy
+# to track changes"). Each refresh that moved the numbers adds a row to the
+# doc's History table and commits with the change in its message, so
+# `git log -- DOCUMENTATION/CODE_SIZE.md` reads as the size over time. A day
+# with no change commits nothing. A push made with GITHUB_TOKEN starts no
+# workflow, so this commit triggers neither itself nor the tests.
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "15 1 * * *"          # 03:15 in Israel (winter), once a day
   workflow_dispatch:
 
 permissions:
@@ -31,16 +33,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Regenerate and commit if it moved
+      - name: Refresh, and commit only if the numbers moved
         run: |
-          python -m scripts.code_stats --write
+          out=$(python -m scripts.code_stats --write --daily)
+          echo "$out"
           if git diff --quiet -- DOCUMENTATION/CODE_SIZE.md; then
-            echo "CODE_SIZE.md is current"; exit 0
+            echo "CODE_SIZE.md unchanged"; exit 0
           fi
+          change=$(echo "$out" | sed -n 's/.*; \(.*\))$/\1/p')
           git config user.name "github-actions[bot]"
           git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
           git add DOCUMENTATION/CODE_SIZE.md
-          git commit -m "CODE_SIZE.md: regenerated for main"
+          git commit -m "CODE_SIZE.md: ${change:-refreshed}"
           for i in 1 2 3; do
             git pull --rebase origin main && git push origin HEAD:main && exit 0
             sleep 5
