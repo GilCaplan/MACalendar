@@ -37,8 +37,11 @@ extension APIClient {
         try JSONDecoder().decode(ServersInfo.self, from: try await request("/servers"))
     }
 
-    func serverLog(lines: Int = 150) async throws -> ServerLog {
-        try JSONDecoder().decode(ServerLog.self, from: try await request("/servers/logs?lines=\(lines)"))
+    /// `level` and `requests` are the server's own filters (`assistant/host/logs.py`
+    /// LEVELS and REQUEST_FILTERS), the same two the computer's Servers & logs offers.
+    func serverLog(lines: Int = 150, level: String = "info", requests: String = "all") async throws -> ServerLog {
+        try JSONDecoder().decode(ServerLog.self, from: try await request(
+            "/servers/logs?lines=\(lines)&level=\(level)&requests=\(requests)"))
     }
 }
 
@@ -49,6 +52,17 @@ struct ServersView: View {
     @State private var log: [String] = []
     @State private var logNote: String?
     @State private var error: String?
+    // The log's filters, remembered between visits. Fixed choices only: the
+    // server refuses anything outside its own lists.
+    @AppStorage("serverLogLevel") private var logLevel = "info"
+    @AppStorage("serverLogRequests") private var logRequests = "all"
+    static let levels: [(String, String)] = [
+        ("info", "Info and above"), ("warning", "Warnings and errors"),
+        ("error", "Errors only"), ("debug", "Everything (debug)")]
+    static let requestFilters: [(String, String)] = [
+        ("all", "All requests"), ("none", "No requests"), ("GET", "GET only"),
+        ("POST", "POST only"), ("PUT", "PUT only"), ("PATCH", "PATCH only"),
+        ("DELETE", "DELETE only")]
     private let tick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -89,10 +103,22 @@ struct ServersView: View {
                 }
             }
             Section("Server log") {
+                if logNote == nil {
+                    Picker("Show", selection: $logLevel) {
+                        ForEach(Self.levels, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("log-level")
+                    Picker("Requests", selection: $logRequests) {
+                        ForEach(Self.requestFilters, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("log-requests")
+                }
                 if let logNote {
                     Text(logNote).font(.footnote).foregroundColor(.secondary)
                 } else {
-                    Text(log.isEmpty ? "Nothing logged yet." : log.joined(separator: "\n"))
+                    Text(log.isEmpty ? "Nothing matches these filters." : log.joined(separator: "\n"))
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
                 }
@@ -103,6 +129,8 @@ struct ServersView: View {
         .refreshable { await load() }
         .task { await load() }
         .onReceive(tick) { _ in Task { await loadLog() } }
+        .onChange(of: logLevel) { _ in Task { await loadLog() } }
+        .onChange(of: logRequests) { _ in Task { await loadLog() } }
     }
 
     private func color(_ h: ServersInfo.Host) -> Color {
@@ -128,7 +156,7 @@ struct ServersView: View {
 
     private func loadLog() async {
         do {
-            log = try await api.serverLog().lines
+            log = try await api.serverLog(level: logLevel, requests: logRequests).lines
             logNote = nil
         } catch APIError.serverError(let msg) where msg.contains("admins only") || msg.contains("log in") {
             logNote = "Only the admin can read the server log."
