@@ -235,6 +235,16 @@ class AppSettings: ObservableObject {
     // above. Unlike Mac, which only exposes this via config.yaml, iOS gets an
     // in-app toggle (TasksView toolbar) since editing a config file on a
     // phone isn't practical.
+    /// A to-do's second tag (DEVQA Q100): on by default, and how sure the
+    /// tagger must be of it on its own, in percent. The Mac decides the tags;
+    /// these mirror `todo.second_tag` / `second_tag_threshold` there.
+    @Published var secondTag: Bool {
+        didSet { UserDefaults.standard.set(secondTag, forKey: "secondTag") }
+    }
+    @Published var secondTagPercent: Int {
+        didSet { UserDefaults.standard.set(secondTagPercent, forKey: "secondTagPercent") }
+    }
+
     @Published var hideCompletedTasks: Bool {
         didSet { UserDefaults.standard.set(hideCompletedTasks, forKey: "hideCompletedTasks") }
     }
@@ -474,6 +484,8 @@ class AppSettings: ObservableObject {
             self.taskTagFilters = old.isEmpty ? [] : [old]
         }
         self.taskAutoTag   = UserDefaults.standard.string(forKey: "taskAutoTag") ?? ""
+        self.secondTag = UserDefaults.standard.object(forKey: "secondTag") as? Bool ?? true
+        self.secondTagPercent = UserDefaults.standard.object(forKey: "secondTagPercent") as? Int ?? 60
 
         self.hideCompletedAssignments = UserDefaults.standard.object(forKey: "hideCompletedAssignments") == nil
             ? true : UserDefaults.standard.bool(forKey: "hideCompletedAssignments")

@@ -2942,6 +2942,10 @@ struct SharedSettings: Decodable, Equatable {
     /// The kinds the Mac has switched off (`title_emoji.<kind>: false`), or
     /// nil when it predates the switches.
     var titleEmojiOff: [String]?
+    /// `todo.second_tag` / `second_tag_threshold` (DEVQA Q100); nil when the
+    /// Mac predates them, so an older Mac never resets the phone's copy.
+    var secondTag: Bool?
+    var secondTagPercent: Int?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -2975,6 +2979,10 @@ struct SharedSettings: Decodable, Equatable {
         // The Mac stores SHOW-completed; the phone has always asked HIDE.
         let show = ((try? todo?.decodeIfPresent(Bool.self, forKey: .showCompleted)) as? Bool) ?? false
         hideCompletedTasks = !show
+        secondTag = (try? todo?.decodeIfPresent(Bool.self, forKey: .secondTag)) as? Bool
+        if let t = (try? todo?.decodeIfPresent(Double.self, forKey: .secondTagThreshold)) as? Double {
+            secondTagPercent = Int((t * 100).rounded())
+        }
 
         let tts = try? c.nestedContainer(keyedBy: TTSKeys.self, forKey: .tts)
         // Same inversion: the Mac stores MUTE, the phone asks SPEAK.
@@ -3011,7 +3019,11 @@ struct SharedSettings: Decodable, Equatable {
         case israelHolidays = "israel_holidays"
         case showShabbatTimes = "show_shabbat_times"
     }
-    enum TodoKeys: String, CodingKey { case showCompleted = "show_completed" }
+    enum TodoKeys: String, CodingKey {
+        case showCompleted = "show_completed"
+        case secondTag = "second_tag"
+        case secondTagThreshold = "second_tag_threshold"
+    }
     enum TTSKeys: String, CodingKey { case mute }
 }
 
