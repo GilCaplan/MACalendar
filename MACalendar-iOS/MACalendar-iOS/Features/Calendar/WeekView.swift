@@ -314,6 +314,7 @@ private struct WeekDayHeader: View {
 
 private struct WeekDayColumn: View {
     @EnvironmentObject var settings: AppSettings
+    @ObservedObject private var tints = DayTints.shared
     var day: Date
     @Binding var popped: Int?
     var onOpen: (CalendarEvent) -> Void
@@ -327,6 +328,10 @@ private struct WeekDayColumn: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            // The whole day by its kind (TASKS 78), under everything.
+            if settings.showHolidays, let t = tints.tint(ISO8601DateFormatter.yyyyMMdd.string(from: day)) {
+                t
+            }
             // Today background tint
             if isToday {
                 settings.accentColor.opacity(0.06)

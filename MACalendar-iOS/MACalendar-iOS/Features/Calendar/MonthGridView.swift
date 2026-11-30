@@ -81,6 +81,7 @@ struct MonthGridView: View {
 
 private struct DayCell: View {
     @EnvironmentObject var settings: AppSettings
+    @ObservedObject private var tints = DayTints.shared
     var date: Date
     var isCurrentMonth: Bool
     var isSelected: Bool
@@ -153,6 +154,8 @@ private struct DayCell: View {
         .frame(maxWidth: .infinity, minHeight: 56)
         .padding(.top, 4)
         .background(isCurrentMonth ? Color(.systemBackground) : Color(.systemGroupedBackground))
+        // The whole day by its kind (TASKS 78), under the content.
+        .background(settings.showHolidays ? tints.tint(dateStr) : nil)
         .overlay(alignment: .bottom) { Divider() }
         .overlay(alignment: .trailing) { Divider() }
     }

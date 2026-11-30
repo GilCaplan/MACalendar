@@ -69,3 +69,10 @@ def test_a_colour_override_from_config_wins_and_junk_is_ignored(monkeypatch):
 
 def test_the_legend_names_every_coloured_kind():
     assert [k for k, _ in ob.DISPLAY_KINDS] == list(ob.DEFAULT_DAY_COLORS)
+
+
+def test_with_tinting_off_no_row_carries_a_colour(monkeypatch):
+    monkeypatch.setattr(ob, "tinting", lambda: False)
+    rows = ob.days_info(dt.date(2026, 9, 10), dt.date(2026, 9, 15))
+    assert {r["color"] for r in rows} == {""}
+    assert {r["display_kind"] for r in rows} >= {"chag"}     # the kind still says what it is

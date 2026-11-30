@@ -690,6 +690,16 @@ def _is_national_day(date: datetime.date) -> bool:
         return False
 
 
+def tinting() -> bool:
+    """`hebrew_calendar.tint_days`: off, every row's colour is "" (the phone
+    then tints nothing, as the Mac does)."""
+    try:
+        from assistant.config import load_config
+        return bool(getattr(load_config().hebrew_calendar, "tint_days", True))
+    except Exception:            # noqa: BLE001
+        return True
+
+
 def day_colors() -> dict[str, str]:
     """The colour per display kind: the defaults, with the user's overrides."""
     out = dict(DEFAULT_DAY_COLORS)
@@ -783,7 +793,7 @@ def day_info(date: datetime.date, israel: bool = True, colors: dict | None = Non
 
 
 def days_info(start: datetime.date, end: datetime.date, israel: bool = True) -> list[dict]:
-    out, cur, colors = [], start, day_colors()
+    out, cur, colors = [], start, (day_colors() if tinting() else {})
     while cur <= end:
         out.append(day_info(cur, israel, colors))
         cur += datetime.timedelta(days=1)
