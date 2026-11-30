@@ -227,3 +227,43 @@ def test_the_phone_is_told_where_it_rolled_to(db):
     assert body["completed"] == 0
     assert (body["due_date"], body["linked_event_id"]) == (second["date"], second["id"])
     assert body["list_name"] in ("today", "general")
+
+
+# -- two to-dos on one series ("add to-do" used on two of its dates) ------------------
+# An event has ONE to-do (a unique index), so the rolling one cannot land on
+# an occurrence that already has its own. Moving it anyway raised
+# IntegrityError: a plain delete of the occurrence answered 500. Found by
+# tests/unit/test_cross_user_reads.py's write sweep (TASKS 64).
+
+def _second_on_next(db):
+    _, todo = _series(db)
+    inst = _instances(db, todo)
+    other = db.create_linked_todo(inst[1]["id"])
+    assert other is not None and other != todo["id"]
+    return todo, inst, other
+
+
+def test_deleting_an_occurrence_whose_next_has_its_own_todo_does_not_crash(db):
+    todo, inst, other = _second_on_next(db)
+    db.delete_event(inst[0]["id"])
+    assert db.get_event(inst[0]["id"]) is None
+    assert db.get_todo(other)["linked_event_id"] == inst[1]["id"], "the next one keeps its own"
+    assert db.get_todo(todo["id"]) is None, "it goes with its occurrence, as with no next one"
+
+
+def test_ticking_when_the_next_has_its_own_todo_completes_it(db):
+    todo, inst, other = _second_on_next(db)
+    assert db.toggle_todo_complete(todo["id"]) is True
+    assert db.get_todo(todo["id"])["completed"]
+    assert db.get_todo(other)["linked_event_id"] == inst[1]["id"]
+
+
+def test_a_series_edit_never_leaves_a_todo_pointing_at_a_rebuilt_instance(db):
+    todo, inst, other = _second_on_next(db)
+    third = db.create_linked_todo(inst[2]["id"])
+    db.update_series(inst[0]["series_id"], inst[0]["id"], start_time="08:00")
+    for tid in (todo["id"], other, third):
+        link = db.get_todo(tid)["linked_event_id"]
+        assert link is None or db.get_event(link) is not None
+    links = [db.get_todo(t)["linked_event_id"] for t in (todo["id"], other, third)]
+    assert len([x for x in links if x]) == len({x for x in links if x})

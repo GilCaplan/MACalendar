@@ -721,8 +721,11 @@ class EventsMixin:
                         "SELECT id, date FROM events WHERE (series_id = ? OR id = ?) AND date >= ? "
                         "ORDER BY date, start_time LIMIT 1",
                         (series_id, series_id, was)).fetchone()
-                    if row is not None:
-                        self._move_link(conn, todo_id, row)
+                    if row is None or not self._move_link(conn, todo_id, row):
+                        # nowhere to ride: kept as a plain to-do, never left
+                        # pointing at an instance that was just rebuilt away
+                        conn.execute("UPDATE todos SET linked_event_id = NULL WHERE id = ?",
+                                     (todo_id,))
 
     # ------------------------------------------------------------------
     # Delete
