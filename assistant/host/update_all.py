@@ -213,9 +213,18 @@ BUILD_IDLE_LIMIT = 300
 
 def iphone_job(checkout: str, build_id: str, device_id: str,
                idle_limit: int = BUILD_IDLE_LIMIT, tick: int = 10) -> str:
-    """Build the phone app clean from `checkout` and install it: run on a Mac."""
+    """Build the phone app clean from `checkout` and install it: run on a Mac.
+
+    A phone the Mac cannot see (locked and asleep, away from its Wi-Fi) is
+    PHONE_AWAY, said before any build starts and again if Xcode cannot find
+    it: the person has to bring the phone, so it is NEEDS YOU, not a failed
+    build (seen 2026-11-30: "Unable to find a destination", reported FAILED)."""
     log = "/tmp/mc-update-build.log"
+    dev = shlex.quote(device_id)
     return (f"cd {checkout}/MACalendar-iOS || exit 3\n"
+            f"if xcrun devicectl list devices 2>/dev/null | grep -F -- {dev} | grep -q unavailable; then\n"
+            "  echo PHONE_AWAY; exit 10\n"
+            "fi\n"
             "build() {\n"
             "  xcodebuild -project MACalendar-iOS.xcodeproj -scheme MACalendar-iOS "
             f"-configuration Debug -destination id={build_id} "
@@ -231,6 +240,8 @@ def iphone_job(checkout: str, build_id: str, device_id: str,
             "build; rc=$?\n"
             "if [ $rc = 99 ]; then echo BUILD_STALLED_RETRYING; build; rc=$?; fi\n"
             "if [ $rc = 99 ]; then echo BUILD_STALLED; exit 6; fi\n"
+            f"if [ $rc != 0 ] && grep -q 'Unable to find a destination' {log}; then "
+            "echo PHONE_AWAY; exit 10; fi\n"
             f"if [ $rc != 0 ]; then grep -m5 'error:' {log}; echo BUILD_FAILED; exit 4; fi\n"
             "echo BUILD_OK\n"
             "xcrun devicectl device install app --device "
@@ -257,6 +268,10 @@ def update_iphone(cfg, r: Run, *, local: bool = False) -> None:
     if "INSTALL_OK" in out or r.dry:
         return r.done("iPhone", OK, "built and installed")
     lines = set(out.splitlines())
+    if "PHONE_AWAY" in lines:
+        return r.done("iPhone", NEEDS_YOU, "the Mac cannot see the iPhone right now. Unlock it "
+                      "and keep it near the Mac on the same Wi-Fi (or plug it into the Mac), "
+                      "then run Update again with --only iphone.")
     if "BUILD_STALLED" in lines:
         return r.done("iPhone", NEEDS_YOU, "Xcode stalled twice on the Mac before building "
                       "anything. Open Xcode on the Mac once (it may be showing a question), "
