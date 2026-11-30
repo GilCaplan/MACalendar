@@ -34,12 +34,19 @@ def _yesterday_2pm() -> float:
     return d.timestamp()
 
 
-def _dates(word: str) -> list[str]:
-    """The days `word` is booked on — each test books its own word, since the
-    scratch calendar is shared by the session."""
+def _dates(word: str, after: int = 0) -> list[str]:
+    """The days `word` is booked on, among events made after id `after`: the
+    scratch calendar is shared by the session, and other files book the same
+    words ("yoga every tuesday" in test_tips_examples)."""
     return sorted(e["date"] for e in get_db().get_events_between(
         dt.date.today() - dt.timedelta(days=3), dt.date.today() + dt.timedelta(days=3))
-        if word in e["title"].lower())
+        if word in e["title"].lower() and e["id"] > after)
+
+
+def _high() -> int:
+    """The newest event id now, so a test reads only what it made."""
+    rows = get_db().get_events_between(dt.date(1970, 1, 1), dt.date(9999, 12, 31))
+    return max((e["id"] for e in rows), default=0)
 
 
 def test_the_clock_is_the_real_one_unless_told(monkeypatch):
@@ -59,26 +66,29 @@ def test_a_moment_the_clock_cannot_vouch_for_is_now(ts):
 
 
 def test_a_queued_command_reads_tomorrow_from_when_it_was_said(client):
+    before = _high()
     out = client.post("/voice/text", json={
         "transcript": "book squash tomorrow at 7am", "source": "test",
         "client_id": "said-1", "said_at": _yesterday_2pm()}).get_json()
     assert out.get("committed"), out
-    assert _dates("squash") == [dt.date.today().isoformat()]
+    assert _dates("squash", after=before) == [dt.date.today().isoformat()]
 
 
 def test_a_live_command_is_read_as_of_now(client):
+    before = _high()
     client.post("/voice/text", json={"transcript": "book tennis tomorrow at 7am",
                                      "source": "test"})
-    assert _dates("tennis") == [(dt.date.today() + dt.timedelta(days=1)).isoformat()]
+    assert _dates("tennis", after=before) == [(dt.date.today() + dt.timedelta(days=1)).isoformat()]
 
 
 def test_the_stream_route_reads_as_of_said_at_too(client):
+    before = _high()
     import json
     raw = client.post("/voice/stream", json={"transcript": "book yoga tomorrow at 7am",
                                               "said_at": _yesterday_2pm()})
     last = [json.loads(x) for x in raw.get_data(as_text=True).splitlines() if x.strip()][-1]
     assert last.get("committed"), last
-    assert _dates("yoga") == [dt.date.today().isoformat()]
+    assert _dates("yoga", after=before) == [dt.date.today().isoformat()]
 
 
 def test_a_command_the_mac_parks_keeps_the_moment_it_was_said():

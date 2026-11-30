@@ -635,3 +635,38 @@ def destroy_huds():
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
     QCoreApplication.processEvents()
     gc.collect()
+
+
+@pytest.fixture(autouse=True)
+def no_get_db_left_behind(request):
+    """After each test, no module may still hold a get_db the test put there.
+
+    `from assistant.db import get_db` copies the function into the importing
+    module. A test that REPLACES assistant.db.get_db with a lambda, while a
+    module is imported for the first time, leaves that module holding the
+    lambda for the rest of the run: monkeypatch restores assistant.db, not the
+    copy. That is how every person in later tests came to share one workout
+    database (test_cross_user_reads, CI, 2026-11-30). Steer the real one
+    instead: `monkeypatch.setattr(assistant.db, "_db_instance", db)`.
+    """
+    yield
+    import sys
+    real_mod = sys.modules.get("assistant.db")
+    if real_mod is None:
+        return
+    real = real_mod.get_db
+    held = []
+    for name, mod in list(sys.modules.items()):
+        if not name.startswith("assistant.") or mod is None:
+            continue
+        got = getattr(mod, "get_db", None)
+        if got is None or got is real or not callable(got):
+            continue
+        if getattr(got, "__module__", None) == name:
+            continue                      # the module's own wrapper, defined there
+        held.append(f"{name}.get_db = {got!r}")
+    if held:
+        for name in [h.split(".get_db")[0] for h in held]:
+            sys.modules[name].get_db = real     # repair, so one leak is reported once
+        pytest.fail(f"{request.node.nodeid} left a stand-in get_db behind:\n" + "\n".join(held)
+                    + "\nSteer assistant.db._db_instance instead of replacing get_db.")
