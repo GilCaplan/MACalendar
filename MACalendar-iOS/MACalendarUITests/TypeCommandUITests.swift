@@ -22,16 +22,19 @@ final class TypeCommandUITests: XCTestCase {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 3) { allow.tap() }
 
-        let badge = app.buttons.matching(identifier: "type-command-button")
+        let badge = app.buttons.matching(identifier: "input-menu")
         var hit: XCUIElement?
         for _ in 0..<20 {
             for i in 0..<badge.count where badge.element(boundBy: i).isHittable { hit = badge.element(boundBy: i) }
             if hit != nil { break }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        let button = try XCTUnwrap(hit, "no keyboard badge on the mic")
+        let button = try XCTUnwrap(hit, "no badge on the mic")
         snap(app, "1-badge-on-mic")
         button.tap()
+        let item = app.buttons["type-command-button"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 3), "no Type a command in the menu")
+        item.tap()
 
         let field = app.textFields["type-command-field"].firstMatch.exists
             ? app.textFields["type-command-field"].firstMatch

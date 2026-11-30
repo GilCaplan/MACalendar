@@ -43,3 +43,19 @@ def test_the_format_is_a_copy_button_not_a_path_to_go_and_find():
     assert "UIPasteboard.general.string = format" in src
     assert "FORMAT.md)" not in src.split("Text(")[-1]          # no path in what is shown
     assert "Copy the JSON format" in src
+
+
+def test_paste_sits_below_copy_the_format():
+    """Gil, 2026-11-30: "paste button should be below the copy prompt"."""
+    src = _sheet()
+    assert src.index('"upload-copy-format"') < src.index('"upload-paste"')
+
+
+def test_type_and_upload_share_one_badge_on_the_mic():
+    """Gil, 2026-11-30: the keyboard and "+" badges were too close together;
+    one badge opens a menu holding both."""
+    src = ios_source("VoiceButton.swift")
+    assert src.count(".overlay(alignment: .bottom") == 1
+    menu = src[src.index("private var moreButton"):src.index("private func openTyping")]
+    assert "Menu {" in menu
+    assert '"type-command-button"' in menu and '"upload-button"' in menu
