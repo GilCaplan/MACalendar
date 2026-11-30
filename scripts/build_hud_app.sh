@@ -33,8 +33,15 @@ if [[ ! -f "$ICON" ]]; then
   exit 1
 fi
 
+# A rebuild that changes nothing keeps its Desktop approval: the approval is
+# filed under the code signature's hash, and the same inputs seal to the same
+# hash (scripts/build_apps.sh, 2026-11-30). CHANGED says whether it moved.
+CHANGED=""
+cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+
 build() {
-  local out="$1"
+  local out="$1" before=""
+  [[ -d "$out" ]] && before="$(cdhash "$out")"
   rm -rf "$out"
   # Call the repo copy directly, exactly as "MACalendar.app" calls
   # `Launch Calendar.command`. One copy of the script means it cannot drift
@@ -75,7 +82,13 @@ build() {
   fi
 
   touch "$out"
-  echo "built + sealed $out  ($BUNDLE_ID)"
+  if [[ -n "$before" && "$(cdhash "$out")" == "$before" ]]; then
+    CHANGED=""
+    echo "same $out  ($BUNDLE_ID): identical to the one it replaced, so its Desktop approval stays"
+  else
+    CHANGED="yes"
+    echo "built + sealed $out  ($BUNDLE_ID)"
+  fi
 }
 
 build "$REPO/MACalendar HUD.app"
@@ -85,8 +98,15 @@ if [[ "${1:-}" == "--install" ]]; then
   # then "tidied" away (2026-09-26, no touch).
   mkdir -p "/Applications/MACalendar APPs"
   build "/Applications/MACalendar APPs/MACalendar HUD.app"
-  # Clear any half-recorded decision against this identity, so macOS asks again
-  # on the next launch instead of silently refusing forever.
+  # Clear any half-recorded decision against this identity when it CHANGED,
+  # so macOS asks again on the next launch instead of silently refusing
+  # forever. Unchanged, it keeps its approval; MACALENDAR_RESET_APPROVALS=1
+  # clears it anyway.
+  if [[ -z "$CHANGED" && "${MACALENDAR_RESET_APPROVALS:-}" != "1" ]]; then
+    echo
+    echo "Nothing about it changed: it keeps its Desktop approval."
+    exit 0
+  fi
   tccutil reset SystemPolicyDesktopFolder "$BUNDLE_ID" 2>/dev/null || true
   tccutil reset All "$BUNDLE_ID" 2>/dev/null || true
   echo

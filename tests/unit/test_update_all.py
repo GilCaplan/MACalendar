@@ -190,6 +190,7 @@ def test_on_the_mac_it_updates_that_mac_and_builds_the_phone_here(monkeypatch):
     """No SSH and no runner on the Mac itself: the shortcut already runs in
     the logged-in session signing needs."""
     r = Fake([("devicectl", 0, "BUILD_OK\nINSTALL_OK\n")])
+    monkeypatch.setattr(ua, "server_up_here", lambda: True)
     ua.update_this_mac(r)
     ua.update_iphone(_cfg(mac_host=""), r, local=True)
     assert [s for _, s, _ in r.results] == [ua.OK, ua.OK]
@@ -252,3 +253,52 @@ def test_a_stall_then_a_real_error_is_reported_as_the_error(tmp_path):
 def test_a_steady_build_is_left_alone(tmp_path):
     got = _run_job(tmp_path, "for i in 1 2 3 4; do echo step $i; sleep 1; done")
     assert "BUILD_STALLED" not in got.stdout and "INSTALL_OK" in got.stdout
+
+
+# -- the Mac's server must ANSWER after its update (2026-11-30) ------------------
+# An update reset every app's Desktop approval, the relaunched Server sat on
+# macOS's question with nobody at the Mac, and the step still said "server
+# restarted". Now it waits for /health and says what to click.
+
+SAME = "  same   MACalendar Server  (com.macalendar.server): identical to the one it replaced\n"
+BUILT = "  built  MACalendar Server  (com.macalendar.server)\n"
+
+
+def test_the_mac_is_ok_only_when_its_server_answers():
+    r = Fake([("install/install.py", 0, SAME), ("configured_port", 0, "SERVER_UP\n")])
+    ua.update_mac(_cfg(), r)
+    assert r.results[-1][:2] == ("Mac", ua.OK)
+    assert "server answering" in r.results[-1][2] and "keep their Desktop access" in r.results[-1][2]
+
+
+def test_a_mac_server_that_does_not_come_back_needs_you_and_says_what_to_click():
+    r = Fake([("install/install.py", 0, BUILT), ("configured_port", 1, "SERVER_DOWN\n")])
+    ua.update_mac(_cfg(), r)
+    device, status, note = r.results[-1]
+    assert (device, status) == ("Mac", ua.NEEDS_YOU)
+    assert "click Allow" in note and "Files and Folders" in note
+    assert "apps rebuilt: MACalendar Server" in note
+
+
+def test_on_the_mac_itself_a_silent_server_needs_you(monkeypatch):
+    monkeypatch.setattr(ua, "server_up_here", lambda: False)
+    r = Fake([])
+    ua.update_this_mac(r)
+    assert r.results[-1][:2] == ("Mac", ua.NEEDS_YOU) and "click Allow" in r.results[-1][2]
+
+
+def test_the_wait_for_the_server_keeps_asking_then_gives_up():
+    answers = iter([False, False, True])
+    assert ua.server_up_here(wait=5, tick=0, probe=lambda: next(answers))
+    assert not ua.server_up_here(wait=0, tick=0, probe=lambda: False)
+
+
+def test_the_check_reads_the_configured_port_and_has_an_end():
+    job = ua.server_check_job("CHECKOUT", "./.venv/bin/python", wait=90, tick=5)
+    assert "configured_port" in job and "/health" in job
+    assert "seq 1 18" in job and "SERVER_DOWN" in job
+
+
+def test_the_apps_note_says_rebuilt_or_unchanged():
+    assert ua.apps_note(SAME) == "apps unchanged, so they keep their Desktop access"
+    assert ua.apps_note(SAME + BUILT).startswith("apps rebuilt: MACalendar Server")
