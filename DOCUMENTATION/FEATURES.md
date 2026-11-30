@@ -102,7 +102,10 @@ order you set that is up and has the same build of the model, falling back to
 this one. The Servers panel (menu-bar app and the calendar's Settings ▸
 Server) shows each machine's state, the live server log and Open in
 Terminal; the phone's Settings ▸ Servers & logs shows the same, read-only.
-DEVQA Q70.
+Both filter the log the same way, by the server's own lists
+(`host/logs.py` LEVELS and REQUEST_FILTERS): a level (info and above by
+default) and one HTTP method or no request lines; the phone remembers its
+choice. DEVQA Q70.
 
 **Where.** `assistant/model_hosts/` (store, router — `model_protocol.
 route_post` is the door every generating call uses — and the `/servers`
