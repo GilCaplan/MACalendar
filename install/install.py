@@ -686,6 +686,21 @@ def brain():
 def role():
     from assistant.host import role as r
     return True, r.get()
+def engine_models():
+    # A shipped model that does not load is not an error to the engine: it
+    # falls back to its rules without a word. So it is checked here, where an
+    # update looks (the PC hub had no scikit-learn for weeks, 2026-11-30).
+    from assistant.engine.decompose_validate import kind_router
+    from assistant.engine.label.model import LabelModel
+    broken = [f"{k} labels" for k in ("event", "task")
+              if LabelModel.path_for(k, "base").exists()
+              and LabelModel._read(k, LabelModel.path_for(k, "base")) is None]
+    if kind_router.MODEL_PATH.exists() and kind_router.load() is None:
+        broken.append("kind router")
+    if broken:
+        return False, ("these do not load: " + ", ".join(broken)
+                       + " — run: ./.venv/bin/python -m pip install -e .")
+    return True, ""
 def model():
     import urllib.request
     from assistant.config import load_config
@@ -701,6 +716,7 @@ def model():
 check("windows (Qt)", qt)
 check("language model (spaCy)", nlp)
 check("the brain starts", brain)
+check("the engine's models", engine_models)
 check("this computer's role", role)
 check("the assistant's model", model)
 print(json.dumps(res))
