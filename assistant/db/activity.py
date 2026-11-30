@@ -32,10 +32,10 @@ class ActivityMixin:
 
     def get_activity(self, since: float = 0.0, limit: int = 200) -> list[dict]:
         """Newest first, at most `limit`, none older than `since`."""
-        cols = ", ".join(ACTIVITY_COLUMNS)
         with self._conn() as conn:
             rows = conn.execute(
-                f"SELECT {cols} FROM activity WHERE at >= ? ORDER BY at DESC, id DESC LIMIT ?",
+                "SELECT id, at, kind, action, record_type, event_id, todo_id, what, source,"
+                " device, machine FROM activity WHERE at >= ? ORDER BY at DESC, id DESC LIMIT ?",
                 (float(since), int(limit))).fetchall()
         return [dict(r) for r in rows]
 
