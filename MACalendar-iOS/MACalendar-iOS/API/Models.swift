@@ -60,6 +60,9 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
     /// Icons/<name>, served by the Mac so both draw the same — empty when the
     /// setting is off, the title names nothing, or the Mac predates it.
     var icons: [String]? = nil
+    /// Its linked to-do: nil with none, 0 open, 1 done (TASKS 70). The Mac
+    /// sends it on every event; older caches and Macs have none.
+    var linkedTodoDone: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, title, date, color, recurrence, attendees, location, description, source, category
@@ -78,6 +81,7 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
         case reminderMinutes        = "reminder_minutes"
         case notifyAt               = "notify_at"
         case notifySuppressedReason = "notify_suppressed_reason"
+        case linkedTodoDone         = "linked_todo_done"
     }
 
     var displayTime: String {
@@ -91,6 +95,10 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
     var ownerPrefix: String {
         (shared == true && !(ownerName ?? "").isEmpty) ? "\(ownerName!) · " : ""
     }
+
+    /// "✓ " before an event whose linked to-do is ticked (TASKS 70): still
+    /// booked, and now reads as done. Display only, as on the Mac.
+    var donePrefix: String { linkedTodoDone == 1 ? "✓ " : "" }
 }
 
 struct Todo: Identifiable, Codable, Equatable {
