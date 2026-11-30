@@ -317,8 +317,10 @@ struct CalendarTabView: View {
                     // The default length (Settings › Events, DEVQA Q51), not
                     // a fixed hour; the sheet refines it by category once a
                     // title is typed.
-                    startTime: "10:00",
-                    endTime: EventDefaults.end(from: "10:00", minutes: EventDefaults.globalLength) ?? "11:00",
+                    // Today: the next whole hour (TASKS 69); another day: 10:00.
+                    startTime: newEventStart(on: nav.selectedDate),
+                    endTime: EventDefaults.end(from: newEventStart(on: nav.selectedDate),
+                                               minutes: EventDefaults.globalLength) ?? "11:00",
                     attendees: "", location: "",
                     description: "", color: settings.accentColorHex,
                     recurrence: "", recurrenceEnd: ""
@@ -405,6 +407,10 @@ struct CalendarTabView: View {
         var seen = Set<Int>()
         return batches.joined().filter { seen.insert($0.id).inserted }
             .sorted { ($0.date, $0.startTime) < ($1.date, $1.startTime) }
+    }
+
+    private func newEventStart(on day: Date) -> String {
+        Calendar.current.isDateInToday(day) ? EventClock.nextHour() : "10:00"
     }
 
     private func loadMonth() async {
