@@ -1225,7 +1225,11 @@ def open_settings(self) -> None:
 
     voice_combo = QComboBox()
     import subprocess
+
+    from assistant.tts import speaker as _speaker
     try:
+        if not _speaker.available():     # no `say` here (Linux): macOS's names below
+            raise FileNotFoundError("say")
         voices = subprocess.check_output(["say", "-v", "?"], text=True).splitlines()
         voice_names = []
         for v in voices:
@@ -1649,11 +1653,13 @@ def open_settings(self) -> None:
         if mute_cb.isChecked():
             self.show_toast("Muted. Uncheck to test.")
             return
-        import threading
-        threading.Thread(target=lambda: subprocess.Popen(
-            ["say", "-v", voice_combo.currentText(), "-r", str(speed_spin.value()), "Hello, I am ready."],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        ), daemon=True).start()
+        from assistant.config import TTSConfig
+        from assistant.tts import speaker as _speaker
+        if not _speaker.available():
+            self.show_toast("This computer has no voice for replies; they show on screen.")
+            return
+        _speaker.Speaker(TTSConfig(mute=False, voice=voice_combo.currentText(),
+                                   rate=speed_spin.value())).speak("Hello, I am ready.")
     test_btn.clicked.connect(run_test)
     btn_layout.addWidget(test_btn)
 
