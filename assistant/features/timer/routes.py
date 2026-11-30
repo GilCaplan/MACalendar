@@ -319,6 +319,8 @@ def counters_press(cid: int):
     """
     b = request.get_json(silent=True) or {}
     db = get_db()
+    if not any(x["id"] == cid for x in db.get_counters(include_archived=True)):
+        return jsonify({"error": "Not found", "code": 404}), 404
     amount = b.get("amount")
     db.create_counter_press(cid, delta=int(b.get("delta") or 1), label=str(b.get("label") or ""),
                             pressed_at=str(b.get("pressed_at") or "").strip() or None,

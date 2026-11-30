@@ -73,21 +73,27 @@ def _register_real_actions(isolated_registry) -> None:
         isolated_registry._actions[cls.action_name] = cls
 
 
+def _steer_db(monkeypatch, db) -> None:
+    """Point the real get_db at `db` for one test (see app_client)."""
+    import assistant.db as db_module
+    from assistant import users
+    monkeypatch.setattr(db_module, "_db_instance", db)
+    monkeypatch.setattr(users, "current", lambda: None)
+
+
 @pytest.fixture
 def app_client(tmp_path, monkeypatch, sample_config, isolated_registry):
     """Flask test client wired to an isolated temp DB and a mocked config."""
     _register_real_actions(isolated_registry)
 
     db = CalendarDB(path=str(tmp_path / "test_calendar.db"))
-    # Two separate bindings need patching: server.py's REST routes call its own
-    # top-level `from assistant.db import get_db` import, while every Action's
-    # execute() does its own deferred `from assistant.db import get_db` re-import
-    # at call time — that resolves against assistant.db.get_db directly, a
-    # different binding than server_module.get_db. Miss either one and requests
-    # silently read/write the real ~/.assistant_tools/calendar.db instead.
-    import assistant.db as db_module
-    monkeypatch.setattr(db_module, "get_db", lambda: db)
-    monkeypatch.setattr(server_module, "get_db", lambda: db)
+    # The REAL get_db is steered, never replaced: with nobody bound it returns
+    # `_db_instance`, so every binding of it (server.py's, each Action's
+    # deferred import, each feature's routes) reaches this file. Replacing the
+    # function used to leak: a feature module first imported during this test
+    # kept the lambda for the rest of the run, and every person in later tests
+    # shared this one database (found by test_cross_user_reads in CI).
+    _steer_db(monkeypatch, db)
     monkeypatch.setattr(server_module, "load_config", lambda *a, **kw: sample_config)
     # The engine reads its own config (it must never import the HTTP layer),
     # so the brain needs the same mock.
@@ -423,13 +429,11 @@ def test_calendar_sync_stays_idempotent_across_runs(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_api_key_enforced_when_configured(tmp_path, monkeypatch, sample_config):
-    import assistant.db as db_module
     from assistant.config import ApiConfig
 
     guarded_config = sample_config.model_copy(update={"api": ApiConfig(key="secret123")})
     db = CalendarDB(path=str(tmp_path / "test_calendar_auth.db"))
-    monkeypatch.setattr(db_module, "get_db", lambda: db)
-    monkeypatch.setattr(server_module, "get_db", lambda: db)
+    _steer_db(monkeypatch, db)
     monkeypatch.setattr(server_module, "load_config", lambda *a, **kw: guarded_config)
     monkeypatch.setattr(server_module, "_registry", None)
     monkeypatch.setattr(server_module, "_parser", None)
