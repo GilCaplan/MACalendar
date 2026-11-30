@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCloseEvent, QColor, QFont, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
+    QApplication,
     QDialog,
     QFileDialog,
     QFrame,
@@ -1363,6 +1364,19 @@ class CalendarWindow(QMainWindow):
                             )
                         self.refresh_calendar()
                         self.show_toast(f"Updated \"{dialog.event_data['title']}\"")
+        # "Show in Tasks" saved the dialog like OK, then asked to go to its to-do.
+        jump = getattr(dialog, "show_todo_after", None)
+        if jump and dialog.result():
+            self.show_todo(jump)
+
+    def show_todo(self, todo_id: int) -> None:
+        """Go to the Tasks panel and bring this to-do into view (TASKS 70: one
+        tap from an event to the to-do it is)."""
+        self._set_view("tasks")
+        QApplication.processEvents()
+        panel = self._panels.get("tasks")
+        if panel is None or not panel.reveal(todo_id):
+            self.show_toast("That to-do is done; completed ones are hidden in Tasks")
 
     def _on_event_rescheduled(self, event_id: int, updates: dict) -> None:
         event = self._db.get_event(event_id)
