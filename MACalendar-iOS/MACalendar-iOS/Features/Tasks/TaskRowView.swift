@@ -360,7 +360,15 @@ struct TaskRowView: View {
                     }
                 }
             }
-            if todo.linkedEventId != nil {
+            if let eventId = todo.linkedEventId {
+                // One tap to the event it is (TASKS 70): the calendar shows its
+                // day and opens it, as on the Mac.
+                Button {
+                    CalendarNavigator.shared.open(eventId: eventId)
+                    FeatureRouter.shared.show(FeatureRegistry.home)
+                } label: {
+                    Label("Open Event", systemImage: "calendar")
+                }
                 Button { link { try await api.unlinkTodo(todoId: todo.id) } } label: {
                     Label("Unlink from Event", systemImage: "minus.circle")
                 }

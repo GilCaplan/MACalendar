@@ -44,6 +44,9 @@ struct EventDetailView: View {
                                           "reminder_minutes", "color"]
     @State private var confirmDelete = false
     @State private var errorMessage: String?
+    /// "Show in Tasks" asked for this to-do: routed once the sheet has closed
+    /// after a save; Cancel or a failed save forgets it (TASKS 70).
+    @State private var showTodoAfter: Int?
     /// Typing the date is the secondary way in (TASKS 69): the calendar pop-up first.
     @State private var typingDate = false
     @State private var sharing = false
@@ -233,7 +236,10 @@ struct EventDetailView: View {
                         .lineLimit(3...12)
                 }
                 if !isNew && !isReadOnly {
-                    LinkedTodoSection(eventId: event.id)
+                    LinkedTodoSection(eventId: event.id, onShowInTasks: { id in
+                        showTodoAfter = id
+                        save()
+                    })
                 }
                 GuestsSection(attendees: $attendees, title: title, date: date, startTime: startTime, endTime: endTime, location: location)
                 if !isNew {
@@ -295,7 +301,7 @@ struct EventDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { showTodoAfter = nil; dismiss() }
                 }
                 if !isReadOnly {
                     ToolbarItem(placement: .confirmationAction) {
@@ -308,8 +314,15 @@ struct EventDetailView: View {
             .sheet(item: $shareFile) { file in
                 ShareSheet(items: [file.url])
             }
+            .onDisappear {
+                if let t = showTodoAfter {
+                    showTodoAfter = nil
+                    TaskFocus.shared.todoId = t
+                    FeatureRouter.shared.show("tasks")
+                }
+            }
             .alert("Couldn't Save", isPresented: .constant(errorMessage != nil), presenting: errorMessage) { _ in
-                Button("OK") { errorMessage = nil }
+                Button("OK") { errorMessage = nil; showTodoAfter = nil }
             } message: { message in
                 Text(message)
             }

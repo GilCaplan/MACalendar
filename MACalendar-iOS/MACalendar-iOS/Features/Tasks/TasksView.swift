@@ -13,6 +13,8 @@ struct TasksView: View {
     @State private var syncMessage: String?
     @State private var errorMsg: String?
     @State private var editMode: EditMode = .inactive
+    /// The to-do an event's "Show in Tasks" brought into view, briefly lit.
+    @State private var flashedTodoId: Int?
     @State private var showManageTags = false
     /// DEVQA Q65: shared to-dos are mixed in, with a filter by person, or —
     /// the person's Account setting — grouped into a section each.
@@ -131,6 +133,7 @@ struct TasksView: View {
                     .padding(.vertical, 8)
                     .background(Color(.systemGroupedBackground))
 
+                ScrollViewReader { proxy in
                 List {
                     // ── Manual add row ──
                     Section {
@@ -212,6 +215,18 @@ struct TasksView: View {
                     }
                 }
                 .environment(\.editMode, $editMode)
+                // An event's "Show in Tasks" (TASKS 70): scroll to the to-do and
+                // flash it. A filter that hides it leaves the list where it is.
+                .onReceive(TaskFocus.shared.$todoId) { id in
+                    guard let id else { return }
+                    TaskFocus.shared.todoId = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        withAnimation { proxy.scrollTo(id, anchor: .center) }
+                        flashedTodoId = id
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { flashedTodoId = nil }
+                    }
+                }
+                }
             }
             .navigationTitle(navTitle)
             .toolbar {
@@ -329,6 +344,8 @@ struct TasksView: View {
                 save(todo, title: todo.title, priority: todo.priority, dueDate: todo.dueDate, tags: t)
             }
         )
+        .id(todo.id)
+        .listRowBackground(flashedTodoId == todo.id ? Color.yellow.opacity(0.3) : nil)
         // No .onDrag and no second .contextMenu here (2026-10-06): the drag
         // lift took over the long press, so the row's own menu — the one with
         // "Move to …" — did not open, and a drop between List sections never

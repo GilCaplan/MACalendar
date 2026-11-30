@@ -297,7 +297,7 @@ private struct EventBlock: View {
                 VStack(alignment: .leading, spacing: 2) {
                     // The title gets the lines the block has room for — never cut
                     // off mid-word while there is space below it.
-                    IconTitle(title: event.ownerPrefix + event.title, icons: event.icons, size: settings.fontDay)
+                    IconTitle(title: event.ownerPrefix + event.donePrefix + event.title, icons: event.icons, size: settings.fontDay)
                         .font(.system(size: settings.fontDay, weight: .semibold)).foregroundColor(textColor)
                         .lineLimit(max(1, Int((height - 8) / (settings.fontDay * 1.25))))
                         .fixedSize(horizontal: false, vertical: true)

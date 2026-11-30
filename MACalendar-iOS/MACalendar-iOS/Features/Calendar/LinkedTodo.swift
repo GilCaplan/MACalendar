@@ -14,6 +14,8 @@ import SwiftUI
 struct LinkedTodoSection: View {
     @EnvironmentObject var api: APIClient
     let eventId: Int
+    /// "Show in Tasks" (TASKS 70): the editor saves, then goes to the to-do.
+    var onShowInTasks: ((Int) -> Void)? = nil
 
     @State private var todo: Todo?
     @State private var loaded = false
@@ -34,6 +36,11 @@ struct LinkedTodoSection: View {
                         .strikethrough(todo.isDone)
                         .foregroundColor(todo.isDone ? .secondary : .primary)
                     Spacer()
+                    if let onShowInTasks {
+                        Button("Show") { onShowInTasks(todo.id) }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("show in tasks")
+                    }
                     Button("Unlink") { run { try await api.unlinkTodo(todoId: todo.id) } }
                         .buttonStyle(.borderless)
                 }
