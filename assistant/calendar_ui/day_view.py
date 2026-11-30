@@ -27,6 +27,7 @@ import assistant.calendar_ui.styles as _styles
 from assistant.calendar_ui import holy_times
 from assistant.calendar_ui import view_prefs as _vp
 from assistant.calendar_ui.month_view import HolidayBanner
+from assistant.calendar_ui.plain import plain, tip
 from assistant.calendar_ui.styles import (
     BLUE,
     GRAY_BORDER,
@@ -226,9 +227,9 @@ class _TodoPill(QLabel):
         super().__init__(parent)
         self._text = f"⊙ {todo.get('title', '')}"
         self._font_size = font_size
-        self.setText(self._text)
+        plain(self).setText(self._text)
         self.setStyleSheet("background: transparent;")
-        self.setToolTip(f"Task due: {todo.get('title', '')}")
+        self.setToolTip(tip(f"Task due: {todo.get('title', '')}"))
         self.setFixedHeight(pill_height)
         # Measured with the font it PAINTS with (bold, `font_size` pt). The
         # label's own size hint used its stylesheet font, so the pill came out

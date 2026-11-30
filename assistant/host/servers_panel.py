@@ -9,6 +9,7 @@ fake, and never reach the live server.
 
 from __future__ import annotations
 
+import html
 import json
 import urllib.error
 import urllib.request
@@ -264,8 +265,10 @@ class ServersPanel(QWidget):
         self.state = got
         t = got["this"]
         where = ", ".join(u.removeprefix("http://") for u in t.get("urls", [])) or "—"
-        self.this.setText(f"<b>{t['name']}</b> · {t['os']} · the primary (the brain)"
-                          f"<br>Reachable at {where} · model {t.get('model', '')}")
+        # The hub's own report, read over the network: its words, escaped.
+        e = lambda v: html.escape(str(v or ""))   # noqa: E731
+        self.this.setText(f"<b>{e(t['name'])}</b> · {e(t['os'])} · the primary (the brain)"
+                          f"<br>Reachable at {e(where)} · model {e(t.get('model', ''))}")
         keep = self.hosts.currentRow()
         self.hosts.clear()
         for h in got["hosts"]:

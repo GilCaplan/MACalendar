@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 import assistant.calendar_ui.styles as _styles
+from assistant.calendar_ui.plain import plain, tip
 
 logger = logging.getLogger(__name__)
 from assistant.calendar_ui import view_prefs as _vp
@@ -61,14 +62,14 @@ class HolidayBanner(QLabel):
         self._font_size = font_size
         self._icon = "moon" if is_erev else "star_of_david"
         self._text = f"Erev {name}" if is_erev else name
-        self.setText(self._text)
+        plain(self).setText(self._text)
         self.setFixedHeight(20)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setStyleSheet("background: transparent;")
-        self.setToolTip(
+        self.setToolTip(tip(
             f"{name} — begins at sundown this evening" if is_erev else name
-        )
+        ))
 
     def paintEvent(self, _event):  # noqa: ARG002
         # Solid-fill + white text, same recipe as EventPill — proven legible
@@ -116,15 +117,15 @@ class EventPill(QLabel):
         _t = owner_prefix(event) + event['title']
         from assistant.calendar_ui import view_prefs as _vp
         self._pill_text = f"{_vp.fmt_hhmm(start, compact=True)}  {_t}" if start else _t
-        self.setText(self._pill_text)
+        plain(self).setText(self._pill_text)
         self.setFixedHeight(20)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setStyleSheet("background: transparent;")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(
+        self.setToolTip(tip(
             f"{event['title']}\n{event.get('date','')}  {start} – {event.get('end_time','')}"
-        )
+        ))
 
     def paintEvent(self, _event):  # noqa: ARG002
         painter = QPainter(self)
@@ -212,12 +213,12 @@ class TodoDeadlinePill(QLabel):
         self.todo = todo
         self._font_size = font_size
         self._pill_text = f"⊙ {todo['title']}"
-        self.setText(self._pill_text)
+        plain(self).setText(self._pill_text)
         self.setFixedHeight(20)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setStyleSheet("background: transparent;")
-        self.setToolTip(f"Task due: {todo['title']}")
+        self.setToolTip(tip(f"Task due: {todo['title']}"))
 
     def paintEvent(self, _event):  # noqa: ARG002
         painter = QPainter(self)
@@ -370,8 +371,8 @@ class DayCell(QWidget):
             more.setStyleSheet(f"font-size: {min(more_fs, more_h - 2)}px; color: {text_color}; "
                                f"padding: 0 2px; background: transparent;")
             more.setFixedHeight(more_h)
-            more.setToolTip("\n".join(
-                (i.get("title") or i.get("name") or "") for _t, i in items[shown:]))
+            more.setToolTip(tip("\n".join(
+                (i.get("title") or i.get("name") or "") for _t, i in items[shown:])))
             self._event_layout.addWidget(more)
 
     def _pill_height(self, pill_fs: int, dense: bool) -> int:

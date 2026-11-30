@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 import assistant.calendar_ui.styles as _styles
+from assistant.calendar_ui.plain import plain
 from assistant.calendar_ui.styles import (
     BLUE,
     GRAY_BORDER,
@@ -67,7 +68,7 @@ class _EventRow(QFrame):
             lay.addWidget(art)
 
         from assistant.calendar_ui.merged_db import owner_prefix
-        self._title_label = QLabel(owner_prefix(event) + event.get("title", ""))
+        self._title_label = plain(QLabel(owner_prefix(event) + event.get("title", "")))
         self._title_label.setObjectName("agenda_row_title")
         lay.addWidget(self._title_label)
 

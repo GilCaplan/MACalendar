@@ -3,6 +3,7 @@ types to start using it, who uses it now, and its log."""
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
 
 from PyQt6.QtCore import Qt, QTimer
@@ -33,7 +34,7 @@ class HelperWindow(QDialog):
         lay.setContentsMargins(24, 20, 24, 18)
         lay.setSpacing(10)
 
-        head = QLabel(f"<b>{helper.name}</b> lends its model to your primary.")
+        head = QLabel(f"<b>{html.escape(str(helper.name))}</b> lends its model to your primary.")
         head.setWordWrap(True)
         lay.addWidget(head)
         how = QLabel("On the primary: MACalendar Server ▸ Servers & logs ▸ Add a helper, "
