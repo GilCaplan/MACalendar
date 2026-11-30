@@ -975,6 +975,8 @@ before you rule:
   work inside FastRule. What the fence names explicitly is MINING new rules from
   your real data. Those are different jobs; say which side calibration falls on.
 
+**Q100 — To-do tags (TASKS 72): keep the five built-ins, and is a SECONDARY tag wanted?** (filed 2026-11-30, dev run.) `DOCUMENTATION/TODO_TAGS_TAXONOMY.md` read the to-do history (aggregates only, `scripts/todo_tag_census.py`): 127 to-dos in the September backup, 6 in the live calendar. Groceries is 80 of 127; Errands, Work, Coursework and Personal 15 together; three custom tags 12. **Two tags on a to-do happened once.** The keyword rules agree with the kept tag 87 times in 88 when they guess, and make no guess on 32. **Recommended default:** keep the five built-ins plus the user's own as the primary set (nothing in the data asks for a new class); put the effort into the 32 with no guess (the learned tagger's job, 72c-d); and build the secondary tag of 72b as an option that is OFF by default, since the history used it once. A yes takes 72b on that default; a "yes, secondary on" or a list of new classes changes it.
+
 ## Answered (log)
 
 - **2026-09-17 — Q23: the lock-screen card is the day's AGENDA, not a
