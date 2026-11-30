@@ -86,3 +86,39 @@ extension Holiday {
         }
     }
 }
+
+/// Each kind of Jewish day tinted, the whole day (TASKS 78): the colours the
+/// Mac computed (`GET /observance/days`: each row's `color`, "" for an ordinary
+/// day or with tinting off), kept so they survive the Mac being away. Display
+/// only: nothing here decides what may be booked.
+@MainActor
+final class DayTints: ObservableObject {
+    static let shared = DayTints()
+    @Published private(set) var colors: [String: String]
+    private static let key = "dayTints.v1"
+
+    private init() {
+        colors = (UserDefaults.standard.dictionary(forKey: Self.key) as? [String: String]) ?? [:]
+    }
+
+    /// The faint wash for an ISO day, or nil.
+    func tint(_ iso: String) -> Color? {
+        guard let hex = colors[iso], !hex.isEmpty, let c = Color(hex: hex) else { return nil }
+        return c.opacity(0.16)
+    }
+
+    /// Ask the Mac for [from, to] (in 62-day pieces, its limit) and keep the
+    /// answer; with the Mac away the cache is all there is, and that is fine.
+    func ensure(api: APIClient, from: Date, to: Date) async {
+        var start = from
+        while start <= to {
+            let end = min(to, Calendar.current.date(byAdding: .day, value: 61, to: start) ?? to)
+            if let got = await api.dayTintColors(start: start, end: end) {
+                for (day, hex) in got { colors[day] = hex }
+                UserDefaults.standard.set(colors, forKey: Self.key)
+            }
+            guard let next = Calendar.current.date(byAdding: .day, value: 1, to: end) else { break }
+            start = next
+        }
+    }
+}

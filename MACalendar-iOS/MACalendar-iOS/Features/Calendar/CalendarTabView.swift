@@ -451,6 +451,14 @@ struct CalendarTabView: View {
         func current() -> Bool { mine == monthLoadGeneration }
         let year  = Calendar.current.component(.year,  from: nav.viewedDate)
         let month = Calendar.current.component(.month, from: nav.viewedDate)
+        // Each day's kind colour (TASKS 78): the month and a week either side,
+        // which covers the week view's edges too. Its own task: never in the way.
+        if settings.showHolidays,
+           let first = Calendar.current.date(from: DateComponents(year: year, month: month, day: 1)),
+           let from = Calendar.current.date(byAdding: .day, value: -7, to: first),
+           let to = Calendar.current.date(byAdding: .day, value: 38, to: first) {
+            Task { await DayTints.shared.ensure(api: api, from: from, to: to) }
+        }
 
         let cal = Calendar.current
         let start = cal.date(from: DateComponents(year: year, month: month, day: 1)) ?? nav.viewedDate

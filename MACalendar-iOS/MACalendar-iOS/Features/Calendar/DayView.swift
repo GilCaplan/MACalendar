@@ -5,6 +5,7 @@ struct DayView: View {
     /// Bumped by every load(); only the newest one's answer is drawn.
     @State private var loadGeneration = 0
     @EnvironmentObject var api: APIClient
+    @ObservedObject private var tints = DayTints.shared
     @EnvironmentObject var settings: AppSettings
     @State private var events: [CalendarEvent] = []
     @State private var holidays: [Holiday] = []
@@ -95,6 +96,10 @@ struct DayView: View {
             ScrollView {
                 Color.clear.frame(height: 0).id("top")
                 ZStack(alignment: .topLeading) {
+                    // The whole day by its kind (TASKS 78), under everything.
+                    if settings.showHolidays, let t = tints.tint(dateStr) {
+                        t.padding(.leading, 44).frame(height: hourHeight * 24)
+                    }
                     // Shabbat / yom tov wash, under everything else. Offset
                     // past the hour labels so only the event area is tinted.
                     if !holyWindows.isEmpty {
@@ -232,6 +237,9 @@ struct DayView: View {
 
     private func load() {
         let targetDate = date          // capture before entering the Task
+        if settings.showHolidays {
+            Task { await DayTints.shared.ensure(api: api, from: targetDate, to: targetDate) }
+        }
         dueTodos = CalendarTodos.due(on: DateFormatter.isoDay.string(from: targetDate))
         loadGeneration += 1
         let mine = loadGeneration
