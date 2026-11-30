@@ -66,48 +66,27 @@ struct VoiceButton: View {
     @State private var typed = ""
 
     var body: some View {
-        // The keyboard is a small badge on the mic's edge, not a third button:
-        // the bottom row keeps its size and the mic stays where it was
-        // (Gil, 2026-10-01: intuitive without taking too much space).
+        // ONE small badge on the mic's edge opens the other ways in — type a
+        // command, or add things in bulk. Two badges sat on either edge and
+        // were too close together to hit the right one (Gil, 2026-11-30); the
+        // mic keeps its size and place (Gil, 2026-10-01).
         micWithChips
-            .overlay(alignment: .bottomLeading) { keyboardButton.offset(x: -10, y: 6) }
-            .overlay(alignment: .bottomTrailing) { uploadButton.offset(x: 10, y: 6) }
+            .overlay(alignment: .bottomLeading) { moreButton.offset(x: -10, y: 6) }
             .sheet(isPresented: $typing) { typeSheet }
             .sheet(isPresented: $uploading) { UploadSheet().environmentObject(api) }
     }
 
-    /// Upload events and to-dos from a JSON file (TASKS 68) — the "+" on the
-    /// mic's other edge, the same small badge as the keyboard.
-    private var uploadButton: some View {
-        Button { uploading = true } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(.primary)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(.regularMaterial))
-                .overlay(Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 0.5))
-                .shadow(radius: 1.5)
-                .frame(width: 40, height: 40)
-                .contentShape(Circle())
-        }
-        .accessibilityIdentifier("upload-button")
-        .accessibilityLabel("Upload events and to-dos")
-    }
-
-    /// Type a command instead of saying it — everything after is the spoken
-    /// path's: the thinking panel, the review, magic words, cancel.
-    private var keyboardButton: some View {
-        Button {
-            if !api.assistantEnabled {
-                Task {
-                    _ = try? await api.health()
-                    if api.assistantEnabled { typing = true } else { offNote = true }
-                }
-                return
+    /// The badge's menu: "Type a command" and "Add or upload" (TASKS 68).
+    private var moreButton: some View {
+        Menu {
+            Button { openTyping() } label: { Label("Type a command", systemImage: "keyboard") }
+                .accessibilityIdentifier("type-command-button")
+            Button { uploading = true } label: {
+                Label("Add or upload…", systemImage: "square.and.arrow.up")
             }
-            typing = true
+            .accessibilityIdentifier("upload-button")
         } label: {
-            Image(systemName: "keyboard")
+            Image(systemName: "ellipsis")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundColor(.primary)
                 .frame(width: 26, height: 26)
@@ -117,10 +96,23 @@ struct VoiceButton: View {
                 .frame(width: 40, height: 40)          // a finger-sized target around a small badge
                 .contentShape(Circle())
         }
-        .accessibilityIdentifier("type-command-button")
-        .accessibilityLabel("Type a command")
-        .opacity(status == .idle ? (api.assistantEnabled ? 1 : 0.4) : 0)
+        .accessibilityIdentifier("input-menu")
+        .accessibilityLabel("Type or upload")
+        .opacity(status == .idle ? 1 : 0)
         .disabled(status != .idle)
+    }
+
+    /// Type a command instead of saying it — everything after is the spoken
+    /// path's: the thinking panel, the review, magic words, cancel.
+    private func openTyping() {
+        if !api.assistantEnabled {
+            Task {
+                _ = try? await api.health()
+                if api.assistantEnabled { typing = true } else { offNote = true }
+            }
+            return
+        }
+        typing = true
     }
 
     private var typeSheet: some View {
