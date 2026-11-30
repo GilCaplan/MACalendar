@@ -6,6 +6,7 @@ import datetime
 
 from PyQt6.QtCore import QDate, Qt, QTime, pyqtSignal
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -553,18 +554,24 @@ class EventDialog(QDialog):
                 w.deleteLater()
         todo = self._db.linked_todo(self._event["id"])
         if todo:
-            import html as _html
-            label = QLabel(("☑ " if todo.get("completed") else "☐ ") + icons.html("link", None, 12)
-                           + "&nbsp;" + _html.escape(todo["title"]))
+            # Tick it here, as the phone's event sheet does (TASKS 70).
+            label = QCheckBox(todo["title"])
+            label.setChecked(bool(todo.get("completed")))
             label.setObjectName("linked_todo_label")
             label.setToolTip("Linked: renaming or moving one changes the other; "
                              "deleting the event removes the to-do")
+            label.toggled.connect(lambda _on, tid=todo["id"]: self._toggle_todo(tid))
+            show = QPushButton("Show in Tasks")
+            show.setObjectName("show_linked_todo")
+            show.setAutoDefault(False)
+            show.clicked.connect(lambda: self._show_todo(todo["id"]))
             unlink = QPushButton("Unlink")
             unlink.setObjectName("unlink_todo")
             unlink.setAutoDefault(False)
             unlink.clicked.connect(lambda: self._unlink_todo(todo["id"]))
             self._todo_row.addWidget(label)
             self._todo_row.addStretch()
+            self._todo_row.addWidget(show)
             self._todo_row.addWidget(unlink)
             return
         add = QPushButton("Also add as a to-do")
@@ -578,6 +585,16 @@ class EventDialog(QDialog):
         self._todo_row.addWidget(add)
         self._todo_row.addWidget(pick)
         self._todo_row.addStretch()
+
+    def _toggle_todo(self, todo_id: int) -> None:
+        self._db.toggle_todo_complete(todo_id)
+        self._render_todo_link()
+
+    def _show_todo(self, todo_id: int) -> None:
+        """Save like OK, then the window goes to the to-do (it reads
+        `show_todo_after` once the dialog has closed)."""
+        self.show_todo_after = todo_id
+        self._on_save()
 
     def _add_linked_todo(self) -> None:
         self._db.create_linked_todo(self._event["id"])

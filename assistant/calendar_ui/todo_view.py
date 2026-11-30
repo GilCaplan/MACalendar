@@ -1269,7 +1269,9 @@ class TodoItemWidget(QWidget):
         if linked:
             from assistant.calendar_ui import icons as _icons
             from assistant.calendar_ui.link_picker import event_label
-            menu.addAction(_icons.icon("link", None, 14), event_label(linked)).setEnabled(False)
+            # One tap to the event it is (TASKS 70): it opens as a click on the calendar does.
+            link_actions[menu.addAction(_icons.icon("link", None, 14),
+                                        "Open event: " + event_label(linked))] = "open_event"
             link_actions[menu.addAction("Unlink from event")] = "unlink"
         else:
             link_actions[menu.addAction("Add to calendar (linked)")] = "to_calendar"
@@ -1302,6 +1304,12 @@ class TodoItemWidget(QWidget):
 
     def _on_link_action(self, what: str) -> None:
         todo_id = self._todo["id"]
+        if what == "open_event":
+            linked = self._linked_event()
+            win = self.window()
+            if linked and hasattr(win, "_on_event_clicked"):
+                win._on_event_clicked(linked)
+            return
         if what == "unlink":
             self._db.unlink_todo(todo_id)
         elif what == "to_calendar":
@@ -2309,6 +2317,7 @@ class TodoView(FeaturePanel):
         root.setSpacing(0)
 
         scroll = QScrollArea()
+        self._scroll = scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -2388,6 +2397,19 @@ class TodoView(FeaturePanel):
     # ------------------------------------------------------------------
     # Public interface
     # ------------------------------------------------------------------
+
+    def reveal(self, todo_id: int) -> bool:
+        """Scroll this to-do into view and flash it (TASKS 70). False when it
+        is not shown (done, with completed ones hidden)."""
+        for w in self.findChildren(TodoItemWidget):
+            if w._todo.get("id") == todo_id and w.isVisibleTo(self):
+                self._scroll.ensureWidgetVisible(w)
+                w.setFocus()
+                old = w.styleSheet()
+                w.setStyleSheet(old + " TodoItemWidget { background: rgba(255, 200, 0, 0.35); }")
+                QTimer.singleShot(1500, lambda w=w, old=old: w.setStyleSheet(old))
+                return True
+        return False
 
     def reload(self) -> None:
         """The FeaturePanel contract verb; this panel calls its own `refresh`.
