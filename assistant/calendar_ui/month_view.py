@@ -113,8 +113,8 @@ class EventPill(QLabel):
         self._color = event.get("color", BLUE)
         start = event.get("start_time", "")
         # "Dana · " on a row someone shared (display only — DEVQA Q65)
-        from assistant.calendar_ui.merged_db import owner_prefix
-        _t = owner_prefix(event) + event['title']
+        from assistant.calendar_ui.merged_db import done_prefix, owner_prefix
+        _t = owner_prefix(event) + done_prefix(event) + event['title']
         from assistant.calendar_ui import view_prefs as _vp
         self._pill_text = f"{_vp.fmt_hhmm(start, compact=True)}  {_t}" if start else _t
         plain(self).setText(self._pill_text)
