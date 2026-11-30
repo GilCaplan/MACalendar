@@ -663,6 +663,8 @@ class MonthView(QWidget):
         month_prefix = f"{self._year:04d}-{self._month:02d}"
         todos_by_date: dict[str, list] = {}
         for t in self._db.get_todos(include_completed=False):
+            if t.get("linked_event_id"):
+                continue        # its event stands for it (TASKS 70): never drawn twice
             due = t.get("due_date", "")
             if due and due.startswith(month_prefix):
                 todos_by_date.setdefault(due, []).append(t)

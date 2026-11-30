@@ -807,6 +807,7 @@ class DayView(QWidget):
         todos = [
             t for t in self._db.get_todos(include_completed=False)
             if t.get("due_date", "")[:10] == date_str
+            and not t.get("linked_event_id")      # its event stands for it (TASKS 70)
         ]
         holidays = []
         if self._hebrew_config and self._hebrew_config.show_holidays:
