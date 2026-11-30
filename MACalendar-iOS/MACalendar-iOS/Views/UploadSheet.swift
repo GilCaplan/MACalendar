@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Add things in bulk (TASKS 68): the phone's "+" beside the voice button.
+/// Add things in bulk (TASKS 68): "Add or upload…" in the mic badge's menu.
 /// Two kinds of input, and the phone only routes them — the hub does the work:
 ///
 /// - **JSON** (a file or pasted, starting with `{`): `POST /upload`, where the
@@ -47,14 +47,14 @@ struct UploadSheet: View {
                 Section {
                     Button { picking = true } label: { Label("Choose a JSON file", systemImage: "doc") }
                         .accessibilityIdentifier("upload-choose")
-                    Button {
-                        if let s = UIPasteboard.general.string { text = s }
-                    } label: { Label("Paste", systemImage: "doc.on.clipboard") }
-                        .accessibilityIdentifier("upload-paste")
                     Button { Task { await copyFormat() } } label: {
                         Label("Copy the JSON format", systemImage: "doc.on.doc")
                     }
                     .accessibilityIdentifier("upload-copy-format")
+                    Button {
+                        if let s = UIPasteboard.general.string { text = s }
+                    } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                        .accessibilityIdentifier("upload-paste")
                     TextEditor(text: $text)
                         .font(.system(.footnote, design: .monospaced))
                         .frame(minHeight: 180)
