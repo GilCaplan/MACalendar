@@ -214,7 +214,11 @@ the Desktop. The Mac's
   running user services, then runs `install.py --verify`.
 - **Mac** (over SSH, key login): runs the installer's own update
   (`install.py --existing update`), which rebuilds the apps in place in
-  `/Applications/MACalendar APPs` and restarts the server.
+  `/Applications/MACalendar APPs` and restarts the server, then waits for the
+  server to answer. An app that comes out identical keeps its Desktop access,
+  so a routine update asks nothing on the Mac; when an app's launcher really
+  changed, the Mac asks once ("… would like to access files in your Desktop
+  folder"), and the step says NEEDS YOU until you click Allow.
 - **iPhone:** the Mac builds it from scratch (a clean build every time) and
   installs it with `devicectl`, which also renews the free profile that
   expires about weekly.

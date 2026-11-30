@@ -7,7 +7,7 @@
 
 Run on the hub (the PC) for every device. On the Mac it updates that Mac and
 the iPhone (no SSH, no runner: it is already the logged-in session), and
-`--install-shortcut` puts "Update MACalendar.command" on its Desktop. Each
+`--install-shortcut` puts "Update MACalendar.app" on its Desktop. Each
 step prints what it does and ends OK, SKIPPED or NEEDS YOU, with the exact thing to do; a checklist at the end says what to
 look at on each device. Where a device is is per machine, in the gitignored
 config.yaml (`update:`), never in the repo (TASKS 77).
@@ -19,7 +19,9 @@ config.yaml (`update:`), never in the repo (TASKS 77).
   it stops the Mac's server, updates the code, rebuilds its apps in place in
   /Applications/MACalendar APPs (the no-touch rule) and starts the server.
   It runs through the Mac's runner (the logged-in session), because signing
-  needs the login keychain.
+  needs the login keychain. Then it waits for that server to ANSWER: an app
+  whose Desktop approval was reset sits on macOS's prompt, and "restarted"
+  was being reported for a server that never came back (2026-11-30).
 - **iPhone** (through the Mac): build from the Mac's updated checkout and
   install with devicectl. That also renews the free profile, which expires
   about weekly (TASKS 66).
@@ -115,6 +117,65 @@ def _runner_job(cfg, r: Run, job: str, timeout=2400) -> subprocess.CompletedProc
     return _ssh(cfg, r, script, timeout=timeout)
 
 
+#: How long the Mac's server gets to answer after the update starts it. It
+#: answers in about ten seconds; a minute without one is a prompt or a fault.
+SERVER_WAIT = 90
+
+SERVER_DOWN_NOTE = (
+    "MACalendar Server did not start again after the update. On the Mac: if it "
+    "shows \"MACalendar Server would like to access files in your Desktop folder\", "
+    "click Allow. If there is no such question, open MACalendar Server from "
+    "/Applications/MACalendar APPs, and check System Settings > Privacy & Security > "
+    "Files and Folders > MACalendar Server > Desktop is on.")
+
+
+def server_check_job(checkout: str, python: str, wait: int = SERVER_WAIT, tick: int = 5) -> str:
+    """Run on the Mac: does its server answer /health? SERVER_UP or SERVER_DOWN."""
+    tries = max(1, int(wait) // max(1, int(tick)))
+    return (f"cd {checkout} || exit 3\n"
+            f"P=$({python} -c 'from assistant.host.supervisor import configured_port as p; "
+            "print(p())' 2>/dev/null || echo 8080)\n"
+            f"for i in $(seq 1 {tries}); do\n"
+            "  curl -s -m 3 -o /dev/null http://127.0.0.1:$P/health && { echo SERVER_UP; exit 0; }\n"
+            f"  sleep {int(tick)}\n"
+            "done\n"
+            "echo SERVER_DOWN; exit 1\n")
+
+
+def server_up_here(wait: int = SERVER_WAIT, tick: float = 5, probe=None) -> bool:
+    """On the Mac itself: does this machine's server answer /health?"""
+    import time
+    import urllib.request
+
+    def _probe() -> bool:
+        from assistant.host.supervisor import configured_port
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{configured_port()}/health",
+                                        timeout=3) as got:
+                return got.status == 200
+        except OSError:
+            return False
+
+    probe = probe or _probe
+    end = time.monotonic() + wait
+    while True:
+        if probe():
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(tick)
+
+
+def apps_note(out: str) -> str:
+    """What the installer did to the apps, from build_apps.sh's own lines."""
+    built = [l.split("(")[0].replace("built", "", 1).strip() for l in out.splitlines()
+             if l.startswith("  built  ")]
+    if built:
+        return ("apps rebuilt: " + ", ".join(built)
+                + " (each may ask once for Desktop access)")
+    return "apps unchanged, so they keep their Desktop access"
+
+
 def update_mac(cfg, r: Run) -> None:
     say("The Mac")
     if not cfg.mac_host or not cfg.mac_checkout:
@@ -134,7 +195,11 @@ def update_mac(cfg, r: Run) -> None:
                       "setup from INSTALL.md 'Updating every device' into the Mac's Terminal.")
     if got.returncode != 0 and not r.dry:
         return r.done("Mac", FAILED, "the Mac's update stopped:\n" + tail)
-    r.done("Mac", OK, "code updated, apps rebuilt in place, server restarted, check passed")
+    up = _ssh(cfg, r, server_check_job(cfg.mac_checkout, cfg.mac_python), timeout=SERVER_WAIT + 60)
+    note = apps_note(got.stdout or "")
+    if "SERVER_UP" not in (up.stdout or "") and not r.dry:
+        return r.done("Mac", NEEDS_YOU, f"code updated, {note}. " + SERVER_DOWN_NOTE)
+    r.done("Mac", OK, f"code updated, {note}, server answering, check passed")
 
 
 # -- the iPhone --------------------------------------------------------------------
@@ -211,7 +276,10 @@ def update_this_mac(r: Run) -> None:
                 "--existing", "update", "--yes", "--no-model"], cwd=REPO, timeout=2400)
     if got.returncode != 0 and not r.dry:
         return r.done("Mac", FAILED, "the update stopped:\n" + (got.stdout or got.stderr)[-1500:])
-    r.done("Mac", OK, "code updated, apps rebuilt in place, server restarted, check passed")
+    note = apps_note(got.stdout or "")
+    if not r.dry and not server_up_here():
+        return r.done("Mac", NEEDS_YOU, f"code updated, {note}. " + SERVER_DOWN_NOTE)
+    r.done("Mac", OK, f"code updated, {note}, server answering, check passed")
 
 
 # -- the checklist and the shortcut ------------------------------------------------------
