@@ -50,10 +50,13 @@ constant somebody picked.
 """
 from __future__ import annotations
 
+import logging
 import os
 import pathlib
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 #: TWO TIERS, and the distinction is the whole shape of this (Gil, 2026-09-10:
 #: *"this should also be true for other users — i am just one example of a user
@@ -270,6 +273,24 @@ class LabelModel:
             return None
         return str(self.pipeline.classes_[best]), conf
 
+    def class_scores(self, text: str, base_url: str | None = None) -> dict[str, float] | None:
+        """Every class's OWN score (one-vs-rest: no score is conditioned on
+        another), from the embedding head when its vector can be had, else the
+        n-gram pipeline. None when neither can answer."""
+        if not (text or "").strip():
+            return None
+        P = self._embedded(text, base_url)
+        if P is not None:
+            self.last_source = "embed"
+            return {str(c): float(s) for c, s in zip(self.embed_head.classes, P)}
+        self.last_source = "ngram"
+        try:
+            feats = self.pipeline.named_steps["feat"].transform([text])
+            return {str(self.classes[i]): float(est.predict_proba(feats)[0][1])
+                    for i, est in enumerate(self.pipeline.named_steps["clf"].estimators_)}
+        except Exception:        # noqa: BLE001
+            return None
+
     def predict_tags(self, text: str, base_url: str | None = None) -> tuple[list, float] | None:
         """Multi-label. Every tag over the bar, plus the weakest one's score.
 
@@ -388,18 +409,48 @@ def tags_for(title: str, rule_answer: list, cfg) -> tuple[list, str]:
         return list(rule_answer), "rule"
     first = _model_first(cfg)
     if not first and rule_answer:
-        return list(rule_answer), "rule"
+        return _with_second(list(rule_answer), title, cfg), "rule"
     model = _cached("task")
     if model is None:
         return list(rule_answer), "rule"
     _use_configured_ollama(cfg)
     got = model.predict_tags(title)
     if got is None:
-        return list(rule_answer), "rule"           # the model abstained: the rules stand
+        return _with_second(list(rule_answer), title, cfg, model), "rule"  # the model abstained
     live = _live_tags(got[0])
     if not live:
-        return list(rule_answer), "rule"           # every tag it named is gone
-    return live, "model"
+        return _with_second(list(rule_answer), title, cfg, model), "rule"  # every tag it named is gone
+    return _with_second(live[:1], title, cfg, model), "model"
+
+
+def _with_second(tags: list, title: str, cfg, model=None) -> list:
+    """The first tag, and a second only when another tag's OWN score reaches
+    `todo.second_tag_threshold` (DEVQA Q100): one-vs-rest scores, so the
+    second is judged without looking at the first. Off, or no model, or no
+    first tag: the first tag alone."""
+    first = list(tags[:1])
+    todo = getattr(cfg, "todo", None)
+    if not first or todo is None or not getattr(todo, "second_tag", True):
+        return first
+    model = model or _cached("task")
+    if model is None:
+        return first
+    _use_configured_ollama(cfg)
+    try:
+        scores = model.class_scores(title) or {}
+    except Exception:            # noqa: BLE001 — the second tag is extra: never cost the first
+        logger.debug("Second tag: no scores for this title", exc_info=True)
+        return first
+    taken = {t.lower() for t in first}
+    bar = float(getattr(todo, "second_tag_threshold", 0.6))
+    ranked = sorted(((s, c) for c, s in scores.items() if c.lower() not in taken), reverse=True)
+    for score, name in ranked:
+        if score < bar:
+            break
+        live = _live_tags([name])
+        if live:
+            return first + live[:1]
+    return first
 
 
 # A SAVED MODEL NEVER SEES THE PALETTE (found 2026-09-24 by the label rebuild
