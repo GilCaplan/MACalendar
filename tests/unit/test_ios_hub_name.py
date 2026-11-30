@@ -45,3 +45,20 @@ def test_the_phone_enrols_and_renames_under_its_chosen_name():
     assert src.count("let label = Hub.phoneLabel") == 2        # enrol and pair
     assert 'mutate("/devices/\\(Self.deviceID)/rename"' in src  # queued when away
     assert "PhoneNameSection()" in ios_source("SettingsView.swift")
+
+
+def test_no_screen_sends_you_to_a_menu_bar():
+    """A menu bar is a Mac's: the PC hub's server sits in Linux's top bar."""
+    offenders = [f"{f.name}:{n}" for f in sorted(APP.rglob("*.swift"))
+                 for n, line in enumerate(f.read_text().splitlines(), 1)
+                 if not line.lstrip().startswith("//")
+                 and any("menu bar" in lit.lower() for lit in LITERAL.findall(line))]
+    assert not offenders, offenders
+
+
+def test_the_address_hint_does_not_offer_the_macs_old_default():
+    """It read "Defaults to <the Mac's Tailscale address>" under the PC hub."""
+    src = ios_source("SettingsView.swift")
+    shown = [line for line in src.splitlines() if "defaultServerURL" in line
+             and not line.lstrip().startswith("//")]
+    assert not [line for line in shown if "Text(" in line or line.lstrip().startswith("+")], shown
