@@ -204,6 +204,8 @@ hebrew_calendar:
   show_holidays: false       # overlay Jewish/Israeli holidays on Month/Week/Day views
   israel_holidays: true      # true = Israel schedule (1-day Yom Tov), false = Diaspora (2-day)
   show_shabbat_times: false  # yellow lines on Day/Week at candle lighting and nightfall
+  tint_days: true            # tint the whole day by its kind (shabbat, chag, chol hamoed, fasts, festive, national)
+  day_colors: {}             # e.g. {chag: "#c2410c", festive: "#0e9f8c"}: overrides of the built-in colours
 
 theme: "dark"  # "light" | "dark" - default theme on startup
 

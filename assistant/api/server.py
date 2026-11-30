@@ -1522,9 +1522,13 @@ def create_app() -> Flask:
     def observance_days_get():
         """Each day's "keep engine events off this day" switch (DEVQA Q60):
         `?start=YYYY-MM-DD&end=YYYY-MM-DD`, at most 62 days. Each row is
-        {date, weekday, kind, name, default_kept_off, kept_off, override};
-        `kind` is shabbat | yom_tov | chol_hamoed | fast | ordinary, `override`
-        is "keep_off" | "allow" | null. Top level carries the switch's `label`."""
+        {date, weekday, kind, name, default_kept_off, kept_off, override,
+        display_kind, color}; `kind` is shabbat | yom_tov | chol_hamoed | fast |
+        ordinary (what gates), `display_kind` is how the day is tinted (shabbat |
+        chag | chol_hamoed | fast_major | fast_minor | festive | national |
+        ordinary) and `color` its "#rrggbb" ("" for an ordinary day), `override`
+        is "keep_off" | "allow" | null. Top level carries the switch's `label`
+        and the `legend`: [[kind, words, colour], …]."""
         from assistant import observance as ob
         try:
             start = datetime.date.fromisoformat(request.args["start"])
@@ -1533,8 +1537,10 @@ def create_app() -> Flask:
             return jsonify({"error": "start and end must be YYYY-MM-DD", "code": 400}), 400
         if end < start or (end - start).days > 61:
             return jsonify({"error": "end must be on or after start, at most 62 days", "code": 400}), 400
+        colors = ob.day_colors()
         return jsonify({"label": ob.SWITCH_LABEL, "start": start.isoformat(),
-                        "end": end.isoformat(), "days": ob.days_info(start, end)})
+                        "end": end.isoformat(), "days": ob.days_info(start, end),
+                        "legend": [[k, words, colors[k]] for k, words in ob.DISPLAY_KINDS]})
 
     @app.put("/observance/days")
     def observance_days_put():
