@@ -12,6 +12,7 @@ Flask test client and scratch stores only (`tests/conftest.py`).
 from __future__ import annotations
 
 import re
+import uuid
 
 import pytest
 
@@ -20,6 +21,7 @@ from assistant.users import registry, sharing
 
 MARK = "zqxsecretmark"           # in the first person's data only
 DAY = "2026-12-01"
+_RUN = uuid.uuid4().hex[:8]     # workout ids are the client's: unique per run, or a shared scratch store 409s
 
 #: (method, path, body) that put the marker into the first person's stores.
 SEEDS = [
@@ -40,9 +42,9 @@ SEEDS = [
     ("POST", "/lexicon/calendar_words", {"word": f"{MARK}cal"}),
     ("POST", "/flashcards/subjects", {"name": f"{MARK} subject"}),
     ("POST", "/flashcards/sets", {"subject_id": 1, "name": f"{MARK} set"}),
-    ("POST", "/workout/exercises", {"id": "ex-1", "name": f"{MARK} squat"}),
-    ("POST", "/workout/templates", {"id": "tpl-1", "name": f"{MARK} legs"}),
-    ("POST", "/workout/sessions", {"id": "ses-1", "started_at": f"{DAY}T07:00:00", "name": MARK,
+    ("POST", "/workout/exercises", {"id": f"ex-{_RUN}", "name": f"{MARK} squat"}),
+    ("POST", "/workout/templates", {"id": f"tpl-{_RUN}", "name": f"{MARK} legs"}),
+    ("POST", "/workout/sessions", {"id": f"ses-{_RUN}", "started_at": f"{DAY}T07:00:00", "name": MARK,
                                    "notes": MARK}),
     ("PUT", "/ranker/history/h1", {"name": f"{MARK} search", "table": {
         "filename": f"{MARK}.html", "columns": [{"name": "n", "label": MARK}], "rows": [{"n": MARK}]}}),
