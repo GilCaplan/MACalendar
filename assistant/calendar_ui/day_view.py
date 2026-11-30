@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
 logger = logging.getLogger(__name__)
@@ -353,6 +354,11 @@ class DayTimeline(QWidget):
         self._holy_overlay.raise_()
         self._overlay.raise_()
 
+    def set_day_tint(self, color: str) -> None:
+        """The whole day's colour by its kind (TASKS 78); "" for none."""
+        self._day_tint = color or ""
+        self.update()
+
     def set_holy_windows(self, windows) -> None:
         """The Shabbat / yom tov windows touching this day (local time); [] hides them."""
         self._holy_windows = holy_times.for_day(windows, self.date)
@@ -566,7 +572,9 @@ class DayTimeline(QWidget):
         border_color = _styles.D_GRAY_BORDER if dark else GRAY_BORDER
         painter = QPainter(self)
 
-        # The faint Shabbat wash, under the events (child widgets paint after).
+        # The whole day by its kind (TASKS 78), then the Shabbat wash over it,
+        # under the events (child widgets paint after).
+        day_tint.paint(painter, self.rect(), getattr(self, "_day_tint", ""), dark)
         if self._holy_windows:
             holy_times.paint_tint(painter, self.date, self._holy_windows,
                                   self.hour_height, self.width(), dark)
@@ -796,6 +804,11 @@ class DayView(QWidget):
                 if self._hebrew_config else True
             windows = holy_times.windows_for(self._date, self._date, israel)
         self._timeline.set_holy_windows(windows)
+        tint = ""
+        if day_tint.enabled(self._hebrew_config):
+            tint = day_tint.colors_for(self._date, self._date,
+                                       getattr(self._hebrew_config, "israel_holidays", True)).get(self._date, "")
+        self._timeline.set_day_tint(tint)
 
     def _refresh_allday(self) -> None:
         layout = self._allday_strip_layout

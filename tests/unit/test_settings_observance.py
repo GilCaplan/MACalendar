@@ -188,3 +188,37 @@ def test_checkbox_reflects_a_disabled_config(app):
         raise failures[0]
 
     assert seen["initially"] is False
+
+
+def test_colour_each_day_by_kind_toggles_and_saves(app, tmp_path, monkeypatch):
+    """TASKS 78: the tint switch, clicked and saved, writes tint_days; the
+    legend names every coloured kind."""
+    from assistant import observance as ob
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(SAMPLE + "\nhebrew_calendar:\n  tint_days: true\n")
+    real = config_store.set_values
+    monkeypatch.setattr(config_store, "set_values",
+                        lambda updates, path=str(cfg): real(updates, path))
+    window = _Window()
+    failures: list = []
+    seen: dict = {}
+
+    def interact(dlg):
+        from PyQt6.QtWidgets import QLabel
+        cb = dlg.findChild(QCheckBox, "tint_days_cb")
+        assert cb is not None, "the tint switch is missing"
+        seen["initially"] = cb.isChecked()
+        seen["legend"] = [k for k, _ in ob.DISPLAY_KINDS
+                          if dlg.findChild(QLabel, f"day_kind_legend_{k}") is not None]
+        _click(cb)
+        seen["after_click"] = cb.isChecked()
+        QTest.mouseClick(dlg.save_button, Qt.MouseButton.LeftButton)
+
+    _drive(interact, failures)
+    open_settings(window)
+    if failures:
+        raise failures[0]
+    assert seen["initially"] is True and seen["after_click"] is False
+    assert seen["legend"] == [k for k, _ in ob.DISPLAY_KINDS]
+    assert "tint_days: false" in cfg.read_text()
+    assert window._config.hebrew_calendar.tint_days is False
