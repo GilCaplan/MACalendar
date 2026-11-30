@@ -150,7 +150,7 @@ def real_config(tmp_path):
 
 
 @pytest.fixture
-def odd_categories(tmp_path, monkeypatch):
+def odd_categories(tmp_path, monkeypatch, fresh_calendar):
     """Point the category store at the hand-edited file and clear its cache.
 
     CATEGORIES_PATH is a module constant read at import time (see
@@ -240,22 +240,43 @@ def _click(widget):
 # ── the tests ────────────────────────────────────────────────────────
 
 
-def test_the_odd_category_file_really_is_odd(odd_categories):
-    """The fixture only means something if the loader passes the mess through."""
+def test_the_store_cleans_the_odd_file(odd_categories):
+    """Since categories are rows (DEVQA Q99), the odd file is TAKEN IN through
+    a validating model: none of its bad shapes reaches anything that draws."""
     cats = categories_mod.all_categories()
     by_name: dict[str, list] = {}
     for c in cats:
         by_name.setdefault(c["name"], []).append(c)
-    assert by_name["Work"][0]["color"] is None          # the aborting entry
-    assert by_name["Bad Colour"][0]["color"] == "not-a-colour"
+    assert by_name["Work"][0]["color"] == "#3b82f6"     # null = the built-in's colour
+    assert "Bad Colour" not in by_name                  # not a colour: the entry is dropped
     assert "Café Meetings ☕" in by_name
-    assert len(by_name["Duplicated"]) == 2              # a genuine duplicate
+    assert len(by_name["Duplicated"]) == 1              # names are unique now; the last wins
+    assert by_name["Duplicated"][0]["color"] == "#222222"
     assert "   " not in by_name and "" not in by_name   # blank name dropped
     assert len(cats) > 40                               # MANY categories
 
 
+@pytest.fixture
+def odd_rows_shown(monkeypatch):
+    """The odd shapes handed STRAIGHT to the dialog, past the store that now
+    cleans them: the dialog must survive them whatever path they come by."""
+    rows = [dict(c, keywords=list(c["keywords"])) for c in categories_mod.DEFAULTS]
+    by = {c["name"]: c for c in rows}
+    for c in ODD_CATEGORIES["categories"]:
+        name = str(c.get("name", "")).strip()
+        if not name:
+            continue
+        if name in by:
+            by[name].update(c)
+        else:
+            rows.append({"name": name, "color": c.get("color"), "alt": c.get("color"),
+                         "keywords": [], "custom": True})
+    monkeypatch.setattr(categories_mod, "_load", lambda: {"categories": rows, "removed": []})
+    return rows
+
+
 def test_dialog_opens_with_the_real_pipeline_and_a_sectionless_config(
-        app, real_config, odd_categories):
+        app, real_config, odd_rows_shown):
     """The crash, as a test: no `_confirmer`, no notifications/observance
     sections, and a category file full of bad rows — the dialog still opens."""
     cfg, _ = real_config
