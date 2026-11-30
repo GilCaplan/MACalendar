@@ -95,6 +95,26 @@ def test_branches_leave_the_doc_alone_and_main_is_refreshed_after_each_push():
     hook = (root / code_stats.HOOKS_DIR / "pre-commit").read_text(encoding="utf-8")
     gate = hook.index('= "main" ] || exit 0')
     assert gate < hook.index("scripts.code_stats --write"), "the main-only gate must come first"
+    assert "--write --daily" in hook, "on main too, at most once a day"
     flow = (root / ".github" / "workflows" / "code-size.yml").read_text(encoding="utf-8")
-    assert "branches: [main]" in flow and "pull_request" not in flow
-    assert "scripts.code_stats --write" in flow and "contents: write" in flow
+    assert "schedule:" in flow and "pull_request" not in flow and "push:" not in flow
+    assert "ref: main" in flow and "--write --daily" in flow and "contents: write" in flow
+
+
+def test_the_history_gains_a_row_only_when_the_numbers_move(tmp_path, monkeypatch):
+    """Easy to track: each refresh that moved the count adds one dated row
+    saying by how much; a refresh that moved nothing adds none."""
+    monkeypatch.setattr(code_stats, "OUT", str(tmp_path / "CODE_SIZE.md"))
+    monkeypatch.setattr(code_stats, "_head", lambda: "abc1234")
+    s = {"total_files": 10, "total_lines": 1000}
+    doc, change = code_stats.with_history("# t\n", s, "2026-11-30")
+    assert change == "first row"
+    (tmp_path / "CODE_SIZE.md").write_text(doc)
+    doc, change = code_stats.with_history("# t\n", s, "2026-12-01")
+    assert change is None and len(code_stats.history()) == 1
+    (tmp_path / "CODE_SIZE.md").write_text(doc)
+    doc, change = code_stats.with_history("# t\n", {"total_files": 12, "total_lines": 1250},
+                                          "2026-12-02")
+    assert change == "+250 lines, +2 files since 2026-11-30"
+    (tmp_path / "CODE_SIZE.md").write_text(doc)
+    assert [r[0] for r in code_stats.history()] == ["2026-11-30", "2026-12-02"]

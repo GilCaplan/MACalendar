@@ -20,9 +20,9 @@ set -u
 
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 
-# MAIN ONLY (Gil, 2026-11-30). On a branch the doc is left alone: every open
-# PR rewriting it conflicted with every other one after each merge. Main is
-# kept current by .github/workflows/code-size.yml after each push.
+# MAIN ONLY and ONCE A DAY (Gil, 2026-11-30). On a branch the doc is left alone:
+# every open PR rewriting it conflicted with every other one after each merge.
+# On main it refreshes at most daily (--daily), as .github/workflows/code-size.yml does.
 [ "$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "main" ] || exit 0
 DOC="DOCUMENTATION/CODE_SIZE.md"
 
@@ -39,7 +39,7 @@ fi
 
 before=$(git -C "$ROOT" hash-object "$ROOT/$DOC" 2>/dev/null || echo none)
 
-if ! (cd "$ROOT" && "$PY" -m scripts.code_stats --write >/dev/null 2>&1); then
+if ! (cd "$ROOT" && "$PY" -m scripts.code_stats --write --daily >/dev/null 2>&1); then
     echo "pre-commit: could not refresh $DOC (committing anyway)" >&2
     exit 0
 fi

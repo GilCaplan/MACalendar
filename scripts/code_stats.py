@@ -46,6 +46,9 @@ DRIFT_PCT = 2.0
 # The machine-readable copy of the headline, so the drift check reads numbers
 # rather than re-parsing a markdown table.
 STAMP_RE = re.compile(r"<!-- code-stats: (\{.*?\}) -->")
+HISTORY_HEAD = "### History"
+#: One row per refresh that MOVED the numbers, newest last: | date | commit | files | lines | change |
+HISTORY_ROW = re.compile(r"^\| (\d{4}-\d{2}-\d{2}) \| `?(\w*)`? \| (\d+) \| ([\d,]+) \| ([^|]*) \|$")
 
 # --- the categories --------------------------------------------------------
 #
@@ -200,9 +203,9 @@ def render(s: dict) -> str:
         "",
         f"<!-- code-stats: {stamp} -->",
         "**Generated — do not edit by hand.** It describes `main` only: "
-        "`.github/workflows/code-size.yml` rewrites it after each push to "
-        "`main`, and branches leave it alone so pull requests never conflict "
-        "on it. By hand: `python -m scripts.code_stats --write`; "
+        "`.github/workflows/code-size.yml` refreshes it once a day when "
+        "`main` has changed, adding a History row whenever the numbers moved; "
+        "branches leave it alone so pull requests never conflict on it. By hand: `python -m scripts.code_stats --write`; "
         "`--check` says whether it is current.",
         "",
         f"**{s['total_lines']:,} lines of source across {s['total_files']} files.** "
@@ -249,6 +252,52 @@ def render(s: dict) -> str:
         out += [f"- `{f}`" for f in s["uncategorised"]]
     out.append("")
     return "\n".join(out)
+
+
+def history() -> list[tuple[str, str, int, int, str]]:
+    """The rows already written: (date, commit, files, lines, change)."""
+    try:
+        with open(OUT, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        m = HISTORY_ROW.match(line.strip())
+        if m:
+            out.append((m.group(1), m.group(2), int(m.group(3)), int(m.group(4).replace(",", "")),
+                        m.group(5).strip()))
+    return out
+
+
+def _head() -> str:
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                              text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def with_history(text: str, s: dict, today: str) -> tuple[str, str | None]:
+    """The doc plus its History table. A row is added only when the line or
+    file count moved since the last row; returns (doc, the new row's change or
+    None when nothing moved)."""
+    rows = history()
+    change = None
+    last = rows[-1] if rows else None
+    if last is None or (last[2], last[3]) != (s["total_files"], s["total_lines"]):
+        if last is None:
+            change = "first row"
+        else:
+            dl, df = s["total_lines"] - last[3], s["total_files"] - last[2]
+            change = f"{dl:+,} lines, {df:+} files since {last[0]}"
+        rows.append((today, _head(), s["total_files"], s["total_lines"], change))
+    table = [HISTORY_HEAD, "",
+             "One row per daily refresh that moved the numbers, newest last "
+             "(`git log -- DOCUMENTATION/CODE_SIZE.md` has the same steps).", "",
+             "| date | commit | files | lines | change |", "|---|---|---:|---:|---|"]
+    table += [f"| {d} | `{c}` | {f} | {n:,} | {ch} |" for d, c, f, n, ch in rows]
+    return text.rstrip("\n") + "\n\n" + "\n".join(table) + "\n", change
 
 
 def written_stamp() -> dict | None:
@@ -311,6 +360,8 @@ def install_hook(remove: bool = False) -> int:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--write", action="store_true", help="rewrite CODE_SIZE.md")
+    ap.add_argument("--daily", action="store_true",
+                    help="with --write: do nothing if the History already has a row for today")
     ap.add_argument("--check", action="store_true",
                     help="exit 1 if CODE_SIZE.md has drifted")
     ap.add_argument("--install-hook", action="store_true",
@@ -337,10 +388,17 @@ def main(argv: list[str]) -> int:
         return 0
 
     if args.write:
+        import datetime as _dt
+        today = _dt.date.today().isoformat()
+        rows = history()
+        if args.daily and rows and rows[-1][0] == today:
+            print(f"already refreshed today ({today}); nothing written")
+            return 0
+        doc, change = with_history(text, s, today)
         with open(OUT, "w", encoding="utf-8") as fh:
-            fh.write(text)
+            fh.write(doc)
         print(f"wrote {os.path.relpath(OUT, ROOT)} "
-              f"({s['total_lines']:,} lines, {s['total_files']} files)")
+              f"({s['total_lines']:,} lines, {s['total_files']} files; {change or 'unchanged'})")
         return 0
 
     print(text)
