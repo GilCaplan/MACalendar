@@ -28,8 +28,13 @@ from PyQt6.QtWidgets import (
 
 #: The filter's choices: (value, label). "fixed" is a view, not a type.
 FILTERS = (("all", "Everything"), ("voice", "Spoken"), ("text", "Typed"),
-           ("prompt", "Other prompts"), ("fixed", "Fixed by the hub"))
-_KIND = {"voice": "Spoken", "text": "Typed", "prompt": "Prompt"}
+           ("prompt", "Other prompts"), ("manual", "By hand"), ("upload", "Uploaded"),
+           ("fixed", "Fixed by the hub"))
+_KIND = {"voice": "Spoken", "text": "Typed", "prompt": "Prompt", "manual": "By hand",
+         "upload": "Uploaded"}
+#: Done in an editor or a JSON upload (TASKS 63d): nothing was said, so the
+#: row's heading is what was done.
+_NOT_SAID = ("manual", "upload")
 
 
 def fetch_history(port: int, headers: dict, days: int = 30) -> list[dict]:
@@ -137,13 +142,16 @@ class HistoryView(QWidget):
                 days[day] = QTreeWidgetItem(self.tree, [day])
                 days[day].setExpanded(True)
             mark = "" if e.get("ok", True) else "  (did not work)"
+            not_said = e.get("type") in _NOT_SAID
+            words = _text(e.get("did") if not_said else e.get("said"), 120)
             head = (f"{_clock(e.get('at', ''))}  {_KIND.get(e.get('type'), 'Prompt')} on "
-                    f"{_text(e.get('device'), 60)}: {_text(e.get('said'), 120)}{mark}")
+                    f"{_text(e.get('device'), 60)}: {words}{mark}")
             if e.get("fixed"):
                 head += f"  [fixed by {_text(e['fixed'].get('by'), 60)}]"
             item = QTreeWidgetItem(days[day], [head])
             item.setData(0, 0x0100, e.get("id"))             # Qt.UserRole
-            QTreeWidgetItem(item, ["Did: " + (_text(e.get("did")) or "nothing")])
+            if not not_said:
+                QTreeWidgetItem(item, ["Did: " + (_text(e.get("did")) or "nothing")])
             for c in e.get("changes") or []:
                 QTreeWidgetItem(item, [f"Changed: {_text(c.get('action'), 40)} "
                                        f"{_text(c.get('record_type'), 20)} {c.get('record_id')}"])

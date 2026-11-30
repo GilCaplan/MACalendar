@@ -2,7 +2,7 @@
 sharing) belong to the users surface (`assistant/users/routes.py`); History
 is this tab's, so it ships here (features/CONVENTION.md).
 
-    GET /history?days=30&limit=200&type=voice|text|prompt
+    GET /history?days=30&limit=200&type=voice|text|prompt|manual|upload
 
 The signed-in person's own History only: the command memory and the offline
 log are both resolved per user, and the request is already bound to its user
@@ -12,9 +12,12 @@ from __future__ import annotations
 
 from flask import Blueprint, jsonify, request
 
-from assistant.features.account import history
+from assistant.features.account import activity, history
 
 blueprint = Blueprint("account", __name__)
+# What is done by hand or by upload is recorded as it happens (TASKS 63d):
+# app-wide request hooks, shipped with the tab whose History shows them.
+activity.install(blueprint)
 
 
 def _int_arg(name: str, default: int) -> int:

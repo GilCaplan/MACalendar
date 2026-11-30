@@ -453,7 +453,8 @@ def test_the_table_and_column_counts_are_current(all_prose):
     events = len(list(c.execute("PRAGMA table_info(events)")))
     todos = len(list(c.execute("PRAGMA table_info(todos)")))
 
-    words = {16: "sixteen", 19: "nineteen", 21: "twenty-one", 22: "twenty-two", 23: "twenty-three"}
+    words = {16: "sixteen", 19: "nineteen", 21: "twenty-one", 22: "twenty-two", 23: "twenty-three",
+             24: "twenty-four"}
     for name, text in all_prose.items():
         if "tables" not in text:
             continue
