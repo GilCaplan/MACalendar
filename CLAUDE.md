@@ -639,8 +639,8 @@ reading its fixed/broke pair.
 - **Two docs are GENERATED — never edit them by hand.** The API reference,
   after adding or changing an endpoint: `python scripts/gen_api_reference.py`.
   The code-size breakdown (`DOCUMENTATION/CODE_SIZE.md`) describes `main`
-  ONLY (Gil, 2026-11-30): `.github/workflows/code-size.yml` rewrites it after
-  each push to main. Never regenerate it on a branch — every PR that did
+  ONLY, refreshed once a day (Gil, 2026-11-30) by `.github/workflows/code-size.yml`,
+  with a History row per change. Never regenerate it on a branch — every PR that did
   conflicted with every other after each merge.
 - **The API reloads itself; nothing else does.** It runs with `--reload`, so
   editing anything under `assistant/` restarts it (tests, scripts and

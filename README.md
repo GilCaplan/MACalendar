@@ -477,9 +477,10 @@ python -m scripts.code_stats --write          # regenerate by hand
 python -m scripts.code_stats --check          # is it current?
 ```
 
-It describes `main` only. After each push to `main`,
-`.github/workflows/code-size.yml` regenerates it and commits it when the counts
-moved; branches and pull requests leave it alone, so they never conflict on it.
+It describes `main` only, refreshed once a day by
+`.github/workflows/code-size.yml` when the counts moved; each such refresh adds
+a dated row to its History table. Branches and pull requests leave it alone, so
+they never conflict on it.
 
 ## License
 
