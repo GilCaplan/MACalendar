@@ -72,6 +72,13 @@ class APIClient: ObservableObject {
         if !token.isEmpty && !onBackup {
             req.setValue(token, forHTTPHeaderField: "X-Session-Token")
         }
+        // WHICH device, on every request: History names the device behind an
+        // edit made by hand (TASKS 63d). The token proves the id; a server
+        // that never enrolled this phone shows it only as "iPhone".
+        if !Self.deviceID.isEmpty && !Self.deviceToken.isEmpty {
+            req.setValue(Self.deviceID, forHTTPHeaderField: "X-Device-Id")
+            req.setValue(Self.deviceToken, forHTTPHeaderField: "X-Device-Token")
+        }
     }
 
     /// While things are changing (a voice command just ran, an edit was saved) the
