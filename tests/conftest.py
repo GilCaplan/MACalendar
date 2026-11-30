@@ -667,6 +667,6 @@ def no_get_db_left_behind(request):
         held.append(f"{name}.get_db = {got!r}")
     if held:
         for name in [h.split(".get_db")[0] for h in held]:
-            setattr(sys.modules[name], "get_db", real)     # repair, so one leak is reported once
+            sys.modules[name].get_db = real     # repair, so one leak is reported once
         pytest.fail(f"{request.node.nodeid} left a stand-in get_db behind:\n" + "\n".join(held)
                     + "\nSteer assistant.db._db_instance instead of replacing get_db.")
