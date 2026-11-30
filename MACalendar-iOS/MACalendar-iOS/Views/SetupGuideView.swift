@@ -38,7 +38,7 @@ struct SetupGuideView: View {
             } else {
                 Section("Set it up") {
                     step(1, "Install the server on \(Hub.the)",
-                         "In Terminal, run this. It installs everything, asks a couple of questions, and puts MACalendar Server in your menu bar.")
+                         "In Terminal, run this. It installs everything, asks a couple of questions, and starts MACalendar Server.")
                     copyRow(Self.command)
                     Link("Or download the installer from GitHub", destination: URL(string: Self.repo)!)
                         .font(.callout)
@@ -51,7 +51,7 @@ struct SetupGuideView: View {
                          + "It lets the phone reach \(Hub.the) from anywhere, privately. On the same Wi-Fi you can skip it.")
                     Link("Get Tailscale", destination: URL(string: "https://tailscale.com/download")!).font(.callout)
                     step(4, "Pair this phone",
-                         "In \(Hub.the)'s menu bar: MACalendar Server ▸ Pair a phone, then scan the QR code with the "
+                         "On \(Hub.the), open MACalendar Server ▸ Pair a phone, then scan the QR code with the "
                          + "Camera. Or open Settings ▸ \(Hub.The) here and pick it from the list.")
                 }
             }

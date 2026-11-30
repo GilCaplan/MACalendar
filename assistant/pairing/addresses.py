@@ -37,11 +37,25 @@ def tailscale_ip() -> str | None:
     return None
 
 
+#: Interfaces this computer makes for its own containers and virtual machines
+#: (Docker, libvirt, VirtualBox, VMware, LXC, Podman, macOS's Internet
+#: Sharing bridge). Their addresses are private, so they used to be offered to
+#: the phone — the PC hub's QR and Servers & logs listed 172.17.0.1 and
+#: 192.168.122.1, which no other device can ever reach.
+_VIRTUAL = ("docker", "br-", "virbr", "veth", "vmnet", "vboxnet", "lxcbr", "lxdbr",
+            "podman", "cni", "flannel", "bridge", "vnic")
+
+
+def is_virtual(name: str) -> bool:
+    return str(name or "").lower().startswith(_VIRTUAL)
+
+
 def interface_ips() -> list[tuple[str, str]]:
     """``(ip, kind)`` for every usable IPv4 address, kind ``tailscale`` or ``lan``.
 
     Loopback and link-local (169.254, a cable with no DHCP) are left out:
-    nothing else can reach them.
+    nothing else can reach them. So are this computer's own virtual networks
+    (`is_virtual`), for the same reason.
     """
     try:
         import ifaddr
@@ -49,6 +63,8 @@ def interface_ips() -> list[tuple[str, str]]:
         return []
     out: list[tuple[str, str]] = []
     for adapter in ifaddr.get_adapters():
+        if is_virtual(getattr(adapter, "name", "")):
+            continue
         for ip in adapter.ips:
             if not isinstance(ip.ip, str):   # IPv6 comes as a tuple
                 continue

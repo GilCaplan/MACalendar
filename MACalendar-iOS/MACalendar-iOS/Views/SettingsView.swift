@@ -383,9 +383,10 @@ struct SettingsView: View {
                                 }
                             }
 
-                            Text("\(Hub.The)'s Tailscale address. Defaults to "
-                                 + AppSettings.defaultServerURL
-                                 + " — a bare IP, host:port or MagicDNS name all work.")
+                            // No "Defaults to <address>": that default was the
+                            // Mac's, shown under whichever server this is.
+                            Text("\(Hub.The)'s Tailscale address — a bare IP, "
+                                 + "host:port or MagicDNS name all work.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }

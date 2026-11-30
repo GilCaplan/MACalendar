@@ -202,3 +202,24 @@ def test_the_phone_may_pair_before_signing_in():
 def test_the_server_app_is_the_menu_bar_host():
     build = (ROOT / "scripts" / "build_apps.sh").read_text()
     assert "-m assistant.host\" true" in build
+
+
+def test_this_computers_own_virtual_networks_are_never_offered(monkeypatch):
+    """The PC hub offered the phone 172.17.0.1 (Docker) and 192.168.122.1
+    (libvirt): private, so they looked usable, and no other device can reach them."""
+    import sys
+    import types
+
+    from assistant.pairing import addresses
+
+    def adapter(name, ip):
+        return types.SimpleNamespace(name=name, ips=[types.SimpleNamespace(ip=ip)])
+    fake = types.SimpleNamespace(get_adapters=lambda: [
+        adapter("lo", "127.0.0.1"), adapter("wlp4s0", "192.168.1.148"),
+        adapter("tailscale0", "100.94.45.107"), adapter("docker0", "172.17.0.1"),
+        adapter("virbr0", "192.168.122.1"), adapter("br-3f2a", "172.18.0.1"),
+        adapter("vboxnet0", "192.168.56.1"), adapter("bridge100", "192.168.64.1"),
+        adapter("en0", "10.0.0.5")])
+    monkeypatch.setitem(sys.modules, "ifaddr", fake)
+    assert addresses.interface_ips() == [("192.168.1.148", "lan"), ("100.94.45.107", "tailscale"),
+                                         ("10.0.0.5", "lan")]
