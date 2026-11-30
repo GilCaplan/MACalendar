@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 import assistant.calendar_ui.styles as _styles
+from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.plain import plain, tip
 
 logger = logging.getLogger(__name__)
@@ -465,6 +466,8 @@ class DayCell(QWidget):
 
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(bg))
+        # The whole day by its kind (TASKS 78), over the stripe, under the pills.
+        day_tint.paint(painter, self.rect(), getattr(self, "_day_tint", ""), dark)
         if self._drag_hover:
             tint = QColor(BLUE)
             tint.setAlpha(70)
@@ -689,8 +692,14 @@ class MonthView(QWidget):
         from assistant.calendar_ui.occasion_ui import banners_between
         occasions = banners_between(self._cells[0].date, self._cells[-1].date) if self._cells else {}
 
+        tints = {}
+        if self._cells and day_tint.enabled(self._hebrew_config):
+            tints = day_tint.colors_for(self._cells[0].date, self._cells[-1].date,
+                                        self._hebrew_config.israel_holidays)
         for cell in self._cells:
             date_str = cell.date.isoformat()
+            cell._day_tint = tints.get(cell.date, "")
+            cell.update()
             cell.load_events(events_by_date.get(date_str, []))
             cell.load_todos(todos_by_date.get(date_str, []))
             cell._occasions = occasions.get(date_str, [])

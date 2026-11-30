@@ -653,6 +653,33 @@ def open_settings(self) -> None:
     shabbat_lines_cb.setChecked(bool(getattr(self._config.hebrew_calendar,
                                              "show_shabbat_times", True)))
     hebrew.addWidget(shabbat_lines_cb)
+    # TASKS 78: each kind of day tinted, the whole day, with its legend.
+    tint_days_cb = QCheckBox("Colour each day by its kind")
+    tint_days_cb.setObjectName("tint_days_cb")
+    tint_days_cb.setToolTip(
+        "Shabbat, chag, chol hamoed, fasts, festive days (Chanukah, Purim …)\n"
+        "and Israeli national days each get their own colour, the whole day.\n"
+        "Only how the day looks: booking is never blocked by it. Colours can\n"
+        "be changed in config.yaml (hebrew_calendar.day_colors).")
+    tint_days_cb.setChecked(bool(getattr(self._config.hebrew_calendar, "tint_days", True)))
+    hebrew.addWidget(tint_days_cb)
+    from assistant import observance as _ob
+    legend = QHBoxLayout()
+    legend.setSpacing(10)
+    for _kind, _words in _ob.DISPLAY_KINDS:
+        sw = QLabel()
+        sw.setFixedSize(12, 12)
+        sw.setStyleSheet(f"background: {_ob.day_colors()[_kind]}; border-radius: 3px;")
+        lab = QLabel(_words)
+        lab.setTextFormat(Qt.TextFormat.PlainText)
+        lab.setObjectName(f"day_kind_legend_{_kind}")
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        row.addWidget(sw)
+        row.addWidget(lab)
+        legend.addLayout(row)
+    legend.addStretch()
+    hebrew.addLayout(legend)
     # DEVQA Q59 (Gil, 2026-09-26): the rule is a master switch. The label says
     # what it does NOW — a one-off is added with a note, not refused.
     observance_cb = QCheckBox("Keep engine-made events off Shabbat && yom tov")
@@ -1712,6 +1739,7 @@ def open_settings(self) -> None:
         self._config.hebrew_calendar.show_holidays = hebrew_holidays_cb.isChecked()
         self._config.hebrew_calendar.israel_holidays = hebrew_israel_cb.isChecked()
         self._config.hebrew_calendar.show_shabbat_times = shabbat_lines_cb.isChecked()
+        self._config.hebrew_calendar.tint_days = tint_days_cb.isChecked()
         # Persist — one section-scoped, comment-preserving write
         # (assistant/config_store). Each setting names its section, so a
         # `rate:` under tts can never clobber a rate elsewhere, and keys
@@ -1766,7 +1794,8 @@ def open_settings(self) -> None:
                 "hebrew_calendar": {"display_mode": hebrew_mode_combo.currentData(),
                                     "show_holidays": hebrew_holidays_cb.isChecked(),
                                     "israel_holidays": hebrew_israel_cb.isChecked(),
-                                    "show_shabbat_times": shabbat_lines_cb.isChecked()},
+                                    "show_shabbat_times": shabbat_lines_cb.isChecked(),
+                                    "tint_days": tint_days_cb.isChecked()},
                 # Read by observance.is_enabled() in the API process, which
                 # loads config.yaml itself — nothing to apply in-memory here.
                 "observance": {"enabled": observance_cb.isChecked()},
