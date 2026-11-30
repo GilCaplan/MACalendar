@@ -2293,8 +2293,13 @@ offline replays never are. `test_event_category_pick`.
 share a colour, hand-picked colours are never overridden; overlapping events
 stack like binders.
 **Where:** `assistant/actions/calendar/categories.py`; stacking Mac-side in the
-views + iOS `Features/Calendar/EventStacking.swift`; category registry
-`~/.assistant_tools/categories.json`.
+views + iOS `Features/Calendar/EventStacking.swift`. What the user changed
+over the built-ins is rows in their calendar file since 2026-11-30 (DEVQA Q99,
+`db/categories.py`, a pydantic `CategoryRow` checking every row in and out),
+so it reaches the backup like the events it colours. A `categories.json` (the
+old store, or a fixture a board points `MACALENDAR_CATEGORIES` at) is taken
+in when it appears or changes, exactly once, and never written or moved; a
+replica never takes its own in, its rows come from the hub.
 **Renaming moves the label** (2026-09-14): renaming is how a manual add gets
 fixed — book "meeting", correct it to "gym" — and the category used to keep
 describing the typo, and with it the colour. `update_event` reclassifies when

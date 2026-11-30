@@ -31,9 +31,10 @@ _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 
 
 @pytest.fixture(autouse=True)
-def _scratch(tmp_path, monkeypatch):
-    """A scratch config.yaml (a copy of the example, so AppConfig loads) and a
-    scratch categories.json, and both caches emptied either side."""
+def _scratch(tmp_path, monkeypatch, fresh_calendar):
+    """A scratch config.yaml (a copy of the example, so AppConfig loads), a
+    calendar of the test's own (categories are rows there, DEVQA Q99) and a
+    categories.json path no file is at yet, and both caches emptied either side."""
     cfg = tmp_path / "config.yaml"
     shutil.copyfile(os.path.join(_REPO, "config.example.yaml"), cfg)
     monkeypatch.setenv("MACALENDAR_CONFIG", str(cfg))
@@ -172,7 +173,7 @@ def test_fields_survive_alongside_keywords_colours_and_removed(_scratch):
     cat.upsert("Volunteering", default_minutes=120)
     cat.upsert("Work", chain_gap_minutes=5)
 
-    stored = json.load(open(cat.CATEGORIES_PATH))
+    stored = cat._store().category_doc()
     assert "Travel" in stored["removed"], "the removed list was lost"
     vol = cat.get("Volunteering")
     assert vol["keywords"] == ["soup kitchen"] and vol["color"] == "#112233"
@@ -195,7 +196,7 @@ def test_fields_survive_alongside_keywords_colours_and_removed(_scratch):
 def test_upsert_refuses_bad_minutes_and_writes_nothing(_scratch, field, value):
     with pytest.raises(ValueError):
         cat.upsert("Fitness", **{field: value})
-    assert not os.path.exists(cat.CATEGORIES_PATH)
+    assert cat._store().category_doc() == {"categories": [], "removed": []}
 
 
 def test_a_hand_edited_out_of_range_value_reads_as_absent(_scratch):

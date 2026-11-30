@@ -58,7 +58,7 @@ def app():
 
 
 @pytest.fixture
-def scratch(tmp_path, monkeypatch):
+def scratch(tmp_path, monkeypatch, fresh_calendar):
     cfg = tmp_path / "config.yaml"
     shutil.copyfile(os.path.join(_REPO, "config.example.yaml"), cfg)
     monkeypatch.setenv("MACALENDAR_CONFIG", str(cfg))

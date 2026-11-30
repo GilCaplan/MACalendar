@@ -18,6 +18,9 @@ from assistant.db.schema import (
     _CREATE_ACTIVITY_TABLE,
     _CREATE_ASSIGNMENTS_TABLE,
     _CREATE_CALENDAR_SOURCES_TABLE,
+    _CREATE_CATEGORIES_TABLE,
+    _CREATE_CATEGORY_IMPORTS_TABLE,
+    _CREATE_CATEGORY_REMOVED_TABLE,
     _CREATE_COUNTER_PAYOUTS_TABLE,
     _CREATE_COUNTER_PRESSES_TABLE,
     _CREATE_COUNTERS_TABLE,
@@ -142,6 +145,9 @@ and the client-token lookups every area's creates share."""
             conn.execute(_CREATE_TAG_SUGGESTION_STATE_TABLE)
             self._add_columns(conn, "tag_suggestion_state", _TAG_SUGGESTION_MIGRATIONS)
             conn.execute(_CREATE_ACTIVITY_TABLE)
+            conn.execute(_CREATE_CATEGORIES_TABLE)
+            conn.execute(_CREATE_CATEGORY_REMOVED_TABLE)
+            conn.execute(_CREATE_CATEGORY_IMPORTS_TABLE)
             for stmt in _CREATE_INDEXES.strip().splitlines():
                 stmt = stmt.strip()
                 if stmt:
