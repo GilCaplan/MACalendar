@@ -108,6 +108,7 @@ struct SettingsView: View {
               if fold.isOpen("Calendar") {
                 row("Appearance", "paintbrush", .orange, appearanceSummary) { appearancePage }
                 row("Events", "clock", .blue, eventsSummary) { eventsPage }
+                row("Tasks", "checklist", .blue, tasksSummary) { tasksPage }
                 row("Hebrew & Shabbat", "calendar.badge.clock", .indigo, hebrewSummary) { hebrewPage }
                 row("Occasions", "gift", .pink, "Birthdays, yahrzeits…") { OccasionsSettingsView() }
                 row("Event colours", "paintpalette", .pink, "Categories") { CategoriesView() }
@@ -261,6 +262,7 @@ struct SettingsView: View {
         switch page {
         case .appearance:    appearancePage
         case .events:        eventsPage
+        case .tasks:         tasksPage
         case .hebrew:        hebrewPage
         case .occasions:     OccasionsSettingsView()
         case .colours:       CategoriesView()
@@ -305,6 +307,7 @@ struct SettingsView: View {
         "\(settings.theme.capitalized) · \(settings.defaultCalendarView.capitalized)"
     }
     private var eventsSummary: String { "\(settings.eventLengthMinutes) min" }
+    private var tasksSummary: String { settings.secondTag ? "Second tag on" : "One tag" }
     private var hebrewSummary: String {
         settings.hebrewDisplayMode == "english" ? (settings.showHolidays ? "Holidays" : "Off")
             : settings.hebrewDisplayMode.capitalized
@@ -699,6 +702,36 @@ struct SettingsView: View {
             }
     }
 
+    /// A to-do's second tag (DEVQA Q100, Gil: "make sure intuitive where the
+    /// switch is"): the switch, and how sure it must be right beneath it.
+    private var tasksPage: some View {
+        SettingsPage("Tasks") {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: $settings.secondTag) {
+                    Label("Add a second tag when another one fits on its own", systemImage: "tag")
+                }
+                .onChange(of: settings.secondTag) { v in
+                    Task { await api.patchShared(["todo": ["second_tag": v]]) }
+                }
+                Stepper(value: $settings.secondTagPercent, in: 30...99, step: 5) {
+                    HStack {
+                        Text("How sure it must be")
+                        Spacer()
+                        Text("\(settings.secondTagPercent) %").foregroundColor(.secondary)
+                    }
+                }
+                .disabled(!settings.secondTag)
+                .padding(.leading, 28)
+                .onChange(of: settings.secondTagPercent) { v in
+                    Task { await api.patchShared(["todo": ["second_tag_threshold": Double(v) / 100]]) }
+                }
+                Text("Every to-do keeps its main tag. A second is added only when that tag alone scores this high, judged without the first. Higher = fewer second tags.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+
     private var eventsPage: some View {
         SettingsPage("Events") {
                         VStack(alignment: .leading, spacing: 12) {
@@ -1010,6 +1043,8 @@ struct SettingsView: View {
         if shared.hideCompletedTasks != settings.hideCompletedTasks {
             settings.hideCompletedTasks = shared.hideCompletedTasks
         }
+        if let v = shared.secondTag, v != settings.secondTag { settings.secondTag = v }
+        if let v = shared.secondTagPercent, v != settings.secondTagPercent { settings.secondTagPercent = v }
         if shared.speakReplies != settings.speakReplies {
             settings.speakReplies = shared.speakReplies
         }
@@ -1660,13 +1695,14 @@ private struct ConnectionStatusCard: View {
 /// every page a row opens can be found, and every entry opens a real page.
 enum SettingsSearch {
     enum Page: CaseIterable {
-        case appearance, events, hebrew, occasions, colours, calendars, notifications, tabs
+        case appearance, events, tasks, hebrew, occasions, colours, calendars, notifications, tabs
         case voice, review, vocabulary, lexicon, tips, howItRuns, yourMac, servers, egg, account
 
         var name: String {
             switch self {
             case .appearance: return "Appearance"
             case .events: return "Events"
+            case .tasks: return "Tasks"
             case .hebrew: return "Hebrew & Shabbat"
             case .occasions: return "Occasions"
             case .colours: return "Event colours"
@@ -1690,6 +1726,7 @@ enum SettingsSearch {
             switch self {
             case .appearance: return "paintbrush"
             case .events: return "clock"
+            case .tasks: return "checklist"
             case .hebrew: return "calendar.badge.clock"
             case .occasions: return "gift"
             case .colours: return "paintpalette"
@@ -1712,7 +1749,7 @@ enum SettingsSearch {
         var tint: Color {
             switch self {
             case .appearance: return .orange
-            case .events: return .blue
+            case .events, .tasks: return .blue
             case .hebrew: return .indigo
             case .occasions, .colours, .egg: return .pink
             case .calendars: return .green
@@ -1747,6 +1784,8 @@ enum SettingsSearch {
         ("Font sizes", .appearance, "text size month week day tasks bigger smaller"),
 
         ("Events", .events, "event defaults"),
+        ("Tasks", .tasks, "to-do tags second tag threshold how sure"),
+        ("Second tag", .tasks, "tags label classify two tags secondary"),
         ("Default length", .events, "event duration minutes how long"),
         ("Gap between chained events", .events, "chain break spacing minutes"),
         ("Repeating events stop after", .events, "recurring series end default repeat"),
