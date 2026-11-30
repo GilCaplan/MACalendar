@@ -610,6 +610,17 @@ class UpdateConfig(BaseModel):
     iphone_device_id: str = ""      # devicectl device id
 
 
+class HistoryConfig(BaseModel):
+    """How long History keeps what was done by hand or by upload (TASKS 63d).
+    Commands are the command memory's and keep its own retention."""
+    keep_days: int = 365
+
+    @field_validator("keep_days")
+    @classmethod
+    def _bounded(cls, v: int) -> int:
+        return max(7, min(int(v), 3650))
+
+
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
     stt_engine: Literal["whisper", "mlx", "google"] = "whisper"
@@ -655,6 +666,7 @@ class AppConfig(BaseModel):
     jude: JudeConfig = JudeConfig()
     device: DeviceConfig = DeviceConfig()
     update: UpdateConfig = UpdateConfig()
+    history: HistoryConfig = HistoryConfig()
 
     @field_validator("confirmation_level")
     @classmethod
