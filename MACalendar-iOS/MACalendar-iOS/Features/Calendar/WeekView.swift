@@ -69,7 +69,8 @@ struct WeekView: View {
                                 isSelected: Calendar.current.isDate(day, inSameDayAs: selectedDate),
                                 isToday: Calendar.current.isDateInToday(day),
                                 holidays: holidaysForDay(day),
-                                occasions: occasions.filter { $0.date == ISO8601DateFormatter.yyyyMMdd.string(from: day) }
+                                occasions: occasions.filter { $0.date == ISO8601DateFormatter.yyyyMMdd.string(from: day) },
+                                dueTodos: CalendarTodos.due(on: ISO8601DateFormatter.yyyyMMdd.string(from: day)).count
                             )
                             .frame(width: colW)
                             .contentShape(Rectangle())
@@ -251,6 +252,9 @@ private struct WeekDayHeader: View {
     var isToday: Bool
     var holidays: [Holiday] = []
     var occasions: [OccasionBanner] = []
+    /// Open to-dos due this day with no event (TASKS 70): a count, the
+    /// column is too narrow for titles; the day view lists them.
+    var dueTodos: Int = 0
 
     private var label: String {
         let f = DateFormatter()
@@ -295,6 +299,12 @@ private struct WeekDayHeader: View {
                     .foregroundColor(o.uiColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
+            }
+            if dueTodos > 0 {
+                Text("⊙ \(dueTodos)")
+                    .font(.system(size: 8))
+                    .foregroundColor(.secondary)
+                    .accessibilityLabel("\(dueTodos) to-do\(dueTodos == 1 ? "" : "s") due")
             }
         }
     }

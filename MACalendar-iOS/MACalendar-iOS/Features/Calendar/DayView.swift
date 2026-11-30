@@ -10,6 +10,8 @@ struct DayView: View {
     @State private var holidays: [Holiday] = []
     /// Birthdays, anniversaries, parasha … (Occasions.swift, Q73)
     @State private var occasions: [OccasionBanner] = []
+    /// Open to-dos due this day that have no event (TASKS 70).
+    @State private var dueTodos: [Todo] = []
     @State private var editingOccasion: Occasion?
     @State private var holyWindows: [HolyWindow] = []
     @State private var selected: CalendarEvent?
@@ -33,7 +35,8 @@ struct DayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if settings.hebrewDisplayMode != "english" || !holidays.isEmpty || !occasions.isEmpty {
+            if settings.hebrewDisplayMode != "english" || !holidays.isEmpty || !occasions.isEmpty
+                || !dueTodos.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     if settings.hebrewDisplayMode != "english" {
                         Text(HebrewDateFormatting.fullString(for: date))
@@ -64,6 +67,16 @@ struct DayView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint(o.editable ? "Opens it to edit" : "")
+                    }
+                    ForEach(dueTodos) { t in
+                        Button { CalendarTodos.open(t) } label: {
+                            Text("⊙ \(t.ownerPrefix)\(t.title)")
+                                .font(.caption)
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows it in Tasks")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -219,6 +232,7 @@ struct DayView: View {
 
     private func load() {
         let targetDate = date          // capture before entering the Task
+        dueTodos = CalendarTodos.due(on: DateFormatter.isoDay.string(from: targetDate))
         loadGeneration += 1
         let mine = loadGeneration
         Task {
