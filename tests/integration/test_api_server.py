@@ -429,7 +429,6 @@ def test_calendar_sync_stays_idempotent_across_runs(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_api_key_enforced_when_configured(tmp_path, monkeypatch, sample_config):
-    import assistant.db as db_module
     from assistant.config import ApiConfig
 
     guarded_config = sample_config.model_copy(update={"api": ApiConfig(key="secret123")})
