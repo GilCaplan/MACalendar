@@ -542,6 +542,23 @@ The link began that morning stored as `source='linked_event'`, and
 `tests/unit/test_linked_todo.py`, and `test_link_ui_mac.py`, which drives the
 controls with real clicks; the repeating case is `test_repeating_todo.py`.
 
+**What is still missing (TASKS 70, audited 2026-11-30 against the code).**
+Rename, move, re-date and delete already carry across. Four gaps remain, in
+the order they are being closed:
+
+1. **The Mac draws a linked pair twice.** The month, week and day views draw
+   every dated to-do as its own pill (`get_todos` by `due_date`), linked ones
+   included, so the day shows the event and a second "⊙" pill for the same
+   thing. A linked to-do should be shown ON its event, not beside it.
+2. **Ticking the to-do does not show on the event.** By design it leaves the
+   event booked; but neither app marks the event done, so the calendar cannot
+   tell a finished thing from a pending one.
+3. **No one tap between the two.** The Mac's task menu shows the linked event
+   as a disabled line; the phone's task menu has no "Open event", and the event
+   sheet's to-do opens the Tasks tab rather than that to-do.
+4. **The phone's calendar shows no to-dos.** The Mac draws each dated to-do on
+   its day; the phone's Month, Week and Day views draw events only.
+
 ### Tasks / to-dos
 **What:** Two lists (Today, General) with priorities, due dates, notes,
 attachments, quantities ("pasta ×5") and subtasks.
