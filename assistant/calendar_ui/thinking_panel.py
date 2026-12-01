@@ -2171,6 +2171,11 @@ class ThinkingPanel(QFrame):
         QuickFixDialog(word, self.window()).exec()
 
     def _on_feedback(self, result: dict, value: str) -> None:
+        if result.get("server"):
+            # Read by the hub (one brain, 2026-12-01): its memory_id is the
+            # HUB's, and the same number here would be some other command.
+            self._feedback_to(result["server"], int(result["memory_id"]), value)
+            return
         try:
             from assistant.intent.memory import get_memory
             get_memory().set_feedback(int(result["memory_id"]), value)
@@ -2178,6 +2183,24 @@ class ThinkingPanel(QFrame):
             # The person's verdict on a command is lost if this fails (TASKS 58).
             logger.warning("Could not save feedback %r on command %r", value,
                            result.get("memory_id"), exc_info=True)
+
+    @staticmethod
+    def _feedback_to(server: str, memory_id: int, value: str) -> None:
+        """The verdict, to the server that read the command, off the UI thread."""
+        import threading
+
+        def _post() -> None:
+            try:
+                import requests
+
+                from assistant.config import load_config
+                key = getattr(load_config().sync, "api_key", "") or ""
+                requests.post(f"{server}/memory/{memory_id}/feedback", json={"feedback": value},
+                              headers={"X-API-Key": key} if key else {}, timeout=(3, 10)).raise_for_status()
+            except Exception:  # noqa: BLE001 — TASKS 58: never lose it silently
+                logger.warning("Could not send feedback %r on command %r to %s", value,
+                               memory_id, server, exc_info=True)
+        threading.Thread(target=_post, daemon=True, name="feedback-to-hub").start()
 
     # ------------------------------------------------------------ presence
 

@@ -628,47 +628,81 @@ class Pipeline:
         if self._trace_run:
             payload["trace_run"] = self._trace_run
 
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/voice/text",
-            data=_json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json",
-                     # The token proves the id was ISSUED, not invented. Without
-                     # it the request still works — it is isolated rather than
-                     # refused — so an un-enrolled Mac degrades, never breaks.
-                     **({"X-Device-Token": _dev_token} if _dev_token else {})},
-            method="POST",
-        )
+        # ONE BRAIN (Gil, 2026-12-01). On a replica the hub reads the command
+        # whenever it can be reached, as it does the phone's, so every command
+        # is read, remembered and learned from in one place; this Mac's own
+        # engine is the fallback for when the hub cannot be reached at all.
+        from assistant import client_route, magic_words
+        hub = client_route.hub_for_commands(self.config)
         key = getattr(self.config.api, "key", None)
-        if key:
-            req.add_header("X-API-Key", key)
-        # WHO is speaking at the Mac: the API binds its user from this (Q65)
-        from assistant.users import local_session as _ls
-        for _k, _v in _ls.headers().items():
-            req.add_header(_k, _v)
+        self._brain = None
+        data = None
+        if hub:
+            hub_key = getattr(self.config.sync, "api_key", "") or ""
+            hub_id, hub_token = client_route.hub_identity(hub, hub_key)
+            _wait = magic_words.wait_begin()
+            try:
+                data = client_route.post(hub, "/voice/text", {**payload, "device_id": hub_id},
+                                         api_key=hub_key, device_token=hub_token)
+                self._brain = hub
+                client_route.mirror_trace(hub, data, self._trace_run)
+            except client_route.Unreachable as e:
+                logger.info("The hub is not reachable (%s); this Mac reads the command", e)
+                data = None
+            except Exception as e:  # noqa: BLE001 — sent, but no answer: never resend
+                logger.error("The hub took the command but its answer did not arrive: %s", e)
+                msg = ("I sent that to the main computer, but its answer didn't arrive. "
+                       "Check the calendar before saying it again.")
+                self._tts.speak(msg)
+                self._set_status(STATUS_ERROR, "No answer from the main computer")
+                trace.step(ERROR, "No answer from the hub", str(e)[:200], ok=False)
+                self._trace_result(transcript=transcript, message=msg)
+                self._phase = STATUS_IDLE
+                return False
+            finally:
+                magic_words.wait_end(_wait)
 
-        # The loading screen (TASKS 48): a command that runs long shows the
-        # user's loader in the middle of the screen, as the phone does.
-        from assistant import magic_words
-        _wait = magic_words.wait_begin()
-        try:
-            with urllib.request.urlopen(req, timeout=180) as r:
-                data = _json.loads(r.read().decode())
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            # The launcher starts both processes, so this means the API died or
-            # never came up. Say so plainly rather than failing silently — the
-            # GUI cannot do the work itself any more, and pretending otherwise
-            # is how you get two implementations again.
-            logger.error("Cannot reach the assistant API on port %d: %s", port, e)
-            msg = ("I can't reach the assistant service. "
-                   "Restart it with Launch Calendar.command.")
-            self._tts.speak(msg)
-            self._set_status(STATUS_ERROR, "Assistant service unreachable")
-            trace.step(ERROR, "Service unreachable", f"port {port}: {e}", ok=False)
-            self._trace_result(transcript=transcript, message=msg)
-            self._phase = STATUS_IDLE
-            return False
-        finally:
-            magic_words.wait_end(_wait)
+        if data is None:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/voice/text",
+                data=_json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json",
+                         # The token proves the id was ISSUED, not invented. Without
+                         # it the request still works — it is isolated rather than
+                         # refused — so an un-enrolled Mac degrades, never breaks.
+                         **({"X-Device-Token": _dev_token} if _dev_token else {})},
+                method="POST",
+            )
+            if key:
+                req.add_header("X-API-Key", key)
+            # WHO is speaking at the Mac: the API binds its user from this (Q65)
+            from assistant.users import local_session as _ls
+            for _k, _v in _ls.headers().items():
+                req.add_header(_k, _v)
+
+            # The loading screen (TASKS 48): a command that runs long shows the
+            # user's loader in the middle of the screen, as the phone does.
+            from assistant import magic_words
+            _wait = magic_words.wait_begin()
+            try:
+                with urllib.request.urlopen(req, timeout=180) as r:
+                    data = _json.loads(r.read().decode())
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                # The launcher starts both processes, so this means the API died or
+                # never came up. Say so plainly rather than failing silently — the
+                # GUI cannot do the work itself any more, and pretending otherwise
+                # is how you get two implementations again.
+                logger.error("Cannot reach the assistant API on port %d: %s", port, e)
+                msg = ("I can't reach the assistant service. "
+                       "Restart it with Launch Calendar.command.")
+                self._tts.speak(msg)
+                self._set_status(STATUS_ERROR, "Assistant service unreachable")
+                trace.step(ERROR, "Service unreachable", f"port {port}: {e}", ok=False)
+                self._trace_result(transcript=transcript, message=msg)
+                self._phase = STATUS_IDLE
+                return False
+            finally:
+                magic_words.wait_end(_wait)
 
         message = data.get("message") or ""
         actions = data.get("actions") or []
@@ -903,10 +937,24 @@ class Pipeline:
     def _answer_create_confirm(self, token: str, accept: bool,
                                port: int, key: str | None) -> dict:
         """POST the verdict to /voice/confirm. The server owns the creating —
-        the GUI must not grow a second create path (the pipeline.py rule)."""
+        the GUI must not grow a second create path (the pipeline.py rule).
+        To the server that READ the command: its confirm token is that
+        server's own."""
         import json as _json
         import urllib.error
         import urllib.request
+
+        if getattr(self, "_brain", None):
+            from assistant import client_route
+            try:
+                return client_route.post(self._brain, "/voice/confirm",
+                                         {"confirm_token": token, "accept": accept},
+                                         api_key=getattr(self.config.sync, "api_key", "") or "",
+                                         timeout=30)
+            except Exception as e:  # noqa: BLE001 — the box's answer did not arrive
+                logger.error("Could not answer the hub's confirmation: %s", e)
+                return {"ok": False, "accepted": accept, "created": [], "refresh": "",
+                        "message": "I couldn't reach the main computer to do that."}
 
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/voice/confirm",
