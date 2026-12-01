@@ -102,12 +102,17 @@ class Replica:
         finally:
             conn.close()
 
-    def pull(self) -> int:
-        """Bring in the hub's changes. Returns how many rows changed here."""
+    def pull(self, wait: float = 0) -> int:
+        """Bring in the hub's changes. Returns how many rows changed here.
+        `wait`: let the hub hold the first answer until it has something new
+        (at most that many seconds); later pages of a long answer never wait."""
         n = 0
         while True:
             since = self.cursor()
             q = f"/sync/pull?replica={quote(self.name)}" + (f"&since={since}" if since is not None else "")
+            if wait and since is not None:
+                q += f"&wait={wait:g}"
+                wait = 0
             q += "".join(f"&url={quote(u, safe='')}" for u in self.urls)
             reply = self.transport("GET", q, None)
             n += self._apply(reply)
@@ -251,6 +256,8 @@ def _created(r: dict):
 # ----------------------------------------------------------------------
 
 THREAD_NAME = "macalendar-replica-sync"
+#: How long a pull lets the hub hold it while nothing changes (the hub caps it at 55).
+PULL_WAIT = 50.0
 _started = False
 _lock = threading.Lock()
 status: dict = {"hub": "", "ok": None, "last_ok": None, "error": "", "pending": 0}
@@ -264,7 +271,13 @@ def http_transport(hub: str, api_key: str = "", timeout: float = 10) -> Transpor
     headers = {"X-API-Key": api_key} if api_key else {}
 
     def call(method: str, path: str, body: dict | None) -> dict:
-        r = requests.request(method, base + path, json=body, headers=headers, timeout=timeout)
+        # A pull that asks the hub to wait gets that long on top of the usual timeout.
+        from urllib.parse import parse_qs, urlsplit
+        try:
+            waits = float(parse_qs(urlsplit(path).query).get("wait", ["0"])[0])
+        except ValueError:
+            waits = 0.0
+        r = requests.request(method, base + path, json=body, headers=headers, timeout=timeout + waits)
         r.raise_for_status()
         return r.json()
     return call
@@ -274,21 +287,55 @@ def start_background(cfg) -> bool:
     """Run push/pull forever for the calendar this process serves by default.
 
     Started whether or not `sync.hub` is set: it idles until it is, and the
-    config is re-read every tick, so pointing a machine at a hub (or back)
-    needs no restart."""
+    config is re-read each cycle (at most twice a minute when sending), so
+    pointing a machine at a hub (or back) needs no restart."""
     global _started
     with _lock:
         if _started:
             return False
         _started = True
 
-    def _loop() -> None:
-        import socket
+    # Two loops (2026-12-01, Gil: "sync only after some action"). SENDING
+    # looks at this machine's own outbox once a second, a local read with no
+    # network unless something is waiting. RECEIVING keeps one pull open that
+    # the hub answers the moment it has something new (or after PULL_WAIT
+    # with nothing), so an idle Mac asks about once a minute, not every 3 s.
+    from assistant.config import load_config
+    from assistant.db import get_db
 
-        from assistant.config import load_config
-        from assistant.db import get_db
+    def _replica(c, urls) -> Replica:
+        import socket
+        return Replica(get_db().path, c.sync.replica_name or socket.gethostname(),
+                       http_transport(c.sync.hub, c.sync.api_key), urls=urls)
+
+    def _failed(c, e) -> None:
+        if status.get("ok") is not False or status.get("error") != str(e)[:200]:
+            logger.warning("sync: hub %s unreachable (%s) — working from this Mac's copy", c.sync.hub, e)
+        status.update(ok=False, error=str(e)[:200])
+
+    def _send() -> None:
+        c, read_at, backoff = None, 0.0, 1.0
+        while True:
+            if c is None or time.time() - read_at > 30:   # config: twice a minute, not every tick
+                c, read_at = load_config(), time.time()
+            if not c.sync.hub:
+                time.sleep(5)
+                continue
+            try:
+                rep = _replica(c, [])
+                if rep.cursor() is not None and rep.pending():
+                    rep.push()
+                    status.update(pending=rep.pending())
+                backoff = 1.0
+                time.sleep(1.0)
+            except Exception as e:  # noqa: BLE001 — the loop must outlive the hub being away
+                _failed(c, e)
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 60.0)
+
+    def _receive() -> None:
         from assistant.pairing.addresses import candidate_urls
-        backoff, last_pull = 1.0, 0.0
+        backoff = 1.0
         urls, urls_at = [], 0.0
         while True:
             c = load_config()
@@ -301,8 +348,7 @@ def start_background(cfg) -> bool:
                 except Exception:  # noqa: BLE001 — no address is no reason to stop syncing
                     urls = []
                 urls_at = time.time()
-            rep = Replica(get_db().path, c.sync.replica_name or socket.gethostname(),
-                          http_transport(c.sync.hub, c.sync.api_key), urls=urls)
+            rep = _replica(c, urls)
             status["hub"] = c.sync.hub
             try:
                 if rep.cursor() is None:
@@ -311,23 +357,22 @@ def start_background(cfg) -> bool:
                     status.update(ok=False, error="first sync not done — run `python -m assistant.sync reconcile`")
                     time.sleep(30)
                     continue
-                pushed = rep.push() if rep.pending() else 0
-                if pushed or time.time() - last_pull >= c.sync.pull_seconds:
-                    rep.pull()
-                    last_pull = time.time()
+                t0 = time.monotonic()
+                got = rep.pull(wait=PULL_WAIT)
                 if not status.get("ok"):
                     logger.info("sync: in step with %s", c.sync.hub)
                 status.update(ok=True, last_ok=time.time(), error="", pending=rep.pending())
                 backoff = 1.0
-                time.sleep(1.0)
+                if not got and time.monotonic() - t0 < 1.0:
+                    # An older hub answers at once instead of waiting: keep its old pace.
+                    time.sleep(c.sync.pull_seconds)
             except Exception as e:  # noqa: BLE001 — the loop must outlive the hub being away
-                if status.get("ok") is not False or status.get("error") != str(e)[:200]:
-                    logger.warning("sync: hub %s unreachable (%s) — working from this Mac's copy", c.sync.hub, e)
-                status.update(ok=False, error=str(e)[:200])
+                _failed(c, e)
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 60.0)
 
-    threading.Thread(target=_loop, daemon=True, name=THREAD_NAME).start()
+    threading.Thread(target=_send, daemon=True, name=THREAD_NAME + "-send").start()
+    threading.Thread(target=_receive, daemon=True, name=THREAD_NAME).start()
     if cfg.sync.hub:
         logger.info("Replica sync started → %s", cfg.sync.hub)
     return True

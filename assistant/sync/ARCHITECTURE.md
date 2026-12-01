@@ -24,13 +24,21 @@ insert/update/delete triggers writing `(table, id, op, origin)` into
 the window uses, the engine, cascades — and a method written next month.
 The log is STATE-based: whoever reads an entry reads the row as it is now.
 
-- **Replica → hub.** The log is the outbox. The loop (`replica.py`, a thread in
-  the Mac's `assistant.api`) checks it every second and pushes what is there.
-  The hub applies it in one transaction under the replica's name (`origin`).
-- **Hub → replica.** The hub's log is the feed. The replica pulls everything
-  after its cursor every `pull_seconds` (and right after a push), minus rows
-  whose last change came from itself. It applies them with `mute` set so they
-  are not queued to go back up.
+- **Replica → hub.** The log is the outbox. The SEND loop (`replica.py`, a
+  thread in the Mac's `assistant.api`) looks at it every second, a local read,
+  and pushes only when something is there. The hub applies it in one
+  transaction under the replica's name (`origin`).
+- **Hub → replica.** The hub's log is the feed. The RECEIVE loop keeps one
+  `GET /sync/pull?wait=50` open: the hub holds it until its log has an entry
+  after the replica's cursor that the replica did not make (it looks every
+  half second, locally), then answers with those rows; with nothing new it
+  answers empty after the wait. So an idle Mac asks about once a minute and
+  hears of a change at once (Gil, 2026-12-01: "only after some action").
+  A hub too old to wait answers at once, and the loop falls back to
+  `pull_seconds`. Rows are applied with `mute` set so they are not queued to
+  go back up.
+- **The phone** keeps one `GET /changes?token=<last>&wait=50` open the same
+  way while the app is in front, and reloads when the token moves.
 - **Push before pull, always.** A row edited here and not yet sent is skipped
   by a pull: the local edit goes up next and wins.
 

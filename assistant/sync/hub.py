@@ -55,6 +55,27 @@ def replicas(conn: sqlite3.Connection, now: float | None = None) -> list[dict]:
             for r in conn.execute(f"SELECT * FROM {REPLICAS} WHERE seen >= ? ORDER BY seen DESC", (cutoff,))]
 
 
+#: The longest a pull or a /changes may wait for a change, in seconds: under
+#: every client's timeout, so an idle wait ends as an empty answer, not an error.
+MAX_WAIT = 55.0
+#: How often a waiting request looks at its own database (local, no network).
+WAIT_STEP = 0.5
+
+
+def wait_for_change(conn: sqlite3.Connection, since: int, replica: str, wait: float) -> None:
+    """Hold until the log has an entry after `since` that this replica did not
+    make, or `wait` seconds pass (Gil, 2026-12-01: sync after something changes,
+    not on a timer). A replica then asks about once a minute while nothing
+    happens, and hears of a change within WAIT_STEP of it."""
+    deadline = time.monotonic() + max(0.0, min(float(wait), MAX_WAIT))
+    while True:
+        hit = conn.execute(f"SELECT 1 FROM {cl.LOG} WHERE seq > ? AND origin != ? LIMIT 1",
+                           (since, replica)).fetchone()
+        if hit is not None or time.monotonic() >= deadline:
+            return
+        time.sleep(WAIT_STEP)
+
+
 def pull(conn: sqlite3.Connection, since: int | None, replica: str) -> dict:
     """Changes after `since`, newest state of each row, minus the replica's own.
 
