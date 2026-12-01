@@ -8,6 +8,7 @@ struct SettingsView: View {
     @EnvironmentObject var api: APIClient
     @ObservedObject private var visibility = FeatureVisibility.shared
     @ObservedObject private var fold = SettingsFold.shared
+    @AppStorage("playgroundBuiltins") private var playgroundBuiltins = false
     @State private var healthStatus: String? = nil
     @State private var checking = false
     @State private var assistantNote: String?
@@ -916,6 +917,19 @@ struct SettingsView: View {
                             if let refusal = visibility.lastRefusal {
                                 Text(refusal).font(.caption).foregroundColor(.orange)
                             }
+                            // T9: the built-in tabs rebuilt as descriptions, each a
+                            // second tab beside the real one, until each matches.
+                            Toggle(isOn: $playgroundBuiltins) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Try the described tabs")
+                                    Text("Each built-in tab drawn from its description, beside the real one.")
+                                        .font(.caption).foregroundColor(.secondary)
+                                }
+                            }
+                            .onChange(of: playgroundBuiltins) { on in
+                                PlaygroundStore.shared.setUseBuiltinDescriptions(on)
+                            }
+                            .accessibilityIdentifier("playground-builtins-toggle")
                             Text("Switched on and off on \(Hub.the) too — this "
                                  + "applies here straight away and travels when "
                                  + "\(Hub.the) is reachable.")

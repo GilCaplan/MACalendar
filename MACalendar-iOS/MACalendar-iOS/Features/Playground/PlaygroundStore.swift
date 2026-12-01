@@ -7,7 +7,10 @@ import SwiftUI
 /// draws on a train exactly as it did at home.
 ///
 /// Two kinds of description, one list (DECISION.md, "The end state"):
-/// built-in tabs ship inside the app (`Playground/*.json` in the bundle, read
+/// built-in tabs ship inside the app (`builtin/*.json` in the bundle: the
+/// repo's `assistant/playground/builtin` folder, bundled as a folder reference
+/// by `scripts/xcode_add.py --resources`, so a new description needs no
+/// project edit; read
 /// only while `useBuiltinDescriptions` is on) and the user's own tabs come
 /// from `GET /tabs`. A write goes out through `api.mutate`, so with the Mac
 /// away it waits in the same queue every other write uses; the view on screen
@@ -36,28 +39,64 @@ final class PlaygroundStore: ObservableObject {
         }
     }
 
-    /// The user's tabs as features, after the built-in ones (order 1000+).
+    /// A built-in's shipped description, as it came in the bundle.
+    @Published private(set) var shipped: [String: PlayValue] = [:]
+
+    /// The mark a built-in's described tab carries beside the hand-built one
+    /// (the Mac's `host.DESCRIBED`): "Tasks (described)", never in its place.
+    static let described = "~described"
+
+    /// The user's tabs as features, after the built-in ones (order 1000+);
+    /// with the switch on, each shipped built-in's description too, as a
+    /// second tab beside its hand-built screen.
     var features: [Feature] {
-        tabs.filter { !$0.builtin }.map { t in
-            Feature(name: t.name, label: t.label, icon: t.icon, order: 1000 + t.order,
+        tabs.map { t in
+            Feature(name: t.builtin ? t.name + Self.described : t.name,
+                    label: t.builtin ? "\(t.label) (described)" : t.label,
+                    icon: t.icon, order: 1000 + t.order,
                     make: { AnyView(PlaygroundTabView(name: t.name)) })
         }
     }
 
-    func has(_ name: String) -> Bool { tabs.contains { $0.name == name } }
+    func has(_ name: String) -> Bool {
+        let plain = name.hasSuffix(Self.described) ? String(name.dropLast(Self.described.count)) : name
+        return tabs.contains { $0.name == plain && $0.builtin == name.hasSuffix(Self.described) }
+    }
+
+    /// Turn the built-in tabs' descriptions on or off (Settings ▸ Tabs).
+    func setUseBuiltinDescriptions(_ on: Bool) {
+        if UserDefaults.standard.bool(forKey: "playgroundBuiltins") != on {
+            UserDefaults.standard.set(on, forKey: "playgroundBuiltins")
+        }
+        load()
+        FeatureRouter.shared.bounceOffMissing()
+    }
+
+    /// What a tab draws: the last view read, else (a built-in never read
+    /// yet, say on a train) its shipped description with nothing read.
+    func view(_ name: String) -> PlayValue {
+        if let v = views[name] { return v }
+        if let d = shipped[name] { return .obj(["tab": d, "data": .obj([:])]) }
+        return .null
+    }
 
     // MARK: - the phone's copy
 
     private func load() {
         let decoder = JSONDecoder()
         var list: [PlayTab] = []
+        var bundled: [String: PlayValue] = [:]
         if Self.useBuiltinDescriptions {
-            for url in (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: "Playground") ?? [])
+            for url in (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: "builtin") ?? [])
                 .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
                 if let d = try? Data(contentsOf: url), let v = try? decoder.decode(PlayValue.self, from: d),
-                   let t = PlayTab(v, builtin: true) { list.append(t) }
+                   let t = PlayTab(v, builtin: true) {
+                    list.append(t)
+                    bundled[t.name] = v
+                }
             }
         }
+        shipped = bundled
         if let d = try? Data(contentsOf: listURL), let v = try? decoder.decode(PlayValue.self, from: d) {
             list += v.array.compactMap { PlayTab($0) }.filter { t in !list.contains { $0.name == t.name } }
         }

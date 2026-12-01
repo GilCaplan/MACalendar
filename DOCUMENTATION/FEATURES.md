@@ -358,7 +358,11 @@ built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks
 (`playground/builtin/tasks.json`: add a task, the open tasks with a tick, a
 count), shown as a second row "Tasks (described)" beside the real screen only
-with `playground.builtin_descriptions: true`. On the Mac each custom tab is a
+with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
+"Try the described tabs"; the descriptions ship inside the app, the repo's
+`playground/builtin/` folder bundled as a folder reference by
+`scripts/xcode_add.py --resources`, so the phone draws one on a train before it
+has ever read it from the Mac). On the Mac each custom tab is a
 sidebar row after the built-in ones. A tab is made and changed in the desktop
 editor (More ▸ New tab…, or Edit tab on a tab): a list to open any tab of
 your own, a tree of its fields and blocks (each moved with Up / Down or

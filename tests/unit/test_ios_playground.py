@@ -61,3 +61,39 @@ def test_the_files_are_in_the_project():
     for name in ("PlaygroundModels.swift", "PlaygroundStore.swift", "PlaygroundBlocks.swift",
                  "PlaygroundTabView.swift"):
         assert name in proj, name
+
+
+def test_the_app_bundles_the_built_in_descriptions_and_reads_them_from_there():
+    """The built-in tabs' descriptions ship INSIDE the app, so the phone draws
+    its tab bar on a train: the repo's builtin/ folder is a folder reference
+    in the app's Resources phase (`xcode_add.py --resources`), and the store
+    reads the same folder name back out of the bundle."""
+    import sys
+    sys.path.insert(0, str(ROOT.parent / "scripts"))
+    try:
+        import xcode_add
+    finally:
+        sys.path.pop(0)
+    proj = xcode_add.Project((ROOT / "MACalendar-iOS.xcodeproj/project.pbxproj").read_text(encoding="utf-8"))
+    assert "../assistant/playground/builtin" in proj.bundled_folders("MACalendar-iOS")
+    store = _src("PlaygroundStore.swift")
+    assert 'subdirectory: "builtin"' in store
+    # drawn as a SECOND tab beside the real one, from the shipped copy until read
+    assert "t.name + Self.described" in store and "shipped[name]" in store
+    assert "store.view(name)" in _src("PlaygroundTabView.swift")
+    settings = (ROOT / "MACalendar-iOS/Views/SettingsView.swift").read_text(encoding="utf-8")
+    assert 'AppStorage("playgroundBuiltins")' in settings and "setUseBuiltinDescriptions" in settings
+
+
+def test_xcode_add_bundles_a_folder_once(tmp_path):
+    import sys
+    sys.path.insert(0, str(ROOT.parent / "scripts"))
+    try:
+        import xcode_add
+    finally:
+        sys.path.pop(0)
+    text = (ROOT / "MACalendar-iOS.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
+    p = xcode_add.Project(text)
+    assert p.add_folder("../some/where", "MACalendar-iOS")
+    assert not p.add_folder("../some/where", "MACalendar-iOS")
+    assert "../some/where" in xcode_add.Project(p.text).bundled_folders("MACalendar-iOS")
