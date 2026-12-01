@@ -37,14 +37,8 @@ def _admin_gate():
 
 def _replica_urls() -> list[tuple[str, list[str]]]:
     try:
-        from assistant.db import get_db
-        from assistant.sync import changelog as cl
-        from assistant.sync import hub
-        conn = cl.connect(get_db().path)
-        try:
-            return [(r["name"], r["urls"]) for r in hub.replicas(conn)]
-        finally:
-            conn.close()
+        from assistant.sync.routes import known_replicas
+        return [(r["name"], r["urls"]) for r in known_replicas()]
     except Exception:  # noqa: BLE001 — no sync set up: nobody to ask
         logger.debug("no replicas to ask about the auto-reinstall", exc_info=True)
         return []
