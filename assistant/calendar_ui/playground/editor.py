@@ -70,7 +70,7 @@ MULTI = {("list", "actions"): _spec.ROW_ACTIONS,
 #: list properties that name keys of the block's own app source (spec.SOURCE_KEYS)
 SOURCE_LISTS = {("cards", "show"), ("list_editor", "show")}
 #: properties that name ONE of the tab's fields: picked from them, not typed
-FIELD_REFS = ("field", "left", "right", "group_by", "sum")
+FIELD_REFS = ("field", "left", "right", "group_by", "sum", "date_field")
 #: list properties that name SEVERAL of the tab's fields: ticked, in the tab's order
 FIELD_LISTS = ("show", "fields")
 BLANK = {"version": _spec.VERSION, "name": "", "label": "", "icon": "square.grid.2x2", "order": 900,

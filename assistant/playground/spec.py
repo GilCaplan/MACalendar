@@ -150,6 +150,14 @@ def _needs(types: dict[str, str], key: str, kinds: tuple[str, ...], what: str) -
         raise ValueError(f"{what} names a {' or '.join(kinds)} field of this tab")
 
 
+def _period_check(b, types: dict[str, str]) -> None:
+    """A period filter reads a date field of the block's record set, and only rows read it."""
+    if b.period != "all":
+        if getattr(b, "source", "rows") != "rows":
+            raise ValueError("a period filter reads a tab's own records")
+        _needs(types, b.date_field, ("date",), "a period filter's date_field")
+
+
 class Heading(_Block):
     type: Literal["heading"]
     text: str
@@ -242,6 +250,12 @@ class Stat(_Block):
     source: str = "rows"
     measure: Literal["count", "sum"] = "count"
     field: str = ""                      # for sum: a number field of the tab
+    #: only the records whose `date_field` falls in this period (today's month / year)
+    period: Literal["all", "this_month", "this_year"] = "all"
+    date_field: str = ""
+
+    def check(self, types):
+        _period_check(self, types)
 
     @field_validator("label")
     @classmethod
@@ -352,8 +366,11 @@ class Table(_Block):
     group_by: str
     sum: str = ""
     chart: Literal["none", "bar"] = "bar"
+    period: Literal["all", "this_month", "this_year"] = "all"
+    date_field: str = ""
 
     def check(self, types):
+        _period_check(self, types)
         _needs(types, self.group_by, ("text", "choice", "date", "bool"), "a table's group_by")
         if self.sum:
             _needs(types, self.sum, ("number",), "a table's sum")
