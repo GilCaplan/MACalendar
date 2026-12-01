@@ -345,14 +345,17 @@ sources (the tab's own records, to-dos, today's events, counters) and actions
 user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. On the Mac each custom tab is a
-sidebar row after the built-in ones.
+sidebar row after the built-in ones. A tab is made and changed in the desktop
+editor (More ▸ New tab…, or Edit tab on a custom tab): a tree of its fields and
+blocks, a properties panel, a live preview drawn by the real renderer, and the
+JSON; it saves through PUT /tabs/<name>.
 
 **Where.** Schema `playground/spec.py`; store `db/playground.py`; routes
 `playground/routes.py` (`/tabs…`, one-call `/tabs/<name>/view`); the list of
 both kinds `playground/catalog.py`; the HTTP client every desktop renderer
 shares `playground/client.py` (hub first on a replica); Mac renderer
 `calendar_ui/playground/` (`blocks.py` the block registry, `panel.py` one tab,
-`host.py` the sidebar rows); phone renderer `MACalendar-iOS/Features/Playground/`
+`host.py` the sidebar rows, `editor.py` the editor); phone renderer `MACalendar-iOS/Features/Playground/`
 (`PlaygroundBlocks.swift` the block registry, `PlaygroundStore.swift` the
 phone's cached copy and the actions, `PlaygroundTabView.swift` one tab), its
 tabs after the built-in ones in the tab bar (`ContentView.contentTabs`).
@@ -366,7 +369,9 @@ tab's last view in its `playground/` folder, so a tab draws offline; a write
 goes through the offline queue and shows at once. Every text from a description or a
 record is drawn as plain text. Tests: `test_tab_playground.py`,
 `test_tab_catalog_client.py`, `test_tab_renderer_qt.py` (real clicks),
-`test_ios_playground.py`.
+`test_ios_playground.py`, `test_tab_editor_qt.py` (the editor, real clicks).
+The editor reads the block types and each one's properties off `spec.py`
+(`editor.BLOCK_MODELS`), so a block added to the schema is editable at once.
 
 ## The table
 

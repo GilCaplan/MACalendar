@@ -13,7 +13,7 @@ import logging
 import threading
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.playground import blocks
@@ -36,6 +36,17 @@ class TabPanel(FeaturePanel):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        #: set by the window for a tab the person may edit (`host.py`)
+        self.on_edit = None
+        bar = QHBoxLayout()
+        bar.setContentsMargins(24, 8, 24, 0)
+        bar.addStretch(1)
+        self._edit_btn = QPushButton("Edit tab")
+        self._edit_btn.setObjectName("pg_edit_tab")
+        self._edit_btn.clicked.connect(lambda _=False: self.on_edit and self.on_edit(self.feature_name))
+        self._edit_btn.hide()
+        bar.addWidget(self._edit_btn)
+        outer.addLayout(bar)
         self._note = QLabel()
         self._note.setObjectName("pg_note")
         self._note.setWordWrap(True)
@@ -75,6 +86,7 @@ class TabPanel(FeaturePanel):
 
     def _on_loaded(self, view, error: str) -> None:
         self._say(error)
+        self._edit_btn.setVisible(self.on_edit is not None)
         if view is not None:
             self._view = view
             self._draw(view)
