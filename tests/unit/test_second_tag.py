@@ -28,7 +28,9 @@ class _Model:
 
 
 def _cfg(**todo):
-    return SimpleNamespace(labels=LabelsConfig(model_task=True), todo=TodoConfig(**todo))
+    """Switched ON (the default is off until 72d): these test the rule itself."""
+    return SimpleNamespace(labels=LabelsConfig(model_task=True),
+                           todo=TodoConfig(**{"second_tag": True, **todo}))
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +82,7 @@ def test_no_first_tag_no_second(monkeypatch):
 
 def test_the_default_is_on_at_0_6_and_bounded():
     t = TodoConfig()
-    assert t.second_tag is True and t.second_tag_threshold == 0.6
+    assert t.second_tag is False and t.second_tag_threshold == 0.6   # off until 72d proves out
     with pytest.raises(ValueError):
         TodoConfig(second_tag_threshold=1.5)
 
