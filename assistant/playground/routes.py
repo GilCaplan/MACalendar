@@ -5,6 +5,8 @@ nothing a description says is ever run: it is validated data.
     GET    /tabs/<name>                  one description
     PUT    /tabs/<name>                  save it (validated; the body's name must match)
     DELETE /tabs/<name>                  delete it and every record it kept
+    POST   /tabs/preview                 a description NOT saved, with what each block would read:
+                                         the editor's live preview (read only)
     GET    /tabs/<name>/view             the description AND what each block reads, in one answer
                                          (what a renderer draws, and what a phone caches offline);
                                          a built-in's shipped description too (`catalog.py`)
@@ -158,6 +160,17 @@ def register(app) -> None:
     @app.delete("/tabs/<name>")
     def tabs_delete(name: str):
         return jsonify({"deleted": name}) if get_db().delete_custom_tab(name) else _err("no such tab", 404)
+
+    @app.post("/tabs/preview")
+    def tabs_preview():
+        # Read only: nothing is saved, and the blocks read only what a saved
+        # tab of this name would. A built-in's shipped name is allowed here so
+        # the editor can show one (it never saves one).
+        try:
+            spec = TabSpec.model_validate(_body(), context={"builtin": True})
+        except ValidationError as e:
+            return _err(_why(e))
+        return jsonify(view(get_db(), spec))
 
     @app.get("/tabs/<name>/view")
     def tabs_view(name: str):

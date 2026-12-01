@@ -252,7 +252,7 @@ def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs
     w._stack.setCurrentWidget(p)
     w._stack.resize(600, 800)
     w._stack.show()
-    assert p.findChild(QPushButton, "pg_edit_tab").isHidden()            # changed in code, not the editor
+    assert not p.findChild(QPushButton, "pg_edit_tab").isHidden()        # opens read only, to duplicate
     QTest.keyClicks(p.findChild(QLineEdit, "pg_input_title"), "Return the library book")
     click(p.findChild(QPushButton, "pg_submit"))
     click(p.findChildren(QCheckBox, "pg_toggle")[0])
