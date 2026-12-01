@@ -254,14 +254,27 @@ class Stat(_Block):
 
 
 class TextPair(_Block):
-    """Two texts side by side, one section a day: the tab's records in order,
-    `per_day` of them from `start` (the day the first one is read), so the
-    pointer moves by the date and needs no state of its own."""
+    """Two texts side by side, one section a day, the pointer moving by the
+    date so it needs no state of its own.
+
+    * source "rows": the tab's records in order, `per_day` of them from
+      `start`; `left` / `right` name two text fields.
+    * source "corpus": a WORK read from the texts folder the config names
+      (`playground/reading.py`); `left` / `right` are two language codes,
+      `per_day` sections a day from `start`, the day turning over at
+      `turnover` o'clock. `on_missed`: "move_on" (the section is fixed by its
+      date) or "wait" (it moves on only by days marked done in the date
+      field `marks`)."""
     type: Literal["text_pair"]
     left: str
     right: str
+    source: Literal["rows", "corpus"] = "rows"
+    work: str = ""
     start: str = ""
     per_day: int = 1
+    turnover: int = 6
+    on_missed: Literal["move_on", "wait"] = "move_on"
+    marks: str = ""
 
     @field_validator("start")
     @classmethod
@@ -279,9 +292,31 @@ class TextPair(_Block):
     def _per(cls, v):
         return max(1, min(int(v), 50))
 
+    @field_validator("turnover")
+    @classmethod
+    def _turn(cls, v):
+        return max(0, min(int(v), 23))
+
+    @field_validator("work")
+    @classmethod
+    def _work(cls, v):
+        v = _line(v, 120)
+        if any(c in v for c in "/\\") or v.startswith("."):
+            raise ValueError("a work is named, not given as a path")
+        return v
+
     def check(self, types):
-        _needs(types, self.left, ("text",), "a text_pair's left")
-        _needs(types, self.right, ("text",), "a text_pair's right")
+        if self.source == "rows":
+            _needs(types, self.left, ("text",), "a text_pair's left")
+            _needs(types, self.right, ("text",), "a text_pair's right")
+            return
+        for lang in (self.left, self.right):
+            if not re.fullmatch(r"[a-z]{2,8}", lang):
+                raise ValueError("a corpus text_pair's left and right are language codes, like en")
+        if not self.work:
+            raise ValueError("a corpus text_pair names its work")
+        if self.on_missed == "wait" or self.marks:
+            _needs(types, self.marks, ("date",), "a text_pair's marks")
 
 
 class DayMarks(_Block):
