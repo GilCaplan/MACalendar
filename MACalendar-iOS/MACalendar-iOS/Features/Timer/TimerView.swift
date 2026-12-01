@@ -111,6 +111,17 @@ struct CounterPayout: Codable, Identifiable, Equatable {
 }
 
 struct CounterPressesResponse: Codable { let presses: [CounterPress] }
+
+/// One day / week / month of a counter's presses (`?group=`), from the Mac.
+struct CounterPressGroup: Codable, Identifiable {
+    let start: String
+    let end: String
+    let presses: Int
+    let total: Int
+    let amount: Double
+    var id: String { start }
+}
+struct CounterPressGroupsResponse: Codable { let groups: [CounterPressGroup] }
 struct CounterPayoutsResponse: Codable { let payouts: [CounterPayout] }
 
 struct TimersResponse: Codable { let timers: [WorkTimer] }
@@ -835,6 +846,9 @@ struct CounterDetailSheet: View {
     @EnvironmentObject var api: APIClient
     @Environment(\.dismiss) private var dismiss
     @State private var presses: [CounterPress] = []
+    /// "" every press; else day | week | month (Gil, 2026-12-01).
+    @State private var group = ""
+    @State private var groups: [CounterPressGroup] = []
     @State private var payouts: [CounterPayout] = []
     @State private var loading = true
     @State private var editing = false
@@ -875,6 +889,32 @@ struct CounterDetailSheet: View {
                     }
                 }
 
+                Section {
+                    Picker("Show", selection: $group) {
+                        Text("All").tag("")
+                        Text("Daily").tag("day")
+                        Text("Weekly").tag("week")
+                        Text("Monthly").tag("month")
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: group) { _ in Task { await loadGroups() } }
+                }
+                if !group.isEmpty {
+                    Section(group == "day" ? "By day" : group == "week" ? "By week" : "By month") {
+                        ForEach(groups) { g in
+                            HStack {
+                                Text(Self.groupWhen(g, group)).font(.subheadline)
+                                Spacer()
+                                Text("\(g.presses) · \(g.total >= 0 ? "+" : "")\(g.total)")
+                                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                if g.amount != 0 {
+                                    Text(TimerFormat.money(g.amount, counter.currency))
+                                        .font(.caption).foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } else {
                 Section(presses.isEmpty ? (loading ? "Loading…" : "Presses — none yet") : "Presses") {
                     ForEach(presses) { press in
                         HStack {
@@ -902,6 +942,7 @@ struct CounterDetailSheet: View {
                         }
                     }
                 }
+                }
             }
             .navigationTitle(counter.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -910,6 +951,22 @@ struct CounterDetailSheet: View {
                 NewTimerSheet(onSaved: { await onChanged() }, editingCounter: counter)
             }
             .task { await load() }
+        }
+    }
+
+    private func loadGroups() async {
+        groups = group.isEmpty ? [] : await api.counterPressGroups(counter.id, by: group)
+    }
+
+    /// "Sun 6 Dec – Sat 12 Dec", "Tue 8 Dec", "December 2026".
+    static func groupWhen(_ g: CounterPressGroup, _ by: String) -> String {
+        let iso = DateFormatter.isoDay
+        guard let a = iso.date(from: g.start), let b = iso.date(from: g.end) else { return g.start }
+        let f = DateFormatter()
+        switch by {
+        case "day": f.dateFormat = "EEE d MMM"; return f.string(from: a)
+        case "week": f.dateFormat = "EEE d MMM"; return "\(f.string(from: a)) – \(f.string(from: b))"
+        default: f.dateFormat = "MMMM yyyy"; return f.string(from: a)
         }
     }
 
