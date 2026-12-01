@@ -364,6 +364,8 @@ token and stream never change. Names come from outside, so they are cleaned
 | hybrid | [Workout & training](#workout--training-scheduling) | templates, live sessions, observance-aware planning | `actions/workout*`, `Features/Workout/` |
 | hybrid | [Timer](#timer-work-tracking) | per-project work + earnings | db `timers*`, `TimerView` |
 | hybrid | [Counters](#counters) | tap counters + payouts | db `counters*` |
+| hybrid | [Saved plans](#saved-plans-a-named-set-of-events-put-on-a-week-or-a-month) | a named set of events put on a week or a month; made in an editor, from JSON, or from this week's calendar | `assistant/plans/`, `plans_dialog.py`, `PlansView.swift` |
+| UI | [Each kind of day in its own colour](#each-kind-of-day-in-its-own-colour-tasks-78) | Shabbat, chag, chol hamoed, fasts and minor festivals tint the whole day, colours in Settings; nothing new blocked | `observance.day_kind`, `settings_dialog.py` |
 | hybrid | [Teach](#teach--the-labelling-game) | the labelling game — label models' only non-circular data (iOS only) | `features/teach/`, `LabelGameView.swift` |
 | UI | [Magic words (Easter egg)](#magic-words--the-easter-egg) | say "dog" and a German Shepherd runs across the phone; 51 built-in graphics (the activities you actually do among them), your own photos, emoji, flags and symbols | `MACalendar-iOS/…/EasterEgg/` |
 | UI | [The loading screen](#the-loading-screen--your-own-wheel-of-death) | your own animated spinner and \"taking a while\" screen, built in Settings ▸ Easter egg (iOS and Mac) | `EasterEgg/EggLoader*.swift`, `mac/MagicWords/MacLoader.swift` |
@@ -1039,6 +1041,13 @@ row is kept until that write lands.
 new/edit sheet. It changes the words ("owed to you ₪87.50" / "you owe
 ₪87.50") and keeps money you owe out of "earned" in the Timer tab's totals;
 the sums are the same either way.
+
+**History by day, week or month** (2026-12-01): the press history has four
+views, All (every press), Daily, Weekly and Monthly. A grouped row says its
+date or date range, how many presses and what they were worth
+(`features/timer/press_groups.py` `group`, `GET …/presses?group=`); a week
+starts on the user's first weekday. Mac: buttons over the press list; phone:
+a picker in the history sheet.
 
 ### Suggest words — more words for a magic word
 **What:** On a magic word's page (and for a new one made from a photo),
