@@ -176,6 +176,16 @@ extension APIClient {
         return a.events
     }
 
+    /// "Save this week as a plan": the Mac reads the cycle holding today into
+    /// a DRAFT plan (nothing saved), for the editor to name and save.
+    func capturePlan(span: String) async -> Result<PlanCapture, PlanRefusal> {
+        do {
+            let data = try await request("/plans/capture", method: "POST", body: ["span": span])
+            if let c = try? JSONDecoder().decode(PlanCapture.self, from: data) { return .success(c) }
+            return .failure(PlanRefusal(reason: "Unexpected answer from \(Hub.the)."))
+        } catch { return .failure(PlanRefusal(reason: refusal(error))) }
+    }
+
     func planApplications() async -> [PlanApplication] {
         guard let data = try? await request("/plans/applications"),
               let r = try? JSONDecoder().decode(ApplicationsList.self, from: data) else { return [] }
@@ -190,6 +200,21 @@ extension APIClient {
 
 struct PlanRefusal: Error { let reason: String }
 
+/// What `/plans/capture` answers: a draft plan of the events in one cycle.
+struct PlanCapture: Codable {
+    let plan: SavedPlan
+    let first: String
+    let last: String
+    let skipped: [String]
+
+    /// One sentence for the top of the editor.
+    var note: String {
+        var s = "\(plan.items.count) events from \(first) to \(last). Name it and save; nothing is saved until you do."
+        if !skipped.isEmpty { s += " Left out: " + skipped.prefix(6).joined(separator: "; ") + "." }
+        return s
+    }
+}
+
 /// Every saved plan; + makes one, the menu imports one from pasted JSON.
 struct PlansView: View {
     @EnvironmentObject var api: APIClient
@@ -198,6 +223,8 @@ struct PlansView: View {
     @State private var importing = false
     @State private var importText = ""
     @State private var message: String?
+    @State private var captured: PlanCapture?
+    @State private var showCaptured = false
 
     var body: some View {
         NavigationStack {
@@ -231,9 +258,16 @@ struct PlansView: View {
                         NavigationLink("New plan") {
                             PlanDetailView(plan: SavedPlan(name: ""), onChanged: { await load() })
                         }
+                        Button("This week as a plan") { Task { await capture("week") } }
+                        Button("This month as a plan") { Task { await capture("month") } }
                         Button("Import JSON…") { importing = true }
                     } label: { Image(systemName: "plus") }
                     .accessibilityIdentifier("plans-add")
+                }
+            }
+            .navigationDestination(isPresented: $showCaptured) {
+                if let c = captured {
+                    PlanDetailView(plan: c.plan, onChanged: { await load() }, note: c.note)
                 }
             }
             .sheet(isPresented: $importing) {
@@ -259,6 +293,13 @@ struct PlansView: View {
 
     private func load() async { plans = await api.plans() }
 
+    private func capture(_ span: String) async {
+        switch await api.capturePlan(span: span) {
+        case .success(let c): captured = c; showCaptured = true
+        case .failure(let r): message = "Nothing taken: \(r.reason)"
+        }
+    }
+
     private func importPlan() async {
         guard let data = importText.data(using: .utf8),
               var body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
@@ -278,6 +319,8 @@ struct PlanDetailView: View {
     @EnvironmentObject var api: APIClient
     @State var plan: SavedPlan
     var onChanged: () async -> Void
+    /// Said above the form when the plan came from the calendar (a draft).
+    var note: String? = nil
 
     @State private var alsoCurrent = false
     @State private var start = Date()
@@ -288,6 +331,9 @@ struct PlanDetailView: View {
 
     var body: some View {
         Form {
+            if let note, plan.id == nil {
+                Section { Text(note).font(.footnote).foregroundColor(.secondary) }
+            }
             Section("Plan") {
                 TextField("Name", text: $plan.name)
                 TextField("Kind (workout, meals, festival …)", text: $plan.kind)

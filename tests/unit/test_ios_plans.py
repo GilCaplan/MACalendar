@@ -11,7 +11,8 @@ IOS = ROOT / "MACalendar-iOS"
 def test_the_screen_lists_edits_imports_previews_and_applies():
     src = (IOS / "Features/Calendar/PlansView.swift").read_text(encoding="utf-8")
     for call in ('"/plans"', '"/plans/\\(id)/preview"', '"/plans/\\(id)/apply"',
-                 '"/plans/applications"', '"also_current"'):
+                 '"/plans/applications"', '"also_current"', '"/plans/capture"',
+                 'This week as a plan'):
         assert call in src, call
     assert "Import JSON…" in src and "Copy as JSON" in src
     assert "if plan.currentUse != nil {" in src, "the current-week switch only when it applies"

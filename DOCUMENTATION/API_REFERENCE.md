@@ -213,6 +213,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/plans/<pid>/preview` |  |
 | `GET` | `/plans/applications` |  |
 | `DELETE` | `/plans/applications/<aid>` |  |
+| `POST` | `/plans/capture` |  |
 
 ## /sync
 

@@ -115,3 +115,27 @@ def test_the_more_menu_opens_it():
 
     from assistant.calendar_ui import window
     assert '"Saved plans…", self._on_plans' in inspect.getsource(window)
+
+
+def test_from_the_calendar_fills_a_new_unsaved_plan_from_this_week(dlg):
+    """'Save this week as a plan': the button reads the current week's events
+    into the editor as a new plan, and nothing is saved until Save."""
+    from PyQt6.QtTest import QTest
+    today = dt.date.today()
+    sunday = today - dt.timedelta(days=(today.weekday() + 1) % 7)
+    for off, title in ((0, "Long run"), (4, "Tempo run")):
+        dlg._db.create_event_from_dict({
+            "title": title, "date": (sunday + dt.timedelta(days=off)).isoformat(),
+            "start_time": "06:30", "end_time": "07:30", "attendees": "", "location": "",
+            "description": "", "recurrence": "", "recurrence_end": ""})
+    _click(dlg, "plans_new")
+    QTest.keyClicks(dlg.name_edit, "Base week")
+    _click(dlg, "plans_capture")
+    assert dlg._db.plans() == []                              # a draft, not a save
+    assert dlg.name_edit.text() == "Base week"
+    titles = sorted(dlg.items_table.item(r, 3).text() for r in range(dlg.items_table.rowCount()))
+    assert titles == ["Long run", "Tempo run"]
+    assert dlg.capture_note.isVisible() and "nothing is saved" in dlg.capture_note.text()
+    _click(dlg, "plan_save")
+    assert [p["name"] for p in dlg._db.plans()] == ["Base week"]
+    assert not dlg.capture_note.isVisible()
