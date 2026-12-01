@@ -543,6 +543,36 @@ CREATE TABLE IF NOT EXISTS category_imports (
 )
 """
 
+#: Occasions (DEVQA Q99 step 2): birthdays, anniversaries, yahrzeits,
+#: countdowns, as `occasions/store.py` validates them. Rows, so a replica has them.
+_CREATE_OCCASIONS_TABLE = """
+CREATE TABLE IF NOT EXISTS occasions (
+    id          TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    calendar    TEXT NOT NULL DEFAULT 'gregorian',
+    month       INTEGER NOT NULL,
+    day         INTEGER NOT NULL,
+    year        INTEGER,
+    adar        TEXT,
+    remind_days INTEGER,
+    color       TEXT,
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  REAL,
+    updated_at  REAL
+)
+"""
+
+#: Which legacy FILE each moved store last took in (store:path -> size:mtime),
+#: so a file that changes is taken in again and one that has not never is.
+#: Per machine (sync's EXCLUDED). Categories keep `category_imports`, live first.
+_CREATE_FILE_IMPORTS_TABLE = """
+CREATE TABLE IF NOT EXISTS file_imports (
+    key   TEXT PRIMARY KEY,
+    stamp TEXT NOT NULL
+)
+"""
+
 #: The schema this code writes, stamped into the file as `PRAGMA user_version`
 #: once every migration has run. Bump it with any migration you add. A file
 #: stamped HIGHER was written by newer code than this, which is worth a
