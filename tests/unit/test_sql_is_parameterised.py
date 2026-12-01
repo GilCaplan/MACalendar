@@ -178,6 +178,9 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/sync/hub.py::replicas": (
         "interpolates module constant REPLICAS"
     ),
+    "assistant/sync/hub.py::wait_for_change": (
+        "cl.LOG constant; seq and replica bound"
+    ),
     "assistant/sync/hub.py::pull": (
         "cl.LOG constant and t from cl.tables(conn)"
     ),
