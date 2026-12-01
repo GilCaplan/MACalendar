@@ -214,7 +214,7 @@ playground) and what waits on it (74, 75, 79, 80); 66 and 67 wait on Gil.
 
 ## Next
 
-**Waiting on Gil at the PC (2026-12-01):** the phone next to the PC for 66
+**Waiting on Gil at the PC (2026-12-01):** the phone next to the PC, to install and walk the phone checklist (section P1 of the local dev plan: every phone part merged since 2026-11-28, each with what passing looks like), and for 66
 (auto-reinstall) and the pending phone installs; 67 (which device feels slow,
 and when); a check of edit / delete on a repeating event (71); and step 6 of
 item 4 below (GitHub Support, for the old pull-request refs). Saved plans by
