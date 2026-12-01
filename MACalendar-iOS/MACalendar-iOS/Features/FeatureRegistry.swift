@@ -356,15 +356,21 @@ final class FeatureRouter: ObservableObject {
     private init() {}
 
     func show(_ name: String) {
-        guard FeatureRegistry.get(name) != nil else { return }
+        guard FeatureRegistry.get(name) != nil || PlaygroundStore.shared.has(name) else { return }
         selected = name
     }
 
     /// Called by the shell when the selected feature has just been hidden.
     /// Generic on purpose: one rule for all seven, instead of a per-tab handler
-    /// that Timer never got.
+    /// that Timer never got. A playground tab is shown while it exists.
     func bounceOffHidden(_ visibility: FeatureVisibility) {
-        guard !visibility.isVisible(selected) else { return }
+        guard !visibility.isVisible(selected), !PlaygroundStore.shared.has(selected) else { return }
+        selected = FeatureRegistry.home
+    }
+
+    /// A playground tab deleted (here or elsewhere) while it was on screen.
+    func bounceOffMissing() {
+        guard FeatureRegistry.get(selected) == nil, !PlaygroundStore.shared.has(selected) else { return }
         selected = FeatureRegistry.home
     }
 }

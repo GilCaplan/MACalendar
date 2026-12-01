@@ -15,6 +15,8 @@ struct ContentView: View {
     @ObservedObject private var store = LocalStore.shared
     @ObservedObject private var visibility = FeatureVisibility.shared
     @ObservedObject private var router = FeatureRouter.shared
+    /// Tabs made from a description (T9), drawn after the built-in ones.
+    @ObservedObject private var playground = PlaygroundStore.shared
     @Environment(\.scenePhase) private var scenePhase
 
     /// A mined new-tag proposal to confirm (server rate-limits to ~one/week).
@@ -55,7 +57,7 @@ struct ContentView: View {
     /// The content tabs, in display order — everything BUT Settings, which
     /// isn't one of these any more. Visibility comes from the local cache, so
     /// this answers with the Mac asleep; structure comes from the registry.
-    private var contentTabs: [Feature] { visibility.visible }
+    private var contentTabs: [Feature] { visibility.visible + playground.features }
 
     /// A native `TabView` folds anything past 5 items into "More", which is
     /// exactly the thing being avoided here — so this isn't one. Every
@@ -440,6 +442,9 @@ struct ContentView: View {
             // themselves to the server immediately — see WorkoutStore.configure.
             // No network of its own, so it goes first.
             WorkoutStore.shared.configure(api: api)
+            // The playground's tab list: drawn from the phone's copy already,
+            // brought up to date in the background.
+            Task { await PlaygroundStore.shared.refresh(api: api) }
 
             // ONE request for everything a cold start needs — events for three
             // months, tasks, the tag palette, the tag classifier's table and
@@ -653,6 +658,8 @@ struct ContentView: View {
             if let previous = last, previous != token {
                 CalendarNavigator.shared.reload()
                 api.requestRefresh()
+                // a tab saved, renamed or deleted on another device
+                await PlaygroundStore.shared.refresh(api: api)
                 // What the day panel would SAY changed with it — and tomorrow's
                 // panel is already lodged with iOS, holding the old wording.
                 await api.refreshDigests()
