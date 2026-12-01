@@ -20,6 +20,10 @@ from assistant.playground.client import TabClient, TabError
 logger = logging.getLogger(__name__)
 
 
+#: the mode a built-in's described tab is shown under, beside the built-in's own
+DESCRIBED = "~described"
+
+
 def mac_icon(name: str) -> str:
     """A description names a symbol the phone knows ("book.closed"); the Mac
     draws its own library's nearest one, else a plain list."""
@@ -52,8 +56,9 @@ class CustomTabs(QObject):
             threading.Thread(target=self._list, daemon=True, name="custom-tabs").start()
 
     def _list(self) -> None:
+        cfg = getattr(getattr(self._w, "_config", None), "playground", None)
         try:
-            self._listed.emit(self._client.tabs())
+            self._listed.emit(self._client.tabs(builtin=bool(getattr(cfg, "builtin_descriptions", False))))
         except TabError:
             logger.debug("custom tabs not listed: the assistant is away")
         except Exception:                      # noqa: BLE001 - never takes the window down
@@ -61,9 +66,18 @@ class CustomTabs(QObject):
 
     def _apply(self, tabs: list) -> None:
         w = self._w
-        # a name a built-in panel already has is never taken over here
-        want = {t["name"]: t for t in tabs if isinstance(t, dict) and t.get("name")
-                and (t["name"] not in w._panels or t["name"] in self._tabs)}
+        # A built-in's description is a SECOND row beside its hand-built
+        # screen ("Tasks (described)"), never in its place; a user's tab never
+        # takes a name a built-in panel already has.
+        want = {}
+        for t in tabs:
+            if not isinstance(t, dict) or not t.get("name"):
+                continue
+            key = t["name"] + DESCRIBED if t.get("builtin") else t["name"]
+            if key in w._panels and key not in self._tabs:
+                continue
+            want[key] = ({**t, "label": f"{t.get('label') or t['name']} (described)"}
+                         if t.get("builtin") else t)
         for name in [n for n in self._tabs if n not in want]:
             self._remove(name)
         for name, t in want.items():
@@ -76,7 +90,7 @@ class CustomTabs(QObject):
                     btn.setProperty("glyph", icon)
                 w._panels[name].title = label
             else:
-                panel = TabPanel(name, label, self._client, dark=getattr(w, "_dark", False),
+                panel = TabPanel(t["name"], label, self._client, dark=getattr(w, "_dark", False),
                                  sync=self._sync)
                 if not t.get("builtin"):               # a shipped tab is changed in code, not here
                     panel.on_edit = self._edit

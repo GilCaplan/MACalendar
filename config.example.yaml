@@ -153,6 +153,11 @@ update:
   iphone_build_id: ""     # the phone's UDID: xcrun devicectl list devices --json-output -
   iphone_device_id: ""    # the phone's devicectl identifier (same listing)
 
+playground:
+  # Show each built-in tab that ships a description (assistant/playground/builtin/)
+  # as a second sidebar row, "<label> (described)", beside its hand-built screen.
+  builtin_descriptions: false
+
 history:
   # Account > History keeps what was done by hand or by upload this many days
   # (7 to 3650). Commands are kept by the command memory.
