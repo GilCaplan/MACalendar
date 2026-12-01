@@ -132,6 +132,9 @@ class AutoreloadPanel(QWidget):
 
     def _now(self) -> None:
         got = self._api("POST", "/autoreload/now", {})
+        if got.get("error"):                    # refused or unreachable: say why, keep the state shown
+            self.state.setText(str(got["error"]))
+            return
         self._show(got)
         if got.get("message"):
             self.state.setText(str(got["message"]))

@@ -26,9 +26,27 @@ def _err(msg: str, code: int = 400):
     return jsonify({"error": msg, "code": code}), code
 
 
+def _from_my_hub() -> bool:
+    """The request comes from this machine's own sync hub (`sync.hub` in its
+    config). The hub forwards the controls it was given (its own Settings, or
+    a phone it already checked for the admin); over Tailscale an address is
+    tied to its machine, so the hub's address is the hub. Found 2026-12-01:
+    without this, every change made on the PC or the phone was refused by the
+    Mac with "log in first", the session being the PC's, not the Mac's."""
+    try:
+        from urllib.parse import urlsplit
+
+        from assistant.config import load_config
+        hub = (load_config().sync.hub or "").strip()
+        host = urlsplit(hub if "//" in hub else "http://" + hub).hostname if hub else None
+    except Exception:  # noqa: BLE001 — no config: no hub to trust
+        return False
+    return bool(host) and request.remote_addr == host
+
+
 def _admin_gate():
     from assistant.users import registry
-    if not is_local() and registry.exists():
+    if not is_local() and not _from_my_hub() and registry.exists():
         from assistant.users.routes import _need_admin
         _uid, err = _need_admin()
         return err

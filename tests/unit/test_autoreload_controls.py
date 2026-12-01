@@ -108,3 +108,23 @@ def test_a_forwarded_call_never_travels_twice_and_no_mac_says_so(client, monkeyp
     monkeypatch.setattr(autoreload_routes, "_replica_urls", lambda: [])
     got = client.get("/autoreload").get_json()
     assert got["available"] is False and "Only a Mac" in got["note"]
+
+
+def test_the_mac_takes_changes_forwarded_by_its_own_hub_and_no_one_else(client, monkeypatch):
+    """Found live 2026-12-01: the PC forwarded 'Reinstall now' and the Mac
+    answered 'log in first' (the session was the PC's). The Mac trusts its own
+    sync hub's address; any other remote caller still needs the admin."""
+    from assistant import config as _config
+    from assistant.users import registry
+    cfg = _config.load_config()
+    monkeypatch.setattr(cfg.sync, "hub", "http://100.94.0.1:8080")
+    monkeypatch.setattr(_config, "load_config", lambda *a, **k: cfg)
+    monkeypatch.setattr(registry, "exists", lambda: True)
+    monkeypatch.setattr(autoreload, "available", lambda: True)
+    monkeypatch.setattr(autoreload, "run_now", lambda: "Reinstalling the iPhone app now")
+    from_hub = client.post("/autoreload/now?here=1", environ_base={"REMOTE_ADDR": "100.94.0.1"})
+    assert from_hub.status_code == 200 and "Reinstalling" in from_hub.get_json()["message"]
+    stranger = client.post("/autoreload/now", environ_base={"REMOTE_ADDR": "100.99.9.9"})
+    assert stranger.status_code == 401
+    assert client.patch("/autoreload", json={"days": 4},
+                        environ_base={"REMOTE_ADDR": "100.99.9.9"}).status_code == 401
