@@ -43,8 +43,11 @@ the Mac wins) — so a fix to how a command is UNDERSTOOD still belongs in `assi
 first; the phone's copy follows, measured.
 
 **Both the GUI and the iPhone are clients of the API.** The GUI records audio,
-posts the transcript to `127.0.0.1:8080/voice/text`, and renders the answer;
-the phone does the same over Tailscale. `source` — `"mac"` or `"ios"` — is the
+posts the transcript to `/voice/text`, and renders the answer; the phone does
+the same over Tailscale. **One brain** (Gil, 2026-12-01): on a replica the GUI
+posts to the HUB whenever it can be connected to, and to its own
+`127.0.0.1:8080` only when it cannot (`assistant/client_route.py`; never
+resent after the hub took it). `source` — `"mac"` or `"ios"` — is the
 only difference between them, and it only labels the trace, the vocabulary
 corrections and the command memory.
 
