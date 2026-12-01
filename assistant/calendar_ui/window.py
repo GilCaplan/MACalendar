@@ -700,6 +700,8 @@ class CalendarWindow(QMainWindow):
         more.addAction("Import events…", self._on_import).setToolTip(
             "From an .ics file or macOS Calendar")
         more.addAction("Connected calendars…", self._on_connected_calendars)
+        # Named sets of events put on a week or a month (assistant/plans/).
+        more.addAction("Saved plans…", self._on_plans)
         more.addAction("Tag suggestion history…", self._on_tag_history)
         more.addSeparator()
         # The QR code a phone scans to join this Mac (assistant/pairing/, Q69).
@@ -1876,6 +1878,10 @@ class CalendarWindow(QMainWindow):
         from assistant.host.pair_dialog import PairDialog
         port = getattr(getattr(self._config, "api", None), "port", 8080)
         PairDialog(self, port=port).exec()
+
+    def _on_plans(self) -> None:
+        from assistant.calendar_ui.plans_dialog import open_plans
+        open_plans(self)
 
     def _on_tag_history(self) -> None:
         from assistant.calendar_ui.tag_history_dialog import open_tag_history
