@@ -21,6 +21,13 @@ KEEP_DAYS = 30
 REPLICAS = "_sync_replicas"
 #: A replica not heard from in this long is not offered as a backup.
 REPLICA_FRESH_DAYS = 7
+#: How stale `seen` may get before a pull rewrites it. Every write moves the
+#: database file, and the file's stamp IS the phone's "anything changed?"
+#: (`GET /changes`): writing `seen` on every pull (a replica pulls every few
+#: seconds) made that answer "yes" every 3 s with nothing changed, so the
+#: phone re-downloaded its calendar all day (found 2026-12-01: 1,161 pulls and
+#: ~125 full reloads an hour, with nobody touching anything).
+SEEN_EVERY = 600
 
 
 def note_replica(conn: sqlite3.Connection, name: str, urls: list[str]) -> None:
@@ -30,9 +37,13 @@ def note_replica(conn: sqlite3.Connection, name: str, urls: list[str]) -> None:
     conn.execute(f"CREATE TABLE IF NOT EXISTS {REPLICAS} ("
                  "name TEXT PRIMARY KEY, urls TEXT NOT NULL, seen REAL NOT NULL)")
     if urls:
+        now, packed = time.time(), json.dumps(urls)
+        have = conn.execute(f"SELECT urls, seen FROM {REPLICAS} WHERE name = ?", (name,)).fetchone()
+        if have is not None and have[0] == packed and now - float(have[1]) < SEEN_EVERY:
+            return                                      # nothing new to remember: no write
         conn.execute(f"INSERT INTO {REPLICAS}(name, urls, seen) VALUES (?, ?, ?) "
                      "ON CONFLICT(name) DO UPDATE SET urls = excluded.urls, seen = excluded.seen",
-                     (name, json.dumps(urls), time.time()))
+                     (name, packed, now))
 
 
 def replicas(conn: sqlite3.Connection, now: float | None = None) -> list[dict]:

@@ -186,3 +186,26 @@ def test_status_says_hub_or_how_far_behind_the_replica_is(hub, monkeypatch):
     assert s["role"] == "replica" and s["cursor"] is None
     hub.post("/todos", json={"title": "written while standing in"})
     assert hub.get("/sync/status").get_json()["pending"] >= 1
+
+
+def test_a_pull_that_finds_nothing_new_leaves_the_change_token_alone(hub, tmp_path):
+    """A replica pulls every few seconds. Each pull used to rewrite its 'seen'
+    row, which moved the database file and with it `GET /changes`, so the phone
+    was told 'something changed' every 3 s and re-downloaded its calendar all
+    day with nobody touching anything (2026-12-01)."""
+    import time as _time
+    db = CalendarDB(str(tmp_path / "mac.db"))
+    rep = Replica(db.path, "mac", _transport(hub), urls=["http://100.1.2.3:8080"])
+    rep.pull()
+    before = hub.get("/changes").get_json()["token"]
+    for _ in range(3):
+        _time.sleep(0.02)
+        rep.pull()
+    assert hub.get("/changes").get_json()["token"] == before
+
+
+def test_a_replica_that_moved_is_remembered_at_once(hub, tmp_path):
+    db = CalendarDB(str(tmp_path / "mac.db"))
+    Replica(db.path, "mac", _transport(hub), urls=["http://100.1.2.3:8080"]).pull()
+    Replica(db.path, "mac", _transport(hub), urls=["http://100.7.7.7:8080"]).pull()
+    assert hub.get("/sync/replicas").get_json()["replicas"][0]["urls"] == ["http://100.7.7.7:8080"]
