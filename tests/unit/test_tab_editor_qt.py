@@ -167,3 +167,18 @@ def test_editing_a_saved_tab_keeps_its_name(qapp, api, tabs):
     assert api.get("/tabs/packing").get_json()["label"] == "Bags to pack"
     assert api.get("/tabs/other").status_code == 404
     ed.close()
+
+
+def test_a_custom_tab_opens_in_the_editor_from_its_own_button(qapp, api, tabs):
+    from assistant.calendar_ui.playground.host import CustomTabs
+    from tests.unit.test_tab_renderer_qt import _Window
+    api.put("/tabs/packing", json={"name": "packing", "label": "Packing",
+                                   "blocks": [{"type": "heading", "text": "Bags"}]})
+    w = _Window()
+    host = CustomTabs(w, tabs, sync=True)
+    host.refresh()
+    panel = w._panels["packing"]
+    panel.show()
+    click(panel.findChild(QPushButton, "pg_edit_tab"))
+    assert isinstance(host.editor, TabEditor) and host.editor.draft["label"] == "Packing"
+    host.editor.close()
