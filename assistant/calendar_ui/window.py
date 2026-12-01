@@ -708,6 +708,8 @@ class CalendarWindow(QMainWindow):
         # Named sets of events put on a week or a month (assistant/plans/).
         more.addAction("Saved plans…", self._on_plans)
         more.addAction("Tag suggestion history…", self._on_tag_history)
+        # A tab made from a description (T9): the editor, desktop only.
+        more.addAction("New tab…", self._on_new_tab)
         more.addSeparator()
         # The QR code a phone scans to join this Mac (assistant/pairing/, Q69).
         more.addAction("Pair a phone or tablet…", self._on_pair_device)
@@ -1892,6 +1894,10 @@ class CalendarWindow(QMainWindow):
     def _on_plans(self) -> None:
         from assistant.calendar_ui.plans_dialog import open_plans
         open_plans(self)
+
+    def _on_new_tab(self) -> None:
+        from assistant.calendar_ui.playground.editor import open_editor
+        self._tab_editor = open_editor(self)
 
     def _on_tag_history(self) -> None:
         from assistant.calendar_ui.tag_history_dialog import open_tag_history

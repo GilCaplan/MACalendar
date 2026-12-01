@@ -78,6 +78,8 @@ class CustomTabs(QObject):
             else:
                 panel = TabPanel(name, label, self._client, dark=getattr(w, "_dark", False),
                                  sync=self._sync)
+                if not t.get("builtin"):               # a shipped tab is changed in code, not here
+                    panel.on_edit = self._edit
                 w._panels[name] = panel
                 w._stack.addWidget(panel)
                 btn = w._sidebar.add_nav(label, icon)
@@ -86,6 +88,11 @@ class CustomTabs(QObject):
                 panel.reload()
             self._tabs[name] = {"label": label, "icon": icon}
         w._restyle_view_buttons()
+
+    def _edit(self, name: str) -> None:
+        from assistant.calendar_ui.playground.editor import TabEditor
+        self.editor = TabEditor(self._client, name, self._w)
+        self.editor.show()
 
     def _remove(self, name: str) -> None:
         w = self._w
