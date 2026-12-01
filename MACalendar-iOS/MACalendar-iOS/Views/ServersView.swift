@@ -32,7 +32,45 @@ struct ServerLog: Decodable {
     let lines: [String]
 }
 
+/// The Mac's iPhone auto-reinstall (TASKS 66): `GET /autoreload`. Answered by
+/// the Mac that runs it; the hub forwards it there.
+struct AutoreloadState: Decodable {
+    let available: Bool
+    let enabled: Bool?
+    let days: Int?
+    let intervalMinutes: Int?
+    let lastGood: Double?
+    let nextDue: Double?
+    let lastResult: String?
+    let running: Bool?
+    let phoneChosen: Bool?
+    let machine: String?
+    let note: String?
+    let message: String?
+    enum CodingKeys: String, CodingKey {
+        case available, enabled, days, running, machine, note, message
+        case intervalMinutes = "interval_minutes", lastGood = "last_good", nextDue = "next_due"
+        case lastResult = "last_result", phoneChosen = "phone_chosen"
+    }
+}
+
 extension APIClient {
+    func autoreload() async throws -> AutoreloadState {
+        try JSONDecoder().decode(AutoreloadState.self, from: try await request("/autoreload", timeout: 30))
+    }
+
+    /// Change it (admin only off the Mac; the Mac says so when it refuses).
+    /// Not queued: a setting changed offline and replayed later is stale.
+    func setAutoreload(_ change: [String: Any]) async throws -> AutoreloadState {
+        try JSONDecoder().decode(AutoreloadState.self, from: try await request(
+            "/autoreload", method: "PATCH", body: change, timeout: 30))
+    }
+
+    func autoreloadNow() async throws -> AutoreloadState {
+        try JSONDecoder().decode(AutoreloadState.self, from: try await request(
+            "/autoreload/now", method: "POST", body: [:], timeout: 30))
+    }
+
     func servers() async throws -> ServersInfo {
         try JSONDecoder().decode(ServersInfo.self, from: try await request("/servers"))
     }
@@ -70,6 +108,9 @@ struct ServersView: View {
         ("POST", "POST only"), ("PUT", "PUT only"), ("PATCH", "PATCH only"),
         ("DELETE", "DELETE only")]
     private let tick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+    @State private var reinstall: AutoreloadState?
+    @State private var reinstallNote: String?
+    static let checkEvery = [15, 30, 60, 120, 240]
 
     var body: some View {
         List {
@@ -108,6 +149,14 @@ struct ServersView: View {
                          + "Server ▸ Servers & logs.")
                 }
             }
+            Section {
+                reinstallSection
+            } header: {
+                Text("Keep this app installed")
+            } footer: {
+                Text("This app is signed with a free Apple ID, which expires about every 7 days. "
+                     + "A computer with Xcode rebuilds and reinstalls it before then, by itself, when the phone is nearby.")
+            }
             Section("Server log") {
                 if logNote == nil {
                     Picker("Show", selection: $logLevel) {
@@ -145,6 +194,75 @@ struct ServersView: View {
         .onChange(of: logSince) { _ in Task { await loadLog() } }
     }
 
+    @ViewBuilder private var reinstallSection: some View {
+        if let r = reinstall, r.available {
+            Toggle("Reinstall automatically", isOn: Binding(
+                get: { r.enabled ?? true },
+                set: { on in Task { await changeReinstall(["enabled": on]) } }))
+                .accessibilityIdentifier("autoreload-enabled")
+            Stepper("Every \(r.days ?? 6) days", value: Binding(
+                get: { r.days ?? 6 },
+                set: { d in Task { await changeReinstall(["days": d]) } }), in: 1...6)
+                .accessibilityIdentifier("autoreload-days")
+            Picker("Check every", selection: Binding(
+                get: { r.intervalMinutes ?? 60 },
+                set: { m in Task { await changeReinstall(["interval_minutes": m]) } })) {
+                ForEach(Self.checkEvery, id: \.self) { m in
+                    Text(m < 60 ? "\(m) minutes" : (m == 60 ? "hour" : "\(m / 60) hours")).tag(m)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("autoreload-interval")
+            Button("Reinstall now") { Task { await reinstallNow() } }
+                .accessibilityIdentifier("autoreload-now")
+            Text(reinstallStatus(r)).font(.footnote).foregroundColor(.secondary)
+        } else {
+            Text(reinstall?.note ?? "Only a computer with Xcode can rebuild this app, and none is answering right now.")
+                .font(.footnote).foregroundColor(.secondary)
+        }
+        if let reinstallNote {
+            Text(reinstallNote).font(.footnote).foregroundColor(.orange)
+        }
+    }
+
+    private func reinstallStatus(_ r: AutoreloadState) -> String {
+        let f = DateFormatter(); f.dateFormat = "EEE d MMM, HH:mm"
+        let when: (Double?) -> String = { $0.map { f.string(from: Date(timeIntervalSince1970: $0)) } ?? "never" }
+        var s = "Runs on \(r.machine.map { $0 == "this" ? Hub.the : $0 } ?? "the computer that builds the app"). "
+            + "Last good install: \(when(r.lastGood))."
+        if r.running == true { s += " A reinstall is running now." }
+        else if r.enabled != false { s += r.nextDue != nil ? " Next due: \(when(r.nextDue))." : " Next: at the next check." }
+        if let res = r.lastResult, res != "ok" { s += " Last try: \(res)." }
+        return s
+    }
+
+    private func loadReinstall() async {
+        reinstall = try? await api.autoreload()
+    }
+
+    private func changeReinstall(_ change: [String: Any]) async {
+        do {
+            reinstall = try await api.setAutoreload(change)
+            reinstallNote = nil
+        } catch APIError.serverError(let msg) where msg.contains("admins only") || msg.contains("log in") {
+            reinstallNote = "Only the admin can change this: sign in as the admin in Settings ▸ Account."
+        } catch {
+            reinstallNote = "\(Hub.The) isn't reachable; nothing was changed."
+        }
+    }
+
+    private func reinstallNow() async {
+        do {
+            let r = try await api.autoreloadNow()
+            reinstall = r
+            reinstallNote = r.message
+        } catch APIError.serverError(let msg) where msg.contains("admins only") || msg.contains("log in") {
+            reinstallNote = "Only the admin can start it: sign in as the admin in Settings ▸ Account."
+        } catch {
+            reinstallNote = "\(Hub.The) isn't reachable; nothing was started."
+        }
+    }
+
     private func color(_ h: ServersInfo.Host) -> Color {
         if !h.up { return .gray }
         return h.matched ? (h.busy ? .orange : .green) : .orange
@@ -164,6 +282,7 @@ struct ServersView: View {
             self.error = "Couldn't read the servers — is \(Hub.the) reachable?"
         }
         await loadLog()
+        await loadReinstall()
     }
 
     private func loadLog() async {
