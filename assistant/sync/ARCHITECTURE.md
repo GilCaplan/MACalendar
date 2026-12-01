@@ -74,8 +74,9 @@ imported twice) and `reminder_log` (what this machine has already shown).
 Only `calendar.db`, and only the default user (the admin a request with no
 login is bound to): the flashcards, command memory, vocabulary, Jude chats
 and other users' calendars are each still one machine's — TASKS. Event
-categories travel since 2026-11-30 (DEVQA Q99): they are rows now; only
-`category_imports`, which local file this machine took in, stays behind.
+categories (2026-11-30) and occasions (2026-12-01) travel since DEVQA Q99:
+they are rows now; only `category_imports` and `file_imports`, which local
+file this machine took in, stay behind.
 
 ## First sync
 

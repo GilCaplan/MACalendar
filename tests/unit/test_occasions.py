@@ -11,7 +11,8 @@ D = datetime.date
 
 
 @pytest.fixture(autouse=True)
-def fresh(tmp_path, monkeypatch):
+def fresh(tmp_path, monkeypatch, fresh_calendar):
+    """Occasions are rows in the calendar (DEVQA Q99): each test its own."""
     monkeypatch.setattr(store, "PATH", tmp_path / "occasions.json")
     feed._cache.update(at=0.0, cfg=None)
 
