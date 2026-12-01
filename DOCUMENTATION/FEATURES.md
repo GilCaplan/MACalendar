@@ -2224,7 +2224,16 @@ so a plan written or generated elsewhere is imported as is. **On the Mac**:
 More ▸ Saved plans… (`calendar_ui/plans_dialog.py`): the list, an editor
 (name, kind, span, where its cycle starts, repeat, the items as a table),
 Import JSON (a file or pasted), Export JSON (clipboard and file), Preview and
-Apply from a date, and the applied uses, each removable. The phone's comes next.
+Apply from a date, and the applied uses, each removable. **On the phone**:
+Calendar ▸ Plans (`PlansView.swift`), the same list, editor, import and apply.
+**From the calendar** ("save this week as a plan", `plans/capture.py`,
+`POST /plans/capture`): the events of the cycle holding today (the week from
+its start weekday, the month from its start day, or N days) become a DRAFT plan
+in the editor, each on its weekday, day of the month or offset, with its
+times, place, notes and whether it has a linked to-do; nothing is saved until
+Save. Events from a connected calendar are left out, and the editor says so.
+Mac: "From the calendar" (uses the editor's span and start); phone: + ▸ This
+week / This month as a plan.
 
 ### Task tags — a finite classification
 **A second tag** (DEVQA Q100, 2026-11-30): every task keeps its main tag as
