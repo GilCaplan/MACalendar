@@ -27,9 +27,16 @@ def test_every_request_filter_the_phone_offers_is_one_the_server_accepts():
 
 
 def test_the_choice_reaches_the_server_and_reloads_the_log():
-    assert "&level=\\(level)&requests=\\(requests)" in SRC
-    assert "serverLog(level: logLevel, requests: logRequests)" in SRC
+    assert "&level=\\(level)&requests=\\(requests)&since=\\(since)" in SRC
+    assert "serverLog(level: logLevel, requests: logRequests, since: logSince)" in SRC
     assert ".onChange(of: logLevel)" in SRC and ".onChange(of: logRequests)" in SRC
+    assert ".onChange(of: logSince)" in SRC
+
+
+def test_every_time_choice_the_phone_offers_is_one_the_server_accepts():
+    block = SRC[SRC.index("static let sinceChoices"):]
+    block = block[:block.index("]\n")]
+    assert set(re.findall(r'\("([0-9a-z]+)", "', block)) == set(logs.SINCE)
 
 
 def test_the_route_filters_what_the_phone_asks_for():

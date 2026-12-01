@@ -39,9 +39,10 @@ extension APIClient {
 
     /// `level` and `requests` are the server's own filters (`assistant/host/logs.py`
     /// LEVELS and REQUEST_FILTERS), the same two the computer's Servers & logs offers.
-    func serverLog(lines: Int = 150, level: String = "info", requests: String = "all") async throws -> ServerLog {
+    func serverLog(lines: Int = 150, level: String = "info", requests: String = "all",
+                   since: String = "1h") async throws -> ServerLog {
         try JSONDecoder().decode(ServerLog.self, from: try await request(
-            "/servers/logs?lines=\(lines)&level=\(level)&requests=\(requests)"))
+            "/servers/logs?lines=\(lines)&level=\(level)&requests=\(requests)&since=\(since)"))
     }
 }
 
@@ -56,6 +57,11 @@ struct ServersView: View {
     // server refuses anything outside its own lists.
     @AppStorage("serverLogLevel") private var logLevel = "info"
     @AppStorage("serverLogRequests") private var logRequests = "all"
+    @AppStorage("serverLogSince") private var logSince = "1h"
+    /// The time filter: `assistant/host/logs.py` SINCE.
+    static let sinceChoices: [(String, String)] = [
+        ("15m", "Last 15 minutes"), ("1h", "Last hour"), ("6h", "Last 6 hours"),
+        ("24h", "Last 24 hours"), ("7d", "Last 7 days"), ("all", "Everything kept")]
     static let levels: [(String, String)] = [
         ("info", "Info and above"), ("warning", "Warnings and errors"),
         ("error", "Errors only"), ("debug", "Everything (debug)")]
@@ -114,6 +120,11 @@ struct ServersView: View {
                     }
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("log-requests")
+                    Picker("Since", selection: $logSince) {
+                        ForEach(Self.sinceChoices, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("log-since")
                 }
                 if let logNote {
                     Text(logNote).font(.footnote).foregroundColor(.secondary)
@@ -131,6 +142,7 @@ struct ServersView: View {
         .onReceive(tick) { _ in Task { await loadLog() } }
         .onChange(of: logLevel) { _ in Task { await loadLog() } }
         .onChange(of: logRequests) { _ in Task { await loadLog() } }
+        .onChange(of: logSince) { _ in Task { await loadLog() } }
     }
 
     private func color(_ h: ServersInfo.Host) -> Color {
@@ -156,7 +168,7 @@ struct ServersView: View {
 
     private func loadLog() async {
         do {
-            log = try await api.serverLog(level: logLevel, requests: logRequests).lines
+            log = try await api.serverLog(level: logLevel, requests: logRequests, since: logSince).lines
             logNote = nil
         } catch APIError.serverError(let msg) where msg.contains("admins only") || msg.contains("log in") {
             logNote = "Only the admin can read the server log."
