@@ -148,11 +148,11 @@ LOCATION_PATH = os.environ.get("MACALENDAR_LOCATION") or os.path.expanduser(
     "~/.assistant_tools/location.json")
 
 
-#: THE PER-DAY OVERRIDES (DEVQA Q59, generalised by Q60). A personal store
-#: beside the location, with the same kind of override so tests and boards
-#: never read or write the real one. The file keeps its Q59 name; its shape is
-#: now ``{"allow": [ISO...], "keep_off": [ISO...]}``. The Q59 shape,
-#: ``{"dates": [...]}``, still reads — as ``allow``, which is what it meant.
+#: THE PER-DAY OVERRIDES (DEVQA Q59, generalised by Q60): rows in the user's
+#: calendar since DEVQA Q99 step 3 (`day_overrides`), so the backup gates as
+#: the hub does. This names the OLD file, taken in once when it appears or
+#: changes: ``{"allow": [...], "keep_off": [...]}``, or Q59's ``{"dates"}``
+#: (read as ``allow``, which is what it meant).
 EXCEPTIONS_PATH = os.environ.get("MACALENDAR_OBSERVANCE_EXCEPTIONS") or os.path.expanduser(
     "~/.assistant_tools/observance_exceptions.json")
 
@@ -201,25 +201,13 @@ HOLY_KINDS = ("shabbat", "yom_tov")
 KEEP_OFF, ALLOW = "keep_off", "allow"
 
 
-def _read_overrides() -> dict[datetime.date, str]:
-    try:
-        # keyed on the path too: two users' files can share a timestamp
-        mtime = (_exceptions_path(), os.path.getmtime(_exceptions_path()))
-    except OSError:
-        return {}
-    if _exc_cache.get("mtime") == mtime:
-        return _exc_cache["overrides"]
-    try:
-        with open(_exceptions_path(), encoding="utf-8") as f:
-            data = json.load(f) or {}
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
+def _parse_file(data) -> dict[datetime.date, str]:
+    """The old file's shapes: Q59's {"dates"} (allow), {"allow", "keep_off"},
+    and "block" read as keep_off. A date listed both ways is KEPT OFF: the
+    side that cannot book something the user did not want."""
     out: dict[datetime.date, str] = {}
-    # "dates" is Q59's shape (allow); "block" is read as keep_off. A date
-    # listed both ways is KEPT OFF — the side that cannot book something the
-    # user did not want.
+    if not isinstance(data, dict):
+        return out
     for key, verdict in (("dates", ALLOW), ("allow", ALLOW),
                          ("block", KEEP_OFF), ("keep_off", KEEP_OFF)):
         for d in data.get(key) or []:
@@ -229,7 +217,55 @@ def _read_overrides() -> dict[datetime.date, str]:
                 continue
             if out.get(day) != KEEP_OFF:
                 out[day] = verdict
-    _exc_cache.update(mtime=mtime, overrides=out)
+    return out
+
+
+def _store():
+    from assistant.db import get_db
+    return get_db()
+
+
+def _take_in_file(db) -> None:
+    """The old overrides FILE, taken in once when it appears or changes (DEVQA
+    Q99 step 3); never written. A replica never takes its own in."""
+    p = _exceptions_path()
+    try:
+        st = os.stat(p)
+    except OSError:
+        return
+    key, stamp = f"observance:{p}", f"{st.st_size}:{st.st_mtime_ns}"
+    if db.file_import_stamp(key) == stamp:
+        return
+    replica = False
+    try:
+        from assistant.config import load_config
+        replica = bool(load_config().sync.hub)
+    except Exception:            # noqa: BLE001
+        pass
+    if not replica:
+        try:
+            with open(p, encoding="utf-8") as f:
+                got = _parse_file(json.load(f) or {})
+            db.replace_day_overrides({d.isoformat(): v for d, v in got.items()})
+        except (OSError, ValueError):
+            pass
+    db.set_file_import_stamp(key, stamp)
+
+
+def _read_overrides() -> dict[datetime.date, str]:
+    """Every flipped day, from the rows in the user's calendar (DEVQA Q99)."""
+    try:
+        db = _store()
+        _take_in_file(db)
+        rows = db.day_override_rows()
+    except Exception:            # noqa: BLE001 — no store: every day follows its default
+        return {}
+    out: dict[datetime.date, str] = {}
+    for d, v in rows.items():
+        try:
+            out[datetime.date.fromisoformat(d)] = v
+        except ValueError:
+            continue
     return out
 
 
@@ -252,18 +288,14 @@ def _as_date(value) -> datetime.date:
 
 
 def _write_overrides(overrides: dict[datetime.date, str], israel: bool = True) -> None:
-    """Write the store. An override equal to its day's default is dropped —
-    it changes nothing, and would silently pin the day if the default moved."""
-    keep, allow = [], []
+    """Store them. An override equal to its day's default is dropped: it
+    changes nothing, and would silently pin the day if the default moved."""
+    keep = {}
     for day, verdict in overrides.items():
         if (verdict == KEEP_OFF) == default_kept_off(day, israel):
             continue
-        (keep if verdict == KEEP_OFF else allow).append(day.isoformat())
-    os.makedirs(os.path.dirname(_exceptions_path()), exist_ok=True)
-    tmp = _exceptions_path() + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"allow": sorted(allow), "keep_off": sorted(keep)}, f, indent=1)
-    os.replace(tmp, _exceptions_path())
+        keep[day.isoformat()] = verdict
+    _store().replace_day_overrides(keep)
     _exc_cache.clear()
 
 

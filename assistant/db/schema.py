@@ -573,6 +573,16 @@ CREATE TABLE IF NOT EXISTS file_imports (
 )
 """
 
+#: The per-day "keep engine events off this day" switches (DEVQA Q60) the
+#: user flipped away from their day's default (DEVQA Q99 step 3): a date and
+#: "keep_off" | "allow". Rows, so the backup gates bookings as the hub does.
+_CREATE_DAY_OVERRIDES_TABLE = """
+CREATE TABLE IF NOT EXISTS day_overrides (
+    date    TEXT PRIMARY KEY,
+    verdict TEXT NOT NULL
+)
+"""
+
 #: Saved plans (2026-12-01): named, reusable sets of events (and to-dos) put
 #: onto a week, a month or N days. `items` is JSON, validated by
 #: `plans.model.SavedPlan` on the way in and out. Rows, so a replica has them.
