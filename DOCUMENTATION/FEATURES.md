@@ -346,7 +346,10 @@ sources (the tab's own records, to-dos, today's events, counters) and actions
 (add / change / delete a record, add / tick a to-do), from fixed lists. The
 user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
-retire their hand-built screens one by one. On the Mac each custom tab is a
+retire their hand-built screens one by one. The first is Tasks
+(`playground/builtin/tasks.json`: add a task, the open tasks with a tick, a
+count), shown as a second row "Tasks (described)" beside the real screen only
+with `playground.builtin_descriptions: true`. On the Mac each custom tab is a
 sidebar row after the built-in ones. A tab is made and changed in the desktop
 editor (More ▸ New tab…, or Edit tab on a custom tab): a tree of its fields and
 blocks, a properties panel, a live preview drawn by the real renderer, and the
