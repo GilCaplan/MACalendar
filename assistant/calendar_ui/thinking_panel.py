@@ -116,6 +116,23 @@ def _scroll_area() -> QScrollArea:
     return own_scrollbars(QScrollArea())
 
 
+
+def _retry_on(server: str, pending_id: int) -> None:
+    """Retry a command parked on the hub, on the hub, off the UI thread."""
+    import threading
+
+    def _post() -> None:
+        try:
+            import requests
+
+            from assistant.config import load_config
+            key = getattr(load_config().sync, "api_key", "") or ""
+            requests.post(f"{server}/pending/{pending_id}/retry",
+                          headers={"X-API-Key": key} if key else {}, timeout=(3, 60))
+        except Exception:  # noqa: BLE001 — the card stays; the hub keeps the command parked
+            logger.warning("Retry of parked command %s on %s failed", pending_id, server, exc_info=True)
+    threading.Thread(target=_post, daemon=True, name="retry-on-hub").start()
+
 class _Theme:
     """Resolved colors for one theme pass — passed down to every child."""
 
@@ -1194,8 +1211,15 @@ class _ResultCard(QFrame):
             # PyQt6 QSS quirk the toolbar's _style_seg_btn works around.)
             self._retry_btn = QPushButton("Retry now")
             self._retry_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            self._retry_btn.clicked.connect(
-                lambda _=False, pid=int(result["pending_id"]): self.retry.emit(pid))
+            if result.get("server"):
+                # Parked on the hub (one brain, 2026-12-01): retry it THERE;
+                # the same id here is some other command.
+                self._retry_btn.clicked.connect(
+                    lambda _=False, pid=int(result["pending_id"]), srv=result["server"]:
+                    _retry_on(srv, pid))
+            else:
+                self._retry_btn.clicked.connect(
+                    lambda _=False, pid=int(result["pending_id"]): self.retry.emit(pid))
             lay.addWidget(self._retry_btn)
 
         if result.get("memory_id") and result.get("actions"):

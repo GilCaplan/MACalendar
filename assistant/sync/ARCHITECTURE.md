@@ -47,6 +47,18 @@ whose answer was lost is reported, never resent (it may already have run). A
 different person signed in at the Mac stays on the Mac's engine: only the
 default user's calendar replicates.
 
+## What is not replicated is the hub's, and the Mac asks for it there
+
+Flashcards, the command memory (review, the assistant log, History, parked
+commands) and Jude's chats are not replicated; on a replica whose default
+user is signed in, the calendar window reads and writes the HUB's copy
+through its own routes, as the phone does (Gil, 2026-12-01: one copy):
+`features/flashcards/remote.py` (`RemoteFlashcardStore`; this Mac's inbox
+folder is uploaded, pictures are cached here), `intent/remote_memory.py`
+(`RemoteMemory`), the History fetch, and Jude's `ui/client.api_base`. Away
+from the hub these screens say they need it; the calendar itself keeps
+working from the replica.
+
 ## When the hub is away: the Mac stands in (DEVQA Q96)
 
 The phone keeps a second address. While the hub does not answer, it switches
