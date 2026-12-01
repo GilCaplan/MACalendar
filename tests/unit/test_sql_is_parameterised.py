@@ -22,6 +22,9 @@ NON_SQL_EXECUTE: dict[str, str] = {
 }
 
 ALLOWED_SQL_SITES: dict[str, str] = {
+    "assistant/playground/atlas.py::query": (
+        "joined only from the module-level constant dicts _GROUP / _WHERE / _VALUES, keyed by the "
+        "DIMENSIONS whitelist after a membership check; every value is a ? parameter"),
     "assistant/calendar_ui/importer.py::_read_calendar_cache_db": (
         "iterates over a tuple of two static SELECT literal strings"
     ),

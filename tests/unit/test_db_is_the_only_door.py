@@ -28,6 +28,8 @@ ALLOWED = {
     # Whole-file tools.
     "assistant/users/migrate.py": "moving each user's files into users/<uid>/",
     "assistant/calendar_ui/importer.py": "reading ANOTHER app's calendar file to import from",
+    # Not a store: an in-memory table of the repo's tracked files, rebuilt per commit.
+    "assistant/playground/atlas.py": "the code atlas (T16): :memory:, never a file",
 }
 
 OPENS = re.compile(r"sqlite3\.connect\(|\._conn\(\)|\bcl\.connect\(")
