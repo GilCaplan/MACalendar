@@ -9,11 +9,13 @@ not be CONNECTED to, the call goes to this machine's own API instead: nothing
 was sent, and a tab's records are calendar rows that replicate, so a record
 added here reaches the hub with the next sync rather than drifting.
 
-**What a description can make it do.** Only the five named actions, each
-mapped here to one fixed route; a description never supplies a path or a URL.
+**What a description can make it do.** Only the named actions
+(`spec.ACTIONS`), each mapped here to one fixed route; a description never
+supplies a path or a URL.
 """
 from __future__ import annotations
 
+import datetime
 import logging
 import uuid
 from urllib.parse import quote
@@ -46,6 +48,22 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", "/todos", {"title": title, "source": "mac", "client_token": uuid.uuid4().hex}
     if action == "todo.toggle" and rid:
         return "PATCH", f"/todos/{rid}/toggle", {}
+    if action in ("timer.create", "counter.create"):
+        title = str(values.get("title") or "").strip()
+        if not title:
+            raise ValueError("It needs a title.")
+        return "POST", "/timers" if action == "timer.create" else "/counters", {
+            "title": title[:200], "client_token": uuid.uuid4().hex}
+    # The instant goes WITH the request, as the phone's queued writes send it:
+    # a tap read against the server's clock later would land at the wrong time.
+    now = datetime.datetime.now().astimezone().isoformat()
+    if action == "timer.toggle" and rid:
+        if values.get("running"):
+            return "POST", f"/timers/{rid}/stop", {"end_time": now}
+        return "POST", f"/timers/{rid}/start", {"start_time": now}
+    if action in ("counter.add", "counter.subtract") and rid:
+        return "POST", f"/counters/{rid}/press", {"delta": 1 if action == "counter.add" else -1,
+                                                  "pressed_at": now}
     raise ValueError("not an action a tab may take")
 
 

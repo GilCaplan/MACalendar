@@ -17,14 +17,37 @@ MAX_FIELDS = 20
 MAX_CHOICES = 30
 _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 
-#: Where a block may READ from: this tab's own records, or a source the app
-#: already serves. Each is implemented once, in code (routes.py).
-SOURCES = ("rows", "todos", "events_today", "counters")
+#: The app's own sources a block may read, each item's keys, and how each key
+#: is shown: (kind, label). Kinds: text, count, money (with the item's
+#: `currency`), duration (seconds; it ticks while the item is `running`), time.
+#: Each source is implemented once, in code (routes.py).
+SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
+    "todos": {"title": ("text", "Title"), "due_date": ("text", "Due")},
+    "events_today": {"title": ("text", "Title"), "start_time": ("time", "Starts"),
+                     "end_time": ("time", "Ends")},
+    "counters": {"title": ("text", "Title"), "count": ("count", "Count"),
+                 "today_count": ("count", "Today"), "total_count": ("count", "All time"),
+                 "payout": ("money", "Payout")},
+    "timers": {"title": ("text", "Title"), "today_seconds": ("duration", "Today"),
+               "total_seconds": ("duration", "Total"), "earnings": ("money", "Earned"),
+               "session_count": ("count", "Sessions")},
+}
+#: Where a block may READ from: this tab's own records, or one of the above.
+SOURCES = ("rows", *SOURCE_KEYS)
+#: What an item of an app source may DO, per source (a card's buttons). Each
+#: is one fixed route (`client.request_for`); nothing here deletes.
+ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
+    "timers": ("timer.toggle",),
+    "counters": ("counter.add", "counter.subtract"),
+}
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
-ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle")
+ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle",
+           "timer.create", "counter.create", *(a for acts in ITEM_ACTIONS.values() for a in acts))
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
-ADD_ACTIONS = ("rows.add", "todo.create")
+ADD_ACTIONS = ("rows.add", "todo.create", "timer.create", "counter.create")
+#: the add actions that take only a title (everything but a tab's own record)
+TITLE_ACTIONS = ADD_ACTIONS[1:]
 FIELD_TYPES = ("text", "number", "date", "bool", "choice")
 #: Built-in tabs' names: a custom tab may not take one.
 RESERVED = frozenset({"calendar", "tasks", "coursework", "workout", "timer", "teach", "account",
@@ -128,7 +151,7 @@ class ListBlock(_Block):
     @classmethod
     def _s(cls, v):
         if v not in SOURCES:
-            raise ValueError("a list reads rows, todos, events_today or counters")
+            raise ValueError(f"a list reads one of: {', '.join(SOURCES)}")
         return v
 
     @field_validator("actions")
@@ -155,7 +178,7 @@ class Form(_Block):
     @classmethod
     def _a(cls, v):
         if v not in ADD_ACTIONS:
-            raise ValueError("a form adds a row (rows.add) or a to-do (todo.create)")
+            raise ValueError(f"a form takes one of: {', '.join(ADD_ACTIONS)}")
         return v
 
     @field_validator("submit")
@@ -179,7 +202,7 @@ class Button(_Block):
     @classmethod
     def _a(cls, v):
         if v not in ADD_ACTIONS:
-            raise ValueError("a button adds a row (rows.add) or a to-do (todo.create)")
+            raise ValueError(f"a button takes one of: {', '.join(ADD_ACTIONS)}")
         return v
 
 
@@ -199,7 +222,7 @@ class Stat(_Block):
     @classmethod
     def _s(cls, v):
         if v not in SOURCES:
-            raise ValueError("a stat reads rows, todos, events_today or counters")
+            raise ValueError(f"a stat reads one of: {', '.join(SOURCES)}")
         return v
 
 
@@ -271,11 +294,46 @@ class Table(_Block):
             _needs(types, self.sum, ("number",), "a table's sum")
 
 
-Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table,
+class Cards(_Block):
+    """The items of one of the app's sources as cards: each item's title, the
+    keys `show` names (each drawn as its kind: a duration ticks while the item
+    runs), and the buttons `actions` names, from what that source allows
+    (ITEM_ACTIONS)."""
+    type: Literal["cards"]
+    source: str
+    show: list[str] = []
+    actions: list[str] = []
+    limit: int = 50
+
+    @field_validator("source")
+    @classmethod
+    def _s(cls, v):
+        if v not in SOURCE_KEYS:
+            raise ValueError(f"cards read one of: {', '.join(SOURCE_KEYS)}")
+        return v
+
+    @field_validator("limit")
+    @classmethod
+    def _l(cls, v):
+        return max(1, min(int(v), 200))
+
+    @model_validator(mode="after")
+    def _fits_source(self):
+        keys = SOURCE_KEYS[self.source]
+        bad = [k for k in self.show if k not in keys]
+        if bad:
+            raise ValueError(f"{self.source} items show only: {', '.join(keys)}")
+        allowed = ITEM_ACTIONS.get(self.source, ())
+        if any(a not in allowed for a in self.actions):
+            raise ValueError(f"{self.source} cards may only offer: {', '.join(allowed) or 'nothing'}")
+        return self
+
+
+Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
-                    for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table))
+                    for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards))
 
 
 class TabSpec(BaseModel):

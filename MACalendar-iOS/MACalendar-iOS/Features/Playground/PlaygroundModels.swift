@@ -86,8 +86,10 @@ struct PlayTab: Identifiable, Hashable {
     }
 }
 
-/// The five things a block may DO, each one fixed route
-/// (`assistant/playground/client.py` `request_for` is the Mac's twin).
+/// The things a block may DO (`spec.ACTIONS`), each one fixed route
+/// (`assistant/playground/client.py` `request_for` is the Mac's twin). A
+/// timer or counter tap carries its own instant, so a write that waited in
+/// the offline queue lands when it was made.
 enum PlayAction {
     static func request(tab: String, action: String, values: [String: Any],
                         rowId: String?) -> (method: String, path: String, body: [String: Any]?)? {
@@ -102,6 +104,19 @@ enum PlayAction {
             guard !title.isEmpty else { return nil }
             return ("POST", "/todos", ["title": title, "source": "ios", "client_token": UUID().uuidString])
         case "todo.toggle" where !r.isEmpty: return ("PATCH", "/todos/\(r)/toggle", [:])
+        case "timer.create", "counter.create":
+            let title = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard !title.isEmpty else { return nil }
+            return ("POST", action == "timer.create" ? "/timers" : "/counters",
+                    ["title": String(title.prefix(200)), "client_token": UUID().uuidString])
+        case "timer.toggle" where !r.isEmpty:
+            let now = ISO8601DateFormatter().string(from: Date())
+            return (values["running"] as? Bool ?? false)
+                ? ("POST", "/timers/\(r)/stop", ["end_time": now])
+                : ("POST", "/timers/\(r)/start", ["start_time": now])
+        case "counter.add" where !r.isEmpty, "counter.subtract" where !r.isEmpty:
+            return ("POST", "/counters/\(r)/press", ["delta": action == "counter.add" ? 1 : -1,
+                                                      "pressed_at": ISO8601DateFormatter().string(from: Date())])
         default: return nil
         }
     }

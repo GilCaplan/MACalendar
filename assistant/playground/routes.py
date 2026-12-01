@@ -20,12 +20,13 @@ The `todo.*` actions a description may name use the existing /todos routes.
 from __future__ import annotations
 
 import datetime
+import time
 
 from flask import jsonify, request
 from pydantic import ValidationError
 
 from assistant.db import get_db
-from assistant.playground.spec import TabSpec, check_row
+from assistant.playground.spec import SOURCE_KEYS, TabSpec, check_row
 
 
 def _err(msg: str, code: int = 400):
@@ -59,8 +60,25 @@ def _source(db, spec: TabSpec, source: str, limit: int) -> list[dict]:
                  "end_time": e.get("end_time") or ""}
                 for e in db.get_events_for_day(datetime.date.today())[:limit]]
     if source == "counters":
-        return [{"id": c["id"], "title": c.get("title") or ""} for c in db.get_counters()[:limit]]
+        from assistant.features.timer.routes import _counter_out
+        return [_item(_counter_out(db, c), "counters") for c in db.get_counters()[:limit]]
+    if source == "timers":
+        from assistant.features.timer.routes import _timer_out
+        return [_item(_timer_out(db, t), "timers") for t in db.get_timers()[:limit]]
     return []
+
+
+def _item(full: dict, source: str) -> dict:
+    """An app source's item as a block reads it: its id, the keys the source
+    declares (spec.SOURCE_KEYS) and the few a renderer needs to draw them —
+    `currency` for money; `running` and `as_of` (when it was read, as epoch
+    seconds) so a running duration ticks on from what was read."""
+    out = {"id": full["id"], **{k: full.get(k) for k in SOURCE_KEYS[source]}}
+    out["title"] = str(out.get("title") or "")
+    out["currency"] = str(full.get("currency") or "")
+    out["running"] = bool(full.get("running"))
+    out["as_of"] = round(time.time(), 1)
+    return out
 
 
 def _list(db, spec, b) -> dict:
@@ -119,10 +137,19 @@ def _table(db, spec, b) -> dict:
     return {"groups": sorted(groups.values(), key=lambda g: g["key"])}
 
 
+def _cards(db, spec, b) -> dict:
+    """The items, and per key it shows (`show`, else every key but the
+    title) its kind and label, so a renderer needs no copy of SOURCE_KEYS."""
+    keys = SOURCE_KEYS[b.source]
+    show = b.show or [k for k in keys if k != "title"]
+    return {"items": _source(db, spec, b.source, b.limit),
+            "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
+
+
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, form, button).
 RESOLVERS = {"list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
-             "table": _table}
+             "table": _table, "cards": _cards}
 
 
 def view(db, spec: TabSpec) -> dict:
