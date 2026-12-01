@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
     QTextBrowser,
     QTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -1931,6 +1932,15 @@ class _TagBar(QWidget):
 
         self._filter_lbl = QLabel("Show:")
         hl.addWidget(self._filter_lbl)
+        # "How are tags chosen?" (TASKS 72e): the same words the phone shows.
+        self._explain_btn = QToolButton()
+        self._explain_btn.setObjectName("tags_explain_btn")
+        from assistant.calendar_ui import icons as _icons
+        self._explain_btn.setIcon(_icons.icon("help_circle", None, 14))
+        self._explain_btn.setToolTip("How are tags chosen?")
+        self._explain_btn.setAutoRaise(True)
+        self._explain_btn.clicked.connect(lambda _c=False: self._show_explain())
+        hl.addWidget(self._explain_btn)
 
         self._chip_layout = QHBoxLayout()
         self._chip_layout.setSpacing(6)
@@ -1979,6 +1989,22 @@ class _TagBar(QWidget):
 
     # -- public ---------------------------------------------------------
 
+
+    def _show_explain(self) -> None:
+        from PyQt6.QtWidgets import QMessageBox
+
+        from assistant.actions.todo import tagging
+        try:
+            from assistant.config import load_config
+            text = tagging.explain(load_config())
+        except Exception:        # noqa: BLE001
+            text = tagging.explain()
+        box = QMessageBox(self)
+        box.setObjectName("tags_explain_box")
+        box.setWindowTitle("How tags are chosen")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text)
+        box.open()
     def auto_tag(self) -> str:
         return self._auto_tag
 
