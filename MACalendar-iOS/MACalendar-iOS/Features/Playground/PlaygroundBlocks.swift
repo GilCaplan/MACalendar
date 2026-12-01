@@ -27,6 +27,9 @@ enum PlayBlocks {
         "form": { AnyView(PlayForm(ctx: $0)) },
         "button": { AnyView(PlayButton(ctx: $0)) },
         "list": { AnyView(PlayList(ctx: $0)) },
+        "text_pair": { AnyView(PlayTextPair(ctx: $0)) },
+        "day_marks": { AnyView(PlayDayMarks(ctx: $0)) },
+        "table": { AnyView(PlayTable(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -257,6 +260,98 @@ struct PlayEditSheet: View {
                 let k = f["key"].string
                 if f["type"].string == "bool" { input.flags[k] = item["data"][k].bool }
                 else { input.text[k] = item["data"][k].string }
+            }
+        }
+    }
+}
+
+/// Today's section: each record's two texts side by side.
+struct PlayTextPair: View {
+    let ctx: PlayBlockContext
+    var body: some View {
+        let items = ctx.data["items"].array
+        let first = Int(ctx.data["index"].number ?? 0)
+        let total = Int(ctx.data["total"].number ?? 0)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: ctx.data["finished"].bool ? "Finished: all \(total) read."
+                 : items.isEmpty ? "Nothing to read yet." : "\(first + 1)–\(first + items.count) of \(total)")
+                .font(.footnote).foregroundColor(.secondary)
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(alignment: .top, spacing: 12) {
+                    Text(verbatim: item["data"][ctx.block["left"].string].string)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(verbatim: item["data"][ctx.block["right"].string].string)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+}
+
+/// A square per day, filled when it is done; a tap marks or unmarks it.
+struct PlayDayMarks: View {
+    let ctx: PlayBlockContext
+    var body: some View {
+        let days = ctx.data["days"].array
+        let streak = Int(ctx.data["streak"].number ?? 0)
+        let today = ctx.data["today"].string
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: [ctx.block["label"].string, "\(streak) day\(streak == 1 ? "" : "s") in a row"]
+                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.subheadline)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 5), count: 7), alignment: .leading,
+                      spacing: 5) {
+                ForEach(Array(days.enumerated()), id: \.offset) { _, d in
+                    let done = d["done"].bool
+                    Button {
+                        if done, !d["row"].string.isEmpty {
+                            ctx.act("rows.delete", [:], d["row"].string)
+                        } else {
+                            ctx.act("rows.add", [ctx.block["field"].string: d["date"].string], nil)
+                        }
+                    } label: {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(done ? Color.accentColor : Color(.systemGray5))
+                            .overlay(RoundedRectangle(cornerRadius: 4)
+                                .stroke(Color.accentColor, lineWidth: d["date"].string == today ? 2 : 0))
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: d["date"].string + (done ? ", done" : "")))
+                }
+            }
+        }
+    }
+}
+
+/// One line per group: its name, its count, its sum, and a bar.
+struct PlayTable: View {
+    let ctx: PlayBlockContext
+    var body: some View {
+        let groups = ctx.data["groups"].array
+        let bySum = !ctx.block["sum"].string.isEmpty
+        let measure: (PlayValue) -> Double = { g in (bySum ? g["sum"].number : g["count"].number) ?? 0 }
+        let top = max(groups.map(measure).max() ?? 1, 1)
+        VStack(alignment: .leading, spacing: 6) {
+            if groups.isEmpty { Text("Nothing here yet.").foregroundColor(.secondary) }
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+                HStack(spacing: 10) {
+                    Text(verbatim: g["key"].string.isEmpty ? "(none)" : g["key"].string)
+                        .frame(width: 110, alignment: .leading).lineLimit(1)
+                    Text(verbatim: g["count"].string).monospacedDigit().frame(width: 36, alignment: .trailing)
+                    if bySum {
+                        Text(verbatim: g["sum"].string).monospacedDigit().frame(width: 60, alignment: .trailing)
+                    }
+                    if ctx.block["chart"].string != "none" {
+                        GeometryReader { geo in
+                            RoundedRectangle(cornerRadius: 3).fill(Color.accentColor)
+                                .frame(width: max(2, geo.size.width * measure(g) / top), height: 10)
+                                .frame(maxHeight: .infinity, alignment: .center)
+                        }
+                        .frame(height: 14)
+                    }
+                }
+                .font(.callout)
             }
         }
     }

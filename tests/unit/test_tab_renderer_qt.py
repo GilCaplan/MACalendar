@@ -208,7 +208,30 @@ def test_custom_tabs_get_a_row_after_the_built_ins_and_follow_the_list(qapp, api
 
 
 def test_the_registry_is_one_class_per_block():
-    from assistant.playground import spec
-    named = {a.__args__[0] for a in (m.model_fields["type"].annotation for m in
-             (spec.Heading, spec.Text, spec.ListBlock, spec.Form, spec.Button, spec.Stat))}
+    from assistant.playground.spec import BLOCK_TYPES
+    named = set(BLOCK_TYPES)
     assert named <= set(blocks.BLOCKS)
+
+
+def test_the_reading_blocks_draw_and_a_day_is_marked_by_clicking_it(qapp, api, tabs):
+    from tests.unit.test_tab_blocks_reading import PHRASES, SPENDING, TODAY, WALKS
+    p = panel_for(WALKS, api, tabs)
+    today = p.findChild(QPushButton, f"pg_day_{TODAY.isoformat()}")
+    click(today)
+    assert p.findChild(QLabel, "pg_streak").text() == "Walked · 1 day in a row"
+    click(p.findChild(QPushButton, f"pg_day_{TODAY.isoformat()}"))     # and off again
+    assert api.get("/tabs/walks/rows").get_json()["rows"] == []
+
+    api.put("/tabs/spending", json=SPENDING)
+    for kind, amount in (("food", 12), ("fuel", 40)):
+        api.post("/tabs/spending/rows", json={"data": {"kind": kind, "amount": amount}})
+    p = panel_for(SPENDING, api, tabs)
+    assert [lab.text() for lab in p.findChildren(QLabel, "pg_cell")] == ["food", "1", "12", "fuel", "1", "40"]
+    assert [b.width() for b in p.findChildren(QWidget, "pg_bar")] == [48, 160]
+
+    api.put("/tabs/phrasebook", json=PHRASES)
+    api.post("/tabs/phrasebook/rows", json={"data": {"here": "good morning", "there": "<b>bonjour</b>"}})
+    p = panel_for({**PHRASES, "blocks": [{**PHRASES["blocks"][0], "start": ""}]}, api, tabs)
+    pair = [lab for lab in p.findChildren(QLabel, "pg_pair_text")]
+    assert [lab.text() for lab in pair] == ["good morning", "<b>bonjour</b>"]
+    assert pair[1].textFormat() == Qt.TextFormat.PlainText

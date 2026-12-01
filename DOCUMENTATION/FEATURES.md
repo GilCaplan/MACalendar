@@ -339,7 +339,9 @@ token and stream never change. Names come from outside, so they are cleaned
 ## Tab playground: tabs made from a description
 
 **What.** A tab built from DATA instead of code (T9, `assistant/playground/DECISION.md`):
-a description names blocks (heading, text, list, form, button, stat), data
+a description names blocks (heading, text, list, form, button, stat; text_pair —
+two texts side by side, one section a day; day_marks — a done mark per day and
+the streak; table — records grouped with a count, a sum and a bar), data
 sources (the tab's own records, to-dos, today's events, counters) and actions
 (add / change / delete a record, add / tick a to-do), from fixed lists. The
 user's tabs are rows in their calendar file and never enter the repository;
