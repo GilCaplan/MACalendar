@@ -72,10 +72,10 @@ an id the Mac gave to an unsent row of its own moves the Mac's row first.
 a replica does not run calendar_sync at all, or every external event would be
 imported twice) and `reminder_log` (what this machine has already shown).
 Only `calendar.db`, and only the default user (the admin a request with no
-login is bound to): the flashcards, command memory, vocabulary, Jude chats
-and other users' calendars are each still one machine's — TASKS. Event
-categories (2026-11-30), occasions and the per-day Shabbat / yom tov
-switches (2026-12-01) travel since DEVQA Q99:
+login is bound to): the flashcards, command memory, Jude chats and other
+users' calendars are each still one machine's — TASKS. Event categories
+(2026-11-30), occasions, the per-day Shabbat / yom tov switches and the
+personal vocabulary (2026-12-01) travel since DEVQA Q99:
 they are rows now; only `category_imports` and `file_imports`, which local
 file this machine took in, stay behind.
 

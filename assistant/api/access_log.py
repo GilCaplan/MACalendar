@@ -29,9 +29,13 @@ logger = logging.getLogger("assistant.http")
 
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 #: GETs the apps repeat on a timer: the menu bar's device count, the log
-#: viewer, the Servers panel, connected calendars, the tab switches, health.
+#: viewer, the Servers panel, connected calendars, the tab switches, health,
+#: and the two "anything changed?" checks: a replica's pull every few seconds
+#: and the phone's /changes every two (2026-12-01: 1,161 pull lines in one idle
+#: hour were 35% of the PC's log), plus the phone's backup-readiness check.
 POLLED = frozenset({"/devices", "/health", "/servers", "/servers/logs", "/servers/found",
-                    "/calendar_sync/status", "/features"})
+                    "/calendar_sync/status", "/features", "/sync/pull", "/changes",
+                    "/sync/status"})
 _UNSAFE = re.compile(r"[\x00-\x1f\x7f]")
 MAX_PATH = 200
 
