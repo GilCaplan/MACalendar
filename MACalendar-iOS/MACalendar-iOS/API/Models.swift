@@ -1080,6 +1080,9 @@ struct TagRules: Codable, Equatable {
     // Degrading a field is better than losing the table.
     private let orderRaw: [String]?
     private let personalLabelsRaw: [PersonalLabel]?
+    /// The to-do tab's "i" text (TASKS 72e): the Mac's words, so both apps say
+    /// the same. Optional, like the two above, for an older Mac.
+    let explain: String?
 
     /// The order to score `keywords` in — and NOT cosmetic. `infer_tag` keeps
     /// the best score with a strict `>`, so a tie goes to whichever tag came
@@ -1108,6 +1111,7 @@ struct TagRules: Codable, Equatable {
         case orderRaw = "order"
         case neverInfer = "never_infer"
         case personalLabelsRaw = "personal_labels"
+        case explain
     }
 }
 

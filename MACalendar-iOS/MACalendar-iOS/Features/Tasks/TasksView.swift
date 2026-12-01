@@ -382,6 +382,9 @@ struct TasksView: View {
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                // "How are tags chosen?" (TASKS 72e): the Mac's own words.
+                InfoTip(TagClassifier.shared.rules?.explain
+                        ?? "Tags come from what you say, then keyword rules, then a tagger trained on example to-dos. Re-tagging by hand teaches it.")
                 filterChip(label: "All", key: "", hex: settings.accentColor.hexString ?? "#4a9edd")
                 ForEach(tags) { tag in
                     filterChip(label: tag.name, key: tag.name, hex: tag.hexColor)
