@@ -22,6 +22,9 @@ _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 SOURCES = ("rows", "todos", "events_today", "counters")
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
 ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle")
+#: which of them each kind of block may offer (the editor reads these too)
+ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
+ADD_ACTIONS = ("rows.add", "todo.create")
 FIELD_TYPES = ("text", "number", "date", "bool", "choice")
 #: Built-in tabs' names: a custom tab may not take one.
 RESERVED = frozenset({"calendar", "tasks", "coursework", "workout", "timer", "teach", "account",
@@ -131,7 +134,7 @@ class ListBlock(_Block):
     @field_validator("actions")
     @classmethod
     def _a(cls, v):
-        bad = [a for a in v if a not in ("rows.update", "rows.delete", "todo.toggle")]
+        bad = [a for a in v if a not in ROW_ACTIONS]
         if bad:
             raise ValueError("a list row may offer rows.update, rows.delete or todo.toggle")
         return v
@@ -151,7 +154,7 @@ class Form(_Block):
     @field_validator("action")
     @classmethod
     def _a(cls, v):
-        if v not in ("rows.add", "todo.create"):
+        if v not in ADD_ACTIONS:
             raise ValueError("a form adds a row (rows.add) or a to-do (todo.create)")
         return v
 
@@ -175,7 +178,7 @@ class Button(_Block):
     @field_validator("action")
     @classmethod
     def _a(cls, v):
-        if v not in ("rows.add", "todo.create"):
+        if v not in ADD_ACTIONS:
             raise ValueError("a button adds a row (rows.add) or a to-do (todo.create)")
         return v
 
@@ -341,24 +344,31 @@ class TabSpec(BaseModel):
         meets a dangling name."""
         keys = {f.key for f in self.fields}
         types = {f.key: f.type for f in self.fields}
-        for b in self.blocks:
-            named = []
-            if isinstance(b, ListBlock) and b.source == "rows":
-                named = b.show
-            elif isinstance(b, Form) and b.action == "rows.add":
-                named = b.fields
-            elif isinstance(b, Button) and b.action == "rows.add":
-                named = list(b.values)
-            elif isinstance(b, Stat) and b.measure == "sum":
-                if b.source != "rows" or types.get(b.field) != "number":
-                    raise ValueError(f"{b.label}: a sum adds up a number field of this tab")
-            missing = [k for k in named if k not in keys]
-            if missing:
-                raise ValueError(f"a {b.type} block names fields this tab does not have: {', '.join(missing)}")
-            if isinstance(b, Form) and b.action == "rows.add" and not self.fields:
-                raise ValueError("a form that adds rows needs the tab to declare fields")
-            b.check(types)
+        for i, b in enumerate(self.blocks):
+            try:
+                self._check_block(b, keys, types)
+            except ValueError as e:
+                # where, in words a person can find: the editor marks the block
+                raise ValueError(f"block {i + 1} ({b.type}): {e}") from None
         return self
+
+    def _check_block(self, b, keys: set, types: dict) -> None:
+        named = []
+        if isinstance(b, ListBlock) and b.source == "rows":
+            named = b.show
+        elif isinstance(b, Form) and b.action == "rows.add":
+            named = b.fields
+        elif isinstance(b, Button) and b.action == "rows.add":
+            named = list(b.values)
+        elif isinstance(b, Stat) and b.measure == "sum":
+            if b.source != "rows" or types.get(b.field) != "number":
+                raise ValueError("a sum adds up a number field of this tab")
+        missing = [k for k in named if k not in keys]
+        if missing:
+            raise ValueError(f"names fields this tab does not have: {', '.join(missing)}")
+        if isinstance(b, Form) and b.action == "rows.add" and not self.fields:
+            raise ValueError("a form that adds rows needs the tab to declare fields")
+        b.check(types)
 
 
 def check_row(spec: TabSpec, data: dict, *, partial: bool = False) -> dict:

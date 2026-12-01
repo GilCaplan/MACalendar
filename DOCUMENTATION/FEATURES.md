@@ -360,12 +360,18 @@ retire their hand-built screens one by one. The first is Tasks
 count), shown as a second row "Tasks (described)" beside the real screen only
 with `playground.builtin_descriptions: true`. On the Mac each custom tab is a
 sidebar row after the built-in ones. A tab is made and changed in the desktop
-editor (More ▸ New tab…, or Edit tab on a custom tab): a tree of its fields and
-blocks, a properties panel, a live preview drawn by the real renderer, and the
-JSON; it saves through PUT /tabs/<name>.
+editor (More ▸ New tab…, or Edit tab on a tab): a list to open any tab of
+your own, a tree of its fields and blocks (each moved with Up / Down or
+removed), a properties panel with an editor for every property of every block
+(fields picked from the tab's own, actions ticked), a live preview drawn by the
+real renderer over the records it would read (POST /tabs/preview, read only),
+the JSON, the schema's problems in plain words with the block they belong to
+drawn red, and Delete tab behind a confirmation. A built-in's shipped
+description opens READ ONLY and is duplicated into a tab of your own. It saves
+through PUT /tabs/<name>.
 
 **Where.** Schema `playground/spec.py`; store `db/playground.py`; routes
-`playground/routes.py` (`/tabs…`, one-call `/tabs/<name>/view`); the list of
+`playground/routes.py` (`/tabs…`, one-call `/tabs/<name>/view`, the editor's `/tabs/preview`); the list of
 both kinds `playground/catalog.py`; the HTTP client every desktop renderer
 shares `playground/client.py` (hub first on a replica); Mac renderer
 `calendar_ui/playground/` (`blocks.py` the block registry, `panel.py` one tab,

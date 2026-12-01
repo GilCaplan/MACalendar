@@ -228,6 +228,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/tabs/<name>/rows/<row_id>` |  |
 | `PATCH` | `/tabs/<name>/rows/<row_id>` |  |
 | `GET` | `/tabs/<name>/view` |  |
+| `POST` | `/tabs/preview` |  |
 
 ## /sync
 

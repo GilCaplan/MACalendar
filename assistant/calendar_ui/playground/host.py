@@ -92,8 +92,8 @@ class CustomTabs(QObject):
             else:
                 panel = TabPanel(t["name"], label, self._client, dark=getattr(w, "_dark", False),
                                  sync=self._sync)
-                if not t.get("builtin"):               # a shipped tab is changed in code, not here
-                    panel.on_edit = self._edit
+                # a shipped tab opens read only in the editor, to be duplicated
+                panel.on_edit = self._edit
                 w._panels[name] = panel
                 w._stack.addWidget(panel)
                 btn = w._sidebar.add_nav(label, icon)
