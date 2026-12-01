@@ -23,7 +23,7 @@ from flask import jsonify, request
 from pydantic import ValidationError
 
 from assistant.db import get_db
-from assistant.playground.spec import Form, ListBlock, Stat, TabSpec, check_row
+from assistant.playground.spec import TabSpec, check_row
 
 
 def _err(msg: str, code: int = 400):
@@ -61,23 +61,74 @@ def _source(db, spec: TabSpec, source: str, limit: int) -> list[dict]:
     return []
 
 
+def _list(db, spec, b) -> dict:
+    return {"items": _source(db, spec, b.source, b.limit)}
+
+
+def _stat(db, spec, b) -> dict:
+    items = _source(db, spec, b.source, 500)
+    if b.measure == "count":
+        return {"value": len(items)}
+    return {"value": sum(_num((r.get("data") or {}).get(b.field)) for r in items)}
+
+
+def _num(v) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _text_pair(db, spec, b) -> dict:
+    rows = db.tab_rows(spec.name, 5000)
+    day = 0
+    if b.start:
+        day = max(0, (datetime.date.today() - datetime.date.fromisoformat(b.start)).days)
+    first = min(day * b.per_day, max(len(rows) - 1, 0))
+    return {"items": rows[first:first + b.per_day], "index": first, "total": len(rows),
+            "finished": bool(rows) and day * b.per_day >= len(rows)}
+
+
+def _day_marks(db, spec, b) -> dict:
+    today = datetime.date.today()
+    done = {}
+    for r in db.tab_rows(spec.name, 5000):
+        d = str((r.get("data") or {}).get(b.field) or "")[:10]
+        if d:
+            done.setdefault(d, r["id"])
+    days = [(today - datetime.timedelta(days=n)).isoformat() for n in range(b.days - 1, -1, -1)]
+    streak, n = 0, 0 if today.isoformat() in done else 1     # today not yet done keeps yesterday's run
+    while (today - datetime.timedelta(days=n)).isoformat() in done:
+        streak, n = streak + 1, n + 1
+    return {"days": [{"date": d, "done": d in done, "row": done.get(d)} for d in days],
+            "streak": streak, "today": today.isoformat()}
+
+
+def _table(db, spec, b) -> dict:
+    groups: dict[str, dict] = {}
+    for r in db.tab_rows(spec.name, 5000):
+        data = r.get("data") or {}
+        v = data.get(b.group_by)
+        key = "" if v is None else (("yes" if v else "no") if isinstance(v, bool) else str(v))
+        g = groups.setdefault(key, {"key": key, "count": 0, "sum": 0.0})
+        g["count"] += 1
+        if b.sum:
+            g["sum"] += _num(data.get(b.sum))
+    return {"groups": sorted(groups.values(), key=lambda g: g["key"])}
+
+
+#: block type -> what the server resolves for it. A block with no entry reads
+#: nothing (heading, text, form, button).
+RESOLVERS = {"list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
+             "table": _table}
+
+
 def view(db, spec: TabSpec) -> dict:
-    """The description, and per block what it reads: `items` for a list,
-    `value` for a stat."""
+    """The description, and per block what it reads (`RESOLVERS`)."""
     data = {}
     for i, b in enumerate(spec.blocks):
-        key = b.id or str(i)
-        if isinstance(b, ListBlock):
-            data[key] = {"items": _source(db, spec, b.source, b.limit)}
-        elif isinstance(b, Stat):
-            items = _source(db, spec, b.source, 500)
-            if b.measure == "count":
-                value = len(items)
-            else:
-                value = sum(float((r.get("data") or {}).get(b.field) or 0) for r in items)
-            data[key] = {"value": value}
-        elif isinstance(b, Form):
-            data[key] = {}
+        resolve = RESOLVERS.get(b.type)
+        data[b.id or str(i)] = resolve(db, spec, b) if resolve else {}
     return {"tab": spec.model_dump(), "data": data}
 
 

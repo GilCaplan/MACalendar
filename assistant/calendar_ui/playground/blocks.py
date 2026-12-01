@@ -316,3 +316,108 @@ class List(BlockView):
         self.dialog = dlg                       # tests reach the open dialog through this
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.ctx.act("rows.update", dlg.values(), item.get("id"))
+
+
+@block("text_pair")
+class TextPair(BlockView):
+    """Today's section: each record's two texts side by side."""
+
+    def build(self):
+        items = self.data.get("items") or []
+        total, first = self.data.get("total", 0), self.data.get("index", 0)
+        where = (f"Finished: all {total} read." if self.data.get("finished") else
+                 f"{first + 1}–{first + len(items)} of {total}" if items else "Nothing to read yet.")
+        head = plain(where)
+        head.setObjectName("pg_pair_where")
+        head.setStyleSheet(f"color: {self.ctx.muted};")
+        self.lay.addWidget(head)
+        left, right = self.spec.get("left"), self.spec.get("right")
+        for item in items:
+            row = QHBoxLayout()
+            data = item.get("data") or {}
+            for key in (left, right):
+                lab = plain(data.get(key) or "")
+                lab.setObjectName("pg_pair_text")
+                lab.setAlignment(Qt.AlignmentFlag.AlignTop)
+                row.addWidget(lab, 1)
+            self.lay.addLayout(row)
+
+
+@block("day_marks")
+class DayMarks(BlockView):
+    """A square per day, filled when it is done; a click marks or unmarks it."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QGridLayout
+        top = plain(self.spec.get("label") or "")
+        streak = self.data.get("streak", 0)
+        top.setText(" · ".join(p for p in (self.spec.get("label") or "",
+                                           f"{streak} day{'s' if streak != 1 else ''} in a row") if p))
+        top.setObjectName("pg_streak")
+        self.lay.addWidget(top)
+        grid = QGridLayout()
+        grid.setSpacing(4)
+        days = self.data.get("days") or []
+        accent = _styles.BLUE
+        empty = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
+        for i, d in enumerate(days):
+            b = QPushButton()
+            b.setObjectName(f"pg_day_{d['date']}")
+            b.setFixedSize(22, 22)
+            b.setToolTip(d["date"] + (" — done" if d.get("done") else ""))
+            ring = f"border: 2px solid {accent};" if d["date"] == self.data.get("today") else "border: none;"
+            b.setStyleSheet(f"background: {accent if d.get('done') else empty}; border-radius: 4px; {ring}")
+            b.clicked.connect(lambda _=False, d=d: self._toggle(d))
+            grid.addWidget(b, i // 7, i % 7)
+        row = QHBoxLayout()
+        row.addLayout(grid)
+        row.addStretch(1)
+        self.lay.addLayout(row)
+
+    def _toggle(self, d: dict):
+        if d.get("done") and d.get("row"):
+            self.ctx.act("rows.delete", None, d["row"])
+        else:
+            self.ctx.act("rows.add", {self.spec.get("field"): d["date"]})
+
+
+@block("table")
+class Table(BlockView):
+    """One line per group: its name, its count, its sum, and a bar."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QGridLayout
+        groups = self.data.get("groups") or []
+        if not groups:
+            empty = plain("Nothing here yet.")
+            empty.setStyleSheet(f"color: {self.ctx.muted};")
+            self.lay.addWidget(empty)
+            return
+        by_sum = bool(self.spec.get("sum"))
+        grid = QGridLayout()
+        heads = [self.ctx.fields.get(self.spec.get("group_by"), {}).get("label", ""), "Count"]
+        if by_sum:
+            heads.append(self.ctx.fields.get(self.spec.get("sum"), {}).get("label", "Sum"))
+        for c, h in enumerate(heads):
+            lab = plain(h, wrap=False)
+            lab.setStyleSheet(f"color: {self.ctx.muted}; font-weight: 600;")
+            grid.addWidget(lab, 0, c)
+        top = max((g["sum"] if by_sum else g["count"]) for g in groups) or 1
+        for r, g in enumerate(groups, start=1):
+            cells = [g["key"] or "(none)", str(g["count"])]
+            if by_sum:
+                s = g["sum"]
+                cells.append(str(int(s)) if float(s).is_integer() else f"{s:.2f}")
+            for c, text in enumerate(cells):
+                lab = plain(text, wrap=False)
+                lab.setObjectName("pg_cell")
+                grid.addWidget(lab, r, c)
+            if self.spec.get("chart", "bar") == "bar":
+                bar = QFrame()
+                bar.setObjectName("pg_bar")
+                bar.setFixedHeight(10)
+                bar.setFixedWidth(max(2, int(160 * (g["sum"] if by_sum else g["count"]) / top)))
+                bar.setStyleSheet(f"background: {_styles.BLUE}; border-radius: 3px;")
+                grid.addWidget(bar, r, len(cells))
+        grid.setColumnStretch(len(heads) + 1, 1)
+        self.lay.addLayout(grid)

@@ -83,6 +83,16 @@ class _Block(BaseModel):
     def _id(cls, v):
         return _line(v, 40)
 
+    def check(self, types: dict[str, str]) -> None:
+        """Raise ValueError when this block names a field the tab lacks, or one
+        of the wrong type. `types` is field key -> field type. A block that
+        names no field needs no override."""
+
+
+def _needs(types: dict[str, str], key: str, kinds: tuple[str, ...], what: str) -> None:
+    if types.get(key) not in kinds:
+        raise ValueError(f"{what} names a {' or '.join(kinds)} field of this tab")
+
 
 class Heading(_Block):
     type: Literal["heading"]
@@ -190,7 +200,79 @@ class Stat(_Block):
         return v
 
 
-Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat, Field(discriminator="type")]
+class TextPair(_Block):
+    """Two texts side by side, one section a day: the tab's records in order,
+    `per_day` of them from `start` (the day the first one is read), so the
+    pointer moves by the date and needs no state of its own."""
+    type: Literal["text_pair"]
+    left: str
+    right: str
+    start: str = ""
+    per_day: int = 1
+
+    @field_validator("start")
+    @classmethod
+    def _start(cls, v):
+        if v:
+            import datetime
+            try:
+                datetime.date.fromisoformat(str(v))
+            except ValueError:
+                raise ValueError("start is a date, YYYY-MM-DD") from None
+        return v
+
+    @field_validator("per_day")
+    @classmethod
+    def _per(cls, v):
+        return max(1, min(int(v), 50))
+
+    def check(self, types):
+        _needs(types, self.left, ("text",), "a text_pair's left")
+        _needs(types, self.right, ("text",), "a text_pair's right")
+
+
+class DayMarks(_Block):
+    """A done / not-done mark per day, like a training log: a day is done when
+    a record of this tab has that date in `field`. Tapping a day adds that
+    record, or deletes it (rows.add / rows.delete)."""
+    type: Literal["day_marks"]
+    field: str
+    days: int = 28
+    label: str = ""
+
+    @field_validator("days")
+    @classmethod
+    def _d(cls, v):
+        return max(7, min(int(v), 371))
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 60)
+
+    def check(self, types):
+        _needs(types, self.field, ("date",), "day_marks")
+
+
+class Table(_Block):
+    """The tab's records grouped by one field: a count per group, a sum of a
+    number field when `sum` names one, and a bar per group when `chart`."""
+    type: Literal["table"]
+    group_by: str
+    sum: str = ""
+    chart: Literal["none", "bar"] = "bar"
+
+    def check(self, types):
+        _needs(types, self.group_by, ("text", "choice", "date", "bool"), "a table's group_by")
+        if self.sum:
+            _needs(types, self.sum, ("number",), "a table's sum")
+
+
+Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table,
+                  Field(discriminator="type")]
+#: every block type this schema knows, read off the union above
+BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
+                    for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table))
 
 
 class TabSpec(BaseModel):
@@ -275,6 +357,7 @@ class TabSpec(BaseModel):
                 raise ValueError(f"a {b.type} block names fields this tab does not have: {', '.join(missing)}")
             if isinstance(b, Form) and b.action == "rows.add" and not self.fields:
                 raise ValueError("a form that adds rows needs the tab to declare fields")
+            b.check(types)
         return self
 
 

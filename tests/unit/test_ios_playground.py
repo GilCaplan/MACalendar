@@ -15,9 +15,8 @@ def _src(name: str) -> str:
 
 
 def test_one_registry_names_every_block_the_schema_has():
-    from assistant.playground import spec
-    named = {m.model_fields["type"].annotation.__args__[0] for m in
-             (spec.Heading, spec.Text, spec.ListBlock, spec.Form, spec.Button, spec.Stat)}
+    from assistant.playground.spec import BLOCK_TYPES
+    named = set(BLOCK_TYPES)
     src = _src("PlaygroundBlocks.swift")
     assert named <= set(re.findall(r'"(\w+)": \{ AnyView', src)), "a block the phone cannot draw"
     assert "registry[ctx.block[\"type\"].string]" in src and "can't show" in src, "unknown = a note"
