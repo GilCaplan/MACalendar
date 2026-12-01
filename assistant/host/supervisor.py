@@ -142,6 +142,10 @@ def model_ready(name: str | None = None) -> bool | None:
     return name in have or (":" not in name and f"{name}:latest" in have)
 
 
+#: Past this size a child's console log is rolled over when it next starts.
+LOG_LIMIT = 5 * 1024 * 1024
+
+
 class Stack:
     """The children this app started, and the log they write to."""
 
@@ -152,8 +156,18 @@ class Stack:
         self.pull: subprocess.Popen | None = None
 
     def _log(self, name: str):
+        """A child's console output. Rolled over to `.1` at start once it is
+        past LOG_LIMIT: the API keeps its own rotating `logs/api.log`, so
+        this copy only needs the recent start-up and any crash, and unrolled
+        it had reached 18.7 MB on the Mac (2026-12-01)."""
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        return open(self.log_dir / f"server-{name}.log", "ab")
+        path = self.log_dir / f"server-{name}.log"
+        try:
+            if path.stat().st_size > LOG_LIMIT:
+                path.replace(path.with_name(path.name + ".1"))
+        except OSError:
+            logger.debug("could not roll the console log over", exc_info=True)
+        return open(path, "ab")
 
     def start(self, api: bool = True) -> list[str]:
         """Start whatever is missing. Returns what was started. ``api=False``

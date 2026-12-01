@@ -1,10 +1,14 @@
 """Local Whisper STT via faster-whisper (CTranslate2 int8 — fast on Apple Silicon)."""
 
+import logging
+
 import numpy as np
 
 from assistant.config import WhisperConfig
 from assistant.exceptions import WhisperError
 from assistant.stt.base import STTProvider
+
+logger = logging.getLogger(__name__)
 
 
 class WhisperSTT(STTProvider):
@@ -27,14 +31,29 @@ class WhisperSTT(STTProvider):
 
         self._language = config.language
         self._beam_size = config.beam_size
+        # From the local copy first. Given a model NAME, faster-whisper asks
+        # huggingface.co for its latest revision on every load, so the PC
+        # reached the internet at each start (seen in its log 2026-12-01; the
+        # Mac's mlx path had the same fault fixed with local_files_only).
+        # Only a machine with no copy yet downloads it, once, and says so.
         try:
             self._model = WhisperModel(
                 config.model_size,
                 device=config.device,
                 compute_type=config.compute_type,
+                local_files_only=True,
             )
-        except Exception as e:
-            raise WhisperError(f"Failed to load Whisper model '{config.model_size}': {e}") from e
+        except Exception:
+            logger.warning("Whisper model %r is not on this machine yet; downloading it once",
+                           config.model_size)
+            try:
+                self._model = WhisperModel(
+                    config.model_size,
+                    device=config.device,
+                    compute_type=config.compute_type,
+                )
+            except Exception as e:
+                raise WhisperError(f"Failed to load Whisper model '{config.model_size}': {e}") from e
 
     def transcribe(self, audio: np.ndarray) -> str:
         # Personal vocabulary → Whisper prompt bias (names, non-English words).
