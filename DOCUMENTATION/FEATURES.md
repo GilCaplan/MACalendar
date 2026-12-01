@@ -2207,7 +2207,7 @@ targets; deletes clear context memory.
 **A second tag** (DEVQA Q100, 2026-11-30): every task keeps its main tag as
 before; a second is added when another tag's OWN score (one-vs-rest, never
 conditioned on the first) reaches `todo.second_tag_threshold` (default 0.6).
-On by default; the switch and "How sure it must be" sit together in Settings
+Off by default since 2026-12-01 (72c found it unreliable on unseen to-dos; on again after 72d); the switch and "How sure it must be" sit together in Settings
 ▸ Tasks (`label/model.py` `_with_second`). It costs one embedding call per new
 task when the keyword rules already chose the first tag.
 **What:** Tasks classify into a closed set of classes (builtin: Groceries,

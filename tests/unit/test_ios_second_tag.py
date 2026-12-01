@@ -23,8 +23,8 @@ def test_the_switch_and_threshold_sit_together_and_are_shared():
     assert '("Second tag", .tasks,' in s, "findable in settings search"
 
 
-def test_the_phone_adopts_the_servers_values_and_defaults_on_at_60():
+def test_the_phone_adopts_the_servers_values_and_defaults_off_at_60():
     a = _read("Settings/AppSettings.swift")
-    assert 'forKey: "secondTag") as? Bool ?? true' in a and 'forKey: "secondTagPercent") as? Int ?? 60' in a
+    assert 'forKey: "secondTag") as? Bool ?? false' in a and 'forKey: "secondTagPercent") as? Int ?? 60' in a
     c = _read("API/APIClient.swift")
     assert 'case secondTag = "second_tag"' in c and 'case secondTagThreshold = "second_tag_threshold"' in c

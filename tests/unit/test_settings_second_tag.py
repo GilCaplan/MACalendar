@@ -24,7 +24,7 @@ def test_the_switch_greys_the_threshold_and_both_are_saved(app, tmp_path, monkey
     monkeypatch.setattr(config_store, "set_values",
                         lambda updates, path=str(cfg): real(updates, path))
     window = _Window()
-    window._config.todo = TodoConfig()
+    window._config.todo = TodoConfig(second_tag=True)
     failures: list = []
     seen: dict = {}
 

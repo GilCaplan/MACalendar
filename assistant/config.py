@@ -140,7 +140,10 @@ class TodoConfig(BaseModel):
     # probability without looking at the primary tag is high enough … default
     # on"): added only when another tag's OWN score (one-vs-rest, never
     # conditioned on the first) reaches the threshold. Settings ▸ Tasks.
-    second_tag: bool = True
+    # OFF by default since 2026-12-01 (Gil): on unseen subjects half the
+    # second tags were wrong (label/experiments/RESULTS.md, 72c); on again
+    # once the retrained tagger (72d) shows better on the test split.
+    second_tag: bool = False
     second_tag_threshold: float = 0.6
 
     @field_validator("second_tag_threshold")

@@ -484,7 +484,7 @@ class AppSettings: ObservableObject {
             self.taskTagFilters = old.isEmpty ? [] : [old]
         }
         self.taskAutoTag   = UserDefaults.standard.string(forKey: "taskAutoTag") ?? ""
-        self.secondTag = UserDefaults.standard.object(forKey: "secondTag") as? Bool ?? true
+        self.secondTag = UserDefaults.standard.object(forKey: "secondTag") as? Bool ?? false
         self.secondTagPercent = UserDefaults.standard.object(forKey: "secondTagPercent") as? Int ?? 60
 
         self.hideCompletedAssignments = UserDefaults.standard.object(forKey: "hideCompletedAssignments") == nil
