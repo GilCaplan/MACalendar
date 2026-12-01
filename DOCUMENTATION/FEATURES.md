@@ -2220,8 +2220,11 @@ the data, never code. Nothing is blocked: the events are the user's own.
 placement/preview/apply/remove, `routes.py` HTTP); rows in the calendar file
 (`saved_plans`, `plan_applications`, `plan_application_items`), so they reach
 the backup. JSON: `POST /plans` takes the same shape `GET /plans/<id>` gives,
-so a plan written or generated elsewhere is imported as is. The editors on the
-Mac and the phone come next.
+so a plan written or generated elsewhere is imported as is. **On the Mac**:
+More ▸ Saved plans… (`calendar_ui/plans_dialog.py`): the list, an editor
+(name, kind, span, where its cycle starts, repeat, the items as a table),
+Import JSON (a file or pasted), Export JSON (clipboard and file), Preview and
+Apply from a date, and the applied uses, each removable. The phone's comes next.
 
 ### Task tags — a finite classification
 **A second tag** (DEVQA Q100, 2026-11-30): every task keeps its main tag as
