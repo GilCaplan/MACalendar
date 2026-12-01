@@ -39,14 +39,14 @@ class PlansMixin:
         with self._conn() as conn:
             old = conn.execute("SELECT created_at FROM saved_plans WHERE id = ?", (pid,)).fetchone()
             conn.execute(
-                "INSERT INTO saved_plans (id, name, kind, span, span_days, items, notes,"
-                " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO saved_plans (id, name, kind, span, span_days, items, notes, repeat,"
+                " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind,"
                 " span = excluded.span, span_days = excluded.span_days, items = excluded.items,"
-                " notes = excluded.notes, updated_at = excluded.updated_at",
+                " notes = excluded.notes, repeat = excluded.repeat, updated_at = excluded.updated_at",
                 (pid, plan.name, plan.kind, plan.span, plan.span_days,
                  json.dumps([i.model_dump() for i in plan.items], ensure_ascii=False),
-                 plan.notes, old[0] if old else now, now))
+                 plan.notes, plan.repeat, old[0] if old else now, now))
         return self.plan(pid)
 
     def delete_plan(self, plan_id: str) -> bool:
@@ -78,6 +78,19 @@ class PlansMixin:
             rows = conn.execute("SELECT event_id, todo_id FROM plan_application_items"
                                 " WHERE application_id = ?", (application_id,)).fetchall()
         return [dict(r) for r in rows]
+
+    def add_plan_application_items(self, application_id: str,
+                                   made: list[tuple[int | None, int | None]]) -> None:
+        with self._conn() as conn:
+            for eid, tid in made:
+                conn.execute("INSERT INTO plan_application_items (application_id, event_id, todo_id)"
+                             " VALUES (?, ?, ?)", (application_id, eid, tid))
+
+    def drop_plan_application_items(self, application_id: str, event_ids: list[int]) -> None:
+        with self._conn() as conn:
+            for eid in event_ids:
+                conn.execute("DELETE FROM plan_application_items WHERE application_id = ?"
+                             " AND event_id = ?", (application_id, eid))
 
     def forget_plan_application(self, application_id: str) -> None:
         with self._conn() as conn:
