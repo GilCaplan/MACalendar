@@ -67,6 +67,10 @@ def unreviewed(limit: int = 30) -> list[dict]:
     Module-level so the Settings button can show the count without opening
     the dialog.
     """
+    from assistant.intent.remote_memory import memory_for_this_machine
+    mem = memory_for_this_machine()
+    if getattr(mem, "remote", False):           # a replica: the hub's backlog (one brain)
+        return mem.unreviewed(limit)
     from assistant.intent import review
     return review.unreviewed(limit)
 
@@ -424,8 +428,8 @@ class ReviewDialog(QDialog):
         self.setMinimumSize(560, 560)
         self._dark = dark
         self._done = 0
-        from assistant.intent.memory import get_memory
-        self._memory = get_memory()
+        from assistant.intent.remote_memory import memory_for_this_machine
+        self._memory = memory_for_this_machine()
 
         root = QVBoxLayout(self)
         self._intro = QLabel()
@@ -466,7 +470,13 @@ class ReviewDialog(QDialog):
             w = item.widget()
             if w is not None:
                 w.deleteLater()
-        items = unreviewed()
+        from assistant.intent.remote_memory import MemoryAway
+        try:
+            items = unreviewed()
+        except MemoryAway as e:                 # a replica with the hub away
+            self._skip_btn.setVisible(False)
+            self._intro.setText(str(e))
+            return
         self._skip_btn.setVisible(bool(items))
         if not items:
             self._intro.setText(
@@ -484,7 +494,12 @@ class ReviewDialog(QDialog):
     # -------------------------------------------------------------- actions
 
     def _verdict(self, example: dict, value: str) -> None:
-        self._memory.set_feedback(int(example["id"]), value)
+        from assistant.intent.remote_memory import MemoryAway
+        try:
+            self._memory.set_feedback(int(example["id"]), value)
+        except MemoryAway as e:
+            QMessageBox.warning(self, "Review", str(e))
+            return
         self._done += 1
         self.reload()
 
@@ -500,18 +515,31 @@ class ReviewDialog(QDialog):
         failed = review.apply(plan["ops"])
         if failed:
             QMessageBox.warning(self, "Fix this", "Some changes didn't apply:\n" + "\n".join(failed))
-        self._memory.set_feedback(int(example["id"]), plan["feedback"],
-                                  correction=plan["correction"], notes=plan["notes"])
+        from assistant.intent.remote_memory import MemoryAway
+        try:
+            self._memory.set_feedback(int(example["id"]), plan["feedback"],
+                                      correction=plan["correction"], notes=plan["notes"])
+        except MemoryAway as e:
+            QMessageBox.warning(self, "Fix this", f"The calendar was fixed, but the verdict was not saved: {e}")
         self._done += 1
         self.reload()
 
     def _skip_all(self) -> None:
-        count = len(unreviewed(limit=1000))
+        from assistant.intent.remote_memory import MemoryAway
+        try:
+            count = len(unreviewed(limit=1000))
+        except MemoryAway as e:
+            QMessageBox.warning(self, "Dismiss all", str(e))
+            return
         if QMessageBox.question(
                 self, "Dismiss all",
                 f"Dismiss all {count} without a verdict? They won't count as right or wrong."
         ) != QMessageBox.StandardButton.Yes:
             return
-        self._memory.skip_unreviewed()
+        try:
+            self._memory.skip_unreviewed()
+        except MemoryAway as e:
+            QMessageBox.warning(self, "Dismiss all", str(e))
+            return
         self._done = 0
         self.reload()
