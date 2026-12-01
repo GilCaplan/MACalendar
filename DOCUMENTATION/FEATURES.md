@@ -350,14 +350,21 @@ token and stream never change. Names come from outside, so they are cleaned
 **What.** A tab built from DATA instead of code (T9, `assistant/playground/DECISION.md`):
 a description names blocks (heading, text, list, form, button, stat; text_pair —
 two texts side by side, one section a day; day_marks — a done mark per day and
-the streak; table — records grouped with a count, a sum and a bar), data
-sources (the tab's own records, to-dos, today's events, counters) and actions
-(add / change / delete a record, add / tick a to-do), from fixed lists. The
+the streak; table — records grouped with a count, a sum and a bar; cards —
+the items of an app source with the keys that source declares, each drawn as
+its kind, a running clock ticking, and the item's buttons), data sources (the
+tab's own records, to-dos, today's events, counters, timers: `spec.SOURCE_KEYS`)
+and actions (add / change / delete a record, add / tick a to-do, make a timer
+or a counter, start / stop a timer, press a counter up or down), from fixed
+lists. The
 user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks
 (`playground/builtin/tasks.json`: add a task, the open tasks with a tick, a
-count), shown as a second row "Tasks (described)" beside the real screen only
+count), then Timer (`timer.json`: timers and counters as cards, start / stop,
+press up / down, make one; `test_tab_builtin_timer.py` keeps the list of what
+the old screen does and what is still missing), each shown as a second row
+"<label> (described)" beside the real screen only
 with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
 "Try the described tabs"; the descriptions ship inside the app, the repo's
 `playground/builtin/` folder bundled as a folder reference by

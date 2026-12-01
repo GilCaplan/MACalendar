@@ -162,6 +162,31 @@ final class PlaygroundStore: ObservableObject {
         guard var view = views[tab] else { return }
         var data = view["data"].object
         let blocks = view["tab"]["blocks"].array
+        for (i, b) in blocks.enumerated() where b["type"].string == "cards" {
+            let key = b["id"].string.isEmpty ? String(i) : b["id"].string
+            guard var block = data[key]?.object else { continue }
+            block["items"] = .arr((block["items"]?.array ?? []).map { it in
+                guard it["id"].string == rowId else { return it }
+                var o = it.object
+                switch action {
+                case "counter.add", "counter.subtract":
+                    let d: Double = action == "counter.add" ? 1 : -1
+                    for k in ["count", "today_count", "total_count"] { o[k] = .num((it[k].number ?? 0) + d) }
+                case "timer.toggle":
+                    // what has run so far is folded in, so the clock neither jumps nor resets
+                    let now = Date().timeIntervalSince1970
+                    if it["running"].bool {
+                        let ran = max(0, now - (it["as_of"].number ?? now))
+                        for k in ["today_seconds", "total_seconds"] { o[k] = .num((it[k].number ?? 0) + ran) }
+                    }
+                    o["running"] = .boolean(!it["running"].bool)
+                    o["as_of"] = .num(now)
+                default: break
+                }
+                return .obj(o)
+            })
+            data[key] = .obj(block)
+        }
         for (i, b) in blocks.enumerated() where b["type"].string == "list" {
             let key = b["id"].string.isEmpty ? String(i) : b["id"].string
             var items = data[key]?["items"].array ?? []

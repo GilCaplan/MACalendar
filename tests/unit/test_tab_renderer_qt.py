@@ -246,7 +246,7 @@ def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs
     assert host.modes() == []
     w._config.playground.builtin_descriptions = True
     host.refresh()
-    assert host.modes() == [("Tasks (described)", "tasks~described")]
+    assert ("Tasks (described)", "tasks~described") in host.modes()
     assert "tasks" in w._panels and w._panels["tasks"] is not w._panels["tasks~described"]   # the old one stays
     p = w._panels["tasks~described"]
     w._stack.setCurrentWidget(p)

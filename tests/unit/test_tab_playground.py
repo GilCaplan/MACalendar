@@ -40,9 +40,9 @@ def test_a_valid_description_validates_and_names_only_whitelisted_things():
     ({"name": "Bad Name"}, "lower-case"),
     ({"version": 99}, "newer app"),
     ({"blocks": [{"type": "script", "code": "rm -rf /"}]}, ""),
-    ({"blocks": [{"type": "list", "source": "http://evil.invalid/x"}]}, "reads rows"),
+    ({"blocks": [{"type": "list", "source": "http://evil.invalid/x"}]}, "reads one of"),
     ({"blocks": [{"type": "list", "show": ["nope"]}]}, "does not have"),
-    ({"blocks": [{"type": "button", "label": "Wipe", "action": "events.delete_all"}]}, "adds a row"),
+    ({"blocks": [{"type": "button", "label": "Wipe", "action": "events.delete_all"}]}, "takes one of"),
     ({"blocks": [{"type": "stat", "label": "x", "measure": "sum", "field": "title"}]}, "number field"),
     ({"fields": [{"key": "ab"}, {"key": "ab"}]}, "share a key"),
 ])

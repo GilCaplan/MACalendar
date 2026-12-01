@@ -168,14 +168,14 @@ def set_input(w: QWidget, value) -> None:
 
 @block("form")
 class Form(BlockView):
-    """Adds a record (rows.add) from the tab's fields, or a to-do (todo.create)
-    from a title. An empty input is left out, so the server's own rule —
+    """Adds a record (rows.add) from the tab's fields, or, from a title, a
+    to-do, a timer or a counter (todo.create, timer.create, counter.create). An empty input is left out, so the server's own rule —
     required or not — decides."""
 
     def build(self):
         self.inputs: dict[str, QWidget] = {}
         form = QFormLayout()
-        if self.spec.get("action") == "todo.create":
+        if self.spec.get("action", "rows.add") != "rows.add":      # a to-do, a timer, a counter: a title
             keys = [("title", {"key": "title", "label": "Title", "type": "text"})]
         else:
             named = self.spec.get("fields") or list(self.ctx.fields)
@@ -421,3 +421,93 @@ class Table(BlockView):
                 grid.addWidget(bar, r, len(cells))
         grid.setColumnStretch(len(heads) + 1, 1)
         self.lay.addLayout(grid)
+
+
+def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
+    """One key of an app source's item, drawn as its kind (spec.SOURCE_KEYS).
+    A duration of a running item adds the time since it was read."""
+    import time
+    if kind == "duration":
+        secs = float(v or 0)
+        if item.get("running"):
+            secs += max(0.0, (now or time.time()) - float(item.get("as_of") or 0))
+        secs = int(secs)
+        return f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}"
+    if kind == "money":
+        amount = f"{float(v or 0):.2f}"
+        return f"{amount} {item.get('currency') or ''}".strip()
+    if kind == "count":
+        n = float(v or 0)
+        return str(int(n)) if n.is_integer() else str(n)
+    if kind == "time":
+        return str(v or "")[11:16]
+    return "" if v is None else str(v)
+
+
+#: a card's button text per item action (a running timer's says Stop)
+ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1"}
+
+
+@block("cards")
+class Cards(BlockView):
+    """An app source's items as cards: the title, each key the server says it
+    shows (its kind and label come with the data), and the item's buttons.
+    A running duration ticks once a second."""
+
+    def build(self):
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QGridLayout
+        items = self.data.get("items") or []
+        keys = [k for k in (self.data.get("keys") or []) if isinstance(k, dict)]
+        actions = self.spec.get("actions") or []
+        self._live: list[tuple[QLabel, str, dict]] = []
+        if not items:
+            empty = plain("Nothing here yet.")
+            empty.setStyleSheet(f"color: {self.ctx.muted};")
+            self.lay.addWidget(empty)
+            return
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
+        for i, item in enumerate(items):
+            card = QFrame()
+            card.setObjectName("pg_card")
+            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px; }}")
+            v = QVBoxLayout(card)
+            title = plain(item.get("title") or "")
+            title.setStyleSheet("font-weight: 700;")
+            v.addWidget(title)
+            for k in keys:
+                line = QHBoxLayout()
+                lab = plain(k.get("label") or "", wrap=False)
+                lab.setStyleSheet(f"color: {self.ctx.muted};")
+                val = plain(fmt_value(k.get("kind", "text"), item.get(k.get("key")), item), wrap=False)
+                val.setObjectName(f"pg_card_{k.get('key')}")
+                line.addWidget(lab)
+                line.addStretch(1)
+                line.addWidget(val)
+                v.addLayout(line)
+                if k.get("kind") == "duration" and item.get("running"):
+                    self._live.append((val, k.get("key"), item))
+            row = QHBoxLayout()
+            for a in actions:
+                text = ("Stop" if item.get("running") else "Start") if a == "timer.toggle" else ACTION_TEXT.get(a, a)
+                b = QPushButton(text)
+                b.setObjectName(f"pg_card_{a}")
+                values = {"running": bool(item.get("running"))} if a == "timer.toggle" else None
+                rid = item.get("id")
+                b.clicked.connect(lambda _=False, a=a, r=rid, vals=values: self.ctx.act(a, vals, r))
+                row.addWidget(b)
+            row.addStretch(1)
+            v.addLayout(row)
+            grid.addWidget(card, i // 2, i % 2)
+        self.lay.addLayout(grid)
+        if self._live:
+            self._tick = QTimer(self)
+            self._tick.setInterval(1000)
+            self._tick.timeout.connect(self._update_live)
+            self._tick.start()
+
+    def _update_live(self):
+        for lab, key, item in self._live:
+            lab.setText(fmt_value("duration", item.get(key), item))

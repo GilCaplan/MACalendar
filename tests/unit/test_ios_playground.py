@@ -97,3 +97,17 @@ def test_xcode_add_bundles_a_folder_once(tmp_path):
     assert p.add_folder("../some/where", "MACalendar-iOS")
     assert not p.add_folder("../some/where", "MACalendar-iOS")
     assert "../some/where" in xcode_add.Project(p.text).bundled_folders("MACalendar-iOS")
+
+
+def test_the_phone_maps_every_named_action_the_schema_has():
+    from assistant.playground.spec import ACTIONS
+    src = _src("PlaygroundModels.swift")
+    for action in ACTIONS:
+        assert f'"{action}"' in src, action
+    for route in ('"/timers/\\(r)/start"', '"/timers/\\(r)/stop"', '"/counters/\\(r)/press"'):
+        assert route in src, route
+    assert '"start_time": now' in src and '"pressed_at"' in src, "a queued tap keeps its own instant"
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "TimelineView(.periodic(from: .now, by: 1))" in blocks, "a running clock ticks"
+    assert 'case "timer.toggle", "counter.add"' in _src("PlaygroundStore.swift") or \
+        'case "counter.add", "counter.subtract"' in _src("PlaygroundStore.swift")

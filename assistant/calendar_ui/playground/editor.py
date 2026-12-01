@@ -56,9 +56,13 @@ BLOCK_MODELS = {m.model_fields["type"].annotation.__args__[0]: m
 CHOICES = {
     ("list", "source"): _spec.SOURCES, ("stat", "source"): _spec.SOURCES,
     ("form", "action"): _spec.ADD_ACTIONS, ("button", "action"): _spec.ADD_ACTIONS,
+    ("cards", "source"): tuple(_spec.SOURCE_KEYS),
 }
 #: list properties whose items come from a fixed set: ticked, not typed
-MULTI = {("list", "actions"): _spec.ROW_ACTIONS}
+MULTI = {("list", "actions"): _spec.ROW_ACTIONS,
+         ("cards", "actions"): tuple(a for acts in _spec.ITEM_ACTIONS.values() for a in acts)}
+#: list properties that name keys of the block's own app source (spec.SOURCE_KEYS)
+SOURCE_LISTS = {("cards", "show")}
 #: properties that name ONE of the tab's fields: picked from them, not typed
 FIELD_REFS = ("field", "left", "right", "group_by", "sum")
 #: list properties that name SEVERAL of the tab's fields: ticked, in the tab's order
@@ -579,6 +583,8 @@ class TabEditor(QDialog):
             return CHOICES[(btype, key)]
         if (btype, key) in MULTI:
             return ("multi", MULTI[(btype, key)])
+        if (btype, key) in SOURCE_LISTS:
+            return "sourcekeys"
         if key in FIELD_REFS and f.annotation is str:
             return "fieldref"
         ann = f.annotation
@@ -622,7 +628,7 @@ class TabEditor(QDialog):
                 w.setCurrentIndex(how.index(value))
             elif how:
                 target[key] = how[0]
-            w.currentTextChanged.connect(lambda t: put(t, True, key == "type"))
+            w.currentTextChanged.connect(lambda t: put(t, True, key in ("type", "source")))
         elif how == "fieldref":
             w = QComboBox()
             keys = [""] + [str(f.get("key", "")) for f in self.draft.get("fields", [])]
@@ -630,6 +636,10 @@ class TabEditor(QDialog):
             if value in keys:
                 w.setCurrentIndex(keys.index(value))
             w.currentTextChanged.connect(lambda t: put(t, True))
+        elif how == "sourcekeys":
+            keys = [k for k in _spec.SOURCE_KEYS.get(str(target.get("source")), {}) if k != "title"]
+            w = self._ticks(keys, value or [], lambda picked: put(picked))
+            w.setToolTip("None ticked: every one")
         elif how == "fieldlist":
             keys = [str(f.get("key", "")) for f in self.draft.get("fields", [])]
             w = self._ticks(keys, value or [], lambda picked: put(picked))

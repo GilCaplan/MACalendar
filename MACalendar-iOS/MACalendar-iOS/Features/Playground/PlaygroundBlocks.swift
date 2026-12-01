@@ -30,6 +30,7 @@ enum PlayBlocks {
         "text_pair": { AnyView(PlayTextPair(ctx: $0)) },
         "day_marks": { AnyView(PlayDayMarks(ctx: $0)) },
         "table": { AnyView(PlayTable(ctx: $0)) },
+        "cards": { AnyView(PlayCards(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -116,7 +117,8 @@ struct PlayForm: View {
     @State private var input = PlayFieldValues()
 
     private var formFields: [PlayValue] {
-        if ctx.block["action"].string == "todo.create" {
+        let action = ctx.block["action"].string
+        if !action.isEmpty && action != "rows.add" {        // a to-do, a timer, a counter: a title
             return [.obj(["key": .str("title"), "label": .str("Title"), "type": .str("text")])]
         }
         let named = ctx.block["fields"].array.map(\.string)
@@ -352,6 +354,90 @@ struct PlayTable: View {
                     }
                 }
                 .font(.callout)
+            }
+        }
+    }
+}
+
+/// One key of an app source's item, drawn as its kind (`spec.SOURCE_KEYS`);
+/// the Mac's twin is `blocks.fmt_value`. A running duration adds the time
+/// since it was read (`as_of`).
+enum PlayFormat {
+    static func value(_ kind: String, _ v: PlayValue, item: PlayValue, now: Date = Date()) -> String {
+        switch kind {
+        case "duration":
+            var secs = v.number ?? 0
+            if item["running"].bool { secs += max(0, now.timeIntervalSince1970 - (item["as_of"].number ?? 0)) }
+            let s = Int(secs)
+            return String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
+        case "money":
+            return (String(format: "%.2f", v.number ?? 0) + " " + item["currency"].string)
+                .trimmingCharacters(in: .whitespaces)
+        case "count":
+            return v.isNull ? "0" : v.string
+        case "time":
+            let t = v.string
+            return t.count >= 16 ? String(t.dropFirst(11).prefix(5)) : t
+        default:
+            return v.string
+        }
+    }
+}
+
+/// An app source's items as cards: the title, each key the server says it
+/// shows (kind and label come with the data), and the item's buttons. A
+/// running duration ticks once a second.
+struct PlayCards: View {
+    let ctx: PlayBlockContext
+
+    private func label(_ action: String, _ item: PlayValue) -> String {
+        switch action {
+        case "timer.toggle": return item["running"].bool ? "Stop" : "Start"
+        case "counter.add": return "+1"
+        case "counter.subtract": return "-1"
+        default: return action
+        }
+    }
+
+    var body: some View {
+        let items = ctx.data["items"].array
+        let keys = ctx.data["keys"].array
+        let actions = ctx.block["actions"].array.map(\.string)
+        VStack(alignment: .leading, spacing: 10) {
+            if items.isEmpty {
+                Text("Nothing here yet.").foregroundColor(.secondary)
+            }
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                TimelineView(.periodic(from: .now, by: 1)) { tl in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: item["title"].string).font(.headline)
+                        ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
+                            HStack {
+                                Text(verbatim: k["label"].string).foregroundColor(.secondary)
+                                Spacer()
+                                Text(verbatim: PlayFormat.value(k["kind"].string, item[k["key"].string],
+                                                                item: item, now: tl.date))
+                                    .monospacedDigit()
+                            }
+                        }
+                        // an item made offline has no id until the Mac answers
+                        if !item["id"].string.isEmpty {
+                            HStack {
+                                ForEach(actions, id: \.self) { a in
+                                    Button {
+                                        ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:],
+                                                item["id"].string)
+                                    } label: { Text(verbatim: label(a, item)) }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("pg-card-\(a)")
+                                }
+                            }
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.3)))
+                }
             }
         }
     }
