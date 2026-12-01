@@ -491,6 +491,9 @@ def create_app() -> Flask:
     # and the extra calendars. HTTP only; lives in assistant/occasions/.
     from assistant.occasions import routes as _occasion_routes
     _occasion_routes.register(app)
+    # Saved plans (local plan T17): HTTP only; lives in assistant/plans/.
+    from assistant.plans import routes as _plan_routes
+    _plan_routes.register(app)
 
     # Pairing (DEVQA Q69): the QR code's one-time code and enrolment by it.
     # HTTP only; lives in assistant/pairing/.
