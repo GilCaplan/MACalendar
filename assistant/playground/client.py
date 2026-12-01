@@ -30,8 +30,12 @@ class TabError(Exception):
 
 
 def request_for(tab: str, action: str, values: dict | None = None,
-                row_id: str | int | None = None) -> tuple[str, str, dict | None]:
-    """(method, path, body) for a named action. ValueError for anything else."""
+                row_id: str | int | None = None, record_set: str = "") -> tuple[str, str, dict | None]:
+    """(method, path, body) for a named action. ValueError for anything else.
+    `record_set` picks which of the tab's record sets a rows.* action writes."""
+    if action.startswith("rows.") and record_set:
+        method, path, body = request_for(tab, action, values, row_id)
+        return method, f"{path}?set={quote(str(record_set), safe='')}", body
     values = dict(values or {})
     t = quote(str(tab), safe="")
     rid = quote(str(row_id if row_id is not None else ""), safe="")
@@ -166,9 +170,9 @@ class TabClient:
         return self.call("GET", f"/tabs/{quote(name, safe='')}/view")
 
     def act(self, tab: str, action: str, values: dict | None = None,
-            row_id: str | int | None = None) -> dict:
+            row_id: str | int | None = None, record_set: str = "") -> dict:
         try:
-            method, path, body = request_for(tab, action, values, row_id)
+            method, path, body = request_for(tab, action, values, row_id, record_set)
         except ValueError as e:
             raise TabError(str(e)) from None
         return self.call(method, path, body)

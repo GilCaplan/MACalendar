@@ -55,8 +55,23 @@ class Ctx:
     #: refused: for a block that draws what the server said (a preview)
     ask: Callable[..., dict | None] | None = None
 
+    #: the record set this block reads and writes ("" = the tab's `fields`)
+    record_set: str = ""
+
     def __post_init__(self):
-        self.fields = {f["key"]: f for f in self.tab.get("fields", [])}
+        fields = (self.tab.get("sets") or {}).get(self.record_set, []) if self.record_set \
+            else self.tab.get("fields", [])
+        self.fields = {f["key"]: f for f in fields}
+
+    def for_set(self, record_set: str) -> Ctx:
+        """This context for a block of one record set: its fields, and its
+        rows.* actions sent to that set."""
+        if not record_set:
+            return self
+        act = self.act
+        return Ctx(tab=self.tab, dark=self.dark, ask=self.ask, record_set=record_set,
+                   act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
+                   if a.startswith("rows.") else act(a, v, r))
 
     @property
     def muted(self) -> str:
@@ -99,7 +114,7 @@ def make(spec: dict, data: dict, ctx: Ctx) -> QWidget:
     cls = BLOCKS.get(str(spec.get("type")))
     if cls is None:
         return unknown(spec, ctx)
-    return cls(spec, data, ctx)
+    return cls(spec, data, ctx.for_set(str(spec.get("set") or "")))
 
 
 # ---------------------------------------------------------------- the blocks

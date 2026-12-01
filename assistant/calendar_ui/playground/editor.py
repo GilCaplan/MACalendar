@@ -591,6 +591,8 @@ class TabEditor(QDialog):
             return ("multi", MULTI[(btype, key)])
         if (btype, key) in SOURCE_LISTS:
             return "sourcekeys"
+        if key == "set":
+            return "setref"
         if key in FIELD_REFS and f.annotation is str:
             return "fieldref"
         ann = f.annotation
@@ -635,9 +637,17 @@ class TabEditor(QDialog):
             elif how:
                 target[key] = how[0]
             w.currentTextChanged.connect(lambda t: put(t, True, key in ("type", "source")))
+        elif how == "setref":
+            w = QComboBox()
+            names = [""] + [str(n) for n in (self.draft.get("sets") or {})]
+            w.addItems(names)
+            if value in names:
+                w.setCurrentIndex(names.index(value))
+            w.setToolTip("Which record set this block reads and writes (empty: the tab's fields)")
+            w.currentTextChanged.connect(lambda t: put(t, True, True))
         elif how == "fieldref":
             w = QComboBox()
-            keys = [""] + [str(f.get("key", "")) for f in self.draft.get("fields", [])]
+            keys = [""] + [str(f.get("key", "")) for f in self._fields_for(target)]
             w.addItems(keys)
             if value in keys:
                 w.setCurrentIndex(keys.index(value))
@@ -649,7 +659,7 @@ class TabEditor(QDialog):
             w = self._ticks(keys, value or [], lambda picked: put(picked))
             w.setToolTip("None ticked: every one")
         elif how == "fieldlist":
-            keys = [str(f.get("key", "")) for f in self.draft.get("fields", [])]
+            keys = [str(f.get("key", "")) for f in self._fields_for(target)]
             w = self._ticks(keys, value or [], lambda picked: put(picked))
             w.setToolTip("None ticked: every field")
         elif how == "bool":
@@ -682,6 +692,12 @@ class TabEditor(QDialog):
             w.textEdited.connect(lambda t: put(t, True))
         w.setEnabled(not lock)
         return w
+
+    def _fields_for(self, block: dict) -> list:
+        """The fields a block's own record set has (the tab's, or one of `sets`)."""
+        rs = str(block.get("set") or "")
+        fields = (self.draft.get("sets") or {}).get(rs, []) if rs else self.draft.get("fields", [])
+        return [f for f in fields if isinstance(f, dict)]
 
     @staticmethod
     def _ticks(options: list[str], picked: list, on_change) -> QWidget:

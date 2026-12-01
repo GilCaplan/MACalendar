@@ -91,6 +91,16 @@ struct PlayTab: Identifiable, Hashable {
 /// timer or counter tap carries its own instant, so a write that waited in
 /// the offline queue lands when it was made.
 enum PlayAction {
+    /// `recordSet` sends a rows.* action to another of the tab's record sets (`?set=`).
+    static func request(tab: String, action: String, values: [String: Any], rowId: String?,
+                        recordSet: String) -> (method: String, path: String, body: [String: Any]?)? {
+        guard let req = request(tab: tab, action: action, values: values, rowId: rowId) else { return nil }
+        guard action.hasPrefix("rows."), !recordSet.isEmpty,
+              let rs = recordSet.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(["_"]))
+        else { return req }
+        return (req.method, req.path + "?set=" + rs, req.body)
+    }
+
     static func request(tab: String, action: String, values: [String: Any],
                         rowId: String?) -> (method: String, path: String, body: [String: Any]?)? {
         let t = tab.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""

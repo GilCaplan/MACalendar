@@ -15,6 +15,7 @@ VERSION = 1
 MAX_BLOCKS = 40
 MAX_FIELDS = 20
 MAX_CHOICES = 30
+MAX_SETS = 6
 _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 
 #: The app's own sources a block may read, each item's keys, and how each key
@@ -130,6 +131,8 @@ class TabField(BaseModel):
 
 class _Block(BaseModel):
     id: str = ""
+    #: which of the tab's record sets a block reads and writes ("" = `fields`)
+    set: str = ""
 
     @field_validator("id")
     @classmethod
@@ -483,6 +486,9 @@ class TabSpec(BaseModel):
     icon: str = "square.grid.2x2"
     order: int = 900
     fields: list[TabField] = []
+    #: more record sets beside `fields`, each its own fields (a list of
+    #: categories AND the month's entries against them, say)
+    sets: dict[str, list[TabField]] = {}
     blocks: list[Block] = []
 
     @field_validator("version")
@@ -529,6 +535,24 @@ class TabSpec(BaseModel):
             raise ValueError("two fields share a key")
         return v
 
+    @field_validator("sets")
+    @classmethod
+    def _sets(cls, v):
+        if len(v) > MAX_SETS:
+            raise ValueError(f"at most {MAX_SETS} record sets")
+        for name, fields in v.items():
+            if not _SLUG.match(str(name)):
+                raise ValueError("a record set's name is lower-case letters, digits and _")
+            if len(fields) > MAX_FIELDS:
+                raise ValueError(f"at most {MAX_FIELDS} fields")
+            keys = [f.key for f in fields]
+            if len(keys) != len(set(keys)):
+                raise ValueError(f"two fields of {name} share a key")
+        return v
+
+    def fields_of(self, record_set: str = "") -> list[TabField]:
+        return self.sets.get(record_set, []) if record_set else self.fields
+
     @field_validator("blocks")
     @classmethod
     def _b(cls, v):
@@ -540,10 +564,13 @@ class TabSpec(BaseModel):
     def _references_resolve(self):
         """Every field a block names is one of the tab's, so a renderer never
         meets a dangling name."""
-        keys = {f.key for f in self.fields}
-        types = {f.key: f.type for f in self.fields}
         for i, b in enumerate(self.blocks):
             try:
+                if b.set and b.set not in self.sets:
+                    raise ValueError("names a record set this tab does not have")
+                fields = self.fields_of(b.set)
+                keys = {f.key for f in fields}
+                types = {f.key: f.type for f in fields}
                 self._check_block(b, keys, types)
             except ValueError as e:
                 # where, in words a person can find: the editor marks the block
@@ -564,19 +591,19 @@ class TabSpec(BaseModel):
         missing = [k for k in named if k not in keys]
         if missing:
             raise ValueError(f"names fields this tab does not have: {', '.join(missing)}")
-        if isinstance(b, Form) and b.action == "rows.add" and not self.fields:
+        if isinstance(b, Form) and b.action == "rows.add" and not keys:
             raise ValueError("a form that adds rows needs the tab to declare fields")
         b.check(types)
 
 
-def check_row(spec: TabSpec, data: dict, *, partial: bool = False) -> dict:
+def check_row(spec: TabSpec, data: dict, *, partial: bool = False, record_set: str = "") -> dict:
     """A record for this tab, checked against its fields: unknown keys
     dropped, each value of its field's type, required ones present (unless
     `partial`, for an update). ValueError says which field and why, never the value."""
     if not isinstance(data, dict):
         raise ValueError("a record is an object of field values")
     out = {}
-    for f in spec.fields:
+    for f in spec.fields_of(record_set):
         if f.key not in data:
             if f.required and not partial:
                 raise ValueError(f"{f.label} is required")

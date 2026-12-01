@@ -12,7 +12,8 @@ nothing a description says is ever run: it is validated data.
                                          a built-in's shipped description too (`catalog.py`)
     POST   /tabs/<name>/blocks/<id>/query  a query_table re-read with the group-by and picks chosen
                                          on screen (fixed queries; only the block's own dimensions)
-    GET    /tabs/<name>/rows             its records
+    GET    /tabs/<name>/rows             its records (?set=<record set> for another of its sets;
+                                         the same on the three below)
     POST   /tabs/<name>/rows             add one (checked against the tab's fields)
     PATCH  /tabs/<name>/rows/<id>        change some of its values
     DELETE /tabs/<name>/rows/<id>        delete one
@@ -28,6 +29,7 @@ from flask import jsonify, request
 from pydantic import ValidationError
 
 from assistant.db import get_db
+from assistant.db.playground import set_key
 from assistant.playground.spec import EDITABLE, QUERY_SOURCES, SOURCE_KEYS, TabSpec, check_row
 
 
@@ -48,11 +50,11 @@ def _body() -> dict:
     return b if isinstance(b, dict) else {}
 
 
-def _source(db, spec: TabSpec, source: str, limit: int) -> list[dict]:
+def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[dict]:
     """What a block reads. Each source is code reviewed once; a description
     only names one."""
     if source == "rows":
-        return db.tab_rows(spec.name, limit)
+        return db.tab_rows(set_key(spec.name, set_), limit)
     if source == "todos":
         return [{"id": t["id"], "title": t["title"], "completed": bool(t.get("completed")),
                  "due_date": t.get("due_date") or ""}
@@ -90,11 +92,11 @@ def _item(full: dict, source: str) -> dict:
 
 
 def _list(db, spec, b) -> dict:
-    return {"items": _source(db, spec, b.source, b.limit)}
+    return {"items": _source(db, spec, b.source, b.limit, b.set)}
 
 
 def _stat(db, spec, b) -> dict:
-    items = _source(db, spec, b.source, 500)
+    items = _source(db, spec, b.source, 500, b.set)
     if b.measure == "count":
         return {"value": len(items)}
     return {"value": sum(_num((r.get("data") or {}).get(b.field)) for r in items)}
@@ -111,9 +113,9 @@ def _text_pair(db, spec, b) -> dict:
     if b.source == "corpus":
         from assistant.playground import reading
         done = len({str((r.get("data") or {}).get(b.marks) or "")[:10]
-                    for r in db.tab_rows(spec.name, 5000)} - {""}) if b.marks else 0
+                    for r in db.tab_rows(set_key(spec.name, b.set), 5000)} - {""}) if b.marks else 0
         return reading.today(reading.corpus_root(), b, done)
-    rows = db.tab_rows(spec.name, 5000)
+    rows = db.tab_rows(set_key(spec.name, b.set), 5000)
     day = 0
     if b.start:
         day = max(0, (datetime.date.today() - datetime.date.fromisoformat(b.start)).days)
@@ -125,7 +127,7 @@ def _text_pair(db, spec, b) -> dict:
 def _day_marks(db, spec, b) -> dict:
     today = datetime.date.today()
     done = {}
-    for r in db.tab_rows(spec.name, 5000):
+    for r in db.tab_rows(set_key(spec.name, b.set), 5000):
         d = str((r.get("data") or {}).get(b.field) or "")[:10]
         if d:
             done.setdefault(d, r["id"])
@@ -139,7 +141,7 @@ def _day_marks(db, spec, b) -> dict:
 
 def _table(db, spec, b) -> dict:
     groups: dict[str, dict] = {}
-    for r in db.tab_rows(spec.name, 5000):
+    for r in db.tab_rows(set_key(spec.name, b.set), 5000):
         data = r.get("data") or {}
         v = data.get(b.group_by)
         key = "" if v is None else (("yes" if v else "no") if isinstance(v, bool) else str(v))
@@ -271,12 +273,24 @@ def register(app) -> None:
         except ValueError as e:
             return _err(str(e))
 
+    def _set_of(spec):
+        """The record set a request names (?set=), checked against the tab's."""
+        rs = str(request.args.get("set") or "")
+        if rs and rs not in spec.sets:
+            raise ValueError("that tab has no such record set")
+        return rs
+
     @app.get("/tabs/<name>/rows")
     def tabs_rows(name: str):
         db = get_db()
-        if db.custom_tab(name) is None:
+        spec = db.custom_tab(name)
+        if spec is None:
             return _err("no such tab", 404)
-        return jsonify({"rows": db.tab_rows(name)})
+        try:
+            rs = _set_of(spec)
+        except ValueError as e:
+            return _err(str(e))
+        return jsonify({"rows": db.tab_rows(set_key(name, rs))})
 
     @app.post("/tabs/<name>/rows")
     def tabs_add_row(name: str):
@@ -285,10 +299,11 @@ def register(app) -> None:
         if spec is None:
             return _err("no such tab", 404)
         try:
-            data = check_row(spec, _body().get("data", {}))
+            rs = _set_of(spec)
+            data = check_row(spec, _body().get("data", {}), record_set=rs)
         except ValueError as e:
             return _err(str(e))
-        return jsonify(db.add_tab_row(name, data)), 201
+        return jsonify(db.add_tab_row(set_key(name, rs), data)), 201
 
     @app.patch("/tabs/<name>/rows/<row_id>")
     def tabs_update_row(name: str, row_id: str):
@@ -297,14 +312,23 @@ def register(app) -> None:
         if spec is None:
             return _err("no such tab", 404)
         try:
-            data = check_row(spec, _body().get("data", {}), partial=True)
+            rs = _set_of(spec)
+            data = check_row(spec, _body().get("data", {}), partial=True, record_set=rs)
         except ValueError as e:
             return _err(str(e))
-        got = db.update_tab_row(name, row_id, data)
+        got = db.update_tab_row(set_key(name, rs), row_id, data)
         return jsonify(got) if got else _err("no such record", 404)
 
     @app.delete("/tabs/<name>/rows/<row_id>")
     def tabs_delete_row(name: str, row_id: str):
-        if not get_db().delete_tab_row(name, row_id):
+        db = get_db()
+        spec = db.custom_tab(name)
+        if spec is None:
+            return _err("no such tab", 404)
+        try:
+            rs = _set_of(spec)
+        except ValueError as e:
+            return _err(str(e))
+        if not db.delete_tab_row(set_key(name, rs), row_id):
             return _err("no such record", 404)
         return jsonify({"deleted": row_id})
