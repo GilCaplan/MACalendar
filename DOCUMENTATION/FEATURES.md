@@ -104,8 +104,13 @@ Server) shows each machine's state, the live server log and Open in
 Terminal; the phone's Settings ▸ Servers & logs shows the same, read-only.
 Both filter the log the same way, by the server's own lists
 (`host/logs.py` LEVELS and REQUEST_FILTERS): a level (info and above by
-default) and one HTTP method or no request lines; the phone remembers its
-choice. DEVQA Q70.
+default), one HTTP method or no request lines, and a time window (the last
+15 minutes, hour, 6 hours, 24 hours, 7 days, or everything kept; SINCE), read
+across the day files; the phone remembers its choices. DEVQA Q70.
+**A week of logs at most** (Gil, 2026-12-01): `api.log` rolls over at
+midnight into `api.log.YYYY-MM-DD` and keeps 7; once a day the API's
+`logs.prune` deletes older rolled files and trims the logs that never roll
+(the menu-bar app's `server-*.log`, the launcher's) to their last 7 days.
 
 **Where.** `assistant/model_hosts/` (store, router — `model_protocol.
 route_post` is the door every generating call uses — and the `/servers`

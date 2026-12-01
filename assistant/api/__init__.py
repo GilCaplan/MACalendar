@@ -120,8 +120,9 @@ def main() -> None:
     # "Open in Terminal" read it (assistant/host/logs.py, DEVQA Q70). In the
     # process that SERVES — the reloader's watcher would write a second copy.
     if os.environ.get("WERKZEUG_RUN_MAIN") or not reload:
-        from assistant.host.logs import install_file_handler
+        from assistant.host.logs import install_file_handler, start_daily_prune
         install_file_handler()
+        start_daily_prune()            # never more than a week of logs (Gil, 2026-12-01)
 
     from assistant.api.server import create_app
     app = create_app()

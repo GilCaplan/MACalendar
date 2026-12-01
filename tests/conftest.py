@@ -110,6 +110,9 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     # Occasions (Q73): birthdays, yahrzeits … a person entered.
                     ("MACALENDAR_OCCASIONS", "occasions.json"),
                     ("MACALENDAR_LOGS", "logs"),
+                    # …and the console-output folder the daily log clean-up
+                    # trims (host/logs.prune): never the real one from a test.
+                    ("MACALENDAR_CONSOLE_LOGS", "console_logs"),
                     # Users (2026-09-28). The registry's directory is the root
                     # of every per-user store (users/<uid>/…), so this one
                     # redirect scratches all of them; the other two are the

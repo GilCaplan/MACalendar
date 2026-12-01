@@ -230,7 +230,13 @@ class ServersPanel(QWidget):
                             ("POST", "POST only"), ("PUT", "PUT only"), ("PATCH", "PATCH only"),
                             ("DELETE", "DELETE only")):
             self.requests_combo.addItem(text, value)
-        for c in (self.level_combo, self.requests_combo):
+        # …and by time (Gil, 2026-12-01: "capture the time axis").
+        self.since_combo = QComboBox()
+        self.since_combo.setObjectName("log_since")
+        for value, text in (("1h", "Last hour"), ("15m", "Last 15 minutes"), ("6h", "Last 6 hours"),
+                            ("24h", "Last 24 hours"), ("7d", "Last 7 days"), ("all", "Everything kept")):
+            self.since_combo.addItem(text, value)
+        for c in (self.level_combo, self.requests_combo, self.since_combo):
             c.currentIndexChanged.connect(lambda _i: self.refresh_log())
             frow.addWidget(c)
         lay.addLayout(frow)
@@ -282,7 +288,8 @@ class ServersPanel(QWidget):
     def refresh_log(self) -> None:
         got = self._api("GET", "/servers/logs?lines=300"
                         f"&level={self.level_combo.currentData()}"
-                        f"&requests={self.requests_combo.currentData()}")
+                        f"&requests={self.requests_combo.currentData()}"
+                        f"&since={self.since_combo.currentData()}")
         lines = got.get("lines")
         if lines is None:
             return

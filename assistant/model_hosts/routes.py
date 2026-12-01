@@ -6,7 +6,8 @@
     POST   /servers/helpers        {urls, code} → claim a token, add it (first)
     DELETE /servers/helpers/<id>   stop using it (and tell it to forget us)
     PUT    /servers/order          {order: [ids]} — this machine is "local"
-    GET    /servers/logs?lines=N   the last N lines of the server log
+    GET    /servers/logs?lines=N[&level=…&requests=…&since=15m|1h|6h|24h|7d|all]
+                                   the last N lines of the server log, filtered
 
 Changing which machines run the model is done ON the primary (loopback: the
 menu-bar app and the calendar window). The phone reads: the list for anyone
@@ -174,10 +175,13 @@ def register(app) -> None:
             n = 200
         level = request.args.get("level", "debug")
         requests_ = request.args.get("requests", "all")
-        if level not in logs.LEVELS or requests_ not in logs.REQUEST_FILTERS:
+        since_ = request.args.get("since", "all")
+        if level not in logs.LEVELS or requests_ not in logs.REQUEST_FILTERS or since_ not in logs.SINCE:
             return _err("level must be one of " + "|".join(logs.LEVELS) + "; requests one of "
-                        + "|".join(logs.REQUEST_FILTERS), 400)
+                        + "|".join(logs.REQUEST_FILTERS) + "; since one of " + "|".join(logs.SINCE), 400)
+        since = logs.since_time(since_)
         # Filter a wider tail so a strict filter still fills the view.
-        lines = logs.filter_lines(logs.tail(lines=2000 if (level, requests_) != ("debug", "all")
-                                            else n), level, requests_)[-max(1, min(n, 2000)):]
+        wide = (level, requests_, since_) != ("debug", "all", "all")
+        lines = logs.filter_lines(logs.tail(lines=2000 if wide else n, since=since),
+                                  level, requests_, since)[-max(1, min(n, 2000)):]
         return jsonify({"file": str(logs.path()), "lines": lines})

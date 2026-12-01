@@ -48,13 +48,22 @@ def _pick(combo, value):
 def test_it_starts_at_info_and_all_requests(panel):
     p, asked = panel
     p.refresh_log()
-    assert asked[-1].endswith("&level=info&requests=all")
+    assert asked[-1].endswith("&level=info&requests=all&since=1h")
 
 
 def test_changing_a_filter_asks_again_with_it(panel):
     p, asked = panel
     _pick(p.level_combo, "error")
-    assert asked[-1].endswith("&level=error&requests=all")
+    assert asked[-1].endswith("&level=error&requests=all&since=1h")
     _pick(p.requests_combo, "POST")
-    assert asked[-1].endswith("&level=error&requests=POST")
+    assert asked[-1].endswith("&level=error&requests=POST&since=1h")
     assert "asked /servers/logs" in p.log.toPlainText()
+
+
+def test_the_time_filter_offers_the_servers_choices_and_asks_with_it(panel):
+    """Gil, 2026-12-01: the filters capture the time axis too."""
+    from assistant.host import logs
+    p, asked = panel
+    assert {p.since_combo.itemData(i) for i in range(p.since_combo.count())} == set(logs.SINCE)
+    _pick(p.since_combo, "7d")
+    assert asked[-1].endswith("&level=info&requests=all&since=7d")
