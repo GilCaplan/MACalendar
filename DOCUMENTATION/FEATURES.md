@@ -879,7 +879,7 @@ console shows it regardless of what the boards count.
 ### Personal vocabulary
 **What:** The user's names/places/phrases; transcripts auto-correct through it
 before the brain sees them.
-**Where:** `assistant/stt/vocab.py`; store `~/.assistant_tools/vocab.json`;
+**Where:** `assistant/stt/vocab.py`; store: rows in `calendar.db` (the old `vocab.json` is taken in once);
 editors: Mac panel tap-a-word + QuickFix, iOS `VocabularyView` /
 `VocabImportView` / onboarding; API `/vocab*`.
 **How:** Aliases + phonetic keys; learns from tap-a-word, the needs_edit

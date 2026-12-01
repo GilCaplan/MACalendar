@@ -9,7 +9,6 @@ collide; a write runs AS the owner.
 from __future__ import annotations
 
 import datetime as dt
-import pathlib
 
 import pytest
 
@@ -212,7 +211,7 @@ def test_a_vocabulary_the_admin_shares_corrects_that_users_speech_and_learns_not
     _, u, _ = world
     with users.bind(u["gil"]):
         get_vocab().add_word("Jada", ["jaida"])
-        before = pathlib.Path(get_vocab()._path).read_bytes()
+        before = get_vocab()._db().vocab_doc()
     with users.bind(u["dana"]):
         assert "jaida" in apply_vocab("walk jaida at nine", source="test")[0].lower()   # not shared yet
     registry.set_vocab_share(u["gil"], u["dana"], True)
@@ -221,7 +220,7 @@ def test_a_vocabulary_the_admin_shares_corrects_that_users_speech_and_learns_not
         assert "Jada" in fixed
         assert "Jada" not in [e.word for e in get_vocab().entries]           # Dana's own list untouched
     with users.bind(u["gil"]):
-        assert pathlib.Path(get_vocab()._path).read_bytes() == before       # Gil's list learned nothing
+        assert get_vocab()._db().vocab_doc() == before                         # Gil's list learned nothing
 
 
 def test_the_admins_show_switch_governs_someone_who_shares_with_him(world):
