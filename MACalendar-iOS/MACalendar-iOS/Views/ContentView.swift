@@ -451,7 +451,7 @@ struct ContentView: View {
             // spent tens of seconds on timeouts before anything fell back to
             // caches it already had. Now: one timeout at worst, none at all
             // once the client's offline circuit breaker has tripped.
-            var lastToken: String? = await api.bootstrap(
+            let lastToken: String? = await api.bootstrap(
                 year: Calendar.current.component(.year, from: CalendarNavigator.shared.viewedDate),
                 month: Calendar.current.component(.month, from: CalendarNavigator.shared.viewedDate),
                 israel: settings.israelHolidays)
@@ -490,58 +490,26 @@ struct ContentView: View {
                 unreviewed = await api.unreviewedCount()
             }
 
+            // Hearing of changes made elsewhere: ONE waiting request (2026-12-01,
+            // Gil: "it only needs to happen after some action"). It used to ask
+            // every 2 s; now the server answers the moment its token moves, or
+            // after 50 s with nothing.
+            let watcher = Task { await watchForChanges(from: lastToken) }
+            defer { watcher.cancel() }
+
             // While the app is open, retry sync every 30 s so pending
             // changes upload as soon as the Mac comes back online.
             var slept: TimeInterval = 0
-            var sinceTokenCheck: TimeInterval = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 slept += 1
-                sinceTokenCheck += 1
-
-                // Between full refreshes, ask the Mac the cheap question: has
-                // anything changed? A few bytes every 2 s beats waiting up to
-                // 30 s to notice an event added on the other device.
-                if sinceTokenCheck >= 2, slept < api.pollInterval,
-                   UIApplication.shared.applicationState == .active {
-                    sinceTokenCheck = 0
-                    if let token = await api.changeToken() {
-                        if let previous = lastToken, previous != token {
-                            lastToken = token
-                            slept = 0
-                            CalendarNavigator.shared.reload()
-                            api.requestRefresh()
-                            // Something changed on the Mac, so what the day
-                            // panel would SAY changed with it — and the panel
-                            // for tomorrow is already lodged with iOS, holding
-                            // the old wording until it is replaced.
-                            await api.refreshDigests()
-                            ReminderScheduler.shared.reconcile()
-                            // …and the card may now be pointing at an event
-                            // that was moved or deleted on the Mac.
-                            LiveActivityManager.shared.sync()
-                            continue
-                        }
-                        lastToken = token
-                    }
-                }
-
                 guard slept >= api.pollInterval else { continue }
                 slept = 0
-                sinceTokenCheck = 0
 
-                // Refresh only when the Mac says something moved. This used to
-                // fetch the token and then refresh regardless, which was merely
-                // wasteful at the 30 s interval and pathological during a burst:
-                // burst sets pollInterval to 1, so the six list endpoints were
-                // refetched every second for 45 seconds — and the cheap token
-                // check above is skipped entirely while bursting, because its
-                // guard is `slept < pollInterval` and `slept < 1` is never true.
-                // Burst is supposed to mean "ask the cheap question often", not
-                // "reload everything constantly".
-                let token = await api.changeToken()
-                let unchanged = token != nil && token == lastToken
-                lastToken = token ?? lastToken
+                // Refreshing is the watcher's job now: this loop only does the
+                // chores (the card's clock, the offline queue). It used to
+                // fetch the token here too and reload on any change.
+                //
                 // Read the live application state, NOT the `scenePhase` environment
                 // value: `.task` captures the View struct, so `scenePhase` here is
                 // frozen at whatever it was when the task started — `.inactive`,
@@ -562,15 +530,8 @@ struct ContentView: View {
                 _ = await api.syncPending()
                 await api.syncPendingVoice()
 
-                // Nothing changed on the Mac and nothing of ours was waiting to
-                // go up: there is nothing to fetch. Anything this device just
-                // did writes to the Mac and moves the token, so a local change
-                // still refreshes on the next tick.
-                if unchanged { continue }
-
-                // Poll: keep the phone in step with whatever was changed on the Mac.
-                CalendarNavigator.shared.reload()
-                api.requestRefresh()
+                // Anything this device sent up moves the Mac's token, so the
+                // watcher reloads for it like for any other change.
             }
         }
         // Tag discovery (Gil, 2026-09-05): the app may propose a NEW tag class
@@ -672,6 +633,39 @@ struct ContentView: View {
     /// generated on the Mac, or on another device) show up without requiring
     /// the user to leave and re-enter the Workout tab. It asks the visibility
     /// map rather than a `show*Tab` flag, because that flag no longer exists.
+    /// Hears of changes made on any other device by keeping one waiting
+    /// `/changes` request open while the app is in front, and reloads when the
+    /// token moves. A server too old to wait answers at once; then this keeps
+    /// the old pace (one question every 2 s) instead of spinning.
+    @MainActor
+    private func watchForChanges(from start: String?) async {
+        var last = start
+        while !Task.isCancelled {
+            guard UIApplication.shared.applicationState == .active, api.isOnline else {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                continue
+            }
+            let asked = Date()
+            guard let token = await api.changeToken(after: last) else {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                continue
+            }
+            if let previous = last, previous != token {
+                CalendarNavigator.shared.reload()
+                api.requestRefresh()
+                // What the day panel would SAY changed with it — and tomorrow's
+                // panel is already lodged with iOS, holding the old wording.
+                await api.refreshDigests()
+                ReminderScheduler.shared.reconcile()
+                // …and the card may point at an event moved or deleted elsewhere.
+                LiveActivityManager.shared.sync()
+            } else if Date().timeIntervalSince(asked) < 1 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            last = token
+        }
+    }
+
     private func refreshWorkoutIfNeeded() async {
         guard visibility.isVisible("workout") else { return }
         _ = try? await api.workoutExercises()

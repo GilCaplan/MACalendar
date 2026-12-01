@@ -1276,8 +1276,24 @@ def create_app() -> Flask:
 
         The database runs in rollback-journal mode, so every commit touches the
         main file — mtime and size together move on any write.
+
+        `?token=<the last one>&wait=<s>` (2026-12-01) holds the answer until the
+        token moves or `wait` seconds pass (at most 55), looking at the file
+        locally every half second: the phone keeps ONE such request open
+        instead of asking every 2 s, and hears of a change at once.
         """
-        return jsonify({"token": change_token()})
+        import time as _time
+        seen = request.args.get("token") or ""
+        try:
+            wait = max(0.0, min(float(request.args.get("wait") or 0), 55.0))
+        except ValueError:
+            wait = 0.0
+        token = change_token()
+        deadline = _time.monotonic() + wait
+        while seen and token == seen and _time.monotonic() < deadline:
+            _time.sleep(0.5)
+            token = change_token()
+        return jsonify({"token": token})
 
     @app.get("/tips")
     def tips_get():

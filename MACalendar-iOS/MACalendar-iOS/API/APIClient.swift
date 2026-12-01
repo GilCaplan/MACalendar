@@ -2408,6 +2408,21 @@ class APIClient: ObservableObject {
         return obj["token"] as? String
     }
 
+    /// The same token, but ASKED TO WAIT (2026-12-01, Gil: sync after an
+    /// action, not on a timer): the server holds the answer until the token
+    /// is no longer `token` or `wait` seconds pass. One open request replaces
+    /// a question every 2 s. Nil if the Mac can't be reached.
+    func changeToken(after token: String?, wait: Int = 50) async -> String? {
+        guard let token, !token.isEmpty,
+              let quoted = token.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: ".-_")))
+        else { return await changeToken() }
+        guard let data = try? await request("/changes?token=\(quoted)&wait=\(wait)",
+                                            timeout: TimeInterval(wait + 15)),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return obj["token"] as? String
+    }
+
     private var hubNameAsked: Date?
 
     /// The hub's own name (`GET /devices` → `this.name`), at most hourly,

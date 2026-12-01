@@ -2,7 +2,7 @@
 
 | route | what |
 |---|---|
-| `GET /sync/pull?since=<seq>&replica=<name>[&url=<base>…]` | what changed (no `since`: everything); `url` is where the replica can be reached |
+| `GET /sync/pull?since=<seq>&replica=<name>[&wait=<s>][&url=<base>…]` | what changed (no `since`: everything); `wait` holds the answer until something changes, at most 55 s; `url` is where the replica can be reached |
 | `POST /sync/push` `{replica, changes}` | a replica's changes; returns id `remap` |
 | `GET /sync/replicas` | the replicas heard from lately and their addresses — a phone's backup (DEVQA Q96) |
 | `GET /sync/status` | this server's role; for a replica, whether it is in step with its hub |
@@ -31,10 +31,21 @@ def sync_pull():
     replica = (request.args.get("replica") or "").strip()
     if not replica:
         return jsonify({"error": "replica is required", "code": 400}), 400
+    try:
+        wait = max(0.0, min(float(request.args.get("wait") or 0), hub.MAX_WAIT))
+    except ValueError:
+        wait = 0.0
     conn = _conn()
     try:
         hub.note_replica(conn, replica, [u for u in request.args.getlist("url") if u.startswith("http")])
-        return jsonify(hub.pull(conn, int(since) if since not in (None, "") else None, replica))
+        try:
+            cursor = int(since) if since not in (None, "") else None
+        except ValueError:
+            return jsonify({"error": "since must be a whole number", "code": 400}), 400
+        if wait and cursor is not None:
+            cl.install(conn)
+            hub.wait_for_change(conn, cursor, replica, wait)
+        return jsonify(hub.pull(conn, cursor, replica))
     finally:
         conn.close()
 
