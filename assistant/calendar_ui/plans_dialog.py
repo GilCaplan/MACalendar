@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.plans import apply as plan_apply
+from assistant.plans import capture as plan_capture
 from assistant.plans.model import WEEKDAYS, SavedPlan
 
 COLUMNS = ("Day", "Start", "End", "Title", "Category", "To-do")
@@ -72,7 +73,9 @@ class PlansDialog(QDialog):
         self.plans_list.currentItemChanged.connect(lambda cur, _prev: self._open(cur))
         left.addWidget(self.plans_list)
         row = QHBoxLayout()
-        for name, words, fn in (("plans_new", "New", self._new), ("plans_import", "Import JSON…", self._import),
+        for name, words, fn in (("plans_new", "New", self._new),
+                                ("plans_capture", "From the calendar", self._from_calendar),
+                                ("plans_import", "Import JSON…", self._import),
                                 ("plans_delete", "Delete", self._delete)):
             b = QPushButton(words)
             b.setObjectName(name)
@@ -116,6 +119,11 @@ class PlansDialog(QDialog):
         self.anchor_label = QLabel("Starts on:")
         form.addRow(self.anchor_label, anchor_host)
         form.addRow("Each use fills:", self.repeat_spin)
+        self.capture_note = QLabel()
+        self.capture_note.setObjectName("plan_capture_note")
+        self.capture_note.setWordWrap(True)
+        self.capture_note.setVisible(False)
+        right.addWidget(self.capture_note)
         right.addLayout(form)
 
         self.items_table = QTableWidget(0, len(COLUMNS))
@@ -217,6 +225,7 @@ class PlansDialog(QDialog):
             self._fill(plan)
 
     def _fill(self, plan: dict) -> None:
+        self.capture_note.setVisible(False)
         self._plan_id = plan.get("id")
         self.name_edit.setText(plan.get("name", ""))
         self.kind_edit.setText(plan.get("kind", ""))
@@ -238,6 +247,29 @@ class PlansDialog(QDialog):
     def _new(self) -> None:
         self._fill({"name": "", "span": "week", "items": [], "repeat": 1})
         self.plans_list.clearSelection()
+
+    def _from_calendar(self, around: datetime.date | None = None) -> None:
+        """"Save this week as a plan": the events of the current week (or
+        month, or N days — whatever the editor's span and start say) as a NEW,
+        unsaved plan in the editor, to name, trim and save."""
+        shape = self._plan_dict()
+        try:
+            got = plan_capture.from_calendar(
+                self._db, span=shape["span"], anchor=shape["anchor"],
+                around=around or datetime.date.today(), span_days=shape["span_days"],
+                name=self.name_edit.text().strip() if not self._plan_id else "",
+                kind=self.kind_edit.text())
+        except ValidationError as e:
+            QMessageBox.warning(self, "Nothing taken", _why(e))
+            return
+        self._fill({**got["plan"], "id": None})
+        self.plans_list.clearSelection()
+        lines = [f"{len(got['plan']['items'])} events from {got['first']} to {got['last']}. "
+                 "Name it and press Save; nothing is saved until you do."]
+        if got["skipped"]:
+            lines.append("Left out:\n" + "\n".join(got["skipped"][:12]))
+        self.capture_note.setText("\n".join(lines))
+        self.capture_note.setVisible(True)
 
     def _span_changed(self) -> None:
         span = self.span_combo.currentData()
