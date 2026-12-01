@@ -315,6 +315,9 @@ def test_every_board_declares_itself_background():
         # is a person at a terminal waiting for an answer, which is live by
         # the same rule that makes a phone live.
         "assistant/cli.py",
+        # The daily log clean-up reads the flag only to stay off under the
+        # test suite; it never touches a model.
+        "assistant/host/logs.py",
     }
     missed = []
     for base in ("assistant", "scripts"):
