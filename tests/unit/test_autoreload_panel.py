@@ -75,3 +75,12 @@ def test_on_a_machine_with_no_mac_to_ask_it_says_so_and_greys_out(qapp):
     p = AutoreloadPanel(api=lambda m, path, body=None: {"available": False, "note": "Only a Mac can …"})
     assert not p.enabled.isEnabled() and not p.now_btn.isEnabled()
     assert p.state.text().startswith("Only a Mac")
+
+
+def test_a_refused_reinstall_says_why_and_keeps_the_controls(qapp):
+    def api(method, path, body=None):
+        return {"error": "admins only"} if method == "POST" else dict(STATE)
+    p = AutoreloadPanel(api=api)
+    p.show()
+    QTest.mouseClick(p.now_btn, Qt.MouseButton.LeftButton)
+    assert p.state.text() == "admins only" and p.enabled.isEnabled()
