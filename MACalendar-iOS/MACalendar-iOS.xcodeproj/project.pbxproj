@@ -163,6 +163,10 @@
 		0AB290CD71996D96D5BA445D /* Hub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08F4F23E6D484B2C62B9EEDD /* Hub.swift */; };
 		A9EBFE453C7EF9CC757C3367 /* SeriesScopeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F1C0F9E4E1A3F186778CF2 /* SeriesScopeSheet.swift */; };
 		54E2A458BF911EFD18FC9600 /* PlansView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EF2555F381257AD6FA8BF81 /* PlansView.swift */; };
+		25AECF5F5C6EACC11120AE86 /* PlaygroundModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1438376C0DA79F80C9785690 /* PlaygroundModels.swift */; };
+		D44588FF6CFED6893CB16AD8 /* PlaygroundStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2111F5A3235D16A2DF7D0F2F /* PlaygroundStore.swift */; };
+		BA55C7C7C15EF58544705FA3 /* PlaygroundBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */; };
+		1699A0AEF5943C63BFEAC6D4 /* PlaygroundTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -328,6 +332,10 @@
 		08F4F23E6D484B2C62B9EEDD /* Hub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hub.swift; sourceTree = "<group>"; };
 		A7F1C0F9E4E1A3F186778CF2 /* SeriesScopeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesScopeSheet.swift; sourceTree = "<group>"; };
 		4EF2555F381257AD6FA8BF81 /* PlansView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlansView.swift; sourceTree = "<group>"; };
+		1438376C0DA79F80C9785690 /* PlaygroundModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundModels.swift; sourceTree = "<group>"; };
+		2111F5A3235D16A2DF7D0F2F /* PlaygroundStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundStore.swift; sourceTree = "<group>"; };
+		AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundBlocks.swift; sourceTree = "<group>"; };
+		B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundTabView.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -586,6 +594,7 @@
 				AA0000FC000000000000F006 /* Teach */,
 				AA0000090000000000000F1A /* Jude */,
 				CA2E6940E91EA65CC78C5BE8 /* Ranker */,
+				805D3177F555034A5CBBEF3A /* Playground */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -730,6 +739,17 @@
 				190C3AFD04537462C0379672 /* RankerStore.swift */,
 			);
 			path = Ranker;
+			sourceTree = "<group>";
+		};
+		805D3177F555034A5CBBEF3A /* Playground */ = {
+			isa = PBXGroup;
+			children = (
+				1438376C0DA79F80C9785690 /* PlaygroundModels.swift */,
+				2111F5A3235D16A2DF7D0F2F /* PlaygroundStore.swift */,
+				AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */,
+				B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */,
+			);
+			path = Playground;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -992,6 +1012,10 @@
 				0AB290CD71996D96D5BA445D /* Hub.swift in Sources */,
 				A9EBFE453C7EF9CC757C3367 /* SeriesScopeSheet.swift in Sources */,
 				54E2A458BF911EFD18FC9600 /* PlansView.swift in Sources */,
+				25AECF5F5C6EACC11120AE86 /* PlaygroundModels.swift in Sources */,
+				D44588FF6CFED6893CB16AD8 /* PlaygroundStore.swift in Sources */,
+				BA55C7C7C15EF58544705FA3 /* PlaygroundBlocks.swift in Sources */,
+				1699A0AEF5943C63BFEAC6D4 /* PlaygroundTabView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

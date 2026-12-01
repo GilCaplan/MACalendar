@@ -23,7 +23,7 @@ final class PlaygroundStore: ObservableObject {
 
     /// Built-in tabs drawn from their shipped descriptions instead of their
     /// hand-built screens. Off until a description matches its screen.
-    static var useBuiltinDescriptions: Bool { UserDefaults.standard.bool(forKey: "playgroundBuiltins") }
+    static var useBuiltinDescriptions: Bool { UserDefaults.standard.boolean(forKey: "playgroundBuiltins") }
 
     private var folder: URL { LocalStore.shared.featureFolder("playground") }
     private var listURL: URL { folder.appendingPathComponent("tabs.json") }
@@ -130,24 +130,24 @@ final class PlaygroundStore: ObservableObject {
             switch (action, source) {
             case ("rows.add", "rows"):
                 let fields = (try? JSONSerialization.data(withJSONObject: values))
-                    .flatMap { try? JSONDecoder().decode(PlayValue.self, from: $0) } ?? .object([:])
-                items.append(.object(["id": .string(""), "data": fields]))   // no id until the Mac answers
+                    .flatMap { try? JSONDecoder().decode(PlayValue.self, from: $0) } ?? .obj([:])
+                items.append(.obj(["id": .str(""), "data": fields]))   // no id until the Mac answers
             case ("rows.delete", "rows"):
                 items.removeAll { $0["id"].string == rowId }
             case ("todo.toggle", "todos"):
                 items = items.map { it in
                     guard it["id"].string == rowId else { return it }
                     var o = it.object
-                    o["completed"] = .bool(!it["completed"].bool)
-                    return .object(o)
+                    o["completed"] = .boolean(!it["completed"].bool)
+                    return .obj(o)
                 }
             default: continue
             }
-            data[key] = .object(["items": .array(items)])
+            data[key] = .obj(["items": .arr(items)])
         }
         var o = view.object
-        o["data"] = .object(data)
-        view = .object(o)
+        o["data"] = .obj(data)
+        view = .obj(o)
         views[tab] = view
     }
 }

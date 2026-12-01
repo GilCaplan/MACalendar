@@ -1,0 +1,45 @@
+import SwiftUI
+
+/// One playground tab, drawn from its description (T9c): the blocks in order,
+/// each through `PlayBlocks.registry`. It draws the phone's copy at once and
+/// asks the Mac for a fresh one behind it, so it works on a train.
+struct PlaygroundTabView: View {
+    let name: String
+    @EnvironmentObject var api: APIClient
+    @ObservedObject private var store = PlaygroundStore.shared
+
+    var body: some View {
+        let view = store.views[name] ?? .null
+        let tab = view["tab"]
+        let data = view["data"]
+        let fields = tab["fields"].array
+        StackNavigation {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let why = store.refusal {
+                        Text(verbatim: why).font(.footnote).foregroundColor(.red)
+                            .accessibilityIdentifier("pg-refusal")
+                    }
+                    if view.isNull {
+                        Text("This tab hasn't been loaded on this phone yet. It will be once \(Hub.the) answers.")
+                            .foregroundColor(.secondary)
+                    }
+                    ForEach(Array(tab["blocks"].array.enumerated()), id: \.offset) { i, block in
+                        let key = block["id"].string.isEmpty ? String(i) : block["id"].string
+                        PlayBlocks.view(PlayBlockContext(
+                            block: block, data: data[key], fields: fields,
+                            act: { action, values, rowId in
+                                Task { await store.act(tab: name, action: action, values: values,
+                                                       rowId: rowId, api: api) }
+                            }))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+            .refreshable { await store.refreshView(name, api: api) }
+            .navigationTitle(Text(verbatim: tab["label"].string.isEmpty ? name : tab["label"].string))
+        }
+        .task { await store.refreshView(name, api: api) }
+    }
+}
