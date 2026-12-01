@@ -49,9 +49,16 @@ def summarise(status: int, answer: dict) -> str:
     lines = [f"{answer.get('created', 0)} added, {answer.get('skipped', 0)} already there, "
              f"{answer.get('errors', 0)} with problems."]
     for r in answer.get("results", []):
+        which = f"{'Event' if r.get('kind') == 'event' else 'To-do'} {int(r.get('index', 0)) + 1}"
         if r.get("status") == "error":
-            kind = "Event" if r.get("kind") == "event" else "To-do"
-            lines.append(f"{kind} {int(r.get('index', 0)) + 1}: {r.get('error', '')}")
+            lines.append(f"{which}: {r.get('error', '')}")
+        elif int(r.get("instances") or 0) > 1:
+            s = f"{which} repeats: {int(r['instances'])} events in its series"
+            if int(r.get("already_there") or 0):
+                s += f", {int(r['already_there'])} already on the calendar"
+            lines.append(s + ".")
+        elif r.get("why"):
+            lines.append(f"{which}: {r['why']}.")
     return "\n".join(lines)
 
 

@@ -32,12 +32,15 @@ today), `due_date`, `priority` (none | low | medium | high), `tags` (a list),
 **Any other field is an error for that item.** Text is trimmed, control
 characters are removed, and lengths are capped (titles 200 characters).
 
-**The answer** lists every item: `created` (with its id, and for a repeating event `instances`, how many
-events its series made), `skipped` (already
-there; with the existing id), or `error` (which field and why). One bad item
+**The answer** lists every item: `created` (with its id; for a repeating event
+also `instances`, how many events its series made, and `already_there`, how
+many of its days were skipped as already on the calendar), `skipped` (with
+the existing id and `why`), or `error` (which field and why). One bad item
 never stops the others.
 
-**Uploading the same file twice creates nothing the second time.** An item's
-`client_token` is its identity when given (1-64 letters, digits, `_ . : -`);
-otherwise its title, date and times (events) or title, list and due date
-(to-dos) are.
+**Nothing already there is added again.** An event is skipped when the
+calendar already has one with the same title (capitals and spacing ignored),
+on the same day, at the same start time; a repeating event is checked day by
+day, so only its new days are added. A to-do is skipped when an open one has
+the same title, list and due date. So uploading the same file twice creates
+nothing the second time, and a changed file adds only what is new.

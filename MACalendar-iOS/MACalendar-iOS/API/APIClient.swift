@@ -2867,8 +2867,13 @@ extension APIClient {
             var lines = ["\(created) added, \(got["skipped"] as? Int ?? 0) already there, "
                          + "\(got["errors"] as? Int ?? 0) with problems."]
             for r in (got["results"] as? [[String: Any]]) ?? [] {
+                let which = "\((r["kind"] as? String) == "event" ? "Event" : "To-do") \((r["index"] as? Int ?? 0) + 1)"
                 if let n = r["instances"] as? Int, n > 1 {
-                    lines.append("Event \((r["index"] as? Int ?? 0) + 1) repeats: \(n) events in its series.")
+                    var s = "\(which) repeats: \(n) events in its series"
+                    if let k = r["already_there"] as? Int, k > 0 { s += ", \(k) already on the calendar" }
+                    lines.append(s + ".")
+                } else if let why = r["why"] as? String {
+                    lines.append("\(which): \(why).")
                 }
             }
             for r in (got["results"] as? [[String: Any]]) ?? [] where (r["status"] as? String) == "error" {
