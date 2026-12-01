@@ -86,6 +86,42 @@ Xcode project at `MACalendar-iOS/MACalendar-iOS.xcodeproj`.
 3. *First time only*: iPhone → **Settings → General → VPN & Device Management** → tap your Apple ID → **Trust**.
 4. Run again. After install, USB cable can be unplugged — app runs standalone.
 
+### 2b. Keeping it installed: the weekly auto-reinstall (TASKS 66)
+
+The app is signed with a free Apple ID profile, which expires about every
+7 days; after that the app will not open until it is reinstalled. **TestFlight
+is not planned**, so this is the permanent route: a launchd agent on the Mac,
+`scripts/macalendar-autoreload.sh`, wakes at login and every hour, and when
+the last good install is 6 days old and the phone can be reached it builds
+the app with `xcodebuild -allowProvisioningUpdates` (which renews the profile;
+the Apple ID must be signed in to Xcode) and installs it with
+`xcrun devicectl device install app`, then shows a notification.
+
+    scripts/macalendar-autoreload.sh install       # once, on the Mac, in its Terminal or over SSH
+    scripts/macalendar-autoreload.sh status        # last good install, last try, next due
+    scripts/macalendar-autoreload.sh now           # reinstall now
+    scripts/macalendar-autoreload.sh pause|resume
+    scripts/macalendar-autoreload.sh logs
+    scripts/macalendar-autoreload.sh config DAYS 6
+    scripts/macalendar-autoreload.sh reschedule 60 # minutes between checks
+    scripts/macalendar-autoreload.sh uninstall [--purge]
+
+**In the apps:** Settings ▸ Server ▸ "Keep the iPhone app installed", on the
+Mac and on the PC alike: on/off, every how many days (1–6, default 6), how
+often it checks (default 60 minutes), "Reinstall now", and when it last
+worked (`GET/PATCH /autoreload`, `POST /autoreload/now`; the PC's server asks
+the Mac it syncs with). A Mac that can build gets the agent at those defaults
+when its server starts.
+
+Everything it keeps is in `~/.macalendar-autoreload/` (settings, the last
+good install, its log, a lock). `install` finds the paired iPhone itself
+(an iPad on the same Apple ID is skipped) and copies the script there, so
+the agent keeps working whatever happens to the checkout. A phone that is
+away or locked is waited for (tried again at the next check); a build that
+prints nothing for 5 minutes (a keychain or Xcode prompt) is stopped and
+tried once more; it never builds while the update runner (`~/.mc-devrun`) is
+building. A failed run never erases the last good install.
+
 ### 3. iOS Compatibility
 
 Deployment target is **iOS 16.0**. Tested on iPhone 16e (iOS 26.x). `AVAudioApplication.requestRecordPermission` is used on iOS 17+ with automatic fallback to `AVAudioSession` on iOS 16.

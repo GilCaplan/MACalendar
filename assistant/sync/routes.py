@@ -50,6 +50,16 @@ def sync_pull():
         conn.close()
 
 
+def known_replicas() -> list[dict]:
+    """The replicas heard from lately, for code that needs to reach one (the
+    auto-reinstall's controls, TASKS 66) without opening the database itself."""
+    conn = _conn()
+    try:
+        return hub.replicas(conn)
+    finally:
+        conn.close()
+
+
 @blueprint.get("/sync/replicas")
 def sync_replicas():
     conn = _conn()

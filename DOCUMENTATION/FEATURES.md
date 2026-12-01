@@ -323,6 +323,15 @@ the installer's own update and `--verify`, the Mac's logged-in runner for
 signing, and a clean phone build every time (a reused build folder once
 installed a stale app). Devices come from the gitignored `config.yaml`.
 
+
+**Auto-reinstall (TASKS 66, 2026-12-01):** between updates the Mac keeps the
+phone app installed on its own: `scripts/macalendar-autoreload.sh`, a launchd
+agent that rebuilds and reinstalls it when the last good install is 6 days
+old and the phone is reachable, which renews the free profile before it
+expires (TestFlight is not planned). `status`, `pause`, `now`, `logs`,
+`uninstall`; its state is `~/.macalendar-autoreload/`. Details:
+`DOCUMENTATION/SYSTEM_IPHONE.md` ▸ "Keeping it installed".
+
 ## Device names
 
 **What** (TASKS 62): every surface names a machine by its own name, never by
@@ -386,6 +395,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
 | hybrid | [Device names](#device-names) | each machine by its own name; rename from Account or Settings | `device_identity.py`, `device_list.py`, `Hub.swift` |
 | backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |
+| backend | [Update everything](#update-everything) ▸ auto-reinstall | the Mac renews the phone app's weekly free profile by itself, every 6 days | `scripts/macalendar-autoreload.sh` |
 | hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed; what was done by hand or by upload | `features/account/history.py`, `calendar_ui/history_view.py`, `HistoryView.swift` |
 | backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |

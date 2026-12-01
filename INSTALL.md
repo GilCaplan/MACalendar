@@ -221,7 +221,10 @@ the Desktop. The Mac's
   folder"), and the step says NEEDS YOU until you click Allow.
 - **iPhone:** the Mac builds it from scratch (a clean build every time) and
   installs it with `devicectl`, which also renews the free profile that
-  expires about weekly.
+  expires about weekly. Between updates, the Mac's auto-reinstall agent
+  (`scripts/macalendar-autoreload.sh install`, once) renews it by itself
+  every 6 days; see `DOCUMENTATION/SYSTEM_IPHONE.md` ▸ "Keeping it installed".
+  TestFlight is not planned.
 
 **One-time setup on the Mac.** The Mac's builds must run in your logged-in
 session (signing needs the login keychain, which an SSH login cannot use), so

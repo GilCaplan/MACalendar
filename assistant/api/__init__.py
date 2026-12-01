@@ -123,6 +123,12 @@ def main() -> None:
         from assistant.host.logs import install_file_handler, start_daily_prune
         install_file_handler()
         start_daily_prune()            # never more than a week of logs (Gil, 2026-12-01)
+        # A Mac that can build the phone app keeps it installed by itself
+        # (TASKS 66): set the agent up at its defaults if it is missing.
+        from assistant import users as _users
+        from assistant.host import autoreload as _autoreload
+        _users.thread(target=_autoreload.ensure_installed, daemon=True,
+                      name="autoreload-setup").start()
 
     from assistant.api.server import create_app
     app = create_app()
