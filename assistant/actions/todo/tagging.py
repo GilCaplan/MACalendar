@@ -247,3 +247,25 @@ def resolve_tags(names: Iterable[str], palette: Iterable[str] | None = None) -> 
         if real and real not in out:
             out.append(real)
     return out
+
+
+def explain(cfg=None) -> str:
+    """How a to-do gets its tags, in plain words: the "i" on the to-do tab of
+    both apps (TASKS 72e). One text, served to the phone with the rules
+    (`GET /tags/rules` ▸ `explain`), so the two never word it differently."""
+    todo = getattr(cfg, "todo", None)
+    second = bool(getattr(todo, "second_tag", False))
+    pct = round(100 * float(getattr(todo, "second_tag_threshold", 0.6)))
+    lines = [
+        "How a to-do gets its tag:",
+        "1. A tag you say or pick always wins.",
+        "2. Otherwise, keyword rules look for telling words (milk, bread -> Groceries).",
+        "3. If no rule fires, a tagger trained on thousands of example to-dos guesses,"
+        " and only answers when it is confident; otherwise the to-do stays untagged.",
+        ("4. A second tag is ON: it is added when another tag fits on its own at"
+         f" {pct}% or more." if second else
+         "4. A second tag is OFF (it was unreliable on new kinds of to-dos)."),
+        "   Change it in Settings > Tasks.",
+        "5. Re-tagging a to-do by hand teaches the tagger your way of filing things.",
+    ]
+    return "\n".join(lines)
