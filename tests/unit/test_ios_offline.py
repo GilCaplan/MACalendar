@@ -96,6 +96,8 @@ NOT_QUEUEABLE = {
     # question for now; an apply or removal replayed later would book or clear a
     # week the user already looked away from. They fail loudly instead.
     "savePlan", "deletePlan", "previewPlan", "applyPlan", "removePlanApplication",
+    # Writes nothing: reads this week into a draft for the editor now open.
+    "capturePlan",
     # Flashcards. The inbox asks the Mac to read ITS OWN folder — nothing of the
     # phone's to deliver. Import and picture upload send a FILE, and the queue
     # holds JSON; both say in a sentence that they need the Mac.

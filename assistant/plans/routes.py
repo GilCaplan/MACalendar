@@ -9,6 +9,8 @@ ordinary events through the store.
     DELETE /plans/<id>                     delete it (applied events stay)
     POST   /plans/<id>/preview             {start: YYYY-MM-DD, repeat?: 1-52} -> what it would create
     POST   /plans/<id>/apply               the same body -> creates the events
+    POST   /plans/capture                  {span?, anchor?, span_days?, date?, name?, kind?}
+                                           -> a DRAFT plan of the events in that cycle (unsaved)
     GET    /plans/applications             what has been applied, newest first
     DELETE /plans/applications/<aid>       take a whole application back off
 """
@@ -21,6 +23,7 @@ from pydantic import ValidationError
 
 from assistant.db import get_db
 from assistant.plans import apply as plan_apply
+from assistant.plans import capture as plan_capture
 from assistant.plans.model import SavedPlan
 
 MAX_REPEAT = 52
@@ -70,6 +73,27 @@ def register(app) -> None:
         except ValidationError as e:
             return _err(_why(e))
         return jsonify(get_db().save_plan(plan)), 201
+
+    @app.post("/plans/capture")
+    def plans_capture():
+        b = _body()
+        try:
+            around = (datetime.date.fromisoformat(str(b["date"])) if b.get("date")
+                      else datetime.date.today())
+        except ValueError:
+            return _err("date must be a date, YYYY-MM-DD")
+        try:
+            span_days = int(b["span_days"]) if b.get("span_days") is not None else None
+        except (TypeError, ValueError):
+            return _err("span_days must be a whole number")
+        try:
+            got = plan_capture.from_calendar(
+                get_db(), span=str(b.get("span") or "week"), anchor=b.get("anchor"),
+                around=around, span_days=span_days, name=str(b.get("name") or ""),
+                kind=str(b.get("kind") or ""))
+        except ValidationError as e:
+            return _err(_why(e))
+        return jsonify(got)
 
     @app.get("/plans/applications")
     def plans_applications():
