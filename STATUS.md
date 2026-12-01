@@ -195,7 +195,31 @@ cycle:
 `assistant/engine/fastrule/experiments/RESULTS.md`,
 `assistant/engine/llmjudge/experiments/RESULTS.md`, and the commit messages.
 
+**The development run (2026-11-28 → 12-01, the PC as hub; items 60-80 in
+`DOCUMENTATION/TASKS.md` ▸ ORDER OF PLAY).** Done: the code map refresh (60),
+installer baseline and fast check (61), the device naming itself right (62),
+History in Account (63), the data-layer security audit (64: parameterised SQL
+by test, a hostile-payload corpus, a cross-user sweep of every route), Sunday
+events (65), JSON upload and the "+" (68), iPhone date entry (69), linked
+events and to-dos (70), series edits back to / forward from a date (71, Q98),
+to-do tags with a second tag and the 40k tagger (72, Q100), logs in English
+(76), one "update everything" for all three machines (77), and each kind of
+Jewish day in its own colour (78). Also: counter history by day / week /
+month, saved plans (named sets of events put on a week or month; Mac, phone,
+JSON, and "this week as a plan"), and **Q99 done**: categories, occasions,
+the per-day switches and the vocabulary are rows in `calendar.db`, so the
+backup carries them. Phone parts of 62-63, 69-72, 77i, 78, counter history and
+saved plans install at the phone's next update near the Mac. Open: 73 (tab
+playground) and what waits on it (74, 75, 79, 80); 66 and 67 wait on Gil.
+
 ## Next
+
+**Waiting on Gil at the PC (2026-12-01):** the phone next to the PC for 66
+(auto-reinstall) and the pending phone installs; 67 (which device feels slow,
+and when); a check of edit / delete on a repeating event (71); whether saved
+plans get a voice command now (a new engine command while engine work is
+paused); and item 4 below, the Ranker history scrub (needs an explicit yes).
+
 
 **Waiting on Gil's Mac (prepped, nothing to write — say the word):**
 run from a Claude session ON the Mac (Desktop app, or `claude remote-control`

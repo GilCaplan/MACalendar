@@ -99,7 +99,9 @@ Since 2026-10-30 the class is split by area into mixins, one module each, over
 the same file and tables (the package docstring has the map):
 `schema.py` (every table and migration), `base.py` (opening, migrations),
 `events.py`, `links.py`, `todos.py`, `timers.py`, `coursework.py`,
-`workout.py`, `sources.py`. Find a method by name; its module is its area.
+`workout.py`, `sources.py`, and the stores moved in from files by DEVQA Q99:
+`categories.py`, `occasions.py` (with the per-day switches), `vocab.py`, and
+`plans.py` for saved plans. Find a method by name; its module is its area.
 
 | What | Symbol |
 |------|--------|
@@ -114,6 +116,10 @@ the same file and tables (the package docstring has the map):
 | | `delete_completed_todos`, `reorder_todos`, `sync_calendar_to_todos` |
 | **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `reorder_subtasks` |
 | | `delete_subtasks_for_todo` — **call before `delete_todo`** |
+| Categories as rows (Q99 step 1) | `category_doc`, `save_category_doc` (`categories.py`, pydantic `CategoryRow`) |
+| Occasions and the per-day "keep engine events off" switches (Q99 steps 2, 3) | `occasion_rows`, `replace_occasions`, `day_override_rows`, `replace_day_overrides`; which old file was taken in: `file_import_stamp` (`occasions.py`) |
+| The vocabulary's rows (Q99 step 4) | `vocab_doc`, `save_vocab_doc` (writes only changed rows), `vocab_version` (`vocab.py`, pydantic `VocabRow`); the rules stay in `stt/vocab.py` `VocabStore` |
+| Saved plans and where each was applied | `plans`, `save_plan`, `add_plan_application`, `plan_application_items` (`plans.py`) |
 | **Timers** | `create_timer`, `get_timers`, `update_timer`, `delete_timer` |
 | Timer sessions | `create_timer_session`, `get_timer_sessions`, `get_running_session` |
 | | `update_timer_session`, `stop_timer_session`, `delete_timer_session`, `split_timer_session` |
@@ -439,6 +445,9 @@ ships its own routes; `assistant/features/CONVENTION.md` is how to add one
 | Safe re-POST of a create from the phone's queue | `features/idempotency.py` — `idempotent_create` (keyed on `client_token`) |
 | JSON upload of events and to-dos (`POST /upload`) | `upload/schema.py` — `event`, `todo`, `document`; `upload/apply.py` — `run`, `content_token`; `upload/FORMAT.md` |
 | Calendar: `/events` list, get, `.ics`, edit, series delete | `features/calendar/routes.py` — `events_list`, `event_get`, `event_ics` |
+| Saved plans: shapes, placing on a week / month, preview, apply, take off, and "this week as a plan" (`/plans…`) | `plans/model.py` — `SavedPlan`, `PlanItem`; `plans/apply.py` — `placements`, `preview`, `apply`, `remove`, `current_use`; `plans/capture.py` — `from_calendar`; `plans/routes.py`; Mac `calendar_ui/plans_dialog.py` — `PlansDialog`; phone `Features/Calendar/PlansView.swift` |
+| Counter history grouped by day / week / month (`?group=`) | `features/timer/press_groups.py` — `group` |
+| Each kind of Jewish day and its colour (the whole-day tint) | `observance.py` — `day_kind`; colours in Settings (`calendar_ui/settings_dialog.py`) |
 | Tasks, Timer, Coursework, Workout, Teach | `features/<name>/routes.py` |
 | Flashcards (store, FSRS scheduling, import) | `features/flashcards/` — `store.py`, `fsrs.py`, `routes.py` (`import_set`) |
 | Ranker | `features/ranker/` |
