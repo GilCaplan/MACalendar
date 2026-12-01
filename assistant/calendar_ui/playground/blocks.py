@@ -495,7 +495,8 @@ class Cards(BlockView):
                 b = QPushButton(text)
                 b.setObjectName(f"pg_card_{a}")
                 values = {"running": bool(item.get("running"))} if a == "timer.toggle" else None
-                b.clicked.connect(lambda _=False, a=a, r=item.get("id"), vals=values: self.ctx.act(a, vals, r))
+                rid = item.get("id")
+                b.clicked.connect(lambda _=False, a=a, r=rid, vals=values: self.ctx.act(a, vals, r))
                 row.addWidget(b)
             row.addStretch(1)
             v.addLayout(row)
