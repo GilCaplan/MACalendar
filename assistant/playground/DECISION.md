@@ -34,7 +34,7 @@ sources, actions). It never carries code, a URL or a query.
 | What a block can do | an action NAMED from a whitelist: `rows.add`, `rows.update`, `rows.delete`, `todo.create`, `todo.toggle` | no destructive verbs beyond a tab's own rows; no URLs |
 | A field | `{key, label, type: text·number·date·bool·choice, choices?}` | a `rows` record is checked against its tab's fields on the way in |
 | An invalid description | skipped and logged, listed with its reason; the app keeps working | replaces "whatever does not compile is wrong" (T9d) |
-| Built-in tabs | stay declared in code; only their on/off switch travels | the phone must draw its tab bar on a train (features/base.py) |
+| Built-in tabs | first: stay as they are; END STATE: rebuilt as descriptions shipped with the app (see below) | the phone must draw its tab bar on a train (features/base.py), so theirs are bundled |
 | Custom tabs offline | each device caches the description and its rows | the same offline rule, for data instead of code |
 | Editing | desktop editor (T9e); the phone only renders | the plan |
 | AI generation | later (T9f), through `model_protocol`, schema-constrained, validated like any description | the plan |
@@ -61,6 +61,28 @@ reviewed once, none of them naming a tab:
 A source that reads something outside the calendar file (a folder the user
 picked, the photo library) is a declared capability with its own consent, as
 T9h describes, never a path in a description.
+
+## The end state: every tab is a description (Gil, 2026-12-01)
+
+*"In the end you need to rebuild all tabs, plus the additional ones."* The
+built-in tabs (Calendar, Tasks, Coursework, Workout, Timer, Teach, Account,
+Jude, Flashcards, Ranker) are rebuilt as descriptions too, and their
+hand-built screens on both platforms retire as each one is matched. Two kinds
+of description, one renderer:
+
+- **Built-in tabs: shipped with the app.** Their descriptions are files in
+  this repository (they ARE the app) and are bundled with each client, so the
+  phone still draws its whole tab bar on a train; only their on/off switch
+  travels, as today.
+- **The user's own tabs: rows in their calendar file**, never committed.
+
+That moves the block list well past the first six: a calendar (day / week /
+month / agenda), a running timer, a counter, a study card, a ranked table and
+the like become generic, reviewed blocks, and each built-in's actions become
+named actions over the routes it already has. A built-in tab is retired only
+when its description matches the old screen on both platforms, measured
+(features, tests passing against the new one) and with the code it removes
+counted in CODE_SIZE.md: shrinking the code is the point.
 
 ## Built in this order
 
