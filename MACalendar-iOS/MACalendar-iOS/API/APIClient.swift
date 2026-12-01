@@ -2860,8 +2860,17 @@ extension APIClient {
                 return "Saved on this phone; it uploads when the server is back."
             }
             let got = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-            var lines = ["\(got["created"] as? Int ?? 0) added, \(got["skipped"] as? Int ?? 0) already there, "
+            let created = got["created"] as? Int ?? 0
+            // The calendar keeps the copy it already had until told: without
+            // this, a series the upload just made stayed invisible (2026-12-01).
+            if created > 0 { requestRefresh() }
+            var lines = ["\(created) added, \(got["skipped"] as? Int ?? 0) already there, "
                          + "\(got["errors"] as? Int ?? 0) with problems."]
+            for r in (got["results"] as? [[String: Any]]) ?? [] {
+                if let n = r["instances"] as? Int, n > 1 {
+                    lines.append("Event \((r["index"] as? Int ?? 0) + 1) repeats: \(n) events in its series.")
+                }
+            }
             for r in (got["results"] as? [[String: Any]]) ?? [] where (r["status"] as? String) == "error" {
                 let kind = (r["kind"] as? String) == "event" ? "Event" : "To-do"
                 lines.append("\(kind) \((r["index"] as? Int ?? 0) + 1): \(r["error"] as? String ?? "")")

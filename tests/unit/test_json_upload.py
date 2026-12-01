@@ -142,3 +142,26 @@ def test_the_format_is_served_word_for_word_for_the_copy_buttons(client):
     r = client.get("/upload/format")
     assert r.status_code == 200
     assert r.get_json()["format"] == FORMAT_PATH.read_text(encoding="utf-8")
+
+
+def test_a_repeating_event_says_how_many_events_its_series_made(client):
+    """'1 added' read as a failure when the one item was a long series
+    (2026-12-01): the result now counts the series, and the one-off has no count."""
+    series = {"title": "Shift block", "date": "2027-01-03", "start_time": "09:30", "end_time": "18:00",
+              "recurrence": "weekly",
+              "recur_days": ["sunday", "monday", "tuesday", "wednesday", "thursday"],
+              "recurrence_end": "2027-01-14"}
+    got = _up(client, {"version": 1, "events": [series, dict(EVENT, title="One-off lunch")]}).get_json()
+    assert got["created"] == 2
+    first, second = got["results"]
+    assert first["instances"] == 10                      # Sun-Thu, two weeks
+    assert "instances" not in second
+
+
+def test_the_phone_reloads_its_calendar_after_an_upload_that_added_something():
+    from tests.unit._ios_sources import ios_source
+    src = ios_source("APIClient.swift")
+    body = src[src.index("func uploadItems"):]
+    body = body[:body.index("\n    }\n")]
+    assert "if created > 0 { requestRefresh() }" in body
+    assert '"instances"' in body

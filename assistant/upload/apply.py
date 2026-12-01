@@ -29,6 +29,14 @@ def content_token(kind: str, clean: dict) -> str:
     return "upload:" + hashlib.sha256(basis.encode()).hexdigest()[:40]
 
 
+def _series_size(event_id) -> int:
+    try:
+        from assistant.db import get_db
+        return len(get_db().get_series_events(int(event_id)))
+    except Exception:                               # a count, never a reason to fail
+        return 0
+
+
 def run(doc) -> dict:
     """{"results": [{"kind", "index", "status", "id"?, "error"?}], "created",
     "skipped", "errors"}. Raises ValueError for a file refused as a whole."""
@@ -57,7 +65,12 @@ def run(doc) -> dict:
             elif body.get("duplicate"):
                 results.append({"kind": kind, "index": i, "status": "skipped", "id": body["id"]})
             else:
-                results.append({"kind": kind, "index": i, "status": "created", "id": body["id"]})
+                row = {"kind": kind, "index": i, "status": "created", "id": body["id"]}
+                if kind == "event" and clean.get("recurrence"):
+                    # "1 added" read as a failure when the one item was a
+                    # year-long series: say how many events it made.
+                    row["instances"] = _series_size(body["id"])
+                results.append(row)
     count = {s: sum(r["status"] == s for r in results) for s in ("created", "skipped", "error")}
     logger.info("Upload: %d created, %d skipped, %d errors",
                 count["created"], count["skipped"], count["error"])

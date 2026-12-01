@@ -32,7 +32,8 @@ today), `due_date`, `priority` (none | low | medium | high), `tags` (a list),
 **Any other field is an error for that item.** Text is trimmed, control
 characters are removed, and lengths are capped (titles 200 characters).
 
-**The answer** lists every item: `created` (with its id), `skipped` (already
+**The answer** lists every item: `created` (with its id, and for a repeating event `instances`, how many
+events its series made), `skipped` (already
 there; with the existing id), or `error` (which field and why). One bad item
 never stops the others.
 
