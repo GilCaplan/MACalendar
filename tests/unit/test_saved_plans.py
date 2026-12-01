@@ -82,7 +82,7 @@ def test_a_month_plan_skips_a_day_the_month_lacks_and_says_so(client):
         {"day": 31, "title": "Review the month"}, {"day": 1, "title": "Plan the month"}]})
     prev = client.post(f"/plans/{plan['id']}/preview", json={"start": "2026-11-01", "repeat": 2}).get_json()
     assert [i["date"] for i in prev["items"]] == ["2026-11-01", "2026-12-01", "2026-12-31"]
-    assert prev["skipped"] == ["Review the month: November has no day 31"]
+    assert prev["skipped"] == ["Review the month: no day 31 between 2026-11-01 and 2026-11-30"]
 
 
 def test_export_is_the_json_that_imports_it_again(client):
@@ -188,3 +188,37 @@ def test_an_edit_changes_only_future_uses_unless_the_current_is_asked_for(client
     assert all(t.startswith("Walk") for t in later), "only the current period was redone"
     apps = client.get("/plans/applications").get_json()["applications"]
     assert sorted(a["events"] for a in apps) == [7, 7], "the redone week stays one application"
+
+
+
+# -- where a cycle starts (Gil, 2026-12-01) --------------------------------------------
+
+def test_a_tuesday_to_tuesday_week_starts_on_the_next_tuesday(client):
+    plan = _save(client, {**WEEK, "anchor": "tuesday"})
+    prev = client.post(f"/plans/{plan['id']}/preview", json={"start": "2026-12-06"}).get_json()
+    assert prev["starts"] == "2026-12-08"                       # Sunday picked -> the Tuesday after
+    assert [i["date"] for i in prev["items"]] == ["2026-12-08", "2026-12-10", "2026-12-13"]
+
+
+def test_a_15th_to_15th_month_places_each_day_inside_its_cycle(client):
+    plan = _save(client, {"name": "Mid-month", "span": "month", "anchor": 15, "items": [
+        {"day": 20, "title": "Pay rent"}, {"day": 3, "title": "Budget review"}]})
+    prev = client.post(f"/plans/{plan['id']}/preview", json={"start": "2026-12-01"}).get_json()
+    assert prev["starts"] == "2026-12-15"
+    assert [(i["date"], i["title"]) for i in prev["items"]] == [
+        ("2026-12-20", "Pay rent"), ("2027-01-03", "Budget review")]
+
+
+def test_a_start_day_a_short_month_lacks_falls_on_its_last_day(client):
+    plan = _save(client, {"name": "Month end", "span": "month", "anchor": 31, "items": [
+        {"day": 31, "title": "Close the books"}]})
+    prev = client.post(f"/plans/{plan['id']}/preview", json={"start": "2027-02-01", "repeat": 2}).get_json()
+    assert prev["starts"] == "2027-02-28"
+    assert [i["date"] for i in prev["items"]] == ["2027-03-31"]
+    assert prev["skipped"] == ["Close the books: no day 31 between 2027-02-28 and 2027-03-30"]
+
+
+@pytest.mark.parametrize("bad", [{"span": "week", "anchor": "someday"},
+                                 {"span": "month", "anchor": 40}])
+def test_an_anchor_outside_its_span_is_refused(client, bad):
+    assert client.post("/plans", json={"name": "x", "items": [], **bad}).status_code == 400

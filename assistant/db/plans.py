@@ -40,13 +40,15 @@ class PlansMixin:
             old = conn.execute("SELECT created_at FROM saved_plans WHERE id = ?", (pid,)).fetchone()
             conn.execute(
                 "INSERT INTO saved_plans (id, name, kind, span, span_days, items, notes, repeat,"
-                " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " anchor, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind,"
                 " span = excluded.span, span_days = excluded.span_days, items = excluded.items,"
-                " notes = excluded.notes, repeat = excluded.repeat, updated_at = excluded.updated_at",
+                " notes = excluded.notes, repeat = excluded.repeat, anchor = excluded.anchor,"
+                " updated_at = excluded.updated_at",
                 (pid, plan.name, plan.kind, plan.span, plan.span_days,
                  json.dumps([i.model_dump() for i in plan.items], ensure_ascii=False),
-                 plan.notes, plan.repeat, old[0] if old else now, now))
+                 plan.notes, plan.repeat, None if plan.anchor is None else str(plan.anchor),
+                 old[0] if old else now, now))
         return self.plan(pid)
 
     def delete_plan(self, plan_id: str) -> bool:

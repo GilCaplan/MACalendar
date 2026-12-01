@@ -98,6 +98,11 @@ class SavedPlan(BaseModel):
     #: how many periods one use fills, decided when the plan is made (Gil,
     #: 2026-12-01: "default just one"); a use may still say otherwise
     repeat: int = 1
+    #: where a cycle starts (Gil, 2026-12-01: "every 15th of the month … each
+    #: week the cycle starts sunday to sunday or tuesday to tuesday"): a
+    #: weekday for a week plan (default sun), a day of the month for a month
+    #: plan (default 1; a day a short month lacks falls on its last day)
+    anchor: str | int | None = None
 
     @field_validator("repeat")
     @classmethod
@@ -134,6 +139,25 @@ class SavedPlan(BaseModel):
         if len(v) > MAX_ITEMS:
             raise ValueError(f"at most {MAX_ITEMS} items")
         return v
+
+    @model_validator(mode="after")
+    def _anchor_fits_the_span(self):
+        if self.span == "week":
+            a = str(self.anchor or "sun").strip().lower()[:3]
+            if a not in WEEKDAYS:
+                raise ValueError("a week plan starts on a weekday (sun … sat)")
+            self.anchor = a
+        elif self.span == "month":
+            try:
+                a = int(self.anchor or 1)
+            except (TypeError, ValueError):
+                raise ValueError("a month plan starts on a day of the month, 1-31") from None
+            if not 1 <= a <= 31:
+                raise ValueError("a month plan starts on a day of the month, 1-31")
+            self.anchor = a
+        else:
+            self.anchor = None
+        return self
 
     @model_validator(mode="after")
     def _days_fit_the_span(self):

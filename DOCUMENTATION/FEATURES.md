@@ -2210,7 +2210,10 @@ put onto any week, month or N days: "Sunday long run 06:00, Tuesday intervals,
 Thursday tempo 06:30". A preview shows each event and what it would overlap;
 applying makes ordinary events, linked by one application so the whole week can
 be taken back off; "repeat" applies it again the next weeks/months as separate
-events. Any kind of plan (workouts, meals, a festival): the kind is a word in
+events. A plan's cycle starts where the user says: a weekday for a week plan
+(Sunday to Sunday, Tuesday to Tuesday), a day of the month for a month plan
+(the 15th to the 15th; a day a short month lacks falls on its last day); the
+start picked moves to the next such day and the preview names it. Any kind of plan (workouts, meals, a festival): the kind is a word in
 the data, never code. Nothing is blocked: the events are the user's own.
 **Where:** `assistant/plans/` (`model.py` pydantic shapes, `apply.py`
 placement/preview/apply/remove, `routes.py` HTTP); rows in the calendar file

@@ -1,10 +1,13 @@
 """Putting a saved plan on the calendar: where each item lands, a preview with
 clashes, applying, and taking a whole application back off (local plan T17).
 
-A week plan is anchored on its start day and each weekday item lands on that
-weekday within the seven days from it; a month plan lands on day N of the
-start's month (a day the month lacks, like the 31st of April, is skipped and
-said so); a "days" plan lands start + offset. `repeat` applies it again the
+A plan's cycle starts on its ANCHOR: a weekday for a week plan (Sunday to
+Sunday, Tuesday to Tuesday …), a day of the month for a month plan (the 15th
+to the 15th …). The start a user picks moves forward to the next anchor day,
+and the preview says where it landed. A week item lands on its weekday within
+the cycle's seven days; a month item on its day of the month within the cycle
+(a day a short month lacks is skipped and said so); a "days" plan lands start
++ offset. `repeat` applies it again the
 next week / month / span, as separate events linked by one application, so
 any single day can still be changed on its own. The events are ordinary
 events made by the user's choice: nothing is blocked (like a manual create).
@@ -29,29 +32,72 @@ def _end(item: dict) -> str:
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
+def _month_day(y: int, m: int, day: int) -> datetime.date:
+    """Day `day` of month m, or its last day when the month is shorter."""
+    return datetime.date(y, m, min(day, calendar.monthrange(y, m)[1]))
+
+
+def _add_months(y: int, m: int, k: int) -> tuple[int, int]:
+    m = m - 1 + k
+    return y + m // 12, m % 12 + 1
+
+
+def cycle_start(plan: dict, start: datetime.date) -> datetime.date:
+    """The first anchor day on or after `start`: where a use really begins."""
+    if plan["span"] == "week":
+        want = _PY_WEEKDAY[plan.get("anchor") or "sun"]
+        return start + datetime.timedelta(days=(want - start.weekday()) % 7)
+    if plan["span"] == "month":
+        a = int(plan.get("anchor") or 1)
+        here = _month_day(start.year, start.month, a)
+        if here >= start:
+            return here
+        y, m = _add_months(start.year, start.month, 1)
+        return _month_day(y, m, a)
+    return start
+
+
+def _period(plan: dict, start: datetime.date, k: int) -> tuple[datetime.date, datetime.date]:
+    """[first, last) of the k-th cycle of a use that begins on `start` (an anchor day)."""
+    if plan["span"] == "week":
+        a = start + datetime.timedelta(days=7 * k)
+        return a, a + datetime.timedelta(days=7)
+    if plan["span"] == "month":
+        anchor = int(plan.get("anchor") or 1)
+        y, m = _add_months(start.year, start.month, k)
+        y2, m2 = _add_months(start.year, start.month, k + 1)
+        return _month_day(y, m, anchor), _month_day(y2, m2, anchor)
+    a = start + datetime.timedelta(days=plan["span_days"] * k)
+    return a, a + datetime.timedelta(days=plan["span_days"])
+
+
 def placements(plan: dict, start: datetime.date, repeat: int = 1) -> tuple[list[dict], list[str]]:
-    """([{date, item}], [what was skipped and why]) for `repeat` uses from `start`."""
+    """([{date, item}], [what was skipped and why]) for `repeat` cycles from
+    the first anchor day on or after `start`."""
     out, skipped = [], []
+    first = cycle_start(plan, start)
     for k in range(max(1, int(repeat))):
-        if plan["span"] == "week":
-            base = start + datetime.timedelta(days=7 * k)
-            for it in plan["items"]:
+        a, b = _period(plan, first, k)
+        for it in plan["items"]:
+            if plan["span"] == "week":
                 want = _PY_WEEKDAY[it["day"]]
-                d = base + datetime.timedelta(days=(want - base.weekday()) % 7)
-                out.append({"date": d, "item": it})
-        elif plan["span"] == "month":
-            y, m = start.year, start.month + k
-            y, m = y + (m - 1) // 12, (m - 1) % 12 + 1
-            last = calendar.monthrange(y, m)[1]
-            for it in plan["items"]:
-                if it["day"] > last:
-                    skipped.append(f"{it['title']}: {calendar.month_name[m]} has no day {it['day']}")
+                out.append({"date": a + datetime.timedelta(days=(want - a.weekday()) % 7), "item": it})
+            elif plan["span"] == "month":
+                # the item's day of the month, in whichever month of this cycle holds it
+                found = None
+                for y, m in ((a.year, a.month), _add_months(a.year, a.month, 1)):
+                    if it["day"] <= calendar.monthrange(y, m)[1]:
+                        d = datetime.date(y, m, it["day"])
+                        if a <= d < b:
+                            found = d
+                            break
+                if found is None:
+                    skipped.append(f"{it['title']}: no day {it['day']} between "
+                                   f"{a.isoformat()} and {(b - datetime.timedelta(days=1)).isoformat()}")
                     continue
-                out.append({"date": datetime.date(y, m, it["day"]), "item": it})
-        else:
-            base = start + datetime.timedelta(days=plan["span_days"] * k)
-            for it in plan["items"]:
-                out.append({"date": base + datetime.timedelta(days=it["day"]), "item": it})
+                out.append({"date": found, "item": it})
+            else:
+                out.append({"date": a + datetime.timedelta(days=it["day"]), "item": it})
     out.sort(key=lambda p: (p["date"], p["item"].get("start") or ""))
     return out, skipped
 
@@ -71,28 +117,15 @@ def preview(db, plan: dict, start: datetime.date, repeat: int = 1) -> dict:
                     clashes.append(ev.get("title") or "")
         out.append({"date": d.isoformat(), "start": s, "end": e, "title": it["title"],
                     "also_todo": bool(it.get("also_todo")), "clashes": clashes})
-    return {"items": out, "skipped": skipped}
+    return {"starts": cycle_start(plan, start).isoformat(), "items": out, "skipped": skipped}
 
 
 def apply(db, plan: dict, start: datetime.date, repeat: int = 1) -> dict:
     rows, skipped = placements(plan, start, repeat)
     made = [_make(db, p["item"], p["date"]) for p in rows]
-    aid = db.add_plan_application(plan, start.isoformat(), repeat, made)
-    return {"application_id": aid, "events": len(made), "skipped": skipped}
-
-
-def _period(plan: dict, start: datetime.date, k: int) -> tuple[datetime.date, datetime.date]:
-    """[first, last) of the k-th period of a use that began on `start`."""
-    if plan["span"] == "week":
-        a = start + datetime.timedelta(days=7 * k)
-        return a, a + datetime.timedelta(days=7)
-    if plan["span"] == "month":
-        m = start.month - 1 + k
-        a = datetime.date(start.year + m // 12, m % 12 + 1, 1)
-        m += 1
-        return a, datetime.date(start.year + m // 12, m % 12 + 1, 1)
-    a = start + datetime.timedelta(days=plan["span_days"] * k)
-    return a, a + datetime.timedelta(days=plan["span_days"])
+    first = cycle_start(plan, start)
+    aid = db.add_plan_application(plan, first.isoformat(), repeat, made)
+    return {"application_id": aid, "starts": first.isoformat(), "events": len(made), "skipped": skipped}
 
 
 def current_use(db, plan: dict, today: datetime.date | None = None) -> dict | None:
