@@ -28,7 +28,10 @@ from assistant.db.schema import (
     _CREATE_FILE_IMPORTS_TABLE,
     _CREATE_INDEXES,
     _CREATE_OCCASIONS_TABLE,
+    _CREATE_PLAN_APPLICATION_ITEMS_TABLE,
+    _CREATE_PLAN_APPLICATIONS_TABLE,
     _CREATE_REMINDER_LOG_TABLE,
+    _CREATE_SAVED_PLANS_TABLE,
     _CREATE_SUBTASKS_TABLE,
     _CREATE_SYNC_DELETES_TABLE,
     _CREATE_TABLE,
@@ -152,6 +155,9 @@ and the client-token lookups every area's creates share."""
             conn.execute(_CREATE_CATEGORY_IMPORTS_TABLE)
             conn.execute(_CREATE_OCCASIONS_TABLE)
             conn.execute(_CREATE_FILE_IMPORTS_TABLE)
+            conn.execute(_CREATE_SAVED_PLANS_TABLE)
+            conn.execute(_CREATE_PLAN_APPLICATIONS_TABLE)
+            conn.execute(_CREATE_PLAN_APPLICATION_ITEMS_TABLE)
             for stmt in _CREATE_INDEXES.strip().splitlines():
                 stmt = stmt.strip()
                 if stmt:
