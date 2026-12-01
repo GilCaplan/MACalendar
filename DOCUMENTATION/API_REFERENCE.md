@@ -200,6 +200,20 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 |---|---|---|
 | `POST` | `/pair/start` | A fresh one-time code and the link a QR code shows. |
 
+## /plans
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/plans` |  |
+| `POST` | `/plans` |  |
+| `DELETE` | `/plans/<pid>` |  |
+| `GET` | `/plans/<pid>` |  |
+| `PUT` | `/plans/<pid>` |  |
+| `POST` | `/plans/<pid>/apply` |  |
+| `POST` | `/plans/<pid>/preview` |  |
+| `GET` | `/plans/applications` |  |
+| `DELETE` | `/plans/applications/<aid>` |  |
+
 ## /sync
 
 | Method | Path | What it does |
