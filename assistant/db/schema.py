@@ -585,6 +585,7 @@ CREATE TABLE IF NOT EXISTS saved_plans (
     span_days  INTEGER,
     items      TEXT NOT NULL DEFAULT '[]',
     notes      TEXT NOT NULL DEFAULT '',
+    repeat     INTEGER NOT NULL DEFAULT 1,
     created_at REAL,
     updated_at REAL
 )

@@ -141,3 +141,50 @@ def test_nothing_in_the_code_knows_a_kind():
         for word in ("workout", "meal", "holiday", "sport"):
             assert not any(word in s for s in literals), f"{p.name} names the kind {word!r}"
     assert SavedPlan(name="Festival meals", kind="Meals", items=[]).kind == "meals"
+
+
+# -- Gil's answers, 2026-12-01 ---------------------------------------------------------
+
+TODAY = dt.date.today()
+DAILY = {"name": "Every day", "span": "days", "span_days": 7, "repeat": 2, "items": [
+    {"day": d, "start": "07:00", "minutes": 30, "title": f"Walk {d}"} for d in range(7)]}
+
+
+def test_the_repeat_is_the_plans_own_and_a_use_may_override_it(client):
+    plan = _save(client, DAILY)
+    assert plan["repeat"] == 2
+    got = client.post(f"/plans/{plan['id']}/apply", json={"start": "2027-01-03"}).get_json()
+    assert got["events"] == 14                                     # the plan's 2 periods
+    got = client.post(f"/plans/{plan['id']}/apply", json={"start": "2027-03-07", "repeat": 1}).get_json()
+    assert got["events"] == 7
+
+
+def test_the_current_use_is_offered_only_when_the_plan_covers_today(client):
+    plan = _save(client, {**DAILY, "repeat": 1})
+    assert client.get(f"/plans/{plan['id']}").get_json()["current_use"] is None
+    client.post(f"/plans/{plan['id']}/apply", json={"start": (TODAY + dt.timedelta(30)).isoformat()})
+    assert client.get(f"/plans/{plan['id']}").get_json()["current_use"] is None, "a future use is not current"
+    client.post(f"/plans/{plan['id']}/apply", json={"start": TODAY.isoformat()})
+    cur = client.get(f"/plans/{plan['id']}").get_json()["current_use"]
+    assert cur and cur["period_start"] == TODAY.isoformat()
+
+
+def test_an_edit_changes_only_future_uses_unless_the_current_is_asked_for(client, fresh_calendar):
+    plan = _save(client, {**DAILY, "repeat": 1})
+    client.post(f"/plans/{plan['id']}/apply", json={"start": TODAY.isoformat()})
+    future = (TODAY + dt.timedelta(30))
+    client.post(f"/plans/{plan['id']}/apply", json={"start": future.isoformat()})
+    edited = {**DAILY, "repeat": 1, "items": [{**i, "title": i["title"].replace("Walk", "Run")}
+                                              for i in DAILY["items"]]}
+    got = client.put(f"/plans/{plan['id']}", json=edited).get_json()
+    assert got["current_redone"] == 0
+    this_week = [e["title"] for e in fresh_calendar.get_events_between(TODAY, TODAY + dt.timedelta(6))]
+    assert this_week and all(t.startswith("Walk") for t in this_week), "applied weeks are left alone"
+    got = client.put(f"/plans/{plan['id']}", json={**edited, "also_current": True}).get_json()
+    assert got["current_redone"] == 7
+    this_week = [e["title"] for e in fresh_calendar.get_events_between(TODAY, TODAY + dt.timedelta(6))]
+    assert len(this_week) == 7 and all(t.startswith("Run") for t in this_week)
+    later = [e["title"] for e in fresh_calendar.get_events_between(future, future + dt.timedelta(6))]
+    assert all(t.startswith("Walk") for t in later), "only the current period was redone"
+    apps = client.get("/plans/applications").get_json()["applications"]
+    assert sorted(a["events"] for a in apps) == [7, 7], "the redone week stays one application"

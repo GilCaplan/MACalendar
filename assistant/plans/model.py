@@ -95,6 +95,17 @@ class SavedPlan(BaseModel):
     span_days: int | None = None
     items: list[PlanItem] = Field(default_factory=list)
     notes: str = ""
+    #: how many periods one use fills, decided when the plan is made (Gil,
+    #: 2026-12-01: "default just one"); a use may still say otherwise
+    repeat: int = 1
+
+    @field_validator("repeat")
+    @classmethod
+    def _repeat(cls, v):
+        v = int(v or 1)
+        if not 1 <= v <= 52:
+            raise ValueError("repeat is 1 to 52")
+        return v
 
     @field_validator("name")
     @classmethod

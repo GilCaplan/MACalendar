@@ -50,10 +50,10 @@ def _when():
     except ValueError:
         return None, None, "start must be a date, YYYY-MM-DD"
     try:
-        repeat = int(b.get("repeat") or 1)
+        repeat = int(b["repeat"]) if b.get("repeat") is not None else None
     except (TypeError, ValueError):
         return None, None, "repeat must be a whole number"
-    if not 1 <= repeat <= MAX_REPEAT:
+    if repeat is not None and not 1 <= repeat <= MAX_REPEAT:
         return None, None, f"repeat is 1 to {MAX_REPEAT}"
     return start, repeat, ""
 
@@ -84,19 +84,30 @@ def register(app) -> None:
 
     @app.get("/plans/<pid>")
     def plans_get(pid: str):
-        got = get_db().plan(pid)
-        return jsonify(got) if got else _err("no such plan", 404)
+        db = get_db()
+        got = db.plan(pid)
+        if not got:
+            return _err("no such plan", 404)
+        # The editor shows "also change the current week/month" only when set.
+        return jsonify({**got, "current_use": plan_apply.current_use(db, got)})
 
     @app.put("/plans/<pid>")
     def plans_put(pid: str):
         db = get_db()
         if db.plan(pid) is None:
             return _err("no such plan", 404)
+        body = _body()
+        also_current = bool(body.pop("also_current", False))
+        body.pop("current_use", None)
         try:
-            plan = SavedPlan.model_validate({**_body(), "id": pid})
+            plan = SavedPlan.model_validate({**body, "id": pid})
         except ValidationError as e:
             return _err(_why(e))
-        return jsonify(db.save_plan(plan))
+        saved = db.save_plan(plan)
+        # An edit changes FUTURE uses; the current period only when asked
+        # (Gil, 2026-12-01).
+        redone = plan_apply.redo_current(db, saved) if also_current else 0
+        return jsonify({**saved, "current_redone": redone})
 
     @app.delete("/plans/<pid>")
     def plans_delete(pid: str):
@@ -111,7 +122,7 @@ def register(app) -> None:
         start, repeat, why = _when()
         if why:
             return _err(why)
-        return jsonify(plan_apply.preview(db, plan, start, repeat))
+        return jsonify(plan_apply.preview(db, plan, start, repeat or plan.get("repeat") or 1))
 
     @app.post("/plans/<pid>/apply")
     def plans_apply(pid: str):
@@ -122,4 +133,4 @@ def register(app) -> None:
         start, repeat, why = _when()
         if why:
             return _err(why)
-        return jsonify(plan_apply.apply(db, plan, start, repeat)), 201
+        return jsonify(plan_apply.apply(db, plan, start, repeat or plan.get("repeat") or 1)), 201

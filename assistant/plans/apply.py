@@ -76,20 +76,77 @@ def preview(db, plan: dict, start: datetime.date, repeat: int = 1) -> dict:
 
 def apply(db, plan: dict, start: datetime.date, repeat: int = 1) -> dict:
     rows, skipped = placements(plan, start, repeat)
-    made = []
-    for p in rows:
-        it, d = p["item"], p["date"]
-        data = {"title": it["title"], "date": d.isoformat(), "start_time": it.get("start") or "",
-                "end_time": _end(it), "location": it.get("location", ""),
-                "description": it.get("notes", ""), "attendees": "",
-                "recurrence": "", "recurrence_end": ""}
-        if it.get("category"):
-            data["category"] = it["category"]
-        eid = db.create_event_from_dict(data)
-        tid = db.create_linked_todo(eid) if it.get("also_todo") else None
-        made.append((eid, tid))
+    made = [_make(db, p["item"], p["date"]) for p in rows]
     aid = db.add_plan_application(plan, start.isoformat(), repeat, made)
     return {"application_id": aid, "events": len(made), "skipped": skipped}
+
+
+def _period(plan: dict, start: datetime.date, k: int) -> tuple[datetime.date, datetime.date]:
+    """[first, last) of the k-th period of a use that began on `start`."""
+    if plan["span"] == "week":
+        a = start + datetime.timedelta(days=7 * k)
+        return a, a + datetime.timedelta(days=7)
+    if plan["span"] == "month":
+        m = start.month - 1 + k
+        a = datetime.date(start.year + m // 12, m % 12 + 1, 1)
+        m += 1
+        return a, datetime.date(start.year + m // 12, m % 12 + 1, 1)
+    a = start + datetime.timedelta(days=plan["span_days"] * k)
+    return a, a + datetime.timedelta(days=plan["span_days"])
+
+
+def current_use(db, plan: dict, today: datetime.date | None = None) -> dict | None:
+    """The use of this plan whose period holds today, if any: what the editor's
+    "also change the current week/month" checkbox needs (Gil, 2026-12-01:
+    shown only when relevant)."""
+    today = today or datetime.date.today()
+    for app in db.plan_applications():
+        if app["plan_id"] != plan["id"]:
+            continue
+        start = datetime.date.fromisoformat(app["start_date"])
+        for k in range(int(app.get("repeat") or 1)):
+            a, b = _period(plan, start, k)
+            if a <= today < b:
+                return {"application_id": app["id"], "period_start": a.isoformat(),
+                        "period_end": (b - datetime.timedelta(days=1)).isoformat(), "k": k}
+    return None
+
+
+def redo_current(db, plan: dict, today: datetime.date | None = None) -> int:
+    """After an edit: replace the CURRENT period's events of its use with the
+    edited plan's, leaving every other period as it was. How many it made."""
+    cur = current_use(db, plan, today)
+    if cur is None:
+        return 0
+    a = datetime.date.fromisoformat(cur["period_start"])
+    b = datetime.date.fromisoformat(cur["period_end"])
+    old = []
+    for row in db.plan_application_items(cur["application_id"]):
+        ev = db.get_event(row["event_id"]) if row.get("event_id") else None
+        if ev and a.isoformat() <= ev["date"] <= b.isoformat():
+            old.append(row["event_id"])
+            if row.get("todo_id") and db.get_todo(row["todo_id"]):
+                db.delete_todo(row["todo_id"])
+            db.delete_event(row["event_id"])
+    db.drop_plan_application_items(cur["application_id"], old)
+    rows, _ = placements(plan, a, 1)
+    made = []
+    for p in rows:
+        made.append(_make(db, p["item"], p["date"]))
+    db.add_plan_application_items(cur["application_id"], made)
+    return len(made)
+
+
+def _make(db, it: dict, d: datetime.date) -> tuple[int, int | None]:
+    data = {"title": it["title"], "date": d.isoformat(), "start_time": it.get("start") or "",
+            "end_time": _end(it), "location": it.get("location", ""),
+            "description": it.get("notes", ""), "attendees": "",
+            "recurrence": "", "recurrence_end": ""}
+    if it.get("category"):
+        data["category"] = it["category"]
+    eid = db.create_event_from_dict(data)
+    tid = db.create_linked_todo(eid) if it.get("also_todo") else None
+    return eid, tid
 
 
 def remove(db, application_id: str) -> int:
