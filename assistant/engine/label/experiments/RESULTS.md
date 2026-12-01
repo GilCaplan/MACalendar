@@ -799,3 +799,25 @@ a real list was 80/127 Groceries). Test subjects are never seen in train.
 added tags wrong on test, no real two-tag row caught). The threshold, chosen on
 TRAIN, is not the lever: precision there moves 82.9% → 86.5% from 0.6 to 0.7.
 The model is: 72d retrains it, with this as the "before" on both splits.
+
+## 2026-12-01 — task tagger refitted on larger generated sets (TASKS 72d)
+
+`python -m assistant.engine.label.train --kind task --data-tier {20k,40k} --force`
+(no personal rows, as the shipped one), scored with `tag_board.py` on the SAME
+20k-tier TEST split as 72c: n=3,819 generated rows, 144 subjects never in any
+training half (checked: 0 of the 185 test subjects in the 40k TRAIN). Shipped
+path: rules first, the model fills a blank. The TRAIN split is not comparable
+here: the refits were fitted on those rows.
+
+| TEST (n=3,819) | installed (base, 2,687 rows) | 20k (14,118) | 40k (28,253) |
+|---|---|---|---|
+| first tag right | 61.3% | 72.6% | 73.6% |
+| no tag | 28.6% | 17.4% | 16.7% |
+| Work / Errands / Groceries / Coursework | 15.3 / 71.8 / 88.9 / 63.7 | 55.8 / 82.4 / 87.4 / 60.4 | 58.0 / 84.1 / 88.0 / 59.7 |
+| second tag @0.6 precision | 52.3% | 53.1% | 42.6% |
+
+**Shipped: the 40k fit.** +12.3 points on the first tag on unseen subjects,
+Work 15 → 58%; the cost is Coursework, 63.7 → 59.7%. 20k → 40k adds ~1 point:
+more generated data has stopped paying; the next gain is the user's own
+corrections (feedback.gold(), weighted ×25). The second tag stays off by
+default (Q100): no fit makes it reliable on unseen subjects.
