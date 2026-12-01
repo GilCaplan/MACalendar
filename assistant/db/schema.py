@@ -583,6 +583,28 @@ CREATE TABLE IF NOT EXISTS day_overrides (
 )
 """
 
+#: Custom tabs (T9, the tab playground): each a validated description
+#: (assistant/playground/spec.py), and one generic table for their records,
+#: text ids so two machines never pick the same one.
+_CREATE_CUSTOM_TABS_TABLE = """
+CREATE TABLE IF NOT EXISTS custom_tabs (
+    name       TEXT PRIMARY KEY,
+    spec       TEXT NOT NULL,
+    updated_at REAL NOT NULL DEFAULT 0
+)
+"""
+
+_CREATE_TAB_ROWS_TABLE = """
+CREATE TABLE IF NOT EXISTS tab_rows (
+    id         TEXT PRIMARY KEY,
+    tab        TEXT NOT NULL,
+    data       TEXT NOT NULL DEFAULT '{}',
+    position   INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL DEFAULT 0,
+    updated_at REAL NOT NULL DEFAULT 0
+)
+"""
+
 #: The personal vocabulary (DEVQA Q99 step 4): its words, in their order, and
 #: its settings (auto_correct, learn_aliases, threshold, onboarded, recent,
 #: and a version every save moves, so two processes see each other's changes).

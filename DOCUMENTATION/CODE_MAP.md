@@ -120,6 +120,7 @@ the same file and tables (the package docstring has the map):
 | Occasions and the per-day "keep engine events off" switches (Q99 steps 2, 3) | `occasion_rows`, `replace_occasions`, `day_override_rows`, `replace_day_overrides`; which old file was taken in: `file_import_stamp` (`occasions.py`) |
 | The vocabulary's rows (Q99 step 4) | `vocab_doc`, `save_vocab_doc` (writes only changed rows), `vocab_version` (`vocab.py`, pydantic `VocabRow`); the rules stay in `stt/vocab.py` `VocabStore` |
 | The bulk duplicate rule (upload, saved plans, importer; not forms or voice) | `duplicate_event`, `drop_duplicate_occurrences`, `duplicate_todo` (`duplicates.py`) |
+| Custom tabs (T9) and their records | `custom_tabs`, `save_custom_tab`, `tab_rows`, `add_tab_row` (`playground.py`) |
 | Saved plans and where each was applied | `plans`, `save_plan`, `add_plan_application`, `plan_application_items` (`plans.py`) |
 | **Timers** | `create_timer`, `get_timers`, `update_timer`, `delete_timer` |
 | Timer sessions | `create_timer_session`, `get_timer_sessions`, `get_running_session` |
@@ -447,6 +448,7 @@ ships its own routes; `assistant/features/CONVENTION.md` is how to add one
 | JSON upload of events and to-dos (`POST /upload`) | `upload/schema.py` — `event`, `todo`, `document`; `upload/apply.py` — `run`, `content_token`; `upload/FORMAT.md` |
 | Calendar: `/events` list, get, `.ics`, edit, series delete | `features/calendar/routes.py` — `events_list`, `event_get`, `event_ics` |
 | Saved plans: shapes, placing on a week / month, preview, apply, take off, and "this week as a plan" (`/plans…`) | `plans/model.py` — `SavedPlan`, `PlanItem`; `plans/apply.py` — `placements`, `preview`, `apply`, `remove`, `current_use`; `plans/capture.py` — `from_calendar`; `plans/routes.py`; Mac `calendar_ui/plans_dialog.py` — `PlansDialog`; phone `Features/Calendar/PlansView.swift` |
+| Custom tabs, the tab playground (T9): the description schema, the routes, a tab's view | `playground/spec.py` — `TabSpec`, `check_row`, the SOURCES / ACTIONS whitelists; `playground/routes.py` — `view`; `playground/DECISION.md` |
 | Counter history grouped by day / week / month (`?group=`) | `features/timer/press_groups.py` — `group` |
 | Each kind of Jewish day and its colour (the whole-day tint) | `observance.py` — `day_kind`; colours in Settings (`calendar_ui/settings_dialog.py`) |
 | Tasks, Timer, Coursework, Workout, Teach | `features/<name>/routes.py` |

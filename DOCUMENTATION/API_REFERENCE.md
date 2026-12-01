@@ -215,6 +215,20 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/plans/applications/<aid>` |  |
 | `POST` | `/plans/capture` |  |
 
+## /tabs
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/tabs` |  |
+| `DELETE` | `/tabs/<name>` |  |
+| `GET` | `/tabs/<name>` |  |
+| `PUT` | `/tabs/<name>` |  |
+| `GET` | `/tabs/<name>/rows` |  |
+| `POST` | `/tabs/<name>/rows` |  |
+| `DELETE` | `/tabs/<name>/rows/<row_id>` |  |
+| `PATCH` | `/tabs/<name>/rows/<row_id>` |  |
+| `GET` | `/tabs/<name>/view` |  |
+
 ## /sync
 
 | Method | Path | What it does |
