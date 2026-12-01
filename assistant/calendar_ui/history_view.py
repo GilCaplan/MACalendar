@@ -38,9 +38,16 @@ _NOT_SAID = ("manual", "upload")
 
 
 def fetch_history(port: int, headers: dict, days: int = 30) -> list[dict]:
-    """GET /history from the local API. [] when it cannot be reached."""
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/history?days={int(days)}&limit=500",
-                                 headers=headers)
+    """GET /history: from the hub on a replica (one brain, 2026-12-01: commands
+    made at the Mac are read and recorded there), from this machine's own API
+    otherwise. [] when it cannot be reached."""
+    from assistant.intent.remote_memory import hub_and_key
+    hub, key = hub_and_key()
+    if hub:
+        base, headers = hub, ({"X-API-Key": key} if key else {})
+    else:
+        base = f"http://127.0.0.1:{port}"
+    req = urllib.request.Request(f"{base}/history?days={int(days)}&limit=500", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             got = json.loads(r.read().decode() or "{}")

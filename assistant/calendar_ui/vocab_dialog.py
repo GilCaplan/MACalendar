@@ -71,10 +71,10 @@ class VocabDialog(QDialog):
         self._pipeline = pipeline
         self.setWindowTitle("Vocabulary & Assistant Log")
         self.setMinimumSize(620, 520)
-        from assistant.intent.memory import get_memory
+        from assistant.intent.remote_memory import memory_for_this_machine
         from assistant.stt.vocab import get_vocab
         self._vocab = get_vocab()
-        self._memory = get_memory()
+        self._memory = memory_for_this_machine()
 
         root = QVBoxLayout(self)
         tabs = QTabWidget()
@@ -398,7 +398,15 @@ class VocabDialog(QDialog):
     def _build_log_tab(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        stats = self._memory.stats()
+        from assistant.intent.remote_memory import MemoryAway
+        try:
+            stats = self._memory.stats()
+        except MemoryAway as e:                 # a replica with the hub away
+            note = QLabel(str(e))
+            note.setWordWrap(True)
+            lay.addWidget(note)
+            lay.addStretch(1)
+            return w
         fb = stats.get("feedback", {})
         summary = QLabel(
             f"{stats['total']} commands remembered · "
@@ -450,7 +458,12 @@ class VocabDialog(QDialog):
                     sub_item = item.layout().takeAt(0)
                     if sub_item.widget() is not None:
                         sub_item.widget().deleteLater()
-        for row in self._memory.pending():
+        from assistant.intent.remote_memory import MemoryAway
+        try:
+            rows = self._memory.pending()
+        except MemoryAway:
+            rows = []                           # the log tab already says the hub is away
+        for row in rows:
             line = QHBoxLayout()
             line.addWidget(_icon_label("pending"), 0, Qt.AlignmentFlag.AlignVCenter)
             label = QLabel(f"Queued ({row.get('reason', 'LLM offline')}): {row['transcript'][:60]}")
@@ -479,7 +492,12 @@ class VocabDialog(QDialog):
                                     "The assistant is busy — try again in a moment.")
 
     def _dismiss_pending(self, pending_id: int) -> None:
-        self._memory.resolve_pending(pending_id, "dismissed")
+        from assistant.intent.remote_memory import MemoryAway
+        try:
+            self._memory.resolve_pending(pending_id, "dismissed")
+        except MemoryAway as e:
+            QMessageBox.warning(self, "Queued commands", str(e))
+            return
         self._refresh_pending()
 
     def _show_example(self, item: QListWidgetItem) -> None:

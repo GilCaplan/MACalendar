@@ -33,7 +33,23 @@ STREAM_TIMEOUT = 900
 CALL_TIMEOUT = 30
 
 
+def _hub(config) -> str | None:
+    """On a replica, the hub: Jude's chats are kept there, one copy (Gil,
+    2026-12-01: the Mac uses the PC for these)."""
+    if config is None:
+        return None
+    try:
+        from assistant.client_route import hub_for_commands
+        return hub_for_commands(config)
+    except Exception:                          # noqa: BLE001 - no config section: this machine
+        logger.debug("no hub for Jude; using this machine", exc_info=True)
+        return None
+
+
 def api_base(config) -> str:
+    hub = _hub(config)
+    if hub:
+        return hub
     port = os.environ.get("MACALENDAR_API_PORT") or str(
         getattr(getattr(config, "api", None), "port", 8080))
     return f"http://127.0.0.1:{port}"
@@ -41,7 +57,10 @@ def api_base(config) -> str:
 
 def api_headers(config) -> dict:
     headers = {"Content-Type": "application/json"}
-    key = getattr(getattr(config, "api", None), "key", None)
+    if _hub(config):
+        key = getattr(getattr(config, "sync", None), "api_key", "") or ""
+    else:
+        key = getattr(getattr(config, "api", None), "key", None)
     if key:
         headers["X-API-Key"] = key
     return headers

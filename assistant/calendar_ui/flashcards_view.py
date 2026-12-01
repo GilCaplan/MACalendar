@@ -85,6 +85,7 @@ from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.scrollbars import own_scrollbars
 from assistant.features.flashcards import cardformat, fsrs
 from assistant.features.flashcards.cardformat import CardError
+from assistant.features.flashcards.remote import for_this_machine
 from assistant.features.flashcards.store import FlashcardError, FlashcardStore
 
 TYPE_LABELS = {
@@ -702,7 +703,8 @@ class FlashcardsView(FeaturePanel):
         super().__init__(parent)
         self._db = db
         self._fixed_store = store is not None
-        self._store = store if store is not None else FlashcardStore()
+        # On a replica the decks live on the hub (one copy; Gil, 2026-12-01).
+        self._store = store if store is not None else for_this_machine()
         self._dark = dark
         self._library: list = []
         self._selected: set = set()
@@ -946,7 +948,7 @@ class FlashcardsView(FeaturePanel):
     def reload(self) -> None:
         if not self._fixed_store:
             try:
-                self._store = FlashcardStore()      # the signed-in user's decks
+                self._store = for_this_machine()    # the signed-in user's decks (the hub's on a replica)
             except Exception as e:                  # noqa: BLE001
                 self._status.setText(f"Could not open the flashcards store: {e}")
                 return
