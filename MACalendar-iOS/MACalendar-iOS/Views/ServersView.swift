@@ -155,7 +155,7 @@ struct ServersView: View {
                 Text("Keep this app installed")
             } footer: {
                 Text("This app is signed with a free Apple ID, which expires about every 7 days. "
-                     + "The Mac rebuilds and reinstalls it before then, by itself, when the phone is nearby.")
+                     + "A computer with Xcode rebuilds and reinstalls it before then, by itself, when the phone is nearby.")
             }
             Section("Server log") {
                 if logNote == nil {
@@ -217,7 +217,7 @@ struct ServersView: View {
                 .accessibilityIdentifier("autoreload-now")
             Text(reinstallStatus(r)).font(.footnote).foregroundColor(.secondary)
         } else {
-            Text(reinstall?.note ?? "Only a Mac can rebuild this app, and none is answering right now.")
+            Text(reinstall?.note ?? "Only a computer with Xcode can rebuild this app, and none is answering right now.")
                 .font(.footnote).foregroundColor(.secondary)
         }
         if let reinstallNote {
@@ -228,7 +228,7 @@ struct ServersView: View {
     private func reinstallStatus(_ r: AutoreloadState) -> String {
         let f = DateFormatter(); f.dateFormat = "EEE d MMM, HH:mm"
         let when: (Double?) -> String = { $0.map { f.string(from: Date(timeIntervalSince1970: $0)) } ?? "never" }
-        var s = "Runs on the Mac\(r.machine.map { $0 == "this" ? "" : " (\($0))" } ?? ""). "
+        var s = "Runs on \(r.machine.map { $0 == "this" ? Hub.the : $0 } ?? "the computer that builds the app"). "
             + "Last good install: \(when(r.lastGood))."
         if r.running == true { s += " A reinstall is running now." }
         else if r.enabled != false { s += r.nextDue != nil ? " Next due: \(when(r.nextDue))." : " Next: at the next check." }
