@@ -13,7 +13,9 @@
   of passing), in the same calendar; with it the banner counts the years.
 - ``remind_days``: None follows Settings ▸ Occasions for the kind.
 
-``MACALENDAR_OCCASIONS`` redirects the file; ``tests/conftest.py`` does.
+Stored as rows in the user's calendar since DEVQA Q99 (`db/occasions.py`),
+so they reach a replica. ``MACALENDAR_OCCASIONS`` names the old FILE, which
+is taken in once when it appears or changes and never written.
 """
 
 from __future__ import annotations
@@ -41,20 +43,51 @@ def _path() -> pathlib.Path:
     return _paths.resolve(PATH)
 
 
-def load() -> list[dict]:
+def _store():
+    from assistant.db import get_db
+    return get_db()
+
+
+def _is_replica() -> bool:
     try:
-        data = json.loads(_path().read_text())
-    except (OSError, ValueError):
-        return []
-    return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+        from assistant.config import load_config
+        return bool(load_config().sync.hub)
+    except Exception:            # noqa: BLE001 — no config is a hub of its own
+        return False
+
+
+def _take_in_file(db) -> None:
+    """An occasions FILE that appeared or changed since it was last read
+    replaces what is stored (DEVQA Q99): the old store, taken in once. Never
+    written, moved or deleted; a replica never takes its own in (its rows
+    come from the hub)."""
+    p = _path()
+    try:
+        st = os.stat(p)
+    except OSError:
+        return
+    key, stamp = f"occasions:{p}", f"{st.st_size}:{st.st_mtime_ns}"
+    if db.file_import_stamp(key) == stamp:
+        return
+    if not _is_replica():
+        try:
+            data = json.loads(pathlib.Path(p).read_text())
+            if isinstance(data, list):
+                db.replace_occasions([r for r in data if isinstance(r, dict)])
+        except (OSError, ValueError):
+            pass                 # a broken file is skipped, as before
+    db.set_file_import_stamp(key, stamp)
+
+
+def load() -> list[dict]:
+    """Every occasion of the bound user: rows in their calendar (DEVQA Q99)."""
+    db = _store()
+    _take_in_file(db)
+    return db.occasion_rows()
 
 
 def _save(recs: list[dict]) -> None:
-    p = _path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(recs, indent=2, ensure_ascii=False))
-    os.replace(tmp, p)
+    _store().replace_occasions(recs)
 
 
 def clean(rec: dict) -> tuple[dict | None, str]:
