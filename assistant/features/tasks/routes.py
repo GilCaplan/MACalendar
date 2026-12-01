@@ -281,8 +281,15 @@ def tag_rules():
         "palette": palette,
         "personal_labels": personal,
     }
+    # The "i" text (TASKS 72e), outside the rev: wording is not the table.
+    try:
+        from assistant.config import load_config
+        explain = tagging.explain(load_config())
+    except Exception:            # noqa: BLE001
+        explain = tagging.explain()
     payload["rev"] = hashlib.sha1(
         _json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+    payload["explain"] = explain
     return jsonify(payload)
 
 
