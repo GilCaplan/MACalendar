@@ -644,6 +644,14 @@ class HistoryConfig(BaseModel):
         return max(7, min(int(v), 3650))
 
 
+class PlaygroundConfig(BaseModel):
+    """The tab playground (T9). `builtin_descriptions` lists each built-in tab
+    that ships a description (`playground/builtin/`) as a second row beside
+    its hand-built screen, "<label> (described)", so the two can be compared;
+    the hand-built one stays until the description matches it."""
+    builtin_descriptions: bool = False
+
+
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
     stt_engine: Literal["whisper", "mlx", "google"] = "whisper"
@@ -690,6 +698,7 @@ class AppConfig(BaseModel):
     device: DeviceConfig = DeviceConfig()
     update: UpdateConfig = UpdateConfig()
     history: HistoryConfig = HistoryConfig()
+    playground: PlaygroundConfig = PlaygroundConfig()
 
     @field_validator("confirmation_level")
     @classmethod

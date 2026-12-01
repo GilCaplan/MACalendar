@@ -235,3 +235,26 @@ def test_the_reading_blocks_draw_and_a_day_is_marked_by_clicking_it(qapp, api, t
     pair = [lab for lab in p.findChildren(QLabel, "pg_pair_text")]
     assert [lab.text() for lab in pair] == ["good morning", "<b>bonjour</b>"]
     assert pair[1].textFormat() == Qt.TextFormat.PlainText
+
+
+def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs):
+    import types
+    w = _Window()
+    w._config = types.SimpleNamespace(playground=types.SimpleNamespace(builtin_descriptions=False))
+    host = CustomTabs(w, tabs, sync=True)
+    host.refresh()
+    assert host.modes() == []
+    w._config.playground.builtin_descriptions = True
+    host.refresh()
+    assert host.modes() == [("Tasks (described)", "tasks~described")]
+    assert "tasks" in w._panels and w._panels["tasks"] is not w._panels["tasks~described"]   # the old one stays
+    p = w._panels["tasks~described"]
+    w._stack.setCurrentWidget(p)
+    w._stack.resize(600, 800)
+    w._stack.show()
+    assert p.findChild(QPushButton, "pg_edit_tab").isHidden()            # changed in code, not the editor
+    QTest.keyClicks(p.findChild(QLineEdit, "pg_input_title"), "Return the library book")
+    click(p.findChild(QPushButton, "pg_submit"))
+    click(p.findChildren(QCheckBox, "pg_toggle")[0])
+    done = api.get("/todos?list=all&include_completed=true").get_json()
+    assert [(t["title"], bool(t["completed"])) for t in done] == [("Return the library book", True)]

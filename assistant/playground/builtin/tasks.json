@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "tasks",
+  "label": "Tasks",
+  "icon": "checklist",
+  "order": 10,
+  "fields": [],
+  "blocks": [
+    {"type": "form", "id": "new", "action": "todo.create", "submit": "Add task"},
+    {"type": "list", "id": "open", "source": "todos", "actions": ["todo.toggle"], "limit": 200},
+    {"type": "stat", "id": "left", "label": "Open tasks", "source": "todos", "measure": "count"}
+  ]
+}

@@ -127,3 +127,8 @@ def test_a_replica_asks_the_hub_and_falls_back_only_when_it_never_connected(monk
     with pytest.raises(TabError):
         tc.call("POST", "/tabs/packing/rows", {"data": {"item": "x"}})
     assert asked == ["http://hub.invalid:8080/tabs/packing/rows"]          # never sent twice
+
+
+def test_every_shipped_built_in_description_validates():
+    good, skipped = catalog.bundled()
+    assert skipped == [] and "tasks" in [s.name for s in good]
