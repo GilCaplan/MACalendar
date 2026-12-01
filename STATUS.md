@@ -216,9 +216,9 @@ playground) and what waits on it (74, 75, 79, 80); 66 and 67 wait on Gil.
 
 **Waiting on Gil at the PC (2026-12-01):** the phone next to the PC for 66
 (auto-reinstall) and the pending phone installs; 67 (which device feels slow,
-and when); a check of edit / delete on a repeating event (71); whether saved
-plans get a voice command now (a new engine command while engine work is
-paused); and item 4 below, the Ranker history scrub (needs an explicit yes).
+and when); a check of edit / delete on a repeating event (71); and step 6 of
+item 4 below (GitHub Support, for the old pull-request refs). Saved plans by
+voice waits for engine work (Gil, 2026-12-01).
 
 
 **Waiting on Gil's Mac (prepped, nothing to write — say the word):**
@@ -253,7 +253,17 @@ the start, gets one yes, and then runs them through, 3 before 4.
    `main` only). Run the same line again after a batch of merges: `git fetch
    --prune origin && git branch -r --merged origin/main | grep -v -E
    'origin/(main|HEAD)' | sed 's#origin/##' | xargs git push origin --delete`.
-4. **Ranker: your real export into the app, out of GitHub's history** (Gil,
+4. **Ranker history scrub — DONE 2026-12-01 from the PC** (Gil: "yes, scrub").
+   A copy was saved first (the Mac's Desktop `kingdoms.html`, and
+   `~/.assistant_tools` on the PC; same checksum); `git filter-repo` on a full
+   mirror rewrote every branch and tag, main's tree unchanged; a fresh clone
+   finds the file in no branch or tag. The PC and the Mac's checkouts were moved
+   onto the new history (the Mac's one unpushed branch kept as a bundle beside
+   the checkout). **Left for Gil:** step 6, asking GitHub Support to purge the
+   pull-request refs (#27, #29, #33 still point at old commits). Any older
+   clone must not push: re-clone, or reset onto origin/main first.
+   The original steps, for the record:
+   **Ranker: your real export into the app, out of GitHub's history** (Gil,
    2026-10-12: "my real data … shouldn't be uploaded to GitHub, but you can
    upload it to the phone app"). The repo's test file is invented numbers
    now (`tests/fixtures/ranker/kingdoms_synthetic.html`); the real export
