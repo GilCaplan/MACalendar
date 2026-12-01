@@ -23,7 +23,7 @@ final class PlaygroundStore: ObservableObject {
 
     /// Built-in tabs drawn from their shipped descriptions instead of their
     /// hand-built screens. Off until a description matches its screen.
-    static var useBuiltinDescriptions: Bool { UserDefaults.standard.boolean(forKey: "playgroundBuiltins") }
+    static var useBuiltinDescriptions: Bool { UserDefaults.standard.bool(forKey: "playgroundBuiltins") }
 
     private var folder: URL { LocalStore.shared.featureFolder("playground") }
     private var listURL: URL { folder.appendingPathComponent("tabs.json") }
