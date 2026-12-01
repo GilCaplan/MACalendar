@@ -104,9 +104,24 @@ def placements(plan: dict, start: datetime.date, repeat: int = 1) -> tuple[list[
     return out, skipped
 
 
+def _new_only(db, rows: list[dict], skipped: list[str]) -> list[dict]:
+    """The placements not already on the calendar (the bulk duplicate rule,
+    `db/duplicates.py`: same title, day and start time). Each one left out is
+    named in `skipped`, so the preview says exactly what applying will skip."""
+    keep = []
+    for p in rows:
+        it, d = p["item"], p["date"]
+        if db.duplicate_event(it["title"], d.isoformat(), it.get("start") or "") is not None:
+            skipped.append(f"{it['title']} on {d.isoformat()}: already on the calendar")
+        else:
+            keep.append(p)
+    return keep
+
+
 def preview(db, plan: dict, start: datetime.date, repeat: int = 1) -> dict:
     """What applying would create, and what each would overlap."""
     rows, skipped = placements(plan, start, repeat)
+    rows = _new_only(db, rows, skipped)
     out = []
     for p in rows:
         it, d = p["item"], p["date"]
@@ -124,6 +139,7 @@ def preview(db, plan: dict, start: datetime.date, repeat: int = 1) -> dict:
 
 def apply(db, plan: dict, start: datetime.date, repeat: int = 1) -> dict:
     rows, skipped = placements(plan, start, repeat)
+    rows = _new_only(db, rows, skipped)
     made = [_make(db, p["item"], p["date"]) for p in rows]
     first = cycle_start(plan, start)
     aid = db.add_plan_application(plan, first.isoformat(), repeat, made)
@@ -165,6 +181,7 @@ def redo_current(db, plan: dict, today: datetime.date | None = None) -> int:
             db.delete_event(row["event_id"])
     db.drop_plan_application_items(cur["application_id"], old)
     rows, _ = placements(plan, a, 1)
+    rows = _new_only(db, rows, [])
     made = []
     for p in rows:
         made.append(_make(db, p["item"], p["date"]))

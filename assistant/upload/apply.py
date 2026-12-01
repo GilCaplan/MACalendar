@@ -19,7 +19,7 @@ from assistant.upload import schema
 logger = logging.getLogger(__name__)
 
 #: What makes two items "the same item" when the file gave no token.
-_EVENT_KEY = ("title", "date", "start_time", "end_time", "recurrence")
+_EVENT_KEY = ("title", "date", "start_time", "end_time", "recurrence", "recur_days", "recurrence_end")
 _TODO_KEY = ("title", "list_name", "due_date")
 
 
@@ -29,12 +29,22 @@ def content_token(kind: str, clean: dict) -> str:
     return "upload:" + hashlib.sha256(basis.encode()).hexdigest()[:40]
 
 
-def _series_size(event_id) -> int:
-    try:
-        from assistant.db import get_db
-        return len(get_db().get_series_events(int(event_id)))
-    except Exception:                               # a count, never a reason to fail
-        return 0
+def _already_there(kind: str, clean: dict):
+    """An existing row this item duplicates (`db/duplicates.py`), else None. A
+    repeating event is judged per occurrence after it is made, not here."""
+    from assistant.db import get_db
+    db = get_db()
+    if kind == "todo":
+        return db.duplicate_todo(clean["title"], clean.get("list_name") or "today",
+                                 clean.get("due_date") or "")
+    if clean.get("recurrence"):
+        return None
+    return db.duplicate_event(clean["title"], clean["date"], clean.get("start_time") or "")
+
+
+def _keep_new_occurrences(event_id) -> tuple[int, int]:
+    from assistant.db import get_db
+    return get_db().drop_duplicate_occurrences(int(event_id))
 
 
 def run(doc) -> dict:
@@ -52,6 +62,11 @@ def run(doc) -> dict:
                 results.append({"kind": kind, "index": i, "status": "error", "error": str(e)})
                 continue
             clean.setdefault("client_token", content_token(kind, clean))
+            already = _already_there(kind, clean)
+            if already is not None:                 # the bulk duplicate rule (Gil, 2026-12-01)
+                results.append({"kind": kind, "index": i, "status": "skipped", "id": already,
+                                "why": "already on the calendar" if kind == "event" else "already a to-do"})
+                continue
             try:
                 body, status = create(clean)
             except Exception:                       # one bad item never stops the rest
@@ -67,9 +82,15 @@ def run(doc) -> dict:
             else:
                 row = {"kind": kind, "index": i, "status": "created", "id": body["id"]}
                 if kind == "event" and clean.get("recurrence"):
-                    # "1 added" read as a failure when the one item was a
-                    # year-long series: say how many events it made.
-                    row["instances"] = _series_size(body["id"])
+                    # Per single event: the series keeps the occurrences that
+                    # are new and drops those already on the calendar.
+                    kept, dropped = _keep_new_occurrences(body["id"])
+                    row["instances"] = kept
+                    if dropped:
+                        row["already_there"] = dropped
+                    if not kept:
+                        row = {"kind": kind, "index": i, "status": "skipped",
+                               "why": "every occurrence is already on the calendar"}
                 results.append(row)
     count = {s: sum(r["status"] == s for r in results) for s in ("created", "skipped", "error")}
     logger.info("Upload: %d created, %d skipped, %d errors",

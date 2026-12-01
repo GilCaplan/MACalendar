@@ -51,6 +51,7 @@ from assistant.db.common import (  # noqa: F401
     own_write_mtime,
 )
 from assistant.db.coursework import CourseworkMixin
+from assistant.db.duplicates import DuplicatesMixin
 from assistant.db.events import EventsMixin
 from assistant.db.links import LinksMixin
 from assistant.db.observance import _MEAL_WORDS, _is_meal, _skip_for_observance, _skip_user_day  # noqa: F401
@@ -113,7 +114,7 @@ from assistant.db.workout import WorkoutMixin
 
 class CalendarDB(EventsMixin, LinksMixin, TodosMixin, TimersMixin, CourseworkMixin,
                  WorkoutMixin, SourcesMixin, ActivityMixin, CategoriesMixin,
-                 OccasionsMixin, PlansMixin, VocabMixin, StoreBase):
+                 OccasionsMixin, PlansMixin, VocabMixin, DuplicatesMixin, StoreBase):
     """Thread-safe SQLite store for the user's calendar.db.
 
     The areas are mixins over one connection and one file (see the module

@@ -119,6 +119,7 @@ the same file and tables (the package docstring has the map):
 | Categories as rows (Q99 step 1) | `category_doc`, `save_category_doc` (`categories.py`, pydantic `CategoryRow`) |
 | Occasions and the per-day "keep engine events off" switches (Q99 steps 2, 3) | `occasion_rows`, `replace_occasions`, `day_override_rows`, `replace_day_overrides`; which old file was taken in: `file_import_stamp` (`occasions.py`) |
 | The vocabulary's rows (Q99 step 4) | `vocab_doc`, `save_vocab_doc` (writes only changed rows), `vocab_version` (`vocab.py`, pydantic `VocabRow`); the rules stay in `stt/vocab.py` `VocabStore` |
+| The bulk duplicate rule (upload, saved plans, importer; not forms or voice) | `duplicate_event`, `drop_duplicate_occurrences`, `duplicate_todo` (`duplicates.py`) |
 | Saved plans and where each was applied | `plans`, `save_plan`, `add_plan_application`, `plan_application_items` (`plans.py`) |
 | **Timers** | `create_timer`, `get_timers`, `update_timer`, `delete_timer` |
 | Timer sessions | `create_timer_session`, `get_timer_sessions`, `get_running_session` |

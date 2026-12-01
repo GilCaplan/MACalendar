@@ -13,7 +13,8 @@ scan_macos_calendar() -> list[dict]
 
 import_events(db, events) -> tuple[int, int]
     Bulk-insert a list of event dicts into *db*, skipping duplicates
-    (same title + date + start_time).  Returns (inserted, skipped).
+    (same title, ignoring case and spacing, + date + start_time).
+    Returns (inserted, skipped).
 """
 
 from __future__ import annotations
@@ -296,23 +297,26 @@ def _scan_ics_tree(root: str) -> list[dict]:
 def import_events(db, events: list[dict]) -> tuple[int, int]:
     """Insert *events* into *db*, skipping duplicates.
 
-    Duplicate detection: exact match on (title, date, start_time).
+    Duplicate detection: the bulk rule (`db/duplicates.py`, Gil 2026-12-01):
+    the same title ignoring capitals and spacing, on the same day, at the
+    same start time.
 
     Returns
     -------
     (inserted, skipped) counts.
     """
     # Build in-memory set of existing keys
+    from assistant.db.duplicates import event_key
     existing: set = set()
     try:
-        existing = db.event_keys()
+        existing = {event_key(*k) for k in db.event_keys()}
     except Exception:
         logger.debug("Could not read existing events before import", exc_info=True)
 
     inserted = 0
     skipped = 0
     for ev in events:
-        key = (ev.get("title", ""), ev.get("date", ""), ev.get("start_time", ""))
+        key = event_key(ev.get("title", ""), ev.get("date", ""), ev.get("start_time", ""))
         if key in existing:
             skipped += 1
             continue

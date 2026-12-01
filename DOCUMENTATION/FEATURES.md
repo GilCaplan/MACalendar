@@ -249,7 +249,7 @@ nothing. The format, with an example, is `assistant/upload/FORMAT.md`.
 (creates item by item), `routes.py` (HTTP), registered by one line in
 `server.py`. On the Mac, the upload button beside the type-a-command
 button opens `calendar_ui/upload_dialog.py` (choose a file or paste JSON);
-the iPhone's "+" is still open (TASKS 68).
+on the iPhone, the mic badge's Add or upload.
 
 **How:** every field is from a fixed list, every value checked for type,
 format and range, text cleaned and capped, at most 1 MB and 500 items; errors
@@ -263,6 +263,19 @@ item-64 hostile-input corpus. Found on the way: a deeply nested JSON body
 crashed EVERY route (the per-request user binding read it with
 `silent=True`, which does not catch `RecursionError`); `server._Request`
 makes it a malformed body like any other.
+
+**Nothing already there is added twice** (Gil, 2026-12-01; the BULK paths
+only: this upload, applying a saved plan, and the Mac's calendar importer;
+forms and voice make exactly what was asked). An event is a duplicate of one
+with the same title (capitals and spacing ignored), on the same day, at the
+same start time; the end does not count. It is judged per single event, so a
+repeating event is made and then loses each occurrence already on the
+calendar: re-uploading a work week with one more weekday adds only that
+weekday. An open to-do is a duplicate of one with the same title, list and
+due date. A skip says why, and a plan's preview lists what it will skip.
+`db/duplicates.py` (`duplicate_event`, `drop_duplicate_occurrences`,
+`duplicate_todo`), `test_bulk_duplicates.py`. After an upload the phone
+reloads its calendar at once, and a series says how many events it made.
 
 ## History: what was done, where, and how
 
