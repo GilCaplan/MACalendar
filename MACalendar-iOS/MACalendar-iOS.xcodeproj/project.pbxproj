@@ -162,6 +162,7 @@
 		5889461AE74ED2D09126726B /* PhoneNameSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1446F6FB8FF7710CA818E15 /* PhoneNameSection.swift */; };
 		0AB290CD71996D96D5BA445D /* Hub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08F4F23E6D484B2C62B9EEDD /* Hub.swift */; };
 		A9EBFE453C7EF9CC757C3367 /* SeriesScopeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F1C0F9E4E1A3F186778CF2 /* SeriesScopeSheet.swift */; };
+		54E2A458BF911EFD18FC9600 /* PlansView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EF2555F381257AD6FA8BF81 /* PlansView.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -326,6 +327,7 @@
 		C1446F6FB8FF7710CA818E15 /* PhoneNameSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNameSection.swift; sourceTree = "<group>"; };
 		08F4F23E6D484B2C62B9EEDD /* Hub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hub.swift; sourceTree = "<group>"; };
 		A7F1C0F9E4E1A3F186778CF2 /* SeriesScopeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesScopeSheet.swift; sourceTree = "<group>"; };
+		4EF2555F381257AD6FA8BF81 /* PlansView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlansView.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -601,6 +603,7 @@
 				AA0000A200000000000000B1 /* GuestsSection.swift */,
 				AA0000C100000000000000B1 /* LinkedTodo.swift */,
 				A7F1C0F9E4E1A3F186778CF2 /* SeriesScopeSheet.swift */,
+				4EF2555F381257AD6FA8BF81 /* PlansView.swift */,
 			);
 			path = Calendar;
 			sourceTree = "<group>";
@@ -988,6 +991,7 @@
 				5889461AE74ED2D09126726B /* PhoneNameSection.swift in Sources */,
 				0AB290CD71996D96D5BA445D /* Hub.swift in Sources */,
 				A9EBFE453C7EF9CC757C3367 /* SeriesScopeSheet.swift in Sources */,
+				54E2A458BF911EFD18FC9600 /* PlansView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
