@@ -1720,6 +1720,13 @@ def open_settings(self) -> None:
     from assistant.host.servers_panel import ServersPanel
     server.addWidget(ServersPanel(
         dialog, port=getattr(getattr(self._config, "api", None), "port", 8080)))
+    # Keeping the phone app installed (TASKS 66): the same controls on the Mac
+    # and the PC; the PC's API asks the Mac that runs it.
+    server.addWidget(hint("Keep the iPhone app installed:"))
+    from assistant.host.autoreload_panel import AutoreloadPanel
+    dialog.autoreload_panel = AutoreloadPanel(
+        dialog, port=getattr(getattr(self._config, "api", None), "port", 8080))
+    server.addWidget(dialog.autoreload_panel)
 
     _build_sidebar()
     # ⓘ beside every setting that explains itself (Gil, 2026-09-29: "add info

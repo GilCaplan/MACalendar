@@ -495,6 +495,11 @@ def create_app() -> Flask:
     from assistant.plans import routes as _plan_routes
     _plan_routes.register(app)
 
+    # The iPhone auto-reinstall (TASKS 66): its state and settings, answered by
+    # the Mac that runs it, forwarded there from anywhere else.
+    from assistant.host import autoreload_routes as _autoreload_routes
+    _autoreload_routes.register(app)
+
     # Custom tabs (T9, the tab playground): HTTP only; lives in assistant/playground/.
     from assistant.playground import routes as _tab_routes
     _tab_routes.register(app)
