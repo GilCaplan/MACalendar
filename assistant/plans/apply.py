@@ -6,8 +6,9 @@ Sunday, Tuesday to Tuesday …), a day of the month for a month plan (the 15th
 to the 15th …). The start a user picks moves forward to the next anchor day,
 and the preview says where it landed. A week item lands on its weekday within
 the cycle's seven days; a month item on its day of the month within the cycle
-(a day a short month lacks is skipped and said so); a "days" plan lands start
-+ offset. `repeat` applies it again the
+(a day a short month lacks is its last day); a "days" plan lands start
++ offset. A day a month lacks is that month's last day, for the anchor and
+for an item alike (the 31st in November is the 30th). `repeat` applies it again the
 next week / month / span, as separate events linked by one application, so
 any single day can still be changed on its own. The events are ordinary
 events made by the user's choice: nothing is blocked (like a manual create).
@@ -83,15 +84,16 @@ def placements(plan: dict, start: datetime.date, repeat: int = 1) -> tuple[list[
                 want = _PY_WEEKDAY[it["day"]]
                 out.append({"date": a + datetime.timedelta(days=(want - a.weekday()) % 7), "item": it})
             elif plan["span"] == "month":
-                # the item's day of the month, in whichever month of this cycle holds it
+                # The item's day of the month in whichever month of this cycle
+                # holds it; a day the month lacks is its LAST day (Gil,
+                # 2026-12-01: the 31st in November is the 30th), never skipped.
                 found = None
                 for y, m in ((a.year, a.month), _add_months(a.year, a.month, 1)):
-                    if it["day"] <= calendar.monthrange(y, m)[1]:
-                        d = datetime.date(y, m, it["day"])
-                        if a <= d < b:
-                            found = d
-                            break
-                if found is None:
+                    d = _month_day(y, m, it["day"])
+                    if a <= d < b:
+                        found = d
+                        break
+                if found is None:            # only when a cycle is shorter than its own days
                     skipped.append(f"{it['title']}: no day {it['day']} between "
                                    f"{a.isoformat()} and {(b - datetime.timedelta(days=1)).isoformat()}")
                     continue
