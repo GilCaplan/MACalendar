@@ -156,6 +156,22 @@ final class PlaygroundStore: ObservableObject {
         await refreshView(tab, api: api)
     }
 
+    /// A named action whose ANSWER a block draws (a preview, what an apply
+    /// made). It needs the Mac: away, the reason is said and nil returned.
+    func ask(tab: String, action: String, values: [String: Any] = [:], rowId: String? = nil,
+             reload: Bool = false, api: APIClient) async -> PlayValue? {
+        guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId) else { return nil }
+        refusal = nil
+        do {
+            let data = try await api.request(req.path, method: req.method, body: req.body)
+            if reload { await refreshView(tab, api: api) }
+            return try? JSONDecoder().decode(PlayValue.self, from: data)
+        } catch {
+            refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+            return nil
+        }
+    }
+
     /// The change, on the cached view: a record added, changed or removed in
     /// every list of this tab's own records, a to-do ticked.
     private func applyLocally(tab: String, action: String, values: [String: Any], rowId: String?) {

@@ -107,6 +107,19 @@ class TabPanel(FeaturePanel):
         self.reload()
         return True
 
+    def ask(self, action: str, values: dict | None = None, row_id=None, *, reload: bool = False):
+        """A named action whose ANSWER the block draws (a preview, what an
+        apply made). None, with the reason shown, when refused or away."""
+        try:
+            got = self._client.act(self.feature_name, action, values, row_id)
+        except TabError as e:
+            self._say(str(e))
+            return None
+        self._say("")
+        if reload:
+            self.reload()
+        return got
+
     # ------------------------------------------------------------ drawing
     def _draw(self, view: dict) -> None:
         # Off the screen and out of the tree NOW (a redraw can come from a
@@ -124,7 +137,7 @@ class TabPanel(FeaturePanel):
         self._retired = retired
         tab = view.get("tab") or {}
         data = view.get("data") or {}
-        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark)
+        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask)
         for i, spec in enumerate(tab.get("blocks") or []):
             if not isinstance(spec, dict):
                 continue

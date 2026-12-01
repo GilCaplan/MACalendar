@@ -15,6 +15,10 @@ struct PlayBlockContext {
     let data: PlayValue
     let fields: [PlayValue]
     let act: (_ action: String, _ values: [String: Any], _ rowId: String?) -> Void
+    /// For a block that draws the server's answer (a preview); nil when refused.
+    var ask: (_ action: String, _ values: [String: Any], _ rowId: String?, _ reload: Bool) async -> PlayValue? = {
+        _, _, _, _ in nil
+    }
 
     func field(_ key: String) -> PlayValue? { fields.first { $0["key"].string == key } }
 }
@@ -31,6 +35,8 @@ enum PlayBlocks {
         "day_marks": { AnyView(PlayDayMarks(ctx: $0)) },
         "table": { AnyView(PlayTable(ctx: $0)) },
         "cards": { AnyView(PlayCards(ctx: $0)) },
+        "apply": { AnyView(PlayApply(ctx: $0)) },
+        "list_editor": { AnyView(PlayListEditor(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -389,12 +395,15 @@ enum PlayFormat {
 /// running duration ticks once a second.
 struct PlayCards: View {
     let ctx: PlayBlockContext
+    /// an action that takes something off the calendar, waiting for its Yes
+    @State private var confirming: (action: String, id: String)?
 
     private func label(_ action: String, _ item: PlayValue) -> String {
         switch action {
         case "timer.toggle": return item["running"].bool ? "Stop" : "Start"
         case "counter.add": return "+1"
         case "counter.subtract": return "-1"
+        case "plan.unapply": return "Remove"
         default: return action
         }
     }
@@ -425,8 +434,12 @@ struct PlayCards: View {
                             HStack {
                                 ForEach(actions, id: \.self) { a in
                                     Button {
-                                        ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:],
-                                                item["id"].string)
+                                        if PlayCards.confirmFirst.contains(a) {
+                                            confirming = (a, item["id"].string)
+                                        } else {
+                                            ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:],
+                                                    item["id"].string)
+                                        }
                                     } label: { Text(verbatim: label(a, item)) }
                                     .buttonStyle(.bordered)
                                     .accessibilityIdentifier("pg-card-\(a)")
@@ -439,6 +452,194 @@ struct PlayCards: View {
                     .background(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.3)))
                 }
             }
+        }
+        .confirmationDialog("Take these events off the calendar?",
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                if let c = confirming { ctx.act(c.action, [:], c.id) }
+                confirming = nil
+            }
+        }
+    }
+
+    /// spec.CONFIRM_ACTIONS: asked first, they take something off the calendar
+    static let confirmFirst: Set<String> = ["plan.unapply"]
+}
+
+/// Pick an item, a start date and how many times; Preview draws what it would
+/// make (with what each overlaps); Apply makes it. Both need the Mac.
+struct PlayApply: View {
+    let ctx: PlayBlockContext
+    @State private var picked = ""
+    @State private var start = Date()
+    @State private var repeatCount = 1
+    @State private var lines: [String] = []
+
+    /// spec.APPLY_SOURCES: source -> (preview action, apply action)
+    static let sources: [String: (String, String)] = ["plans": ("plan.preview", "plan.apply")]
+    private var actions: (String, String) { Self.sources[ctx.block["source"].string] ?? ("", "") }
+
+    private var values: [String: Any] {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        var v: [String: Any] = ["start": f.string(from: start)]
+        if ctx.block["repeat"].isNull || ctx.block["repeat"].bool { v["repeat"] = repeatCount }
+        return v
+    }
+
+    var body: some View {
+        let items = ctx.data["items"].array
+        VStack(alignment: .leading, spacing: 8) {
+            if !ctx.block["label"].string.isEmpty { Text(verbatim: ctx.block["label"].string) }
+            Picker(selection: $picked) {
+                ForEach(items.map { $0["id"].string }, id: \.self) { id in
+                    Text(verbatim: items.first { $0["id"].string == id }?["title"].string ?? "").tag(id)
+                }
+            } label: { Text("Which") }
+            DatePicker("From", selection: $start, displayedComponents: .date)
+            if ctx.block["repeat"].isNull || ctx.block["repeat"].bool {
+                Stepper(value: $repeatCount, in: 1...52) { Text("Times: \(repeatCount)") }
+            }
+            HStack {
+                Button("Preview") {
+                    Task {
+                        guard let got = await ctx.ask(actions.0, values, picked, false) else { return }
+                        lines = got["items"].array.map { it in
+                            let clash = it["clashes"].array.map(\.string)
+                            return "\(it["date"].string) \(it["start"].string) \(it["title"].string)"
+                                + (clash.isEmpty ? "" : "  (overlaps: \(clash.joined(separator: ", ")))")
+                        }
+                        if lines.isEmpty { lines = ["Nothing to make."] }
+                    }
+                }
+                .accessibilityIdentifier("pg-apply-preview")
+                Button("Apply") {
+                    Task {
+                        if let got = await ctx.ask(actions.1, values, picked, true) {
+                            lines = ["Made \(got["events"].string) events."]
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("pg-apply-go")
+            }
+            .disabled(picked.isEmpty)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                Text(verbatim: l).font(.footnote)
+            }
+        }
+        .onAppear { if picked.isEmpty { picked = items.first?["id"].string ?? "" } }
+    }
+}
+
+/// An ordered list editor: pick an item, then move, add, change and remove
+/// the entries of its list; Save sends the item whole (the Mac validates it).
+struct PlayListEditor: View {
+    let ctx: PlayBlockContext
+    @State private var picked = ""
+    @State private var entries: [[String: PlayValue]] = []
+    @State private var editingIndex: Int?
+    @State private var said = ""
+
+    /// spec.EDITABLE: source -> the action that saves an item whole
+    static let saves: [String: String] = ["plans": "plan.save"]
+    private var keys: [PlayValue] { ctx.data["keys"].array }
+    private var listKey: String { ctx.data["list"].string.isEmpty ? "items" : ctx.data["list"].string }
+    private var item: PlayValue? { ctx.data["items"].array.first { $0["id"].string == picked } }
+
+    private func load() {
+        entries = (item?["body"][listKey].array ?? []).map(\.object)
+    }
+
+    private func summary(_ e: [String: PlayValue]) -> String {
+        keys.compactMap { k -> String? in
+            let v = e[k["key"].string] ?? .null
+            if k["kind"].string == "bool" { return v.bool ? k["label"].string : nil }
+            return v.string.isEmpty ? nil : v.string
+        }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        let items = ctx.data["items"].array
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(selection: $picked) {
+                ForEach(items.map { $0["id"].string }, id: \.self) { id in
+                    Text(verbatim: items.first { $0["id"].string == id }?["title"].string ?? "").tag(id)
+                }
+            } label: { Text("Which") }
+            ForEach(Array(entries.enumerated()), id: \.offset) { i, e in
+                HStack {
+                    Text(verbatim: summary(e).isEmpty ? "(empty)" : summary(e))
+                    Spacer()
+                    Button { if i > 0 { entries.swapAt(i, i - 1) } } label: { Image(systemName: "chevron.up") }
+                        .buttonStyle(.plain).accessibilityIdentifier("pg-le-up")
+                    Button { if i + 1 < entries.count { entries.swapAt(i, i + 1) } } label: {
+                        Image(systemName: "chevron.down") }
+                        .buttonStyle(.plain).accessibilityIdentifier("pg-le-down")
+                    Button { editingIndex = i } label: { Image(systemName: "pencil") }
+                        .buttonStyle(.plain).accessibilityIdentifier("pg-le-edit")
+                    Button { entries.remove(at: i) } label: { Image(systemName: "trash") }
+                        .buttonStyle(.plain).foregroundColor(.red).accessibilityIdentifier("pg-le-remove")
+                }
+            }
+            HStack {
+                Button("Add") { entries.append([:]); editingIndex = entries.count - 1 }
+                    .accessibilityIdentifier("pg-le-add")
+                Button("Save") {
+                    guard var body = item?["body"].object else { return }
+                    body[listKey] = .arr(entries.map { .obj($0) })
+                    Task {
+                        said = await ctx.ask(Self.saves[ctx.block["source"].string] ?? "", PlayValue.obj(body).any as? [String: Any] ?? [:],
+                                             picked, true) == nil ? "" : "Saved."
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("pg-le-save")
+                if !said.isEmpty { Text(verbatim: said).font(.footnote).foregroundColor(.secondary) }
+            }
+            .disabled(picked.isEmpty)
+        }
+        .onAppear { if picked.isEmpty { picked = items.first?["id"].string ?? "" }; load() }
+        .onChange(of: picked) { _ in load() }
+        .sheet(item: Binding(get: { editingIndex.map { PlayIndex(i: $0) } }, set: { editingIndex = $0?.i })) { e in
+            PlayEntrySheet(keys: keys, entry: Binding(
+                get: { e.i < entries.count ? entries[e.i] : [:] },
+                set: { if e.i < entries.count { entries[e.i] = $0 } }))
+        }
+    }
+}
+
+struct PlayIndex: Identifiable {
+    let i: Int
+    var id: Int { i }
+}
+
+/// One entry of a list editor, each key by its kind.
+struct PlayEntrySheet: View {
+    let keys: [PlayValue]
+    @Binding var entry: [String: PlayValue]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        StackNavigation {
+            Form {
+                ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
+                    let key = k["key"].string
+                    if k["kind"].string == "bool" {
+                        Toggle(isOn: Binding(get: { entry[key]?.bool ?? false },
+                                             set: { entry[key] = .boolean($0) })) {
+                            Text(verbatim: k["label"].string)
+                        }
+                    } else {
+                        TextField(k["label"].string, text: Binding(
+                            get: { entry[key]?.string ?? "" },
+                            set: { entry[key] = $0.isEmpty ? nil : .str($0) }))
+                    }
+                }
+            }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }

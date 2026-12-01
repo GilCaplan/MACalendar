@@ -64,6 +64,15 @@ def request_for(tab: str, action: str, values: dict | None = None,
     if action in ("counter.add", "counter.subtract") and rid:
         return "POST", f"/counters/{rid}/press", {"delta": 1 if action == "counter.add" else -1,
                                                   "pressed_at": now}
+    if action in ("plan.preview", "plan.apply") and rid:
+        body = {"start": str(values.get("start") or "")[:10]}
+        if values.get("repeat") is not None:
+            body["repeat"] = values["repeat"]
+        return "POST", f"/plans/{rid}/{action.split('.')[1]}", body
+    if action == "plan.unapply" and rid:
+        return "DELETE", f"/plans/applications/{rid}", None
+    if action == "plan.save" and rid:
+        return "PUT", f"/plans/{rid}", values
     raise ValueError("not an action a tab may take")
 
 

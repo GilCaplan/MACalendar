@@ -51,6 +51,9 @@ class Ctx:
     act: Callable[..., bool]
     dark: bool = False
     fields: dict = field(default_factory=dict)
+    #: `ask(action, values, row_id, reload=False)` -> the answer, or None when
+    #: refused: for a block that draws what the server said (a preview)
+    ask: Callable[..., dict | None] | None = None
 
     def __post_init__(self):
         self.fields = {f["key"]: f for f in self.tab.get("fields", [])}
@@ -445,7 +448,21 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 
 
 #: a card's button text per item action (a running timer's says Stop)
-ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1"}
+ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove"}
+
+
+def confirm(parent, text: str) -> bool:
+    """Yes / No, No by default. The box is `parent.confirm_box` while open."""
+    from PyQt6.QtWidgets import QMessageBox
+    box = QMessageBox(QMessageBox.Icon.Question, "Confirm", text,
+                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    parent.confirm_box = box
+    try:
+        return box.exec() == QMessageBox.StandardButton.Yes
+    finally:
+        parent.confirm_box = None
 
 
 @block("cards")
@@ -496,7 +513,7 @@ class Cards(BlockView):
                 b.setObjectName(f"pg_card_{a}")
                 values = {"running": bool(item.get("running"))} if a == "timer.toggle" else None
                 rid = item.get("id")
-                b.clicked.connect(lambda _=False, a=a, r=rid, vals=values: self.ctx.act(a, vals, r))
+                b.clicked.connect(lambda _=False, a=a, r=rid, vals=values: self._do(a, vals, r))
                 row.addWidget(b)
             row.addStretch(1)
             v.addLayout(row)
@@ -508,6 +525,222 @@ class Cards(BlockView):
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
 
+    def _do(self, action, values, rid):
+        """An item action; one that takes something off the calendar asks first."""
+        from assistant.playground.spec import CONFIRM_ACTIONS
+        if action in CONFIRM_ACTIONS and not confirm(self, "Take these events off the calendar?"):
+            return
+        self.ctx.act(action, values, rid)
+
     def _update_live(self):
         for lab, key, item in self._live:
             lab.setText(fmt_value("duration", item.get(key), item))
+
+
+@block("apply")
+class Apply(BlockView):
+    """Pick an item, a start date (a date picker) and how many times; Preview
+    draws what it would make, with what each overlaps; Apply makes it."""
+
+    def build(self):
+        from PyQt6.QtCore import QDate
+        from PyQt6.QtWidgets import QDateEdit, QSpinBox
+
+        from assistant.playground.spec import APPLY_SOURCES
+        self._preview_action, self._apply_action = APPLY_SOURCES.get(self.spec.get("source"), ("", ""))
+        if self.spec.get("label"):
+            self.lay.addWidget(plain(self.spec["label"]))
+        form = QFormLayout()
+        self.pick = QComboBox()
+        self.pick.setObjectName("pg_apply_pick")
+        for it in self.data.get("items") or []:
+            self.pick.addItem(str(it.get("title") or ""), it.get("id"))
+        form.addRow(plain("Which", wrap=False), self.pick)
+        self.date = QDateEdit(QDate.currentDate())
+        self.date.setObjectName("pg_apply_date")
+        self.date.setCalendarPopup(True)
+        self.date.setDisplayFormat("yyyy-MM-dd")
+        form.addRow(plain("From", wrap=False), self.date)
+        self.repeat = QSpinBox()
+        self.repeat.setObjectName("pg_apply_repeat")
+        self.repeat.setRange(1, 52)
+        if self.spec.get("repeat", True):
+            form.addRow(plain("Times", wrap=False), self.repeat)
+        else:
+            self.repeat.hide()
+        self.lay.addLayout(form)
+        row = QHBoxLayout()
+        for text, name, slot in (("Preview", "pg_apply_preview", self.preview),
+                                 ("Apply", "pg_apply_go", self.apply)):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.setEnabled(self.pick.count() > 0)
+            b.clicked.connect(lambda _=False, s=slot: s())
+            row.addWidget(b)
+        row.addStretch(1)
+        self.lay.addLayout(row)
+        self.result = QVBoxLayout()
+        self.lay.addLayout(self.result)
+
+    def _values(self) -> dict:
+        out = {"start": self.date.date().toString("yyyy-MM-dd")}
+        if self.spec.get("repeat", True):
+            out["repeat"] = self.repeat.value()
+        return out
+
+    def _show(self, lines: list[str]):
+        while self.result.count():
+            w = self.result.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+        for line in lines:
+            lab = plain(line)
+            lab.setObjectName("pg_apply_line")
+            self.result.addWidget(lab)
+
+    def preview(self):
+        if self.ctx.ask is None or self.pick.currentData() is None:
+            return
+        got = self.ctx.ask(self._preview_action, self._values(), self.pick.currentData())
+        if got is None:
+            return
+        lines = []
+        for it in got.get("items") or []:
+            when = " ".join(p for p in (it.get("date", ""), "-".join(x for x in (it.get("start"), it.get("end")) if x)) if p)
+            clash = it.get("clashes") or []
+            lines.append(f"{when}  {it.get('title', '')}" + (f"  (overlaps: {', '.join(clash)})" if clash else ""))
+        if got.get("skipped"):
+            lines.append(f"{len(got['skipped']) if isinstance(got['skipped'], list) else got['skipped']} skipped")
+        self._show(lines or ["Nothing to make."])
+
+    def apply(self):
+        if self.ctx.ask is None or self.pick.currentData() is None:
+            return
+        got = self.ctx.ask(self._apply_action, self._values(), self.pick.currentData(), reload=True)
+        if got is not None:
+            self._show([f"Made {got.get('events', 0)} events."])
+
+
+@block("list_editor")
+class ListEditor(BlockView):
+    """An ordered list editor: pick an item; its list as a table, entries
+    moved up and down, added, changed and removed; Save sends the item whole."""
+
+    def build(self):
+        import copy
+
+        from PyQt6.QtWidgets import QTableWidget
+
+        from assistant.playground.spec import EDITABLE
+        self._save_action = EDITABLE.get(self.spec.get("source"), {}).get("save", "")
+        self._items = [i for i in (self.data.get("items") or []) if isinstance(i, dict)]
+        self._list = str(self.data.get("list") or "items")
+        self._keys = [k for k in (self.data.get("keys") or []) if isinstance(k, dict)]
+        self._copy = copy.deepcopy
+        self.pick = QComboBox()
+        self.pick.setObjectName("pg_le_pick")
+        for it in self._items:
+            self.pick.addItem(str(it.get("title") or ""), it.get("id"))
+        self.pick.currentIndexChanged.connect(lambda _i: self._load())
+        self.lay.addWidget(self.pick)
+        self.table = QTableWidget(0, len(self._keys))
+        self.table.setObjectName("pg_le_table")
+        self.table.setHorizontalHeaderLabels([str(k.get("label") or k.get("key")) for k in self._keys])
+        self.table.setMinimumHeight(180)
+        self.lay.addWidget(self.table)
+        row = QHBoxLayout()
+        for text, name, slot in (("Up", "pg_le_up", lambda: self._move(-1)), ("Down", "pg_le_down", lambda: self._move(1)),
+                                 ("Add", "pg_le_add", self._add), ("Remove", "pg_le_remove", self._remove),
+                                 ("Save", "pg_le_save", self.save)):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.setEnabled(bool(self._items))
+            b.clicked.connect(lambda _=False, s=slot: s())
+            row.addWidget(b)
+        row.addStretch(1)
+        self.lay.addLayout(row)
+        self._load()
+
+    def _current(self) -> dict | None:
+        i = self.pick.currentIndex()
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def _load(self):
+        from PyQt6.QtWidgets import QTableWidgetItem
+        it = self._current()
+        entries = list(((it or {}).get("body") or {}).get(self._list) or [])
+        self.table.setRowCount(0)
+        for e in entries:
+            r = self.table.rowCount()
+            self.table.insertRow(r)
+            for c, k in enumerate(self._keys):
+                v = e.get(k.get("key")) if isinstance(e, dict) else None
+                cell = QTableWidgetItem()
+                if k.get("kind") == "bool":
+                    cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    cell.setCheckState(Qt.CheckState.Checked if v else Qt.CheckState.Unchecked)
+                else:
+                    cell.setText("" if v is None else str(v))
+                self.table.setItem(r, c, cell)
+        self._extra = [{k: v for k, v in (e or {}).items() if k not in {x.get("key") for x in self._keys}}
+                       for e in entries]
+
+    def entries(self) -> list[dict]:
+        """The table as the list it edits: an empty text is left out, so the
+        server's own default decides; keys the table does not show are kept."""
+        out = []
+        for r in range(self.table.rowCount()):
+            e = dict(self._extra[r]) if r < len(self._extra) else {}
+            for c, k in enumerate(self._keys):
+                cell = self.table.item(r, c)
+                if k.get("kind") == "bool":
+                    e[k["key"]] = cell is not None and cell.checkState() == Qt.CheckState.Checked
+                else:
+                    text = cell.text().strip() if cell is not None else ""
+                    if text:
+                        e[k["key"]] = text
+                    else:
+                        e.pop(k["key"], None)
+            out.append(e)
+        return out
+
+    def _swap(self, a: int, b: int):
+        self._extra[a], self._extra[b] = self._extra[b], self._extra[a]
+        for c in range(self.table.columnCount()):
+            x, y = self.table.takeItem(a, c), self.table.takeItem(b, c)
+            self.table.setItem(a, c, y)
+            self.table.setItem(b, c, x)
+
+    def _move(self, step: int):
+        r = self.table.currentRow()
+        j = r + step
+        if r >= 0 and 0 <= j < self.table.rowCount():
+            self._swap(r, j)
+            self.table.setCurrentCell(j, max(self.table.currentColumn(), 0))
+
+    def _add(self):
+        from PyQt6.QtWidgets import QTableWidgetItem
+        r = self.table.rowCount()
+        self.table.insertRow(r)
+        self._extra.append({})
+        for c, k in enumerate(self._keys):
+            cell = QTableWidgetItem()
+            if k.get("kind") == "bool":
+                cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                cell.setCheckState(Qt.CheckState.Unchecked)
+            self.table.setItem(r, c, cell)
+        self.table.setCurrentCell(r, 0)
+
+    def _remove(self):
+        r = self.table.currentRow()
+        if r >= 0:
+            self.table.removeRow(r)
+            self._extra.pop(r)
+
+    def save(self) -> bool:
+        it = self._current()
+        if it is None or self.ctx.ask is None:
+            return False
+        body = self._copy(it.get("body") or {})
+        body[self._list] = self.entries()
+        return self.ctx.ask(self._save_action, body, it.get("id"), reload=True) is not None

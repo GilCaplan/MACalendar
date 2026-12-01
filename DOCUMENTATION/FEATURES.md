@@ -352,11 +352,15 @@ a description names blocks (heading, text, list, form, button, stat; text_pair �
 two texts side by side, one section a day; day_marks — a done mark per day and
 the streak; table — records grouped with a count, a sum and a bar; cards —
 the items of an app source with the keys that source declares, each drawn as
-its kind, a running clock ticking, and the item's buttons), data sources (the
-tab's own records, to-dos, today's events, counters, timers: `spec.SOURCE_KEYS`)
+its kind, a running clock ticking, and the item's buttons; apply — pick an
+item, a date on a date picker and how many times, Preview what it would make
+and what it overlaps, then Apply; list_editor — an ordered list editor over an
+item's list, saved whole and validated by the server again), data sources (the
+tab's own records, to-dos, today's events, counters, timers, saved plans and their applications: `spec.SOURCE_KEYS`)
 and actions (add / change / delete a record, add / tick a to-do, make a timer
-or a counter, start / stop a timer, press a counter up or down), from fixed
-lists. The
+or a counter, start / stop a timer, press a counter up or down, preview /
+apply / save a saved plan, take an application back after a Yes), from fixed
+lists. With these, the saved-plans screen can be a tab of the user's own. The
 user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks

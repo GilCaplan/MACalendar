@@ -26,7 +26,7 @@ from flask import jsonify, request
 from pydantic import ValidationError
 
 from assistant.db import get_db
-from assistant.playground.spec import SOURCE_KEYS, TabSpec, check_row
+from assistant.playground.spec import EDITABLE, SOURCE_KEYS, TabSpec, check_row
 
 
 def _err(msg: str, code: int = 400):
@@ -65,6 +65,12 @@ def _source(db, spec: TabSpec, source: str, limit: int) -> list[dict]:
     if source == "timers":
         from assistant.features.timer.routes import _timer_out
         return [_item(_timer_out(db, t), "timers") for t in db.get_timers()[:limit]]
+    if source == "plans":
+        return [_item({**p, "title": p.get("name"), "item_count": len(p.get("items") or [])}, "plans")
+                for p in db.plans()[:limit]]
+    if source == "plan_applications":
+        return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
+                for a in db.plan_applications()[:limit]]
     return []
 
 
@@ -146,10 +152,33 @@ def _cards(db, spec, b) -> dict:
             "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
 
 
+def _apply(db, spec, b) -> dict:
+    """What can be picked: each item's id and title."""
+    return {"items": [{"id": i["id"], "title": i["title"]} for i in _source(db, spec, b.source, 200)]}
+
+
+#: the keys a plan carries that are not the plan itself (never sent back on save)
+_PLAN_META = ("id", "created_at", "updated_at", "current_use")
+
+
+def _list_editor(db, spec, b) -> dict:
+    """Each item WHOLE (`body`, what its save action sends back, the server
+    validating it again), the list's key, and per entry key its kind and label."""
+    ed = EDITABLE[b.source]
+    keys = ed["keys"]
+    show = b.show or list(keys)
+    items = []
+    if b.source == "plans":
+        items = [{"id": p["id"], "title": p.get("name") or "",
+                  "body": {k: v for k, v in p.items() if k not in _PLAN_META}} for p in db.plans()]
+    return {"items": items, "list": ed["list"],
+            "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show]}
+
+
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, form, button).
 RESOLVERS = {"list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
-             "table": _table, "cards": _cards}
+             "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor}
 
 
 def view(db, spec: TabSpec) -> dict:

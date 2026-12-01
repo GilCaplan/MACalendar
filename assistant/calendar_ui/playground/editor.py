@@ -57,12 +57,14 @@ CHOICES = {
     ("list", "source"): _spec.SOURCES, ("stat", "source"): _spec.SOURCES,
     ("form", "action"): _spec.ADD_ACTIONS, ("button", "action"): _spec.ADD_ACTIONS,
     ("cards", "source"): tuple(_spec.SOURCE_KEYS),
+    ("apply", "source"): tuple(_spec.APPLY_SOURCES),
+    ("list_editor", "source"): tuple(_spec.EDITABLE),
 }
 #: list properties whose items come from a fixed set: ticked, not typed
 MULTI = {("list", "actions"): _spec.ROW_ACTIONS,
          ("cards", "actions"): tuple(a for acts in _spec.ITEM_ACTIONS.values() for a in acts)}
 #: list properties that name keys of the block's own app source (spec.SOURCE_KEYS)
-SOURCE_LISTS = {("cards", "show")}
+SOURCE_LISTS = {("cards", "show"), ("list_editor", "show")}
 #: properties that name ONE of the tab's fields: picked from them, not typed
 FIELD_REFS = ("field", "left", "right", "group_by", "sum")
 #: list properties that name SEVERAL of the tab's fields: ticked, in the tab's order
@@ -637,7 +639,9 @@ class TabEditor(QDialog):
                 w.setCurrentIndex(keys.index(value))
             w.currentTextChanged.connect(lambda t: put(t, True))
         elif how == "sourcekeys":
-            keys = [k for k in _spec.SOURCE_KEYS.get(str(target.get("source")), {}) if k != "title"]
+            src = str(target.get("source"))
+            keys = (list(_spec.EDITABLE.get(src, {}).get("keys", {})) if target.get("type") == "list_editor"
+                    else [k for k in _spec.SOURCE_KEYS.get(src, {}) if k != "title"])
             w = self._ticks(keys, value or [], lambda picked: put(picked))
             w.setToolTip("None ticked: every one")
         elif how == "fieldlist":
