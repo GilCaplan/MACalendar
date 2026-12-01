@@ -355,7 +355,11 @@ the items of an app source with the keys that source declares, each drawn as
 its kind, a running clock ticking, and the item's buttons; apply — pick an
 item, a date on a date picker and how many times, Preview what it would make
 and what it overlaps, then Apply; list_editor — an ordered list editor over an
-item's list, saved whole and validated by the server again), data sources (the
+item's list, saved whole and validated by the server again; query_table — a
+source summed in groups by FIXED queries, a group-by and a filter per dimension
+picked on screen, a bar per group: the code atlas source `code_files`, every
+tracked file placed once by platform, layer, feature, language and category,
+`playground/atlas.py`), data sources (the
 tab's own records, to-dos, today's events, counters, timers, saved plans and their applications: `spec.SOURCE_KEYS`)
 and actions (add / change / delete a record, add / tick a to-do, make a timer
 or a counter, start / stop a timer, press a counter up or down, preview /
