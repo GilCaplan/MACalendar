@@ -25,6 +25,7 @@ from assistant.db.schema import (
     _CREATE_COUNTER_PRESSES_TABLE,
     _CREATE_COUNTERS_TABLE,
     _CREATE_COURSES_TABLE,
+    _CREATE_DAY_OVERRIDES_TABLE,
     _CREATE_FILE_IMPORTS_TABLE,
     _CREATE_INDEXES,
     _CREATE_OCCASIONS_TABLE,
@@ -155,6 +156,7 @@ and the client-token lookups every area's creates share."""
             conn.execute(_CREATE_CATEGORY_IMPORTS_TABLE)
             conn.execute(_CREATE_OCCASIONS_TABLE)
             conn.execute(_CREATE_FILE_IMPORTS_TABLE)
+            conn.execute(_CREATE_DAY_OVERRIDES_TABLE)
             conn.execute(_CREATE_SAVED_PLANS_TABLE)
             conn.execute(_CREATE_PLAN_APPLICATIONS_TABLE)
             conn.execute(_CREATE_PLAN_APPLICATION_ITEMS_TABLE)

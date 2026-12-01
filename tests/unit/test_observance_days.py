@@ -29,8 +29,16 @@ YOM_KIPPUR = dt.date(2026, 9, 21)
 TZOM_GEDALIA = dt.date(2026, 9, 14)
 
 
+
+def _stored() -> dict:
+    """What is stored, in the old file's shape (rows since DEVQA Q99 step 3)."""
+    from assistant import observance as _ob
+    got = _ob.day_overrides()
+    return {"allow": sorted(d.isoformat() for d, v in got.items() if v == _ob.ALLOW),
+            "keep_off": sorted(d.isoformat() for d, v in got.items() if v == _ob.KEEP_OFF)}
+
 @pytest.fixture
-def store(tmp_path, monkeypatch):
+def store(tmp_path, monkeypatch, fresh_calendar):
     path = tmp_path / "observance_exceptions.json"
     monkeypatch.setattr(ob, "EXCEPTIONS_PATH", str(path))
     monkeypatch.delenv("MACALENDAR_OBSERVANCE", raising=False)
@@ -174,7 +182,7 @@ def test_the_q59_store_still_reads_as_allow(store):
     assert _verdict(SHABBAT) is None
     # the next write is in the new shape, and keeps them
     ob.set_day_override(CHOL, True)
-    assert json.loads(store.read_text()) == {"allow": ["2026-09-26", "2026-10-10"],
+    assert _stored() == {"allow": ["2026-09-26", "2026-10-10"],
                                              "keep_off": ["2026-09-29"]}
 
 
@@ -239,7 +247,7 @@ def test_days_route_round_trips_and_resets(client, store):
 
     row = client.put("/observance/days", json={"date": "2026-09-29", "kept_off": None}).get_json()
     assert row["kept_off"] is False and row["override"] is None
-    assert json.loads(store.read_text()) == {"allow": ["2026-10-03"], "keep_off": []}
+    assert _stored() == {"allow": ["2026-10-03"], "keep_off": []}
 
 
 @pytest.mark.parametrize("body", [
