@@ -273,7 +273,7 @@ class PlansDialog(QDialog):
     def _items(self) -> list[dict]:
         out = []
         for r in range(self.items_table.rowCount()):
-            def txt(c):
+            def txt(c, r=r):
                 cell = self.items_table.item(r, c)
                 return cell.text().strip() if cell else ""
             day = txt(0)
