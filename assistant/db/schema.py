@@ -573,6 +573,45 @@ CREATE TABLE IF NOT EXISTS file_imports (
 )
 """
 
+#: Saved plans (2026-12-01): named, reusable sets of events (and to-dos) put
+#: onto a week, a month or N days. `items` is JSON, validated by
+#: `plans.model.SavedPlan` on the way in and out. Rows, so a replica has them.
+_CREATE_SAVED_PLANS_TABLE = """
+CREATE TABLE IF NOT EXISTS saved_plans (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL DEFAULT '',
+    span       TEXT NOT NULL DEFAULT 'week',
+    span_days  INTEGER,
+    items      TEXT NOT NULL DEFAULT '[]',
+    notes      TEXT NOT NULL DEFAULT '',
+    created_at REAL,
+    updated_at REAL
+)
+"""
+
+#: One use of a saved plan: which plan, from which day. Its events and to-dos
+#: are listed in plan_application_items, so a whole applied week can be removed.
+_CREATE_PLAN_APPLICATIONS_TABLE = """
+CREATE TABLE IF NOT EXISTS plan_applications (
+    id         TEXT PRIMARY KEY,
+    plan_id    TEXT NOT NULL,
+    plan_name  TEXT NOT NULL DEFAULT '',
+    start_date TEXT NOT NULL,
+    repeat     INTEGER NOT NULL DEFAULT 1,
+    created_at REAL
+)
+"""
+
+_CREATE_PLAN_APPLICATION_ITEMS_TABLE = """
+CREATE TABLE IF NOT EXISTS plan_application_items (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id TEXT NOT NULL,
+    event_id       INTEGER,
+    todo_id        INTEGER
+)
+"""
+
 #: The schema this code writes, stamped into the file as `PRAGMA user_version`
 #: once every migration has run. Bump it with any migration you add. A file
 #: stamped HIGHER was written by newer code than this, which is worth a

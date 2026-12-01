@@ -2203,6 +2203,22 @@ plugin classes.
 schemas, so adding an action is one class; fuzzy title+date matching for
 targets; deletes clear context memory.
 
+### Saved plans: a named set of events put on a week or a month
+**What:** a plan is a named, reusable list of items (weekday or day of the
+month, time, title, category, notes, optionally a linked to-do), saved once and
+put onto any week, month or N days: "Sunday long run 06:00, Tuesday intervals,
+Thursday tempo 06:30". A preview shows each event and what it would overlap;
+applying makes ordinary events, linked by one application so the whole week can
+be taken back off; "repeat" applies it again the next weeks/months as separate
+events. Any kind of plan (workouts, meals, a festival): the kind is a word in
+the data, never code. Nothing is blocked: the events are the user's own.
+**Where:** `assistant/plans/` (`model.py` pydantic shapes, `apply.py`
+placement/preview/apply/remove, `routes.py` HTTP); rows in the calendar file
+(`saved_plans`, `plan_applications`, `plan_application_items`), so they reach
+the backup. JSON: `POST /plans` takes the same shape `GET /plans/<id>` gives,
+so a plan written or generated elsewhere is imported as is. The editors on the
+Mac and the phone come next.
+
 ### Task tags — a finite classification
 **A second tag** (DEVQA Q100, 2026-11-30): every task keeps its main tag as
 before; a second is added when another tag's OWN score (one-vs-rest, never
