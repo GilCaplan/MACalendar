@@ -39,6 +39,29 @@ sources, actions). It never carries code, a URL or a query.
 | Editing | desktop editor (T9e); the phone only renders | the plan |
 | AI generation | later (T9f), through `model_protocol`, schema-constrained, validated like any description | the plan |
 
+## Public machinery, private tabs (Gil, 2026-12-01)
+
+Every tab built with the playground is the user's own: its description is a
+row in their calendar file and never enters this repository, and neither do
+its records. The repository ships only the MACHINERY: the schema, the blocks,
+the sources and actions, the renderers and the editor. Tests and examples use
+invented tabs.
+
+So the block list grows by what the planned tabs need, each block generic and
+reviewed once, none of them naming a tab:
+
+| Block or source | For a tab that … |
+|---|---|
+| `text_pair`: two columns of text with a moving pointer | reads a text alongside a translation, one section a day |
+| `day_marks`: a done / not-done mark per day, like a training log | keeps a daily habit and shows its streak and gaps |
+| `table` grouped by a field, with `chart` | sums and compares numbers by category |
+| `date_picker`, an ordered `list` editor, a `preview` | builds something, previews it, then applies it |
+| `prompt_input`, `image_grid`, `card_stack`, `permission_gate` | searches the user's own photos (a native, permission-gated capability) |
+
+A source that reads something outside the calendar file (a folder the user
+picked, the photo library) is a declared capability with its own consent, as
+T9h describes, never a path in a description.
+
 ## Built in this order
 
 - **a. this record**, with the schema, the storage and the routes underneath it
