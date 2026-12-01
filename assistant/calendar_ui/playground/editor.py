@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import re
 import typing
 
@@ -45,6 +46,8 @@ from PyQt6.QtWidgets import (
 from assistant.calendar_ui.playground.panel import TabPanel
 from assistant.playground import spec as _spec
 from assistant.playground.client import TabClient, TabError
+
+logger = logging.getLogger(__name__)
 
 #: block type -> its pydantic model, read off the schema's union
 BLOCK_MODELS = {m.model_fields["type"].annotation.__args__[0]: m
@@ -256,6 +259,9 @@ class TabEditor(QDialog):
             self._listed = self._client.tabs(builtin=True)
         except TabError:
             self._listed = []
+        except Exception:                      # noqa: BLE001 - the editor still opens, on a new tab
+            logger.exception("the tab list could not be read")
+            self._listed = []
         self.open_box.blockSignals(True)
         self.open_box.clear()
         self.open_box.addItem(_NEW, None)
@@ -431,6 +437,9 @@ class TabEditor(QDialog):
         try:
             got = self._client.call("POST", "/tabs/preview", self._valid)
         except TabError:
+            return
+        except Exception:                      # noqa: BLE001 - a preview without data, never a crash
+            logger.exception("the preview could not be read")
             return
         self._preview_data = got.get("data") or {}
         self.preview.reload()
