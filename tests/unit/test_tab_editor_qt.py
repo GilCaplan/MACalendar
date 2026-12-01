@@ -182,3 +182,20 @@ def test_a_custom_tab_opens_in_the_editor_from_its_own_button(qapp, api, tabs):
     click(panel.findChild(QPushButton, "pg_edit_tab"))
     assert isinstance(host.editor, TabEditor) and host.editor.draft["label"] == "Packing"
     host.editor.close()
+
+
+def test_a_property_that_names_a_field_is_picked_from_the_tabs_fields(qapp, tabs):
+    ed = TabEditor(tabs)
+    ed.show()
+    type_into(ed, "name", "walks")
+    type_into(ed, "label", "Walks")
+    click(ed.add_field_btn)
+    type_into(ed, "key", "on")
+    ed.props.findChild(QComboBox, "prop_type").setCurrentText("date")
+    pick_block(ed, "day_marks")
+    box = ed.props.findChild(QComboBox, "prop_field")
+    assert [box.itemText(i) for i in range(box.count())] == ["", "on"]
+    box.setCurrentText("on")
+    assert status(ed) == "Ready to save."
+    assert ed.preview.findChild(QLabel, "pg_streak") is not None
+    ed.close()

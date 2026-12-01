@@ -48,6 +48,8 @@ CHOICES = {
     ("list", "source"): _spec.SOURCES, ("stat", "source"): _spec.SOURCES,
     ("form", "action"): ("rows.add", "todo.create"), ("button", "action"): ("rows.add", "todo.create"),
 }
+#: properties that name ONE of the tab's fields: picked from them, not typed
+FIELD_REFS = ("field", "left", "right", "group_by", "sum")
 BLANK = {"version": _spec.VERSION, "name": "", "label": "", "icon": "square.grid.2x2", "order": 900,
          "fields": [], "blocks": []}
 _ROOT, _FIELD, _BLOCK = "tab", "field", "block"
@@ -272,6 +274,8 @@ class TabEditor(QDialog):
     def _editor_kind(btype: str, key: str, f):
         if (btype, key) in CHOICES:
             return CHOICES[(btype, key)]
+        if key in FIELD_REFS and f.annotation is str:
+            return "fieldref"
         ann = f.annotation
         if typing.get_origin(ann) is typing.Literal:
             return typing.get_args(ann)
@@ -307,6 +311,13 @@ class TabEditor(QDialog):
                 w.setCurrentIndex(how.index(value))
             elif how:
                 target[key] = how[0]
+            w.currentTextChanged.connect(lambda t: put(t, True))
+        elif how == "fieldref":
+            w = QComboBox()
+            keys = [""] + [str(f.get("key", "")) for f in self.draft.get("fields", [])]
+            w.addItems(keys)
+            if value in keys:
+                w.setCurrentIndex(keys.index(value))
             w.currentTextChanged.connect(lambda t: put(t, True))
         elif how == "bool":
             w = QCheckBox()
