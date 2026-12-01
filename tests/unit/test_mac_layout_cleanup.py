@@ -74,7 +74,8 @@ def test_the_occasional_tools_are_one_labelled_menu(qapp):
     labels = {b.text() for b in bar.findChildren(QPushButton)}
     assert not labels & {"🔗", "🏷", "📖", "Import"}
     actions = [a.text() for a in win._more_menu.actions() if a.text()]
-    assert actions[:3] == ["Import events…", "Connected calendars…", "Tag suggestion history…"]
+    assert actions[:4] == ["Import events…", "Connected calendars…", "Saved plans…",
+                           "Tag suggestion history…"]
 
 
 def test_the_mini_calendars_weekday_row_follows_the_theme(qapp):
