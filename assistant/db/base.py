@@ -41,6 +41,8 @@ from assistant.db.schema import (
     _CREATE_TIMER_SESSIONS_TABLE,
     _CREATE_TIMERS_TABLE,
     _CREATE_TODOS_TABLE,
+    _CREATE_VOCAB_ENTRIES_TABLE,
+    _CREATE_VOCAB_SETTINGS_TABLE,
     _CREATE_WORKOUT_EXERCISES_TABLE,
     _CREATE_WORKOUT_PLAN_ITEMS_TABLE,
     _CREATE_WORKOUT_PLANS_TABLE,
@@ -160,6 +162,8 @@ and the client-token lookups every area's creates share."""
             conn.execute(_CREATE_SAVED_PLANS_TABLE)
             conn.execute(_CREATE_PLAN_APPLICATIONS_TABLE)
             conn.execute(_CREATE_PLAN_APPLICATION_ITEMS_TABLE)
+            conn.execute(_CREATE_VOCAB_ENTRIES_TABLE)
+            conn.execute(_CREATE_VOCAB_SETTINGS_TABLE)
             for stmt in _CREATE_INDEXES.strip().splitlines():
                 stmt = stmt.strip()
                 if stmt:

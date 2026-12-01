@@ -224,9 +224,10 @@ all four at a scratch directory *before* importing anything from `assistant`
 (the paths are read at import time, so a fixture is too late):
 
     MACALENDAR_DB  MACALENDAR_MEMORY_DB  MACALENDAR_VOCAB  MACALENDAR_CATEGORIES
-    (categories are rows in the calendar since DEVQA Q99; the env var names a
-    FILE that is taken in once, so a test that wants its own categories also
-    wants its own calendar: the `fresh_calendar` fixture)
+    (categories and the vocabulary are rows in the calendar since DEVQA Q99;
+    each env var names a FILE that is taken in once, so a test that wants its
+    own categories also wants its own calendar: the `fresh_calendar` fixture.
+    A VocabStore keeps its rows in the calendar.db BESIDE its file)
 
 **Three more joined them on 2026-09-10**, redirected by `conftest.py` alongside
 the rest:

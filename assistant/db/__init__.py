@@ -107,12 +107,13 @@ from assistant.db.timers import (
     open_presses,  # noqa: F401
 )
 from assistant.db.todos import TodosMixin
+from assistant.db.vocab import VocabMixin
 from assistant.db.workout import WorkoutMixin
 
 
 class CalendarDB(EventsMixin, LinksMixin, TodosMixin, TimersMixin, CourseworkMixin,
                  WorkoutMixin, SourcesMixin, ActivityMixin, CategoriesMixin,
-                 OccasionsMixin, PlansMixin, StoreBase):
+                 OccasionsMixin, PlansMixin, VocabMixin, StoreBase):
     """Thread-safe SQLite store for the user's calendar.db.
 
     The areas are mixins over one connection and one file (see the module
