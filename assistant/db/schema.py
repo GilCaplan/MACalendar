@@ -583,6 +583,28 @@ CREATE TABLE IF NOT EXISTS day_overrides (
 )
 """
 
+#: The personal vocabulary (DEVQA Q99 step 4): its words, in their order, and
+#: its settings (auto_correct, learn_aliases, threshold, onboarded, recent,
+#: and a version every save moves, so two processes see each other's changes).
+_CREATE_VOCAB_ENTRIES_TABLE = """
+CREATE TABLE IF NOT EXISTS vocab_entries (
+    word       TEXT PRIMARY KEY,
+    aliases    TEXT NOT NULL DEFAULT '[]',
+    hits       INTEGER NOT NULL DEFAULT 0,
+    added      REAL,
+    expands_to TEXT NOT NULL DEFAULT '',
+    label      TEXT NOT NULL DEFAULT '',
+    position   INTEGER NOT NULL DEFAULT 0
+)
+"""
+
+_CREATE_VOCAB_SETTINGS_TABLE = """
+CREATE TABLE IF NOT EXISTS vocab_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+)
+"""
+
 #: Saved plans (2026-12-01): named, reusable sets of events (and to-dos) put
 #: onto a week, a month or N days. `items` is JSON, validated by
 #: `plans.model.SavedPlan` on the way in and out. Rows, so a replica has them.

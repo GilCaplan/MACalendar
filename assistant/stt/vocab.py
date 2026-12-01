@@ -379,7 +379,8 @@ class Correction:
 
 
 class VocabStore:
-    """Thread-safe, file-backed vocabulary. Reloads if the file changes on disk."""
+    """Thread-safe vocabulary, stored as rows in calendar.db (DEVQA Q99 step 4).
+    Reloads when another process saves it."""
 
     def __init__(self, path: str | None = None) -> None:
         # RESOLVED AT CALL TIME, not bound as a default. `VOCAB_PATH` is read
@@ -403,26 +404,75 @@ class VocabStore:
         self.learn_aliases: bool = True
         self.threshold: float = DEFAULT_THRESHOLD
         self.onboarded: bool = False
-        self._mtime: float = -1.0
+        self._version: str | None = None
         self._load()
 
     # ---------------------------------------------------------------- I/O
 
-    def _load(self) -> None:
-        with self._lock:
-            try:
-                mtime = os.path.getmtime(self._path)
-            except OSError:
-                self._entries, self._recent, self._mtime = [], [], -1.0
-                return
-            if mtime == self._mtime:
-                return
+    def _db(self):
+        """The calendar this vocabulary is stored in (DEVQA Q99 step 4): the
+        `calendar.db` beside its old file, which for a user's own vocabulary
+        IS their calendar. The bound user's instance when it is that file."""
+        path = os.path.join(os.path.dirname(os.path.abspath(self._path)), "calendar.db")
+        from assistant.db import CalendarDB, get_db
+        try:
+            current = get_db()
+            if os.path.abspath(current.path) == path:
+                return current
+        except Exception:            # noqa: BLE001 - fall back to the file's own
+            pass
+        with _vocab_dbs_lock:
+            db = _vocab_dbs.get(path)
+            if db is None:
+                db = _vocab_dbs[path] = CalendarDB(path)
+            return db
+
+    def _take_in_file(self, db) -> None:
+        """The old vocab.json, taken in once when it appears or changes; never
+        written again. A replica never takes its own in: its words come from
+        the hub, and importing a stale local copy would overwrite them."""
+        try:
+            st = os.stat(self._path)
+        except OSError:
+            return
+        key, stamp = f"vocab:{os.path.abspath(self._path)}", f"{st.st_size}:{st.st_mtime_ns}"
+        if db.file_import_stamp(key) == stamp:
+            return
+        replica = False
+        try:
+            from assistant.config import load_config
+            replica = bool(load_config().sync.hub)
+        except Exception:            # noqa: BLE001
+            pass
+        if not replica:
             try:
                 with open(self._path, encoding="utf-8") as f:
                     data = json.load(f)
-            except Exception as e:  # corrupt file — don't crash the assistant
-                logger.warning("Vocab file unreadable (%s); starting empty", e)
-                data = {}
+                if isinstance(data, dict):
+                    # Through the entry's own reader, as the file was always
+                    # read: a hand-written entry gets its `added` once, here,
+                    # and a malformed one is dropped rather than stored.
+                    entries = []
+                    for d in data.get("entries") or []:
+                        try:
+                            e = VocabEntry.from_dict(d)
+                        except (TypeError, ValueError, AttributeError):
+                            continue
+                        if e.word:
+                            entries.append(e.to_dict())
+                    db.save_vocab_doc({**data, "entries": entries})
+            except (OSError, ValueError) as e:   # corrupt file: keep what is stored
+                logger.warning("Vocab file unreadable (%s); keeping the stored words", e)
+        db.set_file_import_stamp(key, stamp)
+
+    def _load(self) -> None:
+        with self._lock:
+            db = self._db()
+            self._take_in_file(db)
+            version = db.vocab_version()
+            if version == self._version:
+                return
+            data = db.vocab_doc() or {}
             self._entries = [VocabEntry.from_dict(d) for d in data.get("entries", [])]
             self._entries = [e for e in self._entries if e.word]
             self._phonetic_cache = None      # the word list just changed
@@ -431,12 +481,11 @@ class VocabStore:
             self.learn_aliases = bool(data.get("learn_aliases", True))
             self.threshold = float(data.get("threshold", DEFAULT_THRESHOLD))
             self.onboarded = bool(data.get("onboarded", False))
-            self._mtime = mtime
+            self._version = version
 
     def _save(self) -> None:
         self._phonetic_cache = None      # a word was added, edited or removed
         with self._lock:
-            os.makedirs(os.path.dirname(self._path), exist_ok=True)
             data = {
                 "auto_correct": self.auto_correct,
                 "learn_aliases": self.learn_aliases,
@@ -445,14 +494,7 @@ class VocabStore:
                 "entries": [e.to_dict() for e in self._entries],
                 "recent": self._recent[-RECENT_LIMIT:],
             }
-            tmp = self._path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, self._path)
-            try:
-                self._mtime = os.path.getmtime(self._path)
-            except OSError:
-                pass
+            self._version = self._db().save_vocab_doc(data)
 
     def reload(self) -> None:
         self._load()
@@ -1147,6 +1189,10 @@ _store_lock = threading.Lock()
 
 
 _user_stores: dict[str, VocabStore] = {}
+#: calendar.db per vocabulary folder, for a vocabulary that is not the bound
+#: user's own (a test's scratch file, a shared owner's).
+_vocab_dbs: dict = {}
+_vocab_dbs_lock = threading.Lock()
 
 
 def get_vocab() -> VocabStore:

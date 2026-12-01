@@ -183,8 +183,11 @@ def test_each_store_writes_only_the_bound_users_file(two):
         a_db = get_db().path
 
     assert a_db == str(_udir(a) / os.path.basename(os.environ["MACALENDAR_DB"]))
-    for name in ("vocab.json", "trace_bus.jsonl", "label_feedback.jsonl"):
+    for name in ("trace_bus.jsonl", "label_feedback.jsonl"):
         assert (_udir(a) / name).exists(), name
+    # the vocabulary is rows in A's own calendar now (DEVQA Q99 step 4)
+    with users.bind(a):
+        assert get_vocab()._db().path == a_db
 
     # A's own reads see A's rows — so the empty reads below are not hollow
     with users.bind(a):

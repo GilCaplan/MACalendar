@@ -458,8 +458,11 @@ def test_the_table_and_column_counts_are_current(all_prose):
     for name, text in all_prose.items():
         if "tables" not in text:
             continue
-        assert words.get(tables, str(tables)) in text or str(tables) in text, (
-            f"{name}: the database has {tables} tables")
+        # "N tables", not N anywhere: a bare 33 passed on a page that still
+        # said "33 tables" after the schema reached 35, because some other 35
+        # was on it.
+        assert (f"{words.get(tables, tables)} tables" in text
+                or f"{tables} tables" in text), f"{name}: the database has {tables} tables"
         if "EVENT ROW" in text:
             assert f"{events} COLUMNS" in text, f"{name}: an event row has {events} columns"
             assert words.get(todos, str(todos)) in text, f"{name}: a task row has {todos} columns"
