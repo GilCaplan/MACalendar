@@ -2,6 +2,7 @@
 
     python scripts/xcode_add.py MACalendar-iOS/Features/Thing/ThingView.swift [...]
     python scripts/xcode_add.py --check          # list .swift files the project misses
+    python scripts/xcode_add.py --resources      # bundle every folder in RESOURCE_FOLDERS
 
 `project.pbxproj` lists every source file FOUR times (a file reference, its
 folder group, a build file, the target's Sources phase), by hand-picked 24-hex
@@ -36,6 +37,15 @@ TARGETS = {
     "MACalendar-iOS": "MACalendar-iOS",
     "MACalendarUITests": "MACalendarUITests",
     "MACalendarWidgets": "MACalendarWidgets",
+}
+
+#: folders OUTSIDE the app's sources that the app bundles as they are (a
+#: folder reference: a file added to the folder ships with no project edit),
+#: path relative to `MACalendar-iOS/` -> the target that bundles it. Inside the
+#: app the folder keeps its own name: the built-in tabs' descriptions are read
+#: from `builtin/` (`PlaygroundStore`).
+RESOURCE_FOLDERS = {
+    "../assistant/playground/builtin": "MACalendar-iOS",
 }
 
 _START = re.compile(r"^\t+([0-9A-F]{24,32})(?: /\* (.*?) \*/)? = \{", re.M)
@@ -89,6 +99,44 @@ class Project:
                     if self.isa(ph) == "PBXSourcesBuildPhase":
                         return ph
         raise SystemExit(f"no Sources phase for target {target!r}")
+
+    def resources_phase(self, target: str) -> str:
+        for oid in self.objects:
+            if self.isa(oid) == "PBXNativeTarget" and self.field(oid, "name") == target:
+                for ph in re.findall(r"([0-9A-F]{24,32})", re.search(
+                        r"buildPhases = \((.*?)\);", self.objects[oid][1], re.S).group(1)):
+                    if self.isa(ph) == "PBXResourcesBuildPhase":
+                        return ph
+        raise SystemExit(f"no Resources phase for target {target!r}")
+
+    def bundled_folders(self, target: str) -> set[str]:
+        """The folder references `target` copies into its bundle, by path."""
+        out = set()
+        for b in self.phase_files(self.resources_phase(target)):
+            ref = (self.field(b, "fileRef") or "").split(" ")[0]
+            if ref in self.objects and self.field(ref, "lastKnownFileType") == "folder":
+                out.add(self.field(ref, "path"))
+        return out
+
+    def add_folder(self, rel: str, target: str) -> bool:
+        """Bundle the folder `rel` (relative to MACalendar-iOS/) into `target`
+        as a folder reference at the top of the project. False if it already is."""
+        if rel in self.bundled_folders(target):
+            return False
+        name = os.path.basename(rel.rstrip("/"))
+        q = f'"{rel}"' if re.search(r"[^\w./]", rel) else rel
+        ref = self._new_id("folder:" + rel)
+        self._insert_section("PBXFileReference", (
+            f"\t\t{ref} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = folder; "
+            f"name = {name}; path = {q}; sourceTree = SOURCE_ROOT; }};"))
+        self.__init__(self.text)
+        self._append_list(self.main_group(), "children", f"{ref} /* {name} */")
+        bf = self._new_id(f"build:{target}:" + rel)
+        self._insert_section("PBXBuildFile", (
+            f"\t\t{bf} /* {name} in Resources */ = {{isa = PBXBuildFile; fileRef = {ref} /* {name} */; }};"))
+        self.__init__(self.text)
+        self._append_list(self.resources_phase(target), "files", f"{bf} /* {name} in Resources */")
+        return True
 
     def phase_files(self, phase: str) -> list[str]:
         m = re.search(r"files = \((.*?)\);", self.objects[phase][1], re.S)
@@ -180,7 +228,8 @@ class Project:
 
 def missing(project: Project) -> list[str]:
     compiled = project.compiled()
-    out = []
+    out = [f"{rel} (folder, not bundled)" for rel, target in RESOURCE_FOLDERS.items()
+           if rel not in project.bundled_folders(target)]
     for folder, target in TARGETS.items():
         root = os.path.join(IOS, folder)
         for dirpath, _, files in os.walk(root):
@@ -197,6 +246,7 @@ def main(argv=None) -> int:
     ap.add_argument("files", nargs="*", help="paths relative to MACalendar-iOS/")
     ap.add_argument("--target", help="override the target the folder implies")
     ap.add_argument("--check", action="store_true", help="list .swift files the project misses")
+    ap.add_argument("--resources", action="store_true", help="bundle every folder in RESOURCE_FOLDERS")
     ap.add_argument("--project", default=PBXPROJ)
     a = ap.parse_args(argv)
     with open(a.project, encoding="utf-8") as f:
@@ -206,6 +256,14 @@ def main(argv=None) -> int:
         for g in gone:
             print("not compiled:", g)
         return 1 if gone else 0
+    if a.resources:
+        added = [rel for rel, target in RESOURCE_FOLDERS.items() if project.add_folder(rel, target)]
+        if added:
+            with open(a.project, "w", encoding="utf-8") as f:
+                f.write(project.text)
+        for rel in RESOURCE_FOLDERS:
+            print(("bundled  " if rel in added else "present  ") + rel)
+        return 0
     changed = [rel for rel in a.files if project.add(rel, a.target)]
     if changed:
         with open(a.project, "w", encoding="utf-8") as f:

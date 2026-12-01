@@ -9,7 +9,7 @@ struct PlaygroundTabView: View {
     @ObservedObject private var store = PlaygroundStore.shared
 
     var body: some View {
-        let view = store.views[name] ?? .null
+        let view = store.view(name)
         let tab = view["tab"]
         let data = view["data"]
         let fields = tab["fields"].array

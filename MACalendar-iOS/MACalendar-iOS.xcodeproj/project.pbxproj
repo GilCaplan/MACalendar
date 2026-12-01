@@ -167,6 +167,7 @@
 		D44588FF6CFED6893CB16AD8 /* PlaygroundStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2111F5A3235D16A2DF7D0F2F /* PlaygroundStore.swift */; };
 		BA55C7C7C15EF58544705FA3 /* PlaygroundBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */; };
 		1699A0AEF5943C63BFEAC6D4 /* PlaygroundTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */; };
+		21C325C814A17ACCB2D9505A /* builtin in Resources */ = {isa = PBXBuildFile; fileRef = D5C914FA53993A020E41B0C9 /* builtin */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -336,6 +337,7 @@
 		2111F5A3235D16A2DF7D0F2F /* PlaygroundStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundStore.swift; sourceTree = "<group>"; };
 		AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundBlocks.swift; sourceTree = "<group>"; };
 		B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundTabView.swift; sourceTree = "<group>"; };
+		D5C914FA53993A020E41B0C9 /* builtin */ = {isa = PBXFileReference; lastKnownFileType = folder; name = builtin; path = ../assistant/playground/builtin; sourceTree = SOURCE_ROOT; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -689,6 +691,7 @@
 				AB000001000000000000001A /* MACalendarUITests */,
 				AA000030000000000000001A /* Products */,
 				AA0000D100000000000000C1 /* Frameworks */,
+				D5C914FA53993A020E41B0C9 /* builtin */,
 			);
 			sourceTree = "<group>";
 		};
@@ -858,6 +861,7 @@
 			files = (
 				AA000010000000000000001A /* Assets.xcassets in Resources */,
 				AE0003010000000000000000 /* PrivacyInfo.xcprivacy in Resources */,
+				21C325C814A17ACCB2D9505A /* builtin in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
