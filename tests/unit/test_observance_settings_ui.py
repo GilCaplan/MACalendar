@@ -48,8 +48,16 @@ from tests.unit.test_event_defaults_ui import (  # noqa: E402,F401
 SUKKOT_WEEK = (dt.date(2026, 9, 20), dt.date(2026, 10, 3), "Sukkot")
 
 
+
+def _stored() -> dict:
+    """What is stored, in the old file's shape (rows since DEVQA Q99 step 3)."""
+    from assistant import observance as _ob
+    got = _ob.day_overrides()
+    return {"allow": sorted(d.isoformat() for d, v in got.items() if v == _ob.ALLOW),
+            "keep_off": sorted(d.isoformat() for d, v in got.items() if v == _ob.KEEP_OFF)}
+
 @pytest.fixture
-def store(tmp_path, monkeypatch):
+def store(tmp_path, monkeypatch, fresh_calendar):
     path = tmp_path / "observance_exceptions.json"
     monkeypatch.setattr(observance, "EXCEPTIONS_PATH", str(path))
     # The box shows the current week; pin it to Sukkot 2026 so the test does
@@ -155,7 +163,7 @@ def test_the_week_box_folds_open_and_flips_days_either_way(app, scratch, store):
     ]
     assert seen["tue_label"] == "Tue 29 Sep — Chol hamoed Succos  (changed)"
     assert seen["tue_bold"]
-    assert json.loads(store.read_text()) == {"allow": ["2026-10-03"], "keep_off": ["2026-09-29"]}
+    assert _stored() == {"allow": ["2026-10-03"], "keep_off": ["2026-09-29"]}
     assert observance.kept_off(dt.date(2026, 9, 29))
     assert not observance.kept_off(dt.date(2026, 10, 3))
 
@@ -236,7 +244,7 @@ def test_add_and_remove_days_and_switch_the_rule_off(app, scratch, store):
     assert seen["checked"] is False
 
     # The store the engine reads, in the new shape, and the switch in config.yaml.
-    assert json.loads(store.read_text()) == {"allow": [], "keep_off": ["2026-09-29"]}
+    assert _stored() == {"allow": [], "keep_off": ["2026-09-29"]}
     assert observance.day_overrides() == {dt.date(2026, 9, 29): "keep_off"}
     assert yaml.safe_load(scratch.read_text())["observance"]["enabled"] is False
 

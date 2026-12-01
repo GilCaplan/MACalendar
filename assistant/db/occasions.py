@@ -75,6 +75,23 @@ class OccasionsMixin:
                     " updated_at = excluded.updated_at",
                     tuple(d[c] for c in COLUMNS))
 
+    # -- the per-day switches (DEVQA Q60, rows since Q99 step 3) --------------------
+    def day_override_rows(self) -> dict[str, str]:
+        with self._conn() as conn:
+            rows = conn.execute("SELECT date, verdict FROM day_overrides").fetchall()
+        return {r[0]: r[1] for r in rows if r[1] in ("keep_off", "allow")}
+
+    def replace_day_overrides(self, overrides: dict[str, str]) -> None:
+        """Make the stored switches exactly `overrides` (ISO date -> verdict)."""
+        clean = {str(d)[:10]: v for d, v in (overrides or {}).items() if v in ("keep_off", "allow")}
+        with self._conn() as conn:
+            for (d,) in conn.execute("SELECT date FROM day_overrides").fetchall():
+                if d not in clean:
+                    conn.execute("DELETE FROM day_overrides WHERE date = ?", (d,))
+            for d, v in clean.items():
+                conn.execute("INSERT INTO day_overrides (date, verdict) VALUES (?, ?)"
+                             " ON CONFLICT(date) DO UPDATE SET verdict = excluded.verdict", (d, v))
+
     def file_import_stamp(self, key: str) -> str | None:
         with self._conn() as conn:
             r = conn.execute("SELECT stamp FROM file_imports WHERE key = ?", (key,)).fetchone()
