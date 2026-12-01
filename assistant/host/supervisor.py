@@ -166,7 +166,7 @@ class Stack:
             if path.stat().st_size > LOG_LIMIT:
                 path.replace(path.with_name(path.name + ".1"))
         except OSError:
-            pass
+            logger.debug("could not roll the console log over", exc_info=True)
         return open(path, "ab")
 
     def start(self, api: bool = True) -> list[str]:

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # module -> the handler types it had before the sweep (must be unchanged)
 MODULES = {
-    "assistant/host/supervisor.py": {"Exception": 3, "FileNotFoundError": 1, "OSError": 2,
+    "assistant/host/supervisor.py": {"Exception": 3, "FileNotFoundError": 1, "OSError": 3,
                                      "subprocess.TimeoutExpired": 2},
     "assistant/intent/rule_parser.py": {"Exception": 10, "ValueError": 7,
                                         "(ImportError, OSError)": 1, "(TypeError, ValueError)": 2,
@@ -33,7 +33,7 @@ MODULES = {
 # module -> how many `except ...: pass` it had (each must now be one debug call).
 # thinking_panel.py is not here: main fixes its two data-losing sites itself.
 SITES = {
-    "assistant/host/supervisor.py": 2,
+    "assistant/host/supervisor.py": 3,     # + the console log's roll-over (2026-12-01)
     "assistant/intent/rule_parser.py": 9,
     "assistant/calendar_ui/window.py": 7,     # 9 sites, 2 of them queue.Empty (exempt)
     "assistant/db/base.py": 6,
