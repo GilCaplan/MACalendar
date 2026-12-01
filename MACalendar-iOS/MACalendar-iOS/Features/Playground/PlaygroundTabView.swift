@@ -31,6 +31,10 @@ struct PlaygroundTabView: View {
                             act: { action, values, rowId in
                                 Task { await store.act(tab: name, action: action, values: values,
                                                        rowId: rowId, api: api) }
+                            },
+                            ask: { action, values, rowId, reload in
+                                await store.ask(tab: name, action: action, values: values, rowId: rowId,
+                                                reload: reload, api: api)
                             }))
                     }
                 }

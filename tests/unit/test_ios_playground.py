@@ -111,3 +111,16 @@ def test_the_phone_maps_every_named_action_the_schema_has():
     assert "TimelineView(.periodic(from: .now, by: 1))" in blocks, "a running clock ticks"
     assert 'case "timer.toggle", "counter.add"' in _src("PlaygroundStore.swift") or \
         'case "counter.add", "counter.subtract"' in _src("PlaygroundStore.swift")
+
+
+def test_the_phone_knows_every_source_that_applies_edits_or_confirms():
+    from assistant.playground.spec import APPLY_SOURCES, CONFIRM_ACTIONS, EDITABLE
+    src = _src("PlaygroundBlocks.swift")
+    for source, (preview, apply) in APPLY_SOURCES.items():
+        assert f'"{source}": ("{preview}", "{apply}")' in src
+    for source, ed in EDITABLE.items():
+        assert f'"{source}": "{ed["save"]}"' in src
+    for action in CONFIRM_ACTIONS:
+        assert f'"{action}"' in src.split("static let confirmFirst")[1].split("\n")[0]
+    assert "DatePicker(" in src and "confirmationDialog(" in src
+    assert "func ask(" in _src("PlaygroundStore.swift")

@@ -117,6 +117,12 @@ enum PlayAction {
         case "counter.add" where !r.isEmpty, "counter.subtract" where !r.isEmpty:
             return ("POST", "/counters/\(r)/press", ["delta": action == "counter.add" ? 1 : -1,
                                                       "pressed_at": ISO8601DateFormatter().string(from: Date())])
+        case "plan.preview" where !r.isEmpty, "plan.apply" where !r.isEmpty:
+            var body: [String: Any] = ["start": String((values["start"] as? String ?? "").prefix(10))]
+            if let n = values["repeat"] { body["repeat"] = n }
+            return ("POST", "/plans/\(r)/" + (action == "plan.preview" ? "preview" : "apply"), body)
+        case "plan.unapply" where !r.isEmpty: return ("DELETE", "/plans/applications/\(r)", nil)
+        case "plan.save" where !r.isEmpty: return ("PUT", "/plans/\(r)", values)
         default: return nil
         }
     }

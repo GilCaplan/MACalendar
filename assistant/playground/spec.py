@@ -31,6 +31,10 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "timers": {"title": ("text", "Title"), "today_seconds": ("duration", "Today"),
                "total_seconds": ("duration", "Total"), "earnings": ("money", "Earned"),
                "session_count": ("count", "Sessions")},
+    "plans": {"title": ("text", "Plan"), "kind": ("text", "Kind"), "span": ("text", "Span"),
+              "item_count": ("count", "Events")},
+    "plan_applications": {"title": ("text", "Plan"), "start_date": ("text", "From"),
+                          "repeat": ("count", "Times"), "events": ("count", "Events")},
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)
@@ -39,10 +43,26 @@ SOURCES = ("rows", *SOURCE_KEYS)
 ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "timers": ("timer.toggle",),
     "counters": ("counter.add", "counter.subtract"),
+    "plan_applications": ("plan.unapply",),
+}
+#: item actions a renderer asks a Yes for first: they take something off the calendar
+CONFIRM_ACTIONS = ("plan.unapply",)
+#: sources whose item can be PREVIEWED on a date and then APPLIED (the
+#: `apply` block): source -> (preview action, apply action)
+APPLY_SOURCES: dict[str, tuple[str, str]] = {"plans": ("plan.preview", "plan.apply")}
+#: sources whose item holds an ORDERED LIST a person edits in place (the
+#: `list_editor` block): the list's key, each entry's keys (kind, label), and
+#: the action that saves the item whole (the server validates it again)
+EDITABLE: dict[str, dict] = {
+    "plans": {"list": "items", "save": "plan.save", "keys": {
+        "day": ("text", "Day"), "start": ("text", "Start"), "end": ("text", "End"),
+        "title": ("text", "Title"), "category": ("text", "Category"), "location": ("text", "Location"),
+        "notes": ("text", "Notes"), "also_todo": ("bool", "Also a to-do")}},
 }
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
 ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle",
-           "timer.create", "counter.create", *(a for acts in ITEM_ACTIONS.values() for a in acts))
+           "timer.create", "counter.create", *(a for acts in ITEM_ACTIONS.values() for a in acts),
+           *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()))
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
 ADD_ACTIONS = ("rows.add", "todo.create", "timer.create", "counter.create")
@@ -329,11 +349,57 @@ class Cards(_Block):
         return self
 
 
-Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards,
-                  Field(discriminator="type")]
+class Apply(_Block):
+    """Pick an item of a source that can be applied (APPLY_SOURCES), a start
+    date on a date picker and how many times; Preview shows what it would
+    make and what each would overlap; Apply makes it."""
+    type: Literal["apply"]
+    source: str
+    label: str = ""
+    repeat: bool = True
+
+    @field_validator("source")
+    @classmethod
+    def _s(cls, v):
+        if v not in APPLY_SOURCES:
+            raise ValueError(f"apply reads one of: {', '.join(APPLY_SOURCES)}")
+        return v
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 60)
+
+
+class ListEditor(_Block):
+    """An ordered list editor: pick an item of an editable source (EDITABLE),
+    and edit its list in place: entries moved up and down, added, changed,
+    removed; Save sends the item whole through the source's save action."""
+    type: Literal["list_editor"]
+    source: str
+    show: list[str] = []
+
+    @field_validator("source")
+    @classmethod
+    def _s(cls, v):
+        if v not in EDITABLE:
+            raise ValueError(f"a list editor edits one of: {', '.join(EDITABLE)}")
+        return v
+
+    @model_validator(mode="after")
+    def _keys(self):
+        keys = EDITABLE[self.source]["keys"]
+        if any(k not in keys for k in self.show):
+            raise ValueError(f"its entries show only: {', '.join(keys)}")
+        return self
+
+
+Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
+                  | Apply | ListEditor, Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
-                    for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards))
+                    for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
+                              Apply, ListEditor))
 
 
 class TabSpec(BaseModel):
