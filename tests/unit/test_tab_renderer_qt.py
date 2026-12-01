@@ -1,0 +1,214 @@
+"""The Mac draws any valid tab description (T9b/c): each block a native
+widget, typed into and clicked like a person would; a block it does not know
+is a small note, never a crash; untrusted text is shown, never rendered; and
+custom tabs get a sidebar row after the built-in ones. Invented tabs only,
+served by the Flask test client, never the live API."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import Qt, QTimer  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import (  # noqa: E402
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from assistant.calendar_ui.playground import blocks  # noqa: E402
+from assistant.calendar_ui.playground.host import CustomTabs  # noqa: E402
+from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
+from assistant.playground.client import TabClient  # noqa: E402
+
+READING_LOG = {
+    "name": "reading_log", "label": "Reading log", "icon": "book.open",
+    "fields": [{"key": "title", "type": "text", "required": True},
+               {"key": "pages", "type": "number"},
+               {"key": "rating", "type": "choice", "choices": ["ok", "good", "great"]}],
+    "blocks": [{"type": "heading", "text": "What I read"},
+               {"type": "text", "text": "One line per book."},
+               {"type": "form", "id": "add", "fields": ["title", "pages"]},
+               {"type": "list", "id": "all", "show": ["title", "pages", "rating"],
+                "actions": ["rows.update", "rows.delete"]},
+               {"type": "stat", "id": "total", "label": "Pages", "measure": "sum", "field": "pages"},
+               {"type": "stat", "id": "books", "label": "Books", "measure": "count"}]}
+CHORES = {"name": "chores", "label": "Chores",
+          "blocks": [{"type": "form", "id": "new", "action": "todo.create", "submit": "Add chore"},
+                     {"type": "list", "id": "open", "source": "todos", "actions": ["todo.toggle"]},
+                     {"type": "button", "label": "Water the plants", "action": "todo.create",
+                      "values": {"title": "Water the plants"}}]}
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def api(fresh_calendar):
+    from assistant.api.server import create_app
+    return create_app().test_client()
+
+
+@pytest.fixture
+def tabs(api):
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    return TabClient(transport=go)
+
+
+def panel_for(spec, api, tabs) -> TabPanel:
+    assert api.put(f"/tabs/{spec['name']}", json=spec).status_code == 200
+    p = TabPanel(spec["name"], spec["label"], tabs, sync=True)
+    p.resize(600, 800)
+    p.show()                                  # laid out, so a click lands where a person's would
+    p.reload()
+    return p
+
+
+def texts(p) -> list[str]:
+    return [lab.text() for lab in p.findChildren(QLabel) if lab.text()]
+
+
+def click(w):
+    QApplication.processEvents()              # a redraw's layout lands before the click
+    QTest.mouseClick(w, Qt.MouseButton.LeftButton)
+
+
+def test_every_block_is_drawn_and_a_form_adds_a_record(qapp, api, tabs):
+    p = panel_for(READING_LOG, api, tabs)
+    assert {"What I read", "One line per book.", "Nothing here yet.", "Pages", "Books"} <= set(texts(p))
+    QTest.keyClicks(p.findChild(QLineEdit, "pg_input_title"), "A novel")
+    QTest.keyClicks(p.findChild(QLineEdit, "pg_input_pages"), "320")
+    click(p.findChild(QPushButton, "pg_submit"))
+    assert "A novel · 320" in texts(p)
+    assert [lab.text() for lab in p.findChildren(QLabel, "pg_stat_value")] == ["320", "1"]
+    assert p.findChild(QLineEdit, "pg_input_title").text() == ""          # cleared for the next one
+
+
+def test_a_refusal_is_shown_and_the_inputs_are_kept(qapp, api, tabs):
+    p = panel_for(READING_LOG, api, tabs)
+    QTest.keyClicks(p.findChild(QLineEdit, "pg_input_pages"), "many")
+    click(p.findChild(QPushButton, "pg_submit"))
+    note = p.findChild(QLabel, "pg_note")
+    assert not note.isHidden() and "required" in note.text()
+    assert p.findChild(QLineEdit, "pg_input_pages").text() == "many"
+
+
+def test_a_row_is_edited_and_deleted_from_its_own_buttons(qapp, api, tabs):
+    api.put("/tabs/reading_log", json=READING_LOG)
+    api.post("/tabs/reading_log/rows", json={"data": {"title": "A play", "pages": 90}})
+    p = panel_for(READING_LOG, api, tabs)
+
+    def fill():
+        dlg = next(w for w in QApplication.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible())
+        box = dlg.findChild(QLineEdit, "pg_edit_pages")
+        box.clear()
+        QTest.keyClicks(box, "95")
+        click(dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save))
+
+    edit = p.findChild(QPushButton, "pg_edit")
+    QApplication.processEvents()
+    QTimer.singleShot(0, fill)                # runs inside the dialog's own loop
+    QTest.mouseClick(edit, Qt.MouseButton.LeftButton)
+    assert "A play · 95" in texts(p)
+    click(p.findChild(QPushButton, "pg_delete"))
+    assert "Nothing here yet." in texts(p)
+    assert api.get("/tabs/reading_log/rows").get_json()["rows"] == []
+
+
+def test_to_dos_are_created_and_ticked_off_through_their_own_routes(qapp, api, tabs):
+    p = panel_for(CHORES, api, tabs)
+    QTest.keyClicks(p.findChild(QLineEdit, "pg_input_title"), "Sweep the porch")
+    click(p.findChild(QPushButton, "pg_submit"))
+    click(p.findChild(QPushButton, "pg_button"))
+    assert {"Sweep the porch", "Water the plants"} <= set(texts(p))
+    box = p.findChildren(QCheckBox, "pg_toggle")[0]
+    click(box)
+    done = [t for t in api.get("/todos?list=all&include_completed=true").get_json() if t.get("completed")]
+    assert len(done) == 1
+
+
+def test_an_unknown_block_is_a_note_and_the_rest_still_draws(qapp):
+    view = {"tab": {"name": "x", "label": "X", "fields": [],
+                    "blocks": [{"type": "hologram"}, {"type": "heading", "text": "Still here"}]},
+            "data": {}}
+    p = TabPanel("x", "X", TabClient(transport=lambda *a: (200, view)), sync=True)
+    p.reload()
+    assert p.findChild(QLabel, "pg_unknown") is not None
+    assert "hologram" not in " ".join(texts(p)) and "Still here" in texts(p)
+
+
+def test_untrusted_text_is_shown_as_text_never_rendered(qapp, api, tabs):
+    p = panel_for({**READING_LOG, "blocks": [{"type": "heading", "text": "<b>bold</b><img src=x>"}]}, api, tabs)
+    lab = next(lab for lab in p.findChildren(QLabel) if "<b>" in lab.text())
+    assert lab.textFormat() == Qt.TextFormat.PlainText
+
+
+class _Sidebar(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.lay = QVBoxLayout(self)
+
+    def add_nav(self, label, glyph):
+        btn = QPushButton("  " + label)
+        btn.setProperty("glyph", glyph)
+        self.lay.addWidget(btn)
+        return btn
+
+
+class _Window(QWidget):
+    """What CustomTabs uses of the calendar window."""
+
+    def __init__(self):
+        super().__init__()
+        self._panels = {"tasks": QWidget()}
+        self._stack = QStackedWidget()
+        self._sidebar = _Sidebar()
+        self._view_mode = "month"
+
+    def _set_view(self, mode):
+        self._view_mode = mode
+        if mode in self._panels:
+            self._stack.setCurrentWidget(self._panels[mode])
+
+    def _restyle_view_buttons(self):
+        pass
+
+
+def test_custom_tabs_get_a_row_after_the_built_ins_and_follow_the_list(qapp, api, tabs):
+    api.put("/tabs/reading_log", json=READING_LOG)
+    w = _Window()
+    host = CustomTabs(w, tabs, sync=True)
+    host.refresh()
+    btn = w._view_btn_reading_log
+    assert btn.text().strip() == "Reading log" and btn.property("glyph") == "book_open"
+    assert host.modes() == [("Reading log", "reading_log")]
+    click(btn)
+    assert w._view_mode == "reading_log" and w._stack.currentWidget() is w._panels["reading_log"]
+
+    api.put("/tabs/reading_log", json={**READING_LOG, "label": "Books read", "icon": "no.such.icon"})
+    host.refresh()
+    assert btn.text().strip() == "Books read" and btn.property("glyph") == "list"
+    api.delete("/tabs/reading_log")
+    host.refresh()
+    assert "reading_log" not in w._panels and w._view_mode == "month" and host.modes() == []
+
+
+def test_the_registry_is_one_class_per_block():
+    from assistant.playground import spec
+    named = {a.__args__[0] for a in (m.model_fields["type"].annotation for m in
+             (spec.Heading, spec.Text, spec.ListBlock, spec.Form, spec.Button, spec.Stat))}
+    assert named <= set(blocks.BLOCKS)

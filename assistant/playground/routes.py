@@ -6,7 +6,8 @@ nothing a description says is ever run: it is validated data.
     PUT    /tabs/<name>                  save it (validated; the body's name must match)
     DELETE /tabs/<name>                  delete it and every record it kept
     GET    /tabs/<name>/view             the description AND what each block reads, in one answer
-                                         (what a renderer draws, and what a phone caches offline)
+                                         (what a renderer draws, and what a phone caches offline);
+                                         a built-in's shipped description too (`catalog.py`)
     GET    /tabs/<name>/rows             its records
     POST   /tabs/<name>/rows             add one (checked against the tab's fields)
     PATCH  /tabs/<name>/rows/<id>        change some of its values
@@ -109,8 +110,9 @@ def register(app) -> None:
 
     @app.get("/tabs/<name>/view")
     def tabs_view(name: str):
+        from assistant.playground import catalog
         db = get_db()
-        spec = db.custom_tab(name)
+        spec = catalog.find(db, name)       # a built-in's shipped file, or the user's row
         return jsonify(view(db, spec)) if spec else _err("no such tab", 404)
 
     @app.get("/tabs/<name>/rows")

@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 #: The schema this code reads. A description with a higher version was written
 #: by a newer app; it is skipped with that reason rather than half-drawn.
@@ -211,10 +211,12 @@ class TabSpec(BaseModel):
 
     @field_validator("name")
     @classmethod
-    def _n(cls, v):
+    def _n(cls, v, info: ValidationInfo):
         if not _SLUG.match(str(v or "")):
             raise ValueError("a tab's name is lower-case letters, digits and _, starting with a letter")
-        if v in RESERVED:
+        # A built-in's own description ships with the app (`catalog.bundled`)
+        # and is validated with context {"builtin": True}; a user's never is.
+        if v in RESERVED and not (info.context or {}).get("builtin"):
             raise ValueError("that name belongs to a built-in tab")
         return v
 

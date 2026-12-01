@@ -542,6 +542,11 @@ class CalendarWindow(QMainWindow):
         self._timer_view = self._panels.get("timer")
         self._coursework_view = self._panels.get("coursework")
         self._workout_view = self._panels.get("workout")
+        # Tabs made from a description (T9): rows and panels after the
+        # built-in ones, kept in step with the list (calendar_ui/playground).
+        from assistant.calendar_ui.playground.host import CustomTabs
+        self._custom_tabs = CustomTabs(self)
+        self._custom_tabs.refresh()             # off the UI thread; drawn when it answers
         self._month_view.date_selected.connect(self._on_day_selected)
         self._month_view.date_double_clicked.connect(self._on_day_double_clicked)
         self._month_view.event_clicked.connect(self._on_event_clicked)
@@ -1072,7 +1077,8 @@ class CalendarWindow(QMainWindow):
                  ("Day", "day"), ("Agenda", "agenda")]
         modes += [(f.label, f.name) for f in _features.all_features()
                   if f.panel() is not None]
-        return modes
+        custom = vars(self).get("_custom_tabs")
+        return modes + (custom.modes() if custom is not None else [])
 
     def _on_panel(self) -> bool:
         """Is the current view a feature panel rather than a calendar view?
@@ -1126,8 +1132,9 @@ class CalendarWindow(QMainWindow):
         # folder, rather than a branch per panel here.
         if self._on_panel():
             feature = _features.get(self._view_mode)
+            panel = self._panels.get(self._view_mode)
             self._title_label.setText(
-                feature.label if feature else self._view_mode.title())
+                feature.label if feature else getattr(panel, "title", "") or self._view_mode.title())
             return
         if self._view_mode == "month":
             base = self._current_date.strftime("%B %Y")
@@ -1676,11 +1683,14 @@ class CalendarWindow(QMainWindow):
         One panel failing must not stop the others: a stale panel is a nuisance,
         a half-refreshed window is a bug report nobody can reproduce.
         """
-        for name, panel in getattr(self, "_panels", {}).items():
+        for name, panel in list(getattr(self, "_panels", {}).items()):
             try:
                 panel.reload()
             except Exception:                    # noqa: BLE001
                 logger.exception("panel %s failed to reload", name)
+        custom = vars(self).get("_custom_tabs")
+        if custom is not None:                   # a tab saved, renamed or deleted elsewhere
+            custom.refresh()
 
     def refresh_calendar(self) -> None:
         """Reload events from DB in all calendar views."""

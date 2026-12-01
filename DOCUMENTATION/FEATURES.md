@@ -336,10 +336,36 @@ name on every screen), Settings ▸ the server page ▸ Names, and a skippable
 token and stream never change. Names come from outside, so they are cleaned
 (no control or bidi characters, 64 max) and shown as plain text.
 
+## Tab playground: tabs made from a description
+
+**What.** A tab built from DATA instead of code (T9, `assistant/playground/DECISION.md`):
+a description names blocks (heading, text, list, form, button, stat), data
+sources (the tab's own records, to-dos, today's events, counters) and actions
+(add / change / delete a record, add / tick a to-do), from fixed lists. The
+user's tabs are rows in their calendar file and never enter the repository;
+built-in tabs will ship as description files (`playground/builtin/`) and
+retire their hand-built screens one by one. On the Mac each custom tab is a
+sidebar row after the built-in ones.
+
+**Where.** Schema `playground/spec.py`; store `db/playground.py`; routes
+`playground/routes.py` (`/tabs…`, one-call `/tabs/<name>/view`); the list of
+both kinds `playground/catalog.py`; the HTTP client every desktop renderer
+shares `playground/client.py` (hub first on a replica); Mac renderer
+`calendar_ui/playground/` (`blocks.py` the block registry, `panel.py` one tab,
+`host.py` the sidebar rows).
+
+**How.** A description is validated on the way in and on the way out; one
+that does not validate is skipped with its reason, and a block a client does
+not know is a one-line note, never a crash. Adding a block is one class and
+one `@block("name")` line in each renderer. Every text from a description or a
+record is drawn as plain text. Tests: `test_tab_playground.py`,
+`test_tab_catalog_client.py`, `test_tab_renderer_qt.py` (real clicks).
+
 ## The table
 
 | layer | feature | in one line | mainly lives in |
 |---|---|---|---|
+| hybrid | [Tab playground](#tab-playground-tabs-made-from-a-description) | tabs made from a description over shared blocks; the user's are data, not code | `assistant/playground/`, `calendar_ui/playground/` |
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
 | hybrid | [Device names](#device-names) | each machine by its own name; rename from Account or Settings | `device_identity.py`, `device_list.py`, `Hub.swift` |
 | backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |

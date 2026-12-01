@@ -331,6 +331,7 @@ Used by the rule parser (`_resolve_anaphora`) and by actions for "delete it",
 | View stack setup | `_build_ui` |
 | Top toolbar (calendar controls, More menu, user chip) | `_build_toolbar` |
 | Sidebar section list (Calendar, Tasks, Timer, Account…) | `_build_sidebar_nav` |
+| Custom tabs' rows and panels, after the built-ins | `_custom_tabs` (`calendar_ui/playground/host.py`) |
 | Lights the current view in toolbar + sidebar | `_restyle_view_buttons` |
 | Receives pipeline status, triggers refresh / view-switch | `_poll_status` (100 ms timer) → `_handle_status` |
 | Refreshes | `refresh_calendar`, `refresh_todos` |
@@ -449,6 +450,8 @@ ships its own routes; `assistant/features/CONVENTION.md` is how to add one
 | Calendar: `/events` list, get, `.ics`, edit, series delete | `features/calendar/routes.py` — `events_list`, `event_get`, `event_ics` |
 | Saved plans: shapes, placing on a week / month, preview, apply, take off, and "this week as a plan" (`/plans…`) | `plans/model.py` — `SavedPlan`, `PlanItem`; `plans/apply.py` — `placements`, `preview`, `apply`, `remove`, `current_use`; `plans/capture.py` — `from_calendar`; `plans/routes.py`; Mac `calendar_ui/plans_dialog.py` — `PlansDialog`; phone `Features/Calendar/PlansView.swift` |
 | Custom tabs, the tab playground (T9): the description schema, the routes, a tab's view | `playground/spec.py` — `TabSpec`, `check_row`, the SOURCES / ACTIONS whitelists; `playground/routes.py` — `view`; `playground/DECISION.md` |
+| Custom tabs: built-in description files and user rows as one list; the HTTP client and the named actions | `playground/catalog.py` — `bundled`, `find`; `playground/client.py` — `TabClient`, `request_for` |
+| Custom tabs on the Mac: the block registry, one tab as a panel, the sidebar rows | `calendar_ui/playground/blocks.py` — `BLOCKS`, `@block`, `make`; `panel.py` — `TabPanel`; `host.py` — `CustomTabs` |
 | Counter history grouped by day / week / month (`?group=`) | `features/timer/press_groups.py` — `group` |
 | Each kind of Jewish day and its colour (the whole-day tint) | `observance.py` — `day_kind`; colours in Settings (`calendar_ui/settings_dialog.py`) |
 | Tasks, Timer, Coursework, Workout, Teach | `features/<name>/routes.py` |
