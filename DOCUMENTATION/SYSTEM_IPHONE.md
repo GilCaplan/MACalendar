@@ -107,7 +107,8 @@ the Apple ID must be signed in to Xcode) and installs it with
     scripts/macalendar-autoreload.sh uninstall [--purge]
 
 **In the apps:** Settings ▸ Server ▸ "Keep the iPhone app installed", on the
-Mac and on the PC alike: on/off, every how many days (1–6, default 6), how
+Mac and on the PC alike, and on the phone in Settings ▸ Servers & logs ▸
+"Keep this app installed" (changing it there needs the admin signed in): on/off, every how many days (1–6, default 6), how
 often it checks (default 60 minutes), "Reinstall now", and when it last
 worked (`GET/PATCH /autoreload`, `POST /autoreload/now`; the PC's server asks
 the Mac it syncs with). A Mac that can build gets the agent at those defaults

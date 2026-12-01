@@ -98,6 +98,10 @@ NOT_QUEUEABLE = {
     "savePlan", "deletePlan", "previewPlan", "applyPlan", "removePlanApplication",
     # Writes nothing: reads this week into a draft for the editor now open.
     "capturePlan",
+    # The Mac's auto-reinstall settings (TASKS 66): a switch flipped offline
+    # and replayed hours later is stale, and "reinstall now" replayed later
+    # builds for nobody. Both say plainly when the hub is not reachable.
+    "setAutoreload", "autoreloadNow",
     # Flashcards. The inbox asks the Mac to read ITS OWN folder — nothing of the
     # phone's to deliver. Import and picture upload send a FILE, and the queue
     # holds JSON; both say in a sentence that they need the Mac.
