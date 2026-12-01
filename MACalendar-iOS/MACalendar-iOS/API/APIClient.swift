@@ -2367,6 +2367,14 @@ class APIClient: ObservableObject {
 
     /// Every tap on this counter, newest first. The server has served this
     /// since counters existed; nothing on the phone asked for it.
+    /// A counter's presses by day / week / month (the Mac groups them).
+    func counterPressGroups(_ id: Int, by: String) async -> [CounterPressGroup] {
+        guard let data = try? await request("/counters/\(id)/presses?group=\(by)"),
+              let r = try? JSONDecoder().decode(CounterPressGroupsResponse.self, from: data)
+        else { return [] }
+        return r.groups
+    }
+
     func counterPresses(_ id: Int) async -> [CounterPress] {
         guard let data = try? await rememberedGET("/counters/\(id)/presses"),
               let r = try? JSONDecoder().decode(CounterPressesResponse.self, from: data)

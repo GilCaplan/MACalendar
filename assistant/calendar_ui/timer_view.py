@@ -256,6 +256,11 @@ def _direction_combo(direction: str) -> QComboBox:
     return combo
 
 
+def _fmt_payout_amount(amount: float, currency: str = "ILS") -> str:
+    """An amount in the counter's currency, as the payout line writes it."""
+    return f"{_currency_symbol(currency)}{amount:,.2f}"
+
+
 def _fmt_payout(presses: list[dict], price_per_unit: float, currency: str = "ILS") -> str:
     """The payout label, or "" for a counter with no price and no priced press."""
     if price_per_unit <= 0 and not any(p.get("amount") is not None for p in presses):
@@ -1762,6 +1767,7 @@ class PressesPanel(QWidget):
         self._db = db
         self._currency = currency
         self._press_rows: dict[int, PressRow] = {}
+        self._group = ""                 # "" = every press; else day | week | month
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(24, 4, 4, 8)
@@ -1771,6 +1777,23 @@ class PressesPanel(QWidget):
         line.setFrameShape(QFrame.Shape.HLine)
         line.setObjectName("divider")
         outer.addWidget(line)
+
+        # Every press, or one row per day / week / month (Gil, 2026-12-01).
+        group_row = QHBoxLayout()
+        group_row.setContentsMargins(0, 4, 0, 2)
+        group_row.setSpacing(4)
+        self._group_buttons: dict[str, QPushButton] = {}
+        for key, words in (("", "All"), ("day", "Daily"), ("week", "Weekly"), ("month", "Monthly")):
+            b = QPushButton(words)
+            b.setObjectName(f"press_group_{key or 'all'}")
+            b.setCheckable(True)
+            b.setChecked(key == "")
+            b.setFixedHeight(22)
+            b.clicked.connect(lambda _c=False, k=key: self._set_group(k))
+            self._group_buttons[key] = b
+            group_row.addWidget(b)
+        group_row.addStretch()
+        outer.addLayout(group_row)
 
         self._rows_layout = QVBoxLayout()
         self._rows_layout.setContentsMargins(0, 4, 0, 0)
@@ -1786,6 +1809,44 @@ class PressesPanel(QWidget):
 
         self.reload()
 
+    def _set_group(self, key: str) -> None:
+        self._group = key
+        for k, b in self._group_buttons.items():
+            b.setChecked(k == key)
+        self.reload()
+
+    def _grouped_rows(self, presses: list[dict]) -> None:
+        """One read-only row per day / week / month: its dates, how many
+        presses, their net total and what they are worth."""
+        import datetime as _dt
+
+        from assistant.features.timer import press_groups
+        try:
+            from assistant.config import load_config
+            week_starts = load_config().ui.week_starts
+        except Exception:        # noqa: BLE001
+            week_starts = "sunday"
+        counter = next((c for c in self._db.get_counters(include_archived=True)
+                        if c["id"] == self._counter_id), None)
+        price = float((counter or {}).get("price_per_unit") or 0)
+        groups = press_groups.group(presses, self._group, week_starts,
+                                    amount_of=lambda p: counter_press_amount(p, price))
+        for g in groups:
+            a, b = _dt.date.fromisoformat(g["start"]), _dt.date.fromisoformat(g["end"])
+            if self._group == "day":
+                when = a.strftime("%a %-d %b %Y")
+            elif self._group == "week":
+                when = f"{a.strftime('%a %-d %b')} – {b.strftime('%a %-d %b %Y')}"
+            else:
+                when = a.strftime("%B %Y")
+            worth = f" · {_fmt_payout_amount(g['amount'], self._currency)}" if g["amount"] else ""
+            lbl = QLabel(f"{when} · {g['presses']} press{'es' if g['presses'] != 1 else ''}"
+                         f" · {g['total']:+d}{worth}")
+            lbl.setTextFormat(Qt.TextFormat.PlainText)
+            lbl.setObjectName("press_group_row")
+            lbl.setContentsMargins(0, 3, 0, 3)
+            self._rows_layout.addWidget(lbl)
+
     def reload(self) -> None:
         presses = list(reversed(self._db.get_counter_presses(self._counter_id)))  # newest first
         while self._rows_layout.count():
@@ -1793,6 +1854,9 @@ class PressesPanel(QWidget):
             if item.widget():
                 item.widget().deleteLater()
         self._press_rows.clear()
+        if presses and self._group:
+            self._grouped_rows(presses)
+            return
 
         if not presses:
             lbl = QLabel("No presses yet. Tap + or − on the counter, or add one manually.")

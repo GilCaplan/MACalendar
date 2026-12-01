@@ -446,7 +446,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/counters/<int:cid>/cashout` |  |
 | `GET` | `/counters/<int:cid>/payouts` |  |
 | `POST` | `/counters/<int:cid>/press` | One tap. `pressed_at` optional — WHEN it was tapped, if not now; |
-| `GET` | `/counters/<int:cid>/presses` |  |
+| `GET` | `/counters/<int:cid>/presses` | Every press, newest first; or `?group=day\|week\|month` for one row per |
 
 ## /counter_presses
 

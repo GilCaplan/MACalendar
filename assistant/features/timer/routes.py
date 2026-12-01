@@ -330,7 +330,26 @@ def counters_press(cid: int):
 
 @blueprint.get("/counters/<int:cid>/presses")
 def counters_presses(cid: int):
-    return jsonify({"presses": list(reversed(get_db().get_counter_presses(cid)))})
+    """Every press, newest first; or `?group=day|week|month` for one row per
+    day / week / month: its dates, how many presses, their net total and worth."""
+    db = get_db()
+    presses = db.get_counter_presses(cid)
+    by = (request.args.get("group") or "").strip().lower()
+    if not by:
+        return jsonify({"presses": list(reversed(presses))})
+    from assistant.features.timer import press_groups
+    if by not in press_groups.GROUPS:
+        return jsonify({"error": "group is day, week or month", "code": 400}), 400
+    counter = next((c for c in db.get_counters(include_archived=True) if c["id"] == cid), None)
+    price = float((counter or {}).get("price_per_unit") or 0)
+    try:
+        from assistant.config import load_config
+        week_starts = load_config().ui.week_starts
+    except Exception:            # noqa: BLE001 — no config: the default week
+        week_starts = "sunday"
+    from assistant.db import counter_press_amount
+    return jsonify({"group": by, "groups": press_groups.group(
+        presses, by, week_starts, amount_of=lambda p: counter_press_amount(p, price))})
 
 
 @blueprint.delete("/counter_presses/<int:pid>")
