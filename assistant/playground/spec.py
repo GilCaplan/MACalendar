@@ -1,0 +1,320 @@
+"""A custom tab, as DATA (T9; `DECISION.md`). A description names building
+blocks, data sources and actions from fixed lists and nothing else: no code,
+no URL, no query. A description that does not validate is never rendered.
+"""
+from __future__ import annotations
+
+import re
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+#: The schema this code reads. A description with a higher version was written
+#: by a newer app; it is skipped with that reason rather than half-drawn.
+VERSION = 1
+MAX_BLOCKS = 40
+MAX_FIELDS = 20
+MAX_CHOICES = 30
+_SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
+
+#: Where a block may READ from: this tab's own records, or a source the app
+#: already serves. Each is implemented once, in code (routes.py).
+SOURCES = ("rows", "todos", "events_today", "counters")
+#: What a block may DO. Nothing outside a tab's own rows is deleted.
+ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle")
+FIELD_TYPES = ("text", "number", "date", "bool", "choice")
+#: Built-in tabs' names: a custom tab may not take one.
+RESERVED = frozenset({"calendar", "tasks", "coursework", "workout", "timer", "teach", "account",
+                      "jude", "flashcards", "ranker", "settings", "plans"})
+
+
+def _line(v, limit: int) -> str:
+    """One line of plain text: no control characters, trimmed, capped."""
+    return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(v or "")).split())[:limit]
+
+
+class TabField(BaseModel):
+    key: str
+    label: str = ""
+    type: str = "text"
+    choices: list[str] = []
+    required: bool = False
+
+    @field_validator("key")
+    @classmethod
+    def _key(cls, v):
+        if not _SLUG.match(str(v or "")):
+            raise ValueError("a field key is lower-case letters, digits and _, starting with a letter")
+        return v
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, v):
+        return _line(v, 60)
+
+    @field_validator("type")
+    @classmethod
+    def _type(cls, v):
+        if v not in FIELD_TYPES:
+            raise ValueError("a field type is text, number, date, bool or choice")
+        return v
+
+    @field_validator("choices")
+    @classmethod
+    def _choices(cls, v):
+        if len(v) > MAX_CHOICES:
+            raise ValueError(f"at most {MAX_CHOICES} choices")
+        return [_line(c, 60) for c in v if _line(c, 60)]
+
+    @model_validator(mode="after")
+    def _choice_needs_choices(self):
+        if self.type == "choice" and not self.choices:
+            raise ValueError(f"{self.key}: a choice field lists its choices")
+        if not self.label:
+            self.label = self.key.replace("_", " ").capitalize()
+        return self
+
+
+class _Block(BaseModel):
+    id: str = ""
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, v):
+        return _line(v, 40)
+
+
+class Heading(_Block):
+    type: Literal["heading"]
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def _t(cls, v):
+        return _line(v, 120)
+
+
+class Text(_Block):
+    type: Literal["text"]
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def _t(cls, v):
+        return str(v or "")[:2000]
+
+
+class ListBlock(_Block):
+    type: Literal["list"]
+    source: str = "rows"
+    show: list[str] = []                 # which fields a row shows, in order
+    actions: list[str] = []              # per-row actions: rows.update, rows.delete, todo.toggle
+    limit: int = 100
+
+    @field_validator("source")
+    @classmethod
+    def _s(cls, v):
+        if v not in SOURCES:
+            raise ValueError("a list reads rows, todos, events_today or counters")
+        return v
+
+    @field_validator("actions")
+    @classmethod
+    def _a(cls, v):
+        bad = [a for a in v if a not in ("rows.update", "rows.delete", "todo.toggle")]
+        if bad:
+            raise ValueError("a list row may offer rows.update, rows.delete or todo.toggle")
+        return v
+
+    @field_validator("limit")
+    @classmethod
+    def _l(cls, v):
+        return max(1, min(int(v), 500))
+
+
+class Form(_Block):
+    type: Literal["form"]
+    action: str = "rows.add"
+    fields: list[str] = []               # keys of the tab's fields; [] = all of them
+    submit: str = "Add"
+
+    @field_validator("action")
+    @classmethod
+    def _a(cls, v):
+        if v not in ("rows.add", "todo.create"):
+            raise ValueError("a form adds a row (rows.add) or a to-do (todo.create)")
+        return v
+
+    @field_validator("submit")
+    @classmethod
+    def _s(cls, v):
+        return _line(v, 30) or "Add"
+
+
+class Button(_Block):
+    type: Literal["button"]
+    label: str
+    action: str
+    values: dict[str, str | int | float | bool] = {}
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 40)
+
+    @field_validator("action")
+    @classmethod
+    def _a(cls, v):
+        if v not in ("rows.add", "todo.create"):
+            raise ValueError("a button adds a row (rows.add) or a to-do (todo.create)")
+        return v
+
+
+class Stat(_Block):
+    type: Literal["stat"]
+    label: str
+    source: str = "rows"
+    measure: Literal["count", "sum"] = "count"
+    field: str = ""                      # for sum: a number field of the tab
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 60)
+
+    @field_validator("source")
+    @classmethod
+    def _s(cls, v):
+        if v not in SOURCES:
+            raise ValueError("a stat reads rows, todos, events_today or counters")
+        return v
+
+
+Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat, Field(discriminator="type")]
+
+
+class TabSpec(BaseModel):
+    version: int = VERSION
+    name: str
+    label: str
+    icon: str = "square.grid.2x2"
+    order: int = 900
+    fields: list[TabField] = []
+    blocks: list[Block] = []
+
+    @field_validator("version")
+    @classmethod
+    def _v(cls, v):
+        if int(v) > VERSION:
+            raise ValueError(f"written by a newer app (version {int(v)}; this one reads {VERSION})")
+        return int(v)
+
+    @field_validator("name")
+    @classmethod
+    def _n(cls, v):
+        if not _SLUG.match(str(v or "")):
+            raise ValueError("a tab's name is lower-case letters, digits and _, starting with a letter")
+        if v in RESERVED:
+            raise ValueError("that name belongs to a built-in tab")
+        return v
+
+    @field_validator("label")
+    @classmethod
+    def _lab(cls, v):
+        v = _line(v, 30)
+        if not v:
+            raise ValueError("a tab needs a label")
+        return v
+
+    @field_validator("icon")
+    @classmethod
+    def _icon(cls, v):
+        v = str(v or "")
+        if not re.match(r"^[a-z0-9.]{1,60}$", v):
+            raise ValueError("an icon is a symbol name, like square.grid.2x2")
+        return v
+
+    @field_validator("fields")
+    @classmethod
+    def _f(cls, v):
+        if len(v) > MAX_FIELDS:
+            raise ValueError(f"at most {MAX_FIELDS} fields")
+        keys = [f.key for f in v]
+        if len(keys) != len(set(keys)):
+            raise ValueError("two fields share a key")
+        return v
+
+    @field_validator("blocks")
+    @classmethod
+    def _b(cls, v):
+        if len(v) > MAX_BLOCKS:
+            raise ValueError(f"at most {MAX_BLOCKS} blocks")
+        return v
+
+    @model_validator(mode="after")
+    def _references_resolve(self):
+        """Every field a block names is one of the tab's, so a renderer never
+        meets a dangling name."""
+        keys = {f.key for f in self.fields}
+        types = {f.key: f.type for f in self.fields}
+        for b in self.blocks:
+            named = []
+            if isinstance(b, ListBlock) and b.source == "rows":
+                named = b.show
+            elif isinstance(b, Form) and b.action == "rows.add":
+                named = b.fields
+            elif isinstance(b, Button) and b.action == "rows.add":
+                named = list(b.values)
+            elif isinstance(b, Stat) and b.measure == "sum":
+                if b.source != "rows" or types.get(b.field) != "number":
+                    raise ValueError(f"{b.label}: a sum adds up a number field of this tab")
+            missing = [k for k in named if k not in keys]
+            if missing:
+                raise ValueError(f"a {b.type} block names fields this tab does not have: {', '.join(missing)}")
+            if isinstance(b, Form) and b.action == "rows.add" and not self.fields:
+                raise ValueError("a form that adds rows needs the tab to declare fields")
+        return self
+
+
+def check_row(spec: TabSpec, data: dict, *, partial: bool = False) -> dict:
+    """A record for this tab, checked against its fields: unknown keys
+    dropped, each value of its field's type, required ones present (unless
+    `partial`, for an update). ValueError says which field and why, never the value."""
+    if not isinstance(data, dict):
+        raise ValueError("a record is an object of field values")
+    out = {}
+    for f in spec.fields:
+        if f.key not in data:
+            if f.required and not partial:
+                raise ValueError(f"{f.label} is required")
+            continue
+        v = data[f.key]
+        if v is None or v == "":
+            if f.required:
+                raise ValueError(f"{f.label} is required")
+            out[f.key] = None
+            continue
+        if f.type == "text":
+            out[f.key] = str(v)[:2000]
+        elif f.type == "number":
+            if isinstance(v, bool):
+                raise ValueError(f"{f.label} is a number")
+            try:
+                out[f.key] = float(v) if "." in str(v) else int(v)
+            except (TypeError, ValueError):
+                raise ValueError(f"{f.label} is a number") from None
+        elif f.type == "date":
+            import datetime
+            try:
+                out[f.key] = datetime.date.fromisoformat(str(v)[:10]).isoformat()
+            except ValueError:
+                raise ValueError(f"{f.label} is a date, YYYY-MM-DD") from None
+        elif f.type == "bool":
+            if not isinstance(v, bool):
+                raise ValueError(f"{f.label} is true or false")
+            out[f.key] = v
+        else:
+            if str(v) not in f.choices:
+                raise ValueError(f"{f.label} is one of its choices")
+            out[f.key] = str(v)
+    return out

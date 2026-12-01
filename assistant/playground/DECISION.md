@@ -1,0 +1,59 @@
+# The tab playground — decision record (T9 / TASKS 73, part a)
+
+**The ask.** Tabs made from configuration over shared building blocks, so a new
+tab is mostly DATA, not a new folder of code (Gil, 2026-11-30: *"the
+playground exists to shrink the code … tabs are data, not code … sort of like
+having data in a database"*). Built-in tabs stay as they are; custom tabs are
+an addition.
+
+## How this is usually built
+
+Server-driven / config-driven UI is a well-worn pattern with three parts, in
+every version of it (Adaptive Cards, the "server-driven UI" systems large apps
+describe, form builders, low-code tools):
+
+1. a **declarative description** of a screen: JSON in a versioned schema;
+2. a **component registry**: the closed set of building blocks a description
+   may name, each implemented natively by every client;
+3. a **renderer** per platform that walks the description and draws those
+   native blocks, binding them to data the host provides.
+
+What separates the safe versions from the dangerous ones is that the
+description can only NAME things the app already has (components, data
+sources, actions). It never carries code, a URL or a query.
+
+## What we chose, and why
+
+| Question | Choice | Why |
+|---|---|---|
+| Format | JSON, validated by a pydantic model (`spec.py`), `version` field | pydantic is the project's typing tool already (Q99); JSON is what both clients read natively |
+| Where a tab lives | a ROW in the user's `calendar.db` (`custom_tabs`) | it replicates to the backup and reaches the phone like every other row; nothing about a user's tab reaches the repo (Gil, 2026-11-30) |
+| A tab's own records | one generic table, `tab_rows` (`tab`, a text id, JSON `data`, `position`) | a reading log, a packing list, a habit tracker need no new table and no migration; text ids never collide between machines |
+| Components | a fixed whitelist: `heading`, `text`, `list`, `form`, `button`, `stat` | start minimal (T9c); each one needs a PyQt and a SwiftUI implementation |
+| Data a block reads | a source NAMED from a whitelist: `rows` (this tab's own), `todos`, `events_today`, `counters` | no arbitrary endpoints; a source is code we review once |
+| What a block can do | an action NAMED from a whitelist: `rows.add`, `rows.update`, `rows.delete`, `todo.create`, `todo.toggle` | no destructive verbs beyond a tab's own rows; no URLs |
+| A field | `{key, label, type: text·number·date·bool·choice, choices?}` | a `rows` record is checked against its tab's fields on the way in |
+| An invalid description | skipped and logged, listed with its reason; the app keeps working | replaces "whatever does not compile is wrong" (T9d) |
+| Built-in tabs | stay declared in code; only their on/off switch travels | the phone must draw its tab bar on a train (features/base.py) |
+| Custom tabs offline | each device caches the description and its rows | the same offline rule, for data instead of code |
+| Editing | desktop editor (T9e); the phone only renders | the plan |
+| AI generation | later (T9f), through `model_protocol`, schema-constrained, validated like any description | the plan |
+
+## Built in this order
+
+- **a. this record**, with the schema, the storage and the routes underneath it
+  (`spec.py`, `db/playground.py`, `routes.py`), so the next parts have
+  something real to render.
+- **b/c.** the PyQt renderer, then the SwiftUI one, for the six blocks.
+- **d.** already true at the API (invalid → skipped with a reason); the
+  renderers add "a block they do not know is skipped, not a crash".
+- **e.** the desktop editor: a tree, a properties panel, a live preview, the JSON.
+- **f.** AI-assisted generation.
+- **g.** proof: rebuild Flashcards-lite and one other tab from descriptions,
+  with neutral sample data, and measure the code it saves (CODE_SIZE.md).
+
+## Not done here, on purpose
+
+No code in a description, ever: no expressions, no templates that run, no
+URLs. A block that needs logic the whitelist lacks gets a new reviewed
+component or source, never a way to say it inline.
