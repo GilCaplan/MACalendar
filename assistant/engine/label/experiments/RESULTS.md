@@ -779,3 +779,23 @@ a confident wrong label could silence a reminder and this should be re-read.
 one (the 2026-09-30 probe's 5-of-8 wrong were titles that would otherwise have
 been `Personal`, not right). Re-read on the user's own category corrections
 once there are a few hundred (`label/feedback.py`).
+
+## 2026-11-30 — task tags, first and second (TASKS 72c), `tag_board.py`
+
+**Dataset:** the 20k tier of `datasets/task_tags` (generated: the label first, the
+text from it), limited to the four shipped tags. **Not real proportions** (balanced;
+a real list was 80/127 Groceries). Test subjects are never seen in train.
+
+| metric | TRAIN (n=9,353; 351 subjects, 1,331 phrasings, 124 two-tag) | TEST (n=3,819; 144 subjects, 798 phrasings, 43 two-tag) |
+|---|---|---|
+| first tag right (shipped path: rules, then model) | 77.6% | 61.3% |
+| no tag | 14.3% | 28.6% |
+| rules answer / right when answering | 35.4% / 88.6% | 32.3% / 91.9% |
+| first tag right, Work | 46.0% | 15.3% |
+| second tag @0.6: added / precision / recall on two-tag rows | 433 / 82.9% / 62.1% | 107 / 52.3% / 0.0% |
+
+**Reading:** the learned tagger does not generalise to unseen subjects (first tag
+77.6 → 61.3%, Work 15.3% on test), and neither does the second tag (half the
+added tags wrong on test, no real two-tag row caught). The threshold, chosen on
+TRAIN, is not the lever: precision there moves 82.9% → 86.5% from 0.6 to 0.7.
+The model is: 72d retrains it, with this as the "before" on both splits.
