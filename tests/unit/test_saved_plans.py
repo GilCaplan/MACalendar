@@ -77,12 +77,13 @@ def test_a_clash_is_shown_before_anything_is_made(client, fresh_calendar):
     assert len(fresh_calendar.get_events_for_day(dt.date(2026, 12, 8))) == 1   # preview made nothing
 
 
-def test_a_month_plan_skips_a_day_the_month_lacks_and_says_so(client):
+def test_a_day_the_month_lacks_is_its_last_day(client):
+    """Gil, 2026-12-01: the 31st in November is the 30th, never skipped."""
     plan = _save(client, {"name": "Month end", "span": "month", "items": [
         {"day": 31, "title": "Review the month"}, {"day": 1, "title": "Plan the month"}]})
     prev = client.post(f"/plans/{plan['id']}/preview", json={"start": "2026-11-01", "repeat": 2}).get_json()
-    assert [i["date"] for i in prev["items"]] == ["2026-11-01", "2026-12-01", "2026-12-31"]
-    assert prev["skipped"] == ["Review the month: no day 31 between 2026-11-01 and 2026-11-30"]
+    assert [i["date"] for i in prev["items"]] == ["2026-11-01", "2026-11-30", "2026-12-01", "2026-12-31"]
+    assert prev["skipped"] == []
 
 
 def test_export_is_the_json_that_imports_it_again(client):
@@ -214,8 +215,8 @@ def test_a_start_day_a_short_month_lacks_falls_on_its_last_day(client):
         {"day": 31, "title": "Close the books"}]})
     prev = client.post(f"/plans/{plan['id']}/preview", json={"start": "2027-02-01", "repeat": 2}).get_json()
     assert prev["starts"] == "2027-02-28"
-    assert [i["date"] for i in prev["items"]] == ["2027-03-31"]
-    assert prev["skipped"] == ["Close the books: no day 31 between 2027-02-28 and 2027-03-30"]
+    assert [i["date"] for i in prev["items"]] == ["2027-02-28", "2027-03-31"]   # February's last day
+    assert prev["skipped"] == []
 
 
 @pytest.mark.parametrize("bad", [{"span": "week", "anchor": "someday"},
