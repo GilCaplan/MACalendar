@@ -91,6 +91,11 @@ NOT_QUEUEABLE = {
     # "Your Mac isn't reachable — try again when it is." Replayed later, a
     # refusal would land with the editor long closed. They fail LOUDLY instead.
     "saveOccasion", "deleteOccasion",
+    # Saved plans (T17) are the same: the Mac checks a plan, previews its
+    # clashes and books it, and the sheet waits for that answer. A preview is a
+    # question for now; an apply or removal replayed later would book or clear a
+    # week the user already looked away from. They fail loudly instead.
+    "savePlan", "deletePlan", "previewPlan", "applyPlan", "removePlanApplication",
     # Flashcards. The inbox asks the Mac to read ITS OWN folder — nothing of the
     # phone's to deliver. Import and picture upload send a FILE, and the queue
     # holds JSON; both say in a sentence that they need the Mac.

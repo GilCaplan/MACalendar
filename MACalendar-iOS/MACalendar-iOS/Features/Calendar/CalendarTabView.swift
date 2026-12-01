@@ -96,6 +96,8 @@ struct CalendarTabView: View {
     /// An event opened from outside the calendar (a task's "Open Event").
     @State private var openedEvent: CalendarEvent?
     @State private var showSearch = false
+    /// Saved plans (local plan T17): named sets of events put on a week or a month.
+    @State private var showPlans = false
 
     enum CalendarMode: String { case month, week, day }
 
@@ -291,8 +293,12 @@ struct CalendarTabView: View {
                             .accessibilityLabel("Search")
                         }
                         ToolbarItem(placement: .navigationBarTrailing) {
-                            Button("Today") {
-                                nav.show(Date())
+                            HStack {
+                                Button { showPlans = true } label: { Image(systemName: "list.bullet.rectangle") }
+                                    .accessibilityLabel("Saved plans")
+                                Button("Today") {
+                                    nav.show(Date())
+                                }
                             }
                         }
                     }
@@ -358,6 +364,7 @@ struct CalendarTabView: View {
                 onDismiss: { Task { await loadMonth() } }
             )
         }
+        .sheet(isPresented: $showPlans) { PlansView().environmentObject(api) }
         .sheet(isPresented: $showSearch) {
             SearchView(
                 onOpenEvent: { event in
