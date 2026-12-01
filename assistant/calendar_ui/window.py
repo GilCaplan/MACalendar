@@ -707,9 +707,9 @@ class CalendarWindow(QMainWindow):
         more.addAction("Connected calendars…", self._on_connected_calendars)
         # Named sets of events put on a week or a month (assistant/plans/).
         more.addAction("Saved plans…", self._on_plans)
+        more.addAction("Tag suggestion history…", self._on_tag_history)
         # A tab made from a description (T9): the editor, desktop only.
         more.addAction("New tab…", self._on_new_tab)
-        more.addAction("Tag suggestion history…", self._on_tag_history)
         more.addSeparator()
         # The QR code a phone scans to join this Mac (assistant/pairing/, Q69).
         more.addAction("Pair a phone or tablet…", self._on_pair_device)
