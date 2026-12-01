@@ -34,6 +34,19 @@ The log is STATE-based: whoever reads an entry reads the row as it is now.
 - **Push before pull, always.** A row edited here and not yet sent is skipped
   by a pull: the local edit goes up next and wins.
 
+## Commands made at the Mac go to the hub (one brain, 2026-12-01)
+
+The calendar window on a replica sends what is typed or said to the HUB's
+`/voice/text` whenever the hub can be connected to, exactly as the phone does,
+so every command is read, remembered and learned from in one place
+(`assistant/client_route.py`). The answer's trace is copied into the Mac's
+own trace bus for the HUD, naming the hub as its `server` so a thumbs up or
+down goes back there. Only when the hub cannot be CONNECTED to does the window
+use the Mac's own engine on the Mac's copy; a hub that took the command but
+whose answer was lost is reported, never resent (it may already have run). A
+different person signed in at the Mac stays on the Mac's engine: only the
+default user's calendar replicates.
+
 ## When the hub is away: the Mac stands in (DEVQA Q96)
 
 The phone keeps a second address. While the hub does not answer, it switches
