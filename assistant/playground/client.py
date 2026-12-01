@@ -1,0 +1,143 @@
+"""A renderer's way to the server (T9b): the tab list, a tab's view, and the
+named actions, as HTTP calls. No Qt here, so every desktop renderer and the
+editor share it, and it is testable against the Flask test client.
+
+**Which server.** One brain (Gil, 2026-12-01): on a replica (`sync.hub` set)
+a tab is read and written on the HUB, as the phone does, through
+`client_route.hub_for_commands`. When the hub could
+not be CONNECTED to, the call goes to this machine's own API instead: nothing
+was sent, and a tab's records are calendar rows that replicate, so a record
+added here reaches the hub with the next sync rather than drifting.
+
+**What a description can make it do.** Only the five named actions, each
+mapped here to one fixed route; a description never supplies a path or a URL.
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from urllib.parse import quote
+
+logger = logging.getLogger(__name__)
+
+AWAY = "The assistant isn't answering right now."
+
+
+class TabError(Exception):
+    """A sentence for the person: the server's own refusal, or that it is away."""
+
+
+def request_for(tab: str, action: str, values: dict | None = None,
+                row_id: str | int | None = None) -> tuple[str, str, dict | None]:
+    """(method, path, body) for a named action. ValueError for anything else."""
+    values = dict(values or {})
+    t = quote(str(tab), safe="")
+    rid = quote(str(row_id if row_id is not None else ""), safe="")
+    if action == "rows.add":
+        return "POST", f"/tabs/{t}/rows", {"data": values}
+    if action == "rows.update" and rid:
+        return "PATCH", f"/tabs/{t}/rows/{rid}", {"data": values}
+    if action == "rows.delete" and rid:
+        return "DELETE", f"/tabs/{t}/rows/{rid}", None
+    if action == "todo.create":
+        title = str(values.get("title") or "").strip()
+        if not title:
+            raise ValueError("A to-do needs a title.")
+        return "POST", "/todos", {"title": title, "source": "mac", "client_token": uuid.uuid4().hex}
+    if action == "todo.toggle" and rid:
+        return "PATCH", f"/todos/{rid}/toggle", {}
+    raise ValueError("not an action a tab may take")
+
+
+def _never_connected(e: Exception) -> bool:
+    """Refused, no route, no such host or a connect timeout: nothing was sent."""
+    import requests
+
+    from assistant.client_route import _never_connected as before_sending
+    return isinstance(e, requests.exceptions.ConnectTimeout) or (
+        isinstance(e, requests.exceptions.ConnectionError) and before_sending(e))
+
+
+class TabClient:
+    """`transport(method, path, body) -> (status, json)` replaces HTTP (tests)."""
+
+    def __init__(self, config=None, *, transport=None, timeout: float = 15) -> None:
+        self._config = config
+        self._transport = transport
+        self._timeout = timeout
+
+    # ------------------------------------------------------------ where
+    def targets(self) -> list[tuple[str, dict]]:
+        """[(base URL, headers)], the hub first when this machine is a replica."""
+        c = self._config
+        out = []
+        from assistant.client_route import hub_for_commands
+        hub = hub_for_commands(c) if c is not None else None
+        if hub:
+            key = getattr(getattr(c, "sync", None), "api_key", "") or ""
+            out.append((hub, {"X-API-Key": key} if key else {}))
+        api = getattr(c, "api", None)
+        port = getattr(api, "port", 8080) or 8080
+        key = getattr(api, "key", "") or ""
+        headers = {"X-API-Key": key} if key else {}
+        try:
+            from assistant.users import local_session
+            headers.update(local_session.headers())
+        except Exception:                      # noqa: BLE001 - one person, the default
+            logger.debug("no local session headers", exc_info=True)
+        out.append((f"http://127.0.0.1:{port}", headers))
+        return out
+
+    # ------------------------------------------------------------ calls
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        if self._transport is not None:
+            status, payload = self._transport(method, path, body)
+        else:
+            status, payload = self._http(method, path, body)
+        if status >= 400:
+            msg = payload.get("error") if isinstance(payload, dict) else ""
+            raise TabError(str(msg or f"The assistant answered {status}."))
+        return payload if isinstance(payload, dict) else {}
+
+    def _http(self, method: str, path: str, body):
+        import requests
+        last = None
+        for base, headers in self.targets():
+            try:
+                r = requests.request(method, base + path, json=body, headers=headers,
+                                     timeout=(3, self._timeout))
+            except requests.exceptions.RequestException as e:
+                if _never_connected(e):
+                    last = e
+                    continue                   # nothing was sent: the next server is safe
+                raise TabError(AWAY) from e
+            try:
+                return r.status_code, r.json()
+            except ValueError:
+                return r.status_code, {}
+        raise TabError(AWAY) from last
+
+    def tabs(self, *, builtin: bool = False) -> list[dict]:
+        """Every tab to list, bundled built-ins first (only with `builtin`,
+        while their descriptions sit behind a flag), then the user's from
+        GET /tabs. Each is the description plus `builtin`."""
+        out = []
+        if builtin:
+            from assistant.playground import catalog
+            out = [{**s.model_dump(), "builtin": True} for s in catalog.bundled()[0]]
+        have = {t["name"] for t in out}
+        for t in self.call("GET", "/tabs").get("tabs", []):
+            if isinstance(t, dict) and t.get("name") not in have:
+                out.append({**t, "builtin": False})
+        return out
+
+    def view(self, name: str) -> dict:
+        return self.call("GET", f"/tabs/{quote(name, safe='')}/view")
+
+    def act(self, tab: str, action: str, values: dict | None = None,
+            row_id: str | int | None = None) -> dict:
+        try:
+            method, path, body = request_for(tab, action, values, row_id)
+        except ValueError as e:
+            raise TabError(str(e)) from None
+        return self.call(method, path, body)

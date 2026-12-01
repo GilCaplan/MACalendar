@@ -1,0 +1,125 @@
+"""One tab drawn from its description (T9b): a FeaturePanel like the built-in
+ones, so the window reloads, themes and switches to it the same way.
+
+It reads GET /tabs/<name>/view — the description and what each block reads,
+in one answer — and draws the blocks in order through `blocks.make`. It acts
+only through the named actions (`client.request_for`), then reads the view
+again. The last view it drew stays on screen when the server is away, with a
+line saying so.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+
+from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+
+from assistant.calendar_ui.feature_panel import FeaturePanel
+from assistant.calendar_ui.playground import blocks
+from assistant.playground.client import TabError
+
+logger = logging.getLogger(__name__)
+
+
+class TabPanel(FeaturePanel):
+    _loaded = pyqtSignal(object, str)          # (view or None, error sentence)
+
+    def __init__(self, name: str, label: str, client, *, dark: bool = False,
+                 sync: bool = False) -> None:
+        super().__init__()
+        self.feature_name = name
+        self.title = label
+        self._client, self._dark, self._sync = client, dark, sync
+        self._view: dict | None = None
+        self._loaded.connect(self._on_loaded)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self._note = QLabel()
+        self._note.setObjectName("pg_note")
+        self._note.setWordWrap(True)
+        self._note.hide()
+        outer.addWidget(self._note)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._body = QWidget()
+        self._lay = QVBoxLayout(self._body)
+        self._lay.setContentsMargins(24, 16, 24, 16)
+        self._lay.setSpacing(10)
+        scroll.setWidget(self._body)
+        outer.addWidget(scroll, 1)
+
+    # ------------------------------------------------------------ contract
+    def reload(self) -> None:
+        if self._sync:
+            self._fetch()
+        else:
+            threading.Thread(target=self._fetch, daemon=True, name=f"tab-{self.feature_name}").start()
+
+    def apply_theme(self, dark: bool) -> None:
+        self._dark = dark
+        if self._view is not None:
+            self._draw(self._view)
+
+    # ------------------------------------------------------------ data
+    def _fetch(self) -> None:
+        try:
+            self._loaded.emit(self._client.view(self.feature_name), "")
+        except TabError as e:
+            self._loaded.emit(None, str(e))
+        except Exception:                      # noqa: BLE001 - a tab never takes the window down
+            logger.exception("tab %s could not be read", self.feature_name)
+            self._loaded.emit(None, "This tab could not be read.")
+
+    def _on_loaded(self, view, error: str) -> None:
+        self._say(error)
+        if view is not None:
+            self._view = view
+            self._draw(view)
+
+    def _say(self, sentence: str) -> None:
+        self._note.setText(sentence)
+        self._note.setVisible(bool(sentence))
+
+    def act(self, action: str, values: dict | None = None, row_id=None) -> bool:
+        """The one door a block acts through. False (and the reason shown)
+        when the server refused or is away."""
+        try:
+            self._client.act(self.feature_name, action, values, row_id)
+        except TabError as e:
+            self._say(str(e))
+            return False
+        self._say("")
+        self.reload()
+        return True
+
+    # ------------------------------------------------------------ drawing
+    def _draw(self, view: dict) -> None:
+        # Off the screen and out of the tree NOW (a redraw can come from a
+        # click inside the very block being replaced), deleted by Qt later;
+        # held until the next redraw so Python does not free one mid-signal.
+        retired = []
+        while self._lay.count():
+            item = self._lay.takeAt(0)
+            if item.widget() is not None:
+                w = item.widget()
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+                retired.append(w)
+        self._retired = retired
+        tab = view.get("tab") or {}
+        data = view.get("data") or {}
+        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark)
+        for i, spec in enumerate(tab.get("blocks") or []):
+            if not isinstance(spec, dict):
+                continue
+            try:
+                w = blocks.make(spec, data.get(spec.get("id") or str(i)) or {}, ctx)
+            except Exception:                  # noqa: BLE001 - one bad block, not a blank tab
+                logger.exception("tab %s: a block failed to draw", self.feature_name)
+                w = blocks.unknown(spec, ctx)
+            self._lay.addWidget(w)
+        self._lay.addStretch(1)
