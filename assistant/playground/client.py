@@ -76,6 +76,16 @@ def request_for(tab: str, action: str, values: dict | None = None,
             raise ValueError("Due is a date, YYYY-MM-DD.") from None
         return "POST", "/assignments", {"title": title[:200], "course_id": int(course), "due_date": due,
                                         "client_token": uuid.uuid4().hex}
+    if action in ("label.record", "label.retrain"):
+        kind = "task" if values.get("kind") == "task" else "event"
+        if action == "label.retrain":
+            return "POST", "/labels/retrain", {"kind": kind}
+        text, label = str(values.get("text") or "").strip(), str(values.get("label") or "").strip()
+        if not text or not label:
+            raise ValueError("A pick needs the item and its label.")
+        current = values.get("current")
+        return "POST", "/labels", {"kind": kind, "text": text[:500], "label": label[:80],
+                                   "current": str(current)[:80] if current else None}
     if action == "assignment.toggle" and rid:
         return "PATCH", f"/assignments/{rid}/toggle", {}
     # The instant goes WITH the request, as the phone's queued writes send it:

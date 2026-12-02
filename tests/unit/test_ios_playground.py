@@ -170,3 +170,9 @@ def test_forms_draw_the_inputs_the_server_sends_and_coursework_actions_route():
     assert 'tag(o["id"].string)' in blocks and 'case "assignment.toggle": return "Done"' in blocks
     for route in ('"/courses"', '"/assignments"', '"/assignments/\\(r)/toggle"'):
         assert route in models, route
+
+
+def test_the_pick_queue_and_the_label_routes():
+    blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
+    assert "struct PlayPickQueue" in blocks and '"the app guesses "' in blocks
+    assert '"/labels"' in models and '"/labels/retrain"' in models

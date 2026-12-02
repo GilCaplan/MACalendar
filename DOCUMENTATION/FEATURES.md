@@ -398,7 +398,11 @@ date and a Done button, courses with their open count, add a course, add an
 assignment with its course picked by name; a form for an app's own item draws
 the inputs its action declares, `spec.ADD_INPUTS`), then a first, read-only
 Workout (`workout.json`: this week's planned sessions, the latest logged
-workouts with their length and sets done, a count, the saved routines), each shown as a second row
+workouts with their length and sets done, a count, the saved routines), then
+Teach (`teach.json`: the labelling game as a `pick_queue`, one title at a time
+from the queue `/labels/next` builds, the categories as buttons, the guess
+after the title, Skip, Keep going, Learn again when due; it gives the Mac the
+game too), each shown as a second row
 "<label> (described)" beside the real screen only
 with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
 "Try the described tabs"; the descriptions ship inside the app, the repo's

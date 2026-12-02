@@ -1160,3 +1160,97 @@ class Flags(BlockView):
                     amount.setStyleSheet(f"color: {tone}; font-weight: 600;")
                 row.addWidget(amount)
                 self.lay.addLayout(row)
+
+
+@block("pick_queue")
+class PickQueue(BlockView):
+    """One item of a queue at a time: its text, the app's guess AFTER it (a
+    guess shown first anchors the answer), the options as buttons and Skip.
+    A pick runs the queue's action and moves on; at the end of the batch,
+    Keep going reads the next one, and Learn again shows once an answer said
+    enough picks arrived."""
+
+    def build(self):
+        self.index, self.taught, self.due = 0, 0, False
+        self.body = QVBoxLayout()
+        self.lay.addLayout(self.body)
+        self._draw()
+
+    def _clear(self):
+        def drop(layout):
+            while layout.count():
+                it = layout.takeAt(0)
+                if it.widget() is not None:
+                    it.widget().hide()
+                    it.widget().deleteLater()
+                elif it.layout() is not None:
+                    drop(it.layout())
+        drop(self.body)
+
+    def _button(self, text: str, name: str, slot) -> QPushButton:
+        b = QPushButton(text)
+        b.setObjectName(name)
+        b.clicked.connect(lambda _=False: slot())
+        return b
+
+    def _draw(self):
+        from PyQt6.QtWidgets import QGridLayout
+        self._clear()
+        items = [i for i in (self.data.get("items") or []) if isinstance(i, dict)]
+        if self.index >= len(items):
+            said = f"{self.taught} taught this round" if self.taught else "Nothing needs you right now"
+            end = plain(said)
+            end.setObjectName("pg_queue_end")
+            self.body.addWidget(end)
+            row = QHBoxLayout()
+            row.addWidget(self._button("Keep going", "pg_queue_more", self.more))
+            if self.due:
+                row.addWidget(self._button("Learn again", "pg_queue_again", self.again))
+            row.addStretch(1)
+            self.body.addLayout(row)
+            return
+        item = items[self.index]
+        prompt = plain(self.spec.get("prompt") or "What kind of thing is this?")
+        prompt.setStyleSheet(f"color: {self.ctx.muted};")
+        self.body.addWidget(prompt)
+        text = plain(str(item.get("text") or ""))
+        text.setObjectName("pg_queue_text")
+        text.setStyleSheet("font-size: 18px; font-weight: 600;")
+        self.body.addWidget(text)
+        if item.get("suggestion"):
+            guess = plain(f"the app guesses {item['suggestion']}")
+            guess.setStyleSheet(f"color: {self.ctx.muted};")
+            self.body.addWidget(guess)
+        grid = QGridLayout()
+        for n, option in enumerate(str(o) for o in (self.data.get("options") or [])):
+            grid.addWidget(self._button(option, "pg_queue_option", lambda o=option, i=item: self.pick(i, o)),
+                           n // 3, n % 3)
+        self.body.addLayout(grid)
+        self.body.addWidget(self._button("Skip, I'm not sure", "pg_queue_skip", self.skip))
+
+    def pick(self, item: dict, option: str):
+        if self.ctx.ask is None:
+            return
+        got = self.ctx.ask(self.data.get("pick") or "", {"kind": self.data.get("kind"), "text": item.get("text"),
+                                                          "current": item.get("current"), "label": option})
+        if got is None:
+            return
+        self.taught += 1
+        self.due = self.due or bool(got.get("retrain_due"))
+        self.skip()
+
+    def skip(self):
+        self.index += 1
+        self._draw()
+
+    def more(self):
+        got = self.ctx.ask("block.query", {}, self.spec.get("id") or "") if self.ctx.ask else None
+        if got is not None:
+            self.data, self.index = got, 0
+            self._draw()
+
+    def again(self):
+        got = self.ctx.ask(self.data.get("again") or "", {"kind": self.data.get("kind")}) if self.ctx.ask else None
+        if got is not None:
+            self.due = False
+            self._draw()

@@ -45,7 +45,14 @@ def get_db():
 
 @blueprint.get("/labels/next")
 def labels_next():
-    """Items worth labelling, hardest-first.
+    """Items worth labelling, hardest-first (`label_queue`)."""
+    kind = (request.args.get("kind") or "event").strip()
+    return jsonify(label_queue(kind, max(1, min(int(request.args.get("n") or 20), 100))))
+
+
+def label_queue(kind: str, want: int) -> dict:
+    """Items worth labelling, hardest-first; what /labels/next answers and the
+    Teach tab's described `pick_queue` reads.
 
     ACTIVE LEARNING, not a random sample. A tap is only worth something if
     the system could not already answer, so the queue is ordered by where it
@@ -63,8 +70,6 @@ def labels_next():
     from assistant.engine.label import feedback as _fb
     from assistant.engine.label.model import LabelModel
 
-    kind = (request.args.get("kind") or "event").strip()
-    want = max(1, min(int(request.args.get("n") or 20), 100))
     done = {t.lower() for t, _l in _fb.gold(kind)}
 
     db = get_db()
@@ -113,9 +118,8 @@ def labels_next():
                          "current": None, "suggestion": None})
 
     rows.sort(key=lambda r: r["rank"])
-    return jsonify({"kind": kind, "options": options, "items": rows[:want],
-                    "remaining": max(0, len(rows) - want),
-                    "labelled": len(done)})
+    return {"kind": kind, "options": options, "items": rows[:want],
+            "remaining": max(0, len(rows) - want), "labelled": len(done)}
 
 
 @blueprint.post("/labels")

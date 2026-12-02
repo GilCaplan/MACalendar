@@ -47,6 +47,7 @@ enum PlayBlocks {
         "period_grid": { AnyView(PlayPeriodGrid(ctx: $0)) },
         "time_chart": { AnyView(PlayTimeChart(ctx: $0)) },
         "flags": { AnyView(PlayFlags(ctx: $0)) },
+        "pick_queue": { AnyView(PlayPickQueue(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -952,6 +953,78 @@ struct PlayFlags: View {
                                              : x["tone"].string == "under" ? .green : .primary)
                     }
                     .accessibilityIdentifier("pg-flag")
+                }
+            }
+        }
+    }
+}
+
+/// One item of a queue at a time (the Mac's `blocks.PickQueue`): its text,
+/// the app's guess AFTER it, the options as buttons and Skip; at the end of a
+/// batch, Keep going, and Learn again once an answer said enough arrived.
+struct PlayPickQueue: View {
+    let ctx: PlayBlockContext
+    @State private var shown: PlayValue?
+    @State private var index = 0
+    @State private var taught = 0
+    @State private var due = false
+
+    private var data: PlayValue { shown ?? ctx.data }
+
+    private func pick(_ item: PlayValue, _ option: String) {
+        Task {
+            let values: [String: Any] = ["kind": data["kind"].string, "text": item["text"].string,
+                                         "current": item["current"].string, "label": option]
+            if let got = await ctx.ask(data["pick"].string, values, nil, false) {
+                taught += 1
+                due = due || got["retrain_due"].bool
+                index += 1
+            }
+        }
+    }
+
+    private func more() {
+        Task {
+            if let got = await ctx.ask("block.query", [:], ctx.block["id"].string, false) {
+                shown = got
+                index = 0
+            }
+        }
+    }
+
+    private func again() {
+        Task {
+            if await ctx.ask(data["again"].string, ["kind": data["kind"].string], nil, false) != nil { due = false }
+        }
+    }
+
+    var body: some View {
+        let items = data["items"].array
+        VStack(alignment: .leading, spacing: 10) {
+            if index < items.count {
+                let item = items[index]
+                Text(verbatim: ctx.block["prompt"].string.isEmpty ? "What kind of thing is this?"
+                     : ctx.block["prompt"].string).font(.footnote).foregroundColor(.secondary)
+                Text(verbatim: item["text"].string).font(.title3.weight(.semibold))
+                    .accessibilityIdentifier("pg-queue-text")
+                if !item["suggestion"].string.isEmpty {
+                    Text(verbatim: "the app guesses " + item["suggestion"].string)
+                        .font(.caption2).foregroundColor(.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 8)], spacing: 8) {
+                    ForEach(data["options"].array.map(\.string), id: \.self) { option in
+                        Button { pick(item, option) } label: {
+                            Text(verbatim: option).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                Button("Skip, I'm not sure") { index += 1 }.font(.footnote)
+            } else {
+                Text(verbatim: taught > 0 ? "\(taught) taught this round" : "Nothing needs you right now")
+                HStack {
+                    Button("Keep going") { more() }.buttonStyle(.bordered)
+                    if due { Button("Learn again") { again() }.buttonStyle(.borderedProminent) }
                 }
             }
         }

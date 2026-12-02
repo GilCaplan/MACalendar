@@ -12,7 +12,8 @@ nothing a description says is ever run: it is validated data.
                                          a built-in's shipped description too (`catalog.py`)
     POST   /tabs/<name>/blocks/<id>/query  a query_table re-read with the group-by and picks chosen
                                          on screen (fixed queries; only the block's own dimensions),
-                                         or a period_grid read for another month ({period: YYYY-MM})
+                                         or a period_grid read for another month ({period: YYYY-MM}),
+                                         or a pick_queue's next batch
     GET    /tabs/<name>/rows             its records (?set=<record set> for another of its sets;
                                          the same on the three below)
     POST   /tabs/<name>/rows             add one (checked against the tab's fields)
@@ -32,7 +33,7 @@ from pydantic import ValidationError
 
 from assistant.db import get_db
 from assistant.db.playground import set_key
-from assistant.playground.spec import ADD_INPUTS, EDITABLE, QUERY_SOURCES, SOURCE_KEYS, TabSpec, check_row
+from assistant.playground.spec import ADD_INPUTS, EDITABLE, QUERY_SOURCES, QUEUES, SOURCE_KEYS, TabSpec, check_row
 
 
 def _err(msg: str, code: int = 400):
@@ -431,12 +432,24 @@ def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
     return {"latest": latest, "sections": sections, "currency": spec.settings.currency}
 
 
+def _pick_queue(db, spec, b) -> dict:
+    """The next batch of the queue, hardest first, with its options and the
+    actions a pick and a re-learn run (the labelling game's own queue)."""
+    from assistant.features.teach.routes import label_queue
+    q = QUEUES[b.source]
+    got = label_queue(q["kind"], b.size)
+    return {"items": [{"id": i.get("id"), "text": str(i.get("text") or ""), "current": i.get("current"),
+                       "suggestion": i.get("suggestion")} for i in got["items"]],
+            "options": [str(o) for o in got["options"]], "remaining": got["remaining"],
+            "labelled": got["labelled"], "kind": q["kind"], "pick": q["pick"], "again": q["again"]}
+
+
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, button).
 RESOLVERS = {"form": _form, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
-             "time_chart": _time_chart, "flags": _flags}
+             "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue}
 
 
 def view(db, spec: TabSpec) -> dict:
@@ -500,9 +513,11 @@ def register(app) -> None:
         from assistant.playground import catalog
         spec = catalog.find(get_db(), name)
         b = next((x for x in (spec.blocks if spec else [])
-                  if x.type in ("query_table", "period_grid") and x.id == block_id), None)
+                  if x.type in ("query_table", "period_grid", "pick_queue") and x.id == block_id), None)
         if b is None:
             return _err("no such table", 404)
+        if b.type == "pick_queue":                     # the next batch
+            return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()
         if b.type == "period_grid":
             period = str(body.get("period") or "")
