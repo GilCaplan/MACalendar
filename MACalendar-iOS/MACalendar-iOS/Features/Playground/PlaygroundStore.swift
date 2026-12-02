@@ -162,6 +162,13 @@ final class PlaygroundStore: ObservableObject {
         await refreshView(tab, api: api)
     }
 
+    /// an app item's create, and the source whose cards show it at once
+    static let madeBy: [String: String] = ["todo.create": "todos", "timer.create": "timers",
+                                           "counter.create": "counters", "course.create": "courses",
+                                           "assignment.create": "assignments"]
+    /// ticks that take an item off the open list its cards show
+    static let goneWhenTicked: Set<String> = ["assignment.toggle", "todo.toggle"]
+
     /// answers queued while the Mac is away (the old Teach and Flashcards
     /// screens kept them on a train): the user's own labels and grades
     static let queuedWhenAway: Set<String> = ["label.record", "flashcard.review"]
@@ -201,7 +208,17 @@ final class PlaygroundStore: ObservableObject {
         for (i, b) in blocks.enumerated() where b["type"].string == "cards" {
             let key = b["id"].string.isEmpty ? String(i) : b["id"].string
             guard var block = data[key]?.object else { continue }
-            if PlayAction.deleteRoutes[action] != nil {     // a named delete: the card goes at once
+            // made away from the Mac: shown at once, with no id (so no buttons) until it answers
+            if let source = Self.madeBy[action], b["source"].string == source, !b["archived"].bool {
+                let title = "\(values["title"] ?? "")".trimmingCharacters(in: .whitespaces)
+                if !title.isEmpty {
+                    block["items"] = .arr([.obj(["id": .str(""), "title": .str(title)])] + (block["items"]?.array ?? []))
+                    data[key] = .obj(block)
+                }
+                continue
+            }
+            if PlayAction.deleteRoutes[action] != nil || Self.goneWhenTicked.contains(action) {
+                // a named delete, or a tick that takes an item off an open list: the card goes at once
                 block["items"] = .arr((block["items"]?.array ?? []).filter { $0["id"].string != rowId })
                 data[key] = .obj(block)
                 continue

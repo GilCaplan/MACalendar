@@ -240,3 +240,10 @@ def test_coursework_gaps_route_and_draw_on_the_phone():
     assert 'if k == "partners"' in models and '"number"' in models.split("static let texts")[1].split("\n")[0]
     assert "static func due(" in blocks and 'Delete all \\(c.count) completed assignment' in blocks
     assert '"course.clear_completed": "done"' in blocks
+
+
+def test_an_app_item_made_or_ticked_offline_shows_at_once():
+    store = _src("PlaygroundStore.swift")
+    assert '"course.create": "courses"' in store and '"assignment.create": "assignments"' in store
+    assert 'static let goneWhenTicked: Set<String> = ["assignment.toggle", "todo.toggle"]' in store
+    assert 'block["items"] = .arr([.obj(["id": .str(""), "title": .str(title)])]' in store
