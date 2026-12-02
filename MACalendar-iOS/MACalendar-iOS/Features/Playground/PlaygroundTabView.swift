@@ -56,6 +56,21 @@ struct PlaygroundTabView: View {
             }
             }
             .refreshable { await store.refreshView(name, api: api) }
+            // A fetch that failed while the hub was restarting left the tab stale:
+            // reload when it comes back, as the hand-built Tasks screen did.
+            .onReceive(api.$refreshTick) { _ in Task { await store.refreshView(name, api: api) } }
+            // Tasks kept its voice button when it became a description; a command
+            // that wrote a to-do reloads the tab (iOS reloads only what changed).
+            .overlay(alignment: .bottom) {
+                if name == "tasks" {
+                    VoiceButton(onRefresh: { refresh in
+                        if refresh == "todos" || refresh == "both" {
+                            Task { await store.refreshView(name, api: api) }
+                        }
+                    })
+                    .padding(.bottom, 24)
+                }
+            }
             .navigationTitle(Text(verbatim: tab["label"].string.isEmpty ? name : tab["label"].string))
         }
         .task { await store.refreshView(name, api: api) }

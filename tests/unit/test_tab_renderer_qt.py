@@ -240,8 +240,12 @@ def test_the_reading_blocks_draw_and_a_day_is_marked_by_clicking_it(qapp, api, t
     assert pair[1].textFormat() == Qt.TextFormat.PlainText
 
 
-def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs):
+def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs, monkeypatch):
     import types
+    # The twin mechanism, shown on Tasks (the richest description). Tasks itself
+    # retired its hand-built screen, so it is pinned un-retired for this test.
+    from assistant.playground import catalog
+    monkeypatch.setattr(catalog, "RETIRED", catalog.RETIRED - {"tasks"})
     w = _Window()
     w._config = types.SimpleNamespace(playground=types.SimpleNamespace(builtin_descriptions=False))
     host = CustomTabs(w, tabs, sync=True)
