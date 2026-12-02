@@ -476,6 +476,8 @@ record is drawn as plain text. Tests: `test_tab_playground.py`,
 The editor reads the block types and each one's properties off `spec.py`
 (`editor.BLOCK_MODELS`), so a block added to the schema is editable at once.
 
+**Books on this phone.** The texts folder stays on the hub; `GET /library?q=` searches it by name (the work before its commentaries) and `GET /library/<lang>/<work>` sends one work. The phone's Settings ▸ Books on this phone gets and removes works (`LibraryStore`), offers the works its tabs read first, and a daily reading whose works are all kept is drawn from them on the phone, moving on without the hub.
+
 ## The table
 
 | layer | feature | in one line | mainly lives in |

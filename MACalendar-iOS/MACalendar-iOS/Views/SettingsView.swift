@@ -124,6 +124,8 @@ struct SettingsView: View {
                 row("Notifications", "bell.badge", .red,
                     settings.remindersEnabled ? "Morning summary on" : "Off") { notificationsPage }
                 row("Tabs", "square.grid.2x2", .teal, tabsSummary) { tabsPage }
+                row("Books on this phone", "books.vertical", .brown,
+                    LibraryStore.shared.kept.isEmpty ? "None" : "\(LibraryStore.shared.kept.count)") { LibraryView() }
               }
             } header: { FoldHeader("Notifications & tabs") }
 
@@ -270,6 +272,7 @@ struct SettingsView: View {
         case .calendars:     ConnectedCalendarsView()
         case .notifications: notificationsPage
         case .tabs:          tabsPage
+        case .books:         LibraryView()
         case .voice:         voicePage
         case .review:        AssistantReviewView()
         case .vocabulary:    VocabularyView()
@@ -1709,7 +1712,7 @@ private struct ConnectionStatusCard: View {
 /// every page a row opens can be found, and every entry opens a real page.
 enum SettingsSearch {
     enum Page: CaseIterable {
-        case appearance, events, tasks, hebrew, occasions, colours, calendars, notifications, tabs
+        case appearance, events, tasks, hebrew, occasions, colours, calendars, notifications, tabs, books
         case voice, review, vocabulary, lexicon, tips, howItRuns, yourMac, servers, egg, account
 
         var name: String {
@@ -1723,6 +1726,7 @@ enum SettingsSearch {
             case .calendars: return "Connected calendars"
             case .notifications: return "Notifications"
             case .tabs: return "Tabs"
+            case .books: return "Books on this phone"
             case .voice: return "Voice & recording"
             case .review: return "Review commands"
             case .vocabulary: return "Vocabulary"
@@ -1747,6 +1751,7 @@ enum SettingsSearch {
             case .calendars: return "calendar.badge.plus"
             case .notifications: return "bell.badge"
             case .tabs: return "square.grid.2x2"
+            case .books: return "books.vertical"
             case .voice: return "waveform"
             case .review: return "checkmark.bubble"
             case .vocabulary: return "character.book.closed"
@@ -1769,6 +1774,7 @@ enum SettingsSearch {
             case .calendars: return .green
             case .notifications: return .red
             case .tabs: return .teal
+            case .books: return .brown
             case .voice, .review, .vocabulary, .lexicon: return .purple
             case .tips: return .yellow
             case .howItRuns: return .blue
@@ -1824,6 +1830,7 @@ enum SettingsSearch {
         ("Allow notifications", .notifications, "permission ios notifications off"),
 
         ("Tabs", .tabs, "show hide tab bar sections"),
+        ("Books on this phone", .books, "library texts download offline reading sefer"),
 
         ("Voice & recording", .voice, "microphone mic voice"),
         ("Speak replies aloud", .voice, "tts talk back read out sound"),
