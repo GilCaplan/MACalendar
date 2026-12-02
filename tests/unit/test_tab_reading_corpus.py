@@ -115,3 +115,50 @@ def test_then_names_works_never_paths_and_a_missing_one_says_which():
         _block(then=["../secret"])
     got = reading.today(pathlib.Path("/nonexistent"), _block(then=["Nowhere"]), 0)
     assert got["items"] == []
+
+
+def _write(root, work, lines):
+    for lang in ("en", "xx"):
+        d = root / lang / "G"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{work}.md").write_text("".join(f"[{work} {ref}] {lang} {ref}\n" for ref in lines), encoding="utf-8")
+
+
+def test_a_work_numbered_by_passage_alone_reads_one_passage_a_day(tmp_path):
+    _write(tmp_path, "Flat", ["1", "2", "3"])
+    b = _block(work="Flat")
+    got = reading.today(tmp_path, b, 0, now=datetime.datetime(2030, 1, 2, 9))
+    assert [(i["id"], i["data"]["en"]) for i in got["items"]] == [("2:1", "en 2")]
+    assert got["heading"] == "2 of 3"
+
+
+def test_begin_starts_mid_work_and_daf_numbering_names_amudim(tmp_path):
+    _write(tmp_path, "Tractate", ["3:1", "4:1", "5:1", "6:1"])
+    b = _block(work="Tractate", numbering="daf", begin="2b")
+    day = lambda d: reading.today(tmp_path, b, 0, now=datetime.datetime(2030, 1, d, 9))  # noqa: E731
+    assert day(1)["heading"] == "2b of 4" and day(1)["items"][0]["data"]["en"] == "en 4:1"
+    assert day(2)["heading"] == "3a of 4"
+    assert day(4)["finished"]
+    assert reading.today(tmp_path, _block(work="Tractate", begin="5"), 0,
+                         now=datetime.datetime(2030, 1, 1, 9))["items"][0]["data"]["en"] == "en 5:1"
+    missing = reading.today(tmp_path, _block(work="Tractate", begin="9"), 0, now=datetime.datetime(2030, 1, 1, 9))
+    assert missing["items"] == [] and "9 is not a chapter of Tractate" in missing["heading"]
+
+
+def test_a_reading_that_moves_by_the_date_must_name_its_start():
+    with pytest.raises(Exception, match="start date"):
+        _block(start="")
+    assert _block(start="", on_missed="wait").start == ""            # waits on marks: no date needed
+    with pytest.raises(Exception, match="begin"):
+        _block(begin="chapter two")
+
+
+def test_the_parity_cases_cover_every_shape_and_build():
+    """The phone's ReadingDay.swift is held to these on a Mac
+    (scripts/reading_parity.py); here, that they still build and differ."""
+    from scripts import reading_parity
+    got, flat = reading_parity.cases()
+    assert len(got) == len(reading_parity.BLOCKS) * len(reading_parity.NOWS)
+    headings = {c["expect"]["heading"] for c in got}
+    assert {"2a of 4", "Finished: all 3 read.", "9 is not a chapter of Code, Laws A."} <= headings
+    assert any(h.startswith("Flat Book") for h in headings)

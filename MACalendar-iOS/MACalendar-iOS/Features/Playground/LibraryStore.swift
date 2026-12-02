@@ -95,76 +95,13 @@ final class LibraryStore: ObservableObject {
 
     // MARK: - a daily reading, drawn here
 
-    /// [(section, [(passage number, text)])] of a kept work, in file order.
-    private func sections(_ name: String, _ lang: String) -> [(String, [(String, String)])]? {
-        guard let text = try? String(contentsOf: fileURL(name, lang), encoding: .utf8) else { return nil }
-        var out: [(String, [(String, String)])] = []
-        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
-            guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { continue }
-            let ref = line[line.index(after: line.startIndex)..<close]
-            guard let space = ref.lastIndex(of: " ") else { continue }
-            let loc = ref[ref.index(after: space)...]
-            guard let colon = loc.firstIndex(of: ":") else { continue }
-            let section = String(loc[..<colon])
-            let n = String(loc[loc.index(after: colon)...])
-            guard !section.isEmpty, section.allSatisfy(\.isNumber),
-                  !n.isEmpty, n.allSatisfy({ $0.isNumber || $0 == ":" }) else { continue }
-            var body = line[line.index(after: close)...]
-            if body.first == " " { body = body.dropFirst() }
-            if out.last?.0 != section { out.append((section, [])) }
-            out[out.count - 1].1.append((n, String(body)))
-        }
-        return out
-    }
-
-    /// What a corpus text_pair shows today, from the kept files (the hub's
-    /// `reading.today`, the same reading): nil unless every work it reads is
-    /// kept in both its languages, or it waits on days marked done (those
-    /// marks live on the hub).
+    /// What a corpus text_pair shows today, from the kept files: the hub's
+    /// own reading (`ReadingDay`, held to `reading.py` by the parity check),
+    /// nil unless every work it reads is kept in both its languages.
     func today(block b: PlayValue, now: Date = Date()) -> PlayValue? {
-        guard b["source"].string == "corpus", b["on_missed"].string != "wait" else { return nil }
-        let left = b["left"].string, right = b["right"].string
-        let works = [b["work"].string] + b["then"].array.map(\.string)
-        var ls: [(String, String, [(String, String)])] = []
-        var rs: [String: [String: [(String, String)]]] = [:]
-        for w in works {
-            guard let l = sections(w, left), let r = sections(w, right) else { return nil }
-            ls += l.map { (w, $0.0, $0.1) }
-            rs[w] = Dictionary(r, uniquingKeysWith: { a, _ in a })
+        ReadingDay.today(block: b, now: now, calendar: .current) { work, lang in
+            try? String(contentsOf: self.fileURL(work, lang), encoding: .utf8)
         }
-        let turnover = Int(b["turnover"].number ?? 6)
-        let cal = Calendar.current
-        let readingDay = cal.startOfDay(for: now.addingTimeInterval(-Double(turnover) * 3600))
-        var start = readingDay
-        if !b["start"].string.isEmpty {
-            let f = DateFormatter()
-            f.calendar = cal; f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
-            if let d = f.date(from: b["start"].string) { start = cal.startOfDay(for: d) }
-        }
-        let day = max(0, cal.dateComponents([.day], from: start, to: readingDay).day ?? 0)
-        let perDay = max(1, Int(b["per_day"].number ?? 1))
-        let first = day * perDay
-        let several = works.count > 1
-        if first >= ls.count {
-            return .obj(["items": .arr([]), "total": .num(Double(ls.count)), "index": .num(Double(ls.count)),
-                         "finished": .boolean(true), "heading": .str("Finished: all \(ls.count) read.")])
-        }
-        let todays = Array(ls[first..<min(first + perDay, ls.count)])
-        var items: [PlayValue] = []
-        for (w, sec, passages) in todays {
-            let other = Dictionary(rs[w]?[sec] ?? [], uniquingKeysWith: { a, _ in a })
-            let pid = several ? "\(w)|\(sec)" : sec
-            for (n, text) in passages {
-                items.append(.obj(["id": .str("\(pid):\(n)"),
-                                   "data": .obj([left: .str(text), right: .str(other[n] ?? "")])]))
-            }
-        }
-        let (fw, fs, _) = todays[0], (lw, lsec, _) = todays[todays.count - 1]
-        var whereText = several ? "\(fw) \(fs)" : fs
-        if lw != fw || lsec != fs { whereText += "–" + (lw == fw ? lsec : "\(lw) \(lsec)") }
-        let heading = several ? "\(whereText) (\(first + 1) of \(ls.count))" : "\(whereText) of \(ls.count)"
-        return .obj(["items": .arr(items), "total": .num(Double(ls.count)), "index": .num(Double(first)),
-                     "finished": .boolean(false), "heading": .str(heading)])
     }
 
     /// Every work the phone's tabs read (corpus text_pairs), for "Get the

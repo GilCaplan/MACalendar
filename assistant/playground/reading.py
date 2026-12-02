@@ -20,7 +20,18 @@ import pathlib
 import re
 import threading
 
-_LINE = re.compile(r"^\[(?P<ref>.+?) (?P<section>\d+):(?P<n>[\d:]+)\]\s?(?P<text>.*)$")
+#: `[<work> <section>:<n>] text`, or `[<work> <n>] text` for a work numbered
+#: by passage alone (each passage is then its own section)
+_LINE = re.compile(r"^\[(?P<ref>.+?) (?P<section>\d+)(?::(?P<n>[\d:]+))?\]\s?(?P<text>.*)$")
+
+
+def label(section: str, numbering: str = "chapter") -> str:
+    """A section as a reader names it: a chapter by its number; a Talmud
+    tractate's sections are amudim counted from the first page (3 is 2a)."""
+    if numbering == "daf" and section.isdigit():
+        k = int(section)
+        return f"{(k + 1) // 2}{'a' if k % 2 else 'b'}"
+    return section
 _lock = threading.Lock()
 _cache: dict = {}
 
@@ -93,7 +104,7 @@ def sections(path: pathlib.Path) -> list[tuple[str, list[tuple[str, str]]]]:
                 continue
             if not out or out[-1][0] != m["section"]:
                 out.append((m["section"], []))
-            out[-1][1].append((m["n"], m["text"]))
+            out[-1][1].append((m["n"] or "1", m["text"]))
     with _lock:
         _cache.clear() if len(_cache) > 8 else None
         _cache[key] = out
@@ -122,13 +133,23 @@ def today(root: pathlib.Path | None, b, days_done: int, now: datetime.datetime |
                     "heading": f"{work} is not in the texts folder in both languages."}
         ls += [(work, sec, passages) for sec, passages in sections(left)]
         rs[work] = dict(sections(right))
+    numbering = getattr(b, "numbering", "chapter")
+    # where the reading begins: a chapter (or daf) of the first work, as a reader names it
+    offset = 0
+    begin = str(getattr(b, "begin", "") or "").strip()
+    if begin:
+        offset = next((i for i, (w, sec, _) in enumerate(ls)
+                       if w == b.work and begin in (sec, label(sec, numbering))), -1)
+        if offset < 0:
+            return {"items": [], "total": len(ls), "index": 0, "finished": False,
+                    "heading": f"{begin} is not a {'daf' if numbering == 'daf' else 'chapter'} of {b.work}."}
     now = now or datetime.datetime.now()
     if b.on_missed == "wait":
         day = days_done
     else:
         start = datetime.date.fromisoformat(b.start) if b.start else reading_day(now, b.turnover)
         day = max(0, (reading_day(now, b.turnover) - start).days)
-    first = day * b.per_day
+    first = offset + day * b.per_day
     if first >= len(ls):
         return {"items": [], "total": len(ls), "index": len(ls), "finished": True,
                 "heading": f"Finished: all {len(ls)} read."}
@@ -141,8 +162,9 @@ def today(root: pathlib.Path | None, b, days_done: int, now: datetime.datetime |
         items += [{"id": f"{pid}:{n}", "data": {b.left: text, b.right: other.get(n, "")}} for n, text in passages]
     first_w, first_s = todays[0][0], todays[0][1]
     last_w, last_s = todays[-1][0], todays[-1][1]
-    where = f"{first_w} {first_s}" if several else first_s
+    fl, ll = label(first_s, numbering), label(last_s, numbering)
+    where = f"{first_w} {fl}" if several else fl
     if (last_w, last_s) != (first_w, first_s):
-        where += "–" + (f"{last_s}" if last_w == first_w else f"{last_w} {last_s}")
+        where += "–" + (f"{ll}" if last_w == first_w else f"{last_w} {ll}")
     return {"items": items, "total": len(ls), "index": first, "finished": False,
             "heading": f"{where} ({first + 1} of {len(ls)})" if several else f"{where} of {len(ls)}"}

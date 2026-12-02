@@ -463,6 +463,12 @@ class TextPair(_Block):
     turnover: int = 6
     on_missed: Literal["move_on", "wait"] = "move_on"
     marks: str = ""
+    #: where a corpus reading begins, as a reader names it: a chapter of
+    #: `work` ("3"), or with numbering "daf" a page ("12a")
+    begin: str = ""
+    #: how a corpus work's sections are named: "chapter" (their numbers), or
+    #: "daf" for a Talmud tractate, whose sections are amudim (3 is 2a)
+    numbering: Literal["chapter", "daf"] = "chapter"
 
     @field_validator("start")
     @classmethod
@@ -507,6 +513,11 @@ class TextPair(_Block):
                 raise ValueError("a corpus text_pair's left and right are language codes, like en")
         if not self.work:
             raise ValueError("a corpus text_pair names its work")
+        if self.on_missed == "move_on" and not self.start:
+            # without it every day is the first day: the reading never moves
+            raise ValueError("a reading that moves on by the date names its start date")
+        if not re.fullmatch(r"(\d{1,4}[ab]?)?", self.begin.strip()):
+            raise ValueError("begin is a chapter number, or a daf like 12a")
         if self.on_missed == "wait" or self.marks:
             _needs(types, self.marks, ("date",), "a text_pair's marks")
 
