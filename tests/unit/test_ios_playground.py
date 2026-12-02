@@ -279,3 +279,10 @@ def test_the_phone_filters_cards_and_runs_the_tag_actions():
     models = _src("PlaygroundModels.swift")
     assert '"tag.delete": "/tags"' in models and '("PATCH", "/config", ["todo": ["auto_tag":' in models
     assert '"/tags/suggestions/revise"' in models
+
+
+def test_the_phone_links_a_task_and_heads_each_persons_section():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "static func sections(" in blocks and 'accessibilityIdentifier("pg-cards-section")' in blocks
+    assert 'case "todo.link": return "Link"' in blocks
+    assert '("PUT", "/todos/\\(todo)/link", ["event_id": event])' in _src("PlaygroundModels.swift")

@@ -14,7 +14,7 @@ import pytest
 
 from assistant.playground import catalog
 from assistant.playground.client import TabClient, item_settings, request_for
-from assistant.playground.spec import ITEM_FIELDS
+from assistant.playground.spec import DETAIL_ROWS, ITEM_FIELDS
 
 
 @pytest.fixture
@@ -72,8 +72,14 @@ PARITY = {
     # drag is Up / Down here (the reorder line above): one place at a time, on both platforms
     "sort by priority or due date; drag to reorder": lambda: set(_cards().sorts) == {"due_date", "priority"},
     "attachments: add, open, remove": None,
-    "link a task to an existing event (pick it); open its event": None,
-    "whose: shared to-dos by person, a section each": None,
+    # found on a third read (2026-12-02): the Mac's task detail panel; no route serves them yet
+    "subtasks: add, tick, rename, delete (Mac)": None,
+    # "open its event": the card names the event (title, day); the calendar is a tab away
+    "link a task to an existing event (pick it); open its event": lambda: all(
+        "link" in b.details for b in _all_cards() if b.match) and DETAIL_ROWS["todos"]["link"]["actions"] == (
+        "todo.link",),
+    "whose: shared to-dos by person, a section each": lambda: all(
+        b.sections == "whose" for b in _all_cards() if b.match),
     "sync today's events into Today, the coming week into General, clear synced ones": lambda: {
         (b.action, str(b.values.get("list", ""))) for b in catalog.builtin("tasks").blocks if b.type == "button"}
     == {("todo.sync", "today"), ("todo.sync", "general"), ("todo.clear_synced", "")},
@@ -87,7 +93,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 3
+    assert len(MISSING) == 2
 
 
 def test_settings_are_checked():
@@ -155,7 +161,8 @@ def test_a_linked_task_is_unlinked(api, tabs):
     tid = _todos(api)[0]["id"]
     tabs.act("tasks", "todo.to_event", None, tid)
     data = tabs.view("tasks")["data"]
-    assert [i["linked"] for i in data["open"]["items"] + data["general"]["items"]] == ["On the calendar"]
+    assert [i["linked"] for i in data["open"]["items"] + data["general"]["items"]] == [
+        f"Book the hall, {datetime.date.today().isoformat()}"]   # the event's title and day
     tabs.act("tasks", "todo.unlink", None, tid)
     assert _todos(api)[0]["linked_event_id"] is None
 
@@ -255,3 +262,26 @@ def test_cards_filter_only_by_a_text_key():
         with pytest.raises(ValueError):
             TabSpec.model_validate({"version": 1, "name": "mine", "label": "Mine", "fields": [], "blocks": [
                 {"type": "cards", "source": "todos", "filter": key}]})
+
+
+def test_a_task_is_linked_to_an_event_picked_from_its_list(api, tabs):
+    day = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    api.post("/events", json={"title": "Recital", "date": day, "start_time": "18:00", "end_time": "19:00"})
+    tabs.act("tasks", "todo.create", {"title": "Buy flowers"})
+    tid = api.get("/todos?list=all").get_json()[0]["id"]
+    got = tabs.act("tasks", "block.query", {"item": tid, "detail": "link"}, "general")
+    row = next(r for r in got["rows"] if r["title"] == "Recital")
+    assert row["id"].startswith(f"{tid}.") and row["linked"] == "" and got["row_actions"] == ["todo.link"]
+    tabs.act("tasks", "todo.link", None, row["id"])
+    data = tabs.view("tasks")["data"]
+    item = next(i for i in data["open"]["items"] + data["general"]["items"] if i["id"] == tid)
+    assert item["linked"] == f"Recital, {day}" and item["whose"] == "Mine"
+    again = tabs.act("tasks", "block.query", {"item": tid, "detail": "link"}, "general")
+    assert next(r for r in again["rows"] if r["title"] == "Recital")["linked"] == "Linked"
+
+
+def test_a_link_row_id_names_a_task_and_an_event_or_nothing():
+    assert request_for("tasks", "todo.link", None, "4.17") == ("PUT", "/todos/4/link", {"event_id": 17})
+    for bad in ("4", "4.x", "../4.1", ""):
+        with pytest.raises(ValueError):
+            request_for("tasks", "todo.link", None, bad)

@@ -507,7 +507,7 @@ ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "R
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
                "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down",
-               "tag_suggestion.accept": "Yes", "tag_suggestion.reject": "No", "tag_suggestion.hide": "Hide"}
+               "todo.link": "Link", "tag_suggestion.accept": "Yes", "tag_suggestion.reject": "No", "tag_suggestion.hide": "Hide"}
 #: an action that flips its item's state carries that state (the route picks the way) and says which way
 STATE_KEY = {"timer.toggle": "running", "tag.mode": "on"}
 STATE_TEXT = {"timer.toggle": ("Start", "Stop"), "tag.mode": ("Tag mode", "Stop tag mode")}
@@ -615,6 +615,17 @@ def filter_items(items: list, key: str, picked: str) -> list:
     return [i for i in items if picked in str(i.get(key) or "").split(JOIN)]
 
 
+def sections_of(items: list, key: str) -> list[tuple[str, list]]:
+    """The items grouped by `key` ("Mine" first, then by name), each group in
+    the items' own order; one group of all when no key."""
+    if not key:
+        return [("", list(items))]
+    groups: dict[str, list] = {}
+    for it in items:
+        groups.setdefault(str(it.get(key) or ""), []).append(it)
+    return sorted(groups.items(), key=lambda g: (g[0] != "Mine", g[0].casefold()))
+
+
 def _drop(lay, held: list | None = None) -> list:
     """Empty a layout, nested ones too: its widgets leave the tree now and are
     returned, to be held until Qt deletes them later."""
@@ -690,7 +701,20 @@ class Cards(BlockView):
         grid = QGridLayout()
         grid.setSpacing(10)
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
+        skey = str(self.spec.get("sections") or "")
+        groups = sections_of(items, skey)
+        place = 0                                 # grid cell: two cards a row, a heading takes a whole row
+        items = [it for _g, members in groups for it in members]
+        firsts = {id(members[0]): g for g, members in groups if members}   # a heading over each group's first
         for i, item in enumerate(items):
+            heading = firsts.get(id(item))
+            if heading is not None and len(groups) > 1:
+                place += place % 2
+                head = plain(heading or "None", wrap=False)
+                head.setObjectName("pg_cards_section")
+                head.setStyleSheet("font-weight: 700;")
+                grid.addWidget(head, place // 2, 0, 1, 2)
+                place += 2
             card = QFrame()
             card.setObjectName("pg_card")
             colour = str(item.get("color") or "")            # the item's own colour, checked by the server
@@ -750,7 +774,8 @@ class Cards(BlockView):
                 row.addWidget(tb)
             row.addStretch(1)
             v.addLayout(row)
-            grid.addWidget(card, i // 2, i % 2)
+            grid.addWidget(card, place // 2, place % 2)
+            place += 1
         self.lay.addLayout(grid)
         if self._live:
             self._tick = QTimer(self)

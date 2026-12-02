@@ -26,7 +26,7 @@ _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "todos": {"title": ("text", "Title"), "due_date": ("due", "Due"), "priority": ("text", "Priority"),
               "list": ("text", "List"), "quantity": ("count", "How many"), "tags": ("text", "Tags"),
-              "linked": ("text", "Calendar")},
+              "linked": ("text", "Calendar"), "whose": ("text", "Whose")},
     "events_today": {"title": ("text", "Title"), "start_time": ("time", "Starts"),
                      "end_time": ("time", "Ends")},
     "events_week": {"title": ("text", "Title"), "date": ("text", "Day"), "start_time": ("time", "Starts"),
@@ -161,6 +161,9 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
     "jude_chats": {"messages": ("Conversation", {"who": ("text", "Who"), "text": ("text", "Said")})},
     "courses": {"assignments": ("Assignments", {"title": ("text", "Assignment"), "due_date": ("due", "Due"),
                                                 "done": ("text", "Done"), "on_calendar": ("text", "Calendar")})},
+    # the events a to-do may be linked to (a week back to two months on), one Link each
+    "todos": {"link": ("Link to an event", {"title": ("text", "Event"), "date": ("text", "Day"),
+                                            "start": ("text", "At"), "linked": ("text", "Linked")})},
 }
 #: what a detail list's ROWS may do (a detail row is one thing of the item:
 #: a timer's session, a counter's press), per source and detail: Add (the
@@ -188,6 +191,8 @@ DETAIL_ROWS: dict[str, dict[str, dict]] = {
     "courses": {"assignments": {
         "edit": ("assignment.update", {"title": ("text", "Title", ()), "due_date": ("date", "Due", ())}),
         "actions": ("assignment.toggle", "assignment.to_event"), "delete": "assignment.delete"}},
+    # a row's id is "<to-do id>.<event id>": the one row names both
+    "todos": {"link": {"actions": ("todo.link",)}},
 }
 DETAILS["counters"]["presses"] = ("Presses", {"when": ("text", "When"), "delta": ("count", "Count"),
                                               "label": ("text", "Note"), "amount": ("money", "Worth")})
@@ -598,6 +603,8 @@ class Cards(_Block):
     sorts: list[str] = []
     #: a key whose values the screen filters the cards by (chips: All, each value, None)
     filter: str = ""
+    #: a key the cards are grouped by, a heading per value, when more than one value shows
+    sections: str = ""
 
     @field_validator("source")
     @classmethod
@@ -634,6 +641,9 @@ class Cards(_Block):
         self.match = {k: _line(v, 80) for k, v in self.match.items()}
         if self.filter and (self.filter not in keys or keys[self.filter][0] != "text" or self.filter == "title"):
             raise ValueError(f"{self.source} cards filter by a text key other than the title")
+        if self.sections and (self.sections not in keys or keys[self.sections][0] != "text"
+                              or self.sections == "title"):
+            raise ValueError(f"{self.source} cards are grouped by a text key other than the title")
         if any(k not in SORTS.get(self.source, {}) for k in self.sorts):
             raise ValueError(f"{self.source} cards order by: {', '.join(SORTS.get(self.source, {})) or 'nothing'}")
         if self.archived and self.source not in ARCHIVABLE:

@@ -408,7 +408,10 @@ open ones filtered on screen by one tag or none (`cards.filter`); the tags as
 cards (`tags` source: how many open tasks carry each, New tag, Delete after a
 Yes, Tag mode on or off: `PATCH /config` `todo.auto_tag`, so every new task
 gets it) and the past tag suggestions with their answer, answered again or
-hidden (`tag_suggestions` source, `POST /tags/suggestions/revise`)), then Timer (`timer.json`: timers and counters as cards, start / stop,
+hidden (`tag_suggestions` source, `POST /tags/suggestions/revise`); a task
+linked to an event picked from a week back to two months on (the card's `link`
+detail, `todo.link`: `PUT /todos/<id>/link`) and the card naming that event;
+shared to-dos mixed in and headed by person (`whose`, `cards.sections`)), then Timer (`timer.json`: timers and counters as cards, start / stop,
 press up / down, make one; Edit a timer's or a counter's settings (name,
 type, rate, currency, colour, longest session, price, who pays, archived:
 `spec.ITEM_FIELDS`); open a timer's sessions, a counter's presses one by one

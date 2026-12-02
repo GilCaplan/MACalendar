@@ -183,6 +183,11 @@ enum PlayAction {
              "counter_payout.update":
             return detailRow(action, values, r)
         case "timer_session.split" where !r.isEmpty: return ("POST", "/timer_sessions/\(r)/split", [:])
+        case "todo.link":
+            // a link row's id names both: "<to-do id>.<event id>" (the Mac's request_for)
+            let parts = (rowId ?? "").split(separator: ".").map(String.init)
+            guard parts.count == 2, let todo = Int(parts[0]), let event = Int(parts[1]) else { return nil }
+            return ("PUT", "/todos/\(todo)/link", ["event_id": event])
         case "tag.create":
             let name = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else { return nil }
