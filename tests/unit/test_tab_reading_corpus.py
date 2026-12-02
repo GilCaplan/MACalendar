@@ -4,6 +4,7 @@ read, named or stored."""
 from __future__ import annotations
 
 import datetime
+import pathlib
 import types
 
 import pytest
@@ -84,3 +85,33 @@ def test_the_tab_view_reads_it_and_stores_no_text(fresh_calendar, corpus, monkey
     api.post("/tabs/daily/rows", json={"data": {"day": datetime.date.today().isoformat()}})
     rows = api.get("/tabs/daily/rows").get_json()["rows"]
     assert [r["data"] for r in rows] == [{"day": datetime.date.today().isoformat()}]   # a date, never text
+
+
+def test_a_work_is_found_however_deep_the_library_files_it(tmp_path):
+    for lang, word in (("en", "deep"), ("xx", "hondo")):
+        d = tmp_path / "texts" / lang / "Collection" / "Book" / "Part"
+        d.mkdir(parents=True)
+        (d / "Deep Work.md").write_text(f"[Deep Work 1:1] {word}\n", encoding="utf-8")
+    got = reading.today(tmp_path / "texts", _block(work="Deep Work"), 0, now=datetime.datetime(2030, 1, 1, 9))
+    assert [i["data"] for i in got["items"]] == [{"en": "deep", "xx": "hondo"}]
+
+
+def test_then_reads_the_next_works_in_order_on_one_pointer(corpus):
+    root = corpus / "texts"
+    for lang, word in (("en", "next"), ("xx", "siguiente")):
+        (root / lang / "Group" / "Next Book.md").write_text(f"[Next Book 1:1] {word}\n", encoding="utf-8")
+    b = _block(then=["Next Book"])
+    day = lambda d: reading.today(root, b, 0, now=datetime.datetime(2030, 1, d, 9))  # noqa: E731
+    assert day(1)["heading"] == "Sample Book 1 (1 of 3)"
+    assert day(2)["items"][0]["data"]["en"] == "three"
+    third = day(3)
+    assert third["heading"] == "Next Book 1 (3 of 3)"
+    assert [(i["id"], i["data"]) for i in third["items"]] == [("Next Book|1:1", {"en": "next", "xx": "siguiente"})]
+    assert day(4)["finished"]
+
+
+def test_then_names_works_never_paths_and_a_missing_one_says_which():
+    with pytest.raises(Exception):
+        _block(then=["../secret"])
+    got = reading.today(pathlib.Path("/nonexistent"), _block(then=["Nowhere"]), 0)
+    assert got["items"] == []

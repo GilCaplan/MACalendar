@@ -351,9 +351,9 @@ token and stream never change. Names come from outside, so they are cleaned
 a description names blocks (heading, text, list, form, button, stat; text_pair —
 two texts side by side, one section a day, from the tab's own records or from
 a WORK in a texts folder the config names (`playground.reading_corpus`, under
-`jude.path` when relative; `playground/reading.py`: found by name, never a
+`jude.path` when relative; `playground/reading.py`: found by name at any depth, never a
 path, nothing copied out, the day turning over at a set hour, a missed day
-moving on or waiting); day_marks — a done mark per day and
+moving on or waiting; `then` lists the works read after it, one pointer across all); day_marks — a done mark per day and
 the streak; table — records grouped with a count, a sum and a bar; cards —
 the items of an app source with the keys that source declares, each drawn as
 its kind, a running clock ticking, and the item's buttons; apply — pick an

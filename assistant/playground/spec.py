@@ -431,6 +431,13 @@ class Stat(_Block):
         return v
 
 
+def _work_name(v) -> str:
+    v = _line(v, 120)
+    if any(c in v for c in "/\\") or v.startswith("."):
+        raise ValueError("a work is named, not given as a path")
+    return v
+
+
 class TextPair(_Block):
     """Two texts side by side, one section a day, the pointer moving by the
     date so it needs no state of its own.
@@ -448,6 +455,9 @@ class TextPair(_Block):
     right: str
     source: Literal["rows", "corpus"] = "rows"
     work: str = ""
+    #: works read after `work`, in order, once it is finished (the rest of
+    #: a book's sections, say): one reading, one pointer across all of them
+    then: list[str] = []
     start: str = ""
     per_day: int = 1
     turnover: int = 6
@@ -478,10 +488,14 @@ class TextPair(_Block):
     @field_validator("work")
     @classmethod
     def _work(cls, v):
-        v = _line(v, 120)
-        if any(c in v for c in "/\\") or v.startswith("."):
-            raise ValueError("a work is named, not given as a path")
-        return v
+        return _work_name(v)
+
+    @field_validator("then")
+    @classmethod
+    def _then(cls, v):
+        if len(v) > 50:
+            raise ValueError("a text_pair reads at most 50 works in a row")
+        return [_work_name(w) for w in v]
 
     def check(self, types):
         if self.source == "rows":

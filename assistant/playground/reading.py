@@ -45,17 +45,38 @@ def corpus_root(config=None) -> pathlib.Path | None:
     return p if p.is_dir() else None
 
 
+#: (root, language) -> (when indexed, {work name: file}); a whole library is
+#: thousands of files, so the walk is done once in a while, not per read
+_index: dict = {}
+INDEX_SECONDS = 600
+
+
+def _works(root: pathlib.Path, language: str) -> dict[str, pathlib.Path]:
+    import time
+    key = (str(root), language)
+    with _lock:
+        hit = _index.get(key)
+        if hit and time.monotonic() - hit[0] < INDEX_SECONDS:
+            return hit[1]
+    real = root.resolve()
+    names: dict[str, pathlib.Path] = {}
+    for f in sorted((root / language).rglob("*.md")):
+        if f.stem not in names and real in f.resolve().parents:
+            names[f.stem] = f
+    with _lock:
+        _index[key] = (time.monotonic(), names)
+    return names
+
+
 def find(root: pathlib.Path, language: str, work: str) -> pathlib.Path | None:
-    """The work's file in one language: a NAME comparison over the files in
-    that language's folder, so nothing in a description becomes a path."""
+    """The work's file in one language, at any depth under that language's
+    folder (a library groups by collection, then book, then section): a NAME
+    comparison over the files found there, so nothing in a description
+    becomes a path, and only files inside the folder count."""
     lang = root / language
     if not re.fullmatch(r"[a-z]{2,8}", language) or not lang.is_dir():
         return None
-    real = root.resolve()
-    for f in sorted(lang.glob("*/*.md")) + sorted(lang.glob("*.md")):
-        if f.stem == work and real in f.resolve().parents:
-            return f
-    return None
+    return _works(root, language).get(work)
 
 
 def sections(path: pathlib.Path) -> list[tuple[str, list[tuple[str, str]]]]:
@@ -92,11 +113,15 @@ def today(root: pathlib.Path | None, b, days_done: int, now: datetime.datetime |
     if root is None:
         return {"items": [], "total": 0, "index": 0, "finished": False,
                 "heading": "No texts folder is set on this computer."}
-    left, right = find(root, b.left, b.work), find(root, b.right, b.work)
-    if left is None or right is None:
-        return {"items": [], "total": 0, "index": 0, "finished": False,
-                "heading": "This text is not in the texts folder in both languages."}
-    ls, rs = sections(left), dict(sections(right))
+    # one reading across the work and those after it, in order: (work, section, passages)
+    ls, rs = [], {}
+    for work in [b.work, *getattr(b, "then", [])]:
+        left, right = find(root, b.left, work), find(root, b.right, work)
+        if left is None or right is None:
+            return {"items": [], "total": 0, "index": 0, "finished": False,
+                    "heading": f"{work} is not in the texts folder in both languages."}
+        ls += [(work, sec, passages) for sec, passages in sections(left)]
+        rs[work] = dict(sections(right))
     now = now or datetime.datetime.now()
     if b.on_missed == "wait":
         day = days_done
@@ -108,10 +133,16 @@ def today(root: pathlib.Path | None, b, days_done: int, now: datetime.datetime |
         return {"items": [], "total": len(ls), "index": len(ls), "finished": True,
                 "heading": f"Finished: all {len(ls)} read."}
     todays = ls[first:first + b.per_day]
+    several = len(rs) > 1
     items = []
-    for sec, passages in todays:
-        other = dict(rs.get(sec, []))
-        items += [{"id": f"{sec}:{n}", "data": {b.left: text, b.right: other.get(n, "")}} for n, text in passages]
-    names = [s for s, _ in todays]
+    for work, sec, passages in todays:
+        other = dict(rs[work].get(sec, []))
+        pid = f"{work}|{sec}" if several else sec
+        items += [{"id": f"{pid}:{n}", "data": {b.left: text, b.right: other.get(n, "")}} for n, text in passages]
+    first_w, first_s = todays[0][0], todays[0][1]
+    last_w, last_s = todays[-1][0], todays[-1][1]
+    where = f"{first_w} {first_s}" if several else first_s
+    if (last_w, last_s) != (first_w, first_s):
+        where += "–" + (f"{last_s}" if last_w == first_w else f"{last_w} {last_s}")
     return {"items": items, "total": len(ls), "index": first, "finished": False,
-            "heading": f"{names[0]}" + (f"–{names[-1]}" if len(names) > 1 else "") + f" of {len(ls)}"}
+            "heading": f"{where} ({first + 1} of {len(ls)})" if several else f"{where} of {len(ls)}"}
