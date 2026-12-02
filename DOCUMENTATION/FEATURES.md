@@ -409,7 +409,11 @@ after the title, Skip, Keep going, Learn again when due; it gives the Mac the
 game too), then a read-only Account (`account.json`: the person's History and
 the enrolled devices; signing in, passwords, people and sharing stay in the
 hand-built screen on purpose), then Ranker (`ranker.json`: the past searches as
-cards, opened back onto the screen, renamed or archived), each shown as a second row
+cards, opened back onto the screen, renamed or archived), then Flashcards
+(`flashcards.json`: a study session over what is due in every set, text cards
+only, the answer revealed before the four grades, through the same
+`pick_queue`; the sets with their counts, Edit; a basic card added to a set),
+each shown as a second row
 "<label> (described)" beside the real screen only
 with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
 "Try the described tabs"; the descriptions ship inside the app, the repo's

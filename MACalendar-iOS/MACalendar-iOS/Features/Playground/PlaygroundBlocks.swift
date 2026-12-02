@@ -1049,14 +1049,19 @@ struct PlayPickQueue: View {
 
     private var data: PlayValue { shown ?? ctx.data }
 
-    private func pick(_ item: PlayValue, _ option: String) {
+    @State private var shownAnswer = false
+
+    private func pick(_ item: PlayValue, _ n: Int) {
         Task {
-            let values: [String: Any] = ["kind": data["kind"].string, "text": item["text"].string,
-                                         "current": item["current"].string, "label": option]
+            var values: [String: Any] = item["send"].object.mapValues(\.any)
+            let optionValues = data["option_values"].array
+            values[data["pick_key"].string.isEmpty ? "label" : data["pick_key"].string] =
+                n < optionValues.count ? optionValues[n].any : data["options"].array[n].string
             if let got = await ctx.ask(data["pick"].string, values, nil, false) {
                 taught += 1
                 due = due || got["retrain_due"].bool
                 index += 1
+                shownAnswer = false
             }
         }
     }
@@ -1086,23 +1091,34 @@ struct PlayPickQueue: View {
                 Text(verbatim: item["text"].string).font(.title3.weight(.semibold))
                     .accessibilityIdentifier("pg-queue-text")
                 if !item["suggestion"].string.isEmpty {
-                    Text(verbatim: "the app guesses " + item["suggestion"].string)
+                    Text(verbatim: (data["reveal"].bool ? "from " : "the app guesses ") + item["suggestion"].string)
                         .font(.caption2).foregroundColor(.secondary)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 8)], spacing: 8) {
-                    ForEach(data["options"].array.map(\.string), id: \.self) { option in
-                        Button { pick(item, option) } label: {
-                            Text(verbatim: option).frame(maxWidth: .infinity).padding(.vertical, 8)
+                if data["reveal"].bool && !shownAnswer {
+                    Button("Show answer") { shownAnswer = true }.buttonStyle(.borderedProminent)
+                } else {
+                    if data["reveal"].bool {
+                        Text(verbatim: item["answer"].string).accessibilityIdentifier("pg-queue-answer")
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 8)], spacing: 8) {
+                        ForEach(Array(data["options"].array.map(\.string).enumerated()), id: \.offset) { n, option in
+                            Button { pick(item, n) } label: {
+                                Text(verbatim: option).frame(maxWidth: .infinity).padding(.vertical, 8)
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
+                    }
+                    if !data["reveal"].bool {
+                        Button("Skip, I'm not sure") { index += 1 }.font(.footnote)
                     }
                 }
-                Button("Skip, I'm not sure") { index += 1 }.font(.footnote)
             } else {
                 Text(verbatim: taught > 0 ? "\(taught) taught this round" : "Nothing needs you right now")
                 HStack {
                     Button("Keep going") { more() }.buttonStyle(.bordered)
-                    if due { Button("Learn again") { again() }.buttonStyle(.borderedProminent) }
+                    if due && !data["again"].string.isEmpty {
+                        Button("Learn again") { again() }.buttonStyle(.borderedProminent)
+                    }
                 }
             }
         }

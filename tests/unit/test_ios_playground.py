@@ -190,3 +190,10 @@ def test_ranker_searches_open_and_update_on_the_phone():
     models = _src("PlaygroundModels.swift")
     assert '"/ranker/history/\\(r)/open"' in models and '"/ranker/history/\\(r)"' in models
     assert '"name"' in models.split("enum PlayItemSettings")[1]
+
+
+def test_a_queue_can_reveal_its_answer_and_flashcards_route():
+    blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
+    assert 'Button("Show answer")' in blocks and 'data["option_values"]' in blocks and 'item["send"]' in blocks
+    for route in ('"/flashcards/review"', '"/flashcards/sets/\\(set)/cards"', '"/flashcards/sets/\\(r)"'):
+        assert route in models, route

@@ -77,6 +77,22 @@ def request_for(tab: str, action: str, values: dict | None = None,
             raise ValueError("Due is a date, YYYY-MM-DD.") from None
         return "POST", "/assignments", {"title": title[:200], "course_id": int(course), "due_date": due,
                                         "client_token": uuid.uuid4().hex}
+    if action == "flashcard.review":
+        card, grade = str(values.get("card_id") or ""), values.get("grade")
+        if not card.isdigit() or grade not in (1, 2, 3, 4):
+            raise ValueError("A review needs the card and a grade, 1 to 4.")
+        return "POST", "/flashcards/review", {"card_id": int(card), "item": str(values.get("item") or "")[:20],
+                                              "grade": grade, "at": datetime.datetime.now().astimezone().isoformat(),
+                                              "client_token": uuid.uuid4().hex}
+    if action == "flashcard.create":
+        front, back = str(values.get("front") or "").strip(), str(values.get("back") or "").strip()
+        set_id = str(values.get("set_id") or "").strip()
+        if not front or not back or not set_id.isdigit():
+            raise ValueError("A card needs a front, a back and a set.")
+        return "POST", f"/flashcards/sets/{set_id}/cards", {
+            "card": {"type": "basic", "front": front[:2000], "back": back[:2000]}, "client_token": uuid.uuid4().hex}
+    if action == "flashcard_set.update" and rid:
+        return "PATCH", f"/flashcards/sets/{rid}", item_settings("flashcard_sets", values)
     if action in ("label.record", "label.retrain"):
         kind = "task" if values.get("kind") == "task" else "event"
         if action == "label.retrain":

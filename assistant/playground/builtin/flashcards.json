@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "flashcards",
+  "label": "Flashcards",
+  "icon": "rectangle.on.rectangle.angled",
+  "order": 25,
+  "fields": [],
+  "blocks": [
+    {"type": "heading", "id": "study_head", "text": "Study"},
+    {"type": "pick_queue", "id": "study", "source": "flashcards_due", "prompt": "Recall the answer, then grade it"},
+    {"type": "heading", "id": "sets_head", "text": "Sets"},
+    {"type": "cards", "id": "sets", "source": "flashcard_sets", "show": ["subject", "cards", "due"], "edit": true},
+    {"type": "form", "id": "new_card", "action": "flashcard.create", "submit": "Add card"}
+  ]
+}

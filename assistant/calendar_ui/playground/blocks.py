@@ -1225,7 +1225,7 @@ class PickQueue(BlockView):
     enough picks arrived."""
 
     def build(self):
-        self.index, self.taught, self.due = 0, 0, False
+        self.index, self.taught, self.due, self.shown = 0, 0, False, False
         self.body = QVBoxLayout()
         self.lay.addLayout(self.body)
         self._draw()
@@ -1258,7 +1258,7 @@ class PickQueue(BlockView):
             self.body.addWidget(end)
             row = QHBoxLayout()
             row.addWidget(self._button("Keep going", "pg_queue_more", self.more))
-            if self.due:
+            if self.due and self.data.get("again"):
                 row.addWidget(self._button("Learn again", "pg_queue_again", self.again))
             row.addStretch(1)
             self.body.addLayout(row)
@@ -1272,21 +1272,37 @@ class PickQueue(BlockView):
         text.setStyleSheet("font-size: 18px; font-weight: 600;")
         self.body.addWidget(text)
         if item.get("suggestion"):
-            guess = plain(f"the app guesses {item['suggestion']}")
+            what = "from" if self.data.get("reveal") else "the app guesses"
+            guess = plain(f"{what} {item['suggestion']}")
             guess.setStyleSheet(f"color: {self.ctx.muted};")
             self.body.addWidget(guess)
+        if self.data.get("reveal") and not self.shown:
+            self.body.addWidget(self._button("Show answer", "pg_queue_reveal", self.reveal))
+            return
+        if self.data.get("reveal"):
+            answer = plain(str(item.get("answer") or ""))
+            answer.setObjectName("pg_queue_answer")
+            self.body.addWidget(answer)
         grid = QGridLayout()
+        values = list(self.data.get("option_values") or [])
         for n, option in enumerate(str(o) for o in (self.data.get("options") or [])):
-            grid.addWidget(self._button(option, "pg_queue_option", lambda o=option, i=item: self.pick(i, o)),
-                           n // 3, n % 3)
+            value = values[n] if n < len(values) else option
+            grid.addWidget(self._button(option, "pg_queue_option", lambda v=value, i=item: self.pick(i, v)),
+                           n // 4, n % 4)
         self.body.addLayout(grid)
-        self.body.addWidget(self._button("Skip, I'm not sure", "pg_queue_skip", self.skip))
+        if not self.data.get("reveal"):
+            self.body.addWidget(self._button("Skip, I'm not sure", "pg_queue_skip", self.skip))
 
-    def pick(self, item: dict, option: str):
+    def reveal(self):
+        self.shown = True
+        self._draw()
+
+    def pick(self, item: dict, value):
         if self.ctx.ask is None:
             return
-        got = self.ctx.ask(self.data.get("pick") or "", {"kind": self.data.get("kind"), "text": item.get("text"),
-                                                          "current": item.get("current"), "label": option})
+        send = dict(item.get("send") or {})
+        send[str(self.data.get("pick_key") or "label")] = value
+        got = self.ctx.ask(self.data.get("pick") or "", send)
         if got is None:
             return
         self.taught += 1
@@ -1294,7 +1310,7 @@ class PickQueue(BlockView):
         self.skip()
 
     def skip(self):
-        self.index += 1
+        self.index, self.shown = self.index + 1, False
         self._draw()
 
     def more(self):
