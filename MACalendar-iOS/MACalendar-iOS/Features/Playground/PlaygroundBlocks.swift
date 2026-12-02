@@ -48,7 +48,7 @@ enum PlayBlocks {
         "stat": { AnyView(PlayStat(ctx: $0)) },
         "form": { AnyView(PlayForm(ctx: $0)) },
         "create": { AnyView(PlayCreate(ctx: $0)) },
-        "segments": { _ in AnyView(EmptyView()) },     // drawn by PlaygroundTabView, which hides and shows
+        "segments": { AnyView(EmptyView().id($0.block["id"].string)) },   // drawn by PlaygroundTabView
         "button": { AnyView(PlayButton(ctx: $0)) },
         "list": { AnyView(PlayList(ctx: $0)) },
         "text_pair": { AnyView(PlayTextPair(ctx: $0)) },
