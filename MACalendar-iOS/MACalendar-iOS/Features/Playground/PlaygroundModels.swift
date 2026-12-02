@@ -241,7 +241,23 @@ enum PlayAction {
         case "todo.create":
             let title = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             guard !title.isEmpty else { return nil }
-            return ("POST", "/todos", ["title": title, "source": "ios", "client_token": UUID().uuidString])
+            var body: [String: Any] = ["title": String(title.prefix(200)), "source": "ios",
+                                       "client_token": UUID().uuidString]
+            // an Add task form's choices, each checked (the Mac's client.todo_details)
+            if let l = values["list_name"] as? String, ["today", "general"].contains(l) { body["list_name"] = l }
+            if let p = values["priority"] as? String, ["none", "low", "medium", "high"].contains(p) { body["priority"] = p }
+            if let d = values["due"] as? String, let day = PlayDue.date(d) { body["due_date"] = day }
+            let rawTags = (values["tags"] as? String)?.split(separator: ",").map(String.init) ?? (values["tags"] as? [String] ?? [])
+            var tags: [String] = []
+            for t in rawTags {
+                let clean = String(t.trimmingCharacters(in: .whitespaces).drop { $0 == "#" }.prefix(40))
+                if !clean.isEmpty, !tags.contains(clean) { tags.append(clean) }
+            }
+            if !tags.isEmpty { body["tags"] = Array(tags.prefix(10)) }
+            if let q = Int("\(values["quantity"] ?? "")".trimmingCharacters(in: .whitespaces)), q > 1, q <= 999 {
+                body["quantity"] = q
+            }
+            return ("POST", "/todos", body)
         case "todo.toggle" where !r.isEmpty: return ("PATCH", "/todos/\(r)/toggle", [:])
         case "timer.create", "counter.create":
             let title = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
@@ -428,5 +444,29 @@ enum PlayItemSettings {
             }
         }
         return out
+    }
+}
+
+
+/// A due pick as a day (the Mac's `client.due_date`): today, tomorrow, this
+/// weekend (the coming Friday), next week (the coming Sunday), or YYYY-MM-DD.
+enum PlayDue {
+    static func date(_ choice: String, today: Date = Date(), calendar: Calendar = .current) -> String? {
+        let f = DateFormatter()
+        f.calendar = calendar; f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        let start = calendar.startOfDay(for: today)
+        let weekday = calendar.component(.weekday, from: start)        // 1 = Sunday ... 6 = Friday
+        let days: Int
+        switch choice {
+        case "today": days = 0
+        case "tomorrow": days = 1
+        case "weekend": days = (6 - weekday + 7) % 7
+        case "next_week": days = (1 - weekday + 7) % 7 == 0 ? 7 : (1 - weekday + 7) % 7
+        default:
+            guard choice.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
+                  f.date(from: choice) != nil else { return nil }
+            return choice
+        }
+        return calendar.date(byAdding: .day, value: days, to: start).map { f.string(from: $0) }
     }
 }

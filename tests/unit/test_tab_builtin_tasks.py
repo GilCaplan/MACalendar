@@ -47,14 +47,15 @@ def _cards():
 
 #: what the old screen does -> a check that the description covers it, or None (still missing)
 PARITY = {
-    "add a task": lambda: any(b.type == "form" and b.action == "todo.create" for b in catalog.builtin("tasks").blocks),
+    "add a task": lambda: any(b.type == "create" and "todo.create" in b.options for b in catalog.builtin("tasks").blocks),
     "the open tasks with due date, priority and list": lambda: {"due_date", "priority"}
     <= set(_cards().show) and {"today", "general"} <= {b.match.get("list") for b in _all_cards()},
     "Today and General as two lists; move a task between them": lambda: "list" in ITEM_FIELDS["todos"]["fields"],
     "tick a task done": lambda: "todo.toggle" in _cards().actions,
     "put a task on the calendar": lambda: "todo.to_event" in _cards().actions,
     "edit a task's title, priority, due date, list and notes": lambda: _cards().edit,
-    "how many are open": lambda: any(b.type == "stat" for b in catalog.builtin("tasks").blocks),
+    # the Today / General switch counts each list's open tasks
+    "how many are open": lambda: any(b.type == "segments" for b in catalog.builtin("tasks").blocks),
     "tags on a task: add, remove (Edit)": lambda: "tags" in ITEM_FIELDS["todos"]["fields"] and "tags" in _cards().show,
     "reorder (Up / Down in its list)": lambda: {"todo.up", "todo.down"} <= set(_cards().actions),
     "the completed ones: show, untick, clear (the count asked)": lambda: any(
@@ -125,7 +126,7 @@ def test_add_edit_put_on_the_calendar_and_tick(api, tabs):
     data = tabs.view("tasks")["data"]
     item = data["open"]["items"][0]
     assert item["title"] == "Renew passport" and item["settings"]["priority"] == "none"
-    assert data["left"]["value"] == 1 and data["open"]["edit"]["save"] == "todo.update"
+    assert len(data["open"]["items"]) == 1 and data["open"]["edit"]["save"] == "todo.update"
     day = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
     tabs.act("tasks", "todo.update", {"priority": "high", "due_date": day}, item["id"])
     got = tabs.view("tasks")["data"]["open"]["items"][0]
@@ -360,3 +361,39 @@ def test_the_tags_cards_carry_the_explainer_and_sections_follow_the_account_swit
     assert routes._grouped() is False
     monkeypatch.setattr("assistant.users.registry.get", lambda uid: {"settings": {"todos_group_by_owner": True}})
     assert routes._grouped() is True
+
+
+def test_add_task_takes_its_list_due_day_priority_tags_and_quantity(api, tabs):
+    """Gil, 2026-12-02: press Add task, then fill everything in by tapping."""
+    import datetime
+
+    from assistant.playground.client import due_date
+    new = tabs.view("tasks")["data"]["new"]["options"][0]
+    assert new["action"] == "todo.create"
+    kinds = {i["key"]: i["type"] for i in new["inputs"]}
+    assert kinds == {"title": "text", "list_name": "choice", "due": "due", "priority": "choice",
+                     "tags": "tags", "quantity": "number"}
+    due = next(i for i in new["inputs"] if i["key"] == "due")
+    assert due["choice_labels"]["weekend"] == "This weekend"
+    tabs.act("tasks", "todo.create", {"title": "Pack for the trip", "list_name": "general", "due": "tomorrow",
+                                      "priority": "high", "tags": "travel, #home", "quantity": "2"})
+    t = next(x for x in api.get("/todos?list=all").get_json() if x["title"] == "Pack for the trip")
+    tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+    assert (t.get("list_name", t.get("list")), t["due_date"], t["priority"], t["quantity"]) == (
+        "general", tomorrow, "high", 2)
+    assert sorted(t["tags"]) == ["home", "travel"]
+    wed = datetime.date(2026, 12, 2)
+    assert [due_date(c, wed) for c in ("weekend", "next_week", "2026-12-25", "none")] == [
+        "2026-12-04", "2026-12-06", "2026-12-25", ""]
+
+
+def test_every_more_option_of_a_task_and_a_counter_says_what_it_does(tabs):
+    from assistant.playground.spec import HELP_GROUPS
+    open_ = tabs.view("tasks")["data"]["open"]
+    help_ = open_["help"]
+    assert open_["groups"] == list(HELP_GROUPS)
+    for key in ("todo.to_event", "todo.delete", "edit", "detail:subtasks", "detail:link"):
+        assert help_[key]["help"] and help_[key]["group"] in HELP_GROUPS, key
+    counters = tabs.view("timer")["data"]["counters"]["help"]
+    assert counters["counter.cashout"]["group"] == "Money" and "payment" in counters["counter.cashout"]["help"]
+    assert counters["detail:day"]["group"] == "History" and counters["counter.reset"]["group"] == "Manage"

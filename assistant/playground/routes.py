@@ -38,12 +38,15 @@ from assistant.db import get_db
 from assistant.db.playground import set_key
 from assistant.features.tasks import attachments
 from assistant.playground.spec import (
+    ACTION_HELP,
     ADD_INPUTS,
     COMPLETABLE,
     DELETE_ACTIONS,
+    DETAIL_HELP,
     DETAIL_ROWS,
     DETAILS,
     EDITABLE,
+    HELP_GROUPS,
     ITEM_FIELDS,
     QUERY_SOURCES,
     QUEUES,
@@ -326,6 +329,12 @@ def _inputs(db, spec, action: str) -> list[dict]:
         if kind.startswith("pick:"):
             one["options"] = [{"id": str(i["id"]), "title": i["title"]}
                               for i in _source(db, spec, kind.split(":", 1)[1], 200)]
+        elif kind == "due":                            # quick picks, or a day picked as YYYY-MM-DD
+            from assistant.playground.spec import CHOICE_LABELS, DUE_CHOICES
+            one["choices"] = list(DUE_CHOICES)
+            one["choice_labels"] = {c: CHOICE_LABELS.get(c, c) for c in DUE_CHOICES}
+        elif kind == "tags":                           # the person's tags to tap, or a new one typed
+            one["options"] = [str(t["name"]) for t in db.get_tags()][:60]
         elif kind == "colour":                         # classic swatches, or any shade as #rrggbb
             from assistant.playground.spec import NEW_COLOURS
             one["presets"] = NEW_COLOURS
@@ -439,6 +448,21 @@ def _table(db, spec, b) -> dict:
     return {"groups": sorted(groups.values(), key=lambda g: g["key"])}
 
 
+def _card_help(b) -> dict:
+    """Per option of a card (its actions, Edit, its detail lists) its group
+    and a sentence saying what it does: what a More menu is sorted by."""
+    out = {a: {"group": g, "help": h} for a in b.actions if (gh := ACTION_HELP.get(a)) for g, h in [gh]}
+    for a in b.actions:
+        out.setdefault(a, {"group": "Manage" if a.endswith(".delete") else "More", "help": ""})
+    if b.edit:
+        g, h = ACTION_HELP["edit"]
+        out["edit"] = {"group": g, "help": h}
+    for d in b.details:
+        g, h = DETAIL_HELP.get((b.source, d), ("History", ""))
+        out["detail:" + d] = {"group": g, "help": h}
+    return out
+
+
 def _cards(db, spec, b) -> dict:
     """The items, and per key it shows (`show`, else every key but the
     title) its kind and label, so a renderer needs no copy of SOURCE_KEYS."""
@@ -448,7 +472,8 @@ def _cards(db, spec, b) -> dict:
     if b.match:                              # equal on the source's own keys, as shown
         items = [i for i in items if all(str(i.get(k) or "") == v for k, v in b.match.items())][:b.limit]
     out = {"items": items,
-           "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
+           "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"],
+           "help": _card_help(b), "groups": list(HELP_GROUPS)}
     if b.edit:
         ed = ITEM_FIELDS[b.source]
         from assistant.playground.spec import NEW_COLOURS

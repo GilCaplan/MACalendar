@@ -76,7 +76,7 @@ def test_timers_and_counters_are_made_started_and_pressed_by_clicking(qapp, api,
     p.show()
     p.reload()
     # One New (Gil, 2026-12-02): pick the kind, then its settings, as the old tab asked
-    from PyQt6.QtWidgets import QComboBox, QDialog
+    from PyQt6.QtWidgets import QDialog
 
     from assistant.calendar_ui.playground import blocks
     assert not p.findChildren(QLineEdit, "pg_input_title")              # no title box on the tab itself
@@ -94,8 +94,8 @@ def test_timers_and_counters_are_made_started_and_pressed_by_clicking(qapp, api,
         finally:
             blocks.CreateDialog.exec = orig
 
-    def pick(box: QComboBox, value):
-        box.setCurrentIndex(box.findData(value))
+    def pick(box, value):
+        blocks.set_input(box, value)                    # chips now: a few choices are tapped
 
     def timer_settings(dlg):
         QTest.keyClicks(dlg.inputs["title"], "Writing")
@@ -174,8 +174,13 @@ def test_a_crowded_counter_card_keeps_two_buttons_and_puts_the_rest_under_more(q
     card = [f for f in p.findChildren(QFrame, "pg_card") if f.findChild(QToolButton, "pg_card_more")][0]
     shown = [b.objectName() for b in card.findChildren(QPushButton)]
     assert shown == ["pg_card_counter.add", "pg_card_counter.subtract"]
-    under = [a.objectName() for a in card.findChild(QToolButton, "pg_card_more").menu().actions()]
-    assert under[:3] == ["pg_card_counter.cashout", "pg_card_counter.reset", "pg_card_counter.delete"]
+    menu = card.findChild(QToolButton, "pg_card_more").menu()
+    under = [a.objectName() for a in menu.actions() if a.objectName()]       # sections have no name
+    groups = [a.text() for a in menu.actions() if a.isSeparator()]
+    assert groups == ["Money", "History", "Manage"]                           # sorted by what they are for
+    assert under[0] == "pg_card_counter.cashout" and {"pg_card_counter.reset", "pg_card_counter.delete"} <= set(under)
+    cash = next(a for a in menu.actions() if a.objectName() == "pg_card_counter.cashout")
+    assert cash.text() == "Cash out" and "payment" in cash.toolTip()          # each says what it does
     assert "pg_card_edit" in under and "pg_card_detail_payouts" in under
 
 
