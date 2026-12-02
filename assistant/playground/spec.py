@@ -49,6 +49,8 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                 "device": ("text", "Device"), "did": ("text", "Did"), "fixed": ("text", "Fixed")},
     "devices": {"title": ("text", "Device"), "kind": ("text", "Kind"), "last_seen": ("text", "Last seen"),
                 "state": ("text", "State")},
+    "ranker_searches": {"title": ("text", "Search"), "when": ("text", "Saved"), "rows": ("count", "Rows"),
+                        "state": ("text", "State")},
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)
@@ -59,6 +61,7 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "counters": ("counter.add", "counter.subtract", "counter.cashout"),
     "plan_applications": ("plan.unapply",),
     "assignments": ("assignment.toggle",),
+    "ranker_searches": ("ranker.open",),
 }
 #: item actions a renderer asks a Yes for first: they take something off the calendar
 CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout")
@@ -76,6 +79,8 @@ ITEM_FIELDS: dict[str, dict] = {
         "title": ("text", "Name", ()), "price_per_unit": ("number", "Price each", ()),
         "currency": ("text", "Currency", ()), "color": ("colour", "Colour", ()),
         "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
+    "ranker_searches": {"save": "ranker.update", "fields": {
+        "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
 }
 #: an item's DETAIL lists a card may open (read only), per source: name ->
 #: (label, each row's keys as (kind, label)). Read by fixed code (routes._detail).

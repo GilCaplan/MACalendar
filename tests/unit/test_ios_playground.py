@@ -184,3 +184,9 @@ def test_cards_edit_settings_open_details_and_confirm_a_cash_out():
     assert '["plan.unapply", "counter.cashout"]' in blocks
     assert '"/counters/\\(r)/cashout"' in models and "enum PlayItemSettings" in models
     assert '["item": String(' in models
+
+
+def test_ranker_searches_open_and_update_on_the_phone():
+    models = _src("PlaygroundModels.swift")
+    assert '"/ranker/history/\\(r)/open"' in models and '"/ranker/history/\\(r)"' in models
+    assert '"name"' in models.split("enum PlayItemSettings")[1]

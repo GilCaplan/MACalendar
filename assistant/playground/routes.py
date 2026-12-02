@@ -92,6 +92,15 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
         return _workout(db, source, limit)
     if source in ("history", "devices"):
         return _account(source, limit)
+    if source == "ranker_searches":
+        from assistant.features.ranker import store
+        data = store.load()
+        current = data.get("from_history")
+        return [_item({**e, "title": e.get("name") or e.get("filename") or "",
+                       "when": datetime.datetime.fromtimestamp(float(e.get("saved_at") or 0)).strftime(
+                           "%Y-%m-%d %H:%M"),
+                       "state": "On screen" if e["id"] == current else "Archived" if e.get("archived") else ""},
+                      source) for e in (store.summary(x) for x in data.get("history", []))][:limit]
     if source == "plan_applications":
         return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
                 for a in db.plan_applications()[:limit]]
