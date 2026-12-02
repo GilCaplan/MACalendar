@@ -842,6 +842,34 @@ _QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_tota
 
 
 def register(app) -> None:
+    @app.get("/library")
+    def library_search():
+        """Search the texts folder by name (and the folders a work sits in):
+        the works holding every word, the work before its commentaries."""
+        from assistant.playground import library, reading
+        root = reading.corpus_root()
+        if root is None:
+            return jsonify({"works": [], "folder": False})
+        q = str(request.args.get("q") or "")[:200]
+        return jsonify({"works": library.search(root, q), "folder": True})
+
+    @app.get("/library/<lang>/<path:work>")
+    def library_text(lang: str, work: str):
+        """One work's text in one language, found by name (never a path), for
+        a phone to keep (Settings > Books on this phone)."""
+        from flask import Response
+
+        from assistant.playground import library, reading
+        root = reading.corpus_root()
+        if root is None:
+            return _err("No texts folder is set on this computer.", 404)
+        f = reading.find(root, lang, work[:120])
+        if f is None:
+            return _err("That work is not in the texts folder in that language.", 404)
+        if f.stat().st_size > library.MAX_BYTES:
+            return _err("That work is too large to send.", 413)
+        return Response(f.read_bytes(), mimetype="text/plain; charset=utf-8")
+
     @app.get("/tabs")
     def tabs_list():
         """Every tab of the person's, each with `visible`: a hidden tab is

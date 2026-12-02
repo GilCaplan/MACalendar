@@ -351,9 +351,9 @@ token and stream never change. Names come from outside, so they are cleaned
 a description names blocks (heading, text, list, form, button, stat; text_pair —
 two texts side by side, one section a day, from the tab's own records or from
 a WORK in a texts folder the config names (`playground.reading_corpus`, under
-`jude.path` when relative; `playground/reading.py`: found by name, never a
+`jude.path` when relative; `playground/reading.py`: found by name at any depth, never a
 path, nothing copied out, the day turning over at a set hour, a missed day
-moving on or waiting); day_marks — a done mark per day and
+moving on or waiting; `then` lists the works read after it, one pointer across all; `begin` starts at a chapter (or a daf), `numbering: daf` names a tractate's amudim, a work numbered by passage alone reads a passage a day, and a reading that moves by the date must name its `start`; the phone's copy, `ReadingDay.swift`, is held to it by `scripts/reading_parity.py` on a Mac); day_marks — a done mark per day and
 the streak; table — records grouped with a count, a sum and a bar; cards —
 the items of an app source with the keys that source declares, each drawn as
 its kind, a running clock ticking, and the item's buttons; apply — pick an
@@ -516,6 +516,8 @@ record is drawn as plain text. Tests: `test_tab_playground.py`,
 `test_ios_playground.py`, `test_tab_editor_qt.py` (the editor, real clicks).
 The editor reads the block types and each one's properties off `spec.py`
 (`editor.BLOCK_MODELS`), so a block added to the schema is editable at once.
+
+**Books on this phone.** The texts folder stays on the hub; `GET /library?q=` searches it by name (the work before its commentaries) and `GET /library/<lang>/<work>` sends one work. The phone's Settings ▸ Books on this phone gets and removes works (`LibraryStore`), offers the works its tabs read first, and a daily reading whose works are all kept is drawn from them on the phone, moving on without the hub.
 
 **Show / hide.** Each of the person's tabs has a "Show <label> tab" switch in Settings ▸ Tabs on the phone and the Mac, listed by itself from `GET /tabs` (every tab carries `visible`); `PATCH /tabs/<name>/visible` writes the hub's `features:` map under `tab:<name>`, so every device follows.
 

@@ -161,6 +161,9 @@
 		BA55C7C7C15EF58544705FA3 /* PlaygroundBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */; };
 		1699A0AEF5943C63BFEAC6D4 /* PlaygroundTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */; };
 		21C325C814A17ACCB2D9505A /* builtin in Resources */ = {isa = PBXBuildFile; fileRef = D5C914FA53993A020E41B0C9 /* builtin */; };
+		935BBF81B0669771D087A285 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBE67AA26904D6F6CA5EBAEC /* LibraryStore.swift */; };
+		9C4B4148A125C2799FF63272 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416B31E227597BF4923C7BA3 /* LibraryView.swift */; };
+		36178510A7EB86F9B0BA6471 /* ReadingDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */; };
 		D8C57076B67A141340939C3D /* PlayFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */; };
 		/* End PBXBuildFile section */
 
@@ -325,6 +328,9 @@
 		AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundBlocks.swift; sourceTree = "<group>"; };
 		B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundTabView.swift; sourceTree = "<group>"; };
 		D5C914FA53993A020E41B0C9 /* builtin */ = {isa = PBXFileReference; lastKnownFileType = folder; name = builtin; path = ../assistant/playground/builtin; sourceTree = SOURCE_ROOT; };
+		FBE67AA26904D6F6CA5EBAEC /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
+		416B31E227597BF4923C7BA3 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingDay.swift; sourceTree = "<group>"; };
 		2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayFiles.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
@@ -700,6 +706,9 @@
 				2111F5A3235D16A2DF7D0F2F /* PlaygroundStore.swift */,
 				AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */,
 				B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */,
+				FBE67AA26904D6F6CA5EBAEC /* LibraryStore.swift */,
+				416B31E227597BF4923C7BA3 /* LibraryView.swift */,
+				4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */,
 				2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */,
 			);
 			path = Playground;
@@ -963,6 +972,9 @@
 				D44588FF6CFED6893CB16AD8 /* PlaygroundStore.swift in Sources */,
 				BA55C7C7C15EF58544705FA3 /* PlaygroundBlocks.swift in Sources */,
 				1699A0AEF5943C63BFEAC6D4 /* PlaygroundTabView.swift in Sources */,
+				935BBF81B0669771D087A285 /* LibraryStore.swift in Sources */,
+				9C4B4148A125C2799FF63272 /* LibraryView.swift in Sources */,
+				36178510A7EB86F9B0BA6471 /* ReadingDay.swift in Sources */,
 				D8C57076B67A141340939C3D /* PlayFiles.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

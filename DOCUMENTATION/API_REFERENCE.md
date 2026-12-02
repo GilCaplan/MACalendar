@@ -237,6 +237,13 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/plans/applications/<aid>` |  |
 | `POST` | `/plans/capture` |  |
 
+## /library
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/library` | Search the texts folder by name (and the folders a work sits in): |
+| `GET` | `/library/<lang>/<path:work>` | One work's text in one language, found by name (never a path), for |
+
 ## /tabs
 
 | Method | Path | What it does |

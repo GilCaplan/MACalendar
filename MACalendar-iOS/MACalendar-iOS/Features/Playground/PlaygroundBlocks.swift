@@ -328,13 +328,17 @@ struct PlayEditSheet: View {
 /// Today's section: each record's two texts side by side.
 struct PlayTextPair: View {
     let ctx: PlayBlockContext
+    @ObservedObject private var library = LibraryStore.shared
     var body: some View {
-        let items = ctx.data["items"].array
-        let first = Int(ctx.data["index"].number ?? 0)
-        let total = Int(ctx.data["total"].number ?? 0)
+        // Its works kept on this phone: today's reading drawn from them, so it
+        // moves on without the hub (Settings ▸ Books on this phone).
+        let data = library.today(block: ctx.block) ?? ctx.data
+        let items = data["items"].array
+        let first = Int(data["index"].number ?? 0)
+        let total = Int(data["total"].number ?? 0)
         VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: !ctx.data["heading"].string.isEmpty ? ctx.data["heading"].string
-                 : ctx.data["finished"].bool ? "Finished: all \(total) read."
+            Text(verbatim: !data["heading"].string.isEmpty ? data["heading"].string
+                 : data["finished"].bool ? "Finished: all \(total) read."
                  : items.isEmpty ? "Nothing to read yet." : "\(first + 1)–\(first + items.count) of \(total)")
                 .font(.footnote).foregroundColor(.secondary)
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
