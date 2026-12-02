@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "teach",
+  "label": "Teach",
+  "icon": "brain.head.profile",
+  "order": 50,
+  "fields": [],
+  "blocks": [
+    {"type": "pick_queue", "id": "game", "source": "label_events", "prompt": "What kind of thing is this?"}
+  ]
+}

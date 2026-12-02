@@ -88,12 +88,18 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
                           ("due_date", "date", "Due")),
 }
+#: queues a `pick_queue` block works through one item at a time: what each
+#: is (the labelling game's kind), the action a pick runs, and the action
+#: offered when the answer says enough picks arrived to learn again
+QUEUES: dict[str, dict[str, str]] = {
+    "label_events": {"kind": "event", "pick": "label.record", "again": "label.retrain"},
+}
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
 ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle",
            "timer.create", "counter.create", "course.create", "assignment.create",
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
-           "block.query")
+           *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")}), "block.query")
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
 ADD_ACTIONS = ("rows.add", *ADD_INPUTS)
@@ -511,6 +517,34 @@ class QueryTable(_Block):
         return self
 
 
+class PickQueue(_Block):
+    """One item of a queue (QUEUES) at a time: its text, the app's guess shown
+    after it, the options as buttons and Skip. A pick runs the queue's action
+    and moves on; at the end, Keep going reads the next batch, and Learn again
+    appears when the answer says enough picks arrived."""
+    type: Literal["pick_queue"]
+    source: str
+    prompt: str = ""
+    size: int = 20
+
+    @field_validator("source")
+    @classmethod
+    def _s(cls, v):
+        if v not in QUEUES:
+            raise ValueError(f"a pick queue reads one of: {', '.join(QUEUES)}")
+        return v
+
+    @field_validator("prompt")
+    @classmethod
+    def _p(cls, v):
+        return _line(v, 120)
+
+    @field_validator("size")
+    @classmethod
+    def _n(cls, v):
+        return max(1, min(int(v), 100))
+
+
 #: what a computed column may do with two numbers (never an expression)
 COMPUTE_OPS = ("minus", "plus", "percent")
 
@@ -626,11 +660,12 @@ class Flags(_Block):
 
 
 Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
-                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags, Field(discriminator="type")]
+                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue,
+                  Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
-                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags))
+                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue))
 
 
 class TabSettings(BaseModel):

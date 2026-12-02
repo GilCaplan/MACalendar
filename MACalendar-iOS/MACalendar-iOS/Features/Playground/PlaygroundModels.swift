@@ -133,6 +133,17 @@ enum PlayAction {
             else { return nil }
             return ("POST", "/assignments", ["title": String(title.prefix(200)), "course_id": course,
                                              "due_date": due, "client_token": UUID().uuidString])
+        case "label.record":
+            let kind = values["kind"] as? String == "task" ? "task" : "event"
+            let text = (values["text"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let label = (values["label"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty, !label.isEmpty else { return nil }
+            let current = values["current"] as? String ?? ""
+            return ("POST", "/labels", ["kind": kind, "text": String(text.prefix(500)),
+                                        "label": String(label.prefix(80)),
+                                        "current": current.isEmpty ? NSNull() : String(current.prefix(80))])
+        case "label.retrain":
+            return ("POST", "/labels/retrain", ["kind": values["kind"] as? String == "task" ? "task" : "event"])
         case "assignment.toggle" where !r.isEmpty: return ("PATCH", "/assignments/\(r)/toggle", [:])
         case "timer.toggle" where !r.isEmpty:
             let now = ISO8601DateFormatter().string(from: Date())
