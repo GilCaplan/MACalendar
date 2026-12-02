@@ -39,6 +39,7 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
         case "text": return "Typed"
         case "manual": return "By hand"
         case "upload": return "Uploaded"
+        case "photo_search": return "Photo search"
         default: return "Prompt"
         }
     }
@@ -52,7 +53,7 @@ private struct HistoryResponse: Codable { let entries: [HistoryEntry] }
 
 /// The filter: a kind of input, or "fixed by the hub" (a view, not a type).
 enum HistoryFilter: String, CaseIterable, Identifiable {
-    case all, voice, text, prompt, manual, upload, fixed
+    case all, voice, text, prompt, manual, upload, photo_search, fixed
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -62,6 +63,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .prompt: return "Other"
         case .manual: return "By hand"
         case .upload: return "Uploaded"
+        case .photo_search: return "Photo search"
         case .fixed: return "Fixed"
         }
     }

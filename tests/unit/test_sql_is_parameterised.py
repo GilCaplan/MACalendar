@@ -22,6 +22,11 @@ NON_SQL_EXECUTE: dict[str, str] = {
 }
 
 ALLOWED_SQL_SITES: dict[str, str] = {
+    "assistant/photos/query.py::search": (
+        "the SELECT from compile_sql: joined only from the module-level _W_* clause constants "
+        "after validation; IN lists are '?' marks counted from validated lists; every value a parameter"),
+    "assistant/photos/query.py::_by_photo": (
+        "template is one of the module constants _NAMES_IN / _TAGS_IN; {marks} is '?' joined per id"),
     "assistant/playground/atlas.py::query": (
         "joined only from the module-level constant dicts _GROUP / _WHERE / _VALUES, keyed by the "
         "DIMENSIONS whitelist after a membership check; every value is a ? parameter"),
