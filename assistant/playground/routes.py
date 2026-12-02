@@ -97,6 +97,17 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
         return [_item({**x, "title": x.get("name"), "subject": sub.get("name")}, source)
                 for sub in FlashcardStore().library() if not sub.get("archived")
                 for x in sub.get("sets") or [] if not x.get("archived")][:limit]
+    if source == "jude_status":
+        from assistant.integrations import registry
+        j = registry.get("jude")
+        st = j.status() if j is not None else {"ready": False, "reason": "Jude isn't configured here."}
+        state = "Running" if st.get("running") else "Ready" if st.get("ready") else "Not available"
+        return [_item({"id": "jude", "title": "Jude", "state": state, "reason": st.get("reason") or ""}, source)]
+    if source == "jude_chats":
+        # the conversations kept HERE (never Jude's own list: asking it would start Jude)
+        from assistant.jude.history import JudeHistory
+        return [_item({**c, "when": str(c.get("updated_at") or "")[:16].replace("T", " ")}, source)
+                for c in JudeHistory().chats()[:limit]]
     if source == "ranker_searches":
         from assistant.features.ranker import store
         data = store.load()
@@ -313,10 +324,17 @@ def _cards(db, spec, b) -> dict:
     return out
 
 
-def _detail(db, source: str, item_id: int, name: str) -> dict:
-    """One item's detail list (spec.DETAILS), newest first, read only."""
+def _detail(db, source: str, item_id, name: str) -> dict:
+    """One item's detail list (spec.DETAILS), newest first (a conversation
+    oldest first), read only."""
     label, keys = DETAILS[source][name]
     rows: list[dict] = []
+    if source == "jude_chats":
+        from assistant.jude.history import JudeHistory
+        rows = [{"who": "You" if m.get("role") == "user" else "Jude", "text": str(m.get("content") or "")}
+                for m in JudeHistory().messages(str(item_id))]
+        return {"label": label, "rows": rows[:500], "currency": "",
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "timers":
         sessions = db.get_timer_sessions(item_id)
         rows = [{"start": str(x.get("start_time") or "")[:16].replace("T", " "),
@@ -659,9 +677,10 @@ def register(app) -> None:
         if b.type == "cards":                          # one item's detail list
             body = _body()
             item, name = str(body.get("item") or ""), str(body.get("detail") or "")
-            if name not in b.details or not item.isdigit():
+            numeric = b.source in ("timers", "counters")
+            if name not in b.details or not (item.isdigit() if numeric else re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", item)):
                 return _err("that card has no such detail")
-            return jsonify(_detail(get_db(), b.source, int(item), name))
+            return jsonify(_detail(get_db(), b.source, int(item) if numeric else item, name))
         if b.type == "pick_queue":                     # the next batch
             return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()
