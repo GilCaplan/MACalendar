@@ -68,8 +68,11 @@ class Ctx:
         rows.* actions sent to that set."""
         if not record_set:
             return self
-        act = self.act
-        return Ctx(tab=self.tab, dark=self.dark, ask=self.ask, record_set=record_set,
+        act, ask = self.act, self.ask
+
+        def ask_in_set(a, v=None, r=None, **kw):
+            return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
+        return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
 
@@ -835,3 +838,130 @@ class QueryTable(BlockView):
         got = self.ctx.ask("block.query", values, self.spec.get("id") or "")
         if got is not None:
             self._draw(got)
+
+
+#: over / under colours for a grid's `colour` column (at least zero: under budget)
+UNDER, OVER = "#2e7d32", "#c62828"
+
+
+def fmt_num(v) -> str:
+    if v is None:
+        return ""
+    f = float(v)
+    return str(int(f)) if f.is_integer() else f"{f:.2f}"
+
+
+@block("period_grid")
+class PeriodGrid(BlockView):
+    """One month of rows against columns: the month moved with < and >, each
+    editable cell saved when left (into the block's record set, one record per
+    month and row), pre-filled cells drawn muted, computed columns coloured,
+    and a totals row."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QGridLayout
+        bar = QHBoxLayout()
+        self.prev = QPushButton("<")
+        self.prev.setObjectName("pg_grid_prev")
+        self.month = plain("", wrap=False)
+        self.month.setObjectName("pg_grid_month")
+        self.next = QPushButton(">")
+        self.next.setObjectName("pg_grid_next")
+        self.prev.clicked.connect(lambda _=False: self.move(-1))
+        self.next.clicked.connect(lambda _=False: self.move(1))
+        for w in (self.prev, self.month, self.next):
+            bar.addWidget(w)
+        bar.addStretch(1)
+        self.lay.addLayout(bar)
+        self.grid = QGridLayout()
+        self.lay.addLayout(self.grid)
+        self._draw(self.data)
+
+    def _draw(self, data: dict):
+        self.data = data or {}
+        while self.grid.count():
+            w = self.grid.takeAt(0).widget()
+            if w is not None:
+                w.blockSignals(True)
+                w.hide()
+                w.deleteLater()
+        self.month.setText(str(self.data.get("period") or ""))
+        cols = [c for c in (self.data.get("columns") or []) if isinstance(c, dict)]
+        colour = self.data.get("colour")
+        for c, col in enumerate([{"label": ""}] + cols):
+            head = plain(str(col.get("label") or ""), wrap=False)
+            head.setStyleSheet(f"color: {self.ctx.muted}; font-weight: 600;")
+            self.grid.addWidget(head, 0, c)
+        self.cells: dict[tuple, QLineEdit] = {}
+        rows = [r for r in (self.data.get("rows") or []) if isinstance(r, dict)]
+        for i, row in enumerate(rows, start=1):
+            self.grid.addWidget(plain(str(row.get("label") or ""), wrap=False), i, 0)
+            for c, col in enumerate(cols, start=1):
+                v = (row.get("values") or {}).get(col["key"])
+                if col.get("computed"):
+                    lab = plain(fmt_num(v), wrap=False)
+                    lab.setObjectName(f"pg_grid_{col['key']}")
+                    if col["key"] == colour and v is not None:
+                        lab.setStyleSheet(f"color: {UNDER if v >= 0 else OVER}; font-weight: 600;")
+                    self.grid.addWidget(lab, i, c)
+                    continue
+                edit = QLineEdit(fmt_num(v))
+                edit.setObjectName(f"pg_grid_cell_{col['key']}")
+                edit.setFixedWidth(90)
+                if (row.get("filled") or {}).get(col["key"]):
+                    edit.setStyleSheet(f"color: {self.ctx.muted};")
+                    edit.setToolTip("Pre-filled: saved when you change it")
+                edit.editingFinished.connect(lambda r=row, k=col["key"], e=edit: self.save(r, k, e.text()))
+                self.cells[(row.get("id"), col["key"])] = edit
+                self.grid.addWidget(edit, i, c)
+        totals = self.data.get("totals")
+        if totals and rows:
+            n = len(rows) + 1
+            lab = plain("Total", wrap=False)
+            lab.setStyleSheet("font-weight: 700;")
+            self.grid.addWidget(lab, n, 0)
+            for c, col in enumerate(cols, start=1):
+                v = totals.get(col["key"])
+                t = plain(fmt_num(v), wrap=False)
+                t.setObjectName(f"pg_grid_total_{col['key']}")
+                style = "font-weight: 700;"
+                if col["key"] == colour and v is not None:
+                    style += f" color: {UNDER if v >= 0 else OVER};"
+                t.setStyleSheet(style)
+                self.grid.addWidget(t, n, c)
+        if not rows:
+            self.grid.addWidget(plain("Nothing here yet."), 1, 0)
+
+    def move(self, months: int):
+        p = str(self.data.get("period") or "")
+        if len(p) < 7 or self.ctx.ask is None:
+            return
+        y, m = int(p[:4]), int(p[5:7])
+        n = y * 12 + (m - 1) + months
+        self.load(f"{n // 12:04d}-{n % 12 + 1:02d}")
+
+    def load(self, period: str):
+        got = self.ctx.ask("block.query", {"period": period}, self.spec.get("id") or "")
+        if got is not None:
+            self._draw(got)
+
+    def save(self, row: dict, key: str, text: str):
+        """One cell left: its month's record for that row, made or changed.
+        Pre-filled cells of a new record are saved with it, as shown."""
+        values = row.get("values") or {}
+        text = text.strip()
+        if text == fmt_num(values.get(key)) and not (row.get("filled") or {}).get(key):
+            return                                         # nothing changed
+        if self.ctx.ask is None:
+            return
+        value = None if text == "" else text
+        if row.get("entry"):
+            got = self.ctx.ask("rows.update", {key: value}, row["entry"])
+        else:
+            cols = [c["key"] for c in (self.data.get("columns") or []) if not c.get("computed")]
+            body = {"period": self.data.get("period"), "row": row.get("id")}
+            body.update({c: values.get(c) for c in cols if values.get(c) is not None})
+            body[key] = value
+            got = self.ctx.ask("rows.add", body)
+        if got is not None:
+            self.load(str(self.data.get("period")))

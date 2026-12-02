@@ -160,8 +160,9 @@ final class PlaygroundStore: ObservableObject {
     /// A named action whose ANSWER a block draws (a preview, what an apply
     /// made). It needs the Mac: away, the reason is said and nil returned.
     func ask(tab: String, action: String, values: [String: Any] = [:], rowId: String? = nil,
-             reload: Bool = false, api: APIClient) async -> PlayValue? {
-        guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId) else { return nil }
+             recordSet: String = "", reload: Bool = false, api: APIClient) async -> PlayValue? {
+        guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
+                                           recordSet: recordSet) else { return nil }
         refusal = nil
         do {
             let data = try await api.request(req.path, method: req.method, body: req.body)

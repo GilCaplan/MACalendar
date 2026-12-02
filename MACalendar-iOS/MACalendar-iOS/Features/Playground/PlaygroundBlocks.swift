@@ -38,6 +38,7 @@ enum PlayBlocks {
         "apply": { AnyView(PlayApply(ctx: $0)) },
         "list_editor": { AnyView(PlayListEditor(ctx: $0)) },
         "query_table": { AnyView(PlayQueryTable(ctx: $0)) },
+        "period_grid": { AnyView(PlayPeriodGrid(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -699,6 +700,114 @@ struct PlayQueryTable: View {
                             .frame(width: max(2, geo.size.width * value(g) / top), height: 10)
                     }
                     .frame(height: 10)
+                }
+            }
+        }
+    }
+}
+
+/// One month of rows against columns (the Mac's `blocks.PeriodGrid`): the
+/// month moved with the arrows, a cell saved when submitted (one record per
+/// month and row, in the block's own set), pre-filled cells muted, the
+/// `colour` column green at or above zero and red below, a totals row.
+struct PlayPeriodGrid: View {
+    let ctx: PlayBlockContext
+    @State private var shown: PlayValue?
+    @State private var typed: [String: String] = [:]
+
+    private var data: PlayValue { shown ?? ctx.data }
+
+    private static func fmt(_ v: PlayValue) -> String {
+        guard let n = v.number else { return "" }
+        return n == n.rounded() ? String(Int(n)) : String(format: "%.2f", n)
+    }
+
+    private func load(_ period: String) {
+        Task {
+            if let got = await ctx.ask("block.query", ["period": period], ctx.block["id"].string, false) {
+                shown = got
+                typed = [:]
+            }
+        }
+    }
+
+    private func move(_ months: Int) {
+        let p = data["period"].string
+        guard p.count >= 7, let y = Int(p.prefix(4)), let m = Int(p.dropFirst(5).prefix(2)) else { return }
+        let n = y * 12 + (m - 1) + months
+        load(String(format: "%04d-%02d", n / 12, n % 12 + 1))
+    }
+
+    private func save(_ row: PlayValue, _ key: String) {
+        let text = (typed[row["id"].string + "/" + key] ?? "").trimmingCharacters(in: .whitespaces)
+        let value: Any = text.isEmpty ? NSNull() : text
+        Task {
+            var got: PlayValue?
+            if !row["entry"].string.isEmpty {
+                got = await ctx.ask("rows.update", [key: value], row["entry"].string, false)
+            } else {
+                var body: [String: Any] = ["period": data["period"].string, "row": row["id"].string]
+                for c in data["columns"].array where !c["computed"].bool {
+                    if let n = row["values"][c["key"].string].number { body[c["key"].string] = n }
+                }
+                body[key] = value
+                got = await ctx.ask("rows.add", body, nil, false)
+            }
+            if got != nil { load(data["period"].string) }
+        }
+    }
+
+    var body: some View {
+        let cols = data["columns"].array
+        let colour = data["colour"].string
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityIdentifier("pg-grid-prev")
+                Text(verbatim: data["period"].string).font(.headline).monospacedDigit()
+                Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityIdentifier("pg-grid-next")
+            }
+            ScrollView(.horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                    GridRow {
+                        Text(verbatim: "")
+                        ForEach(Array(cols.enumerated()), id: \.offset) { _, c in
+                            Text(verbatim: c["label"].string).font(.caption.bold()).foregroundColor(.secondary)
+                        }
+                    }
+                    ForEach(Array(data["rows"].array.enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            Text(verbatim: row["label"].string)
+                            ForEach(Array(cols.enumerated()), id: \.offset) { _, c in
+                                let key = c["key"].string
+                                let v = row["values"][key]
+                                if c["computed"].bool {
+                                    Text(verbatim: Self.fmt(v)).monospacedDigit()
+                                        .foregroundColor(key == colour && v.number != nil
+                                                         ? ((v.number ?? 0) >= 0 ? .green : .red) : .primary)
+                                } else {
+                                    TextField("", text: Binding(
+                                        get: { typed[row["id"].string + "/" + key] ?? Self.fmt(v) },
+                                        set: { typed[row["id"].string + "/" + key] = $0 }))
+                                        .keyboardType(.numbersAndPunctuation)   // it has a Return key
+                                        .frame(width: 80)
+                                        .textFieldStyle(.roundedBorder)
+                                        .foregroundColor(row["filled"][key].bool ? .secondary : .primary)
+                                        .onSubmit { save(row, key) }
+                                }
+                            }
+                        }
+                    }
+                    if !data["totals"].isNull {
+                        GridRow {
+                            Text("Total").bold()
+                            ForEach(Array(cols.enumerated()), id: \.offset) { _, c in
+                                let v = data["totals"][c["key"].string]
+                                Text(verbatim: Self.fmt(v)).bold().monospacedDigit()
+                                    .foregroundColor(c["key"].string == colour && v.number != nil
+                                                     ? ((v.number ?? 0) >= 0 ? .green : .red) : .primary)
+                            }
+                        }
+                    }
                 }
             }
         }

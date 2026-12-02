@@ -77,6 +77,8 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "DELETE", f"/plans/applications/{rid}", None
     if action == "plan.save" and rid:
         return "PUT", f"/plans/{rid}", values
+    if action == "block.query" and rid and "period" in values:
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"period": str(values.get("period") or "")[:7]}
     if action == "block.query" and rid:
         where = values.get("where") if isinstance(values.get("where"), dict) else {}
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"group_by": str(values.get("group_by") or ""),

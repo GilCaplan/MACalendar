@@ -488,12 +488,56 @@ class QueryTable(_Block):
         return self
 
 
+#: what a computed column may do with two numbers (never an expression)
+COMPUTE_OPS = ("minus", "plus", "percent")
+
+
+class Computed(BaseModel):
+    """A column worked out from two others: a minus b, a plus b, a as a percent of b."""
+    key: str
+    label: str = ""
+    op: Literal["minus", "plus", "percent"]
+    of: list[str]
+
+    @field_validator("key")
+    @classmethod
+    def _k(cls, v):
+        if not _SLUG.match(str(v or "")):
+            raise ValueError("a computed column's key is lower-case letters, digits and _")
+        return v
+
+    @field_validator("of")
+    @classmethod
+    def _of(cls, v):
+        if len(v) != 2:
+            raise ValueError("a computed column works on two columns")
+        return v
+
+
+class PeriodGrid(_Block):
+    """Rows of one record set (`rows_set`, e.g. categories) against a month
+    picked on screen. The number `columns` are kept in the block's own set
+    (`set`), one record per month and row (its text fields `period` and
+    `row`), and pre-filled from a field of the row (`defaults`) or else from
+    last month. Computed columns and a totals row; `colour` names the computed
+    column drawn green when at least zero and red below."""
+    type: Literal["period_grid"]
+    rows_set: str = ""
+    label_field: str
+    active_field: str = ""
+    columns: list[str]
+    defaults: dict[str, str] = {}
+    computed: list[Computed] = []
+    colour: str = ""
+    totals: bool = True
+
+
 Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
-                  | Apply | ListEditor | QueryTable, Field(discriminator="type")]
+                  | Apply | ListEditor | QueryTable | PeriodGrid, Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
-                              Apply, ListEditor, QueryTable))
+                              Apply, ListEditor, QueryTable, PeriodGrid))
 
 
 class TabSpec(BaseModel):
@@ -611,6 +655,35 @@ class TabSpec(BaseModel):
         if isinstance(b, Form) and b.action == "rows.add" and not keys:
             raise ValueError("a form that adds rows needs the tab to declare fields")
         b.check(types)
+        if isinstance(b, PeriodGrid):
+            self._check_grid(b, types)
+
+    def _check_grid(self, b, entry_types: dict) -> None:
+        if not b.set:
+            raise ValueError("a period grid keeps its numbers in a record set of their own (set)")
+        if b.rows_set and b.rows_set not in self.sets:
+            raise ValueError("its rows_set is not a record set of this tab")
+        row_types = {f.key: f.type for f in self.fields_of(b.rows_set)}
+        _needs(row_types, b.label_field, ("text", "choice"), "a period grid's label_field")
+        if b.active_field:
+            _needs(row_types, b.active_field, ("bool",), "a period grid's active_field")
+        for key in ("period", "row"):
+            _needs(entry_types, key, ("text",), f"its set's '{key}' field")
+        if not b.columns:
+            raise ValueError("a period grid has at least one column")
+        for c in b.columns:
+            _needs(entry_types, c, ("number",), "a period grid's column")
+        for c, src in b.defaults.items():
+            if c not in b.columns:
+                raise ValueError("a default fills one of its columns")
+            _needs(row_types, src, ("number",), "a column's default")
+        known = list(b.columns)
+        for c in b.computed:
+            if any(x not in known for x in c.of) or c.key in known:
+                raise ValueError("a computed column works on columns before it, under a new key")
+            known.append(c.key)
+        if b.colour and b.colour not in [c.key for c in b.computed]:
+            raise ValueError("colour names one of its computed columns")
 
 
 def check_row(spec: TabSpec, data: dict, *, partial: bool = False, record_set: str = "") -> dict:

@@ -133,6 +133,8 @@ enum PlayAction {
             return ("POST", "/plans/\(r)/" + (action == "plan.preview" ? "preview" : "apply"), body)
         case "plan.unapply" where !r.isEmpty: return ("DELETE", "/plans/applications/\(r)", nil)
         case "plan.save" where !r.isEmpty: return ("PUT", "/plans/\(r)", values)
+        case "block.query" where !r.isEmpty && values["period"] != nil:
+            return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["period": values["period"] as? String ?? ""])
         case "block.query" where !r.isEmpty:
             return ("POST", "/tabs/\(t)/blocks/\(r)/query",
                     ["group_by": values["group_by"] as? String ?? "", "where": values["where"] ?? [String: Any]()])
