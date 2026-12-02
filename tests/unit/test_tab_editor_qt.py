@@ -419,6 +419,7 @@ def test_problems_are_said_in_the_editors_words_and_marked_in_the_tree(qapp, tab
 
 def test_a_built_ins_panel_opens_it_read_only(qapp, api, tabs, monkeypatch):
     import types
+
     # The twin mechanism, shown on Tasks (the richest description). Tasks itself
     # retired its hand-built screen, so it is pinned un-retired for this test.
     from assistant.playground import catalog

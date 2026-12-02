@@ -217,8 +217,9 @@ def test_the_registry_is_one_class_per_block():
 
 
 def test_the_reading_blocks_draw_and_a_day_is_marked_by_clicking_it(qapp, api, tabs):
-    from tests.unit.test_tab_blocks_reading import PHRASES, SPENDING, TODAY, WALKS
     from PyQt6.QtWidgets import QToolButton
+
+    from tests.unit.test_tab_blocks_reading import PHRASES, SPENDING, TODAY, WALKS
     p = panel_for(WALKS, api, tabs)
     assert not p.findChild(QPushButton, f"pg_day_{TODAY.isoformat()}").isVisibleTo(p)   # one line until opened
     click(p.findChild(QToolButton, "pg_marks_toggle"))
@@ -247,6 +248,7 @@ def test_the_reading_blocks_draw_and_a_day_is_marked_by_clicking_it(qapp, api, t
 
 def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs, monkeypatch):
     import types
+
     # The twin mechanism, shown on Tasks (the richest description). Tasks itself
     # retired its hand-built screen, so it is pinned un-retired for this test.
     from assistant.playground import catalog

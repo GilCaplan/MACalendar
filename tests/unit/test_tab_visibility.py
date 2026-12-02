@@ -53,10 +53,9 @@ def qapp():
 
 
 def test_the_mac_sidebar_leaves_a_hidden_tab_out_but_settings_still_lists_it(qapp, api):
-    from tests.unit.test_tab_renderer_qt import _Window
-
     from assistant.calendar_ui.playground.host import CustomTabs
     from assistant.playground.client import TabClient
+    from tests.unit.test_tab_renderer_qt import _Window
 
     def go(method, path, body):
         r = api.open(path, method=method, json=body)
