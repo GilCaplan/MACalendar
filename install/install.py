@@ -338,16 +338,30 @@ class Installer:
         ("geonames", "https://download.geonames.org/export/dump/admin1CodesASCII.txt",
          ["admin1CodesASCII.txt"]),
         ("geonames", "https://download.geonames.org/export/dump/countryInfo.txt", ["countryInfo.txt"]),
+        # Face detector (YuNet, MIT) and embedder (SFace, Apache 2.0), pinned by hash.
+        ("faces", "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
+                  "face_detection_yunet/face_detection_yunet_2023mar.onnx",
+         ["face_detection_yunet_2023mar.onnx"]),
+        ("faces", "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
+                  "face_recognition_sface/face_recognition_sface_2021dec.onnx",
+         ["face_recognition_sface_2021dec.onnx"]),
     ]
+    PHOTO_SHA256 = {
+        "face_detection_yunet_2023mar.onnx":
+            "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+        "face_recognition_sface_2021dec.onnx":
+            "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+    }
 
     def photo_data(self) -> None:
-        """Place names (GeoNames, CC BY 4.0) for Photo Finder. Machine-wide and
+        """Place names (GeoNames, CC BY 4.0) and the face models for Photo Finder. Machine-wide and
         not personal; a file already there is kept, so an update does not
         re-download. Nothing is fatal: without them places stay unknown."""
+        import hashlib
         import io
         import urllib.request
         import zipfile
-        self.say("Photo Finder's offline place names")
+        self.say("Photo Finder's offline place names and face models")
         base = Path(os.environ.get("MACALENDAR_PHOTO_MODELS")
                     or Path.home() / ".assistant_tools" / "photo_models")
         for folder, url, files in self.PHOTO_DATA:
@@ -366,6 +380,10 @@ class Installer:
                         for f in files:
                             (dest / f).write_bytes(z.read(f))
                 else:
+                    want = self.PHOTO_SHA256.get(files[0])
+                    if want and hashlib.sha256(data).hexdigest() != want:
+                        print(f"   {files[0]} did not match its pinned hash; not installed.")
+                        continue
                     (dest / files[0]).write_bytes(data)
             except Exception as e:  # noqa: BLE001 — optional data, never fatal
                 print(f"   Could not download {url.rsplit('/', 1)[-1]} ({type(e).__name__}); "

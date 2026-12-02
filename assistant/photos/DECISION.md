@@ -29,6 +29,7 @@ unless the row says otherwise.
 | Originals | never copied; the index holds metadata, a small thumbnail and embeddings | the source stays the source; a full-size photo opens from it on demand |
 | Metadata | **never invented**: a missing date or place is stored, shown and queryable as unknown; the date records which source it came from (EXIF original, OS creation, file time) | a guessed date silently answers the wrong question |
 | Places | an **offline** gazetteer (GeoNames cities, below), fetched once by the installer; no online reverse geocoding | the app never touches the internet at run time |
+| Searches in History | each typed search is a **"Photo search"** entry in History: the full text as typed, how many photos it found, the time and the device. It is a row in the user's own calendar file, so it syncs between their own devices like the rest of History and goes nowhere else; a search re-run from an edited filter is not logged again (Gil, 2026-12-02: "Can show but doesn't get uploaded to GitHub or anything") | the user can see what they asked; tests use invented searches only |
 | Untrusted text | file names, EXIF comments and captions are data: never an instruction to a model, never rendered as markup, never part of a SQL string | the request itself is untrusted too; the model only fills a fixed filter schema and code compiles it to parameterised SQL |
 
 ## Licences checked (2026-12-02)

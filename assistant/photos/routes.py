@@ -12,15 +12,23 @@
 | `GET /photos/index` | the run's progress (done, total, skipped) and the skip reasons |
 | `POST /photos/phone/items` | `{device, items: [{asset_id, taken_at?, date_source?, lat?, lon?, width?, height?, thumb?}]}` photos a phone read within its OS permission; thumbnails, never originals |
 | `GET /photos/thumb/<id>` | one thumbnail (JPEG) |
+| `POST /photos/faces` `GET /photos/faces` | find faces in photos not yet looked at (background, model gate) / its progress |
+| `GET /photos/people` | the people you named, their example counts, the auto-tag threshold and the last local evaluation |
+| `GET /photos/who?n=` | the next "Who is this?" cards, most informative first |
+| `POST /photos/who` | `{face_id, action: name/confirm/reject/not_person/skip/never, name?, person_id?}` |
+| `GET /photos/face/<id>` | one face crop (JPEG) |
+| `POST /photos/search` | `{request}` or `{filter}`, `k?`: the best K with why each matched, and the filter used (to correct it); a name not among the people you named comes back as `ask`, never guessed |
 
 Error messages are fixed text and never echo what was sent.
 """
 from __future__ import annotations
 
+import os
+
 from flask import Blueprint, jsonify, request, send_file
 
-from assistant.photos import consent, gazetteer, indexer
-from assistant.photos.store import PhotoStore
+from assistant.photos import consent, faces, gazetteer, indexer, people, query
+from assistant.photos.store import PhotoStore, face_crop_name
 
 blueprint = Blueprint("photos", __name__)
 
@@ -30,6 +38,8 @@ def _bad(msg: str, code: int = 400):
 
 
 @blueprint.errorhandler(consent.ConsentError)
+@blueprint.errorhandler(query.FilterError)
+@blueprint.errorhandler(people.PeopleError)
 def _refused(e):
     return _bad(str(e))
 
@@ -142,6 +152,108 @@ def thumb(photo_id: str):
     path = PhotoStore().thumb_path(photo_id) if photo_id.isalnum() else None
     if not path:
         return _bad("No such photo.", 404)
+    return send_file(path, mimetype="image/jpeg", max_age=0)
+
+
+@blueprint.post("/photos/search")
+def search():
+    body = _body()
+    store = PhotoStore()
+    prefs = consent.settings(store)
+    k = body.get("k", prefs["k"])
+    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 200:
+        return _bad("k must be a whole number from 1 to 200.")
+    named = query.people(store)
+    if isinstance(body.get("filter"), dict):
+        raw, how = body["filter"], "given"
+    else:
+        raw, how = query.parse(body.get("request"), list(named.values()))
+    f = query.validate(raw) if how == "given" else _lenient(raw)
+    ids, unknown = query.resolve_people(f, named)
+    out = {"filter": f.model_dump(), "read_by": how, "known_people": sorted(named.values())}
+    if unknown:
+        return jsonify({**out, "ask": {"unknown_people": unknown}, "results": []})
+    results = query.search(store, f, k=k, person_ids=ids)
+    _log_search(body.get("request") if how != "given" else None, len(results))
+    return jsonify({**out, "results": results})
+
+
+def _log_search(text, found: int) -> None:
+    """A typed search goes into History as a "Photo search" (DECISION.md).
+    A search re-run from an edited filter is not a new request and is not
+    logged again. Never fails the search."""
+    if not isinstance(text, str) or not text.strip():
+        return
+    try:
+        from assistant.db import get_db
+        from assistant.features.account import activity
+        source, device, machine = activity.request_device()
+        activity.record_photo_search(get_db(), text=text, found=found, source=source,
+                                     device=device, machine=machine)
+    except Exception:            # noqa: BLE001 — History never fails the search
+        import logging
+        logging.getLogger(__name__).warning("Photo search not recorded in History", exc_info=True)
+
+
+def _lenient(raw: dict):
+    """A model's or the rules' filter: invalid fields are dropped, not fatal."""
+    try:
+        return query.validate(raw)
+    except query.FilterError:
+        keep = {}
+        for key, val in raw.items():
+            try:
+                query.validate({key: val})
+                keep[key] = val
+            except query.FilterError:
+                continue
+        return query.validate(keep)
+
+
+@blueprint.post("/photos/faces")
+def start_faces():
+    store = PhotoStore()
+    if consent.paused(store):
+        return _bad("Indexing is paused.", 409)
+    if not faces.available():
+        return _bad("The face model is not installed on this machine.", 409)
+    return jsonify({"started": people.run_in_background(store), **people.state()}), 202
+
+
+@blueprint.get("/photos/faces")
+def faces_state():
+    return jsonify(people.state())
+
+
+@blueprint.get("/photos/people")
+def list_people():
+    store = PhotoStore()
+    return jsonify({"people": people.people_list(store), "threshold": people.threshold(store),
+                    "min_examples": consent.settings(store)["min_examples"],
+                    "evaluation": people.last_evaluation(store)})
+
+
+@blueprint.get("/photos/who")
+def who_cards():
+    n = request.args.get("n", type=int)
+    if n is not None and not 1 <= n <= 50:
+        return _bad("n must be from 1 to 50.")
+    return jsonify(people.cards(PhotoStore(), n))
+
+
+@blueprint.post("/photos/who")
+def who_answer():
+    body = _body()
+    return jsonify(people.answer(PhotoStore(), body.get("face_id"), body.get("action"),
+                                 name=body.get("name"), person_id=body.get("person_id")))
+
+
+@blueprint.get("/photos/face/<face_id>")
+def face_crop(face_id: str):
+    store = PhotoStore()
+    path = os.path.join(store.thumbs, face_crop_name(face_id)) if face_id.isalnum() else None
+    if not path or not os.path.isfile(path):
+        return _bad("No such face.", 404)
     return send_file(path, mimetype="image/jpeg", max_age=0)
 
 
