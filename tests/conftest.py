@@ -160,7 +160,11 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     # a task's files on the hub, and this device's copies of them
                     # (2026-12-02): a suite adding files must not fill the real folders
                     ("MACALENDAR_TODO_FILES", "todo_files"),
-                    ("MACALENDAR_ATTACHMENT_CACHE", "attachment_cache")):
+                    ("MACALENDAR_ATTACHMENT_CACHE", "attachment_cache"),
+                    # Photo Finder (T9h): the user's photo index, face
+                    # embeddings and the names they gave people. Biometric:
+                    # a suite must never index into, or delete, the real one.
+                    ("MACALENDAR_PHOTOS", "photos.db")):
     _os.environ.setdefault(_var, _os.path.join(_SCRATCH, _name))
 
 # config.yaml is WRITTEN, not just read: `PATCH /features/<name>` persists tab
