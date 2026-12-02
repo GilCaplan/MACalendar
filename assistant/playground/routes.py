@@ -296,12 +296,82 @@ def _time_chart(db, spec, b, today: datetime.date | None = None) -> dict:
                        for k in b.series]}
 
 
+def _fmt(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:.2f}"
+
+
+def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
+    """What stands out in a period grid's months, from its STORED actuals
+    (a budget not stored falls back to the row's default). Each section is a
+    fixed computation (spec.FLAG_CHECKS); its lines say which row, what and
+    how much. The window ends at the latest month with an actual."""
+    g = next(x for x in spec.blocks if x.type == "period_grid" and x.id == b.grid)
+    this = (today or datetime.date.today()).isoformat()[:7]
+    window = [_shift(this, -n) for n in range(b.months - 1, -1, -1)]
+    rows = [r for r in db.tab_rows(set_key(spec.name, g.rows_set), 5000)
+            if not g.active_field or (r.get("data") or {}).get(g.active_field) is not False]
+    label = {r["id"]: str((r.get("data") or {}).get(g.label_field) or "") for r in rows}
+    default = {r["id"]: _num_or_none((r.get("data") or {}).get(g.defaults.get(b.budget, ""))) for r in rows}
+    cell: dict[tuple, tuple] = {}              # (row, month) -> (budget, actual), actual stored
+    for e in db.tab_rows(set_key(spec.name, g.set), 20000):
+        d = e.get("data") or {}
+        row, month = str(d.get("row") or ""), str(d.get("period") or "")
+        actual = _num_or_none(d.get(b.actual))
+        if row in label and month in window and actual is not None:
+            budget = _num_or_none(d.get(b.budget))
+            cell[(row, month)] = (default.get(row) if budget is None else budget, actual)
+    filled = [m for m in window if any((r, m) in cell for r in label)]
+    if not filled:
+        return {"latest": None, "sections": []}
+    latest = filled[-1]
+    window = window[:window.index(latest) + 1]
+    over = {k: round(a - bud, 2) for k, (bud, a) in cell.items() if bud is not None and a > bud}
+    sections = []
+    for check in b.checks:
+        lines = []
+        if check == "over_running":
+            for r in label:
+                run, spent = 0, 0.0
+                for m in reversed(window):
+                    if (r, m) not in over:
+                        break
+                    run, spent = run + 1, spent + over[(r, m)]
+                if run >= 2:
+                    lines.append({"label": label[r], "detail": f"over budget {run} months running",
+                                  "amount": round(spent, 2), "tone": "over", "_sort": (-run, -spent)})
+            lines.sort(key=lambda x: x["_sort"])
+            title = "Over budget two months or more running"
+        elif check == "biggest_over":
+            worst = sorted(over.items(), key=lambda kv: (-kv[1], kv[0][1]))[:b.top]
+            lines = [{"label": label[r], "detail": m, "amount": v, "tone": "over"} for (r, m), v in worst]
+            title = "Biggest overspends"
+        else:
+            recent, before = window[-3:], window[-6:-3]
+            def spent(months, rs):
+                return round(sum(cell[(r, m)][1] for r in rs for m in months if (r, m) in cell), 2)
+            moves = [("", spent(recent, label), spent(before, label))]
+            moves += sorted(((r, spent(recent, [r]), spent(before, [r])) for r in label),
+                            key=lambda x: -abs(x[1] - x[2]))[:b.top]
+            for r, now, was in moves:
+                if r and now == was:
+                    continue
+                change = round(now - was, 2)
+                pct = f" ({change / was * 100:+.0f}%)" if was else ""
+                lines.append({"label": label[r] if r else "Total", "amount": change,
+                              "detail": f"last 3 months {_fmt(now)} against {_fmt(was)} the 3 before{pct}",
+                              "tone": "over" if change > 0 else "under" if change < 0 else ""})
+            title = "Last 3 months against the 3 before"
+        sections.append({"key": check, "title": title,
+                         "lines": [{k: v for k, v in x.items() if k != "_sort"} for x in lines]})
+    return {"latest": latest, "sections": sections}
+
+
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, form, button).
 RESOLVERS = {"list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
-             "time_chart": _time_chart}
+             "time_chart": _time_chart, "flags": _flags}
 
 
 def view(db, spec: TabSpec) -> dict:

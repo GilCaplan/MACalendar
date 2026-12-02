@@ -378,7 +378,11 @@ in another set, one record per month and row, pre-filled from the row's
 default or last month, with computed columns (minus / plus / percent, named,
 never an expression), a totals row, a column coloured green at or above
 zero and red below, an editable note per row, and (`bars`: budget, actual)
-a pair of bars per row, the actual green within the budget and red over it. A time_chart draws sums of number fields of a set by month
+a pair of bars per row, the actual green within the budget and red over it. A flags
+block reads a period grid's stored months (`grid`, `budget`, `actual`) and
+lists, by fixed computations (`spec.FLAG_CHECKS`), the rows over budget two
+months or more running, the biggest overspends, and the last three months
+against the three before. A time_chart draws sums of number fields of a set by month
 over the last N months, bars or lines (painted on the Mac, Swift Charts on
 the phone). The user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and

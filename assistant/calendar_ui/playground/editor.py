@@ -66,7 +66,8 @@ CHOICES = {
 #: list properties whose items come from a fixed set: ticked, not typed
 MULTI = {("list", "actions"): _spec.ROW_ACTIONS,
          ("cards", "actions"): tuple(a for acts in _spec.ITEM_ACTIONS.values() for a in acts),
-         ("query_table", "picks"): _spec.QUERY_SOURCES["code_files"]["dimensions"]}
+         ("query_table", "picks"): _spec.QUERY_SOURCES["code_files"]["dimensions"],
+         ("flags", "checks"): _spec.FLAG_CHECKS}
 #: list properties that name keys of the block's own app source (spec.SOURCE_KEYS)
 SOURCE_LISTS = {("cards", "show"), ("list_editor", "show")}
 #: properties that name ONE of the tab's fields: picked from them, not typed

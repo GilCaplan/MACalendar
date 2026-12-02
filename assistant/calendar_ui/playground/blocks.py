@@ -1101,3 +1101,38 @@ class TimeChart(BlockView):
             key.addWidget(lab)
         key.addStretch(1)
         self.lay.addLayout(key)
+
+
+@block("flags")
+class Flags(BlockView):
+    """What stands out in a period grid's months, a heading per check and a
+    line per row: its label, what (plain text) and how much, coloured."""
+
+    def build(self):
+        if self.spec.get("label"):
+            self.lay.addWidget(plain(self.spec["label"]))
+        sections = [s for s in (self.data.get("sections") or []) if isinstance(s, dict)]
+        if not sections:
+            self.lay.addWidget(plain("Nothing to flag yet."))
+            return
+        for s in sections:
+            head = plain(str(s.get("title") or ""), wrap=False)
+            head.setStyleSheet("font-weight: 700;")
+            self.lay.addWidget(head)
+            lines = [x for x in (s.get("lines") or []) if isinstance(x, dict)]
+            if not lines:
+                none = plain("Nothing here.")
+                none.setStyleSheet(f"color: {self.ctx.muted};")
+                self.lay.addWidget(none)
+            for x in lines:
+                row = QHBoxLayout()
+                lab = plain(f"{x.get('label') or ''}: {x.get('detail') or ''}")
+                lab.setObjectName(f"pg_flag_{s.get('key')}")
+                row.addWidget(lab, 1)
+                amount = plain(fmt_num(x.get("amount")), wrap=False)
+                amount.setObjectName("pg_flag_amount")
+                tone = {"over": OVER, "under": UNDER}.get(str(x.get("tone") or ""))
+                if tone:
+                    amount.setStyleSheet(f"color: {tone}; font-weight: 600;")
+                row.addWidget(amount)
+                self.lay.addLayout(row)

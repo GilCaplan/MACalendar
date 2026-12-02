@@ -41,6 +41,7 @@ enum PlayBlocks {
         "query_table": { AnyView(PlayQueryTable(ctx: $0)) },
         "period_grid": { AnyView(PlayPeriodGrid(ctx: $0)) },
         "time_chart": { AnyView(PlayTimeChart(ctx: $0)) },
+        "flags": { AnyView(PlayFlags(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -898,6 +899,43 @@ struct PlayTimeChart: View {
                 }
             }
             .frame(height: 200)
+        }
+    }
+}
+
+/// What stands out in a period grid's months (the Mac's `blocks.Flags`): a
+/// heading per check, a line per row, the amount coloured over / under.
+struct PlayFlags: View {
+    let ctx: PlayBlockContext
+
+    private static func fmt(_ v: PlayValue) -> String {
+        guard let n = v.number else { return "" }
+        return n == n.rounded() ? String(Int(n)) : String(format: "%.2f", n)
+    }
+
+    var body: some View {
+        let sections = ctx.data["sections"].array
+        VStack(alignment: .leading, spacing: 6) {
+            if !ctx.block["label"].string.isEmpty { Text(verbatim: ctx.block["label"].string).font(.headline) }
+            if sections.isEmpty {
+                Text("Nothing to flag yet.").foregroundColor(.secondary)
+            }
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, s in
+                Text(verbatim: s["title"].string).font(.subheadline.bold())
+                if s["lines"].array.isEmpty {
+                    Text("Nothing here.").font(.footnote).foregroundColor(.secondary)
+                }
+                ForEach(Array(s["lines"].array.enumerated()), id: \.offset) { _, x in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(verbatim: x["label"].string + ": " + x["detail"].string).font(.footnote)
+                        Spacer()
+                        Text(verbatim: Self.fmt(x["amount"])).font(.footnote.bold()).monospacedDigit()
+                            .foregroundColor(x["tone"].string == "over" ? .red
+                                             : x["tone"].string == "under" ? .green : .primary)
+                    }
+                    .accessibilityIdentifier("pg-flag")
+                }
+            }
         }
     }
 }
