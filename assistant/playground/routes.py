@@ -32,7 +32,7 @@ from pydantic import ValidationError
 
 from assistant.db import get_db
 from assistant.db.playground import set_key
-from assistant.playground.spec import EDITABLE, QUERY_SOURCES, SOURCE_KEYS, TabSpec, check_row
+from assistant.playground.spec import ADD_INPUTS, EDITABLE, QUERY_SOURCES, SOURCE_KEYS, TabSpec, check_row
 
 
 def _err(msg: str, code: int = 400):
@@ -74,10 +74,25 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
     if source == "plans":
         return [_item({**p, "title": p.get("name"), "item_count": len(p.get("items") or [])}, "plans")
                 for p in db.plans()[:limit]]
+    if source in ("courses", "assignments"):
+        return _coursework(db, source, limit)
     if source == "plan_applications":
         return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
                 for a in db.plan_applications()[:limit]]
     return []
+
+
+def _coursework(db, source: str, limit: int) -> list[dict]:
+    """Courses with their open assignments counted, or every open assignment
+    with its course's name, soonest due first (no date last)."""
+    courses = db.get_courses()
+    open_by = {c["id"]: [a for a in db.get_assignments(c["id"]) if not a.get("completed")] for c in courses}
+    if source == "courses":
+        return [_item({**c, "title": c.get("name"), "open": len(open_by[c["id"]])}, "courses")
+                for c in courses[:limit]]
+    out = [_item({**a, "course": c.get("name")}, "assignments") for c in courses for a in open_by[c["id"]]]
+    out.sort(key=lambda a: (not a.get("due_date"), a.get("due_date") or "", a["id"]))
+    return out[:limit]
 
 
 def _item(full: dict, source: str) -> dict:
@@ -91,6 +106,21 @@ def _item(full: dict, source: str) -> dict:
     out["running"] = bool(full.get("running"))
     out["as_of"] = round(time.time(), 1)
     return out
+
+
+def _form(db, spec, b) -> dict:
+    """An app add action's inputs (spec.ADD_INPUTS), each pick with its options
+    (id and title) read from its source. A tab's own record form reads nothing."""
+    if b.action not in ADD_INPUTS:
+        return {}
+    inputs = []
+    for key, kind, label in ADD_INPUTS[b.action]:
+        one = {"key": key, "label": label, "type": kind.split(":")[0]}
+        if kind.startswith("pick:"):
+            one["options"] = [{"id": str(i["id"]), "title": i["title"]}
+                              for i in _source(db, spec, kind.split(":", 1)[1], 200)]
+        inputs.append(one)
+    return {"inputs": inputs}
 
 
 def _list(db, spec, b) -> dict:
@@ -369,8 +399,8 @@ def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
 
 
 #: block type -> what the server resolves for it. A block with no entry reads
-#: nothing (heading, text, form, button).
-RESOLVERS = {"list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
+#: nothing (heading, text, button).
+RESOLVERS = {"form": _form, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
              "time_chart": _time_chart, "flags": _flags}

@@ -58,6 +58,26 @@ def request_for(tab: str, action: str, values: dict | None = None,
             raise ValueError("It needs a title.")
         return "POST", "/timers" if action == "timer.create" else "/counters", {
             "title": title[:200], "client_token": uuid.uuid4().hex}
+    if action == "course.create":
+        name = str(values.get("title") or "").strip()
+        if not name:
+            raise ValueError("A course needs a name.")
+        return "POST", "/courses", {"name": name[:200], "number": str(values.get("number") or "").strip()[:40],
+                                    "client_token": uuid.uuid4().hex}
+    if action == "assignment.create":
+        title = str(values.get("title") or "").strip()
+        course = str(values.get("course_id") or "").strip()
+        if not title or not course.isdigit():
+            raise ValueError("An assignment needs a title and a course.")
+        due = str(values.get("due_date") or "").strip()
+        try:
+            due = datetime.date.fromisoformat(due).isoformat() if due else ""
+        except ValueError:
+            raise ValueError("Due is a date, YYYY-MM-DD.") from None
+        return "POST", "/assignments", {"title": title[:200], "course_id": int(course), "due_date": due,
+                                        "client_token": uuid.uuid4().hex}
+    if action == "assignment.toggle" and rid:
+        return "PATCH", f"/assignments/{rid}/toggle", {}
     # The instant goes WITH the request, as the phone's queued writes send it:
     # a tap read against the server's clock later would land at the wrong time.
     now = datetime.datetime.now().astimezone().isoformat()

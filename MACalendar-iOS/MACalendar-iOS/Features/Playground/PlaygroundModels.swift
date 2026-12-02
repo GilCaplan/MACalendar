@@ -119,6 +119,21 @@ enum PlayAction {
             guard !title.isEmpty else { return nil }
             return ("POST", action == "timer.create" ? "/timers" : "/counters",
                     ["title": String(title.prefix(200)), "client_token": UUID().uuidString])
+        case "course.create":
+            let name = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { return nil }
+            return ("POST", "/courses", ["name": String(name.prefix(200)),
+                                         "number": String((values["number"] as? String ?? "").prefix(40)),
+                                         "client_token": UUID().uuidString])
+        case "assignment.create":
+            let title = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let due = (values["due_date"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard !title.isEmpty, let course = Int(values["course_id"] as? String ?? ""),
+                  due.isEmpty || due.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
+            else { return nil }
+            return ("POST", "/assignments", ["title": String(title.prefix(200)), "course_id": course,
+                                             "due_date": due, "client_token": UUID().uuidString])
+        case "assignment.toggle" where !r.isEmpty: return ("PATCH", "/assignments/\(r)/toggle", [:])
         case "timer.toggle" where !r.isEmpty:
             let now = ISO8601DateFormatter().string(from: Date())
             return (values["running"] as? Bool ?? false)

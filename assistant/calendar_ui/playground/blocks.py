@@ -167,6 +167,14 @@ def field_input(f: dict) -> QWidget:
         for c in f.get("choices", []):
             box.addItem(str(c))
         return box
+    if t == "pick":                                     # an item of an app source, by its title
+        box = QComboBox()
+        box.setProperty("pick", True)
+        box.addItem("", "")
+        for o in f.get("options") or []:
+            if isinstance(o, dict):
+                box.addItem(str(o.get("title") or ""), str(o.get("id") or ""))
+        return box
     edit = QLineEdit()
     if t == "date":
         edit.setPlaceholderText("YYYY-MM-DD")
@@ -179,7 +187,7 @@ def input_value(w: QWidget):
     if isinstance(w, QCheckBox):
         return w.isChecked()
     if isinstance(w, QComboBox):
-        return w.currentText()
+        return str(w.currentData() or "") if w.property("pick") else w.currentText()
     return w.text().strip()
 
 
@@ -195,14 +203,18 @@ def set_input(w: QWidget, value) -> None:
 
 @block("form")
 class Form(BlockView):
-    """Adds a record (rows.add) from the tab's fields, or, from a title, a
-    to-do, a timer or a counter (todo.create, timer.create, counter.create). An empty input is left out, so the server's own rule —
-    required or not — decides."""
+    """Adds a record (rows.add) from the tab's fields, or an item of the app's
+    own (a to-do, a timer, a course, an assignment...) from the inputs the
+    server sends for its action (spec.ADD_INPUTS). An empty input is left out,
+    so the server's own rule, required or not, decides."""
 
     def build(self):
         self.inputs: dict[str, QWidget] = {}
         form = QFormLayout()
-        if self.spec.get("action", "rows.add") != "rows.add":      # a to-do, a timer, a counter: a title
+        inputs = [i for i in (self.data.get("inputs") or []) if isinstance(i, dict) and i.get("key")]
+        if inputs:                                         # an app's own item: the inputs the server sent
+            keys = [(str(i["key"]), i) for i in inputs]
+        elif self.spec.get("action", "rows.add") != "rows.add":     # an older answer: a title
             keys = [("title", {"key": "title", "label": "Title", "type": "text"})]
         else:
             named = self.spec.get("fields") or list(self.ctx.fields)
@@ -473,7 +485,8 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 
 
 #: a card's button text per item action (a running timer's says Stop)
-ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove"}
+ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
+               "assignment.toggle": "Done"}
 
 
 def confirm(parent, text: str) -> bool:

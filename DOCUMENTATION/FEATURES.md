@@ -392,7 +392,11 @@ retire their hand-built screens one by one. The first is Tasks
 (`playground/builtin/tasks.json`: add a task, the open tasks with a tick, a
 count), then Timer (`timer.json`: timers and counters as cards, start / stop,
 press up / down, make one; `test_tab_builtin_timer.py` keeps the list of what
-the old screen does and what is still missing), each shown as a second row
+the old screen does and what is still missing), then Coursework
+(`coursework.json`: the open assignments as cards with their course and due
+date and a Done button, courses with their open count, add a course, add an
+assignment with its course picked by name; a form for an app's own item draws
+the inputs its action declares, `spec.ADD_INPUTS`), each shown as a second row
 "<label> (described)" beside the real screen only
 with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
 "Try the described tabs"; the descriptions ship inside the app, the repo's

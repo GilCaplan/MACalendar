@@ -36,6 +36,9 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
               "item_count": ("count", "Events")},
     "plan_applications": {"title": ("text", "Plan"), "start_date": ("text", "From"),
                           "repeat": ("count", "Times"), "events": ("count", "Events")},
+    "courses": {"title": ("text", "Course"), "number": ("text", "Number"), "open": ("count", "Open")},
+    "assignments": {"title": ("text", "Assignment"), "course": ("text", "Course"),
+                    "due_date": ("text", "Due")},
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)
@@ -45,6 +48,7 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "timers": ("timer.toggle",),
     "counters": ("counter.add", "counter.subtract"),
     "plan_applications": ("plan.unapply",),
+    "assignments": ("assignment.toggle",),
 }
 #: item actions a renderer asks a Yes for first: they take something off the calendar
 CONFIRM_ACTIONS = ("plan.unapply",)
@@ -66,16 +70,27 @@ QUERY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
     "code_files": {"dimensions": ("platform", "layer", "feature", "language", "category"),
                    "measures": ("lines", "files")},
 }
+#: What a form asks for to MAKE an item of the app's own (not a tab's
+#: record): per add action its inputs, (key, type, label). Types: text, date,
+#: and "pick:<source>", one item of that source picked by its title (the
+#: server sends the options with the form, `routes._form`).
+ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "todo.create": (("title", "text", "Title"),),
+    "timer.create": (("title", "text", "Title"),),
+    "counter.create": (("title", "text", "Title"),),
+    "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
+    "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
+                          ("due_date", "date", "Due")),
+}
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
 ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle",
-           "timer.create", "counter.create", *(a for acts in ITEM_ACTIONS.values() for a in acts),
+           "timer.create", "counter.create", "course.create", "assignment.create",
+           *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
            "block.query")
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
-ADD_ACTIONS = ("rows.add", "todo.create", "timer.create", "counter.create")
-#: the add actions that take only a title (everything but a tab's own record)
-TITLE_ACTIONS = ADD_ACTIONS[1:]
+ADD_ACTIONS = ("rows.add", *ADD_INPUTS)
 FIELD_TYPES = ("text", "number", "date", "bool", "choice")
 #: Built-in tabs' names: a custom tab may not take one.
 RESERVED = frozenset({"calendar", "tasks", "coursework", "workout", "timer", "teach", "account",
