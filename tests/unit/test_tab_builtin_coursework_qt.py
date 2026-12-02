@@ -156,5 +156,5 @@ def test_no_described_twin_for_a_retired_builtin(qapp):
     w = Window()
     host = CustomTabs(w, TabClient(transport=lambda *a: (200, {"tabs": []})), sync=True)
     host._apply([{"name": "coursework", "label": "Coursework", "builtin": True},
-                  {"name": "tasks", "label": "Tasks", "builtin": True}])
-    assert [n for n, _ in [(k, v) for k, v in host._tabs.items()]] == ["tasks~described"]
+                  {"name": "workout", "label": "Workout", "builtin": True}])
+    assert [n for n, _ in [(k, v) for k, v in host._tabs.items()]] == ["workout~described"]

@@ -171,6 +171,17 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
     return []
 
 
+def _grouped() -> bool:
+    """Account's "group shared to-dos by person" for whoever asks; with no
+    users there is nobody else's to group, so it reads as on."""
+    from assistant import users
+    from assistant.users import registry
+    uid = users.current()
+    if not uid:
+        return True
+    return bool(((registry.get(uid) or {}).get("settings") or {}).get("todos_group_by_owner"))
+
+
 def _files_word(todo: dict) -> str:
     n = len(attachments.listed(todo))
     return "" if not n else "1 file" if n == 1 else f"{n} files"
@@ -412,6 +423,12 @@ def _cards(db, spec, b) -> dict:
             for k, (t, lab, ch) in ed["fields"].items()]}
     if b.source == "todos":                  # how devices keep a task's files (every one, or when opened)
         out["copies"] = attachments.mode()
+    if b.source == "tags":                   # how a to-do gets its tags, the Mac's own words (the "i")
+        from assistant.actions.todo import tagging
+        from assistant.config import load_config
+        out["info"] = tagging.explain(load_config())
+    if b.sections:                           # the person's own switch: shared to-dos grouped by person, or mixed in
+        out["grouped"] = _grouped()
     if b.details:
         out["details"] = [{"name": d, "label": DETAILS[b.source][d][0]} for d in b.details]
     if b.clear:                              # how many a Clear all would delete, said in its question

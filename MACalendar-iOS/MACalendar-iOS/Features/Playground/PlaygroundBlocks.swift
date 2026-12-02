@@ -483,6 +483,8 @@ struct PlayCards: View {
     @State private var editing: PlayValue?
     /// an item's detail list, read on demand
     @State private var detail: PlayDetail?
+    /// Account's "group shared to-dos by person" (DEVQA Q65), followed as it changes
+    @ObservedObject private var session = UserSession.shared
 
     private func label(_ action: String, _ item: PlayValue) -> String {
         switch action {
@@ -635,6 +637,12 @@ struct PlayCards: View {
         let sorts = ctx.block["sorts"].array.map(\.string)
         let actions = ctx.block["actions"].array.map(\.string)
         VStack(alignment: .leading, spacing: 10) {
+            // an "i" that says how these come about (tags: this phone's copy of the rules says it offline)
+            if !ctx.data["info"].string.isEmpty {
+                InfoTip(ctx.block["source"].string == "tags"
+                        ? (TagClassifier.shared.rules?.explain ?? ctx.data["info"].string) : ctx.data["info"].string)
+                    .accessibilityIdentifier("pg-cards-info")
+            }
             // a Clear all over the done items, asked first with the count
             if Int(ctx.data["clear"]["count"].number ?? 0) > 0 {
                 Button("Clear all (\(Int(ctx.data["clear"]["count"].number ?? 0)))") {
@@ -664,7 +672,10 @@ struct PlayCards: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("pg-cards-sort")
             }
-            let groups = Self.sections(items, ctx.block["sections"].string)
+            // shared to-dos grouped by person only when Account says so (UserSession, which Account writes)
+            let grouped = ctx.block["source"].string == "todos" ? session.groupSharedTodos
+                : (ctx.data["grouped"].isNull || ctx.data["grouped"].bool)
+            let groups = Self.sections(items, grouped ? ctx.block["sections"].string : "")
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
             if groups.count > 1 {
                 Text(verbatim: group.0.isEmpty ? "None" : group.0).font(.headline)
@@ -711,6 +722,7 @@ struct PlayCards: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.3)))
+                    .id("item-\(item["id"].string)")       // found again by an event's "Show in Tasks"
                     .overlay(alignment: .leading) {
                         // the item's own colour (checked by the server), as a bar down its side
                         if let c = PlayFormat.colour(item["color"].string) {

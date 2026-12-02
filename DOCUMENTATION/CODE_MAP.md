@@ -344,23 +344,11 @@ Used by the rule parser (`_resolve_anaphora`) and by actions for "delete it",
 `STATUS_SWITCH_XXX` in `_handle_status()`, set `view_switch = "switch_xxx"` on
 the action class.
 
-### Tasks (Todo) View — `todo_view.py`
-| What | Symbol |
-|------|--------|
-| 2-field modal for embedded hyperlinks | `InsertLinkDialog` |
-| Compact checkbox row for subtasks | `SubtaskRow` |
-| Expandable inline panel | `TodoDetailPanel` (`_build`, `load`, `_switch_to_edit`, `_on_insert_link`, `_reload_subtasks`, `_on_add_attachment`) |
-| Single task row | `TodoItemWidget` (`_build`, `_toggle_expand`, `_update_item_size`, `set_list_item`) |
-| The list | `TodoListWidget` (`populate`, `_on_deleted`, `_make_new_task_row`) |
-| Section header, the view | `SectionHeader`, `TodoView.refresh` |
-
-**Crash prevention pattern (important):** every signal that triggers a widget
-rebuild uses `QTimer.singleShot(0, signal.emit)` to prevent re-entrant
-`deleteLater()` crashes — see `_on_toggled`, `_on_edited`, `_on_deleted`.
-
-**QListWidget expand pattern:** `_toggle_expand()` → `_detail_panel.show()/hide()`
-→ `_update_item_size()` → `item.setSizeHint(self.sizeHint())` +
-`list_widget.setFixedHeight(recalculated)`.
+### Tasks — drawn from `playground/builtin/tasks.json`
+The hand-built `todo_view.py` retired 2026-12-02 (`catalog.RETIRED`): the tab
+is its shipped description on both apps. Routes: `features/tasks/routes.py`
+(to-dos, steps, files, tags); files on the hub: `features/tasks/attachments.py`.
+An event's "Show in Tasks" lands on the card through `TabPanel.reveal`.
 
 ### Timer — drawn from `playground/builtin/timer.json`
 The hand-built `timer_view.py` retired 2026-12-02 (`catalog.RETIRED`): the tab
@@ -525,10 +513,7 @@ Swift files go into the Xcode project with `scripts/xcode_add.py`, never by hand
 
 | Symptom | Where to look |
 |---------|--------------|
-| Task list doesn't update after change | the `QTimer.singleShot(0, …emit)` pattern in `TodoListWidget`; `TodoView.refresh` |
 | Enter key in new task field does nothing | `_commit()` in `_make_new_task_row()` — check `blockSignals` not left True |
-| Expanded task row doesn't resize | `TodoItemWidget._update_item_size` |
-| Subtasks not deleted with parent task | `TodoListWidget._on_deleted` must call `delete_subtasks_for_todo()` first |
 | Voice command goes to LLM instead of fast path | `RULE_THRESHOLD` (`intent/rule_parser.py`), used by the front door in `engine/fastrule/fast_track.py` — check `RuleParseResult.confidence` |
 | Every command takes the deep track on a dev box | spaCy missing — `_RULE_PARSER_AVAILABLE` is False and the rule parser is disabled entirely |
 | New DB field not persisting | add to `_TODO_MIGRATIONS` **and** to `update_todo`'s `allowed` set |

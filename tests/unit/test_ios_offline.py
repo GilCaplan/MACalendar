@@ -257,7 +257,6 @@ def test_a_counter_press_updates_the_cache_before_it_goes_out():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("view,loader", [
-    ("TasksView.swift", "load"),
     ("CalendarTabView.swift", "loadMonth"),
 ])
 def test_a_tab_draws_its_cache_before_awaiting_the_mac(view, loader):

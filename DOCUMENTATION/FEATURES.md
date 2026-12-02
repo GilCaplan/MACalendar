@@ -393,7 +393,10 @@ over the last N months, bars or lines (painted on the Mac, Swift Charts on
 the phone). The user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks
-(`playground/builtin/tasks.json`: add a task, a count, Today and General as two
+(retired 2026-12-02: Mac `todo_view.py`, phone `TasksView` / `TaskRowView` /
+`TagHistoryView` gone; the tags "i" is the `tags` cards' `info`, shared
+to-dos are grouped by person only when Account says so (`grouped`), and an
+event's Show in Tasks scrolls to the card; `playground/builtin/tasks.json`: add a task, a count, Today and General as two
 card lists (`cards.match`: items whose key equals a value), with due date
 coloured by how soon, priority, how many, tags and whether it is on the
 calendar; Done, Up / Down in its list (`POST /todos/<id>/move`), To calendar,
@@ -526,7 +529,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |
 | UI | [Direct editing & undo](#direct-manipulation-editing--undo) | drag-reschedule/resize, dbl-click create, ⌘Z | views, `window.py` |
 | UI | [Morning briefing](#morning-briefing) | Brief Me: today summarised + spoken | `day_view.py` |
-| UI | [Tasks power features](#tasks-power-features) | rich notes, sorts, reorder, cal→tasks sync, Both/Today/General scope | `todo_view.py`, `TasksView.swift` |
+| UI | [Tasks power features](#tasks-power-features) | sorts, reorder, cal→tasks sync, Today/General | `playground/builtin/tasks.json` |
 | UI | [Search & jump-to-date](#search--jump-to-date) | toolbar search over events/tasks; type a date to jump | `window.py`, `SearchView.swift` |
 | UI | [Small conveniences](#small-conveniences) | duplicate event, week numbers, Timer CSV export | `event_dialog.py`, `month_view.py`, `features/timer/totals.py` |
 | UI | ["How to Talk to Me" tips](#how-to-talk-to-me-tips) | a 4-step "how it works" + 5 short voice-phrasing tips, every example verified on the engine (Settings → Assistant, Mac and iOS) + a one-line hint above the phone's mic keyed on the reply | `tips.py`, `tips_dialog.py`, `TipsView.swift`, `GET /tips` |
@@ -534,7 +537,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | assistant | [Words that name a time](#words-that-name-a-time) | "now", "midnight", "at sunset", "at candle lighting" and your own ("lunch break = 13:30", "mincha = sunset-20") read as clock times — one table | `intent/time_words.py`, Settings ▸ How I say things |
 | UI | [Foldable settings sections](#foldable-settings-sections) | every Settings group folds, on both apps; they start all closed, all open, or as you left them (your choice) | `settings_dialog.py`, `SettingsView.swift` |
 | hybrid | [Calendar views](#calendar-views-month--week--day) | month/week/day/agenda browsing + event CRUD, drag, undo | `calendar_ui/`, iOS views, `db.py` |
-| hybrid | [Tasks](#tasks--to-dos) | Today/General lists, priorities, quantities | `db.py`, `TasksView` |
+| hybrid | [Tasks](#tasks--to-dos) | Today/General lists, priorities, quantities | `db.py`, `tasks.json` |
 | hybrid | [Linked to-dos and events](#linked-to-dos-and-events) | a to-do and an event as ONE thing — link any pair from either side, or add the other half; "call the plumber" does it by voice | `db.py`, `link_picker.py`, `LinkedTodo.swift`, `/todos/<id>/link` |
 | hybrid | [Tag discovery](#tag-discovery--the-class-set-grows-with-consent) | consent-based new classes + history | `actions/todo/tag_discovery.py` |
 | hybrid | [Share event as .ics](#share-event-as-ics) | one event → RFC 5545 file, both platforms | `ics_export.py`, `event_dialog.py` |
@@ -555,7 +558,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | assistant | [Days said by name](#days-said-by-name) | Hebrew dates, holidays, erev/motzei, Rosh Chodesh, Easter, Eid, "Dana's birthday" → the right day; a switch per family | `named_days.py`, `intent/pretag.py` |
 | hybrid | [Personal vocabulary](#personal-vocabulary) | user's words fix transcripts first | `stt/vocab.py` |
 | hybrid | [Command memory](#command-memory--feedback) | every command + verdicts, mined | `intent/memory.py` |
-| hybrid | [Tag suggestion history](#tag-suggestion-history) | the reviewable record behind the ask | `TagHistoryView.swift` |
+| hybrid | [Tag suggestion history](#tag-suggestion-history) | the reviewable record behind the ask | `tasks.json` (`tag_suggestions` cards) |
 | hybrid | [Import & connected calendars](#calendar-import--connected-calendars) | .ics/macOS import; ICS subscribe; Outlook 2-way | `window.py`, `calendar_sync/` |
 | hybrid | [Workout & training](#workout--training-scheduling) | templates, live sessions, observance-aware planning | `actions/workout*`, `Features/Workout/` |
 | hybrid | [Timer](#timer-work-tracking) | per-project work + earnings | db `timers*`, `playground/builtin/timer.json` |
@@ -653,8 +656,9 @@ Return or tapping away saves — and a task moves Today ⇄ General by a swipe
 right, "Move to …" in its long-press menu, or the Today / General buttons in
 its detail panel (2026-10-06; drag between sections was the only way before,
 and did not work).
-**Where:** `calendar_ui/todo_view.py`; `db.sync_calendar_to_todos`; iOS
-`TasksView`/`TaskRowView` + manage-tags sheet.
+**Where:** `playground/builtin/tasks.json` on both apps (the hand-built
+`todo_view.py`, `TasksView` / `TaskRowView` and the manage-tags sheet retired
+2026-12-02); `db.sync_calendar_to_todos`.
 **How:** Synced rows carry `source='calendar_sync'` so they update rather
 than duplicate; manual order is a `position` column, disabled under sorted
 modes.
@@ -707,12 +711,12 @@ as ONE THING": `link_todo`, `unlink_todo`, `create_linked_todo`,
 
 On the Mac:
 - the event dialog's **To-do** row (`event_dialog.py`);
-- a task's right-click menu (`todo_view.py`), which also shows 🔗 on the row;
+- the Tasks card's `link` detail and Unlink, and the card naming its event (`tasks.json`);
 - the shared picker, `calendar_ui/link_picker.py`.
 
 On iOS:
 - `LinkedTodoSection` in the event sheet, where you can also tick the to-do off;
-- the task row's context menu and link mark (`TaskRowView.swift`);
+- the same Tasks card (`tasks.json`), drawn by the playground renderer;
 - `TodoPickerSheet` and `EventPickerSheet` (`Features/Calendar/LinkedTodo.swift`).
 
 The voice rule is `intent/encounter.py` `is_role_call`, filed by
@@ -761,7 +765,7 @@ the order they are being closed:
 **What:** Two lists (Today, General) with priorities, due dates, notes,
 attachments, quantities ("pasta ×5") and subtasks.
 **Where:** `assistant/db/todos.py` (`todos`, `subtasks`); Mac tasks pane; iOS
-`Features/Tasks/TasksView.swift`, `TaskRowView.swift`; API `/todos*`.
+`playground/builtin/tasks.json` (the hand-built screens retired 2026-12-02); API `/todos*`.
 **How:** Quantities parse from speech or typed titles
 (`assistant/intent/quantity.py`, `split_quantity`); list is a column, not a
 table — the two-list design is deliberate (see tag classes for the axis that
@@ -813,9 +817,8 @@ actively there; a reviewable history allows reversing or hiding past verdicts.
 `/tags/suggestion/answer`, `/tags/suggestions/history`,
 `/tags/suggestions/revise`; Mac popup in `calendar_ui/window.py`
 (`_fetch_tag_suggestion`); iOS alert in `Views/ContentView.swift:498`, and the
-history screen behind Tasks ▸ Manage tags ▸ Suggestion history —
-`Views/TagHistoryView.swift`, reached from `TasksView.swift:572` (shipped
-`902e8a4`).
+history as the Tasks tab's `tag_suggestions` cards (answered again or hidden;
+the phone's `TagHistoryView.swift` retired with Tasks on 2026-12-02).
 **How:** Politeness is structural: evidence bar, ≤1 ask/7 days charged on
 hand-out, refusals stored forever (`tag_suggestion_state` table), server never
 pushes — clients pull only when foregrounded. Un-accepting from history
@@ -1917,9 +1920,9 @@ flat set of words, so nothing mapped can be declared by accident.
 "Groceries" with **General** selected means general groceries rather than every
 grocery task on both lists.
 
-**Where:** `Features/Tasks/TasksView.swift` — `scopeBar`, `inScope(_:)`,
-`showsToday`/`showsGeneral`; persisted as `AppSettings.taskListScope`
-("both" | "today" | "general").
+**Where:** retired with the hand-built Tasks screen (2026-12-02): the described
+tab shows Today and General as two card lists, each with its own tag filter
+(`cards.match`, `cards.filter`). `AppSettings.taskListScope` is no longer read.
 
 **Three details it needs to be right:**
 
@@ -2457,7 +2460,7 @@ Coursework… + user customs) with per-tag colours, filtering, and "tag mode"
 (auto-apply one tag to every voice task).
 **Where:** registry `todo_tags` table (`db.py`); classifier
 `assistant/actions/todo/tagging.py`; applied in
-`assistant/actions/todo/action.py`; iOS tag UI in `TasksView`/`TaskRowView`.
+`assistant/actions/todo/action.py`; tag UI in the Tasks tab's description (`tasks.json`).
 **How:** Precedence: what the user said > tag mode > keyword inference
 (`suggest_tags` over a large keyword→class map). `resolve_tags` heals LLM
 near-misses to the closest class (case, plural stems incl. y↔ies, tight fuzzy
@@ -2475,7 +2478,8 @@ never replaces a tag that already exists. Pinned by `tests/unit/test_autolabel.p
 is created at once with the keyword rules' answer, then `auto_tags` — rules,
 then the learned tagger — runs on a daemon thread and replaces it only if it
 disagrees and the user has not re-tagged meanwhile (`todo_view.
-_label_in_background`). It used to ask the rules alone, because the tagger's
+_label_in_background`, retired 2026-12-02: a task typed in the described tab is
+tagged by `POST /todos` with the same labeller, rules then tagger). It used to ask the rules alone, because the tagger's
 embedding call can take seconds on the GUI thread, so a typed task was tagged
 worse than the same words spoken. Written with `update_todo`, never
 `set_todo_tags`, which files a user CORRECTION into the label feedback.

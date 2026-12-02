@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt, QTimer  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QToolButton  # noqa: E402
 
 from assistant.calendar_ui.playground import blocks  # noqa: E402
 from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
@@ -210,3 +210,29 @@ def test_a_tasks_steps_and_files_by_clicking(qapp, fresh_calendar, tmp_path, mon
     click([w for w in dlg.findChildren(QPushButton, "pg_detail_attachment.open") if w.isVisibleTo(dlg)][0])
     assert len(opened) == 1 and open(opened[0], "rb").read() == b"invented manual"
     dlg.close()
+
+
+def test_the_tags_i_explains_and_an_event_brings_its_todo_into_view(qapp, fresh_calendar):
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    tabs = TabClient(transport=go)
+    for i in range(30):
+        tabs.act("tasks", "todo.create", {"title": f"Task {i:02d}"})
+    last = max(t["id"] for t in api.get("/todos?list=all").get_json())
+    p = TabPanel("tasks", "Tasks", tabs, sync=True)
+    p.resize(900, 500)
+    p.show()
+    p.reload()
+    tags = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("source") == "tags")
+    click(tags.findChild(QToolButton, "pg_cards_info"))
+    assert tags.info_box.text().startswith("How a to-do gets its tag:")
+    assert tags.info_box.textFormat() == Qt.TextFormat.PlainText
+    tags.info_box.close()
+    bar = p._scroll.verticalScrollBar()
+    bar.setValue(0)
+    assert p.reveal(last) is True and bar.value() > 0
+    assert p.reveal(999999) is False

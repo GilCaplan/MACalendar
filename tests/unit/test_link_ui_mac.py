@@ -138,35 +138,6 @@ def _menu_pick(widget, text):
     QApplication.processEvents()
 
 
-def test_the_task_menu_puts_it_on_the_calendar_and_unlinks(app, db):
-    from assistant.calendar_ui.todo_view import TodoItemWidget
-    todo_id = db.create_todo("renew the passport", due_date=DAY)
-    row = TodoItemWidget(db.get_todo(todo_id), db)
-    row.show()
-    assert not row._link_chip.isVisible()
-    _menu_pick(row, "Add to calendar (linked)")
-    ev = db.get_todo(todo_id)["linked_event_id"]
-    got = db.get_event(ev)
-    assert (got["title"], got["date"], got["start_time"]) == ("renew the passport", DAY, "09:00")
-    assert row._link_chip.isVisible()
-    _menu_pick(row, "Unlink from event")
-    assert db.get_todo(todo_id)["linked_event_id"] is None
-    assert not row._link_chip.isVisible()
-
-
-def test_the_task_menu_links_to_an_existing_event(app, db):
-    from assistant.calendar_ui.todo_view import TodoItemWidget
-    ev = _event(db, "haircut")
-    todo_id = db.create_todo("haircut")
-    row = TodoItemWidget(db.get_todo(todo_id), db)
-    row.show()
-
-    _when_modal(lambda picker: _choose(picker, "hair", "haircut"))
-    _menu_pick(row, "Link to an event…")
-    _raise_errors()
-    assert db.get_todo(todo_id)["linked_event_id"] == ev
-
-
 # -- one tap between the two (TASKS 70, gap 3) --------------------------------------
 
 def test_the_event_dialog_ticks_its_todo(app, db):
@@ -197,26 +168,6 @@ def test_show_in_tasks_saves_like_ok_and_names_the_todo(app, db):
     assert dlg.show_todo_after == tid and dlg.event_data["title"] == "dentist"
 
 
-def test_the_task_menu_opens_its_event(app, db):
-    from PyQt6.QtWidgets import QWidget
-
-    from assistant.calendar_ui.todo_view import TodoItemWidget
-    ev = _event(db, "haircut")
-    todo_id = db.create_linked_todo(ev)
-    opened = []
-
-    class Host(QWidget):
-        def _on_event_clicked(self, event):
-            opened.append(event["id"])
-
-    host = Host()
-    row = TodoItemWidget(db.get_todo(todo_id), db, parent=host)
-    host.show()
-    _menu_pick(row, "Open event: " + __import__(
-        "assistant.calendar_ui.link_picker", fromlist=["event_label"]).event_label(db.get_event(ev)))
-    assert opened == [ev]
-
-
 def test_the_window_goes_to_the_todo_and_says_when_it_is_hidden(app, monkeypatch, tmp_path):
     import os
 
@@ -241,11 +192,30 @@ def test_the_window_goes_to_the_todo_and_says_when_it_is_hidden(app, monkeypatch
 
     w = CalendarWindow(config=load_config().model_copy(deep=True))
     w._pipeline = _Pipeline()
+    # Tasks is a described tab: it reads its cards from the API. Point it at
+    # the Flask test client (never the live port) and read in-line.
+    from assistant.api.server import create_app
+    from assistant.playground.client import TabClient
+    flask = create_app().test_client()
+
+    def go(method, path, body):
+        r = flask.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    panel = w._panels["tasks"]
+    panel._client, panel._sync = TabClient(transport=go), True
+    panel._view = None                    # its first read has not arrived yet
     w.show()
     toasts = []
     monkeypatch.setattr(w, "show_toast", lambda msg, *a, **k: toasts.append(msg))
+    w.show_todo(10**9)                    # asked before the cards arrive: held, not refused
+    assert not toasts and panel._pending_reveal is not None
+    panel.reload()                        # the cards arrive; no card shows it: say so then
+    assert panel._pending_reveal is None and toasts and "not shown" in toasts[-1]
+    toasts.clear()
     w.show_todo(open_id)
     assert w._view_mode == "tasks" and not toasts
-    w.show_todo(done_id)
-    assert toasts and "completed" in toasts[-1]
+    w.show_todo(done_id)                  # the described tab lists done ones under Done
+    assert not toasts
+    w.show_todo(10**9)                    # no card shows it: say so
+    assert toasts and "not shown" in toasts[-1]
     w.close()

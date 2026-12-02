@@ -85,6 +85,14 @@ PARITY = {
         "todo.link",),
     "whose: shared to-dos by person, a section each": lambda: all(
         b.sections == "whose" for b in _all_cards() if b.match),
+    # found on the fourth read (2026-12-02, retiring): the tags "i", the Account grouping switch,
+    # and an event's "Show in Tasks" landing on its card (Mac TabPanel.reveal, phone TaskFocus)
+    "the tags explainer (how a to-do gets its tag)": lambda: any(
+        b.source == "tags" for b in _blocks("cards")),
+    "shared to-dos grouped by person only when Account says so": lambda: all(
+        b.sections == "whose" for b in _all_cards() if b.match),
+    "an event's Show in Tasks brings its to-do into view": lambda: "def reveal(" in (
+        __import__("pathlib").Path(catalog.__file__).parents[1] / "calendar_ui/playground/panel.py").read_text(),
     "sync today's events into Today, the coming week into General, clear synced ones": lambda: {
         (b.action, str(b.values.get("list", ""))) for b in catalog.builtin("tasks").blocks
         if b.type == "button" and b.action != "todo.attachment_copies"}
@@ -339,3 +347,16 @@ def test_a_step_row_id_names_a_task_and_a_step_or_nothing():
                         ("subtask.update", ""), ("subtask.nope", "4.1")):
         with pytest.raises(ValueError):
             request_for("tasks", action, {"title": "a"}, rid)
+
+
+def test_the_tags_cards_carry_the_explainer_and_sections_follow_the_account_switch(api, tabs, monkeypatch):
+    from assistant import users
+    from assistant.playground import routes
+    data = tabs.view("tasks")["data"]
+    assert data["tags"]["info"].startswith("How a to-do gets its tag:")
+    assert data["open"]["grouped"] is True                     # nobody else's to group
+    monkeypatch.setattr(users, "current", lambda: "u1")
+    monkeypatch.setattr("assistant.users.registry.get", lambda uid: {"settings": {"todos_group_by_owner": False}})
+    assert routes._grouped() is False
+    monkeypatch.setattr("assistant.users.registry.get", lambda uid: {"settings": {"todos_group_by_owner": True}})
+    assert routes._grouped() is True

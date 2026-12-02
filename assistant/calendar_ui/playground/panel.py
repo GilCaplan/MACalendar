@@ -47,6 +47,7 @@ class TabPanel(FeaturePanel):
         self.title = label
         self._client, self._dark, self._sync = client, dark, sync
         self._view: dict | None = None
+        self._pending_reveal = None            # (item id, missing) until the first draw
         self._loaded.connect(self._on_loaded)
 
         outer = QVBoxLayout(self)
@@ -75,6 +76,7 @@ class TabPanel(FeaturePanel):
         self._lay.setContentsMargins(24, 16, 24, 16)
         self._lay.setSpacing(10)
         scroll.setWidget(self._body)
+        self._scroll = scroll
         outer.addWidget(scroll, 1)
 
     # ------------------------------------------------------------ contract
@@ -83,6 +85,23 @@ class TabPanel(FeaturePanel):
             self._fetch()
         else:
             threading.Thread(target=self._fetch, daemon=True, name=f"tab-{self.feature_name}").start()
+
+    def reveal(self, item_id, missing=None) -> bool:
+        """Scroll an item's card into view (an event's linked to-do, one tap
+        away); False when no card shows it (a done one, a filter).
+
+        A tab not drawn yet (its first read is still on its way) holds the
+        request and answers it when the cards arrive, calling `missing` then
+        if none shows the item; it said False before, which read an open
+        to-do as a done one."""
+        if self._view is None:
+            self._pending_reveal = (item_id, missing)
+            return True
+        for card in self._body.findChildren(QFrame, "pg_card"):
+            if card.property("item_id") == str(item_id) and card.isVisibleTo(self):
+                self._scroll.ensureWidgetVisible(card)
+                return True
+        return False
 
     def apply_theme(self, dark: bool) -> None:
         self._dark = dark
@@ -107,6 +126,9 @@ class TabPanel(FeaturePanel):
         if view is not None:
             self._view = view
             self._draw(view)
+            pending, self._pending_reveal = self._pending_reveal, None
+            if pending is not None and not self.reveal(pending[0]) and pending[1] is not None:
+                pending[1]()
 
     def _say(self, sentence: str) -> None:
         self._note.setText(sentence)
