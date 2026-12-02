@@ -59,6 +59,20 @@ def request_for(tab: str, action: str, values: dict | None = None,
             raise ValueError("It needs a title.")
         return "POST", "/timers" if action == "timer.create" else "/counters", {
             "title": title[:200], "client_token": uuid.uuid4().hex}
+    if action == "event.create":
+        title = str(values.get("title") or "").strip()
+        day = str(values.get("date") or "").strip()
+        start, end = (str(values.get(k) or "").strip() for k in ("start_time", "end_time"))
+        try:
+            day = datetime.date.fromisoformat(day).isoformat()
+        except ValueError:
+            raise ValueError("Day is a date, YYYY-MM-DD.") from None
+        if not title or not all(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in (start, end)):
+            raise ValueError("An event needs a title, and its times as HH:MM.")
+        if end < start:
+            raise ValueError("It ends before it starts.")
+        return "POST", "/events", {"title": title[:200], "date": day, "start_time": start, "end_time": end,
+                                   "client_token": uuid.uuid4().hex}
     if action == "course.create":
         name = str(values.get("title") or "").strip()
         if not name:

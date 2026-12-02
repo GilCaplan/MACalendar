@@ -197,3 +197,8 @@ def test_a_queue_can_reveal_its_answer_and_flashcards_route():
     assert 'Button("Show answer")' in blocks and 'data["option_values"]' in blocks and 'item["send"]' in blocks
     for route in ('"/flashcards/review"', '"/flashcards/sets/\\(set)/cards"', '"/flashcards/sets/\\(r)"'):
         assert route in models, route
+
+
+def test_a_time_input_and_the_event_route():
+    assert 'case "time":' in _src("PlaygroundBlocks.swift")
+    assert '"/events"' in _src("PlaygroundModels.swift")

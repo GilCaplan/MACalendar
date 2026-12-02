@@ -26,6 +26,8 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "todos": {"title": ("text", "Title"), "due_date": ("text", "Due")},
     "events_today": {"title": ("text", "Title"), "start_time": ("time", "Starts"),
                      "end_time": ("time", "Ends")},
+    "events_week": {"title": ("text", "Title"), "date": ("text", "Day"), "start_time": ("time", "Starts"),
+                    "end_time": ("time", "Ends"), "location": ("text", "Where")},
     "counters": {"title": ("text", "Title"), "count": ("count", "Count"),
                  "today_count": ("count", "Today"), "total_count": ("count", "All time"),
                  "payout": ("money", "Payout")},
@@ -130,6 +132,8 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
                           ("due_date", "date", "Due")),
+    "event.create": (("title", "text", "Title"), ("date", "date", "Day"), ("start_time", "time", "Starts"),
+                     ("end_time", "time", "Ends")),
     "flashcard.create": (("front", "text", "Front"), ("back", "text", "Back"),
                          ("set_id", "pick:flashcard_sets", "Set")),
 }
@@ -143,8 +147,7 @@ QUEUES: dict[str, dict[str, str]] = {
     "flashcards_due": {"kind": "flashcards", "pick": "flashcard.review", "again": ""},
 }
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
-ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle",
-           "timer.create", "counter.create", "course.create", "assignment.create",
+ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.toggle", *ADD_INPUTS,
            *(e["save"] for e in ITEM_FIELDS.values()),
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),

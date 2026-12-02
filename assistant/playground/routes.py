@@ -77,6 +77,12 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
         return [{"id": e["id"], "title": e["title"], "start_time": e.get("start_time") or "",
                  "end_time": e.get("end_time") or ""}
                 for e in db.get_events_for_day(datetime.date.today())[:limit]]
+    if source == "events_week":
+        today = datetime.date.today()
+        return [{"id": e["id"], "title": e["title"], "date": e.get("date") or "",
+                 "start_time": e.get("start_time") or "", "end_time": e.get("end_time") or "",
+                 "location": e.get("location") or ""}
+                for e in db.get_events_between(today, today + datetime.timedelta(days=6))[:limit]]
     if source == "counters":
         from assistant.features.timer.routes import _counter_out
         return [_item(_counter_out(db, c), "counters") for c in db.get_counters()[:limit]]
