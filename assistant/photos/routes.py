@@ -18,6 +18,7 @@
 | `POST /photos/who` | `{face_id, action: name/confirm/reject/not_person/skip/never, name?, person_id?}` |
 | `GET /photos/face/<id>` | one face crop (JPEG) |
 | `POST /photos/search` | `{request}` or `{filter}`, `k?`: the best K with why each matched, and the filter used (to correct it); a name not among the people you named comes back as `ask`, never guessed |
+| `POST /photos/search/face` | a picture (`image`, multipart) and `sources?` (ids, commas), `period?` (week, month, year, all) or `since?`/`until?`, `k?` (10): the photos with that face, best first, each "same person" or "possibly"; the picture is never stored |
 
 Error messages are fixed text and never echo what was sent.
 """
@@ -153,6 +154,34 @@ def thumb(photo_id: str):
     if not path:
         return _bad("No such photo.", 404)
     return send_file(path, mimetype="image/jpeg", max_age=0)
+
+
+@blueprint.post("/photos/search/face")
+def search_face():
+    """The photos with the face in the picture sent, in the folders and span
+    picked. The picture is read in memory and dropped."""
+    from assistant.photos import face_search
+    f = request.files.get("image")
+    if f is None:
+        return _bad("Send a picture with a face in it.")
+    data = f.read(64 * 1024 * 1024 + 1)
+    store = PhotoStore()
+    known = {s["id"] for s in store.sources()}
+    picked = [x for x in str(request.form.get("sources") or "").split(",") if x]
+    if any(x not in known for x in picked):
+        return _bad("No such source.")
+    k = request.form.get("k", "10")
+    try:
+        first, last = face_search.span(str(request.form.get("period") or ""), str(request.form.get("since") or ""),
+                                       str(request.form.get("until") or ""))
+        vec = face_search.query_face(data)
+        got = face_search.search(store, vec, sources=picked, first=first, last=last,
+                                 k=int(k) if str(k).isdigit() else 0)
+    except face_search.FaceSearchError as e:
+        return _bad(str(e))
+    for p in got["photos"]:
+        p["thumb"] = f"/photos/thumb/{p['id']}"
+    return jsonify(got)
 
 
 @blueprint.post("/photos/search")

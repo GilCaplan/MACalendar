@@ -215,6 +215,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/photos/people/<person_id>` |  |
 | `POST` | `/photos/phone/items` |  |
 | `POST` | `/photos/search` |  |
+| `POST` | `/photos/search/face` | The photos with the face in the picture sent, in the folders and span |
 | `PATCH` | `/photos/settings` |  |
 | `POST` | `/photos/sources` |  |
 | `DELETE` | `/photos/sources/<source_id>` |  |
