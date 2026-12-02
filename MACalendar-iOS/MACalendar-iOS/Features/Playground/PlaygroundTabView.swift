@@ -4,10 +4,10 @@ import SwiftUI
 /// each through `PlayBlocks.registry`. It draws the phone's copy at once and
 /// asks the Mac for a fresh one behind it, so it works on a train.
 struct PlaygroundTabView: View {
-    /// A tab long enough to want a way back up: a text to read, or many blocks.
+    /// A tab long enough to want a way back up: a text to read, or ten blocks or more.
     static func isLong(_ tab: PlayValue) -> Bool {
         let blocks = tab["blocks"].array
-        return blocks.count >= 6 || blocks.contains { $0["type"].string == "text_pair" }
+        return blocks.count >= 10 || blocks.contains { $0["type"].string == "text_pair" }
     }
 
     let name: String

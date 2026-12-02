@@ -293,6 +293,8 @@ def test_a_reading_tab_ends_with_back_to_top(qapp, api, tabs):
     from assistant.calendar_ui.playground.panel import is_long
     from tests.unit.test_tab_blocks_reading import PHRASES, WALKS
     assert is_long(PHRASES) and not is_long(WALKS)
+    eight = {"blocks": [{"type": "heading", "text": str(i)} for i in range(8)]}    # the Plans tab's size
+    assert not is_long(eight) and is_long({"blocks": eight["blocks"] * 2})
     p = panel_for(PHRASES, api, tabs)
     btn = p.findChild(QPushButton, "pg_back_to_top")
     p._scroll.verticalScrollBar().setMaximum(500)
