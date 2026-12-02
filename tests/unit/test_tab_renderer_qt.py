@@ -344,3 +344,15 @@ def test_a_readings_aa_sizes_the_text_picks_the_languages_and_stacks_them(qapp, 
     assert kept["step"] == 5 and pair.stacked()                             # large: one above the other
     pair._acts["layout:side"].trigger()
     assert not pair.stacked()
+
+
+def test_a_tab_reads_itself_the_first_time_it_is_shown(qapp, api, tabs):
+    """After a restart a retired built-in (Tasks, Timer) waited for the calendar
+    file to change before it was read, and showed empty (Gil, 2026-12-02)."""
+    from assistant.calendar_ui.playground.panel import TabPanel
+    api.put("/tabs/walks", json={"name": "walks", "label": "Walks", "fields": [{"key": "on", "type": "date"}],
+                                 "blocks": [{"type": "heading", "id": "h", "text": "Walked"}]})
+    p = TabPanel("walks", "Walks", tabs, sync=True)
+    assert p._view is None
+    p.show()                                   # nobody called reload: showing it reads it
+    assert p._view is not None and p._view["tab"]["name"] == "walks"

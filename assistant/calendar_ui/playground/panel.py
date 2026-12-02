@@ -57,6 +57,7 @@ class TabPanel(FeaturePanel):
         self._view: dict | None = None
         self._folds: dict[str, bool] = {}      # a folding heading's id -> shown
         self._sections: dict[str, list] = {}
+        self._loading = False                  # a read on its way (showEvent does not start a second)
         self._pending_reveal = None            # (item id, missing) until the first draw
         self._loaded.connect(self._on_loaded)
 
@@ -90,8 +91,18 @@ class TabPanel(FeaturePanel):
         self._scroll = scroll
         outer.addWidget(scroll, 1)
 
+    def showEvent(self, event):                        # noqa: N802 - Qt's name
+        """Shown with nothing drawn yet: read now. A tab is otherwise read when
+        the window reloads its panels, which happens when the calendar file
+        changes, so after a restart a retired built-in (Tasks, Timer) sat
+        empty until something else was saved (Gil, 2026-12-02)."""
+        super().showEvent(event)
+        if self._view is None and not self._loading:
+            self.reload()
+
     # ------------------------------------------------------------ contract
     def reload(self) -> None:
+        self._loading = True
         if self._sync:
             self._fetch()
         else:
@@ -132,6 +143,7 @@ class TabPanel(FeaturePanel):
             self._loaded.emit(None, "This tab could not be read.")
 
     def _on_loaded(self, view, error: str) -> None:
+        self._loading = False
         self._say(error)
         self._edit_btn.setVisible(self.on_edit is not None)
         if view is not None:
