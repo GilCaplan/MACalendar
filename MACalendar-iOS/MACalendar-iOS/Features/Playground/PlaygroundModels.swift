@@ -73,6 +73,8 @@ struct PlayTab: Identifiable, Hashable {
     let icon: String
     let order: Int
     let builtin: Bool
+    /// Switched on in Settings ▸ Tabs (the hub's `features:` map, `tab:<name>`).
+    let visible: Bool
     var id: String { name }
 
     init?(_ d: PlayValue, builtin: Bool = false) {
@@ -83,6 +85,7 @@ struct PlayTab: Identifiable, Hashable {
         self.icon = d["icon"].string.isEmpty ? "square.grid.2x2" : d["icon"].string
         self.order = Int(d["order"].number ?? 900)
         self.builtin = builtin
+        if case .boolean(let on) = d["visible"] { self.visible = on } else { self.visible = true }
     }
 }
 
@@ -99,7 +102,7 @@ enum PlayAction {
         "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
         "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
         "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
-        "counter_payout.delete": "/counter_payouts",
+        "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
     ]
 
     /// "YYYY-MM-DD HH:MM" as typed, as an ISO instant in this phone's zone (the Mac's `client.instant`)
@@ -153,6 +156,27 @@ enum PlayAction {
         return ("PATCH", "/timer_sessions/\(r)", body)
     }
 
+    /// a task's step (spec.DETAIL_ROWS todos.subtasks): an add carries the task's id,
+    /// the rest a row id "<to-do id>.<step id>" (the Mac's `client._subtask`)
+    static func subtask(_ action: String, _ values: [String: Any],
+                        _ rowId: String) -> (method: String, path: String, body: [String: Any]?)? {
+        let title = String("\(values["title"] ?? "")".split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .prefix(200))
+        if action == "subtask.create" {
+            guard let todo = Int(rowId), todo >= 0, !title.isEmpty else { return nil }
+            return ("POST", "/todos/\(todo)/subtasks", ["title": title])
+        }
+        let parts = rowId.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, let todo = Int(parts[0]), let step = Int(parts[1]), todo >= 0, step >= 0
+        else { return nil }
+        let path = "/todos/\(todo)/subtasks/\(step)"
+        switch action {
+        case "subtask.delete": return ("DELETE", path, nil)
+        case "subtask.toggle": return ("PATCH", path, ["toggle": true])
+        default: return title.isEmpty ? nil : ("PATCH", path, ["title": title])
+        }
+    }
+
     /// `recordSet` sends a rows.* action to another of the tab's record sets (`?set=`).
     static func request(tab: String, action: String, values: [String: Any], rowId: String?,
                         recordSet: String) -> (method: String, path: String, body: [String: Any]?)? {
@@ -183,6 +207,35 @@ enum PlayAction {
              "counter_payout.update":
             return detailRow(action, values, r)
         case "timer_session.split" where !r.isEmpty: return ("POST", "/timer_sessions/\(r)/split", [:])
+        case "todo.attachment_copies":
+            let mode = values["mode"] as? String ?? ""
+            guard ["every_device", "on_demand"].contains(mode) else { return nil }
+            return ("PATCH", "/config", ["todo": ["attachment_copies": mode]])
+        case "attachment.add", "attachment.open":
+            return nil              // a file, not a JSON body: PlaygroundStore.ask sends these (PlayFiles)
+        case "attachment.delete":
+            guard let f = PlayFiles.row(rowId ?? "") else { return nil }
+            return ("DELETE", "/todos/\(f.todo)/attachments/\(f.file)", nil)
+        case "subtask.create", "subtask.update", "subtask.toggle", "subtask.delete":
+            return subtask(action, values, rowId ?? "")
+        case "todo.link":
+            // a link row's id names both: "<to-do id>.<event id>" (the Mac's request_for)
+            let parts = (rowId ?? "").split(separator: ".").map(String.init)
+            guard parts.count == 2, let todo = Int(parts[0]), let event = Int(parts[1]) else { return nil }
+            return ("PUT", "/todos/\(todo)/link", ["event_id": event])
+        case "tag.create":
+            let name = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { return nil }
+            return ("POST", "/tags", ["name": String(name.prefix(60))])
+        case "tag.mode" where !r.isEmpty:
+            // tag mode on (every new task gets this tag) or, when it is on, off (the Mac's request_for)
+            let on = values["on"] as? Bool ?? false
+            return ("PATCH", "/config", ["todo": ["auto_tag": on ? "" : String((rowId ?? "").prefix(60))]])
+        case "tag_suggestion.accept" where !r.isEmpty, "tag_suggestion.reject" where !r.isEmpty:
+            return ("POST", "/tags/suggestions/revise",
+                    ["name": String((rowId ?? "").prefix(60)), "accept": action == "tag_suggestion.accept"])
+        case "tag_suggestion.hide" where !r.isEmpty:
+            return ("POST", "/tags/suggestions/revise", ["name": String((rowId ?? "").prefix(60)), "hidden": true])
         case _ where deleteRoutes[action] != nil && !r.isEmpty:
             return ("DELETE", deleteRoutes[action, default: ""] + "/" + r, nil)
         case "todo.create":
@@ -273,12 +326,31 @@ enum PlayAction {
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/todos/\(r)", body)
         case "todo.to_event" where !r.isEmpty: return ("POST", "/todos/\(r)/event", [:])
+        case "todo.unlink" where !r.isEmpty: return ("DELETE", "/todos/\(r)/link", nil)
+        case "todo.up" where !r.isEmpty, "todo.down" where !r.isEmpty:
+            return ("POST", "/todos/\(r)/move", ["by": action == "todo.up" ? -1 : 1])
+        case "todo.sync":
+            let list = values["list"] as? String ?? ""
+            guard ["today", "general"].contains(list) else { return nil }
+            return ("POST", "/todos/sync", ["list_name": list])
+        case "todo.clear_synced": return ("DELETE", "/todos/synced", nil)
+        case "todo.clear_completed": return ("DELETE", "/todos/completed", nil)
+        case "device.rename" where !r.isEmpty:
+            let label = String("\(values["title"] ?? "")".split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ").prefix(64))
+            guard !label.isEmpty else { return nil }
+            return ("POST", "/devices/\(r)/rename", ["label": label])
+        case "device.revoke" where !r.isEmpty: return ("POST", "/devices/\(r)/revoke", [:])
         case "ranker.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/ranker/history/\(r)", body)
         case "ranker.open" where !r.isEmpty: return ("POST", "/ranker/history/\(r)/open", [:])
         case "counter.cashout" where !r.isEmpty:
             return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
+        case "block.query" where !r.isEmpty && values["timers"] != nil:     // a session_totals' period and timers
+            let picked = (values["timers"] as? [Int] ?? []).prefix(500)
+            return ("POST", "/tabs/\(t)/blocks/\(r)/query",
+                    ["period": String((values["period"] as? String ?? "").prefix(10)), "timers": Array(picked)])
         case "block.query" where !r.isEmpty && values["period"] != nil:
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["period": values["period"] as? String ?? ""])
         case "block.query" where !r.isEmpty:
@@ -303,7 +375,12 @@ enum PlayItemSettings {
         var out: [String: Any] = [:]
         for (k, v) in values {
             if k == "archived" { out[k] = v as? Bool ?? false; continue }
-            if k == "partners" {                      // a list: names typed with commas between
+            if k == "quantity" {
+                guard let n = Double("\(v)"), n >= 1 else { return nil }
+                out[k] = Int(n)
+                continue
+            }
+            if k == "partners" || k == "tags" {       // a list: names typed with commas between
                 let names = (v as? [String]) ?? "\(v)".split(separator: ",").map(String.init)
                 out[k] = Array(names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                     .map { String($0.prefix(80)) }.prefix(20))
