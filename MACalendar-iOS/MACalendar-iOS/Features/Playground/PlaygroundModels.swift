@@ -73,6 +73,8 @@ struct PlayTab: Identifiable, Hashable {
     let icon: String
     let order: Int
     let builtin: Bool
+    /// Switched on in Settings ▸ Tabs (the hub's `features:` map, `tab:<name>`).
+    let visible: Bool
     var id: String { name }
 
     init?(_ d: PlayValue, builtin: Bool = false) {
@@ -83,6 +85,7 @@ struct PlayTab: Identifiable, Hashable {
         self.icon = d["icon"].string.isEmpty ? "square.grid.2x2" : d["icon"].string
         self.order = Int(d["order"].number ?? 900)
         self.builtin = builtin
+        if case .boolean(let on) = d["visible"] { self.visible = on } else { self.visible = true }
     }
 }
 

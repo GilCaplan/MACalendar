@@ -8,6 +8,7 @@ struct SettingsView: View {
     @EnvironmentObject var api: APIClient
     @ObservedObject private var visibility = FeatureVisibility.shared
     @ObservedObject private var fold = SettingsFold.shared
+    @ObservedObject private var playground = PlaygroundStore.shared
     @AppStorage("playgroundBuiltins") private var playgroundBuiltins = false
     @State private var healthStatus: String? = nil
     @State private var checking = false
@@ -910,6 +911,16 @@ struct SettingsView: View {
                                     .disabled(true)
                                     .accessibilityIdentifier("feature-needs-mac-\(feature.name)")
                                 }
+                            }
+                            // The person's own tabs, each with its switch: a new
+                            // tab is listed here by itself (Gil, 2026-12-02).
+                            ForEach(playground.ownTabs) { tab in
+                                Toggle(isOn: Binding(
+                                    get: { tab.visible },
+                                    set: { PlaygroundStore.shared.setVisible(tab.name, $0, api: api) })) {
+                                    Text("Show \(tab.label) Tab")
+                                }
+                                .accessibilityIdentifier("tab-toggle-\(tab.name)")
                             }
                             // The Mac refusing a change is not the same as the
                             // Mac being away: a switch that springs back with no
