@@ -415,7 +415,8 @@ only, the answer revealed before the four grades, through the same
 `pick_queue`; the sets with their counts, Edit; a basic card added to a set),
 then a read-only Jude (`jude.json`: whether it can answer and why not, the
 conversations kept here, each opened as a read-only detail list; it never
-starts Jude), each shown as a second row
+starts Jude), then Calendar (`calendar.json`: today, the week ahead, an
+event added by hand with a day and HH:MM times), each shown as a second row
 "<label> (described)" beside the real screen only
 with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
 "Try the described tabs"; the descriptions ship inside the app, the repo's

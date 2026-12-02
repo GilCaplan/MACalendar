@@ -178,6 +178,8 @@ def field_input(f: dict) -> QWidget:
     edit = QLineEdit()
     if t == "date":
         edit.setPlaceholderText("YYYY-MM-DD")
+    elif t == "time":
+        edit.setPlaceholderText("HH:MM")
     elif t == "number":
         edit.setPlaceholderText("0")
     return edit

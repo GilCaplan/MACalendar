@@ -119,6 +119,17 @@ enum PlayAction {
             guard !title.isEmpty else { return nil }
             return ("POST", action == "timer.create" ? "/timers" : "/counters",
                     ["title": String(title.prefix(200)), "client_token": UUID().uuidString])
+        case "event.create":
+            let title = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let day = (values["date"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let start = (values["start_time"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let end = (values["end_time"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let hhmm = #"^([01]\d|2[0-3]):[0-5]\d$"#
+            guard !title.isEmpty, day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
+                  start.range(of: hhmm, options: .regularExpression) != nil,
+                  end.range(of: hhmm, options: .regularExpression) != nil, end >= start else { return nil }
+            return ("POST", "/events", ["title": String(title.prefix(200)), "date": day, "start_time": start,
+                                        "end_time": end, "client_token": UUID().uuidString])
         case "course.create":
             let name = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else { return nil }

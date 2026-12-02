@@ -112,6 +112,8 @@ struct PlayFieldInput: View {
             TextField(label, text: $value).keyboardType(.decimalPad)
         case "date":
             TextField(label + " (YYYY-MM-DD)", text: $value).keyboardType(.numbersAndPunctuation)
+        case "time":
+            TextField(label + " (HH:MM)", text: $value).keyboardType(.numbersAndPunctuation)
         default:
             TextField(label, text: $value)
         }
