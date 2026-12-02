@@ -97,13 +97,25 @@ def _list(db, spec, b) -> dict:
     return {"items": _source(db, spec, b.source, b.limit, b.set)}
 
 
+_MONTH_KEY = re.compile(r"^\d{4}-\d{2}")
+
+
 def in_period(rows: list[dict], b, today: datetime.date | None = None) -> list[dict]:
-    """The records whose `date_field` is in the block's period (this month or year)."""
+    """The records whose `date_field` (a date, or a YYYY-MM month key) is in
+    the block's period: this month, this year, or this year up to this month."""
     if getattr(b, "period", "all") == "all":
         return rows
     today = today or datetime.date.today()
-    prefix = today.isoformat()[:7] if b.period == "this_month" else today.isoformat()[:4]
-    return [r for r in rows if str((r.get("data") or {}).get(b.date_field) or "").startswith(prefix)]
+    month, year = today.isoformat()[:7], today.isoformat()[:4]
+    out = []
+    for r in rows:
+        v = str((r.get("data") or {}).get(b.date_field) or "")
+        if not _MONTH_KEY.match(v):
+            continue
+        if (b.period == "this_month" and v[:7] == month) or (b.period == "this_year" and v[:4] == year) \
+                or (b.period == "year_to_date" and v[:4] == year and v[:7] <= month):
+            out.append(r)
+    return out
 
 
 def _stat(db, spec, b) -> dict:
