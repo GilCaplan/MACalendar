@@ -220,6 +220,12 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PATCH", f"/{source}/{rid}", item_settings(source, values)
     if action == "todo.update" and rid:
         return "PATCH", f"/todos/{rid}", item_settings("todos", values)
+    if action == "todo.unlink" and rid:
+        return "DELETE", f"/todos/{rid}/link", None
+    if action in ("todo.up", "todo.down") and rid:
+        return "POST", f"/todos/{rid}/move", {"by": -1 if action == "todo.up" else 1}
+    if action == "todo.clear_completed":
+        return "DELETE", "/todos/completed", None
     if action == "todo.to_event" and rid:
         return "POST", f"/todos/{rid}/event", {}
     if action == "ranker.update" and rid:
@@ -298,6 +304,8 @@ def item_settings(source: str, values: dict) -> dict:
             if key in ("title", "name") and not text:
                 raise ValueError("It needs a name.")
             out[key] = text
+    if "quantity" in out:
+        out["quantity"] = max(1, int(out["quantity"]))
     if "max_session_minutes" in out:
         out["max_session_minutes"] = int(out["max_session_minutes"])
     if "currency" in out and not re.fullmatch(r"[A-Za-z]{3}", out["currency"]):

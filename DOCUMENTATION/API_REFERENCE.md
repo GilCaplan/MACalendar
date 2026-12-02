@@ -443,6 +443,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/todos/<int:todo_id>/event` | Put this to-do on the calendar as its linked event — on `date` (else its |
 | `DELETE` | `/todos/<int:todo_id>/link` |  |
 | `PUT` | `/todos/<int:todo_id>/link` | Link this to-do to `event_id`: from now on they are one thing (see |
+| `POST` | `/todos/<int:todo_id>/move` | One place up (`by` -1) or down (1) among the open to-dos of its list. |
 | `PATCH` | `/todos/<int:todo_id>/toggle` |  |
 | `DELETE` | `/todos/completed` |  |
 | `POST` | `/todos/reorder` |  |

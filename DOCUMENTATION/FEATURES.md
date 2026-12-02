@@ -393,9 +393,14 @@ over the last N months, bars or lines (painted on the Mac, Swift Charts on
 the phone). The user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks
-(`playground/builtin/tasks.json`: add a task, a count, the open tasks as cards
-with due date, priority and list, Done, To calendar, and Edit for title,
-priority, due date, list and notes), then Timer (`timer.json`: timers and counters as cards, start / stop,
+(`playground/builtin/tasks.json`: add a task, a count, Today and General as two
+card lists (`cards.match`: items whose key equals a value), with due date
+coloured by how soon, priority, how many, tags and whether it is on the
+calendar; Done, Up / Down in its list (`POST /todos/<id>/move`), To calendar,
+Unlink, Delete, and Edit for title, priority, due date, list, notes, quantity
+and tags; the done ones in their own cards (`cards.completed`) to untick, and
+Clear all after a question that states the count (`cards.clear`,
+`spec.COMPLETABLE`)), then Timer (`timer.json`: timers and counters as cards, start / stop,
 press up / down, make one; Edit a timer's or a counter's settings (name,
 type, rate, currency, colour, longest session, price, who pays, archived:
 `spec.ITEM_FIELDS`); open a timer's sessions, a counter's presses one by one

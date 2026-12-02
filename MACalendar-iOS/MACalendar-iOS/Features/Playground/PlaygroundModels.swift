@@ -273,6 +273,10 @@ enum PlayAction {
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/todos/\(r)", body)
         case "todo.to_event" where !r.isEmpty: return ("POST", "/todos/\(r)/event", [:])
+        case "todo.unlink" where !r.isEmpty: return ("DELETE", "/todos/\(r)/link", nil)
+        case "todo.up" where !r.isEmpty, "todo.down" where !r.isEmpty:
+            return ("POST", "/todos/\(r)/move", ["by": action == "todo.up" ? -1 : 1])
+        case "todo.clear_completed": return ("DELETE", "/todos/completed", nil)
         case "ranker.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/ranker/history/\(r)", body)
@@ -303,7 +307,12 @@ enum PlayItemSettings {
         var out: [String: Any] = [:]
         for (k, v) in values {
             if k == "archived" { out[k] = v as? Bool ?? false; continue }
-            if k == "partners" {                      // a list: names typed with commas between
+            if k == "quantity" {
+                guard let n = Double("\(v)"), n >= 1 else { return nil }
+                out[k] = Int(n)
+                continue
+            }
+            if k == "partners" || k == "tags" {       // a list: names typed with commas between
                 let names = (v as? [String]) ?? "\(v)".split(separator: ",").map(String.init)
                 out[k] = Array(names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                     .map { String($0.prefix(80)) }.prefix(20))

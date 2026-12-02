@@ -486,6 +486,9 @@ struct PlayCards: View {
         case "assignment.to_event", "todo.to_event": return "To calendar"
         case "assignment.toggle", "todo.toggle": return "Done"
         case "timer_session.split": return "Split"
+        case "todo.unlink": return "Unlink"
+        case "todo.up": return "Up"
+        case "todo.down": return "Down"
         case _ where action.hasSuffix(".delete"): return "Delete"
         default: return action
         }
@@ -508,6 +511,14 @@ struct PlayCards: View {
         let keys = ctx.data["keys"].array
         let actions = ctx.block["actions"].array.map(\.string)
         VStack(alignment: .leading, spacing: 10) {
+            // a Clear all over the done items, asked first with the count
+            if Int(ctx.data["clear"]["count"].number ?? 0) > 0 {
+                Button("Clear all (\(Int(ctx.data["clear"]["count"].number ?? 0)))") {
+                    confirming = (ctx.data["clear"]["action"].string, "", "", Int(ctx.data["clear"]["count"].number ?? 0))
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("pg-cards-clear")
+            }
             if items.isEmpty {
                 Text("Nothing here yet.").foregroundColor(.secondary)
             }
@@ -591,6 +602,9 @@ struct PlayCards: View {
     private var question: String {
         guard let c = confirming else { return "" }
         if c.action.hasSuffix(".delete") { return "Delete \u{201C}\(c.title)\u{201D}?" }
+        if c.action == "todo.clear_completed" {
+            return "Delete all \(c.count) completed task\(c.count == 1 ? "" : "s")?"
+        }
         if c.action == "course.clear_completed" {
             return "Delete all \(c.count) completed assignment\(c.count == 1 ? "" : "s") of \u{201C}\(c.title)\u{201D}?"
         }
@@ -606,14 +620,14 @@ struct PlayCards: View {
         guard let c = confirming else { return "" }
         if c.action.hasSuffix(".delete") { return "Delete" }
         if c.action == "counter.reset" { return "Discard" }
-        if c.action == "course.clear_completed" { return "Delete them" }
+        if c.action == "course.clear_completed" || c.action == "todo.clear_completed" { return "Delete them" }
         return c.action == "counter.cashout" ? "Cash out" : "Remove"
     }
 
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
-                                            "course.clear_completed",
+                                            "course.clear_completed", "todo.clear_completed",
                                             "counter_payout.delete",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",

@@ -194,6 +194,24 @@ def todos_reorder():
     return jsonify({"ok": True})
 
 
+@blueprint.post("/todos/<int:todo_id>/move")
+def todo_move(todo_id: int):
+    """One place up (`by` -1) or down (1) among the open to-dos of its list."""
+    by = (request.get_json(silent=True) or {}).get("by")
+    if by not in (-1, 1):
+        return jsonify({"error": "by is -1 or 1", "code": 400}), 400
+    db, rid = sharing.for_request(todo_id, edit=True)
+    todo = db.get_todo(rid)
+    if todo is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    ids = [t["id"] for t in db.get_todos(list_name=todo.get("list"))]
+    i = ids.index(rid)
+    j = min(max(i + by, 0), len(ids) - 1)
+    ids[i], ids[j] = ids[j], ids[i]
+    db.reorder_todos(todo.get("list"), ids)
+    return jsonify({"ok": True})
+
+
 @blueprint.delete("/todos/completed")
 def todos_clear_completed():
     list_name = request.args.get("list")  # optional filter

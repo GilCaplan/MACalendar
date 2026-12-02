@@ -496,7 +496,8 @@ ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "R
                "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
                "todo.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
-               "assignment.to_event": "To calendar", "timer_session.split": "Split"}
+               "assignment.to_event": "To calendar", "timer_session.split": "Split",
+               "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down"}
 #: a bulk action's count, read off its item, so the question can state it
 COUNT_KEY = {"counter.reset": "presses", "course.clear_completed": "done"}
 
@@ -521,6 +522,9 @@ def action_text(action: str) -> str:
 def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
     """The question before an action that asks first; a delete names the item,
     and a bulk one says how many it takes."""
+    if action == "todo.clear_completed":
+        n = int(count or 0)
+        return f"Delete all {n} completed task{'' if n == 1 else 's'}?"
     if action == "course.clear_completed":
         n = int(count or 0)
         return f"Delete all {n} completed assignment{'' if n == 1 else 's'} of \u201c{title}\u201d?"
@@ -563,6 +567,13 @@ class Cards(BlockView):
         keys = [k for k in (self.data.get("keys") or []) if isinstance(k, dict)]
         actions = self.spec.get("actions") or []
         self._live: list[tuple[QLabel, str, dict]] = []
+        clear = self.data.get("clear")
+        if isinstance(clear, dict) and int(clear.get("count") or 0) > 0:
+            n, act = int(clear["count"]), str(clear.get("action") or "")
+            b = QPushButton(f"Clear all ({n})")
+            b.setObjectName("pg_cards_clear")
+            b.clicked.connect(lambda _=False, a=act, n=n: self._do(a, None, None, "", n))
+            self.lay.addWidget(b)
         if not items:
             empty = plain("Nothing here yet.")
             empty.setStyleSheet(f"color: {self.ctx.muted};")
