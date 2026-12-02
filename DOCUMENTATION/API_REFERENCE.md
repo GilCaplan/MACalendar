@@ -241,7 +241,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 
 | Method | Path | What it does |
 |---|---|---|
-| `GET` | `/tabs` |  |
+| `GET` | `/tabs` | Every tab of the person's, each with `visible`: a hidden tab is |
 | `DELETE` | `/tabs/<name>` |  |
 | `GET` | `/tabs/<name>` |  |
 | `PUT` | `/tabs/<name>` |  |
@@ -251,6 +251,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/tabs/<name>/rows/<row_id>` |  |
 | `PATCH` | `/tabs/<name>/rows/<row_id>` |  |
 | `GET` | `/tabs/<name>/view` |  |
+| `PATCH` | `/tabs/<name>/visible` | Show or hide one of the person's tabs, in the same `features:` map |
 | `POST` | `/tabs/preview` |  |
 
 ## /sync

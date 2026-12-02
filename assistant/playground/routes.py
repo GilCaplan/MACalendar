@@ -822,6 +822,12 @@ RESOLVERS = {"form": _form, "list": _list, "stat": _stat, "text_pair": _text_pai
              "session_totals": _session_totals}
 
 
+def tab_key(name: str) -> str:
+    """A person's tab in the `features:` visibility map: prefixed, so a tab
+    can never share a key with a built-in feature."""
+    return f"tab:{name}"
+
+
 def view(db, spec: TabSpec) -> dict:
     """The description, and per block what it reads (`RESOLVERS`)."""
     data = {}
@@ -838,8 +844,28 @@ _QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_tota
 def register(app) -> None:
     @app.get("/tabs")
     def tabs_list():
+        """Every tab of the person's, each with `visible`: a hidden tab is
+        still LISTED, so Settings can offer its switch (Settings ▸ Tabs lists
+        every tab by itself, a new one included)."""
+        from assistant.features import settings as visibility
         good, skipped = get_db().custom_tabs()
-        return jsonify({"tabs": [s.model_dump() for s in good], "skipped": skipped})
+        return jsonify({"tabs": [{**s.model_dump(), "visible": visibility.is_visible(tab_key(s.name))}
+                                 for s in good],
+                        "skipped": skipped})
+
+    @app.patch("/tabs/<name>/visible")
+    def tabs_visible(name: str):
+        """Show or hide one of the person's tabs, in the same `features:` map
+        the built-in tabs' switches use (key `tab:<name>`), so every device
+        reads one answer."""
+        from assistant.features import settings as visibility
+        if get_db().custom_tab(name) is None:
+            return _err("no such tab", 404)
+        body = _body()
+        if not isinstance(body.get("visible"), bool):
+            return _err("'visible' must be true or false")
+        visibility.set_visible(tab_key(name), body["visible"])
+        return jsonify({"name": name, "visible": body["visible"]})
 
     @app.get("/tabs/<name>")
     def tabs_get(name: str):

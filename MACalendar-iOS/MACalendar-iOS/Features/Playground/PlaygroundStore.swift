@@ -55,7 +55,7 @@ final class PlaygroundStore: ObservableObject {
     /// with the switch on, each shipped built-in's description too, as a
     /// second tab beside its hand-built screen.
     var features: [Feature] {
-        tabs.map { t in
+        tabs.filter(\.visible).map { t in
             Feature(name: t.builtin ? t.name + Self.described : t.name,
                     label: t.builtin ? "\(t.label) (described)" : t.label,
                     icon: t.icon, order: 1000 + t.order,
@@ -65,7 +65,28 @@ final class PlaygroundStore: ObservableObject {
 
     func has(_ name: String) -> Bool {
         let plain = name.hasSuffix(Self.described) ? String(name.dropLast(Self.described.count)) : name
-        return tabs.contains { $0.name == plain && $0.builtin == name.hasSuffix(Self.described) }
+        return tabs.contains { $0.name == plain && $0.builtin == name.hasSuffix(Self.described) && $0.visible }
+    }
+
+    /// The person's own tabs, hidden ones too: Settings ▸ Tabs lists a switch
+    /// for each, so a new tab appears there by itself.
+    var ownTabs: [PlayTab] { tabs.filter { !$0.builtin } }
+
+    /// Show or hide one of the person's tabs: here at once (the phone's copy
+    /// of the list), on the hub through the write queue, so it travels.
+    func setVisible(_ name: String, _ on: Bool, api: APIClient) {
+        guard let d = try? Data(contentsOf: listURL), let v = try? JSONDecoder().decode(PlayValue.self, from: d)
+        else { return }
+        let list = v.array.map { t -> PlayValue in
+            guard t["name"].string == name, case .obj(var o) = t else { return t }
+            o["visible"] = .boolean(on)
+            return .obj(o)
+        }
+        save(.arr(list), to: listURL)
+        load()
+        FeatureRouter.shared.bounceOffMissing()
+        let path = "/tabs/\(name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name)/visible"
+        Task { await api.mutateOrTell(path, method: "PATCH", body: ["visible": on]) }
     }
 
     /// Turn the built-in tabs' descriptions on or off (Settings ▸ Tabs).

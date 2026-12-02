@@ -517,6 +517,8 @@ record is drawn as plain text. Tests: `test_tab_playground.py`,
 The editor reads the block types and each one's properties off `spec.py`
 (`editor.BLOCK_MODELS`), so a block added to the schema is editable at once.
 
+**Show / hide.** Each of the person's tabs has a "Show <label> tab" switch in Settings ▸ Tabs on the phone and the Mac, listed by itself from `GET /tabs` (every tab carries `visible`); `PATCH /tabs/<name>/visible` writes the hub's `features:` map under `tab:<name>`, so every device follows.
+
 ## The table
 
 | layer | feature | in one line | mainly lives in |

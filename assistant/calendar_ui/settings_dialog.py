@@ -14,6 +14,7 @@ files actually contain — see tests/unit/test_settings_real_shapes.py.
 """
 from __future__ import annotations
 
+import logging
 import os
 
 from PyQt6.QtCore import QDate, QSettings, QSize, Qt, QTimer
@@ -43,6 +44,8 @@ from PyQt6.QtWidgets import (
 from assistant.calendar_ui import icons
 from assistant.calendar_ui import styles as _styles
 from assistant.calendar_ui.styles import GRAY_TEXT
+
+logger = logging.getLogger(__name__)
 
 # The "Personal" grey, used when a category's own colour is missing or unparseable.
 _CAT_DOT_FALLBACK = "#64748b"
@@ -603,6 +606,17 @@ def open_settings(self) -> None:
         _cb.setChecked(_f.visible())
         tabs.addWidget(_cb)
         tab_boxes[_f.name] = _cb
+
+    # The person's own tabs, from the last listing, each with its switch:
+    # a new tab is listed here by itself (Gil, 2026-12-02).
+    _custom = vars(self).get("_custom_tabs")
+    custom_boxes: dict = {}
+    for _name, _label, _on in (getattr(_custom, "listed", None) or []):
+        _cb = QCheckBox(f"Show {_label} tab")
+        _cb.setObjectName(f"tab_cb_custom_{_name}")
+        _cb.setChecked(_on)
+        tabs.addWidget(_cb)
+        custom_boxes[_name] = (_cb, _on)
 
     def _tab_shown(name: str) -> bool:
         cb = tab_boxes.get(name)
@@ -1956,6 +1970,15 @@ def open_settings(self) -> None:
                         _btn.setVisible(_visible)
                     if not _visible and self._view_mode == _mode:
                         self._set_view("month")
+                for _name, (_cb, _was) in custom_boxes.items():
+                    if _cb.isChecked() != _was:
+                        try:
+                            _custom.set_visible(_name, _cb.isChecked())
+                        except Exception:              # noqa: BLE001 - the hub away: say so, keep the rest
+                            logger.warning("tab %s could not be switched: the assistant is away", _name)
+                            self.show_toast("Couldn't switch that tab: the assistant is away.")
+                        if not _cb.isChecked() and self._view_mode == _name:
+                            self._set_view("month")
                 _styles.set_accent(accent_state["hex"])
                 self._apply_ui_config()
                 self._apply_theme(self._dark)
