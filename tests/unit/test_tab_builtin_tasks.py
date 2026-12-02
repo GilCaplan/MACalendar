@@ -71,7 +71,10 @@ PARITY = {
         and any(b.source == "tag_suggestions" for b in _blocks("cards"))),
     # drag is Up / Down here (the reorder line above): one place at a time, on both platforms
     "sort by priority or due date; drag to reorder": lambda: set(_cards().sorts) == {"due_date", "priority"},
-    "attachments: add, open, remove": None,
+    # on the hub now, not this Mac's own paths: the card's Files detail, and a setting for copies
+    "attachments: add, open, remove": lambda: all("files" in b.details for b in _all_cards() if b.match) and set(
+        DETAIL_ROWS["todos"]["files"]) == {"add", "actions", "delete"} and any(
+        b.type == "button" and b.action == "todo.attachment_copies" for b in catalog.builtin("tasks").blocks),
     # found on a third read (2026-12-02): the Mac's task detail panel; now on both platforms
     "subtasks: add, tick, rename, delete (Mac)": lambda: all(
         "subtasks" in b.details and "steps" in b.show for b in _all_cards() if b.match) and set(
@@ -83,7 +86,8 @@ PARITY = {
     "whose: shared to-dos by person, a section each": lambda: all(
         b.sections == "whose" for b in _all_cards() if b.match),
     "sync today's events into Today, the coming week into General, clear synced ones": lambda: {
-        (b.action, str(b.values.get("list", ""))) for b in catalog.builtin("tasks").blocks if b.type == "button"}
+        (b.action, str(b.values.get("list", ""))) for b in catalog.builtin("tasks").blocks
+        if b.type == "button" and b.action != "todo.attachment_copies"}
     == {("todo.sync", "today"), ("todo.sync", "general"), ("todo.clear_synced", "")},
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
@@ -95,7 +99,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 1
+    assert MISSING == []
 
 
 def test_settings_are_checked():

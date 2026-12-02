@@ -116,6 +116,7 @@ the same file and tables (the package docstring has the map):
 | | `delete_completed_todos`, `reorder_todos`, `sync_calendar_to_todos` |
 | **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `reorder_subtasks`, `subtask_counts` (done / all per task, for the Tasks tab's cards) |
 | | `delete_subtasks_for_todo` — **call before `delete_todo`** |
+| Task files (on the hub) | `features/tasks/attachments.py`: `add`, `remove`, `listed` (the `attachments` column's own entries), `safe_name`; the device half `cached_path`, `keep_copy`, `prune`; clients `TabClient.attach / copy_of / keep_copies` (Mac), `PlayFiles` (phone) |
 | Categories as rows (Q99 step 1) | `category_doc`, `save_category_doc` (`categories.py`, pydantic `CategoryRow`) |
 | Occasions and the per-day "keep engine events off" switches (Q99 steps 2, 3) | `occasion_rows`, `replace_occasions`, `day_override_rows`, `replace_day_overrides`; which old file was taken in: `file_import_stamp` (`occasions.py`) |
 | The vocabulary's rows (Q99 step 4) | `vocab_doc`, `save_vocab_doc` (writes only changed rows), `vocab_version` (`vocab.py`, pydantic `VocabRow`); the rules stay in `stt/vocab.py` `VocabStore` |

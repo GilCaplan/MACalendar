@@ -415,7 +415,14 @@ shared to-dos mixed in and headed by person (`whose`, `cards.sections`); a
 task's steps on its card ("1/3 done") and in its `subtasks` detail: add,
 rename, tick, delete after a Yes (`GET/POST /todos/<id>/subtasks`,
 `PATCH/DELETE /todos/<id>/subtasks/<sid>`: a step is only reached through its
-own task, and deleting a task takes its steps)), then Timer (`timer.json`: timers and counters as cards, start / stop,
+own task, and deleting a task takes its steps); a task's files, kept on the
+hub under a name the hub made (`features/tasks/attachments.py`: 25 MB a file,
+20 a task, names cleaned, always served as a download; `GET/POST
+/todos/<id>/attachments`, `GET/DELETE /todos/<id>/attachments/<fid>`), in the
+card's `files` detail (Add a file picked on the device, Open, Delete after a
+Yes) and two buttons for `todo.attachment_copies`: every device keeps a copy
+(fetched after each view, opens offline) or each file is fetched when opened),
+then Timer (`timer.json`: timers and counters as cards, start / stop,
 press up / down, make one; Edit a timer's or a counter's settings (name,
 type, rate, currency, colour, longest session, price, who pays, archived:
 `spec.ITEM_FIELDS`); open a timer's sessions, a counter's presses one by one

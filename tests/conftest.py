@@ -156,7 +156,11 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     # Jude's conversations (2026-10-20): what you asked it and
                     # what it answered — a suite recording turns into the real
                     # store would put test questions in your History.
-                    ("MACALENDAR_JUDE_CHATS", "jude_chats.db")):
+                    ("MACALENDAR_JUDE_CHATS", "jude_chats.db"),
+                    # a task's files on the hub, and this device's copies of them
+                    # (2026-12-02): a suite adding files must not fill the real folders
+                    ("MACALENDAR_TODO_FILES", "todo_files"),
+                    ("MACALENDAR_ATTACHMENT_CACHE", "attachment_cache")):
     _os.environ.setdefault(_var, _os.path.join(_SCRATCH, _name))
 
 # config.yaml is WRITTEN, not just read: `PATCH /features/<name>` persists tab

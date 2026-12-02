@@ -164,6 +164,7 @@
 		BA55C7C7C15EF58544705FA3 /* PlaygroundBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */; };
 		1699A0AEF5943C63BFEAC6D4 /* PlaygroundTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */; };
 		21C325C814A17ACCB2D9505A /* builtin in Resources */ = {isa = PBXBuildFile; fileRef = D5C914FA53993A020E41B0C9 /* builtin */; };
+		D8C57076B67A141340939C3D /* PlayFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -330,6 +331,7 @@
 		AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundBlocks.swift; sourceTree = "<group>"; };
 		B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundTabView.swift; sourceTree = "<group>"; };
 		D5C914FA53993A020E41B0C9 /* builtin */ = {isa = PBXFileReference; lastKnownFileType = folder; name = builtin; path = ../assistant/playground/builtin; sourceTree = SOURCE_ROOT; };
+		2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayFiles.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -715,6 +717,7 @@
 				2111F5A3235D16A2DF7D0F2F /* PlaygroundStore.swift */,
 				AD2F7E4B7F9282675437651D /* PlaygroundBlocks.swift */,
 				B16B54E3482B248F43D30B07 /* PlaygroundTabView.swift */,
+				2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */,
 			);
 			path = Playground;
 			sourceTree = "<group>";
@@ -980,6 +983,7 @@
 				D44588FF6CFED6893CB16AD8 /* PlaygroundStore.swift in Sources */,
 				BA55C7C7C15EF58544705FA3 /* PlaygroundBlocks.swift in Sources */,
 				1699A0AEF5943C63BFEAC6D4 /* PlaygroundTabView.swift in Sources */,
+				D8C57076B67A141340939C3D /* PlayFiles.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

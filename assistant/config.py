@@ -145,6 +145,11 @@ class TodoConfig(BaseModel):
     # once the retrained tagger (72d) shows better on the test split.
     second_tag: bool = False
     second_tag_threshold: float = 0.6
+    # A task's files live on the hub (Gil, 2026-12-02). "every_device": each
+    # device downloads every file and keeps it, so it opens offline;
+    # "on_demand": a file is fetched from the hub when it is opened. Anything
+    # else reads as on_demand (features/tasks/attachments.py).
+    attachment_copies: str = "on_demand"
 
     @field_validator("second_tag_threshold")
     @classmethod

@@ -92,7 +92,9 @@ class TabPanel(FeaturePanel):
     # ------------------------------------------------------------ data
     def _fetch(self) -> None:
         try:
-            self._loaded.emit(self._client.view(self.feature_name), "")
+            view = self._client.view(self.feature_name)
+            self._loaded.emit(view, "")
+            self._client.keep_copies(view)     # a task's files, when every device keeps them
         except TabError as e:
             self._loaded.emit(None, str(e))
         except Exception:                      # noqa: BLE001 - a tab never takes the window down
