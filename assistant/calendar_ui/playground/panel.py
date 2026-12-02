@@ -75,6 +75,7 @@ class TabPanel(FeaturePanel):
         self._lay.setContentsMargins(24, 16, 24, 16)
         self._lay.setSpacing(10)
         scroll.setWidget(self._body)
+        self._scroll = scroll
         outer.addWidget(scroll, 1)
 
     # ------------------------------------------------------------ contract
@@ -83,6 +84,15 @@ class TabPanel(FeaturePanel):
             self._fetch()
         else:
             threading.Thread(target=self._fetch, daemon=True, name=f"tab-{self.feature_name}").start()
+
+    def reveal(self, item_id) -> bool:
+        """Scroll an item's card into view (an event's linked to-do, one tap
+        away); False when no card shows it (a done one, a filter)."""
+        for card in self._body.findChildren(QFrame, "pg_card"):
+            if card.property("item_id") == str(item_id) and card.isVisibleTo(self):
+                self._scroll.ensureWidgetVisible(card)
+                return True
+        return False
 
     def apply_theme(self, dark: bool) -> None:
         self._dark = dark

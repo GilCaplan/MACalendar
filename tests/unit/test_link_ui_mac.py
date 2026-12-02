@@ -138,35 +138,6 @@ def _menu_pick(widget, text):
     QApplication.processEvents()
 
 
-def test_the_task_menu_puts_it_on_the_calendar_and_unlinks(app, db):
-    from assistant.calendar_ui.todo_view import TodoItemWidget
-    todo_id = db.create_todo("renew the passport", due_date=DAY)
-    row = TodoItemWidget(db.get_todo(todo_id), db)
-    row.show()
-    assert not row._link_chip.isVisible()
-    _menu_pick(row, "Add to calendar (linked)")
-    ev = db.get_todo(todo_id)["linked_event_id"]
-    got = db.get_event(ev)
-    assert (got["title"], got["date"], got["start_time"]) == ("renew the passport", DAY, "09:00")
-    assert row._link_chip.isVisible()
-    _menu_pick(row, "Unlink from event")
-    assert db.get_todo(todo_id)["linked_event_id"] is None
-    assert not row._link_chip.isVisible()
-
-
-def test_the_task_menu_links_to_an_existing_event(app, db):
-    from assistant.calendar_ui.todo_view import TodoItemWidget
-    ev = _event(db, "haircut")
-    todo_id = db.create_todo("haircut")
-    row = TodoItemWidget(db.get_todo(todo_id), db)
-    row.show()
-
-    _when_modal(lambda picker: _choose(picker, "hair", "haircut"))
-    _menu_pick(row, "Link to an event…")
-    _raise_errors()
-    assert db.get_todo(todo_id)["linked_event_id"] == ev
-
-
 # -- one tap between the two (TASKS 70, gap 3) --------------------------------------
 
 def test_the_event_dialog_ticks_its_todo(app, db):
@@ -195,26 +166,6 @@ def test_show_in_tasks_saves_like_ok_and_names_the_todo(app, db):
     _click(dlg, "show_linked_todo")
     assert dlg.result() == EventDialog.DialogCode.Accepted
     assert dlg.show_todo_after == tid and dlg.event_data["title"] == "dentist"
-
-
-def test_the_task_menu_opens_its_event(app, db):
-    from PyQt6.QtWidgets import QWidget
-
-    from assistant.calendar_ui.todo_view import TodoItemWidget
-    ev = _event(db, "haircut")
-    todo_id = db.create_linked_todo(ev)
-    opened = []
-
-    class Host(QWidget):
-        def _on_event_clicked(self, event):
-            opened.append(event["id"])
-
-    host = Host()
-    row = TodoItemWidget(db.get_todo(todo_id), db, parent=host)
-    host.show()
-    _menu_pick(row, "Open event: " + __import__(
-        "assistant.calendar_ui.link_picker", fromlist=["event_label"]).event_label(db.get_event(ev)))
-    assert opened == [ev]
 
 
 def test_the_window_goes_to_the_todo_and_says_when_it_is_hidden(app, monkeypatch, tmp_path):

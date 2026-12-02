@@ -14,6 +14,7 @@ struct PlaygroundTabView: View {
         let data = view["data"]
         let fields = tab["fields"].array
         StackNavigation {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let why = store.refusal {
@@ -43,6 +44,16 @@ struct PlaygroundTabView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
+            }
+            // An event's "Show in Tasks" (TASKS 70): scroll to the to-do's card.
+            // A done one or a filter that hides it leaves the tab where it is.
+            .onReceive(TaskFocus.shared.$todoId) { id in
+                guard name == "tasks", let id else { return }
+                TaskFocus.shared.todoId = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    withAnimation { proxy.scrollTo("item-\(id)", anchor: .center) }
+                }
+            }
             }
             .refreshable { await store.refreshView(name, api: api) }
             .navigationTitle(Text(verbatim: tab["label"].string.isEmpty ? name : tab["label"].string))

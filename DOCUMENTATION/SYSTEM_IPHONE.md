@@ -366,7 +366,6 @@ MACalendar-iOS/                 (the app target)
     FeatureRegistry.swift   one declaration per tab; the tab bar is built from it
     Calendar/               CalendarTabView, MonthGridView, WeekView, DayView,
                             EventDetailView, EventStacking, GuestsSection
-    Tasks/                  TasksView (Whose filter, a section per person), TaskRowView
     Workout/                WorkoutView + store, models, templates, live session, stats
     Jude/                   JudeView, JudeClient, JudeModels, chat list, composer,
                             source card, trace panel  (an INTEGRATION — someone
@@ -382,7 +381,7 @@ MACalendar-iOS/                 (the app target)
     VoiceButton.swift       mic button — records WAV, POSTs, speaks the reply
     ThinkingView.swift      the command's chain of thought, from its trace
     AssistantReviewView.swift · PendingQueueView.swift · SearchView.swift
-    CategoriesView.swift · TagHistoryView.swift · AssistantIcons.swift
+    CategoriesView.swift · AssistantIcons.swift
     VocabularyView.swift · VocabImportView.swift · VocabOnboardingView.swift
   Voice/
     VoiceRecorder.swift     AVAudioRecorder → 16 kHz mono WAV bytes

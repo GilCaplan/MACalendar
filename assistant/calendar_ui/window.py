@@ -1704,9 +1704,9 @@ class CalendarWindow(QMainWindow):
             side.refresh_countdowns()
 
     def refresh_todos(self) -> None:
-        """Reload todos from DB in the TodoView and calendar (for deadline pills)."""
-        if hasattr(self, "_todo_view"):
-            self._todo_view.refresh()
+        """Reload the Tasks tab and the calendar (for deadline pills)."""
+        if getattr(self, "_todo_view", None) is not None:
+            self._todo_view.reload()
         self.refresh_calendar()
 
     def show_toast(self, message: str) -> None:

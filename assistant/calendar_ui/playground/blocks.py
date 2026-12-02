@@ -659,6 +659,14 @@ class Cards(BlockView):
         keys = [k for k in (self.data.get("keys") or []) if isinstance(k, dict)]
         actions = self.spec.get("actions") or []
         self._live: list[tuple[QLabel, str, dict]] = []
+        if self.data.get("info"):                     # an "i" that says how these come about, plain text
+            from PyQt6.QtWidgets import QToolButton
+            info = QToolButton()
+            info.setText("i")
+            info.setObjectName("pg_cards_info")
+            info.setToolTip("How this works")
+            info.clicked.connect(lambda _=False: self._info(str(self.data["info"])))
+            self.lay.addWidget(info)
         clear = self.data.get("clear")
         if isinstance(clear, dict) and int(clear.get("count") or 0) > 0:
             n, act = int(clear["count"]), str(clear.get("action") or "")
@@ -704,7 +712,7 @@ class Cards(BlockView):
         grid = QGridLayout()
         grid.setSpacing(10)
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
-        skey = str(self.spec.get("sections") or "")
+        skey = str(self.spec.get("sections") or "") if self.data.get("grouped", True) else ""
         groups = sections_of(items, skey)
         place = 0                                 # grid cell: two cards a row, a heading takes a whole row
         items = [it for _g, members in groups for it in members]
@@ -720,6 +728,7 @@ class Cards(BlockView):
                 place += 2
             card = QFrame()
             card.setObjectName("pg_card")
+            card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
             colour = str(item.get("color") or "")            # the item's own colour, checked by the server
             accent = f" border-left: 4px solid {colour};" if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""
             card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent} }}")
@@ -837,6 +846,16 @@ class Cards(BlockView):
         dlg = DetailDialog(self.ctx, item, name, bid, got, self)
         self.detail_dialog = dlg                         # held: a test reads it
         dlg.open()
+
+    def _info(self, text: str) -> None:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(self)
+        box.setObjectName("pg_cards_info_box")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text)
+        self.info_box = box                              # held: a test reads it
+        box.open()
 
     def _update_live(self):
         for lab, key, item in self._live:

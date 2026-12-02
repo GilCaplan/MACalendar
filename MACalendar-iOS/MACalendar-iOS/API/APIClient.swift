@@ -1237,25 +1237,6 @@ class APIClient: ObservableObject {
         }
     }
 
-    func createTag(name: String) async throws {
-        LocalStore.shared.insertTag(TodoTag(name: name))    // optimistic
-        do {
-            _ = try await request("/tags", method: "POST", body: ["name": name])
-        } catch APIError.offline, APIError.badURL {
-            LocalStore.shared.enqueue(method: "POST", path: "/tags", body: ["name": name])
-        }
-    }
-
-    func deleteTag(name: String) async throws {
-        LocalStore.shared.removeTag(name)                    // optimistic
-        let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
-        do {
-            _ = try await request("/tags/\(encoded)", method: "DELETE")
-        } catch APIError.offline, APIError.badURL {
-            LocalStore.shared.enqueue(method: "DELETE", path: "/tags/\(encoded)")
-        }
-    }
-
     func toggleTodo(id: Int) async throws -> Bool {
         LocalStore.shared.toggleTodo(id)    // optimistic
         do {
@@ -1285,14 +1266,6 @@ class APIClient: ObservableObject {
         } catch APIError.offline, APIError.badURL {
             LocalStore.shared.enqueue(method: "DELETE", path: "/todos/\(id)")
         }
-    }
-
-    /// The order is the user's own arrangement, so it is queued like any other
-    /// edit — a list dragged into shape with the Mac away used to snap back on
-    /// the next refresh.
-    func reorderTodos(list: String, ids: [Int]) async throws {
-        try await mutate("/todos/reorder", method: "POST",
-                         body: ["list": list, "ids": ids])
     }
 
     func updateTodo(id: Int, title: String? = nil, list: String? = nil,
@@ -1342,13 +1315,6 @@ class APIClient: ObservableObject {
         requestRefresh()
     }
 
-    /// Put this to-do on the calendar as its linked event (its due date, else
-    /// today; 9:00).
-    func putTodoOnCalendar(todoId: Int) async throws {
-        _ = try await mutate("/todos/\(todoId)/event", method: "POST")
-        requestRefresh()
-    }
-
     func linkTodo(todoId: Int, eventId: Int) async throws {
         _ = try await mutate("/todos/\(todoId)/link", method: "PUT", body: ["event_id": eventId])
         requestRefresh()
@@ -1357,11 +1323,6 @@ class APIClient: ObservableObject {
     func unlinkTodo(todoId: Int) async throws {
         _ = try await mutate("/todos/\(todoId)/link", method: "DELETE")
         requestRefresh()
-    }
-
-    func clearCompletedTodos(list: String? = nil) async throws {
-        let path = list != nil ? "/todos/completed?list=\(list!)" : "/todos/completed"
-        try await mutate(path, method: "DELETE")
     }
 
     // MARK: - Workout
@@ -2000,32 +1961,6 @@ class APIClient: ObservableObject {
                                body: ["name": name, "accept": accept])
     }
 
-    /// Every past suggestion and its verdict, newest first — hidden rows
-    /// included, with their flag, because folding them away is the client's
-    /// decision. Throws so the history view can tell "the Mac is away" from
-    /// "you have never been asked anything".
-    func tagSuggestionHistory() async throws -> [TagSuggestionRecord] {
-        try decode([TagSuggestionRecord].self,
-                   from: try await request("/tags/suggestions/history"))
-    }
-
-    /// Change a past verdict. Un-accepting deletes the class from the registry
-    /// again — and, exactly as deleting a tag by hand does, strips it from
-    /// every task — so callers should refresh their tag list afterwards.
-    func reviseTagSuggestion(name: String, accept: Bool) async throws {
-        _ = try await request("/tags/suggestions/revise", method: "POST",
-                              body: ["name": name, "accept": accept])
-    }
-
-    /// Fold an entry out of the visible history, or back into it. The record
-    /// is kept either way; this only moves a display flag. Sent as its own
-    /// request because the Mac reads `hidden` in preference to `accept` when
-    /// both are present.
-    func setTagSuggestionHidden(name: String, hidden: Bool) async throws {
-        _ = try await request("/tags/suggestions/revise", method: "POST",
-                              body: ["name": name, "hidden": hidden])
-    }
-
     func vocab() async throws -> VocabState {
         try decode(VocabState.self, from: try await rememberedGET("/vocab"))
     }
@@ -2222,24 +2157,6 @@ class APIClient: ObservableObject {
         } catch {
             return "\(Hub.The) didn't take the name: \(error.localizedDescription)"
         }
-    }
-
-    /// Pull calendar events into the task list — the Mac's "Sync Today" button.
-    /// `list` is "today" or "general".
-    ///
-    /// **Not queued**, unlike every other write here. It carries no content of
-    /// the user's: it asks the Mac to read ITS OWN calendar for TODAY and copy
-    /// what it finds. Replayed tomorrow it would do a different job from the one
-    /// that was asked for, and the count it returns — the only thing the button
-    /// shows — would be reported to nobody. It is a button you press when the
-    /// Mac is there, and pressing it again costs nothing.
-    @discardableResult
-    func syncTodosFromCalendar(list: String = "today") async -> Int {
-        guard let data = try? await request("/todos/sync", method: "POST", body: ["list_name": list]),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let n = obj["synced"] as? Int
-        else { return 0 }
-        return n
     }
 
     // MARK: - The day panel
