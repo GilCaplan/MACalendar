@@ -126,3 +126,30 @@ def read(data: bytes, *, max_bytes: int, max_pixels: int) -> dict:
     return {"width": w, "height": h,
             "orientation": orientation if isinstance(orientation, int) and 1 <= orientation <= 8 else None,
             "taken_at": taken, "lat": lat, "lon": lon, "thumb": out.getvalue()}
+
+
+def load_rgb(data: bytes, *, max_bytes: int, max_pixels: int, max_side: int = 1600):
+    """The image as an upright RGB numpy array no bigger than `max_side`, for
+    face detection. The same caps and the same fixed skip codes as `read`."""
+    if len(data) > max_bytes:
+        raise Skip(TOO_BIG)
+    Image, ImageOps = _pil()
+    import numpy as np
+    Image.MAX_IMAGE_PIXELS = max_pixels
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        try:
+            img = Image.open(io.BytesIO(data))
+            w, h = img.size
+            if w <= 0 or h <= 0 or w * h > max_pixels:
+                raise Skip(TOO_MANY_PIXELS)
+            img.draft("RGB", (max_side, max_side))
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            img.thumbnail((max_side, max_side))
+            return np.asarray(img)
+        except Skip:
+            raise
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning) as e:
+            raise Skip(TOO_MANY_PIXELS) from e
+        except Exception as e:
+            raise Skip(UNREADABLE) from e

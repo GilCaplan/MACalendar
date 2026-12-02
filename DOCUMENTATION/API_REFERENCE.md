@@ -205,9 +205,13 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | Method | Path | What it does |
 |---|---|---|
 | `GET` | `/photos` |  |
+| `GET` | `/photos/face/<face_id>` |  |
+| `GET` | `/photos/faces` |  |
+| `POST` | `/photos/faces` |  |
 | `DELETE` | `/photos/index` |  |
 | `GET` | `/photos/index` |  |
 | `POST` | `/photos/index` |  |
+| `GET` | `/photos/people` |  |
 | `DELETE` | `/photos/people/<person_id>` |  |
 | `POST` | `/photos/phone/items` |  |
 | `POST` | `/photos/search` |  |
@@ -215,6 +219,8 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/photos/sources` |  |
 | `DELETE` | `/photos/sources/<source_id>` |  |
 | `GET` | `/photos/thumb/<photo_id>` |  |
+| `GET` | `/photos/who` |  |
+| `POST` | `/photos/who` |  |
 
 ## /plans
 

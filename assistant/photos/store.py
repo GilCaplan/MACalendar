@@ -102,6 +102,10 @@ CREATE TABLE IF NOT EXISTS person_model (
     examples INTEGER NOT NULL,
     fitted_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS evaluations (
+    at REAL NOT NULL,
+    report TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS skipped (
     source_id TEXT NOT NULL,
     rel_path TEXT NOT NULL,
@@ -129,6 +133,9 @@ _COUNT_PEOPLE = "SELECT COUNT(*) FROM people"
 _COUNT_SKIPPED = "SELECT COUNT(*) FROM skipped"
 _PERSON = "SELECT id, name, created_at FROM people WHERE id = ?"
 _FORGET_FACES = "DELETE FROM faces WHERE person_id = ?"
+_PERSON_FACE_IDS = "SELECT id FROM faces WHERE person_id = ?"
+_SOURCE_FACE_IDS = ("SELECT f.id FROM faces f JOIN photos p ON p.id = f.photo_id "
+                    "WHERE p.source_id = ?")
 _FORGET_PERSON = "DELETE FROM people WHERE id = ?"
 _SEEN = "SELECT id, size, mtime FROM photos WHERE source_id = ? AND rel_path = ?"
 _SEEN_ASSET = "SELECT id FROM photos WHERE source_id = ? AND asset_id = ?"
@@ -149,6 +156,10 @@ _SKIPPED_BY_REASON = "SELECT reason, COUNT(*) AS n FROM skipped GROUP BY reason 
 _PHOTO = "SELECT * FROM photos WHERE id = ?"
 _GONE_PATHS = "SELECT id, rel_path, thumb FROM photos WHERE source_id = ?"
 _DELETE_PHOTO = "DELETE FROM photos WHERE id = ?"
+
+
+def face_crop_name(face_id: str) -> str:
+    return f"face_{face_id}.jpg"
 
 
 def store_path() -> str:
@@ -230,6 +241,7 @@ class PhotoStore:
         """Forget a source and everything indexed from it (photos, faces, thumbnails)."""
         with self.conn() as c:
             thumbs = [r[0] for r in c.execute(_SOURCE_THUMBS, (source_id,))]
+            thumbs += [face_crop_name(r[0]) for r in c.execute(_SOURCE_FACE_IDS, (source_id,))]
             gone = c.execute(_DELETE_SOURCE, (source_id,)).rowcount
             c.execute(_DELETE_SOURCE_SKIPPED, (source_id,))
         for name in thumbs:
@@ -278,15 +290,20 @@ class PhotoStore:
             row = c.execute(_SEEN_ASSET, (source_id, asset_id)).fetchone()
         return row[0] if row else None
 
+    def write_private(self, name: str, data: bytes) -> None:
+        """One owner-only file in the thumbnails folder (a thumbnail or a face crop)."""
+        if not name or os.sep in name or name.startswith("."):
+            raise ValueError("bad file name")
+        fd = os.open(os.path.join(self.thumbs_dir(), name), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+
     def put_photo(self, row: dict, thumb: bytes | None) -> None:
         """Insert or refresh one photo's metadata and write its thumbnail (0600)."""
         name = None
         if thumb:
             name = row["id"] + ".jpg"
-            path = os.path.join(self.thumbs_dir(), name)
-            fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                f.write(thumb)
+            self.write_private(name, thumb)
         with self.conn() as c:
             c.execute(_UPSERT_PHOTO, (
                 row["id"], row["source_id"], row.get("rel_path", ""), row.get("asset_id", ""),
@@ -334,8 +351,11 @@ class PhotoStore:
         with self.conn() as c:
             if c.execute(_PERSON, (person_id,)).fetchone() is None:
                 return False
+            crops = [face_crop_name(r[0]) for r in c.execute(_PERSON_FACE_IDS, (person_id,))]
             c.execute(_FORGET_FACES, (person_id,))
             c.execute(_FORGET_PERSON, (person_id,))
+        for name in crops:
+            self._unlink_thumb(name)
         return True
 
     # ------------------------------------------------------------ the whole index
