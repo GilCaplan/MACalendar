@@ -92,6 +92,10 @@ def request_for(tab: str, action: str, values: dict | None = None,
     if action in ("timer.update", "counter.update") and rid:
         source = "timers" if action == "timer.update" else "counters"
         return "PATCH", f"/{source}/{rid}", item_settings(source, values)
+    if action == "ranker.update" and rid:
+        return "PATCH", f"/ranker/history/{rid}", item_settings("ranker_searches", values)
+    if action == "ranker.open" and rid:
+        return "POST", f"/ranker/history/{rid}/open", {}
     if action == "counter.cashout" and rid:
         return "POST", f"/counters/{rid}/cashout", {"cashed_at": datetime.datetime.now().astimezone().isoformat()}
     # The instant goes WITH the request, as the phone's queued writes send it:
@@ -151,7 +155,7 @@ def item_settings(source: str, values: dict) -> dict:
             out[key] = str(v)
         else:
             text = " ".join(str(v).split())[:200]
-            if key == "title" and not text:
+            if key in ("title", "name") and not text:
                 raise ValueError("It needs a name.")
             out[key] = text
     if "max_session_minutes" in out:

@@ -445,6 +445,7 @@ struct PlayCards: View {
         case "plan.unapply": return "Remove"
         case "assignment.toggle": return "Done"
         case "counter.cashout": return "Cash out"
+        case "ranker.open": return "Open"
         default: return action
         }
     }

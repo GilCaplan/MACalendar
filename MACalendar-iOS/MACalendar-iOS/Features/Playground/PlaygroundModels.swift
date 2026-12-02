@@ -165,6 +165,10 @@ enum PlayAction {
         case "timer.update" where !r.isEmpty, "counter.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", (action == "timer.update" ? "/timers/" : "/counters/") + r, body)
+        case "ranker.update" where !r.isEmpty:
+            guard let body = PlayItemSettings.check(values) else { return nil }
+            return ("PATCH", "/ranker/history/\(r)", body)
+        case "ranker.open" where !r.isEmpty: return ("POST", "/ranker/history/\(r)/open", [:])
         case "counter.cashout" where !r.isEmpty:
             return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
         case "block.query" where !r.isEmpty && values["period"] != nil:
@@ -183,7 +187,7 @@ enum PlayItemSettings {
     static let choices: [String: Set<String>] = ["timer_type": ["work", "personal"],
                                                   "direction": ["owed_to_me", "i_owe"]]
     static let numbers: Set<String> = ["hourly_rate", "max_session_minutes", "price_per_unit"]
-    static let texts: Set<String> = ["title", "currency", "color"]
+    static let texts: Set<String> = ["title", "name", "currency", "color"]
 
     static func check(_ values: [String: Any]) -> [String: Any]? {
         var out: [String: Any] = [:]
@@ -197,7 +201,7 @@ enum PlayItemSettings {
                 guard let n = Double(text), n >= 0 else { return nil }
                 if k == "max_session_minutes" { out[k] = Int(n) } else { out[k] = n }
             } else if texts.contains(k) {
-                if k == "title" && text.isEmpty { return nil }
+                if (k == "title" || k == "name") && text.isEmpty { return nil }
                 if k == "color" && text.range(of: #"^#[0-9a-fA-F]{6}$"#, options: .regularExpression) == nil { return nil }
                 if k == "currency" && text.range(of: #"^[A-Za-z]{3}$"#, options: .regularExpression) == nil { return nil }
                 out[k] = k == "currency" ? text.uppercased() : String(text.prefix(200))
