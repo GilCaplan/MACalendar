@@ -156,3 +156,9 @@ def test_flags_are_drawn_as_plain_lines_coloured_by_tone():
     blocks = _src("PlaygroundBlocks.swift")
     assert "struct PlayFlags" in blocks and '"pg-flag"' in blocks
     assert 'Text(verbatim: x["label"].string' in blocks
+
+
+def test_money_shows_the_tabs_currency():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "static func money(" in blocks
+    assert blocks.count('ctx.data["currency"].string') >= 2 and '"Amounts in "' in blocks

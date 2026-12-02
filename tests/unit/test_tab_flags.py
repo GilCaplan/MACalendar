@@ -82,4 +82,4 @@ def test_no_actuals_flags_nothing(fresh_calendar):
     from assistant.api.server import create_app
     api = create_app().test_client()
     api.put("/tabs/budget", json=TAB)
-    assert api.get("/tabs/budget/view").get_json()["data"]["watch"] == {"latest": None, "sections": []}
+    assert api.get("/tabs/budget/view").get_json()["data"]["watch"] == {"latest": None, "sections": [], "currency": ""}

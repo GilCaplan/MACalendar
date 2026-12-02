@@ -81,6 +81,12 @@ class Ctx:
         return _styles.D_GRAY_TEXT if self.dark else _styles.GRAY_TEXT
 
 
+def money(v, currency=None) -> str:
+    """A number with the tab's currency code after it, when it has one."""
+    text = str(v)
+    return f"{text} {currency}" if currency and text else text
+
+
 def plain(text: str, *, wrap: bool = True) -> QLabel:
     lab = QLabel(str(text))
     lab.setTextFormat(Qt.TextFormat.PlainText)
@@ -141,7 +147,7 @@ class Stat(BlockView):
         v = self.data.get("value", 0)
         if isinstance(v, float) and v.is_integer():
             v = int(v)
-        num = plain(str(v), wrap=False)
+        num = plain(money(v, self.data.get("currency")), wrap=False)
         num.setObjectName("pg_stat_value")
         num.setStyleSheet("font-size: 24px; font-weight: 700;")
         lab = plain(self.spec.get("label", ""))
@@ -871,7 +877,10 @@ class PeriodGrid(BlockView):
         self.next.setObjectName("pg_grid_next")
         self.prev.clicked.connect(lambda _=False: self.move(-1))
         self.next.clicked.connect(lambda _=False: self.move(1))
-        for w in (self.prev, self.month, self.next):
+        self.currency = plain("", wrap=False)
+        self.currency.setObjectName("pg_grid_currency")
+        self.currency.setStyleSheet(f"color: {self.ctx.muted};")
+        for w in (self.prev, self.month, self.next, self.currency):
             bar.addWidget(w)
         bar.addStretch(1)
         self.lay.addLayout(bar)
@@ -890,6 +899,8 @@ class PeriodGrid(BlockView):
                 w.hide()
                 w.deleteLater()
         self.month.setText(str(self.data.get("period") or ""))
+        cur = str(self.data.get("currency") or "")
+        self.currency.setText(f"Amounts in {cur}" if cur else "")
         cols = [c for c in (self.data.get("columns") or []) if isinstance(c, dict)]
         colour = self.data.get("colour")
         for c, col in enumerate([{"label": ""}] + cols):
@@ -1129,7 +1140,7 @@ class Flags(BlockView):
                 lab = plain(f"{x.get('label') or ''}: {x.get('detail') or ''}")
                 lab.setObjectName(f"pg_flag_{s.get('key')}")
                 row.addWidget(lab, 1)
-                amount = plain(fmt_num(x.get("amount")), wrap=False)
+                amount = plain(money(fmt_num(x.get("amount")), self.data.get("currency")), wrap=False)
                 amount.setObjectName("pg_flag_amount")
                 tone = {"over": OVER, "under": UNDER}.get(str(x.get("tone") or ""))
                 if tone:
