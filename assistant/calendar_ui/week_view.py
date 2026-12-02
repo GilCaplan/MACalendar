@@ -978,6 +978,7 @@ class WeekView(QWidget):
         today = datetime.date.today()
         shown = [self._week_start + datetime.timedelta(days=k) for k in range(7)]
         shown = [d for d in shown if _vp.shows(d)]
+        tallest = 48
         for i, date in enumerate(shown):
             is_today = date == today
 
@@ -1015,6 +1016,10 @@ class WeekView(QWidget):
 
             self._header_layout.addWidget(header_cell, 0, i)
             self._header_layout.setColumnStretch(i, 1)
+            # The row is as tall as its tallest cell: a fixed 48px squeezed the
+            # date when the Hebrew line showed or the fonts ran larger (Linux).
+            tallest = max(tallest, header_cell.sizeHint().height())
+            self._header.setFixedHeight(tallest)
 
             # Day column
             col = DayColumn(date)
