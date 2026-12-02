@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "coursework",
+  "label": "Coursework",
+  "icon": "graduationcap",
+  "order": 20,
+  "fields": [],
+  "blocks": [
+    {"type": "heading", "id": "due_head", "text": "Open assignments"},
+    {"type": "cards", "id": "assignments", "source": "assignments",
+     "show": ["course", "due_date"], "actions": ["assignment.toggle"]},
+    {"type": "form", "id": "new_assignment", "action": "assignment.create", "submit": "Add assignment"},
+    {"type": "heading", "id": "courses_head", "text": "Courses"},
+    {"type": "cards", "id": "courses", "source": "courses", "show": ["number", "open"]},
+    {"type": "form", "id": "new_course", "action": "course.create", "submit": "Add course"}
+  ]
+}

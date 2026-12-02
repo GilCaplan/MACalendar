@@ -97,6 +97,11 @@ struct PlayFieldInput: View {
         switch field["type"].string {
         case "bool":
             Toggle(isOn: $flag) { Text(verbatim: label) }
+        case "pick":                                         // an item of an app source, by its title
+            Picker(selection: $value) {
+                Text("—").tag("")
+                ForEach(field["options"].array, id: \.self) { o in Text(verbatim: o["title"].string).tag(o["id"].string) }
+            } label: { Text(verbatim: label) }
         case "choice":
             Picker(selection: $value) {
                 Text("—").tag("")
@@ -135,7 +140,9 @@ struct PlayForm: View {
 
     private var formFields: [PlayValue] {
         let action = ctx.block["action"].string
-        if !action.isEmpty && action != "rows.add" {        // a to-do, a timer, a counter: a title
+        let inputs = ctx.data["inputs"].array.filter { !$0["key"].string.isEmpty }
+        if !inputs.isEmpty { return inputs }                // an app's own item: the inputs the server sent
+        if !action.isEmpty && action != "rows.add" {        // an older answer: a title
             return [.obj(["key": .str("title"), "label": .str("Title"), "type": .str("text")])]
         }
         let named = ctx.block["fields"].array.map(\.string)
@@ -421,6 +428,7 @@ struct PlayCards: View {
         case "counter.add": return "+1"
         case "counter.subtract": return "-1"
         case "plan.unapply": return "Remove"
+        case "assignment.toggle": return "Done"
         default: return action
         }
     }

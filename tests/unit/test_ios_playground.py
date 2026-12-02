@@ -162,3 +162,11 @@ def test_money_shows_the_tabs_currency():
     blocks = _src("PlaygroundBlocks.swift")
     assert "static func money(" in blocks
     assert blocks.count('ctx.data["currency"].string') >= 2 and '"Amounts in "' in blocks
+
+
+def test_forms_draw_the_inputs_the_server_sends_and_coursework_actions_route():
+    blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
+    assert 'ctx.data["inputs"].array' in blocks and 'case "pick":' in blocks
+    assert 'tag(o["id"].string)' in blocks and 'case "assignment.toggle": return "Done"' in blocks
+    for route in ('"/courses"', '"/assignments"', '"/assignments/\\(r)/toggle"'):
+        assert route in models, route
