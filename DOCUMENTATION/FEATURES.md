@@ -533,7 +533,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | ios | [The phone on its own](#the-phone-on-its-own) | no Mac needed: a first-launch choice, commands read and done on the phone, the Jewish calendar and Shabbat times worked out there; App Store ready but for Gil's account | `MACalendar-iOS/Engine/`, `DOCUMENTATION/APP_STORE.md` |
 | app | [Drawn icons, no emoji](#drawn-icons-no-emoji) | every picture on the Mac, the phone and the Easter egg is a GraphicsLibrary drawing | `scripts/sync_icons.py`, `calendar_ui/icons`, `Assets.xcassets/Icons` |
 | UI | [How it runs: Mac + phone, or phone only](#how-it-runs--mac--phone-or-phone-only) | a setup guide in the phone's Settings; a phone-only mode with no Mac and no offline banner | `SetupGuideView.swift`, `DefaultRules.swift` |
-| hybrid | [Coursework](#coursework) | courses + assignments tab | db `courses*`, `CourseworkView` |
+| hybrid | [Coursework](#coursework) | courses + assignments tab | db `courses*`, `playground/builtin/coursework.json` |
 | hybrid | [Flashcards](#flashcards) | subjects → sets → cards, seven card types, study one set / some / all mixed, FSRS review; cards made by hand, imported, or dropped in by an agent | `assistant/features/flashcards/`, `flashcards_view.py`, `Features/Flashcards/` |
 | hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker_view.py`, `Features/Ranker/` |
 | hybrid | [Jude](#jude--the-judaic-study-assistant) | Torah/Talmud/halacha study assistant — a separate repo, hosted as an integration | `assistant/jude/`, `assistant/integrations/`, `MACalendar-iOS/.../Jude/` |
@@ -1542,8 +1542,11 @@ role is pinned to `ollama.model`.
 
 ### Coursework
 **What:** Courses + assignments tracking (the university tab).
-**Where:** db `courses`/`assignments`; Mac Coursework tab; iOS
-`Features/Coursework/CourseworkView.swift`, `CourseStore.swift`.
+**Where:** db `courses`/`assignments`, routes `features/coursework/routes.py`;
+on both apps the tab is drawn from its shipped description,
+`playground/builtin/coursework.json` (the hand-built Mac `coursework_view.py`
+and iOS `CourseworkView.swift` / `CourseStore.swift` retired 2026-12-02,
+`catalog.RETIRED`).
 **How:** Toggleable tab (settings); feeds tags ("Coursework").
 
 ### Flashcards

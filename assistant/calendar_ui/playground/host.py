@@ -15,6 +15,7 @@ import threading
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from assistant.calendar_ui.playground.panel import TabPanel
+from assistant.playground import catalog
 from assistant.playground.client import TabClient, TabError
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,8 @@ class CustomTabs(QObject):
         for t in tabs:
             if not isinstance(t, dict) or not t.get("name"):
                 continue
+            if t.get("builtin") and t["name"] in catalog.RETIRED:
+                continue                       # it IS the built-in's own panel now, no twin
             key = t["name"] + DESCRIBED if t.get("builtin") else t["name"]
             if key in w._panels and key not in self._tabs:
                 continue

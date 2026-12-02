@@ -367,7 +367,6 @@ MACalendar-iOS/                 (the app target)
     Calendar/               CalendarTabView, MonthGridView, WeekView, DayView,
                             EventDetailView, EventStacking, GuestsSection
     Tasks/                  TasksView (Whose filter, a section per person), TaskRowView
-    Coursework/             CourseworkView, CourseStore (local-only, no Mac sync)
     Workout/                WorkoutView + store, models, templates, live session, stats
     Timer/                  TimerView
     Jude/                   JudeView, JudeClient, JudeModels, chat list, composer,
@@ -505,61 +504,10 @@ iPhone can be disconnected from USB after first install — app runs standalone.
 
 ## Coursework Tab
 
-A local-only feature (no Mac API endpoints). All data lives in the app's Documents directory; nothing syncs to the Mac server except when the user explicitly pushes an assignment deadline to the main calendar.
+Drawn from its shipped description (`assistant/playground/builtin/coursework.json`,
+bundled with the app) by `PlaygroundTabView`, like every described tab: courses
+and open assignments as cards, a course's assignments as its detail list, each
+write a named action queued through `api.mutate` when the Mac is away. The
+hand-built `CourseworkView` and its `CourseStore` cache retired on 2026-12-02
+(T9); see `FEATURES.md` ▸ Tab playground.
 
-### Data models (`API/Models.swift`)
-
-```swift
-struct Course: Identifiable, Codable, Equatable {
-    let id: UUID           // auto-generated
-    var number: String     // e.g. "00960336"
-    var name: String       // course title (supports Hebrew RTL)
-    var color: String      // hex e.g. "#4BA8A0"
-    var partners: [String] // classmate names
-}
-
-struct Assignment: Identifiable, Codable, Equatable {
-    let id: UUID
-    var courseId: UUID
-    var title: String
-    var dueDate: String        // "YYYY-MM-DD" or "" if none
-    var completed: Bool
-    var calendarEventId: Int?  // set when synced to main calendar
-}
-```
-
-### Storage (`CourseStore.swift`)
-
-`@MainActor` singleton, pattern mirrors `LocalStore`. Persists to:
-- `mc_courses.json` — array of Course
-- `mc_assignments.json` — array of Assignment
-
-No offline queue needed (local-only). Calendar sync calls `api.createEvent()` via the existing events API.
-
-### CourseworkView.swift — key interactions
-
-| Action | How |
-|--------|-----|
-| Add course | `+` button (nav bar) → `CourseEditSheet` |
-| Edit course | Pencil icon in section header → `CourseEditSheet` |
-| Delete course | Edit button (nav bar) → swipe-to-delete on course row; **or** edit sheet → Delete button. Deleting a course also deletes all its assignments. |
-| Add assignment | "Add Assignment" row at bottom of each course section |
-| Delete assignment | Swipe left on assignment row |
-| Toggle complete | Tap circle checkbox |
-| Set due date | Tap calendar icon on assignment → `DueDatePickerSheet` (graphical date picker, clear option) |
-| Sync to calendar | Tap export icon (only shown when due date is set and not yet synced) → creates CalendarEvent via `api.createEvent()` with title "📚 [title]", all-day-style at 23:59 |
-
-### Due date color coding
-- > 3 days away: secondary gray
-- ≤ 3 days: orange
-- Today or overdue: red
-
-### Calendar sync
-Calls `api.createEvent(fields)` with:
-- `title`: `"📚 \(assignment.title)"`
-- `date`: `assignment.dueDate`
-- `start_time` / `end_time`: `"23:59"`
-- `color`: course hex color
-- `description`: `"\(course.number) — \(course.name)"`
-
-On success, stores the returned event ID in `assignment.calendarEventId` (disables re-sync). Changing the due date resets `calendarEventId = nil`.

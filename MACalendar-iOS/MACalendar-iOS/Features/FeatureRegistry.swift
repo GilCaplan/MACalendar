@@ -101,7 +101,8 @@ enum FeatureRegistry {
                 make: { AnyView(TasksView()) }),
         Feature(name: "coursework", label: "Coursework", icon: "graduationcap",
                 order: 20,
-                make: { AnyView(CourseworkView()) }),
+                // drawn from its shipped description (T9: the hand-built screen retired)
+                make: { AnyView(PlaygroundTabView(name: "coursework")) }),
         // Studied offline from the phone's own copy of every set
         // (FlashcardStore); answers queue for the Mac like any write.
         Feature(name: "flashcards", label: "Flashcards",

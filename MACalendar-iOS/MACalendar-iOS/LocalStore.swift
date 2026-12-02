@@ -1640,12 +1640,6 @@ class LocalStore: ObservableObject {
         } else {
             for (i, c) in counters.enumerated() where c.id == tempID { counters[i].id = realID }
         }
-        // Coursework keeps its own cache and mints its own placeholders, and
-        // nothing else knows about `mc_courses.json` — so it has to be told.
-        // Without this a course created offline kept its placeholder for ever:
-        // the next fetch brought the real row down beside it, and any edit made
-        // in between replayed against an id the Mac never issued.
-        CourseStore.shared.remapTemporaryID(tempID, to: realID)
         // Flashcards keeps its own cache too (a set or card made on the train).
         FlashcardStore.shared.remapTemporaryID(tempID, to: realID)
         persist()

@@ -100,3 +100,48 @@ def test_clear_done_states_the_count_and_a_course_opens_its_assignments(qapp, fr
     assert "On the calendar" in [w.text() for w in dlg.findChildren(QLabel, "pg_detail_on_calendar")
                                  if w.isVisibleTo(dlg)]
     dlg.close()
+
+
+def test_the_mac_and_the_phone_draw_coursework_from_its_description(qapp):
+    """Retired 2026-12-02: the window builds the coursework panel like any
+    other (`feature.panel().create`), and it is a TabPanel over the shipped
+    description; no '(described)' twin is listed beside it."""
+    import pathlib
+
+    from assistant.features import registry
+    from assistant.playground import catalog
+    feature = next(f for f in registry.all_features() if f.name == "coursework")
+    panel = feature.panel().create(None, config=None, dark=False)
+    assert isinstance(panel, TabPanel) and panel.feature_name == "coursework"
+    assert "coursework" in catalog.RETIRED and catalog.builtin("coursework") is not None
+    root = pathlib.Path(__file__).resolve().parents[2]
+    assert not (root / "assistant/calendar_ui/coursework_view.py").exists()
+    ios = root / "MACalendar-iOS/MACalendar-iOS"
+    assert not (ios / "Features/Coursework").exists()
+    assert 'AnyView(PlaygroundTabView(name: "coursework"))' in (ios / "Features/FeatureRegistry.swift").read_text()
+    assert '"coursework"]' in (ios / "Features/Playground/PlaygroundStore.swift").read_text()
+
+
+def test_no_described_twin_for_a_retired_builtin(qapp):
+    from PyQt6.QtWidgets import QStackedWidget, QWidget
+
+    from assistant.calendar_ui.playground.host import CustomTabs
+
+    class Sidebar:
+        def add_nav(self, label, icon):
+            self.added = [*getattr(self, "added", []), label]
+            return QPushButton(label)
+
+    class Window(QWidget):
+        def __init__(self):
+            super().__init__()
+            self._panels, self._stack, self._sidebar = {}, QStackedWidget(), Sidebar()
+
+        def _restyle_view_buttons(self):
+            pass
+
+    w = Window()
+    host = CustomTabs(w, TabClient(transport=lambda *a: (200, {"tabs": []})), sync=True)
+    host._apply([{"name": "coursework", "label": "Coursework", "builtin": True},
+                  {"name": "timer", "label": "Timer", "builtin": True}])
+    assert [n for n, _ in [(k, v) for k, v in host._tabs.items()]] == ["timer~described"]
