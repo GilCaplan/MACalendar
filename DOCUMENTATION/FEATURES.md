@@ -517,7 +517,9 @@ record is drawn as plain text. Tests: `test_tab_playground.py`,
 The editor reads the block types and each one's properties off `spec.py`
 (`editor.BLOCK_MODELS`), so a block added to the schema is editable at once.
 
-**Books on this phone.** The texts folder stays on the hub; `GET /library?q=` searches it by name (the work before its commentaries) and `GET /library/<lang>/<work>` sends one work. The phone's Settings ▸ Books on this phone gets and removes works (`LibraryStore`), offers the works its tabs read first, and a daily reading whose works are all kept is drawn from them on the phone, moving on without the hub.
+**Books on this phone.** The texts folder stays on the hub; `GET /library?q=` searches it by name (the work before its commentaries) and `GET /library/<lang>/<work>` sends one work. The phone's Settings ▸ Books on this phone gets and removes works (`LibraryStore`), offers the works its tabs read first, and a daily reading whose works are all kept is drawn from them on the phone, moving on without the hub. Every work carries its Hebrew name (`titles.json` beside the language folders, from Sefaria's public table of contents), a search matches Hebrew too, and `GET /library/browse?path=` lists the library a level at a time (Settings ▸ Books on this phone ▸ Browse all books). Holding a passage of a reading offers Ask Jude: highlight the words, write the question, and the Jude tab opens and asks it (`JudeInbox`).
+
+**Day marks and long tabs.** A day_marks block is one line (the run) that opens to the days under their weekday, each with its date, with an i that explains it (`info`); a long tab ends with Back to top. Account is always the last tab.
 
 **Show / hide.** Each of the person's tabs has a "Show <label> tab" switch in Settings ▸ Tabs on the phone and the Mac, listed by itself from `GET /tabs` (every tab carries `visible`); `PATCH /tabs/<name>/visible` writes the hub's `features:` map under `tab:<name>`, so every device follows.
 
