@@ -382,6 +382,8 @@ enum PlayAction {
         case "ranker.open" where !r.isEmpty: return ("POST", "/ranker/history/\(r)/open", [:])
         case "counter.cashout" where !r.isEmpty:
             return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
+        case "block.query" where !r.isEmpty && values["date"] != nil:       // another day's reading
+            return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["date": String((values["date"] as? String ?? "").prefix(10))])
         case "block.query" where !r.isEmpty && values["timers"] != nil:     // a session_totals' period and timers
             let picked = (values["timers"] as? [Int] ?? []).prefix(500)
             return ("POST", "/tabs/\(t)/blocks/\(r)/query",

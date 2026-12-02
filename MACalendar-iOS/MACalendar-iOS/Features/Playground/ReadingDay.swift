@@ -78,7 +78,15 @@ enum ReadingDay {
             f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
             if let d = f.date(from: b["start"].string) { start = cal.startOfDay(for: d) }
         }
-        let day = max(0, cal.dateComponents([.day], from: start, to: readingDay).day ?? 0)
+        let day = cal.dateComponents([.day], from: start, to: readingDay).day ?? 0
+        if day < 0 {                                    // before the reading begins: say when
+            let f = DateFormatter()
+            f.calendar = cal; f.timeZone = cal.timeZone
+            f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE dd MMMM"
+            return .obj(["items": .arr([]), "total": .num(Double(ls.count)), "index": .num(0),
+                         "finished": .boolean(false), "before_start": .boolean(true),
+                         "heading": .str("Starts \(f.string(from: start)).")])
+        }
         let perDay = max(1, Int(b["per_day"].number ?? 1))
         let first = offset + day * perDay
         let several = works.count > 1

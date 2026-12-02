@@ -182,6 +182,131 @@ def _token(value) -> str:
     return value
 
 
+#: other names people (and other apps) give the same fields
+_EVENT_ALIASES = {"name": "title", "summary": "title", "day": "date", "start": "start_time", "from": "start_time",
+                  "time": "start_time", "start_at": "start_time", "starts": "start_time", "end": "end_time",
+                  "to": "end_time", "end_at": "end_time", "ends": "end_time", "notes": "description",
+                  "details": "description", "place": "location", "where": "location", "repeat": "recurrence",
+                  "repeats": "recurrence", "until": "recurrence_end", "reminder": "reminder_minutes",
+                  "colour": "color", "days": "recur_days"}
+_TODO_ALIASES = {"name": "title", "task": "title", "list": "list_name", "due": "due_date", "deadline": "due_date",
+                 "note": "notes", "description": "notes", "details": "notes", "tag": "tags", "count": "quantity"}
+_CLOCK = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)?\s*$", re.IGNORECASE)
+
+
+def _clock(value):
+    """'9:30', '9am', '9:30 pm', '21:00:00' -> 'HH:MM'; anything else unchanged (the strict check says why)."""
+    if not isinstance(value, str):
+        return value
+    m = _CLOCK.match(value)
+    if not m:
+        return value
+    h, mins, half = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower().replace(".", "")
+    if half == "pm" and h < 12:
+        h += 12
+    if half == "am" and h == 12:
+        h = 0
+    return f"{h:02d}:{mins:02d}" if 0 <= h <= 23 and 0 <= mins <= 59 else value
+
+
+def _day(value):
+    """'2026/12/03' or an ISO date-time -> 'YYYY-MM-DD'; anything else unchanged."""
+    if isinstance(value, str):
+        v = value.strip().replace("/", "-")
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}([T ].*)?", v):
+            return v[:10]
+    return value
+
+
+def _rename(item: dict, aliases: dict, allowed: set, ignored: set) -> dict:
+    out = {}
+    for k, v in item.items():
+        key = aliases.get(k.lower(), k.lower()) if isinstance(k, str) else k
+        if key in allowed and key not in out:
+            out[key] = v
+        elif isinstance(k, str) and re.fullmatch(r"[A-Za-z_]{1,32}", k):
+            ignored.add(k)
+        else:
+            ignored.add("(unprintable)")
+    return out
+
+
+def _forgive_event(item, ignored: set):
+    if not isinstance(item, dict):
+        return item
+    raw = dict(item)
+    for k in ("start", "start_at", "starts", "start_time"):          # a date-time in one field
+        v = raw.get(k)
+        if isinstance(v, str) and re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{1,2}:\d{2}.*", v.strip()):
+            raw.setdefault("date", v.strip()[:10].replace("/", "-"))
+            raw[k] = v.strip()[11:16]
+    for k in ("end", "end_at", "ends", "end_time"):
+        v = raw.get(k)
+        if isinstance(v, str) and re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{1,2}:\d{2}.*", v.strip()):
+            raw[k] = v.strip()[11:16]
+    duration = raw.pop("duration_minutes", None) if "duration_minutes" in raw else raw.pop("duration", None)
+    out = _rename(raw, _EVENT_ALIASES, _EVENT_FIELDS, ignored)
+    for k in ("start_time", "end_time"):
+        if k in out:
+            out[k] = _clock(out[k])
+    for k in ("date", "recurrence_end"):
+        if k in out:
+            out[k] = _day(out[k])
+    if isinstance(out.get("recurrence"), str):
+        out["recurrence"] = out["recurrence"].strip().lower()
+    if "start_time" in out and "end_time" not in out and _TIME.match(str(out["start_time"])):
+        mins = duration if isinstance(duration, int) and not isinstance(duration, bool) and 1 <= duration <= 1440 else 60
+        h, m = map(int, str(out["start_time"]).split(":"))
+        end = min(h * 60 + m + mins, 23 * 60 + 59)            # no end said: an hour (or its duration)
+        out["end_time"] = f"{end // 60:02d}:{end % 60:02d}"
+    return out
+
+
+def _forgive_todo(item, ignored: set):
+    if not isinstance(item, dict):
+        return item
+    out = _rename(item, _TODO_ALIASES, _TODO_FIELDS, ignored)
+    if "due_date" in out:
+        out["due_date"] = _day(out["due_date"])
+    if isinstance(out.get("priority"), str):
+        out["priority"] = out["priority"].strip().lower()
+    if isinstance(out.get("quantity"), str) and out["quantity"].strip().isdigit():
+        out["quantity"] = int(out["quantity"])
+    if isinstance(out.get("tags"), str):
+        out["tags"] = [t.strip().lstrip("#") for t in re.split(r"[,\s]+", out["tags"]) if t.strip()]
+    return out
+
+
+def forgive(doc) -> tuple[object, list[str]]:
+    """The file as people (and other apps) actually write it, brought to the
+    format before the strict checks: a plain list of items (each an event when
+    it has a date and a start, else a to-do), `tasks` or `items` for the lists,
+    other common field names, times like 9:30 or 9am, date-times, no end (an
+    hour), no version. Fields still unknown are left out and named back.
+    Every value is then checked as strictly as before."""
+    ignored: set[str] = set()
+    if isinstance(doc, list):
+        events = [i for i in doc if isinstance(i, dict) and ("date" in i or "day" in i or "start" in i)
+                  and any(k in i for k in ("start_time", "start", "time", "from", "start_at"))]
+        doc = {"events": events, "todos": [i for i in doc if not any(i is e for e in events)]}
+    if isinstance(doc, dict):
+        doc = dict(doc)
+        for alias in ("tasks", "to_dos", "to-dos"):
+            if alias in doc and "todos" not in doc:
+                doc["todos"] = doc.pop(alias)
+        if "items" in doc and "events" not in doc and "todos" not in doc:
+            return forgive(doc.pop("items"))
+        for k in list(doc):
+            if k not in ("version", "events", "todos"):
+                ignored.add(k if isinstance(k, str) and re.fullmatch(r"[A-Za-z_]{1,32}", k) else "(unprintable)")
+                doc.pop(k)
+        if isinstance(doc.get("events"), list):
+            doc["events"] = [_forgive_event(i, ignored) for i in doc["events"]]
+        if isinstance(doc.get("todos"), list):
+            doc["todos"] = [_forgive_todo(i, ignored) for i in doc["todos"]]
+    return doc, sorted(ignored)
+
+
 def document(doc) -> tuple[list, list]:
     """The file's two lists, after the checks that refuse the WHOLE file:
     not an object, a wrong version, unknown top-level keys, lists that are

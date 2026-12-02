@@ -61,6 +61,11 @@ class Ctx:
     #: `ask_any(action, values, row_id, record_set=...)`: the panel's own door,
     #: for a block that also changes ANOTHER set (a grid editing its rows)
     ask_any: Callable[..., dict | None] | None = None
+    #: `reading_plan(block_id, body=None)`: a reading's plan read (no body) or
+    #: saved, through its one fixed route (TabPanel.reading_plan); raises TabError
+    reading_plan: Callable[..., dict] | None = None
+    #: `library_search(words)`: books in the hub's library (GET /library), for a plan's Add a book
+    library_search: Callable[[str], list] | None = None
 
     def __post_init__(self):
         fields = (self.tab.get("sets") or {}).get(self.record_set, []) if self.record_set \
@@ -77,7 +82,8 @@ class Ctx:
         def ask_in_set(a, v=None, r=None, **kw):
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
-                   ask_any=self.ask_any or ask,
+                   ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
+                   library_search=self.library_search,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
 
@@ -706,6 +712,13 @@ class TextPair(BlockView):
             if ":" in k:
                 act.setCheckable(True)
         self.size_btn.setMenu(menu)
+        if self.spec.get("source") == "corpus" and self.ctx.reading_plan is not None:
+            plan = QToolButton()
+            plan.setObjectName("pg_pair_plan")
+            plan.setText("Plan")
+            plan.setToolTip("Which books, in what order, from which chapter, from when")
+            plan.clicked.connect(lambda _=False: self.edit_plan())
+            top.addWidget(plan)
         top.addWidget(self.size_btn)
         self.lay.addLayout(top)
         self.body = QWidget()
@@ -714,6 +727,36 @@ class TextPair(BlockView):
         self.lay.addWidget(self.body)
         self._items = items
         self._draw_texts()
+
+    def edit_plan(self):
+        """The plan of this reading, changed in its dialog and saved on the hub."""
+        from PyQt6.QtWidgets import QMessageBox
+
+        from assistant.playground.client import TabError
+        bid = str(self.spec.get("id") or "")
+        try:
+            plan = self.ctx.reading_plan(bid)
+        except TabError as e:
+            QMessageBox.information(self, "Reading plan", str(e))
+            return
+
+        dlg = ReadingPlanDialog(plan, self._library, self)
+        self.dialog = dlg                       # tests reach the open dialog through this
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.body()["works"]:
+            try:
+                self.ctx.reading_plan(bid, dlg.body())
+            except TabError as e:
+                QMessageBox.information(self, "Reading plan", str(e))
+
+    def _library(self, q: str) -> list:
+        """Books in the hub's library matching `q` (its fixed search route)."""
+        from assistant.playground.client import TabError
+        if not q or self.ctx.library_search is None:
+            return []
+        try:
+            return self.ctx.library_search(q)
+        except TabError:
+            return []
 
     def _set(self, **change):
         prefs = {**reading_prefs(), **change}
@@ -771,6 +814,112 @@ class TextPair(BlockView):
         if getattr(self, "_items", None) and reading_prefs()["layout"] == "auto" \
                 and self.stacked() != getattr(self, "_stacked_now", None):
             self._draw_texts()
+
+
+class ReadingPlanDialog(QDialog):
+    """A reading's plan: the books in order (the first read now; up, down,
+    remove; a new one found in the library), the chapter to carry on from, and
+    the day it starts."""
+
+    def __init__(self, plan: dict, search: Callable[[str], list], parent=None) -> None:
+        super().__init__(parent)
+        from PyQt6.QtCore import QDate
+        from PyQt6.QtWidgets import QDateEdit, QListWidget
+        self.setWindowTitle("Reading plan")
+        self._search = search
+        lay = QVBoxLayout(self)
+        lay.addWidget(plain("Books, in order: the first is read now; each next one starts when it ends."))
+        self.works = QListWidget()
+        self.works.setObjectName("pg_plan_works")
+        for w in plan.get("works") or []:
+            self._add(w)
+        lay.addWidget(self.works)
+        row = QHBoxLayout()
+        for text, name, do in (("Up", "pg_plan_up", lambda: self._move(-1)), ("Down", "pg_plan_down", lambda: self._move(1)),
+                               ("Remove", "pg_plan_remove", self._remove)):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.clicked.connect(lambda _=False, do=do: do())
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        find = QHBoxLayout()
+        self.query = QLineEdit()
+        self.query.setObjectName("pg_plan_query")
+        self.query.setPlaceholderText("Add a book: search, e.g. Shekalim or שקלים")
+        self.query.returnPressed.connect(self._find)
+        find.addWidget(self.query)
+        go = QPushButton("Search")
+        go.clicked.connect(lambda _=False: self._find())
+        find.addWidget(go)
+        lay.addLayout(find)
+        self.found = QListWidget()
+        self.found.setObjectName("pg_plan_found")
+        self.found.setMaximumHeight(140)
+        self.found.itemDoubleClicked.connect(lambda it: (self._add(it.data(Qt.ItemDataRole.UserRole)), self.found.clear()))
+        lay.addWidget(self.found)
+        form = QFormLayout()
+        self.begin = QComboBox()
+        self.begin.setObjectName("pg_plan_begin")
+        self.begin.addItem("The first chapter", "")
+        for c in plan.get("chapters") or []:
+            self.begin.addItem(f"Chapter {c}", str(c))
+        self.begin.setCurrentIndex(max(self.begin.findData(str(plan.get("begin") or "")), 0))
+        form.addRow("Carry on from", self.begin)
+        self.when = QComboBox()
+        self.when.setObjectName("pg_plan_when")
+        for text, v in ((f"As set ({plan.get('start') or 'none'})", "keep"), ("Today", "today"),
+                        ("Tomorrow", "tomorrow"), ("On a day...", "date")):
+            self.when.addItem(text, v)
+        self.day = QDateEdit(QDate.currentDate())
+        self.day.setCalendarPopup(True)
+        self.day.setEnabled(False)
+        self.when.currentIndexChanged.connect(lambda _i: self.day.setEnabled(self.when.currentData() == "date"))
+        form.addRow("Starting", self.when)
+        form.addRow("", self.day)
+        lay.addLayout(form)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def _add(self, w: dict):
+        from PyQt6.QtWidgets import QListWidgetItem
+        it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
+        it.setData(Qt.ItemDataRole.UserRole, {"name": w.get("name"), "he": w.get("he", "")})
+        self.works.addItem(it)
+
+    def _move(self, d: int):
+        i = self.works.currentRow()
+        if 0 <= i + d < self.works.count() and i >= 0:
+            it = self.works.takeItem(i)
+            self.works.insertItem(i + d, it)
+            self.works.setCurrentRow(i + d)
+
+    def _remove(self):
+        if self.works.currentRow() >= 0:
+            self.works.takeItem(self.works.currentRow())
+
+    def _find(self):
+        from PyQt6.QtWidgets import QListWidgetItem
+        self.found.clear()
+        for w in self._search(self.query.text().strip())[:15]:
+            it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
+            it.setData(Qt.ItemDataRole.UserRole, w)
+            self.found.addItem(it)
+
+    def body(self) -> dict:
+        import datetime
+        works = [self.works.item(i).data(Qt.ItemDataRole.UserRole)["name"] for i in range(self.works.count())]
+        out = {"works": works, "begin": self.begin.currentData() or ""}
+        when, today = self.when.currentData(), datetime.date.today()
+        if when == "today":
+            out["start"] = today.isoformat()
+        elif when == "tomorrow":
+            out["start"] = (today + datetime.timedelta(days=1)).isoformat()
+        elif when == "date":
+            out["start"] = self.day.date().toString("yyyy-MM-dd")
+        return out
 
 
 def _rtl(text: str) -> bool:
@@ -845,9 +994,11 @@ class DayMarks(BlockView):
             b.setToolTip(day.strftime("%A %d %B") + (" - done" if d.get("done") else ""))
             ring = f"border: 2px solid {accent};" if d["date"] == self.data.get("today") else "border: none;"
             colour = "color: white;" if d.get("done") else ""
-            b.setStyleSheet(f"background: {accent if d.get('done') else empty}; border-radius: 5px; "
-                            f"font-size: 11px; {colour} {ring}")
-            b.clicked.connect(lambda _=False, d=d: self._toggle(d))
+            fill = (LATE if d.get("late") else accent) if d.get("done") else empty   # caught up later: amber
+            b.setStyleSheet(f"background: {fill}; border-radius: 5px; font-size: 11px; {colour} {ring}")
+            if d.get("late"):
+                b.setToolTip(b.toolTip() + " (read late)")
+            b.clicked.connect(lambda _=False, d=d: self._open(d) if self.data.get("reads") else self._toggle(d))
             grid.addWidget(b, 1 + k // 7, k % 7)
         row = QHBoxLayout()
         row.addWidget(self.grid_box)
@@ -863,6 +1014,45 @@ class DayMarks(BlockView):
             self.ctx.act("rows.delete", None, d["row"])
         else:
             self.ctx.act("rows.add", {self.spec.get("field"): d["date"]})
+
+    def _open(self, d: dict):
+        """A day of a reading: its section to read, then Mark as read (or Unmark)."""
+        import datetime
+
+        from PyQt6.QtWidgets import QScrollArea
+        got = self.ctx.ask("block.query", {"date": d["date"]}, str(self.data.get("reads"))) if self.ctx.ask else None
+        dlg = QDialog(self)
+        dlg.setWindowTitle(datetime.date.fromisoformat(d["date"]).strftime("%A %d %B"))
+        lay = QVBoxLayout(dlg)
+        head = plain(str((got or {}).get("heading") or ""))
+        head.setStyleSheet(f"color: {self.ctx.muted};")
+        lay.addWidget(head)
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        for item in (got or {}).get("items") or []:
+            for text in (item.get("data") or {}).values():
+                lab = plain(str(text or ""))
+                lab.setObjectName("pg_day_text")
+                lab.setAlignment(Qt.AlignmentFlag.AlignRight if _rtl(str(text or "")) else Qt.AlignmentFlag.AlignLeft)
+                bl.addWidget(lab)
+        scroll = QScrollArea()
+        scroll.setWidget(body)
+        scroll.setWidgetResizable(True)
+        scroll.setMinimumSize(520, 360)
+        lay.addWidget(scroll)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        mark = bb.addButton("Unmark" if d.get("done") else "Mark as read", QDialogButtonBox.ButtonRole.AcceptRole)
+        mark.setObjectName("pg_mark_read")
+        bb.rejected.connect(dlg.reject)
+        bb.accepted.connect(dlg.accept)
+        lay.addWidget(bb)
+        self.dialog = dlg                       # tests reach the open dialog through this
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._toggle(d)
+
+
+#: a day marked after it had passed (a missed reading caught up)
+LATE = "#e0a030"
 
 
 @block("table")

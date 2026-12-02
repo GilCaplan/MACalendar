@@ -30,6 +30,8 @@ struct PlayBlockContext {
     }
     /// A record set's fields ("" = the tab's own).
     var fieldsOf: (_ set: String) -> [PlayValue] = { _ in [] }
+    /// the tab's name (a reading's plan has a route of its own)
+    var tab: String = ""
 
     func field(_ key: String) -> PlayValue? { fields.first { $0["key"].string == key } }
 }
@@ -46,7 +48,7 @@ enum PlayBlocks {
         "stat": { AnyView(PlayStat(ctx: $0)) },
         "form": { AnyView(PlayForm(ctx: $0)) },
         "create": { AnyView(PlayCreate(ctx: $0)) },
-        "segments": { _ in AnyView(EmptyView()) },     // drawn by PlaygroundTabView, which hides and shows
+        "segments": { AnyView(EmptyView().id($0.block["id"].string)) },   // drawn by PlaygroundTabView
         "button": { AnyView(PlayButton(ctx: $0)) },
         "list": { AnyView(PlayList(ctx: $0)) },
         "text_pair": { AnyView(PlayTextPair(ctx: $0)) },
@@ -593,6 +595,16 @@ struct PlayTextPair: View {
         return zoom >= 1.5 || (widthClass == .compact && zoom >= 1.3)
     }
 
+    @State private var planning = false
+
+    /// The plan (a corpus reading): which books, from which chapter, from when.
+    private var planButton: some View {
+        Button { planning = true } label: { Image(systemName: "books.vertical").imageScale(.large) }
+            .accessibilityLabel("Reading plan")
+            .accessibilityIdentifier("pg-reading-plan")
+            .sheet(isPresented: $planning) { PlayReadingPlanSheet(tab: ctx.tab, block: ctx.block["id"].string) }
+    }
+
     private var sizeMenu: some View {
         Button { adjusting = true } label: {
             Image(systemName: "plus.magnifyingglass").imageScale(.large)
@@ -658,6 +670,7 @@ struct PlayTextPair: View {
                      : items.isEmpty ? "Nothing to read yet." : "\(first + 1)–\(first + items.count) of \(total)")
                     .font(.footnote).foregroundColor(.secondary)
                 Spacer()
+                if ctx.block["source"].string == "corpus" && !ctx.tab.isEmpty { planButton }
                 sizeMenu
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
@@ -709,11 +722,202 @@ struct PlayTextPair: View {
     }
 }
 
+/// A daily reading's plan (Gil, 2026-12-03): the books in order (the first is
+/// read now), the chapter to carry on from, and when it starts; a new book is
+/// found in the hub's library, an old one swiped away.
+struct PlayReadingPlanSheet: View {
+    let tab: String
+    let block: String
+    @EnvironmentObject var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var works: [PlayValue] = []
+    @State private var chapters: [String] = []
+    @State private var begin = ""
+    @State private var startChoice = "keep"          // keep | today | tomorrow | date
+    @State private var startDay = Date()
+    @State private var start = ""
+    @State private var query = ""
+    @State private var found: [PlayValue] = []
+    @State private var note: String?
+
+    private var path: String {
+        let t = tab.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? tab
+        let b = block.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? block
+        return "/tabs/\(t)/reading/\(b)"
+    }
+    private static let iso: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f
+    }()
+
+    private func load() async {
+        guard let data = try? await api.request(path), let v = try? JSONDecoder().decode(PlayValue.self, from: data)
+        else { note = "\(Hub.the) isn't reachable, so the plan can't be read right now."; return }
+        works = v["works"].array
+        chapters = v["chapters"].array.map(\.string)
+        begin = v["begin"].string
+        start = v["start"].string
+    }
+
+    private func search() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { found = []; return }
+        Task {
+            let p = "/library?q=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? q)
+            if let data = try? await api.request(p), let v = try? JSONDecoder().decode(PlayValue.self, from: data) {
+                found = Array(v["works"].array.prefix(15))
+            }
+        }
+    }
+
+    private func save() {
+        var body: [String: Any] = ["works": works.map { $0["name"].string }, "begin": begin]
+        let today = Calendar.current.startOfDay(for: Date())
+        switch startChoice {
+        case "today": body["start"] = Self.iso.string(from: today)
+        case "tomorrow": body["start"] = Self.iso.string(from: today.addingTimeInterval(86_400))
+        case "date": body["start"] = Self.iso.string(from: startDay)
+        default: break
+        }
+        Task {
+            do {
+                _ = try await api.request(path, method: "POST", body: body)
+                await PlaygroundStore.shared.refreshView(tab, api: api)
+                dismiss()
+            } catch {
+                note = (error as? APIError)?.serverSentence ?? "\(Hub.the) didn't take the plan. Try again when it is reachable."
+            }
+        }
+    }
+
+    var body: some View {
+        StackNavigation {
+            Form {
+                if let note { Text(verbatim: note).foregroundColor(.orange) }
+                Section {
+                    ForEach(Array(works.enumerated()), id: \.offset) { i, w in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: w["name"].string).fontWeight(i == 0 ? .semibold : .regular)
+                            if !w["he"].string.isEmpty { Text(verbatim: w["he"].string).font(.subheadline) }
+                            if i == 0 { Text("Reading now").font(.caption).foregroundColor(.secondary) }
+                        }
+                    }
+                    .onDelete { works.remove(atOffsets: $0); begin = "" }
+                    .onMove { works.move(fromOffsets: $0, toOffset: $1); begin = "" }
+                } header: { Text("Books, in order") } footer: {
+                    Text("Swipe to remove one, drag to reorder. The first is read now; each next one starts when it ends.")
+                }
+                Section("Add a book") {
+                    TextField("Search, e.g. Shekalim or שקלים", text: $query).onSubmit(search).submitLabel(.search)
+                    ForEach(Array(found.enumerated()), id: \.offset) { _, w in
+                        Button {
+                            works.append(.obj(["name": w["name"], "he": w["he"]]))
+                            found = []; query = ""
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: w["name"].string)
+                                if !w["he"].string.isEmpty { Text(verbatim: w["he"].string).font(.subheadline) }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Picker("Carry on from", selection: $begin) {
+                        Text("The first chapter").tag("")
+                        ForEach(chapters, id: \.self) { Text("Chapter \($0)").tag($0) }
+                    }
+                    Picker("Starting", selection: $startChoice) {
+                        Text(start.isEmpty ? "As set" : "As set (\(start))").tag("keep")
+                        Text("Today").tag("today")
+                        Text("Tomorrow").tag("tomorrow")
+                        Text("On a day…").tag("date")
+                    }
+                    if startChoice == "date" { DatePicker("Day", selection: $startDay, displayedComponents: .date) }
+                } header: { Text("Where you are") } footer: {
+                    Text("The chosen chapter is read on the start day; each day after, the next one.")
+                }
+            }
+            .navigationTitle("Reading plan")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(works.isEmpty) }
+                ToolbarItem(placement: .navigationBarLeading) { EditButton() }
+            }
+        }
+        .task { await load() }
+    }
+}
+
+/// One day's section of a reading, opened from its mark: read it, then mark
+/// it read (or take the mark back). A day read after it passed shows late.
+struct PlayDayReadingSheet: View {
+    let ctx: PlayBlockContext
+    let day: PlayValue
+    @Environment(\.dismiss) private var dismiss
+    @State private var section: PlayValue = .null
+
+    private var title: String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: day["date"].string) else { return day["date"].string }
+        return d.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+
+    var body: some View {
+        StackNavigation {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: section["heading"].string).font(.footnote).foregroundColor(.secondary)
+                    ForEach(Array(section["items"].array.enumerated()), id: \.offset) { _, item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(item["data"].object.keys.sorted(), id: \.self) { k in
+                                let text = item["data"][k].string
+                                let rtl = text.unicodeScalars.first { $0.properties.isAlphabetic }
+                                    .map { (0x0590...0x08FF).contains($0.value) } ?? false
+                                Text(verbatim: text)
+                                    .multilineTextAlignment(rtl ? .trailing : .leading)
+                                    .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
+                            }
+                        }
+                        Divider()
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(Text(verbatim: title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if day["done"].bool {
+                        Button("Unmark") {
+                            ctx.act("rows.delete", [:], day["row"].string)
+                            dismiss()
+                        }
+                    } else {
+                        Button("Mark as read") {
+                            ctx.act("rows.add", [ctx.block["field"].string: day["date"].string], nil)
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("pg-mark-read")
+                    }
+                }
+            }
+        }
+        .task {
+            if let got = await ctx.ask("block.query", ["date": day["date"].string], ctx.data["reads"].string, false) {
+                section = got
+            }
+        }
+    }
+}
+
 /// A square per day, filled when it is done; a tap marks or unmarks it.
 struct PlayDayMarks: View {
     let ctx: PlayBlockContext
     @State private var expanded: Bool?
     @State private var explaining = false
+    /// a day whose section is open to read and mark (a reading's marks)
+    @State private var reading: PlayValue?
 
     private static let iso: DateFormatter = {
         let f = DateFormatter()
@@ -763,6 +967,9 @@ struct PlayDayMarks: View {
                     } message: {
                         Text(verbatim: ctx.data["info"].string)
                     }
+                    .sheet(item: Binding(get: { reading.map { PlayEditing(item: $0) } }, set: { reading = $0?.item })) { r in
+                        PlayDayReadingSheet(ctx: ctx, day: r.item)
+                    }
             }
             if open {
                 VStack(spacing: 4) {
@@ -793,7 +1000,9 @@ struct PlayDayMarks: View {
         let dayNum = String(Int(date.suffix(2)) ?? 0)
         let firstOfMonth = date.hasSuffix("-01")
         Button {
-            if done, !d["row"].string.isEmpty {
+            if !ctx.data["reads"].string.isEmpty {
+                reading = d                               // that day's section: read it, then mark it
+            } else if done, !d["row"].string.isEmpty {
                 ctx.act("rows.delete", [:], d["row"].string)
             } else {
                 ctx.act("rows.add", [ctx.block["field"].string: date], nil)
@@ -807,7 +1016,8 @@ struct PlayDayMarks: View {
             }
             .foregroundColor(done ? .white : .primary)
             .frame(maxWidth: .infinity).frame(height: 34)
-            .background(RoundedRectangle(cornerRadius: 6).fill(done ? Color.accentColor : Color(.systemGray5)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(
+                done ? (d["late"].bool ? Color.orange.opacity(0.8) : Color.accentColor) : Color(.systemGray5)))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: date == today ? 2 : 0))
         }
         .buttonStyle(.plain)

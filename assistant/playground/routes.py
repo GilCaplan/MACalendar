@@ -392,12 +392,13 @@ def _num(v) -> float:
         return 0.0
 
 
-def _text_pair(db, spec, b) -> dict:
+def _text_pair(db, spec, b, on: datetime.date | None = None) -> dict:
     if b.source == "corpus":
         from assistant.playground import reading
         done = len({str((r.get("data") or {}).get(b.marks) or "")[:10]
                     for r in db.tab_rows(set_key(spec.name, b.set), 5000)} - {""}) if b.marks else 0
-        return reading.today(reading.corpus_root(), b, done)
+        got = reading.today(reading.corpus_root(), b, done, on=on)
+        return {**got, "on": on.isoformat()} if on else got
     rows = db.tab_rows(set_key(spec.name, b.set), 5000)
     day = 0
     if b.start:
@@ -410,10 +411,17 @@ def _text_pair(db, spec, b) -> dict:
 def _day_marks(db, spec, b) -> dict:
     today = datetime.date.today()
     done = {}
+    late: set[str] = set()
+    turnover = next((x.turnover for x in spec.blocks if x.type == "text_pair" and x.id == b.reads), 0) \
+        if b.reads else 0
     for r in db.tab_rows(set_key(spec.name, b.set), 5000):
         d = str((r.get("data") or {}).get(b.field) or "")[:10]
         if d:
             done.setdefault(d, r["id"])
+            # marked after its own day (a missed day caught up): drawn as late
+            made = datetime.datetime.fromtimestamp(float(r.get("created_at") or 0)) - datetime.timedelta(hours=turnover)
+            if r.get("created_at") and made.date().isoformat() > d:
+                late.add(d)
     days = [(today - datetime.timedelta(days=n)).isoformat() for n in range(b.days - 1, -1, -1)]
     streak, n = 0, 0 if today.isoformat() in done else 1     # today not yet done keeps yesterday's run
     while (today - datetime.timedelta(days=n)).isoformat() in done:
@@ -423,16 +431,22 @@ def _day_marks(db, spec, b) -> dict:
         week_starts = load_config().ui.week_starts
     except Exception:                          # noqa: BLE001 - no config: the default week
         week_starts = "sunday"
-    return {"days": [{"date": d, "done": d in done, "row": done.get(d)} for d in days],
+    return {"days": [{"date": d, "done": d in done, "row": done.get(d), "late": d in late} for d in days],
+            "reads": b.reads,
             "streak": streak, "today": today.isoformat(), "week_starts": week_starts,
             "marked": sum(1 for d in days if d in done),
-            "info": b.info or DAY_MARKS_INFO}
+            "info": b.info or (READING_MARKS_INFO if b.reads else DAY_MARKS_INFO)}
 
 
 #: what a day_marks block's "i" says when its description gives nothing
 DAY_MARKS_INFO = ("One square per day, the last weeks by date, under their weekday. Tap a day to mark it "
                   "done; tap it again to take the mark back. \"In a row\" counts the days marked up to "
-                  "today; today not marked yet keeps yesterday's run going until the day is over.")
+                  "today; today not marked yet keeps yesterday's run going until the day is over. "
+                  "A day marked after it had passed shows in a lighter, amber shade: done, but late.")
+#: the same, for marks of a reading (a tap opens that day's section)
+READING_MARKS_INFO = ("One square per day, under its weekday. Tap a day to open that day's section: read it, "
+                      "then Mark as read. A day read on its own day is filled in the accent; one caught up "
+                      "later is amber. \"In a row\" counts the days read up to today.")
 
 
 def _table(db, spec, b) -> dict:
@@ -896,6 +910,19 @@ def tab_key(name: str) -> str:
     return f"tab:{name}"
 
 
+def catalog_builtin_names() -> set[str]:
+    from assistant.playground import catalog
+    return {sp.name for sp in catalog.bundled()[0]}
+
+
+def _reading_block(name: str, block_id: str):
+    """(a person's tab, its corpus text_pair named `block_id`), or (None, None)."""
+    spec = get_db().custom_tab(name)
+    b = next((x for x in (spec.blocks if spec else []) if x.type == "text_pair" and x.id == block_id
+              and x.source == "corpus"), None)
+    return (spec, b) if b is not None else (None, None)
+
+
 def view(db, spec: TabSpec) -> dict:
     """The description, and per block what it reads (`RESOLVERS`)."""
     data = {}
@@ -906,7 +933,7 @@ def view(db, spec: TabSpec) -> dict:
 
 
 #: blocks the screen may ask again with what was picked on it
-_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals")
+_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair")
 
 
 def register(app) -> None:
@@ -933,6 +960,53 @@ def register(app) -> None:
         if got is None:
             return _err("No such folder in the texts folder.", 404)
         return jsonify({**got, "folder": True})
+
+    @app.get("/tabs/<name>/reading/<block_id>")
+    def tabs_reading_plan(name: str, block_id: str):
+        """A daily reading's plan, for the screen that changes it: the books in
+        order (each with its Hebrew name), the chapter it begins at, the day it
+        starts, and the first book's chapters to pick from."""
+        from assistant.playground import library, reading
+        spec, b = _reading_block(name, block_id)
+        if b is None:
+            return _err("no such reading", 404)
+        root = reading.corpus_root()
+        he = library.titles(root)[0] if root else {}
+        chapters = []
+        if root is not None and (f := reading.find(root, b.left, b.work)) is not None:
+            chapters = [reading.label(sec, b.numbering) for sec, _ in reading.sections(f)]
+        return jsonify({"works": [{"name": w, "he": he.get(w, "")} for w in [b.work, *b.then]],
+                        "begin": b.begin, "start": b.start, "numbering": b.numbering, "chapters": chapters,
+                        "languages": [b.left, b.right]})
+
+    @app.post("/tabs/<name>/reading/<block_id>")
+    def tabs_reading_plan_save(name: str, block_id: str):
+        """Change a daily reading's plan from the screen: the books in order
+        (the first is read now, the rest after it), the chapter to begin at,
+        and the day it starts. Only a person's own tab; checked as any
+        description is."""
+        spec, b = _reading_block(name, block_id)
+        if b is None:
+            return _err("no such reading", 404)
+        if spec.name in catalog_builtin_names():
+            return _err("a built-in tab's reading is not changed here")
+        body = _body()
+        works = body.get("works")
+        if not isinstance(works, list) or not works or not all(isinstance(w, str) and w.strip() for w in works):
+            return _err("works is a list of book names, the first read now")
+        raw = spec.model_dump()
+        for blk in raw["blocks"]:
+            if blk.get("id") == block_id:
+                blk["work"], blk["then"] = works[0].strip(), [w.strip() for w in works[1:]]
+                blk["begin"] = str(body.get("begin") or "").strip()
+                if body.get("start"):
+                    blk["start"] = str(body["start"])
+        try:
+            new = TabSpec.model_validate(raw)
+        except ValidationError as e:
+            return _err(_why(e))
+        get_db().save_custom_tab(new)
+        return jsonify({"saved": True})
 
     @app.get("/library/<lang>/<path:work>")
     def library_text(lang: str, work: str):
@@ -1035,6 +1109,12 @@ def register(app) -> None:
         if b.type == "pick_queue":                     # the next batch
             return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()
+        if b.type == "text_pair":                      # another day's section (a missed day, read late)
+            try:
+                on = datetime.date.fromisoformat(str(body.get("date") or ""))
+            except ValueError:
+                return _err("date is a day, YYYY-MM-DD")
+            return jsonify(_text_pair(get_db(), spec, b, on))
         if b.type == "session_totals":
             period, picked = str(body.get("period") or ""), body.get("timers")
             if period not in TOTAL_PERIODS:

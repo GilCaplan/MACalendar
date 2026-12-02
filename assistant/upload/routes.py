@@ -24,6 +24,16 @@ def _err(msg: str, code: int):
     return jsonify({"error": msg, "code": code}), code
 
 
+def _cleaned(text: str) -> str:
+    """JSON as it arrives from a paste: a ```json fence from a chat answer
+    taken off, and curly quotes (a phone's typing) made straight."""
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else ""
+        t = t.rsplit("```", 1)[0]
+    return t.translate({0x201C: '"', 0x201D: '"', 0x2018: "'", 0x2019: "'"})
+
+
 @blueprint.post("/upload")
 def upload():
     if (request.content_length or 0) > schema.MAX_BODY_BYTES:
@@ -34,11 +44,15 @@ def upload():
     if len(raw) > schema.MAX_BODY_BYTES:
         return _err(f"the file is larger than {schema.MAX_BODY_BYTES // 1024} KB", 413)
     try:
-        doc = json.loads(raw.decode("utf-8"))
+        doc = json.loads(_cleaned(raw.decode("utf-8-sig")))
     except (UnicodeDecodeError, ValueError, RecursionError):
         return _err("the file is not valid JSON", 400)
+    doc, ignored = schema.forgive(doc)          # other names and shapes, brought to the format
     try:
-        return jsonify(apply.run(doc))
+        out = apply.run(doc)
+        if ignored:
+            out["ignored_fields"] = ignored        # named back, so a typo is seen, not silently lost
+        return jsonify(out)
     except ValueError as e:                     # refused as a whole; messages are fixed text
         return _err(str(e), 400)
 

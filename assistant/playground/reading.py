@@ -116,7 +116,8 @@ def reading_day(now: datetime.datetime, turnover: int) -> datetime.date:
     return (now - datetime.timedelta(hours=turnover)).date()
 
 
-def today(root: pathlib.Path | None, b, days_done: int, now: datetime.datetime | None = None) -> dict:
+def today(root: pathlib.Path | None, b, days_done: int, now: datetime.datetime | None = None,
+          on: datetime.date | None = None) -> dict:
     """What a corpus text_pair shows today: its passages, each {id, data:
     {left: text, right: text}}, the section(s) as a heading, and where it is.
     `days_done` is how many days are marked done (the `wait` setting moves on
@@ -144,11 +145,16 @@ def today(root: pathlib.Path | None, b, days_done: int, now: datetime.datetime |
             return {"items": [], "total": len(ls), "index": 0, "finished": False,
                     "heading": f"{begin} is not a {'daf' if numbering == 'daf' else 'chapter'} of {b.work}."}
     now = now or datetime.datetime.now()
-    if b.on_missed == "wait":
+    # `on`: another day's reading (a day missed, read later from the marks)
+    the_day = on or reading_day(now, b.turnover)
+    if b.on_missed == "wait" and on is None:
         day = days_done
     else:
-        start = datetime.date.fromisoformat(b.start) if b.start else reading_day(now, b.turnover)
-        day = max(0, (reading_day(now, b.turnover) - start).days)
+        start = datetime.date.fromisoformat(b.start) if b.start else the_day
+        day = (the_day - start).days
+        if day < 0:                                    # before the reading begins
+            return {"items": [], "total": len(ls), "index": 0, "finished": False, "before_start": True,
+                    "heading": f"Starts {start.strftime('%A %d %B')}."}
     first = offset + day * b.per_day
     if first >= len(ls):
         return {"items": [], "total": len(ls), "index": len(ls), "finished": True,
