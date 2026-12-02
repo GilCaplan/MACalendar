@@ -121,7 +121,7 @@ def test_the_phone_knows_every_source_that_applies_edits_or_confirms():
     for source, ed in EDITABLE.items():
         assert f'"{source}": "{ed["save"]}"' in src
     for action in CONFIRM_ACTIONS:
-        assert f'"{action}"' in src.split("static let confirmFirst")[1].split("\n")[0]
+        assert f'"{action}"' in src.split("static let confirmFirst")[1].split("]")[0]
     assert "DatePicker(" in src and "confirmationDialog(" in src
     assert "func ask(" in _src("PlaygroundStore.swift")
 
@@ -181,7 +181,7 @@ def test_the_pick_queue_and_the_label_routes():
 def test_cards_edit_settings_open_details_and_confirm_a_cash_out():
     blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
     assert "struct PlayDetailSheet" in blocks and 'settings: ctx.data["edit"]' in blocks
-    assert '["plan.unapply", "counter.cashout"]' in blocks
+    assert '["plan.unapply", "counter.cashout",' in blocks
     assert '"/counters/\\(r)/cashout"' in models and "enum PlayItemSettings" in models
     assert '["item": String(' in models
 

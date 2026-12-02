@@ -184,6 +184,11 @@ final class PlaygroundStore: ObservableObject {
         for (i, b) in blocks.enumerated() where b["type"].string == "cards" {
             let key = b["id"].string.isEmpty ? String(i) : b["id"].string
             guard var block = data[key]?.object else { continue }
+            if PlayAction.deleteRoutes[action] != nil {     // a named delete: the card goes at once
+                block["items"] = .arr((block["items"]?.array ?? []).filter { $0["id"].string != rowId })
+                data[key] = .obj(block)
+                continue
+            }
             block["items"] = .arr((block["items"]?.array ?? []).map { it in
                 guard it["id"].string == rowId else { return it }
                 var o = it.object

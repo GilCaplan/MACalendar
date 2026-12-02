@@ -8,7 +8,6 @@
   "blocks": [
     {"type": "cards", "id": "status", "source": "jude_status", "show": ["state", "reason"]},
     {"type": "heading", "id": "chats_head", "text": "Conversations"},
-    {"type": "cards", "id": "chats", "source": "jude_chats", "show": ["mode", "when"], "details": ["messages"],
-     "limit": 50}
+    {"type": "cards", "id": "chats", "source": "jude_chats", "show": ["mode", "when"], "actions": ["jude_chat.delete"], "details": ["messages"], "limit": 50}
   ]
 }

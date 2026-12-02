@@ -36,6 +36,7 @@ from assistant.db import get_db
 from assistant.db.playground import set_key
 from assistant.playground.spec import (
     ADD_INPUTS,
+    DELETE_ACTIONS,
     DETAILS,
     EDITABLE,
     ITEM_FIELDS,
@@ -328,6 +329,9 @@ def _cards(db, spec, b) -> dict:
             for k, (t, lab, ch) in ed["fields"].items()]}
     if b.details:
         out["details"] = [{"name": d, "label": DETAILS[b.source][d][0]} for d in b.details]
+    gone = DELETE_ACTIONS.get(b.source)
+    if gone and gone[0] in b.actions:        # said in the delete's question, after the title
+        out["delete_note"] = gone[1]
     return out
 
 

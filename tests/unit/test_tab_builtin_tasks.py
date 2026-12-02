@@ -48,7 +48,8 @@ PARITY = {
     "tags: filter by one, add, remove; the tag history": None,
     "reorder by dragging; sort by priority or due date": None,
     "the completed ones: show, untick, clear": None,
-    "delete a task; quantities (x5); attachments": None,
+    "delete a task (after a Yes)": lambda: "todo.delete" in _cards().actions,
+    "quantities (x5); attachments": None,
     "link a task to an existing event, unlink it": None,
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)

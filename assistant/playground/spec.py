@@ -61,8 +61,27 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)
+#: DELETING one item of an app source, per source (Gil, 2026-12-02: deletes
+#: in descriptions, always behind a Yes): the named action, one fixed route
+#: the tab already has, and what goes with the item, said in the question.
+#: One item at a time; a bulk delete is a separate action that states its count.
+DELETE_ACTIONS: dict[str, tuple[str, str]] = {
+    "todos": ("todo.delete", ""),
+    "events_today": ("event.delete", ""),
+    "events_week": ("event.delete", ""),
+    "timers": ("timer.delete", "Its sessions go with it."),
+    "counters": ("counter.delete", "Its presses and payouts go with it."),
+    "courses": ("course.delete", "Its assignments go with it."),
+    "assignments": ("assignment.delete", ""),
+    "plans": ("plan.delete", "Weeks it was already applied to keep their events."),
+    "workout_templates": ("workout_template.delete", ""),
+    "workout_sessions": ("workout_session.delete", ""),
+    "ranker_searches": ("ranker.delete", ""),
+    "flashcard_sets": ("flashcard_set.delete", "Its cards and their progress go with it."),
+    "jude_chats": ("jude_chat.delete", ""),
+}
 #: What an item of an app source may DO, per source (a card's buttons). Each
-#: is one fixed route (`client.request_for`); nothing here deletes.
+#: is one fixed route (`client.request_for`); a delete is DELETE_ACTIONS'.
 ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "timers": ("timer.toggle",),
     "counters": ("counter.add", "counter.subtract", "counter.cashout"),
@@ -71,11 +90,16 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "todos": ("todo.toggle", "todo.to_event"),
     "ranker_searches": ("ranker.open",),
 }
-#: item actions a renderer asks a Yes for first: they take something off the calendar
-CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout")
+for _src, (_del, _) in DELETE_ACTIONS.items():
+    ITEM_ACTIONS[_src] = (*ITEM_ACTIONS.get(_src, ()), _del)
+#: item actions a renderer asks a Yes for first: they take something off the
+#: calendar, settle money, or delete (every delete, No by default)
+CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout",
+                   *sorted({a for a, _ in DELETE_ACTIONS.values()}))
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
 #: Types: text, number, bool, choice, date, colour (#rrggbb). Nothing here deletes.
+#: (Deleting an item is DELETE_ACTIONS', above.)
 _WHO_PAYS = ("owed_to_me", "i_owe")
 ITEM_FIELDS: dict[str, dict] = {
     "todos": {"save": "todo.update", "fields": {
@@ -152,12 +176,14 @@ QUEUES: dict[str, dict[str, str]] = {
     # the four grades; text cards only (pictures and ordering stay native)
     "flashcards_due": {"kind": "flashcards", "pick": "flashcard.review", "again": ""},
 }
-#: What a block may DO. Nothing outside a tab's own rows is deleted.
-ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.toggle", *ADD_INPUTS,
+#: What a block may DO. Outside a tab's own rows, only DELETE_ACTIONS delete,
+#: one item at a time and after a Yes.
+ACTIONS = tuple(dict.fromkeys((
+           "rows.add", "rows.update", "rows.delete", "todo.toggle", *ADD_INPUTS,
            *(e["save"] for e in ITEM_FIELDS.values()),
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
-           *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), "block.query")
+           *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), "block.query")))
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
 ADD_ACTIONS = ("rows.add", *ADD_INPUTS)

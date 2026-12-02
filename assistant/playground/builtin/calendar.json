@@ -7,9 +7,9 @@
   "fields": [],
   "blocks": [
     {"type": "heading", "id": "today_head", "text": "Today"},
-    {"type": "cards", "id": "today", "source": "events_today", "show": ["start_time", "end_time"]},
+    {"type": "cards", "id": "today", "source": "events_today", "show": ["start_time", "end_time"], "actions": ["event.delete"]},
     {"type": "heading", "id": "week_head", "text": "This week"},
-    {"type": "cards", "id": "week", "source": "events_week", "show": ["date", "start_time", "end_time", "location"]},
+    {"type": "cards", "id": "week", "source": "events_week", "show": ["date", "start_time", "end_time", "location"], "actions": ["event.delete"]},
     {"type": "form", "id": "new_event", "action": "event.create", "submit": "Add event"}
   ]
 }

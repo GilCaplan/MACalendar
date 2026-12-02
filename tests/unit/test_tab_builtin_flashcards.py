@@ -50,7 +50,9 @@ PARITY = {
     "picture, ordering and occlusion cards; typed answers checked": None,
     "study one set or a few, by mode (smart / all / exam)": None,
     "the card editor: every card type, edit, move, delete a card": None,
-    "subjects: add, rename, archive, delete; delete a set; reset progress": None,
+    "delete a set (after a Yes; its cards go with it)": lambda: any("flashcard_set.delete" in b.actions
+                                                                   for b in _blocks("cards")),
+    "subjects: add, rename, archive, delete; reset progress": None,
     "import a set file or the inbox; export a set": None,
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)

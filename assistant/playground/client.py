@@ -30,6 +30,16 @@ class TabError(Exception):
     """A sentence for the person: the server's own refusal, or that it is away."""
 
 
+#: each named delete (spec.DELETE_ACTIONS) and the route it already has: the item's id is appended
+DELETE_ROUTES = {
+    "todo.delete": "/todos", "event.delete": "/events", "timer.delete": "/timers",
+    "counter.delete": "/counters", "course.delete": "/courses", "assignment.delete": "/assignments",
+    "plan.delete": "/plans", "workout_template.delete": "/workout/templates",
+    "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
+    "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
+}
+
+
 def request_for(tab: str, action: str, values: dict | None = None,
                 row_id: str | int | None = None, record_set: str = "") -> tuple[str, str, dict | None]:
     """(method, path, body) for a named action. ValueError for anything else.
@@ -46,6 +56,8 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PATCH", f"/tabs/{t}/rows/{rid}", {"data": values}
     if action == "rows.delete" and rid:
         return "DELETE", f"/tabs/{t}/rows/{rid}", None
+    if action in DELETE_ROUTES and rid:
+        return "DELETE", f"{DELETE_ROUTES[action]}/{rid}", None
     if action == "todo.create":
         title = str(values.get("title") or "").strip()
         if not title:

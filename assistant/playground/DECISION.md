@@ -97,6 +97,16 @@ counted in CODE_SIZE.md: shrinking the code is the point.
 - **g.** proof: rebuild Flashcards-lite and one other tab from descriptions,
   with neutral sample data, and measure the code it saves (CODE_SIZE.md).
 
+## Deletes in descriptions (Gil, 2026-12-02: "Yes fix gaps")
+
+Gil approved deletes in descriptions so the built-in tabs can match their old
+screens. Each is a NAMED action per app source (`spec.DELETE_ACTIONS`:
+`todo.delete`, `event.delete`, `timer.delete`, ...) over a route the tab
+already had, one item at a time, and always behind a question on both
+platforms: "Delete <the item's title>?", what goes with it said after, No by
+default. A bulk delete (clear the completed ones) is its own action and its
+question states the count; a description cannot delete anything else.
+
 ## Not done here, on purpose
 
 No code in a description, ever: no expressions, no templates that run, no
