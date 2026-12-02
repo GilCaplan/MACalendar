@@ -17,9 +17,17 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollAre
 
 from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.playground import blocks
+from assistant.calendar_ui.scrollbars import own_scrollbars
 from assistant.playground.client import TabError
 
 logger = logging.getLogger(__name__)
+
+
+def is_long(tab: dict) -> bool:
+    """A tab long enough to want a way back up: a text to read, or many
+    blocks (the phone's `PlaygroundTabView.isLong` says the same)."""
+    b = [x for x in tab.get("blocks") or [] if isinstance(x, dict)]
+    return len(b) >= 6 or any(x.get("type") == "text_pair" for x in b)
 
 
 def described(name: str, label: str) -> type:
@@ -68,7 +76,8 @@ class TabPanel(FeaturePanel):
         self._note.setWordWrap(True)
         self._note.hide()
         outer.addWidget(self._note)
-        scroll = QScrollArea()
+        # own scrollbars: the Back to top button reads the vertical one (scrollbars.py)
+        scroll = own_scrollbars(QScrollArea())
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._body = QWidget()
@@ -187,4 +196,9 @@ class TabPanel(FeaturePanel):
                 logger.exception("tab %s: a block failed to draw", self.feature_name)
                 w = blocks.unknown(spec, ctx)
             self._lay.addWidget(w)
+        if is_long(tab):                       # a day's reading ends with the way back up
+            top = QPushButton("Back to top")
+            top.setObjectName("pg_back_to_top")
+            top.clicked.connect(lambda _=False: self._scroll.verticalScrollBar().setValue(0))
+            self._lay.addWidget(top)
         self._lay.addStretch(1)

@@ -389,8 +389,21 @@ def _day_marks(db, spec, b) -> dict:
     streak, n = 0, 0 if today.isoformat() in done else 1     # today not yet done keeps yesterday's run
     while (today - datetime.timedelta(days=n)).isoformat() in done:
         streak, n = streak + 1, n + 1
+    try:
+        from assistant.config import load_config
+        week_starts = load_config().ui.week_starts
+    except Exception:                          # noqa: BLE001 - no config: the default week
+        week_starts = "sunday"
     return {"days": [{"date": d, "done": d in done, "row": done.get(d)} for d in days],
-            "streak": streak, "today": today.isoformat()}
+            "streak": streak, "today": today.isoformat(), "week_starts": week_starts,
+            "marked": sum(1 for d in days if d in done),
+            "info": b.info or DAY_MARKS_INFO}
+
+
+#: what a day_marks block's "i" says when its description gives nothing
+DAY_MARKS_INFO = ("One square per day, the last weeks by date, under their weekday. Tap a day to mark it "
+                  "done; tap it again to take the mark back. \"In a row\" counts the days marked up to "
+                  "today; today not marked yet keeps yesterday's run going until the day is over.")
 
 
 def _table(db, spec, b) -> dict:
@@ -852,6 +865,19 @@ def register(app) -> None:
             return jsonify({"works": [], "folder": False})
         q = str(request.args.get("q") or "")[:200]
         return jsonify({"works": library.search(root, q), "folder": True})
+
+    @app.get("/library/browse")
+    def library_browse():
+        """One level of the texts folder: its folders, each with its Hebrew
+        name and how many works it holds, and the works in it."""
+        from assistant.playground import library, reading
+        root = reading.corpus_root()
+        if root is None:
+            return jsonify({"path": "", "folders": [], "works": [], "folder": False})
+        got = library.browse(root, str(request.args.get("path") or "")[:500])
+        if got is None:
+            return _err("No such folder in the texts folder.", 404)
+        return jsonify({**got, "folder": True})
 
     @app.get("/library/<lang>/<path:work>")
     def library_text(lang: str, work: str):

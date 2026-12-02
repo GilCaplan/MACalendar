@@ -15,6 +15,8 @@ final class LibraryStore: ObservableObject {
         let name: String
         let languages: [String]
         let bytes: Int
+        /// its Hebrew name, when the hub knows one (optional: older lists lack it)
+        var he: String?
         var id: String { name }
     }
 
@@ -58,7 +60,7 @@ final class LibraryStore: ObservableObject {
     }
 
     /// Ask the hub for a work in each of its languages and keep it.
-    func get(_ name: String, languages: [String], api: APIClient) async {
+    func get(_ name: String, languages: [String], he: String? = nil, api: APIClient) async {
         guard !fetching.contains(name) else { return }
         fetching.insert(name)
         defer { fetching.remove(name) }
@@ -79,7 +81,7 @@ final class LibraryStore: ObservableObject {
             }
         }
         kept.removeAll { $0.name == name }
-        kept.append(Kept(name: name, languages: languages, bytes: bytes))
+        kept.append(Kept(name: name, languages: languages, bytes: bytes, he: he))
         kept.sort { $0.name < $1.name }
         persist()
     }

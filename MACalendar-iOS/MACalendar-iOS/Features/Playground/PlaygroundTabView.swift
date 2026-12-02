@@ -4,6 +4,12 @@ import SwiftUI
 /// each through `PlayBlocks.registry`. It draws the phone's copy at once and
 /// asks the Mac for a fresh one behind it, so it works on a train.
 struct PlaygroundTabView: View {
+    /// A tab long enough to want a way back up: a text to read, or many blocks.
+    static func isLong(_ tab: PlayValue) -> Bool {
+        let blocks = tab["blocks"].array
+        return blocks.count >= 6 || blocks.contains { $0["type"].string == "text_pair" }
+    }
+
     let name: String
     @EnvironmentObject var api: APIClient
     @ObservedObject private var store = PlaygroundStore.shared
@@ -17,6 +23,7 @@ struct PlaygroundTabView: View {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    Color.clear.frame(height: 0).id("pg-top")
                     if let why = store.refusal {
                         Text(verbatim: why).font(.footnote).foregroundColor(.red)
                             .accessibilityIdentifier("pg-refusal")
@@ -40,6 +47,18 @@ struct PlaygroundTabView: View {
                                 await store.ask(tab: name, action: action, values: values, rowId: rowId,
                                                 recordSet: set, reload: reload, api: api)
                             }))
+                    }
+                    // A long tab (a day's reading) ends with the way back up
+                    if Self.isLong(tab) {
+                        Button {
+                            withAnimation { proxy.scrollTo("pg-top", anchor: .top) }
+                        } label: {
+                            Label("Back to top", systemImage: "arrow.up.to.line")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .padding(.top, 8)
+                        .accessibilityIdentifier("pg-back-to-top")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

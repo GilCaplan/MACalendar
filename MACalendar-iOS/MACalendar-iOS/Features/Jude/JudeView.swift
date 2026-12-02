@@ -487,6 +487,8 @@ struct JudeView: View {
                          onNew: { chat.newChat() })
         }
         .onAppear { chat.bind(api) }
+        // a question asked from a reading's passage: shown here, asked at once
+        .onReceive(JudeInbox.shared.$pending) { takeFromInbox($0) }
         // Catch the phone's copy of History up with the Mac, behind the screen.
         .task { await api.judeSync() }
         // "Search for new sources" belongs to the chat it was set in.
@@ -846,6 +848,14 @@ struct JudeView: View {
         } else {
             recorder.start()
         }
+    }
+
+    /// A question put in the inbox elsewhere (Ask Jude on a reading's passage).
+    private func takeFromInbox(_ q: String?) {
+        guard let q, !q.isEmpty, !chat.asking else { return }
+        JudeInbox.shared.pending = nil
+        draft = q
+        send()
     }
 
     private func send() {

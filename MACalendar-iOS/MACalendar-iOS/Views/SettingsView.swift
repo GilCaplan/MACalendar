@@ -881,22 +881,26 @@ struct SettingsView: View {
             }
     }
 
+    private func featureToggle(_ feature: Feature) -> some View {
+        Toggle(isOn: Binding(
+            get: { visibility.isVisible(feature) },
+            set: { visibility.set(feature, visible: $0, api: api) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Show \(feature.label) Tab")
+                if let note = feature.note {
+                    Text(note)
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+        }
+        .accessibilityIdentifier("feature-toggle-\(feature.name)")
+    }
+
     private var tabsPage: some View {
         SettingsPage("Tabs") {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(FeatureRegistry.togglable) { feature in
-                                Toggle(isOn: Binding(
-                                    get: { visibility.isVisible(feature) },
-                                    set: { visibility.set(feature, visible: $0, api: api) })) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Show \(feature.label) Tab")
-                                        if let note = feature.note {
-                                            Text(note)
-                                                .font(.caption).foregroundColor(.secondary)
-                                        }
-                                    }
-                                }
-                                .accessibilityIdentifier("feature-toggle-\(feature.name)")
+                            ForEach(FeatureRegistry.togglable.filter { $0.name != "account" }) { feature in
+                                featureToggle(feature)
                             }
                             // On "This phone only" the tabs that need a Mac are
                             // not offered — shown greyed with why, so they do not
@@ -924,6 +928,10 @@ struct SettingsView: View {
                                     Text("Show \(tab.label) Tab")
                                 }
                                 .accessibilityIdentifier("tab-toggle-\(tab.name)")
+                            }
+                            // Account last, as in the tab bar
+                            ForEach(FeatureRegistry.togglable.filter { $0.name == "account" }) { feature in
+                                featureToggle(feature)
                             }
                             // The Mac refusing a change is not the same as the
                             // Mac being away: a switch that springs back with no

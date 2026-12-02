@@ -57,7 +57,12 @@ struct ContentView: View {
     /// The content tabs, in display order — everything BUT Settings, which
     /// isn't one of these any more. Visibility comes from the local cache, so
     /// this answers with the Mac asleep; structure comes from the registry.
-    private var contentTabs: [Feature] { visibility.visible + playground.features }
+    /// Calendar and Tasks first (their order), your own tabs after the
+    /// built-ins, and Account always last (Gil, 2026-12-02).
+    private var contentTabs: [Feature] {
+        let all = visibility.visible + playground.features
+        return all.filter { $0.name != "account" } + all.filter { $0.name == "account" }
+    }
 
     /// A native `TabView` folds anything past 5 items into "More", which is
     /// exactly the thing being avoided here — so this isn't one. Every

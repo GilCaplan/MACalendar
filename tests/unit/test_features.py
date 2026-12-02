@@ -269,7 +269,9 @@ def test_the_phone_never_offers_a_pinned_feature_as_a_toggle():
     from tests.unit._ios_sources import ios_source
 
     settings_view = ios_source("SettingsView.swift")
-    assert "ForEach(FeatureRegistry.togglable)" in settings_view
+    # every switch is drawn from `togglable` (Account split off only to sit last)
+    assert "ForEach(FeatureRegistry.togglable.filter" in settings_view
+    assert "featureToggle(feature)" in settings_view
     assert "showJudeTab" not in settings_view, "a hand-written tab toggle came back"
 
 
