@@ -186,7 +186,7 @@ class TabPanel(FeaturePanel):
         self._retired = retired
         tab = view.get("tab") or {}
         data = view.get("data") or {}
-        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask)
+        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask)
         for i, spec in enumerate(tab.get("blocks") or []):
             if not isinstance(spec, dict):
                 continue

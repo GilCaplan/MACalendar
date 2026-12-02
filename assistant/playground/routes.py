@@ -651,6 +651,7 @@ def _period_grid(db, spec, b, period: str | None = None) -> dict:
         for k in b.computed:
             values[k.key] = _compute(k.op, values.get(k.of[0]), values.get(k.of[1]))
         out.append({"id": r["id"], "label": str(rd.get(b.label_field) or ""), "entry": (e or {}).get("id"),
+                    "data": rd,
                     "values": values, "filled": filled, "note": str(ed.get(b.note) or "") if b.note else None})
     total_values = {c: round(v, 2) for c, v in totals.items()}
     for k in b.computed:
@@ -660,6 +661,13 @@ def _period_grid(db, spec, b, period: str | None = None) -> dict:
         [{"key": k.key, "label": k.label or k.key.replace("_", " ").capitalize(), "computed": True}
          for k in b.computed]
     return {"period": period, "rows": out, "columns": cols, "colour": b.colour, "note": b.note, "bars": b.bars,
+            "editable": b.editable, "rows_set": b.rows_set, "label_field": b.label_field,
+            "active_field": b.active_field,
+            # switched-off rows, for Edit only (to switch one back on): never in a total
+            "inactive": [{"id": r["id"], "label": str((r.get("data") or {}).get(b.label_field) or ""),
+                          "data": r.get("data") or {}}
+                         for r in db.tab_rows(set_key(spec.name, b.rows_set), 5000)
+                         if b.editable and b.active_field and (r.get("data") or {}).get(b.active_field) is False],
             "currency": spec.settings.currency,
             "totals": total_values if b.totals else None}
 

@@ -101,3 +101,87 @@ def test_bars_go_red_over_budget_and_green_under(qapp, fresh_calendar):
     bars = [w for w in p.findChildren(_PairBars, "pg_grid_bar") if not w.isHidden()]
     assert [(b.budget, b.actual, b.over) for b in bars] == [(100, 130, True), (40, 10, False)]
     bars[0].grab()                                                     # paints without error
+
+
+def test_edit_renames_adds_and_removes_rows_in_the_table(qapp, fresh_calendar, monkeypatch):
+    """Gil, 2026-12-02: edit at the top of the table and in place, not in a
+    list below it. Rename a row, change its other fields, add one, remove one."""
+    from PyQt6.QtWidgets import QDialog, QMessageBox
+
+    from assistant.api.server import create_app
+    from assistant.calendar_ui.playground import blocks
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    api.put("/tabs/budget", json={**TAB, "blocks": [{**TAB["blocks"][0], "editable": True}]})
+    api.post("/tabs/budget/rows", json={"data": {"name": "Food", "plan": 100, "on": True}})
+    api.post("/tabs/budget/rows", json={"data": {"name": "Fuel", "plan": 40, "on": True}})
+    p = TabPanel("budget", "Budget", TabClient(transport=go), sync=True)
+    p.resize(900, 500)
+    p.show()
+    p.reload()
+    assert not live(p, QLineEdit, "pg_grid_name") and not live(p, QPushButton, "pg_grid_add")
+    QTest.mouseClick(live(p, QPushButton, "pg_grid_edit")[0], Qt.MouseButton.LeftButton)
+
+    name = live(p, QLineEdit, "pg_grid_name")[0]                     # rename Food in place
+    name.setFocus()
+    name.selectAll()
+    QTest.keyClicks(name, "Groceries")
+    QTest.keyClick(name, Qt.Key.Key_Return)
+    names = lambda: sorted(r["data"]["name"] for r in api.get("/tabs/budget/rows").get_json()["rows"])  # noqa: E731
+    assert names() == ["Fuel", "Groceries"]
+    assert sorted(e.text() for e in live(p, QLineEdit, "pg_grid_name")) == ["Fuel", "Groceries"]   # still editing
+
+    add = live(p, QLineEdit, "pg_grid_add_name")[0]                   # add a row
+    add.setFocus()
+    QTest.keyClicks(add, "Gifts")
+    QTest.mouseClick(live(p, QPushButton, "pg_grid_add")[0], Qt.MouseButton.LeftButton)
+    assert names() == ["Fuel", "Gifts", "Groceries"]
+    gifts = next(r for r in api.get("/tabs/budget/rows").get_json()["rows"] if r["data"]["name"] == "Gifts")
+    assert gifts["data"]["on"] is True                                # active, so the grid shows it
+
+    monkeypatch.setattr(blocks.EditDialog, "exec", lambda self: (               # the row's other fields
+        blocks.set_input(self.inputs["plan"], 55), QDialog.DialogCode.Accepted)[1])
+    grid = next(w for w in p.findChildren(blocks.PeriodGrid))
+    fuel_row = next(i for i, e in enumerate(live(p, QLineEdit, "pg_grid_name")) if e.text() == "Fuel")
+    QTest.mouseClick(live(p, QPushButton, "pg_grid_more")[fuel_row], Qt.MouseButton.LeftButton)
+    fuel = next(r for r in api.get("/tabs/budget/rows").get_json()["rows"] if r["data"]["name"] == "Fuel")
+    assert fuel["data"]["plan"] == 55
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: (asked.append(a[2]), QMessageBox.StandardButton.Yes)[1])
+    fuel_row = next(i for i, e in enumerate(live(p, QLineEdit, "pg_grid_name")) if e.text() == "Fuel")
+    QTest.mouseClick(live(p, QPushButton, "pg_grid_remove")[fuel_row], Qt.MouseButton.LeftButton)
+    assert "Fuel" in asked[0] and names() == ["Gifts", "Groceries"]
+    QTest.mouseClick(live(p, QPushButton, "pg_grid_edit")[0], Qt.MouseButton.LeftButton)   # Done
+    assert not live(p, QLineEdit, "pg_grid_name") and grid is not None
+
+
+def test_a_switched_off_row_shows_only_in_edit_and_can_be_switched_back_on(qapp, fresh_calendar, monkeypatch):
+    from PyQt6.QtWidgets import QDialog
+
+    from assistant.api.server import create_app
+    from assistant.calendar_ui.playground import blocks
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    api.put("/tabs/budget", json={**TAB, "blocks": [{**TAB["blocks"][0], "editable": True}]})
+    api.post("/tabs/budget/rows", json={"data": {"name": "Food", "plan": 100, "on": True}})
+    api.post("/tabs/budget/rows", json={"data": {"name": "Old gym", "plan": 30, "on": False}})
+    p = TabPanel("budget", "Budget", TabClient(transport=go), sync=True)
+    p.resize(900, 500)
+    p.show()
+    p.reload()
+    assert not live(p, QLabel, "pg_grid_inactive")
+    assert [lab.text() for lab in live(p, QLabel, "pg_grid_total_expected")] == ["100"]   # the off one counts nothing
+    QTest.mouseClick(live(p, QPushButton, "pg_grid_edit")[0], Qt.MouseButton.LeftButton)
+    assert [lab.text() for lab in live(p, QLabel, "pg_grid_inactive")] == ["Old gym (off)"]
+    monkeypatch.setattr(blocks.EditDialog, "exec", lambda self: (
+        blocks.set_input(self.inputs["on"], True), QDialog.DialogCode.Accepted)[1])
+    QTest.mouseClick(live(p, QPushButton, "pg_grid_more")[-1], Qt.MouseButton.LeftButton)   # the off row's …
+    assert sorted(e.text() for e in live(p, QLineEdit, "pg_grid_name")) == ["Food", "Old gym"]
+    assert not live(p, QLabel, "pg_grid_inactive")
