@@ -275,7 +275,7 @@ def _period_grid(db, spec, b, period: str | None = None) -> dict:
     cols = [{"key": c, "label": fields[c].label, "computed": False} for c in b.columns] + \
         [{"key": k.key, "label": k.label or k.key.replace("_", " ").capitalize(), "computed": True}
          for k in b.computed]
-    return {"period": period, "rows": out, "columns": cols, "colour": b.colour, "note": b.note,
+    return {"period": period, "rows": out, "columns": cols, "colour": b.colour, "note": b.note, "bars": b.bars,
             "totals": total_values if b.totals else None}
 
 

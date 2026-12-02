@@ -777,6 +777,8 @@ class QueryTable(BlockView):
         self.lay.addLayout(self.bar)
         self.grid = QGridLayout()
         self.lay.addLayout(self.grid)
+        self.bar_grid = QGridLayout()
+        self.lay.addLayout(self.bar_grid)
         self._draw(self.data)
 
     def _draw(self, data: dict):
@@ -875,6 +877,8 @@ class PeriodGrid(BlockView):
         self.lay.addLayout(bar)
         self.grid = QGridLayout()
         self.lay.addLayout(self.grid)
+        self.bar_grid = QGridLayout()
+        self.lay.addLayout(self.bar_grid)
         self._draw(self.data)
 
     def _draw(self, data: dict):
@@ -941,6 +945,26 @@ class PeriodGrid(BlockView):
                 self.grid.addWidget(t, n, c)
         if not rows:
             self.grid.addWidget(plain("Nothing here yet."), 1, 0)
+        self._draw_bars(rows)
+
+    def _draw_bars(self, rows: list[dict]):
+        """Per row its budget against its actual, as two bars on one scale."""
+        while self.bar_grid.count():
+            w = self.bar_grid.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        pair = self.data.get("bars") or []
+        if len(pair) != 2 or not rows:
+            return
+        vals = [((r.get("values") or {}).get(pair[0]), (r.get("values") or {}).get(pair[1])) for r in rows]
+        top = max((abs(v) for vs in vals for v in vs if isinstance(v, (int, float))), default=0) or 1
+        for i, (row, (budget, actual)) in enumerate(zip(rows, vals)):
+            self.bar_grid.addWidget(plain(str(row.get("label") or ""), wrap=False), i, 0)
+            bars = _PairBars(budget, actual, top, self.ctx.muted)
+            bars.setObjectName("pg_grid_bar")
+            self.bar_grid.addWidget(bars, i, 1)
+        self.bar_grid.setColumnStretch(1, 1)
 
     def move(self, months: int):
         p = str(self.data.get("period") or "")
@@ -987,6 +1011,29 @@ class PeriodGrid(BlockView):
             got = self.ctx.ask("rows.add", body)
         if got is not None:
             self.load(str(self.data.get("period")))
+
+
+class _PairBars(QWidget):
+    """A budget bar (muted) over an actual bar (green at most the budget, red
+    above it), both on the grid's one scale."""
+
+    def __init__(self, budget, actual, top: float, muted: str):
+        super().__init__()
+        num = lambda v: float(v) if isinstance(v, (int, float)) else 0.0   # noqa: E731
+        self.budget, self.actual, self.top, self.muted = num(budget), num(actual), top, muted
+        self.over = actual is not None and self.actual > self.budget
+        self.setMinimumSize(120, 18)
+
+    def paintEvent(self, _e):  # noqa: N802 - Qt's name
+        from PyQt6.QtCore import QRectF
+        from PyQt6.QtGui import QColor, QPainter
+        p = QPainter(self)
+        w, h = self.width(), self.height()
+        half = (h - 2) / 2
+        p.fillRect(QRectF(0, 0, w * max(self.budget, 0) / self.top, half), QColor(self.muted))
+        p.fillRect(QRectF(0, half + 2, w * max(self.actual, 0) / self.top, half),
+                   QColor(OVER if self.over else UNDER))
+        p.end()
 
 
 #: a series' colour, in order (drawn shapes only, no text in them)

@@ -76,3 +76,28 @@ def test_a_rows_note_is_typed_and_kept(qapp, fresh_calendar):
     rows = api.get("/tabs/budget/rows?set=months").get_json()["rows"]
     assert rows[0]["data"]["note"] == "<b>guests</b>"
     assert live(p, QLineEdit, "pg_grid_note")[0].text() == "<b>guests</b>"      # plain text, never markup
+
+
+def test_bars_go_red_over_budget_and_green_under(qapp, fresh_calendar):
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    api.put("/tabs/budget", json={**TAB, "blocks": [{**TAB["blocks"][0], "bars": ["expected", "actual"]}]})
+    for name, plan in (("Food", 100), ("Bus", 40)):
+        api.post("/tabs/budget/rows", json={"data": {"name": name, "plan": plan, "on": True}})
+    p = TabPanel("budget", "Budget", TabClient(transport=go), sync=True)
+    p.resize(800, 500)
+    p.show()
+    p.reload()
+    for n, text in enumerate(("130", "10")):
+        cell = live(p, QLineEdit, "pg_grid_cell_actual")[n]                # the grid redraws after a save
+        cell.setFocus()
+        QTest.keyClicks(cell, text)
+        QTest.keyClick(cell, Qt.Key.Key_Return)
+    from assistant.calendar_ui.playground.blocks import _PairBars
+    bars = [w for w in p.findChildren(_PairBars, "pg_grid_bar") if not w.isHidden()]
+    assert [(b.budget, b.actual, b.over) for b in bars] == [(100, 130, True), (40, 10, False)]
+    bars[0].grab()                                                     # paints without error
