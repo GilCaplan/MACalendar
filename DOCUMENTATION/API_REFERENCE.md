@@ -200,6 +200,17 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 |---|---|---|
 | `POST` | `/pair/start` | A fresh one-time code and the link a QR code shows. |
 
+## /photos
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/photos` |  |
+| `DELETE` | `/photos/index` |  |
+| `DELETE` | `/photos/people/<person_id>` |  |
+| `PATCH` | `/photos/settings` |  |
+| `POST` | `/photos/sources` |  |
+| `DELETE` | `/photos/sources/<source_id>` |  |
+
 ## /plans
 
 | Method | Path | What it does |
