@@ -133,6 +133,23 @@ enum PlayAction {
             else { return nil }
             return ("POST", "/assignments", ["title": String(title.prefix(200)), "course_id": course,
                                              "due_date": due, "client_token": UUID().uuidString])
+        case "flashcard.review":
+            let card = Int("\(values["card_id"] ?? "")") ?? -1
+            let grade = values["grade"] as? Int ?? Int("\(values["grade"] ?? "")") ?? 0
+            guard card >= 0, (1...4).contains(grade) else { return nil }
+            return ("POST", "/flashcards/review", ["card_id": card, "item": String((values["item"] as? String ?? "").prefix(20)),
+                                                   "grade": grade, "at": ISO8601DateFormatter().string(from: Date()),
+                                                   "client_token": UUID().uuidString])
+        case "flashcard.create":
+            let front = (values["front"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let back = (values["back"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard !front.isEmpty, !back.isEmpty, let set = Int(values["set_id"] as? String ?? "") else { return nil }
+            return ("POST", "/flashcards/sets/\(set)/cards",
+                    ["card": ["type": "basic", "front": String(front.prefix(2000)), "back": String(back.prefix(2000))],
+                     "client_token": UUID().uuidString])
+        case "flashcard_set.update" where !r.isEmpty:
+            guard let body = PlayItemSettings.check(values) else { return nil }
+            return ("PATCH", "/flashcards/sets/\(r)", body)
         case "label.record":
             let kind = values["kind"] as? String == "task" ? "task" : "event"
             let text = (values["text"] as? String ?? "").trimmingCharacters(in: .whitespaces)

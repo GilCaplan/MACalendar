@@ -92,6 +92,11 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
         return _workout(db, source, limit)
     if source in ("history", "devices"):
         return _account(source, limit)
+    if source == "flashcard_sets":
+        from assistant.features.flashcards.store import FlashcardStore
+        return [_item({**x, "title": x.get("name"), "subject": sub.get("name")}, source)
+                for sub in FlashcardStore().library() if not sub.get("archived")
+                for x in sub.get("sets") or [] if not x.get("archived")][:limit]
     if source == "ranker_searches":
         from assistant.features.ranker import store
         data = store.load()
@@ -527,15 +532,56 @@ def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
 
 
 def _pick_queue(db, spec, b) -> dict:
-    """The next batch of the queue, hardest first, with its options and the
-    actions a pick and a re-learn run (the labelling game's own queue)."""
-    from assistant.features.teach.routes import label_queue
+    """The next batch of a queue: per item its text (and `answer`, shown
+    before the options when the queue reveals), what a pick sends (`send`,
+    plus the option under `pick_key`, as `option_values` maps it), the
+    options, and the actions a pick and a re-learn run."""
     q = QUEUES[b.source]
+    if q["kind"] == "flashcards":
+        return {**_flash_queue(b.size), "pick": q["pick"], "again": q["again"]}
+    from assistant.features.teach.routes import label_queue
     got = label_queue(q["kind"], b.size)
-    return {"items": [{"id": i.get("id"), "text": str(i.get("text") or ""), "current": i.get("current"),
-                       "suggestion": i.get("suggestion")} for i in got["items"]],
-            "options": [str(o) for o in got["options"]], "remaining": got["remaining"],
-            "labelled": got["labelled"], "kind": q["kind"], "pick": q["pick"], "again": q["again"]}
+    return {"items": [{"id": i.get("id"), "text": str(i.get("text") or ""), "suggestion": i.get("suggestion"),
+                       "send": {"kind": q["kind"], "text": str(i.get("text") or ""), "current": i.get("current")}}
+                      for i in got["items"]],
+            "options": [str(o) for o in got["options"]], "pick_key": "label", "reveal": False,
+            "remaining": got["remaining"], "labelled": got["labelled"], "kind": q["kind"],
+            "pick": q["pick"], "again": q["again"]}
+
+
+#: the card types a described study session draws (text only)
+_TEXT_CARDS = ("basic", "typed", "mc", "cloze")
+
+
+def _card_sides(card: dict, item: str) -> tuple[str, str]:
+    """A text card's question and answer for one of its study items."""
+    from assistant.features.flashcards.cardformat import CLOZE
+    kind = card.get("type")
+    if kind == "cloze":
+        n = int(item[1:] or 0) if item.startswith("c") and item[1:].isdigit() else 0
+        count = iter(range(1000))
+        ask = CLOZE.sub(lambda m: "[...]" if next(count) == n else m.group(1), card.get("text") or "")
+        return ask, CLOZE.sub(lambda m: m.group(1), card.get("text") or "")
+    if kind == "mc":
+        return (f"{card.get('question') or ''}\n" + " / ".join(card.get("choices") or [])), str(card.get("answer") or "")
+    back = card.get("back") if kind == "basic" else card.get("answer")
+    front = str(card.get("front") or "")
+    return (str(back or ""), front) if item == "rev" else (front, str(back or ""))
+
+
+def _flash_queue(size: int) -> dict:
+    from assistant.features.flashcards.store import FlashcardStore
+    store = FlashcardStore()
+    ids = [x["id"] for sub in store.library() if not sub.get("archived")
+           for x in sub.get("sets") or [] if not x.get("archived")]
+    queue = store.study(ids, mode="smart", types=list(_TEXT_CARDS), limit=size) if ids else []
+    items = []
+    for e in queue:
+        ask, answer = _card_sides(e.get("card") or {}, str(e.get("item") or ""))
+        items.append({"id": f"{e['card_id']}:{e.get('item') or ''}", "text": ask, "answer": answer,
+                      "suggestion": e.get("set"), "send": {"card_id": e["card_id"], "item": e.get("item") or ""}})
+    return {"items": items, "options": ["Again", "Hard", "Good", "Easy"], "option_values": [1, 2, 3, 4],
+            "pick_key": "grade", "reveal": True, "remaining": 0, "labelled": 0, "kind": "flashcards"}
 
 
 #: block type -> what the server resolves for it. A block with no entry reads

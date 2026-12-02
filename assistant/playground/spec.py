@@ -51,6 +51,8 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                 "state": ("text", "State")},
     "ranker_searches": {"title": ("text", "Search"), "when": ("text", "Saved"), "rows": ("count", "Rows"),
                         "state": ("text", "State")},
+    "flashcard_sets": {"title": ("text", "Set"), "subject": ("text", "Subject"), "cards": ("count", "Cards"),
+                       "due": ("count", "Due")},
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)
@@ -80,6 +82,8 @@ ITEM_FIELDS: dict[str, dict] = {
         "currency": ("text", "Currency", ()), "color": ("colour", "Colour", ()),
         "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
     "ranker_searches": {"save": "ranker.update", "fields": {
+        "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
+    "flashcard_sets": {"save": "flashcard_set.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
 }
 #: an item's DETAIL lists a card may open (read only), per source: name ->
@@ -123,12 +127,17 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
                           ("due_date", "date", "Due")),
+    "flashcard.create": (("front", "text", "Front"), ("back", "text", "Back"),
+                         ("set_id", "pick:flashcard_sets", "Set")),
 }
 #: queues a `pick_queue` block works through one item at a time: what each
 #: is (the labelling game's kind), the action a pick runs, and the action
 #: offered when the answer says enough picks arrived to learn again
 QUEUES: dict[str, dict[str, str]] = {
     "label_events": {"kind": "event", "pick": "label.record", "again": "label.retrain"},
+    # the cards due across every set (then new ones), the answer shown before
+    # the four grades; text cards only (pictures and ordering stay native)
+    "flashcards_due": {"kind": "flashcards", "pick": "flashcard.review", "again": ""},
 }
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
 ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle",
@@ -136,7 +145,7 @@ ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle
            *(e["save"] for e in ITEM_FIELDS.values()),
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
-           *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")}), "block.query")
+           *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), "block.query")
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
 ADD_ACTIONS = ("rows.add", *ADD_INPUTS)
