@@ -56,12 +56,39 @@ SOURCES = ("rows", *SOURCE_KEYS)
 #: is one fixed route (`client.request_for`); nothing here deletes.
 ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "timers": ("timer.toggle",),
-    "counters": ("counter.add", "counter.subtract"),
+    "counters": ("counter.add", "counter.subtract", "counter.cashout"),
     "plan_applications": ("plan.unapply",),
     "assignments": ("assignment.toggle",),
 }
 #: item actions a renderer asks a Yes for first: they take something off the calendar
-CONFIRM_ACTIONS = ("plan.unapply",)
+CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout")
+#: an item's SETTINGS a person may change from its card (an Edit button), per
+#: source: the action that saves them and each key's (type, label, choices).
+#: Types: text, number, bool, choice, colour (#rrggbb). Nothing here deletes.
+_WHO_PAYS = ("owed_to_me", "i_owe")
+ITEM_FIELDS: dict[str, dict] = {
+    "timers": {"save": "timer.update", "fields": {
+        "title": ("text", "Name", ()), "timer_type": ("choice", "Type", ("work", "personal")),
+        "hourly_rate": ("number", "Hourly rate", ()), "currency": ("text", "Currency", ()),
+        "color": ("colour", "Colour", ()), "max_session_minutes": ("number", "Longest session, minutes", ()),
+        "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
+    "counters": {"save": "counter.update", "fields": {
+        "title": ("text", "Name", ()), "price_per_unit": ("number", "Price each", ()),
+        "currency": ("text", "Currency", ()), "color": ("colour", "Colour", ()),
+        "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
+}
+#: an item's DETAIL lists a card may open (read only), per source: name ->
+#: (label, each row's keys as (kind, label)). Read by fixed code (routes._detail).
+DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
+    "timers": {"sessions": ("Sessions", {"start": ("text", "Started"), "end": ("text", "Ended"),
+                                         "minutes": ("count", "Minutes"), "notes": ("text", "Notes")})},
+    "counters": {
+        **{by: (f"By {by}", {"start": ("text", "From"), "end": ("text", "To"), "presses": ("count", "Presses"),
+                             "total": ("count", "Net"), "amount": ("money", "Worth")})
+           for by in ("day", "week", "month")},
+        "payouts": ("Payouts", {"at": ("text", "Paid"), "amount": ("money", "Amount"), "note": ("text", "Note")}),
+    },
+}
 #: sources whose item can be PREVIEWED on a date and then APPLIED (the
 #: `apply` block): source -> (preview action, apply action)
 APPLY_SOURCES: dict[str, tuple[str, str]] = {"plans": ("plan.preview", "plan.apply")}
@@ -101,6 +128,7 @@ QUEUES: dict[str, dict[str, str]] = {
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
 ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle",
            "timer.create", "counter.create", "course.create", "assignment.create",
+           *(e["save"] for e in ITEM_FIELDS.values()),
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
            *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")}), "block.query")
@@ -419,6 +447,10 @@ class Cards(_Block):
     show: list[str] = []
     actions: list[str] = []
     limit: int = 50
+    #: an Edit button per card for the item's settings (ITEM_FIELDS)
+    edit: bool = False
+    #: detail lists a card can open (DETAILS of its source), read only
+    details: list[str] = []
 
     @field_validator("source")
     @classmethod
@@ -441,6 +473,13 @@ class Cards(_Block):
         allowed = ITEM_ACTIONS.get(self.source, ())
         if any(a not in allowed for a in self.actions):
             raise ValueError(f"{self.source} cards may only offer: {', '.join(allowed) or 'nothing'}")
+        if self.edit and self.source not in ITEM_FIELDS:
+            raise ValueError(f"{self.source} items have no settings to edit")
+        known = DETAILS.get(self.source, {})
+        if any(d not in known for d in self.details):
+            raise ValueError(f"{self.source} cards open only: {', '.join(known) or 'nothing'}")
+        if self.details and not self.id:
+            raise ValueError("cards with details need an id (the screen asks for a detail by it)")
         return self
 
 

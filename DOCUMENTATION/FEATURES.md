@@ -391,8 +391,12 @@ built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks
 (`playground/builtin/tasks.json`: add a task, the open tasks with a tick, a
 count), then Timer (`timer.json`: timers and counters as cards, start / stop,
-press up / down, make one; `test_tab_builtin_timer.py` keeps the list of what
-the old screen does and what is still missing), then Coursework
+press up / down, make one; Edit a timer's or a counter's settings (name,
+type, rate, currency, colour, longest session, price, who pays, archived:
+`spec.ITEM_FIELDS`); open a timer's sessions or a counter's presses by day /
+week / month and its payouts (`spec.DETAILS`, read only); cash a counter out
+after a Yes; `test_tab_builtin_timer.py` keeps the list of what the old screen
+does and what is still missing), then Coursework
 (`coursework.json`: the open assignments as cards with their course and due
 date and a Done button, courses with their open count, add a course, add an
 assignment with its course picked by name; a form for an app's own item draws

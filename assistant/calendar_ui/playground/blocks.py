@@ -263,12 +263,12 @@ class Button(BlockView):
 class EditDialog(QDialog):
     """A record's values, to change (the rows.update action)."""
 
-    def __init__(self, ctx: Ctx, values: dict, parent=None) -> None:
+    def __init__(self, ctx: Ctx, values: dict, parent=None, fields: dict | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Edit")
         self.inputs: dict[str, QWidget] = {}
         form = QFormLayout(self)
-        for key, f in ctx.fields.items():
+        for key, f in (ctx.fields if fields is None else fields).items():
             w = field_input(f)
             w.setObjectName(f"pg_edit_{key}")
             set_input(w, values.get(key))
@@ -486,7 +486,10 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
-               "assignment.toggle": "Done"}
+               "assignment.toggle": "Done", "counter.cashout": "Cash out"}
+#: what a renderer asks before an item action it confirms (spec.CONFIRM_ACTIONS)
+CONFIRM_TEXT = {"plan.unapply": "Take these events off the calendar?",
+                "counter.cashout": "Mark everything owed on this counter as paid?"}
 
 
 def confirm(parent, text: str) -> bool:
@@ -553,6 +556,17 @@ class Cards(BlockView):
                 rid = item.get("id")
                 b.clicked.connect(lambda _=False, a=a, r=rid, vals=values: self._do(a, vals, r))
                 row.addWidget(b)
+            if self.data.get("edit"):
+                b = QPushButton("Edit")
+                b.setObjectName("pg_card_edit")
+                b.clicked.connect(lambda _=False, it=item: self._edit(it))
+                row.addWidget(b)
+            for d in self.data.get("details") or []:
+                name = str(d.get("name") or "")
+                b = QPushButton(str(d.get("label") or ""))
+                b.setObjectName(f"pg_card_detail_{name}")
+                b.clicked.connect(lambda _=False, it=item, n=name: self._detail(it, n))
+                row.addWidget(b)
             row.addStretch(1)
             v.addLayout(row)
             grid.addWidget(card, i // 2, i % 2)
@@ -566,9 +580,49 @@ class Cards(BlockView):
     def _do(self, action, values, rid):
         """An item action; one that takes something off the calendar asks first."""
         from assistant.playground.spec import CONFIRM_ACTIONS
-        if action in CONFIRM_ACTIONS and not confirm(self, "Take these events off the calendar?"):
+        if action in CONFIRM_ACTIONS and not confirm(self, CONFIRM_TEXT.get(action, "Are you sure?")):
             return
         self.ctx.act(action, values, rid)
+
+    def _edit(self, item: dict):
+        """The item's settings in a dialog; Save sends only those (the server
+        and the client check each against its declared type)."""
+        ed = self.data.get("edit") or {}
+        fields = {f["key"]: f for f in ed.get("fields") or [] if isinstance(f, dict) and f.get("key")}
+        dlg = EditDialog(self.ctx, item.get("settings") or {}, self, fields=fields)
+        self.edit_dialog = dlg                           # held: a test fills and accepts it
+        if dlg.exec():
+            values = {k: v for k, v in dlg.values().items() if v is not None}
+            self.ctx.act(ed.get("save") or "", values, item.get("id"))
+
+    def _detail(self, item: dict, name: str):
+        """One item's detail list, read on demand and shown as plain rows."""
+        if self.ctx.ask is None:
+            return
+        got = self.ctx.ask("block.query", {"item": item.get("id"), "detail": name}, self.spec.get("id") or "")
+        if got is None:
+            return
+        from PyQt6.QtWidgets import QGridLayout
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"{item.get('title') or ''}: {got.get('label') or ''}")
+        grid = QGridLayout(dlg)
+        keys = [k for k in got.get("keys") or [] if isinstance(k, dict)]
+        for c, k in enumerate(keys):
+            head = plain(str(k.get("label") or ""), wrap=False)
+            head.setStyleSheet(f"color: {self.ctx.muted}; font-weight: 600;")
+            grid.addWidget(head, 0, c)
+        rows = [r for r in got.get("rows") or [] if isinstance(r, dict)]
+        cur = {"currency": got.get("currency") or ""}
+        for i, r in enumerate(rows, start=1):
+            for c, k in enumerate(keys):
+                v = r.get(k.get("key"))
+                cell = plain("" if v is None else fmt_value(k.get("kind", "text"), v, cur), wrap=False)
+                cell.setObjectName(f"pg_detail_{k.get('key')}")
+                grid.addWidget(cell, i, c)
+        if not rows:
+            grid.addWidget(plain("Nothing here yet."), 1, 0)
+        self.detail_dialog = dlg                         # held: a test reads it
+        dlg.open()
 
     def _update_live(self):
         for lab, key, item in self._live:

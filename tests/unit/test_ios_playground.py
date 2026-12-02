@@ -176,3 +176,11 @@ def test_the_pick_queue_and_the_label_routes():
     blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
     assert "struct PlayPickQueue" in blocks and '"the app guesses "' in blocks
     assert '"/labels"' in models and '"/labels/retrain"' in models
+
+
+def test_cards_edit_settings_open_details_and_confirm_a_cash_out():
+    blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
+    assert "struct PlayDetailSheet" in blocks and 'settings: ctx.data["edit"]' in blocks
+    assert '["plan.unapply", "counter.cashout"]' in blocks
+    assert '"/counters/\\(r)/cashout"' in models and "enum PlayItemSettings" in models
+    assert '["item": String(' in models
