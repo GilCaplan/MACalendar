@@ -173,7 +173,26 @@ def search():
     out = {"filter": f.model_dump(), "read_by": how, "known_people": sorted(named.values())}
     if unknown:
         return jsonify({**out, "ask": {"unknown_people": unknown}, "results": []})
-    return jsonify({**out, "results": query.search(store, f, k=k, person_ids=ids)})
+    results = query.search(store, f, k=k, person_ids=ids)
+    _log_search(body.get("request") if how != "given" else None, len(results))
+    return jsonify({**out, "results": results})
+
+
+def _log_search(text, found: int) -> None:
+    """A typed search goes into History as a "Photo search" (DECISION.md).
+    A search re-run from an edited filter is not a new request and is not
+    logged again. Never fails the search."""
+    if not isinstance(text, str) or not text.strip():
+        return
+    try:
+        from assistant.db import get_db
+        from assistant.features.account import activity
+        source, device, machine = activity.request_device()
+        activity.record_photo_search(get_db(), text=text, found=found, source=source,
+                                     device=device, machine=machine)
+    except Exception:            # noqa: BLE001 — History never fails the search
+        import logging
+        logging.getLogger(__name__).warning("Photo search not recorded in History", exc_info=True)
 
 
 def _lenient(raw: dict):

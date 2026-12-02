@@ -29,9 +29,9 @@ from PyQt6.QtWidgets import (
 #: The filter's choices: (value, label). "fixed" is a view, not a type.
 FILTERS = (("all", "Everything"), ("voice", "Spoken"), ("text", "Typed"),
            ("prompt", "Other prompts"), ("manual", "By hand"), ("upload", "Uploaded"),
-           ("fixed", "Fixed by the hub"))
+           ("photo_search", "Photo searches"), ("fixed", "Fixed by the hub"))
 _KIND = {"voice": "Spoken", "text": "Typed", "prompt": "Prompt", "manual": "By hand",
-         "upload": "Uploaded"}
+         "upload": "Uploaded", "photo_search": "Photo search"}
 #: Done in an editor or a JSON upload (TASKS 63d): nothing was said, so the
 #: row's heading is what was done.
 _NOT_SAID = ("manual", "upload")

@@ -27,9 +27,11 @@ import time
 
 logger = logging.getLogger(__name__)
 
-KINDS = ("manual", "upload")
-ACTIONS = ("created", "changed", "deleted", "completed", "reopened")
-RECORD_TYPES = ("event", "todo")
+KINDS = ("manual", "upload", "photo_search")
+ACTIONS = ("created", "changed", "deleted", "completed", "reopened", "searched")
+RECORD_TYPES = ("event", "todo", "photo")
+#: a photo search keeps the WHOLE request (Photo Finder caps it at 300)
+SEARCH_MAX = 320
 WHAT_MAX = 200
 _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 _UNSAFE = re.compile(r"[\x00-\x1f\x7f‎‏‪-‮⁦-⁩]")
@@ -120,6 +122,29 @@ def record(db, *, kind: str, action: str, record_type: str, row: dict | None = N
         _prune(db)
     except Exception:            # noqa: BLE001 — History never fails the write it describes
         logger.warning("History: could not record a %s %s", record_type, action, exc_info=True)
+
+
+def record_photo_search(db, *, text: str, found: int, source: str = "", device: str = "",
+                        machine: str = "") -> None:
+    """One "Photo search" row (Gil, 2026-12-02: "Can show but doesn't get
+    uploaded to GitHub or anything"): the request as typed and how many photos
+    it found, in the person's own calendar file, so it syncs between their own
+    devices like the rest of History and goes nowhere else. Stored as
+    "<found> <text>" in `what`. Never raises."""
+    try:
+        n = max(0, int(found))
+        db.add_activity(kind="photo_search", action="searched", record_type="photo",
+                        what=f"{n} {plain(text)[:SEARCH_MAX]}", source=plain(source)[:16],
+                        device=plain(device)[:96], machine=plain(machine)[:64])
+        _prune(db)
+    except Exception:            # noqa: BLE001 — History never fails the search it describes
+        logger.warning("History: could not record a photo search", exc_info=True)
+
+
+def photo_search_parts(what: str) -> tuple[int, str]:
+    """(found, text) back out of a photo search row's `what`."""
+    head, _, text = (what or "").partition(" ")
+    return (int(head) if head.isdigit() else 0), text
 
 
 def _prune(db) -> None:
