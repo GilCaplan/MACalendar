@@ -539,7 +539,6 @@ class CalendarWindow(QMainWindow):
             self._stack.addWidget(_panel)
         # Named attributes for the call sites that already use them.
         self._todo_view = self._panels.get("tasks")
-        self._timer_view = self._panels.get("timer")
         self._coursework_view = self._panels.get("coursework")
         self._workout_view = self._panels.get("workout")
         # Tabs made from a description (T9): rows and panels after the
@@ -1386,8 +1385,9 @@ class CalendarWindow(QMainWindow):
         self._set_view("tasks")
         QApplication.processEvents()
         panel = self._panels.get("tasks")
-        if panel is None or not panel.reveal(todo_id):
-            self.show_toast("That to-do is done; completed ones are hidden in Tasks")
+        hidden = "That to-do is not shown in Tasks right now (a filter, or past the Done list)"
+        if panel is None or not panel.reveal(todo_id, missing=lambda: self.show_toast(hidden)):
+            self.show_toast(hidden)
 
     def _on_event_rescheduled(self, event_id: int, updates: dict) -> None:
         event = self._db.get_event(event_id)
@@ -1705,9 +1705,9 @@ class CalendarWindow(QMainWindow):
             side.refresh_countdowns()
 
     def refresh_todos(self) -> None:
-        """Reload todos from DB in the TodoView and calendar (for deadline pills)."""
-        if hasattr(self, "_todo_view"):
-            self._todo_view.refresh()
+        """Reload the Tasks tab and the calendar (for deadline pills)."""
+        if getattr(self, "_todo_view", None) is not None:
+            self._todo_view.reload()
         self.refresh_calendar()
 
     def show_toast(self, message: str) -> None:

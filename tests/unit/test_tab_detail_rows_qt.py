@@ -10,6 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt, QTimer  # noqa: E402
+from PyQt6.QtGui import QAction  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton  # noqa: E402
 
@@ -40,6 +41,17 @@ def tabs(api):
 def click(w):
     QApplication.processEvents()
     QTest.mouseClick(w, Qt.MouseButton.LeftButton)
+
+
+def choose(w, name):
+    """A card's button that sits under More (a crowded card): the menu's own
+    entry, checked to be under the card's More, triggered as a pick does."""
+    from PyQt6.QtGui import QAction
+    from PyQt6.QtWidgets import QToolButton
+    act = w.findChild(QAction, name)
+    assert act is not None and isinstance(act.parent().parent(), QToolButton), name
+    QApplication.processEvents()
+    act.trigger()
 
 
 def later(fn):
@@ -126,7 +138,7 @@ def test_a_hard_reset_says_how_many_presses_it_discards(qapp, api, tabs):
     p.resize(1400, 900)
     p.show()
     p.reload()
-    cards = next(x for x in p.findChildren(blocks.Cards) if x.findChild(QPushButton, "pg_card_counter.reset"))
+    cards = next(x for x in p.findChildren(blocks.Cards) if x.findChild(QAction, "pg_card_counter.reset"))
     seen = []
 
     def go():
@@ -136,6 +148,6 @@ def test_a_hard_reset_says_how_many_presses_it_discards(qapp, api, tabs):
         seen.append(cards.confirm_box.text())
         click(cards.confirm_box.button(QMessageBox.StandardButton.Yes))
     later(go)
-    click(cards.findChild(QPushButton, "pg_card_counter.reset"))
+    choose(cards, "pg_card_counter.reset")
     assert seen and seen[0].startswith("Discard all 3 presses of “Cups”?")
     assert api.get(f"/counters/{c}/presses").get_json()["presses"] == []

@@ -1237,25 +1237,6 @@ class APIClient: ObservableObject {
         }
     }
 
-    func createTag(name: String) async throws {
-        LocalStore.shared.insertTag(TodoTag(name: name))    // optimistic
-        do {
-            _ = try await request("/tags", method: "POST", body: ["name": name])
-        } catch APIError.offline, APIError.badURL {
-            LocalStore.shared.enqueue(method: "POST", path: "/tags", body: ["name": name])
-        }
-    }
-
-    func deleteTag(name: String) async throws {
-        LocalStore.shared.removeTag(name)                    // optimistic
-        let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
-        do {
-            _ = try await request("/tags/\(encoded)", method: "DELETE")
-        } catch APIError.offline, APIError.badURL {
-            LocalStore.shared.enqueue(method: "DELETE", path: "/tags/\(encoded)")
-        }
-    }
-
     func toggleTodo(id: Int) async throws -> Bool {
         LocalStore.shared.toggleTodo(id)    // optimistic
         do {
@@ -1285,14 +1266,6 @@ class APIClient: ObservableObject {
         } catch APIError.offline, APIError.badURL {
             LocalStore.shared.enqueue(method: "DELETE", path: "/todos/\(id)")
         }
-    }
-
-    /// The order is the user's own arrangement, so it is queued like any other
-    /// edit — a list dragged into shape with the Mac away used to snap back on
-    /// the next refresh.
-    func reorderTodos(list: String, ids: [Int]) async throws {
-        try await mutate("/todos/reorder", method: "POST",
-                         body: ["list": list, "ids": ids])
     }
 
     func updateTodo(id: Int, title: String? = nil, list: String? = nil,
@@ -1342,13 +1315,6 @@ class APIClient: ObservableObject {
         requestRefresh()
     }
 
-    /// Put this to-do on the calendar as its linked event (its due date, else
-    /// today; 9:00).
-    func putTodoOnCalendar(todoId: Int) async throws {
-        _ = try await mutate("/todos/\(todoId)/event", method: "POST")
-        requestRefresh()
-    }
-
     func linkTodo(todoId: Int, eventId: Int) async throws {
         _ = try await mutate("/todos/\(todoId)/link", method: "PUT", body: ["event_id": eventId])
         requestRefresh()
@@ -1357,11 +1323,6 @@ class APIClient: ObservableObject {
     func unlinkTodo(todoId: Int) async throws {
         _ = try await mutate("/todos/\(todoId)/link", method: "DELETE")
         requestRefresh()
-    }
-
-    func clearCompletedTodos(list: String? = nil) async throws {
-        let path = list != nil ? "/todos/completed?list=\(list!)" : "/todos/completed"
-        try await mutate(path, method: "DELETE")
     }
 
     // MARK: - Workout
@@ -2000,32 +1961,6 @@ class APIClient: ObservableObject {
                                body: ["name": name, "accept": accept])
     }
 
-    /// Every past suggestion and its verdict, newest first — hidden rows
-    /// included, with their flag, because folding them away is the client's
-    /// decision. Throws so the history view can tell "the Mac is away" from
-    /// "you have never been asked anything".
-    func tagSuggestionHistory() async throws -> [TagSuggestionRecord] {
-        try decode([TagSuggestionRecord].self,
-                   from: try await request("/tags/suggestions/history"))
-    }
-
-    /// Change a past verdict. Un-accepting deletes the class from the registry
-    /// again — and, exactly as deleting a tag by hand does, strips it from
-    /// every task — so callers should refresh their tag list afterwards.
-    func reviseTagSuggestion(name: String, accept: Bool) async throws {
-        _ = try await request("/tags/suggestions/revise", method: "POST",
-                              body: ["name": name, "accept": accept])
-    }
-
-    /// Fold an entry out of the visible history, or back into it. The record
-    /// is kept either way; this only moves a display flag. Sent as its own
-    /// request because the Mac reads `hidden` in preference to `accept` when
-    /// both are present.
-    func setTagSuggestionHidden(name: String, hidden: Bool) async throws {
-        _ = try await request("/tags/suggestions/revise", method: "POST",
-                              body: ["name": name, "hidden": hidden])
-    }
-
     func vocab() async throws -> VocabState {
         try decode(VocabState.self, from: try await rememberedGET("/vocab"))
     }
@@ -2157,202 +2092,6 @@ class APIClient: ObservableObject {
         await mutateOrTell("/memory/\(id)/feedback", method: "POST", body: body)
     }
 
-    // MARK: - Timers & counters
-
-    /// Cached like every other read. This was the ONLY read in the app with no
-    /// fallback, so the Timer tab was simply empty away from the Mac.
-    func timers(archived: Bool = false) async throws -> [WorkTimer] {
-        do {
-            let items = try decode(TimersResponse.self,
-                                   from: try await request("/timers" + (archived ? "?archived=1" : ""))).timers
-            LocalStore.shared.cacheTimers(items, listed: archived ? .all : .active)
-            return items
-        } catch APIError.offline, APIError.badURL {
-            return LocalStore.shared.allTimers(includeArchived: archived)
-        }
-    }
-    /// True when the timer exists or WILL exist: a create the Mac never saw is
-    /// queued, and the sheet closing is how the user is told it stuck. False
-    /// only when the Mac answered and refused.
-    @discardableResult
-    func createTimer(_ body: [String: Any]) async -> Bool {
-        // Stamped here, not at the call site: a token added by whoever builds
-        // the dictionary is a token somebody eventually forgets.
-        let body = body.merging(["client_token": UUID().uuidString]) { a, _ in a }
-        do {
-            let data = try await request("/timers", method: "POST", body: body)
-            // On the tab straight away, not only after the next reload.
-            if let t = try? JSONDecoder().decode(WorkTimer.self, from: data) {
-                LocalStore.shared.cacheTimers([t])
-            }
-            return true
-        } catch APIError.offline, APIError.badURL {
-            // Not sent: shown here under a placeholder until the Mac takes it.
-            // Before, it was queued but never shown — and on a phone with no
-            // Mac the queue never replays, so the timer never appeared.
-            let local = LocalStore.shared.insertTimer(
-                title: (body["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled Timer",
-                hourlyRate: body["hourly_rate"] as? Double ?? 0,
-                color: body["color"] as? String ?? "#1a6fc4",
-                currency: body["currency"] as? String ?? "ILS",
-                maxSessionMinutes: body["max_session_minutes"] as? Int ?? 0,
-                direction: body["direction"] as? String)
-            LocalStore.shared.enqueue(method: "POST", path: "/timers",
-                                      body: body.merging(["_temp_id": local.id]) { a, _ in a })
-            return true
-        } catch {
-            announceRefusal(error, doing: "add that timer"); return false
-        }
-    }
-    func updateTimer(_ id: Int, _ body: [String: Any]) async { await mutateOrTell("/timers/\(id)", method: "PATCH", body: body) }
-    func deleteTimer(_ id: Int) async { await mutateOrTell("/timers/\(id)", method: "DELETE") }
-
-    // The clock's instants come from the PHONE, not from `now()` on the Mac.
-    //
-    // Everything else in the queue is safe to replay late because it says what
-    // it wants. "Start this timer" does not: it means "start it at the moment I
-    // tapped", and a Mac reading its own clock an hour later would bank an hour
-    // of work that never happened — corruption, not recovery, and the reason a
-    // queued write has to be judged one method at a time rather than by tab.
-    //
-    // So the tap's instant travels with the request. `/timers/<id>/start`,
-    // `/stop`, `/counters/<id>/press` and `/cashout`
-    // (`assistant/features/timer/routes.py`) honour it when it is there and
-    // fall back to their own clock when it is not — the db layer always
-    // accepted one, only the routes never passed it through. It is sent live
-    // as well as replayed, so there is one path rather than a replay-only one
-    // that nothing exercises until it matters.
-    func startTimer(_ id: Int) async {
-        // Local first: the clock has to run from the tap, not from the reply.
-        // The queued body carries this same instant, so a replay an hour later
-        // records the start the user actually made.
-        let now = Date()
-        LocalStore.shared.startTimerLocally(id, at: now)
-        await mutateOrTell("/timers/\(id)/start", method: "POST",
-                           body: ["start_time": Self.stamp(now)])
-    }
-    func stopTimer(_ id: Int) async {
-        let now = Date()
-        LocalStore.shared.stopTimerLocally(id, at: now)
-        await mutateOrTell("/timers/\(id)/stop", method: "POST",
-                           body: ["end_time": Self.stamp(now)])
-    }
-    func timerSessions(_ id: Int) async throws -> [TimerSession] {
-        try decode(TimerSessionsResponse.self, from: try await rememberedGET("/timers/\(id)/sessions")).sessions
-    }
-    func deleteTimerSession(_ id: Int) async { await mutateOrTell("/timer_sessions/\(id)", method: "DELETE") }
-
-    /// Log time you forgot to start the timer for — the Mac's "Log past time…".
-    /// `end` omitted creates a session that is still running.
-    ///
-    /// Queueable without any of the care above, because it already names its
-    /// own instants — which is exactly the shape start/stop were converted to.
-    func logTimerSession(_ id: Int, start: Date, end: Date?, title: String = "") async -> Bool {
-        var body: [String: Any] = ["start_time": Self.stamp(start), "title": title]
-        if let end { body["end_time"] = Self.stamp(end) }
-        do { _ = try await mutate("/timers/\(id)/sessions", method: "POST", body: body); return true }
-        catch { announceRefusal(error, doing: "log that session"); return false }
-    }
-
-    func counters(archived: Bool = false) async throws -> [TallyCounter] {
-        do {
-            let items = try decode(CountersResponse.self,
-                                   from: try await request("/counters" + (archived ? "?archived=1" : ""))).counters
-            LocalStore.shared.cacheCounters(items, listed: archived ? .all : .active)
-            return LocalStore.shared.preferQueued(items)
-        } catch APIError.offline, APIError.badURL {
-            return LocalStore.shared.allCounters(includeArchived: archived)
-        }
-    }
-    @discardableResult
-    func createCounter(_ body: [String: Any]) async -> Bool {
-        let body = body.merging(["client_token": UUID().uuidString]) { a, _ in a }
-        do {
-            let data = try await request("/counters", method: "POST", body: body)
-            if let c = try? JSONDecoder().decode(TallyCounter.self, from: data) {
-                LocalStore.shared.cacheCounters([c])
-            }
-            return true
-        } catch APIError.offline, APIError.badURL {
-            let local = LocalStore.shared.insertCounter(
-                title: (body["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled Counter",
-                pricePerUnit: body["price_per_unit"] as? Double ?? 0,
-                currency: body["currency"] as? String ?? "ILS",
-                color: body["color"] as? String ?? "#1a6fc4",
-                direction: body["direction"] as? String)
-            LocalStore.shared.enqueue(method: "POST", path: "/counters",
-                                      body: body.merging(["_temp_id": local.id]) { a, _ in a })
-            return true
-        } catch {
-            announceRefusal(error, doing: "add that counter"); return false
-        }
-    }
-    func updateCounter(_ id: Int, _ body: [String: Any]) async { await mutateOrTell("/counters/\(id)", method: "PATCH", body: body) }
-    func deleteCounter(_ id: Int) async { await mutateOrTell("/counters/\(id)", method: "DELETE") }
-
-    /// A tap, carrying the moment it happened: a counter's `today_count` is
-    /// bucketed by that timestamp, so a press made before midnight and replayed
-    /// after would otherwise be counted on the wrong day.
-    /// `amount`: what this one press is worth when it is not the counter's
-    /// price — the carpool that cost 5, not the usual 7.5. nil sends none, and
-    /// the Mac reads the price when it totals, so a later rate change still
-    /// reprices ordinary presses.
-    func pressCounter(_ id: Int, delta: Int, amount: Double? = nil) async {
-        // Optimistic FIRST, so ＋ moves the number at the moment of the tap
-        // rather than a round trip later — and at all when the Mac is away.
-        // Reported as "＋ does nothing offline": the press was being queued
-        // correctly the whole time, but the tab had no cached count to apply
-        // it to, so nothing moved and the button looked dead.
-        LocalStore.shared.bumpCounter(id, delta: delta, amount: amount)
-        var body: [String: Any] = ["delta": delta, "pressed_at": Self.stamp()]
-        if let amount { body["amount"] = amount }
-        await mutateOrTell("/counters/\(id)/press", method: "POST", body: body)
-    }
-
-    /// Bank the current cycle, stamped with the moment it was asked for. The
-    /// COUNT stays the Mac's, computed from the presses it holds — which is the
-    /// right number, because the queue replays in order: every press made
-    /// before the cash-out lands before it, and every later one after it.
-    func cashOutCounter(_ id: Int) async {
-        // Optimistic FIRST, like `pressCounter`. Cash out used to wait for the
-        // Mac's reply and a full reload before anything moved, so it looked
-        // dead whenever the Mac was slow, and did nothing at all with the Mac
-        // away: the write was queued but the cached count was never touched.
-        LocalStore.shared.cashOutCounter(id)
-        await mutateOrTell("/counters/\(id)/cashout", method: "POST", body: ["cashed_at": Self.stamp()])
-    }
-
-    /// Every tap on this counter, newest first. The server has served this
-    /// since counters existed; nothing on the phone asked for it.
-    /// A counter's presses by day / week / month (the Mac groups them).
-    func counterPressGroups(_ id: Int, by: String) async -> [CounterPressGroup] {
-        guard let data = try? await request("/counters/\(id)/presses?group=\(by)"),
-              let r = try? JSONDecoder().decode(CounterPressGroupsResponse.self, from: data)
-        else { return [] }
-        return r.groups
-    }
-
-    func counterPresses(_ id: Int) async -> [CounterPress] {
-        guard let data = try? await rememberedGET("/counters/\(id)/presses"),
-              let r = try? JSONDecoder().decode(CounterPressesResponse.self, from: data)
-        else { return [] }
-        return r.presses
-    }
-
-    /// Every cash-out on this counter.
-    func counterPayouts(_ id: Int) async -> [CounterPayout] {
-        guard let data = try? await rememberedGET("/counters/\(id)/payouts"),
-              let r = try? JSONDecoder().decode(CounterPayoutsResponse.self, from: data)
-        else { return [] }
-        return r.payouts
-    }
-
-    /// Undo one tap. Named by the id the Mac issued, so it means the same thing
-    /// whenever it is replayed.
-    func deleteCounterPress(_ pressID: Int) async {
-        await mutateOrTell("/counter_presses/\(pressID)", method: "DELETE")
-    }
-
     /// A few bytes that change whenever anything in the Mac's database does.
     /// Polling this is cheap enough to do every couple of seconds, so a change
     /// made on the Mac shows up almost at once instead of on the next 30 s
@@ -2418,24 +2157,6 @@ class APIClient: ObservableObject {
         } catch {
             return "\(Hub.The) didn't take the name: \(error.localizedDescription)"
         }
-    }
-
-    /// Pull calendar events into the task list — the Mac's "Sync Today" button.
-    /// `list` is "today" or "general".
-    ///
-    /// **Not queued**, unlike every other write here. It carries no content of
-    /// the user's: it asks the Mac to read ITS OWN calendar for TODAY and copy
-    /// what it finds. Replayed tomorrow it would do a different job from the one
-    /// that was asked for, and the count it returns — the only thing the button
-    /// shows — would be reported to nobody. It is a button you press when the
-    /// Mac is there, and pressing it again costs nothing.
-    @discardableResult
-    func syncTodosFromCalendar(list: String = "today") async -> Int {
-        guard let data = try? await request("/todos/sync", method: "POST", body: ["list_name": list]),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let n = obj["synced"] as? Int
-        else { return 0 }
-        return n
     }
 
     // MARK: - The day panel

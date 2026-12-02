@@ -24,8 +24,10 @@ _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 #: due (a YYYY-MM-DD date coloured by how soon it is: overdue, today, this week).
 #: Each source is implemented once, in code (routes.py).
 SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
-    "todos": {"title": ("text", "Title"), "due_date": ("text", "Due"), "priority": ("text", "Priority"),
-              "list": ("text", "List")},
+    "todos": {"title": ("text", "Title"), "due_date": ("due", "Due"), "priority": ("text", "Priority"),
+              "list": ("text", "List"), "quantity": ("count", "How many"), "tags": ("text", "Tags"),
+              "linked": ("text", "Calendar"), "whose": ("text", "Whose"),
+              "steps": ("text", "Steps"), "files": ("text", "Files")},
     "events_today": {"title": ("text", "Title"), "start_time": ("time", "Starts"),
                      "end_time": ("time", "Ends")},
     "events_week": {"title": ("text", "Title"), "date": ("text", "Day"), "start_time": ("time", "Starts"),
@@ -60,6 +62,9 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                        "due": ("count", "Due")},
     "jude_status": {"title": ("text", "Jude"), "state": ("text", "State"), "reason": ("text", "Why")},
     "jude_chats": {"title": ("text", "Conversation"), "mode": ("text", "Mode"), "when": ("text", "Last")},
+    "tags": {"title": ("text", "Tag"), "open": ("count", "Open tasks"), "mode": ("text", "Tag mode")},
+    "tag_suggestions": {"title": ("text", "Suggested tag"), "status": ("text", "Answer"),
+                        "when": ("text", "When")},
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)
@@ -68,7 +73,7 @@ SOURCES = ("rows", *SOURCE_KEYS)
 #: the tab already has, and what goes with the item, said in the question.
 #: One item at a time; a bulk delete is a separate action that states its count.
 DELETE_ACTIONS: dict[str, tuple[str, str]] = {
-    "todos": ("todo.delete", ""),
+    "todos": ("todo.delete", "Its steps go with it."),
     "events_today": ("event.delete", ""),
     "events_week": ("event.delete", ""),
     "timers": ("timer.delete", "Its sessions go with it."),
@@ -81,6 +86,7 @@ DELETE_ACTIONS: dict[str, tuple[str, str]] = {
     "ranker_searches": ("ranker.delete", ""),
     "flashcard_sets": ("flashcard_set.delete", "Its cards and their progress go with it."),
     "jude_chats": ("jude_chat.delete", ""),
+    "tags": ("tag.delete", "Tasks that carry it lose only this tag."),
 }
 #: What an item of an app source may DO, per source (a card's buttons). Each
 #: is one fixed route (`client.request_for`); a delete is DELETE_ACTIONS'.
@@ -90,8 +96,14 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "plan_applications": ("plan.unapply",),
     "assignments": ("assignment.toggle", "assignment.to_event"),
     "courses": ("course.up", "course.down", "course.clear_completed"),
-    "todos": ("todo.toggle", "todo.to_event"),
+    "todos": ("todo.toggle", "todo.to_event", "todo.unlink", "todo.up", "todo.down"),
     "ranker_searches": ("ranker.open",),
+    # tag mode: every new task gets this tag (config todo.auto_tag), on or off
+    "tags": ("tag.mode",),
+    # a device that should not speak for you any more (it keeps an isolated stream of its own)
+    "devices": ("device.revoke",),
+    # a past suggestion's answer changed (taken back out of the tags when un-accepted), or folded away
+    "tag_suggestions": ("tag_suggestion.accept", "tag_suggestion.reject", "tag_suggestion.hide"),
 }
 for _src, (_del, _) in DELETE_ACTIONS.items():
     ITEM_ACTIONS[_src] = (*ITEM_ACTIONS.get(_src, ()), _del)
@@ -99,29 +111,35 @@ for _src, (_del, _) in DELETE_ACTIONS.items():
 #: calendar, settle money, or delete (every delete, No by default)
 #: sources whose items may be archived and so read archived (`cards.archived`)
 ARCHIVABLE = ("timers", "counters")
-CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset", "course.clear_completed",
-                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete",
+#: sources whose items are ticked done and so read done (`cards.completed`),
+#: and the BULK action that clears the done ones (`cards.clear`; its question
+#: states how many)
+COMPLETABLE: dict[str, str] = {"todos": "todo.clear_completed"}
+CONFIRM_ACTIONS = ("plan.unapply", "device.revoke", "counter.cashout", "counter.reset", "course.clear_completed",
+                   "todo.clear_completed", "todo.clear_synced",
+                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete", "subtask.delete", "attachment.delete",
                    "counter_payout.delete")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
 #: Types: text, number, bool, choice, date, colour (#rrggbb), list (a few
 #: short names, typed with commas between). Nothing here deletes.
 #: (Deleting an item is DELETE_ACTIONS', above.)
-_WHO_PAYS = ("owed_to_me", "i_owe")
+WHO_PAYS = ("owed_to_me", "i_owe")
 ITEM_FIELDS: dict[str, dict] = {
     "todos": {"save": "todo.update", "fields": {
         "title": ("text", "Title", ()), "priority": ("choice", "Priority", ("none", "low", "medium", "high")),
         "due_date": ("date", "Due", ()), "list": ("choice", "List", ("today", "general")),
-        "notes": ("text", "Notes", ())}},
+        "notes": ("text", "Notes", ()), "quantity": ("number", "How many", ()),
+        "tags": ("list", "Tags (commas between)", ())}},
     "timers": {"save": "timer.update", "fields": {
         "title": ("text", "Name", ()), "timer_type": ("choice", "Type", ("work", "personal")),
         "hourly_rate": ("number", "Hourly rate", ()), "currency": ("text", "Currency", ()),
         "color": ("colour", "Colour", ()), "max_session_minutes": ("number", "Longest session, minutes", ()),
-        "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
+        "direction": ("choice", "Who pays", WHO_PAYS), "archived": ("bool", "Archived", ())}},
     "counters": {"save": "counter.update", "fields": {
         "title": ("text", "Name", ()), "price_per_unit": ("number", "Price each", ()),
         "currency": ("text", "Currency", ()), "color": ("colour", "Colour", ()),
-        "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
+        "direction": ("choice", "Who pays", WHO_PAYS), "archived": ("bool", "Archived", ())}},
     "courses": {"save": "course.update", "fields": {
         "name": ("text", "Name", ()), "number": ("text", "Number", ()), "color": ("colour", "Colour", ()),
         "partners": ("list", "Partners (commas between)", ())}},
@@ -129,6 +147,8 @@ ITEM_FIELDS: dict[str, dict] = {
         "title": ("text", "Title", ()), "due_date": ("date", "Due", ())}},
     "ranker_searches": {"save": "ranker.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
+    # the name every surface shows for what the device did (cleaned and capped by the server)
+    "devices": {"save": "device.rename", "fields": {"title": ("text", "Name", ())}},
     "flashcard_sets": {"save": "flashcard_set.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
 }
@@ -146,6 +166,12 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
     "jude_chats": {"messages": ("Conversation", {"who": ("text", "Who"), "text": ("text", "Said")})},
     "courses": {"assignments": ("Assignments", {"title": ("text", "Assignment"), "due_date": ("due", "Due"),
                                                 "done": ("text", "Done"), "on_calendar": ("text", "Calendar")})},
+    # the events a to-do may be linked to (a week back to two months on), one Link each
+    "todos": {"subtasks": ("Steps", {"title": ("text", "Step"), "done": ("text", "Done")}),
+              # its files, kept on the hub; Open fetches (or reads this device's copy) and opens it
+              "files": ("Files", {"name": ("text", "File"), "size": ("text", "Size"), "added": ("text", "Added")}),
+              "link": ("Link to an event", {"title": ("text", "Event"), "date": ("text", "Day"),
+                                            "start": ("text", "At"), "linked": ("text", "Linked")})},
 }
 #: what a detail list's ROWS may do (a detail row is one thing of the item:
 #: a timer's session, a counter's press), per source and detail: Add (the
@@ -173,6 +199,16 @@ DETAIL_ROWS: dict[str, dict[str, dict]] = {
     "courses": {"assignments": {
         "edit": ("assignment.update", {"title": ("text", "Title", ()), "due_date": ("date", "Due", ())}),
         "actions": ("assignment.toggle", "assignment.to_event"), "delete": "assignment.delete"}},
+    # a row's id is "<to-do id>.<event id>": the one row names both
+    # a step's row id is "<to-do id>.<step id>" (routes go through the to-do)
+    "todos": {"link": {"actions": ("todo.link",)},
+              "subtasks": {"add": ("subtask.create", (("title", "text", "Step"),)),
+                           "edit": ("subtask.update", {"title": ("text", "Step", ())}),
+                           "actions": ("subtask.toggle",), "delete": "subtask.delete"},
+              # Add picks a file on the device (an input of type "file", read by the client, never a path
+              # sent to the server); Open is the client's own (fetch or read the copy, then open)
+              "files": {"add": ("attachment.add", (("file", "file", "File"),)),
+                        "actions": ("attachment.open",), "delete": "attachment.delete"}},
 }
 DETAILS["counters"]["presses"] = ("Presses", {"when": ("text", "When"), "delta": ("count", "Count"),
                                               "label": ("text", "Note"), "amount": ("money", "Worth")})
@@ -206,6 +242,7 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "todo.create": (("title", "text", "Title"),),
     "timer.create": (("title", "text", "Title"),),
     "counter.create": (("title", "text", "Title"),),
+    "tag.create": (("title", "text", "Tag"),),
     "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
                           ("due_date", "date", "Due")),
@@ -223,6 +260,19 @@ QUEUES: dict[str, dict[str, str]] = {
     # the four grades; text cards only (pictures and ordering stay native)
     "flashcards_due": {"kind": "flashcards", "pick": "flashcard.review", "again": ""},
 }
+#: what a BUTTON may run besides an add: pulling the calendar into a list
+#: (`todo.sync`, values {"list": "today" | "general"}: today's events into
+#: Today, the coming week's into General) and taking the synced ones off again
+#: (`todo.clear_synced`, asked first)
+#: and how every device keeps a task's files (`todo.attachment_copies`, values
+#: {"mode": "every_device" | "on_demand"}, features/tasks/attachments.py)
+BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": ("today", "general")},
+                                                        "todo.clear_synced": {},
+                                                        "todo.attachment_copies": {
+                                                            "mode": ("every_device", "on_demand")}}
+#: what a cards block may order its items by on screen, per source: key -> how
+#: (due: soonest first, no date last; priority: high, medium, low, none)
+SORTS: dict[str, dict[str, str]] = {"todos": {"due_date": "due", "priority": "priority"}}
 #: What a block may DO. Outside a tab's own rows, only DELETE_ACTIONS delete,
 #: one item at a time and after a Yes.
 ACTIONS = tuple(dict.fromkeys((
@@ -231,6 +281,7 @@ ACTIONS = tuple(dict.fromkeys((
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
            *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), *DETAIL_ACTIONS,
+           *COMPLETABLE.values(), *BUTTON_ACTIONS,
            "block.query")))
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
@@ -400,9 +451,18 @@ class Button(_Block):
     @field_validator("action")
     @classmethod
     def _a(cls, v):
-        if v not in ADD_ACTIONS:
-            raise ValueError(f"a button takes one of: {', '.join(ADD_ACTIONS)}")
+        if v not in ADD_ACTIONS and v not in BUTTON_ACTIONS:
+            raise ValueError(f"a button takes one of: {', '.join((*ADD_ACTIONS, *BUTTON_ACTIONS))}")
         return v
+
+    @model_validator(mode="after")
+    def _values_fit(self):
+        allowed = BUTTON_ACTIONS.get(self.action)
+        if allowed is not None and (set(self.values) != set(allowed)
+                                    or any(str(self.values[k]) not in ch for k, ch in allowed.items())):
+            want = "; ".join(f"{k}: {' or '.join(ch)}" for k, ch in allowed.items()) or "no values"
+            raise ValueError(f"this button's values are {want}")
+        return self
 
 
 class Stat(_Block):
@@ -431,6 +491,13 @@ class Stat(_Block):
         return v
 
 
+def _work_name(v) -> str:
+    v = _line(v, 120)
+    if any(c in v for c in "/\\") or v.startswith("."):
+        raise ValueError("a work is named, not given as a path")
+    return v
+
+
 class TextPair(_Block):
     """Two texts side by side, one section a day, the pointer moving by the
     date so it needs no state of its own.
@@ -448,11 +515,20 @@ class TextPair(_Block):
     right: str
     source: Literal["rows", "corpus"] = "rows"
     work: str = ""
+    #: works read after `work`, in order, once it is finished (the rest of
+    #: a book's sections, say): one reading, one pointer across all of them
+    then: list[str] = []
     start: str = ""
     per_day: int = 1
     turnover: int = 6
     on_missed: Literal["move_on", "wait"] = "move_on"
     marks: str = ""
+    #: where a corpus reading begins, as a reader names it: a chapter of
+    #: `work` ("3"), or with numbering "daf" a page ("12a")
+    begin: str = ""
+    #: how a corpus work's sections are named: "chapter" (their numbers), or
+    #: "daf" for a Talmud tractate, whose sections are amudim (3 is 2a)
+    numbering: Literal["chapter", "daf"] = "chapter"
 
     @field_validator("start")
     @classmethod
@@ -478,10 +554,14 @@ class TextPair(_Block):
     @field_validator("work")
     @classmethod
     def _work(cls, v):
-        v = _line(v, 120)
-        if any(c in v for c in "/\\") or v.startswith("."):
-            raise ValueError("a work is named, not given as a path")
-        return v
+        return _work_name(v)
+
+    @field_validator("then")
+    @classmethod
+    def _then(cls, v):
+        if len(v) > 50:
+            raise ValueError("a text_pair reads at most 50 works in a row")
+        return [_work_name(w) for w in v]
 
     def check(self, types):
         if self.source == "rows":
@@ -493,6 +573,11 @@ class TextPair(_Block):
                 raise ValueError("a corpus text_pair's left and right are language codes, like en")
         if not self.work:
             raise ValueError("a corpus text_pair names its work")
+        if self.on_missed == "move_on" and not self.start:
+            # without it every day is the first day: the reading never moves
+            raise ValueError("a reading that moves on by the date names its start date")
+        if not re.fullmatch(r"(\d{1,4}[ab]?)?", self.begin.strip()):
+            raise ValueError("begin is a chapter number, or a daf like 12a")
         if self.on_missed == "wait" or self.marks:
             _needs(types, self.marks, ("date",), "a text_pair's marks")
 
@@ -551,8 +636,20 @@ class Cards(_Block):
     edit: bool = False
     #: only the ARCHIVED items (a source in ARCHIVABLE), to look at or unarchive
     archived: bool = False
+    #: only the DONE items (a source in COMPLETABLE), to look at or untick
+    completed: bool = False
+    #: a "Clear all" button over the done items (with `completed`), asked first with the count
+    clear: bool = False
+    #: only the items whose key equals the value, e.g. {"list": "today"} (keys of the source)
+    match: dict[str, str] = {}
     #: detail lists a card can open (DETAILS of its source), read only
     details: list[str] = []
+    #: keys the screen may order the cards by (SORTS of its source), besides as listed
+    sorts: list[str] = []
+    #: a key whose values the screen filters the cards by (chips: All, each value, None)
+    filter: str = ""
+    #: a key the cards are grouped by, a heading per value, when more than one value shows
+    sections: str = ""
 
     @field_validator("source")
     @classmethod
@@ -580,6 +677,20 @@ class Cards(_Block):
         known = DETAILS.get(self.source, {})
         if any(d not in known for d in self.details):
             raise ValueError(f"{self.source} cards open only: {', '.join(known) or 'nothing'}")
+        if (self.completed or self.clear) and self.source not in COMPLETABLE:
+            raise ValueError(f"only {', '.join(COMPLETABLE)} keep done items")
+        if self.clear and not self.completed:
+            raise ValueError("clear empties the done items: it needs completed")
+        if any(k not in keys or k == "title" for k in self.match) or len(self.match) > 3:
+            raise ValueError(f"match takes up to three of: {', '.join(k for k in keys if k != 'title')}")
+        self.match = {k: _line(v, 80) for k, v in self.match.items()}
+        if self.filter and (self.filter not in keys or keys[self.filter][0] != "text" or self.filter == "title"):
+            raise ValueError(f"{self.source} cards filter by a text key other than the title")
+        if self.sections and (self.sections not in keys or keys[self.sections][0] != "text"
+                              or self.sections == "title"):
+            raise ValueError(f"{self.source} cards are grouped by a text key other than the title")
+        if any(k not in SORTS.get(self.source, {}) for k in self.sorts):
+            raise ValueError(f"{self.source} cards order by: {', '.join(SORTS.get(self.source, {})) or 'nothing'}")
         if self.archived and self.source not in ARCHIVABLE:
             raise ValueError(f"only {', '.join(ARCHIVABLE)} keep archived items")
         if self.details and not self.id:
@@ -806,13 +917,36 @@ class Flags(_Block):
         return _line(v, 60)
 
 
+class SessionTotals(_Block):
+    """Totals of the timers' sessions (the Mac's old Stats view): over a
+    period picked on screen (`periods`: the last 7 days, the last 30, or all
+    time) and the active timers ticked on screen (none ticked = all of them),
+    the time tracked, the earnings per currency, how many timers and how many
+    sessions. `export` offers the sessions behind those totals as a CSV file.
+    Each total is a fixed computation in routes.py."""
+    type: Literal["session_totals"]
+    export: bool = True
+    label: str = ""
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 60)
+
+
+#: the periods a session_totals block picks between: key -> (label, days back; 0 = all time)
+TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Month", 30), "all": ("All time", 0)}
+
+
 Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
-                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue,
+                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
+                  | SessionTotals,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
-                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue))
+                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
+                              SessionTotals))
 
 
 class TabSettings(BaseModel):

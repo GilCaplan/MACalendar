@@ -496,6 +496,13 @@ class TodosMixin:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def subtask_counts(self) -> dict[int, tuple[int, int]]:
+        """{todo id: (steps done, steps)} for every to-do that has steps."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT todo_id, SUM(completed), COUNT(*) FROM subtasks GROUP BY todo_id").fetchall()
+        return {r[0]: (int(r[1] or 0), int(r[2])) for r in rows}
+
     def create_subtask(self, todo_id: int, title: str) -> int:
         """Insert a new subtask. Returns the new row id."""
         with self._conn() as conn:

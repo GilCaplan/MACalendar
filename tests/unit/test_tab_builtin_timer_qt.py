@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QCheckBox, QFrame, QLabel, QLineEdit, QPushButton  # noqa: E402
 
 from assistant.calendar_ui.playground.blocks import fmt_value  # noqa: E402
 from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
@@ -41,12 +41,33 @@ def click(w):
     QTest.mouseClick(w, Qt.MouseButton.LeftButton)
 
 
+def choose(w, name):
+    """A card's button that sits under More (a crowded card): the menu's own
+    entry, checked to be under the card's More, triggered as a pick does."""
+    from PyQt6.QtGui import QAction
+    from PyQt6.QtWidgets import QToolButton
+    act = w.findChild(QAction, name)
+    assert act is not None and isinstance(act.parent().parent(), QToolButton), name
+    QApplication.processEvents()
+    act.trigger()
+
+
 def test_a_running_duration_ticks_from_when_it_was_read():
     item = {"running": True, "as_of": 1000.0, "currency": "EUR"}
     assert fmt_value("duration", 59, item, now=1002.0) == "0:01:01"
     assert fmt_value("duration", 3600, {"running": False}, now=99999) == "1:00:00"
     assert fmt_value("money", 12.5, item) == "12.50 EUR"
     assert fmt_value("count", 3.0, item) == "3"
+    assert fmt_value("money", 4, {"currency": "EUR", "direction": "i_owe"}) == "you owe 4.00 EUR"
+    assert fmt_value("money", 4, {"currency": "EUR", "direction": "owed_to_me"}) == "owed to you 4.00 EUR"
+    assert fmt_value("money", 0, {"currency": "EUR", "direction": "owed_to_me"}) == "0.00 EUR"
+
+
+def test_the_today_line_reads_as_the_old_top_bar():
+    from assistant.calendar_ui.playground.blocks import today_line
+    line = today_line({"seconds": 5400, "counted": 4, "earned": [{"currency": "EUR", "amount": 60}],
+                       "owed": [{"currency": "EUR", "amount": 5}], "running": True})
+    assert line == "Today: 1:30:00  \u00b7  4 counted  \u00b7  60.00 EUR earned  \u00b7  you owe 5.00 EUR  \u00b7  Running"
 
 
 def test_timers_and_counters_are_made_started_and_pressed_by_clicking(qapp, api, tabs):
@@ -92,18 +113,89 @@ def test_edit_a_counter_cash_it_out_and_open_its_days(qapp, api, tabs, monkeypat
         QTest.keyClicks(dlg.inputs["price_per_unit"], "12")
         return 1
     monkeypatch.setattr(blocks.EditDialog, "exec", fill)
-    click(p.findChild(QPushButton, "pg_card_edit"))
+    choose(p, "pg_card_edit")
     got = api.get("/counters").get_json()["counters"][0]
     assert (got["title"], got["price_per_unit"]) == ("Carpool", 12)
     click(p.findChild(QPushButton, "pg_card_counter.add"))
 
     asked = []
     monkeypatch.setattr(blocks, "confirm", lambda _parent, text: asked.append(text) or True)
-    click(p.findChild(QPushButton, "pg_card_counter.cashout"))
+    choose(p, "pg_card_counter.cashout")
     assert asked and "paid" in asked[0]
     assert api.get("/counters").get_json()["counters"][0]["payout"] == 0
 
     cards = p.findChildren(blocks.Cards)
-    click(p.findChild(QPushButton, "pg_card_detail_payouts"))
+    choose(p, "pg_card_detail_payouts")
     dlg = next(c.detail_dialog for c in cards if getattr(c, "detail_dialog", None))
     assert [w.text() for w in dlg.findChildren(QLabel, "pg_detail_amount")][0].startswith("12.00")
+
+
+def test_a_crowded_counter_card_keeps_two_buttons_and_puts_the_rest_under_more(qapp, api, tabs):
+    from PyQt6.QtWidgets import QToolButton
+    tabs.act("timer", "counter.create", {"title": "Rides"})
+    p = TabPanel("timer", "Timer", tabs, sync=True)
+    p.resize(700, 900)
+    p.show()
+    p.reload()
+    card = [f for f in p.findChildren(QFrame, "pg_card") if f.findChild(QToolButton, "pg_card_more")][0]
+    shown = [b.objectName() for b in card.findChildren(QPushButton)]
+    assert shown == ["pg_card_counter.add", "pg_card_counter.subtract"]
+    under = [a.objectName() for a in card.findChild(QToolButton, "pg_card_more").menu().actions()]
+    assert under[:3] == ["pg_card_counter.cashout", "pg_card_counter.reset", "pg_card_counter.delete"]
+    assert "pg_card_edit" in under and "pg_card_detail_payouts" in under
+
+
+def test_totals_pick_a_period_and_timers_and_export_what_they_count(qapp, api, tabs, monkeypatch, tmp_path):
+    import datetime as dt
+
+    from assistant.calendar_ui.playground import blocks
+    tabs.act("timer", "timer.create", {"title": "Writing"})
+    tabs.act("timer", "timer.create", {"title": "=Reading"})
+    ids = {t["title"]: t["id"] for t in api.get("/timers").get_json()["timers"]}
+    now = dt.datetime.now().astimezone().replace(microsecond=0)
+    for title, back_days, hours in (("Writing", 1, 2), ("Writing", 20, 1), ("=Reading", 2, 1)):
+        start = now - dt.timedelta(days=back_days)
+        api.post(f"/timers/{ids[title]}/sessions", json={
+            "start_time": start.isoformat(), "end_time": (start + dt.timedelta(hours=hours)).isoformat()})
+    api.patch(f"/timers/{ids['Writing']}", json={"hourly_rate": 50, "currency": "EUR"})
+    p = TabPanel("timer", "Timer", tabs, sync=True)
+    p.resize(900, 1200)
+    p.show()
+    p.reload()
+    box = p.findChildren(blocks.SessionTotals)[0]
+    text = lambda name: box.findChild(QLabel, f"pg_totals_{name}").text()  # noqa: E731
+    assert (text("seconds"), text("sessions"), text("timers")) == ("3:00:00", "2", "2")    # the last 7 days
+    assert text("earnings") == "100.00 EUR"
+    click(box.findChild(QPushButton, "pg_totals_period_month"))
+    assert (text("seconds"), text("sessions")) == ("4:00:00", "3")
+    QApplication.processEvents()
+    tick = box.findChild(QCheckBox, f"pg_totals_tick_{ids['=Reading']}")
+    click(tick)
+    assert (text("seconds"), text("sessions"), text("timers"), text("earnings")) == ("1:00:00", "1", "1", "—")
+
+    out = tmp_path / "out.csv"
+    monkeypatch.setattr(blocks, "save_path", lambda _parent, suggested: str(out))
+    click(box.findChild(QPushButton, "pg_totals_export"))
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "project,start,end,duration_hours,hourly_rate,currency,earned"
+    assert lines[1].startswith("'=Reading,") and lines[-1].startswith("TOTAL,,,1.0000")
+
+
+def test_the_mac_and_the_phone_draw_timer_from_its_description(qapp):
+    """Retired 2026-12-02: the window builds the timer panel like any other
+    (`feature.panel().create`), a TabPanel over the shipped description."""
+    import pathlib
+
+    from assistant.features import registry
+    from assistant.playground import catalog
+    feature = next(f for f in registry.all_features() if f.name == "timer")
+    panel = feature.panel().create(None, config=None, dark=False)
+    assert isinstance(panel, TabPanel) and panel.feature_name == "timer"
+    assert "timer" in catalog.RETIRED and catalog.builtin("timer") is not None
+    root = pathlib.Path(__file__).resolve().parents[2]
+    assert not (root / "assistant/calendar_ui/timer_view.py").exists()
+    ios = root / "MACalendar-iOS/MACalendar-iOS"
+    assert not (ios / "Features/Timer").exists()
+    assert 'AnyView(PlaygroundTabView(name: "timer"))' in (ios / "Features/FeatureRegistry.swift").read_text()
+    retired = (ios / "Features/Playground/PlaygroundStore.swift").read_text().split("static let retired")[1]
+    assert '"timer"' in retired.split("\n")[0]

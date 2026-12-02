@@ -171,16 +171,16 @@ def _offenders(client_src: str) -> list[str]:
     return offenders
 
 
-def test_the_described_coursework_tab_queues_its_writes():
-    """The Coursework screen that had this bug retired (2026-12-02): its tab
+def test_the_described_tabs_queue_their_writes():
+    """The Coursework and Timer screens that had this bug retired (2026-12-02): each tab
     is drawn from a description, and every write a description makes goes
     through `PlaygroundStore.act` -> `api.mutate`, which queues when the Mac
     is away; a create carries one client_token, built once per request."""
     store = ios_source("PlaygroundStore.swift")
     models = ios_source("PlaygroundModels.swift")
     assert "try await api.mutate(req.path, method: req.method, body: req.body)" in store
-    for action in ("course.create", "assignment.create"):
-        branch = models.split(f'case "{action}":')[1].split("case ")[0]
+    for action in ("course.create", "assignment.create", "timer.create"):
+        branch = models.split(f'case "{action}"')[1].split("\n        case ")[0]
         assert '"client_token": UUID().uuidString' in branch, action
 
 
@@ -197,12 +197,11 @@ def test_creates_carry_an_idempotency_token(client_src):
     32 "buy groceries" rows of 2026-09-04..06. The server half is
     `assistant/features/idempotency.py`; this is the client half.
     """
-    for func in ("createTimer", "createCounter"):
-        body = next((b for n, b in _methods(client_src) if n == func), None)
-        assert body, f"{func} not found"
-        assert "client_token" in body, (
-            f"{func} queues its create but mints no client_token — a replayed "
-            f"create will land a second row")
+    # the Timer tab's creates are the described tab's now (one branch makes both)
+    models = ios_source("PlaygroundModels.swift")
+    branch = models.split('case "timer.create", "counter.create":')[1].split("\n        case ")[0]
+    assert '"client_token": UUID().uuidString' in branch, (
+        "a timer or counter create mints no client_token: a replayed create will land a second row")
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +231,7 @@ def test_every_cached_surface_reads_from_the_cache_when_offline(client_src):
     the screen showed no count to increment — which reads as a broken button,
     and is what it was reported as.
     """
-    for func in ("timers", "counters", "todos"):
+    for func in ("todos",):
         body = next((b for n, b in _methods(client_src) if n == func), None)
         if body is None:
             continue
@@ -242,15 +241,15 @@ def test_every_cached_surface_reads_from_the_cache_when_offline(client_src):
             f"the Mac, and any optimistic write has nothing to apply to")
 
 
-def test_a_counter_press_updates_the_cache_before_it_goes_out(client_src):
+def test_a_counter_press_updates_the_cache_before_it_goes_out():
     """Optimistic FIRST, network second — otherwise ＋ does nothing until a
-    round trip completes, and nothing at all when there is no round trip."""
-    body = next(b for n, b in _methods(client_src) if n == "pressCounter")
-    bump = body.index("bumpCounter")
-    send = body.index("mutateOrTell")
-    assert bump < send, (
-        "pressCounter contacts the Mac before updating the local count — "
-        "offline the tap would appear to do nothing")
+    round trip completes, and nothing at all when there is no round trip.
+    (The Timer tab is its described tab now: `PlaygroundStore.act`.)"""
+    store = ios_source("PlaygroundStore.swift")
+    body = store.split("func act(tab: String")[1]
+    assert body.index("applyLocally(") < body.index("api.mutate("), (
+        "act contacts the Mac before updating the cached view — offline the tap would appear to do nothing")
+    assert 'case "counter.add", "counter.subtract":' in store
 
 
 # ---------------------------------------------------------------------------
@@ -258,8 +257,6 @@ def test_a_counter_press_updates_the_cache_before_it_goes_out(client_src):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("view,loader", [
-    ("TasksView.swift", "load"),
-    ("TimerView.swift", "load"),
     ("CalendarTabView.swift", "loadMonth"),
 ])
 def test_a_tab_draws_its_cache_before_awaiting_the_mac(view, loader):
