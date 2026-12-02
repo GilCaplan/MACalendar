@@ -52,7 +52,7 @@ class FeaturePanel(QWidget):
         """Build this panel, passing only the arguments it actually takes.
 
         The four panels grew different constructors — `TodoView(db, config=…)`,
-        `TimerView(db)`, `CourseworkView(db, dark=…, font_size=…)` (since retired),
+        `TimerView(db)`, `CourseworkView(db, dark=…, font_size=…)` (both since retired),
         `WorkoutView(db)` — which is precisely why the window could not build
         them in a loop and hand-wired each one instead.
 

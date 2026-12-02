@@ -361,17 +361,10 @@ rebuild uses `QTimer.singleShot(0, signal.emit)` to prevent re-entrant
 → `_update_item_size()` → `item.setSizeHint(self.sizeHint())` +
 `list_widget.setFixedHeight(recalculated)`.
 
-### Timer View — `timer_view.py`
-| What | Symbol |
-|------|--------|
-| Main container, 1 s `QTimer` drives all live displays | `TimerView` |
-| Single timer card (header + collapsible sessions) | `TimerCard` |
-| Collapsible list of `SessionRow` widgets | `SessionsPanel`, `SessionRow` |
-| Create/edit dialogs | `TimerDialog`, `SessionEditDialog` |
-| HH:MM:SS and $X.XX helpers | `_fmt_duration`, `_fmt_earnings` |
-
-Timer is purely UI-local (no voice action). Data stays in local SQLite, never
-synced to iOS.
+### Timer — drawn from `playground/builtin/timer.json`
+The hand-built `timer_view.py` retired 2026-12-02 (`catalog.RETIRED`): the tab
+is its shipped description on both apps. Totals and the CSV export:
+`features/timer/totals.py`; the routes: `features/timer/routes.py`.
 
 ### Other Views
 | File | Class | Key method |

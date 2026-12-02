@@ -179,3 +179,23 @@ def test_totals_pick_a_period_and_timers_and_export_what_they_count(qapp, api, t
     lines = out.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "project,start,end,duration_hours,hourly_rate,currency,earned"
     assert lines[1].startswith("'=Reading,") and lines[-1].startswith("TOTAL,,,1.0000")
+
+
+def test_the_mac_and_the_phone_draw_timer_from_its_description(qapp):
+    """Retired 2026-12-02: the window builds the timer panel like any other
+    (`feature.panel().create`), a TabPanel over the shipped description."""
+    import pathlib
+
+    from assistant.features import registry
+    from assistant.playground import catalog
+    feature = next(f for f in registry.all_features() if f.name == "timer")
+    panel = feature.panel().create(None, config=None, dark=False)
+    assert isinstance(panel, TabPanel) and panel.feature_name == "timer"
+    assert "timer" in catalog.RETIRED and catalog.builtin("timer") is not None
+    root = pathlib.Path(__file__).resolve().parents[2]
+    assert not (root / "assistant/calendar_ui/timer_view.py").exists()
+    ios = root / "MACalendar-iOS/MACalendar-iOS"
+    assert not (ios / "Features/Timer").exists()
+    assert 'AnyView(PlaygroundTabView(name: "timer"))' in (ios / "Features/FeatureRegistry.swift").read_text()
+    retired = (ios / "Features/Playground/PlaygroundStore.swift").read_text().split("static let retired")[1]
+    assert '"timer"' in retired.split("\n")[0]

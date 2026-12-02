@@ -506,7 +506,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | UI | [Morning briefing](#morning-briefing) | Brief Me: today summarised + spoken | `day_view.py` |
 | UI | [Tasks power features](#tasks-power-features) | rich notes, sorts, reorder, cal→tasks sync, Both/Today/General scope | `todo_view.py`, `TasksView.swift` |
 | UI | [Search & jump-to-date](#search--jump-to-date) | toolbar search over events/tasks; type a date to jump | `window.py`, `SearchView.swift` |
-| UI | [Small conveniences](#small-conveniences) | duplicate event, week numbers, Timer CSV export | `event_dialog.py`, `month_view.py`, `timer_view.py` |
+| UI | [Small conveniences](#small-conveniences) | duplicate event, week numbers, Timer CSV export | `event_dialog.py`, `month_view.py`, `features/timer/totals.py` |
 | UI | ["How to Talk to Me" tips](#how-to-talk-to-me-tips) | a 4-step "how it works" + 5 short voice-phrasing tips, every example verified on the engine (Settings → Assistant, Mac and iOS) + a one-line hint above the phone's mic keyed on the reply | `tips.py`, `tips_dialog.py`, `TipsView.swift`, `GET /tips` |
 | assistant | [Personal lexicon](#personal-lexicon) | the engine's word lists, extendable from Settings so it learns how you say things | `intent/lexicon.py`, `/lexicon` |
 | assistant | [Words that name a time](#words-that-name-a-time) | "now", "midnight", "at sunset", "at candle lighting" and your own ("lunch break = 13:30", "mincha = sunset-20") read as clock times — one table | `intent/time_words.py`, Settings ▸ How I say things |
@@ -536,7 +536,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | hybrid | [Tag suggestion history](#tag-suggestion-history) | the reviewable record behind the ask | `TagHistoryView.swift` |
 | hybrid | [Import & connected calendars](#calendar-import--connected-calendars) | .ics/macOS import; ICS subscribe; Outlook 2-way | `window.py`, `calendar_sync/` |
 | hybrid | [Workout & training](#workout--training-scheduling) | templates, live sessions, observance-aware planning | `actions/workout*`, `Features/Workout/` |
-| hybrid | [Timer](#timer-work-tracking) | per-project work + earnings | db `timers*`, `TimerView` |
+| hybrid | [Timer](#timer-work-tracking) | per-project work + earnings | db `timers*`, `playground/builtin/timer.json` |
 | hybrid | [Counters](#counters) | tap counters + payouts | db `counters*` |
 | hybrid | [Saved plans](#saved-plans-a-named-set-of-events-put-on-a-week-or-a-month) | a named set of events put on a week or a month; made in an editor, from JSON, or from this week's calendar | `assistant/plans/`, `plans_dialog.py`, `PlansView.swift` |
 | UI | [Each kind of day in its own colour](#each-kind-of-day-in-its-own-colour-tasks-78) | Shabbat, chag, chol hamoed, fasts and minor festivals tint the whole day, colours in Settings; nothing new blocked | `observance.day_kind`, `settings_dialog.py` |
@@ -1141,18 +1141,17 @@ voice-triggered via `generate_workout_routine` / `schedule_workout` actions.
 ### Timer (work tracking)
 **What:** Multi-project timers with earnings calculation and sub-sessions.
 **Where:** db `timers`/`timer_sessions`; API `/timers*`, `/timer_sessions*`;
-Mac Timer tab; iOS `Features/Timer/TimerView.swift`.
+on both apps the tab is drawn from its shipped description,
+`playground/builtin/timer.json` (the hand-built Mac `timer_view.py` and iOS
+`TimerView.swift` with its timer and counter caches retired 2026-12-02,
+`catalog.RETIRED`; totals and CSV in `features/timer/totals.py`).
 **How:** Local-only SQLite; sessions editable after the fact. **The live
-counter is clock-driven on both surfaces** and must agree: the Mac ticks from
-the DB every second, the phone from `running.start_epoch` (the server serves
-each session's instants as numbers beside the ISO strings) plus a 1 s tick,
-reloading every 3 s while anything runs. The numbers exist because the strings
-were not enough — `isoformat()` writes six fractional digits and iOS's
-`ISO8601DateFormatter` parses three, so the phone parsed nil for every running
-session, showed 00:00 beside a Mac that was counting up, and subtracted the
-running session's length from the total. `TimerFormat.isoDate` now truncates
-the fraction and tolerates a naive stamp (the Mac's "Log past time…" writes
-one), so old servers still work.
+counter is clock-driven on both surfaces** and must agree: a card's duration
+ticks on from the value the server read and its `as_of` instant, so neither
+platform parses a timestamp string (the old phone screen once parsed nil for
+every six-digit `isoformat()` fraction and showed 00:00 beside a Mac counting
+up). The server still serves each session's instants as numbers
+(`start_epoch`) beside the ISO strings.
 
 ### Sync between computers — the PC as hub, a copy on the Mac
 **What:** One computer (the PC) holds the main copy; the Mac keeps its own
@@ -1751,11 +1750,12 @@ escaping + 75-octet folding. Import's symmetric half.
 ### Small conveniences
 
 **What:** duplicate event (dialog button → one-off copy, undoable); ISO week
-numbers in the month grid (`ui.show_week_numbers`); Timer stats → CSV export
-mirroring exactly what the panel shows.
+numbers in the month grid (`ui.show_week_numbers`); Timer totals → CSV export
+of exactly the sessions the totals count.
 **Where:** `event_dialog.py` + `window.py` (duplicate), `month_view.py`
 (week numbers — the row's Monday names the ISO week, since a Sunday-first
-row straddles two), `timer_view.py` (`_on_export_csv`).
+row straddles two), `features/timer/totals.py` (`to_csv`, the Timer tab's
+`session_totals` block).
 **How:** duplicate strips series identity (a copied instance is a one-off,
 same boundary as undo-restore); CSV derives rows from the panel's own
 aggregation helper so file and tiles can't disagree.

@@ -101,58 +101,6 @@ def test_auto_stop_is_settable_without_touching_anything_else(client):
     assert timer()["hourly_rate"] == 70
 
 
-@pytest.mark.parametrize("minutes,shown", [
-    (0, "0 min"), (30, "30 min"), (45, "45 min"),
-    (60, "1 h"), (120, "2 h"), (150, "2 h 30 min"), (480, "8 h"),
-])
-def test_the_menu_label_reads_like_a_person_wrote_it(minutes, shown):
-    # Mirrored by AutoStop.format in the iOS TimerView.swift.
-    pytest.importorskip("PyQt6.QtWidgets")
-    from assistant.calendar_ui.timer_view import _fmt_minutes
-    assert _fmt_minutes(minutes) == shown
-
-
-def test_the_two_platforms_offer_the_same_presets():
-    """The Mac menu and the iOS long-press menu must not drift apart."""
-    pytest.importorskip("PyQt6.QtWidgets")
-    import re
-
-    from assistant.calendar_ui.timer_view import TimerCard
-    from tests.unit._ios_sources import ios_source
-    swift = ios_source("TimerView.swift")
-    ios = [int(m) for m in re.findall(r'Preset\(label: "[^"]+", minutes: (\d+)\)', swift)]
-    mac = [minutes for _label, minutes in TimerCard._AUTO_STOP_PRESETS]
-    assert ios == mac, f"iOS presets {ios} != Mac presets {mac}"
-
-
-# ---------------------------------------------------------------------------
-# The live counter — why the phone and the Mac disagreed
-#
-# `db.create_timer_session` stores `datetime.now().astimezone().isoformat()`,
-# which is SIX fractional digits: "2026-09-17T12:08:55.581429+03:00". iOS's
-# ISO8601DateFormatter parses exactly three with `.withFractionalSeconds`, and
-# rejects the fraction outright without it — so the phone parsed nil for every
-# running session the Mac had started. Its live counter read 00:00 beside a
-# timer the Mac was counting up, and its total ran backwards, because the total
-# subtracts the running session's server-computed length from a live elapsed
-# that was zero. It worked only in the one case where the microseconds landed
-# on zero and `isoformat` omitted the fraction entirely.
-#
-# The phone's parser is fixed. These pin the other half: a clock is the wrong
-# place to depend on a text format, so the same instants are served as numbers.
-# ---------------------------------------------------------------------------
-
-def test_the_stored_stamp_really_is_the_awkward_one(client):
-    """If this ever stops being true the epochs below are still correct — but
-    the bug this documents would no longer be reproducible, and someone should
-    know that before deleting the workaround on the phone."""
-    tid = _timer(client)
-    client.post(f"/timers/{tid}/start", json={})
-    started = client.get(f"/timers/{tid}/sessions").get_json()["sessions"][0]["start_time"]
-    fraction = started.partition(".")[2].partition("+")[0].partition("Z")[0]
-    assert len(fraction) > 3, f"{started!r} no longer has sub-millisecond digits"
-
-
 def test_a_running_session_carries_its_start_as_a_number(client):
     tid = _timer(client)
     client.post(f"/timers/{tid}/start", json={})

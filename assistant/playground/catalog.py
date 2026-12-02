@@ -25,7 +25,7 @@ BUILTIN_DIR = pathlib.Path(__file__).parent / "builtin"
 #: built-ins whose hand-built screen is RETIRED: the shipped description is
 #: the tab itself (the phone's `PlaygroundStore.retired` lists the same), so
 #: no "(described)" twin is listed beside it
-RETIRED = frozenset({"teach", "coursework"})
+RETIRED = frozenset({"teach", "coursework", "timer"})
 
 
 def bundled(folder: pathlib.Path | None = None) -> tuple[list[TabSpec], list[dict]]:
