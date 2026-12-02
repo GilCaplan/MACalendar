@@ -515,6 +515,7 @@ struct PlayCards: View {
         case "assignment.to_event", "todo.to_event": return "To calendar"
         case "assignment.toggle", "todo.toggle", "subtask.toggle": return "Done"
         case "attachment.open": return "Open"
+        case "device.revoke": return "Revoke"
         case "timer_session.split": return "Split"
         case "todo.unlink": return "Unlink"
         case "todo.link": return "Link"
@@ -757,6 +758,9 @@ struct PlayCards: View {
     private var question: String {
         guard let c = confirming else { return "" }
         if c.action.hasSuffix(".delete") { return "Delete \u{201C}\(c.title)\u{201D}?" }
+        if c.action == "device.revoke" {
+            return "Revoke \u{201C}\(c.title)\u{201D}? It keeps working only on its own, and can never act as you again."
+        }
         if c.action == "todo.clear_completed" {
             return "Delete all \(c.count) completed task\(c.count == 1 ? "" : "s")?"
         }
@@ -775,6 +779,7 @@ struct PlayCards: View {
         guard let c = confirming else { return "" }
         if c.action.hasSuffix(".delete") { return "Delete" }
         if c.action == "counter.reset" { return "Discard" }
+        if c.action == "device.revoke" { return "Revoke" }
         if c.action == "course.clear_completed" || c.action == "todo.clear_completed" { return "Delete them" }
         return c.action == "counter.cashout" ? "Cash out" : "Remove"
     }
@@ -783,7 +788,7 @@ struct PlayCards: View {
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
                                             "course.clear_completed", "todo.clear_completed", "todo.clear_synced", "tag.delete",
-                                            "counter_payout.delete", "subtask.delete", "attachment.delete",
+                                            "counter_payout.delete", "subtask.delete", "attachment.delete", "device.revoke",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
                                             "todo.delete", "workout_session.delete", "workout_template.delete"]

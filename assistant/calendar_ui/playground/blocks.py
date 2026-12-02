@@ -503,7 +503,7 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
                "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
-               "todo.toggle": "Done", "subtask.toggle": "Done", "attachment.open": "Open", "todo.to_event": "To calendar", "counter.reset": "Reset",
+               "todo.toggle": "Done", "subtask.toggle": "Done", "device.revoke": "Revoke", "attachment.open": "Open", "todo.to_event": "To calendar", "counter.reset": "Reset",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
                "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down",
@@ -550,6 +550,8 @@ def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
                 "No payout is logged; Cash out keeps a record.")
     if action.endswith(".delete"):
         return f"Delete \u201c{title}\u201d? {note}".strip()
+    if action == "device.revoke":
+        return f"Revoke \u201c{title}\u201d? It keeps working only on its own, and can never act as you again."
     return CONFIRM_TEXT.get(action, "Are you sure?")
 #: what a renderer asks before an item action it confirms (spec.CONFIRM_ACTIONS)
 CONFIRM_TEXT = {"plan.unapply": "Take these events off the calendar?",

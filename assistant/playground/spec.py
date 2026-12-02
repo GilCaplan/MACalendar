@@ -100,6 +100,8 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "ranker_searches": ("ranker.open",),
     # tag mode: every new task gets this tag (config todo.auto_tag), on or off
     "tags": ("tag.mode",),
+    # a device that should not speak for you any more (it keeps an isolated stream of its own)
+    "devices": ("device.revoke",),
     # a past suggestion's answer changed (taken back out of the tags when un-accepted), or folded away
     "tag_suggestions": ("tag_suggestion.accept", "tag_suggestion.reject", "tag_suggestion.hide"),
 }
@@ -113,7 +115,7 @@ ARCHIVABLE = ("timers", "counters")
 #: and the BULK action that clears the done ones (`cards.clear`; its question
 #: states how many)
 COMPLETABLE: dict[str, str] = {"todos": "todo.clear_completed"}
-CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset", "course.clear_completed",
+CONFIRM_ACTIONS = ("plan.unapply", "device.revoke", "counter.cashout", "counter.reset", "course.clear_completed",
                    "todo.clear_completed", "todo.clear_synced",
                    *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete", "subtask.delete", "attachment.delete",
                    "counter_payout.delete")
@@ -145,6 +147,8 @@ ITEM_FIELDS: dict[str, dict] = {
         "title": ("text", "Title", ()), "due_date": ("date", "Due", ())}},
     "ranker_searches": {"save": "ranker.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
+    # the name every surface shows for what the device did (cleaned and capped by the server)
+    "devices": {"save": "device.rename", "fields": {"title": ("text", "Name", ())}},
     "flashcard_sets": {"save": "flashcard_set.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
 }

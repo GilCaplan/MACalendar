@@ -464,8 +464,10 @@ Teach (`teach.json`: the labelling game as a `pick_queue`, one title at a time
 from the queue `/labels/next` builds, the categories as buttons, the guess
 after the title, Skip, a bar through the batch, how many were taught in all and
 how many more wait, Keep going, Learn again when due and what it did; it gives
-the Mac the game too), then a read-only Account (`account.json`: the person's History and
-the enrolled devices; signing in, passwords, people and sharing stay in the
+the Mac the game too), then an Account (`account.json`: the person's History and
+the enrolled devices, each renamed (Edit: `POST /devices/<id>/rename`) or
+revoked after a Yes (`device.revoke`: it keeps only an isolated stream of its
+own); the Account screen itself is never retired; signing in, passwords, people and sharing stay in the
 hand-built screen on purpose), then Ranker (`ranker.json`: the past searches as
 cards, opened back onto the screen, renamed or archived), then Flashcards
 (`flashcards.json`: a study session over what is due in every set, text cards
