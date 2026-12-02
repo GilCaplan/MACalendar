@@ -27,7 +27,7 @@ def is_long(tab: dict) -> bool:
     """A tab long enough to want a way back up: a text to read, or many
     blocks (the phone's `PlaygroundTabView.isLong` says the same)."""
     b = [x for x in tab.get("blocks") or [] if isinstance(x, dict)]
-    return len(b) >= 6 or any(x.get("type") == "text_pair" for x in b)
+    return len(b) >= 10 or any(x.get("type") == "text_pair" for x in b)
 
 
 def described(name: str, label: str) -> type:
