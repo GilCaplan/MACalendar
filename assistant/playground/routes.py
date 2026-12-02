@@ -597,7 +597,8 @@ def _query_table(db, spec, b, group_by: str | None = None, where: dict | None = 
     from assistant.playground import atlas
     got = atlas.query(group_by or b.group_by, {k: v for k, v in (where or {}).items() if k in b.picks})
     got["options"] = {k: v for k, v in got["options"].items() if k in b.picks}
-    return {**got, "measure": b.measure, "dimensions": list(QUERY_SOURCES[b.source]["dimensions"])}
+    # "all" first: no grouping, everything that matches in one row
+    return {**got, "measure": b.measure, "dimensions": ["all", *QUERY_SOURCES[b.source]["dimensions"]]}
 
 
 def _num_or_none(v):
@@ -1002,7 +1003,7 @@ def register(app) -> None:
                 return _err("period is a month, YYYY-MM")
             return jsonify(_period_grid(get_db(), spec, b, period))
         group_by = str(body.get("group_by") or b.group_by)
-        if group_by not in QUERY_SOURCES[b.source]["dimensions"]:
+        if group_by not in QUERY_SOURCES[b.source]["dimensions"] and group_by != "all":
             return _err("that is not something this table groups by")
         where = body.get("where") if isinstance(body.get("where"), dict) else {}
         try:

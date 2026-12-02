@@ -35,6 +35,28 @@ _GROUP = {d: f"SELECT {d} AS key, COUNT(*) AS files, SUM(lines) AS lines FROM fi
           for d in DIMENSIONS}
 _WHERE = {d: f" AND {d} = ?" for d in DIMENSIONS}
 _TAIL = " GROUP BY key ORDER BY key"
+#: no grouping: every matching file as one row
+ALL = "all"
+_ALL = "SELECT 'All' AS key, COUNT(*) AS files, SUM(lines) AS lines FROM files WHERE 1 = 1"
+
+#: what each dimension means, for the i beside it (Gil, 2026-12-02: platform
+#: and layer read as the same thing; they are not)
+INFO = {
+    "about": "Lines in the files git tracks in this computer's checkout. Group by picks what each "
+             "row is; the rows of chips below narrow it to one value of something else. All puts "
+             "everything that matches in one row.",
+    "platform": "WHERE the code runs. iPhone: the phone app. desktop: the Mac and PC windows "
+                "(calendar, thinking card, host). shared: everything both use (the server, the "
+                "engine, the stores, scripts, tests).",
+    "layer": "WHAT KIND of code it is, wherever it runs. interface: screens. server: the API and "
+             "the stores. engine: understanding a command. tests. tooling: scripts and datasets "
+             "(mostly data files, one example a line). docs. other.",
+    "feature": "Which tab a file belongs to, when it belongs to one (its folder or name says so); "
+               "none for everything else.",
+    "language": "The file's language, by its extension. JSON counts data files as well as settings.",
+    "category": "A finer map of what a file is for, the same one the code-size report uses (for "
+                "example: Engine experiments, Test code, iOS application).",
+}
 _VALUES = {d: f"SELECT DISTINCT {d} FROM files ORDER BY {d}" for d in DIMENSIONS}
 
 _lock = threading.Lock()
@@ -125,14 +147,17 @@ def query(group_by: str, where: dict | None = None, root: pathlib.Path | None = 
     `group_by`, among the files matching every pick in `where`, plus the
     values each dimension can be picked from. ValueError for a dimension not
     in DIMENSIONS (said without echoing it)."""
-    if group_by not in DIMENSIONS:
-        raise ValueError(f"group by one of: {', '.join(DIMENSIONS)}")
+    if group_by not in DIMENSIONS and group_by != ALL:
+        raise ValueError(f"group by one of: {', '.join(DIMENSIONS)}, or all")
     where = {k: str(v) for k, v in (where or {}).items() if v not in (None, "")}
     if any(k not in DIMENSIONS for k in where):
         raise ValueError(f"pick only on: {', '.join(DIMENSIONS)}")
     db = table(root)
-    sql = _GROUP[group_by] + "".join(_WHERE[k] for k in where) + _TAIL
+    sql = (_ALL if group_by == ALL else _GROUP[group_by]) + "".join(_WHERE[k] for k in where) + \
+        ("" if group_by == ALL else _TAIL)
     groups = [{"key": k, "count": n, "sum": s or 0}
               for k, n, s in db.execute(sql, tuple(where.values())).fetchall()]
     options = {d: [r[0] for r in db.execute(_VALUES[d]).fetchall()] for d in DIMENSIONS}
-    return {"groups": groups, "options": options, "group_by": group_by, "where": where}
+    if group_by == ALL:
+        groups = [g for g in groups if g["count"]]       # nothing matching: no row, not a zero
+    return {"groups": groups, "options": options, "group_by": group_by, "where": where, "info": INFO}

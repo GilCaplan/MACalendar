@@ -111,7 +111,7 @@ def test_then_reads_the_next_works_in_order_on_one_pointer(corpus):
 
 
 def test_then_names_works_never_paths_and_a_missing_one_says_which():
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         _block(then=["../secret"])
     got = reading.today(pathlib.Path("/nonexistent"), _block(then=["Nowhere"]), 0)
     assert got["items"] == []

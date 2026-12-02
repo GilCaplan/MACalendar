@@ -62,3 +62,31 @@ def test_picking_regroups_and_filters(qapp, fresh_calendar, repo, monkeypatch): 
     tap(p, "layer", "interface")              # the picked one again: every layer
     assert chip(p, "layer", "").isChecked()
     assert values(p) == every
+
+
+
+def test_all_groups_everything_and_the_grouped_dimension_has_no_filter_row(qapp, fresh_calendar, repo, monkeypatch):  # noqa: F811
+    """Gil, 2026-12-02: grouped by layer, a layer filter row repeated the rows;
+    and a grouping of none (All). Each row has an i saying what it means."""
+    from PyQt6.QtWidgets import QToolButton
+
+    from assistant.api.server import create_app
+    monkeypatch.setattr(atlas, "ROOT", repo)
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    api.put("/tabs/sizes", json=TAB)
+    p = TabPanel("sizes", "Sizes", TabClient(transport=go), sync=True)
+    p.resize(900, 600)
+    p.show()
+    p.reload()
+    tap(p, "group_by", "layer")
+    assert not [b for b in p.findChildren(QPushButton, "pg_q_chip_layer") if b.isVisibleTo(p)]
+    assert [b for b in p.findChildren(QPushButton, "pg_q_chip_language") if b.isVisibleTo(p)]
+    tips = [b.toolTip() for b in p.findChildren(QToolButton, "pg_q_info") if b.isVisibleTo(p)]
+    assert any("by its extension" in t for t in tips) and any("in one row" in t for t in tips)
+    tap(p, "group_by", "all")
+    assert chip(p, "group_by", "all").text() == "All"
+    assert values(p) == ["18"]                                    # 5 + 6 + 7: one row
