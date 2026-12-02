@@ -98,7 +98,44 @@ enum PlayAction {
         "plan.delete": "/plans", "workout_template.delete": "/workout/templates",
         "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
         "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
+        "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
     ]
+
+    /// "YYYY-MM-DD HH:MM" as typed, as an ISO instant in this phone's zone (the Mac's `client.instant`)
+    static func instant(_ text: Any?) -> String? {
+        let t = "\(text ?? "")".trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "T", with: " ")
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        guard t.range(of: #"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$"#, options: .regularExpression) != nil,
+              let d = f.date(from: t) else { return nil }
+        let iso = ISO8601DateFormatter()
+        iso.timeZone = .current
+        iso.formatOptions = [.withInternetDateTime]
+        return iso.string(from: d)
+    }
+
+    /// a detail row added or changed (spec.DETAIL_ROWS): each value checked, nil when one is not
+    static func detailRow(_ action: String, _ values: [String: Any],
+                          _ r: String) -> (method: String, path: String, body: [String: Any]?)? {
+        guard !r.isEmpty else { return nil }
+        var body: [String: Any] = [:]
+        if action == "counter_press.update" {
+            if let w = values["pressed_at"] { guard let i = instant(w) else { return nil }; body["pressed_at"] = i }
+            if let d = values["delta"] { guard let n = Double("\(d)") else { return nil }; body["delta"] = Int(n) }
+            if let l = values["label"] { body["label"] = String("\(l)".prefix(200)) }
+            return ("PATCH", "/counter_presses/\(r)", body)
+        }
+        for k in ["start_time", "end_time"] {
+            if let v = values[k] { guard let i = instant(v) else { return nil }; body[k] = i }
+        }
+        if let n = values["notes"] { body["notes"] = String("\(n)".prefix(2000)) }
+        if action == "timer_session.create" {
+            guard body["start_time"] != nil else { return nil }
+            return ("POST", "/timers/\(r)/sessions", body)
+        }
+        return ("PATCH", "/timer_sessions/\(r)", body)
+    }
 
     /// `recordSet` sends a rows.* action to another of the tab's record sets (`?set=`).
     static func request(tab: String, action: String, values: [String: Any], rowId: String?,
@@ -118,6 +155,9 @@ enum PlayAction {
         case "rows.add": return ("POST", "/tabs/\(t)/rows", ["data": values])
         case "rows.update" where !r.isEmpty: return ("PATCH", "/tabs/\(t)/rows/\(r)", ["data": values])
         case "rows.delete" where !r.isEmpty: return ("DELETE", "/tabs/\(t)/rows/\(r)", nil)
+        case "timer_session.create", "timer_session.update", "counter_press.update":
+            return detailRow(action, values, r)
+        case "timer_session.split" where !r.isEmpty: return ("POST", "/timer_sessions/\(r)/split", [:])
         case _ where deleteRoutes[action] != nil && !r.isEmpty:
             return ("DELETE", deleteRoutes[action, default: ""] + "/" + r, nil)
         case "todo.create":

@@ -33,7 +33,7 @@ def tabs(api):
 
 def test_every_delete_is_named_routed_and_asked_first():
     names = {a for a, _ in DELETE_ACTIONS.values()}
-    assert names == set(DELETE_ROUTES)
+    assert names <= set(DELETE_ROUTES)        # (a detail row's deletes too: spec.DETAIL_ROWS)
     for source, (action, note) in DELETE_ACTIONS.items():
         assert source in SOURCE_KEYS
         assert action in ITEM_ACTIONS[source] and action in ACTIONS and action in CONFIRM_ACTIONS

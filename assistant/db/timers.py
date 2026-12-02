@@ -228,11 +228,16 @@ class TimersMixin:
             mid = start + (end - start) / 2
 
         self.update_timer_session(session_id, end_time=mid.isoformat())
-        return self.create_timer_session(
+        new_id = self.create_timer_session(
             session["timer_id"],
             title=session["title"],
             start_time=mid.isoformat(),
         )
+        # a finished session's second half ends where it ended; it used to be
+        # left open, which set the timer running again
+        if end_raw:
+            self.update_timer_session(new_id, end_time=end_raw)
+        return new_id
 
     # ------------------------------------------------------------------
     # Counters

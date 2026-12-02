@@ -232,17 +232,47 @@ def timers_session_create(tid: int):
     end = str(b.get("end_time") or "").strip()
     if end:
         db.update_timer_session(sid, end_time=end)
+    if b.get("notes"):
+        db.update_timer_session(sid, notes=str(b["notes"])[:2000])
     session = next((x for x in db.get_timer_sessions(tid) if x["id"] == sid), None)
     if session is None:
         return jsonify({"error": "Not found", "code": 404}), 404
     return jsonify(_session_out(session)), 201
 
 
+def _instant_or_none(v) -> str | None:
+    """An ISO instant as sent, or None when it is not one (never stored as typed)."""
+    try:
+        return datetime.datetime.fromisoformat(str(v)).isoformat() if v else None
+    except ValueError:
+        return None
+
+
 @blueprint.patch("/timer_sessions/<int:sid>")
 def timer_session_update(sid: int):
     b = request.get_json(silent=True) or {}
-    get_db().update_timer_session(sid, **b)
+    b = b if isinstance(b, dict) else {}
+    fields: dict = {}
+    for key in ("start_time", "end_time"):
+        if key in b:
+            fields[key] = _instant_or_none(b[key])
+            if fields[key] is None:
+                return jsonify({"error": "A time is an ISO date and time.", "code": 400}), 400
+    for key in ("title", "notes"):
+        if key in b:
+            fields[key] = str(b[key] or "")[:2000]
+    get_db().update_timer_session(sid, **fields)
     return jsonify({"ok": True})
+
+
+@blueprint.post("/timer_sessions/<int:sid>/split")
+def timer_session_split(sid: int):
+    """Cut one session in two at its middle (the Mac's Split)."""
+    try:
+        new = get_db().split_timer_session(sid)
+    except ValueError:
+        return jsonify({"error": "Not found", "code": 404}), 404
+    return jsonify({"id": new})
 
 
 @blueprint.delete("/timer_sessions/<int:sid>")
@@ -350,6 +380,26 @@ def counters_presses(cid: int):
     from assistant.db import counter_press_amount
     return jsonify({"group": by, "groups": press_groups.group(
         presses, by, week_starts, amount_of=lambda p: counter_press_amount(p, price))})
+
+
+@blueprint.patch("/counter_presses/<int:pid>")
+def counter_press_update(pid: int):
+    """Change one press: when, how many (a whole number), its note."""
+    b = request.get_json(silent=True) or {}
+    b = b if isinstance(b, dict) else {}
+    fields: dict = {}
+    if "pressed_at" in b:
+        fields["pressed_at"] = _instant_or_none(b["pressed_at"])
+        if fields["pressed_at"] is None:
+            return jsonify({"error": "When is an ISO date and time.", "code": 400}), 400
+    if "delta" in b:
+        if isinstance(b["delta"], bool) or not isinstance(b["delta"], int):
+            return jsonify({"error": "Count is a whole number.", "code": 400}), 400
+        fields["delta"] = b["delta"]
+    if "label" in b:
+        fields["label"] = str(b["label"] or "")[:200]
+    get_db().update_counter_press(pid, **fields)
+    return jsonify({"ok": True})
 
 
 @blueprint.delete("/counter_presses/<int:pid>")

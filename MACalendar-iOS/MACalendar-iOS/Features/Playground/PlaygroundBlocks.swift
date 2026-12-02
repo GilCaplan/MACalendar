@@ -114,6 +114,8 @@ struct PlayFieldInput: View {
             TextField(label + " (YYYY-MM-DD)", text: $value).keyboardType(.numbersAndPunctuation)
         case "time":
             TextField(label + " (HH:MM)", text: $value).keyboardType(.numbersAndPunctuation)
+        case "datetime":
+            TextField(label + " (YYYY-MM-DD HH:MM)", text: $value).keyboardType(.numbersAndPunctuation)
         default:
             TextField(label, text: $value)
         }
@@ -406,6 +408,11 @@ struct PlayTable: View {
 /// the Mac's twin is `blocks.fmt_value`. A running duration adds the time
 /// since it was read (`as_of`).
 enum PlayFormat {
+    /// an item's colour, #rrggbb only (anything else draws no colour)
+    static func colour(_ hex: String) -> Color? {
+        hex.range(of: #"^#[0-9a-fA-F]{6}$"#, options: .regularExpression) == nil ? nil : Color(hex: hex)
+    }
+
     static func value(_ kind: String, _ v: PlayValue, item: PlayValue, now: Date = Date()) -> String {
         switch kind {
         case "duration":
@@ -460,7 +467,7 @@ struct PlayCards: View {
         Task {
             if let got = await ctx.ask("block.query", ["item": item["id"].string, "detail": name],
                                        ctx.block["id"].string, false) {
-                detail = PlayDetail(title: item["title"].string, data: got)
+                detail = PlayDetail(title: item["title"].string, data: got, item: item["id"].string, name: name)
             }
         }
     }
@@ -517,6 +524,12 @@ struct PlayCards: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.3)))
+                    .overlay(alignment: .leading) {
+                        // the item's own colour (checked by the server), as a bar down its side
+                        if let c = PlayFormat.colour(item["color"].string) {
+                            RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 4).padding(.vertical, 6)
+                        }
+                    }
                 }
             }
         }
@@ -537,7 +550,7 @@ struct PlayCards: View {
         .sheet(item: Binding(get: { editing.map { PlayEditing(item: $0) } }, set: { editing = $0?.item })) { e in
             PlayEditSheet(ctx: ctx, item: e.item, settings: ctx.data["edit"])
         }
-        .sheet(item: $detail) { d in PlayDetailSheet(detail: d) }
+        .sheet(item: $detail) { d in PlayDetailSheet(detail: d, ctx: ctx) }
     }
 
     /// the question asked first; a delete names the item (plain text, never markup)
@@ -556,6 +569,7 @@ struct PlayCards: View {
 
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
+                                            "timer_session.delete", "counter_press.delete",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
                                             "todo.delete", "workout_session.delete", "workout_template.delete"]
@@ -564,20 +578,60 @@ struct PlayCards: View {
 struct PlayDetail: Identifiable {
     let title: String
     let data: PlayValue
+    /// the item and the detail it is, so its rows can be read again after a change
+    var item = ""
+    var name = ""
     var id: String { title + data["label"].string }
 }
 
-/// An item's detail list (spec.DETAILS), read only: a row per entry.
+/// The values a detail row is added or changed with (its fields as the server sent them).
+struct PlayRowForm: Identifiable {
+    let title: String
+    let fields: [PlayValue]
+    let start: PlayValue
+    let send: ([String: Any]) -> Void
+    var id: String { title + start["id"].string }
+}
+
+/// An item's detail list (spec.DETAILS): a row per entry. When the answer
+/// carries them (spec.DETAIL_ROWS), Add, and per row Edit / Split / Delete
+/// (Delete asked first); after each the rows are read again.
 struct PlayDetailSheet: View {
     let detail: PlayDetail
+    var ctx: PlayBlockContext? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var data: PlayValue?
+    @State private var form: PlayRowForm?
+    @State private var deleting: PlayValue?
+    @State private var changed = false
+
+    private var shown: PlayValue { data ?? detail.data }
+
+    private func run(_ action: String, _ values: [String: Any], _ rowId: String) {
+        guard let ctx else { return }
+        Task {
+            guard await ctx.ask(action, values, rowId, false) != nil else { return }
+            changed = true
+            if let got = await ctx.ask("block.query", ["item": detail.item, "detail": detail.name],
+                                       ctx.block["id"].string, false) { data = got }
+        }
+    }
 
     var body: some View {
-        let keys = detail.data["keys"].array
-        let rows = detail.data["rows"].array
-        let money = PlayValue.obj(["currency": .str(detail.data["currency"].string)])
+        let keys = shown["keys"].array
+        let rows = shown["rows"].array
+        let money = PlayValue.obj(["currency": .str(shown["currency"].string)])
+        let acts = shown["row_actions"].array.map(\.string)
         StackNavigation {
             List {
+                if !shown["add"].isNull {
+                    Button("Add") {
+                        form = PlayRowForm(title: "Add", fields: shown["add"]["inputs"].array, start: .obj([:])) { v in
+                            run(shown["add"]["action"].string, v, detail.item)
+                        }
+                    }
+                    .accessibilityIdentifier("pg-detail-add")
+                }
                 if rows.isEmpty { Text("Nothing here yet.").foregroundColor(.secondary) }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                     VStack(alignment: .leading, spacing: 2) {
@@ -590,12 +644,75 @@ struct PlayDetailSheet: View {
                                     .font(.caption).monospacedDigit()
                             }
                         }
+                        if !r["id"].string.isEmpty && (!shown["edit"].isNull || !acts.isEmpty) {
+                            HStack {
+                                if !shown["edit"].isNull {
+                                    Button("Edit") {
+                                        form = PlayRowForm(title: "Edit", fields: shown["edit"]["fields"].array,
+                                                           start: r["settings"]) { v in
+                                            run(shown["edit"]["save"].string, v, r["id"].string)
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                                ForEach(acts, id: \.self) { a in
+                                    Button(a.hasSuffix(".delete") ? "Delete" : "Split", role: a.hasSuffix(".delete") ? .destructive : nil) {
+                                        if PlayCards.confirmFirst.contains(a) { deleting = r } else { run(a, [:], r["id"].string) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("pg-detail-\(a)")
+                                }
+                            }
+                            .font(.caption)
+                        }
                     }
                 }
             }
-            .navigationTitle(detail.title + ": " + detail.data["label"].string)
+            .navigationTitle(detail.title + ": " + shown["label"].string)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .confirmationDialog(deleting.map { "Delete \u{201C}\($0[keys.first?["key"].string ?? ""].string)\u{201D}?" } ?? "",
+                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let r = deleting, let a = acts.first(where: { $0.hasSuffix(".delete") }) { run(a, [:], r["id"].string) }
+                    deleting = nil
+                }
+                Button("No", role: .cancel) { deleting = nil }
+            }
+            .sheet(item: $form) { f in PlayRowFormSheet(form: f) }
         }
+        .onDisappear {
+            // the card's totals moved: read the tab again
+            if changed, let ctx { Task { _ = await ctx.ask("block.query", ["item": detail.item, "detail": detail.name],
+                                                           ctx.block["id"].string, true) } }
+        }
+    }
+}
+
+/// A detail row's values, to add or change; only what is filled in is sent.
+struct PlayRowFormSheet: View {
+    let form: PlayRowForm
+    @Environment(\.dismiss) private var dismiss
+    @State private var input = PlayFieldValues()
+
+    var body: some View {
+        StackNavigation {
+            Form {
+                ForEach(form.fields, id: \.self) { f in
+                    let k = f["key"].string
+                    PlayFieldInput(field: f, value: Binding(get: { input.text[k] ?? "" }, set: { input.text[k] = $0 }),
+                                   flag: Binding(get: { input.flags[k] ?? false }, set: { input.flags[k] = $0 }))
+                }
+            }
+            .navigationTitle(form.title)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { form.send(input.values(for: form.fields)); dismiss() }
+                }
+            }
+        }
+        .onAppear { for f in form.fields { input.text[f["key"].string] = form.start[f["key"].string].string } }
     }
 }
 

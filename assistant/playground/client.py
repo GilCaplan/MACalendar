@@ -37,7 +37,51 @@ DELETE_ROUTES = {
     "plan.delete": "/plans", "workout_template.delete": "/workout/templates",
     "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
     "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
+    "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
 }
+
+
+def instant(text, label: str) -> str:
+    """'YYYY-MM-DD HH:MM' as typed, as an ISO instant in this machine's zone."""
+    t = str(text or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}", t):
+        raise ValueError(f"{label} is a date and a time, YYYY-MM-DD HH:MM.")
+    try:
+        return datetime.datetime.fromisoformat(t.replace("T", " ")).astimezone().isoformat()
+    except ValueError:
+        raise ValueError(f"{label} is a date and a time, YYYY-MM-DD HH:MM.") from None
+
+
+def _detail_row(action: str, values: dict, rid) -> tuple[str, str, dict]:
+    """A detail row added or changed (spec.DETAIL_ROWS): each value checked."""
+    v = dict(values or {})
+    rid = quote(str(rid if rid is not None else ""), safe="")
+    if not rid:
+        raise ValueError("not an action a tab may take")
+    body: dict = {}
+    if action == "counter_press.update":
+        if v.get("pressed_at"):
+            body["pressed_at"] = instant(v["pressed_at"], "When")
+        if v.get("delta") not in (None, ""):
+            try:
+                body["delta"] = int(float(v["delta"]))
+            except (TypeError, ValueError):
+                raise ValueError("Count is a whole number.") from None
+        if "label" in v:
+            body["label"] = " ".join(str(v.get("label") or "").split())[:200]
+        return "PATCH", f"/counter_presses/{rid}", body
+    for key, label in (("start_time", "Started"), ("end_time", "Ended")):
+        if v.get(key):
+            body[key] = instant(v[key], label)
+    if "notes" in v:
+        body["notes"] = str(v.get("notes") or "")[:2000]
+    if body.get("start_time") and body.get("end_time") and body["end_time"] < body["start_time"]:
+        raise ValueError("It ends before it starts.")
+    if action == "timer_session.create":
+        if not body.get("start_time"):
+            raise ValueError("A session needs when it started.")
+        return "POST", f"/timers/{rid}/sessions", body
+    return "PATCH", f"/timer_sessions/{rid}", body
 
 
 def request_for(tab: str, action: str, values: dict | None = None,
@@ -56,6 +100,10 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PATCH", f"/tabs/{t}/rows/{rid}", {"data": values}
     if action == "rows.delete" and rid:
         return "DELETE", f"/tabs/{t}/rows/{rid}", None
+    if action in ("timer_session.create", "timer_session.update", "counter_press.update"):
+        return _detail_row(action, values, rid)
+    if action == "timer_session.split" and rid:
+        return "POST", f"/timer_sessions/{rid}/split", {}
     if action in DELETE_ROUTES and rid:
         return "DELETE", f"{DELETE_ROUTES[action]}/{rid}", None
     if action == "todo.create":

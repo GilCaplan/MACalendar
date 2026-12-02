@@ -1,0 +1,117 @@
+"""A timer's sessions on the Mac, by real clicks: opened from the card, one
+added by hand, edited, split, and deleted after a Yes (No keeps it).
+Invented timers, the Flask test client."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import Qt, QTimer  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton  # noqa: E402
+
+from assistant.calendar_ui.playground import blocks  # noqa: E402
+from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
+from assistant.playground.client import TabClient  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def api(fresh_calendar):
+    from assistant.api.server import create_app
+    return create_app().test_client()
+
+
+@pytest.fixture
+def tabs(api):
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    return TabClient(transport=go)
+
+
+def click(w):
+    QApplication.processEvents()
+    QTest.mouseClick(w, Qt.MouseButton.LeftButton)
+
+
+def later(fn):
+    """Run once a modal box is up (it blocks the click that opened it)."""
+    QTimer.singleShot(0, fn)
+
+
+def fill_and_save(dlg_host, values: dict):
+    def go():
+        dlg = dlg_host.edit_dialog
+        if dlg is None:
+            QTimer.singleShot(20, go)
+            return
+        for key, text in values.items():
+            dlg.inputs[key].clear()
+            QTest.keyClicks(dlg.inputs[key], text)
+        dlg.accept()
+    later(go)
+
+
+def answer(host, which):
+    def go():
+        if host.confirm_box is None:
+            QTimer.singleShot(20, go)
+            return
+        click(host.confirm_box.button(which))
+    later(go)
+
+
+def visible(dlg, cls, name):
+    return [w for w in dlg.findChildren(cls, name) if w.isVisibleTo(dlg)]
+
+
+def test_sessions_added_edited_split_and_deleted_by_clicking(qapp, api, tabs):
+    tabs.act("timer", "timer.create", {"title": "Reading"})
+    p = TabPanel("timer", "Timer", tabs, sync=True)
+    p.resize(700, 900)
+    p.show()
+    p.reload()
+    click(p.findChild(QPushButton, "pg_card_detail_sessions"))
+    cards = next(c for c in p.findChildren(blocks.Cards) if getattr(c, "detail_dialog", None))
+    dlg = cards.detail_dialog
+
+    fill_and_save(dlg, {"start_time": "2030-05-01 09:00", "end_time": "2030-05-01 11:00", "notes": "first"})
+    click(visible(dlg, QPushButton, "pg_detail_add")[0])
+    assert [w.text() for w in visible(dlg, QLabel, "pg_detail_minutes")] == ["120"]
+
+    fill_and_save(dlg, {"end_time": "2030-05-01 10:00"})
+    click(visible(dlg, QPushButton, "pg_detail_edit")[0])
+    assert [w.text() for w in visible(dlg, QLabel, "pg_detail_minutes")] == ["60"]
+
+    click(visible(dlg, QPushButton, "pg_detail_timer_session.split")[0])
+    assert sorted(w.text() for w in visible(dlg, QLabel, "pg_detail_minutes")) == ["30", "30"]
+
+    answer(dlg, QMessageBox.StandardButton.No)
+    click(visible(dlg, QPushButton, "pg_detail_timer_session.delete")[0])
+    assert len(visible(dlg, QLabel, "pg_detail_minutes")) == 2
+    answer(dlg, QMessageBox.StandardButton.Yes)
+    click(visible(dlg, QPushButton, "pg_detail_timer_session.delete")[0])
+    assert len(visible(dlg, QLabel, "pg_detail_minutes")) == 1
+    t = api.get("/timers").get_json()["timers"][0]["id"]
+    assert len(api.get(f"/timers/{t}/sessions").get_json()["sessions"]) == 1
+    dlg.close()
+
+
+def test_a_card_is_drawn_in_its_items_colour(qapp, api, tabs):
+    tabs.act("timer", "timer.create", {"title": "Reading"})
+    t = api.get("/timers").get_json()["timers"][0]["id"]
+    api.patch(f"/timers/{t}", json={"color": "#12ab34"})
+    p = TabPanel("timer", "Timer", tabs, sync=True)
+    p.show()
+    p.reload()
+    from PyQt6.QtWidgets import QFrame
+    card = p.findChildren(QFrame, "pg_card")[0]
+    assert "border-left: 4px solid #12ab34" in card.styleSheet()

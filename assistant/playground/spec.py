@@ -95,7 +95,7 @@ for _src, (_del, _) in DELETE_ACTIONS.items():
 #: item actions a renderer asks a Yes for first: they take something off the
 #: calendar, settle money, or delete (every delete, No by default)
 CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout",
-                   *sorted({a for a, _ in DELETE_ACTIONS.values()}))
+                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
 #: Types: text, number, bool, choice, date, colour (#rrggbb). Nothing here deletes.
@@ -133,6 +133,28 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
     },
     "jude_chats": {"messages": ("Conversation", {"who": ("text", "Who"), "text": ("text", "Said")})},
 }
+#: what a detail list's ROWS may do (a detail row is one thing of the item:
+#: a timer's session, a counter's press), per source and detail: Add (the
+#: action and its inputs, (key, type, label); the item's id goes with it),
+#: Edit (the save action and each key's (type, label, choices)), Split and
+#: Delete (asked first). Types: text, number, datetime (YYYY-MM-DD HH:MM).
+DETAIL_ROWS: dict[str, dict[str, dict]] = {
+    "timers": {"sessions": {
+        "add": ("timer_session.create", (("start_time", "datetime", "Started"), ("end_time", "datetime", "Ended"),
+                                         ("notes", "text", "Notes"))),
+        "edit": ("timer_session.update", {"start_time": ("datetime", "Started", ()),
+                                          "end_time": ("datetime", "Ended", ()), "notes": ("text", "Notes", ())}),
+        "split": "timer_session.split", "delete": "timer_session.delete"}},
+    "counters": {"presses": {
+        "edit": ("counter_press.update", {"pressed_at": ("datetime", "When", ()), "delta": ("number", "Count", ()),
+                                          "label": ("text", "Note", ())}),
+        "delete": "counter_press.delete"}},
+}
+DETAILS["counters"]["presses"] = ("Presses", {"when": ("text", "When"), "delta": ("count", "Count"),
+                                              "label": ("text", "Note"), "amount": ("money", "Worth")})
+DETAIL_ACTIONS = tuple(dict.fromkeys(
+    a for per in DETAIL_ROWS.values() for d in per.values()
+    for a in (d.get("add", ("",))[0], d.get("edit", ("",))[0], d.get("split", ""), d.get("delete", "")) if a))
 #: sources whose item can be PREVIEWED on a date and then APPLIED (the
 #: `apply` block): source -> (preview action, apply action)
 APPLY_SOURCES: dict[str, tuple[str, str]] = {"plans": ("plan.preview", "plan.apply")}
@@ -183,7 +205,8 @@ ACTIONS = tuple(dict.fromkeys((
            *(e["save"] for e in ITEM_FIELDS.values()),
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
-           *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), "block.query")))
+           *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), *DETAIL_ACTIONS,
+           "block.query")))
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
 ADD_ACTIONS = ("rows.add", *ADD_INPUTS)
