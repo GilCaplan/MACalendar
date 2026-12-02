@@ -218,10 +218,15 @@ def test_the_registry_is_one_class_per_block():
 
 def test_the_reading_blocks_draw_and_a_day_is_marked_by_clicking_it(qapp, api, tabs):
     from tests.unit.test_tab_blocks_reading import PHRASES, SPENDING, TODAY, WALKS
+    from PyQt6.QtWidgets import QToolButton
     p = panel_for(WALKS, api, tabs)
+    assert not p.findChild(QPushButton, f"pg_day_{TODAY.isoformat()}").isVisibleTo(p)   # one line until opened
+    click(p.findChild(QToolButton, "pg_marks_toggle"))
     today = p.findChild(QPushButton, f"pg_day_{TODAY.isoformat()}")
+    assert today.isVisibleTo(p) and today.text() == (TODAY.strftime("%b ") if TODAY.day == 1 else "") + str(TODAY.day)
     click(today)
     assert p.findChild(QLabel, "pg_streak").text() == "Walked · 1 day in a row"
+    click(p.findChild(QToolButton, "pg_marks_toggle"))                  # a redraw starts closed: open it
     click(p.findChild(QPushButton, f"pg_day_{TODAY.isoformat()}"))     # and off again
     assert api.get("/tabs/walks/rows").get_json()["rows"] == []
 
@@ -265,3 +270,32 @@ def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs
     click(p.findChild(QPushButton, "pg_card_todo.toggle"))                # the open tasks are cards now
     done = api.get("/todos?list=all&include_completed=true").get_json()
     assert [(t["title"], bool(t["completed"])) for t in done] == [("Return the library book", True)]
+
+
+def test_marked_days_sit_under_their_weekday_and_the_i_explains(qapp, api, tabs):
+    import datetime
+
+    from PyQt6.QtWidgets import QGridLayout, QToolButton
+
+    from tests.unit.test_tab_blocks_reading import TODAY, WALKS
+    p = panel_for(WALKS, api, tabs)
+    assert "Tap a day" in p.findChild(QToolButton, "pg_marks_info").toolTip()
+    grid = next(g for g in p.findChildren(QGridLayout) if g.indexOf(p.findChild(QPushButton, f"pg_day_{TODAY}")) >= 0)
+    heads = [grid.itemAtPosition(0, c).widget().text() for c in range(7)]
+    assert heads == ["S", "M", "T", "W", "T", "F", "S"]                 # the week starts on Sunday here
+    for k in range(10):
+        day = TODAY - datetime.timedelta(days=k)
+        at = grid.getItemPosition(grid.indexOf(p.findChild(QPushButton, f"pg_day_{day}")))
+        assert at[1] == (day.weekday() + 1) % 7, (day, at)              # Sunday column 0
+
+
+def test_a_reading_tab_ends_with_back_to_top(qapp, api, tabs):
+    from assistant.calendar_ui.playground.panel import is_long
+    from tests.unit.test_tab_blocks_reading import PHRASES, WALKS
+    assert is_long(PHRASES) and not is_long(WALKS)
+    p = panel_for(PHRASES, api, tabs)
+    btn = p.findChild(QPushButton, "pg_back_to_top")
+    p._scroll.verticalScrollBar().setMaximum(500)
+    p._scroll.verticalScrollBar().setValue(300)
+    click(btn)
+    assert p._scroll.verticalScrollBar().value() == 0

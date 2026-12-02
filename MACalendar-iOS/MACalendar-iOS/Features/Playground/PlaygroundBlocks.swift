@@ -361,36 +361,106 @@ struct PlayTextPair: View {
 /// A square per day, filled when it is done; a tap marks or unmarks it.
 struct PlayDayMarks: View {
     let ctx: PlayBlockContext
+    @State private var expanded: Bool?
+    @State private var explaining = false
+
+    private static let iso: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    /// The days laid out under their weekday: blanks before the first so each
+    /// column is one weekday, the week starting where the calendar's does.
+    private func weeks(_ days: [PlayValue]) -> [[PlayValue?]] {
+        guard let first = days.first, let date = Self.iso.date(from: first["date"].string) else { return [] }
+        let weekday = Calendar(identifier: .gregorian).component(.weekday, from: date)   // 1 = Sunday
+        let mondayFirst = ctx.data["week_starts"].string == "monday"
+        let lead = mondayFirst ? (weekday + 5) % 7 : weekday - 1
+        var cells: [PlayValue?] = Array(repeating: nil, count: lead) + days.map { Optional($0) }
+        while cells.count % 7 != 0 { cells.append(nil) }
+        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
+    }
+
     var body: some View {
         let days = ctx.data["days"].array
         let streak = Int(ctx.data["streak"].number ?? 0)
         let today = ctx.data["today"].string
+        let open = expanded ?? ctx.block["open"].bool
+        let heads = ctx.data["week_starts"].string == "monday"
+            ? ["M", "T", "W", "T", "F", "S", "S"] : ["S", "M", "T", "W", "T", "F", "S"]
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: [ctx.block["label"].string, "\(streak) day\(streak == 1 ? "" : "s") in a row"]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.subheadline)
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 5), count: 7), alignment: .leading,
-                      spacing: 5) {
-                ForEach(Array(days.enumerated()), id: \.offset) { _, d in
-                    let done = d["done"].bool
-                    Button {
-                        if done, !d["row"].string.isEmpty {
-                            ctx.act("rows.delete", [:], d["row"].string)
-                        } else {
-                            ctx.act("rows.add", [ctx.block["field"].string: d["date"].string], nil)
-                        }
-                    } label: {
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(done ? Color.accentColor : Color(.systemGray5))
-                            .overlay(RoundedRectangle(cornerRadius: 4)
-                                .stroke(Color.accentColor, lineWidth: d["date"].string == today ? 2 : 0))
-                            .frame(width: 26, height: 26)
+            HStack(spacing: 8) {
+                Button { withAnimation { expanded = !open } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold))
+                        Image(systemName: streak > 0 ? "flame.fill" : "flame").foregroundColor(.orange)
+                        Text(verbatim: [ctx.block["label"].string,
+                                        "\(streak) day\(streak == 1 ? "" : "s") in a row"]
+                                .filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.subheadline.weight(.medium))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: d["date"].string + (done ? ", done" : "")))
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pg-marks-toggle")
+                Spacer()
+                Button { explaining.toggle() } label: { Image(systemName: "info.circle") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("How this works")
+                    .alert("How this works", isPresented: $explaining) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text(verbatim: ctx.data["info"].string)
+                    }
+            }
+            if open {
+                VStack(spacing: 4) {
+                    HStack(spacing: 4) {
+                        ForEach(Array(heads.enumerated()), id: \.offset) { _, h in
+                            Text(verbatim: h).font(.caption2.weight(.semibold)).foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    ForEach(Array(weeks(days).enumerated()), id: \.offset) { _, week in
+                        HStack(spacing: 4) {
+                            ForEach(Array(week.enumerated()), id: \.offset) { _, cell in
+                                if let d = cell { dayCell(d, today: today) }
+                                else { Color.clear.frame(maxWidth: .infinity).frame(height: 34) }
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 2)
             }
         }
+    }
+
+    @ViewBuilder
+    private func dayCell(_ d: PlayValue, today: String) -> some View {
+        let done = d["done"].bool
+        let date = d["date"].string
+        let dayNum = String(Int(date.suffix(2)) ?? 0)
+        let firstOfMonth = date.hasSuffix("-01")
+        Button {
+            if done, !d["row"].string.isEmpty {
+                ctx.act("rows.delete", [:], d["row"].string)
+            } else {
+                ctx.act("rows.add", [ctx.block["field"].string: date], nil)
+            }
+        } label: {
+            VStack(spacing: 0) {
+                if firstOfMonth, let dt = Self.iso.date(from: date) {
+                    Text(dt, format: .dateTime.month(.abbreviated)).font(.system(size: 8, weight: .semibold))
+                }
+                Text(verbatim: dayNum).font(.caption.monospacedDigit())
+            }
+            .foregroundColor(done ? .white : .primary)
+            .frame(maxWidth: .infinity).frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 6).fill(done ? Color.accentColor : Color(.systemGray5)))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: date == today ? 2 : 0))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: date + (done ? ", done" : "")))
     }
 }
 

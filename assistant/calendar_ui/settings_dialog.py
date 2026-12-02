@@ -604,7 +604,8 @@ def open_settings(self) -> None:
         _cb = QCheckBox(f"Show {_f.label} tab")
         _cb.setObjectName(f"tab_cb_{_f.name}")
         _cb.setChecked(_f.visible())
-        tabs.addWidget(_cb)
+        if _f.name != "account":                 # Account goes last, after your own tabs
+            tabs.addWidget(_cb)
         tab_boxes[_f.name] = _cb
 
     # The person's own tabs, from the last listing, each with its switch:
@@ -617,6 +618,8 @@ def open_settings(self) -> None:
         _cb.setChecked(_on)
         tabs.addWidget(_cb)
         custom_boxes[_name] = (_cb, _on)
+    if "account" in tab_boxes:
+        tabs.addWidget(tab_boxes["account"])
 
     def _tab_shown(name: str) -> bool:
         cb = tab_boxes.get(name)

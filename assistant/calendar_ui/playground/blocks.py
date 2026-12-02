@@ -399,34 +399,80 @@ class TextPair(BlockView):
 
 @block("day_marks")
 class DayMarks(BlockView):
-    """A square per day, filled when it is done; a click marks or unmarks it."""
+    """One line (the run), opening to the days under their weekday, each with
+    its date, filled when done; a click marks or unmarks it. The "i" says how
+    it works (the block's `info`, else the server's default)."""
 
     def build(self):
-        from PyQt6.QtWidgets import QGridLayout
-        top = plain(self.spec.get("label") or "")
+        import datetime
+
+        from PyQt6.QtWidgets import QGridLayout, QMessageBox, QToolButton, QWidget
+        head = QHBoxLayout()
         streak = self.data.get("streak", 0)
-        top.setText(" · ".join(p for p in (self.spec.get("label") or "",
-                                           f"{streak} day{'s' if streak != 1 else ''} in a row") if p))
+        self.toggle = QToolButton()
+        self.toggle.setObjectName("pg_marks_toggle")
+        self.toggle.setCheckable(True)
+        self.toggle.setChecked(bool(self.spec.get("open")))
+        self.toggle.setArrowType(Qt.ArrowType.DownArrow if self.toggle.isChecked() else Qt.ArrowType.RightArrow)
+        self.toggle.setStyleSheet("QToolButton { border: none; }")
+        self.toggle.setToolTip("Show the days")
+        head.addWidget(self.toggle)
+        top = plain(" · ".join(p for p in (self.spec.get("label") or "",
+                                           f"{streak} day{'s' if streak != 1 else ''} in a row") if p), wrap=False)
         top.setObjectName("pg_streak")
-        self.lay.addWidget(top)
-        grid = QGridLayout()
+        top.setStyleSheet("font-weight: 600;")
+        head.addWidget(top)
+        head.addStretch(1)
+        info = QToolButton()
+        info.setObjectName("pg_marks_info")
+        info.setText("i")
+        info.setToolTip(str(self.data.get("info") or ""))
+        info.setStyleSheet("QToolButton { border: 1px solid gray; border-radius: 9px; min-width: 16px; "
+                           "max-width: 16px; min-height: 16px; max-height: 16px; font-weight: 700; }")
+        info.clicked.connect(lambda _=False: QMessageBox.information(self, "How this works",
+                                                                     str(self.data.get("info") or "")))
+        head.addWidget(info)
+        self.lay.addLayout(head)
+
+        self.grid_box = QWidget()
+        grid = QGridLayout(self.grid_box)
+        grid.setContentsMargins(0, 4, 0, 0)
         grid.setSpacing(4)
+        monday = self.data.get("week_starts") == "monday"
+        heads = ["M", "T", "W", "T", "F", "S", "S"] if monday else ["S", "M", "T", "W", "T", "F", "S"]
+        for c, h in enumerate(heads):
+            lab = plain(h, wrap=False)
+            lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lab.setStyleSheet("color: gray; font-size: 10px; font-weight: 600;")
+            grid.addWidget(lab, 0, c)
         days = self.data.get("days") or []
+        lead = 0
+        if days:
+            wd = datetime.date.fromisoformat(days[0]["date"]).weekday()      # Monday = 0
+            lead = wd if monday else (wd + 1) % 7
         accent = _styles.BLUE
         empty = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
         for i, d in enumerate(days):
-            b = QPushButton()
+            k = lead + i
+            day = datetime.date.fromisoformat(d["date"])
+            b = QPushButton((day.strftime("%b ") if day.day == 1 else "") + str(day.day))
             b.setObjectName(f"pg_day_{d['date']}")
-            b.setFixedSize(22, 22)
-            b.setToolTip(d["date"] + (" — done" if d.get("done") else ""))
+            b.setFixedSize(40, 26)
+            b.setToolTip(day.strftime("%A %d %B") + (" - done" if d.get("done") else ""))
             ring = f"border: 2px solid {accent};" if d["date"] == self.data.get("today") else "border: none;"
-            b.setStyleSheet(f"background: {accent if d.get('done') else empty}; border-radius: 4px; {ring}")
+            colour = "color: white;" if d.get("done") else ""
+            b.setStyleSheet(f"background: {accent if d.get('done') else empty}; border-radius: 5px; "
+                            f"font-size: 11px; {colour} {ring}")
             b.clicked.connect(lambda _=False, d=d: self._toggle(d))
-            grid.addWidget(b, i // 7, i % 7)
+            grid.addWidget(b, 1 + k // 7, k % 7)
         row = QHBoxLayout()
-        row.addLayout(grid)
+        row.addWidget(self.grid_box)
         row.addStretch(1)
         self.lay.addLayout(row)
+        self.grid_box.setVisible(self.toggle.isChecked())
+        self.toggle.toggled.connect(self.grid_box.setVisible)
+        self.toggle.toggled.connect(lambda on: self.toggle.setArrowType(
+            Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow))
 
     def _toggle(self, d: dict):
         if d.get("done") and d.get("row"):

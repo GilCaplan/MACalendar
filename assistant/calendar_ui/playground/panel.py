@@ -22,6 +22,13 @@ from assistant.playground.client import TabError
 logger = logging.getLogger(__name__)
 
 
+def is_long(tab: dict) -> bool:
+    """A tab long enough to want a way back up: a text to read, or many
+    blocks (the phone's `PlaygroundTabView.isLong` says the same)."""
+    b = [x for x in tab.get("blocks") or [] if isinstance(x, dict)]
+    return len(b) >= 6 or any(x.get("type") == "text_pair" for x in b)
+
+
 def described(name: str, label: str) -> type:
     """A built-in tab whose hand-built Mac screen RETIRED (catalog.RETIRED):
     a panel the window builds like any other (`create`), drawing the shipped
@@ -187,4 +194,9 @@ class TabPanel(FeaturePanel):
                 logger.exception("tab %s: a block failed to draw", self.feature_name)
                 w = blocks.unknown(spec, ctx)
             self._lay.addWidget(w)
+        if is_long(tab):                       # a day's reading ends with the way back up
+            top = QPushButton("Back to top")
+            top.setObjectName("pg_back_to_top")
+            top.clicked.connect(lambda _=False: self._scroll.verticalScrollBar().setValue(0))
+            self._lay.addWidget(top)
         self._lay.addStretch(1)

@@ -293,8 +293,19 @@ class Sidebar(QWidget):
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setFixedHeight(32)
         btn.setIconSize(QSize(18, 18))
-        self._nav.addWidget(btn)
+        last = getattr(self, "_last_row", None)
+        if last is not None and self._nav.indexOf(last) >= 0:
+            self._nav.insertWidget(self._nav.indexOf(last), btn)    # a new row goes above it
+        else:
+            self._nav.addWidget(btn)
         return btn
+
+    def keep_last(self, btn: QPushButton) -> None:
+        """This row stays the last one, rows added later (a tab of your own)
+        going above it: Account always ends the list (Gil, 2026-12-02)."""
+        self._last_row = btn
+        self._nav.removeWidget(btn)
+        self._nav.addWidget(btn)
 
     @staticmethod
     def nav_icon(glyph: str, color: str) -> QIcon:

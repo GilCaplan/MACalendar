@@ -590,6 +590,10 @@ class DayMarks(_Block):
     field: str
     days: int = 28
     label: str = ""
+    #: shown behind the block's "i": how the marks work (a default says it)
+    info: str = ""
+    #: drawn open; by default it is one line (the run) that opens to the grid
+    open: bool = False
 
     @field_validator("days")
     @classmethod
@@ -600,6 +604,11 @@ class DayMarks(_Block):
     @classmethod
     def _l(cls, v):
         return _line(v, 60)
+
+    @field_validator("info")
+    @classmethod
+    def _i(cls, v):
+        return _line(v, 400)
 
     def check(self, types):
         _needs(types, self.field, ("date",), "day_marks")

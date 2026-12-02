@@ -916,6 +916,9 @@ class CalendarWindow(QMainWindow):
             if feature is not None and not feature.pinned:
                 btn.setVisible(feature.visible())
             setattr(self, f"_view_btn_{mode}", btn)
+        account = getattr(self, "_view_btn_account", None)
+        if account is not None:
+            self._sidebar.keep_last(account)
 
     def _update_theme_btn(self) -> None:
         # Show the icon for what the mode will switch TO — drawn, like the gear
