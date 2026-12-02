@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollAre
 
 from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.playground import blocks
+from assistant.calendar_ui.scrollbars import own_scrollbars
 from assistant.playground.client import TabError
 
 logger = logging.getLogger(__name__)
@@ -75,7 +76,8 @@ class TabPanel(FeaturePanel):
         self._note.setWordWrap(True)
         self._note.hide()
         outer.addWidget(self._note)
-        scroll = QScrollArea()
+        # own scrollbars: the Back to top button reads the vertical one (scrollbars.py)
+        scroll = own_scrollbars(QScrollArea())
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._body = QWidget()
