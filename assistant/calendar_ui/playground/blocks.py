@@ -744,3 +744,78 @@ class ListEditor(BlockView):
         body = self._copy(it.get("body") or {})
         body[self._list] = self.entries()
         return self.ctx.ask(self._save_action, body, it.get("id"), reload=True) is not None
+
+
+@block("query_table")
+class QueryTable(BlockView):
+    """Groups by fixed queries: a group-by picker, a picker per dimension the
+    block allows, and per group its count, its measure and a bar. A change of
+    pick asks the server again (the named read `block.query`)."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QGridLayout
+        self.bar = QHBoxLayout()
+        self.lay.addLayout(self.bar)
+        self.grid = QGridLayout()
+        self.lay.addLayout(self.grid)
+        self._draw(self.data)
+
+    def _draw(self, data: dict):
+        self.data = data or {}
+        # a redraw comes from a picker's own signal: off screen now, deleted later
+        for lay in (self.bar, self.grid):
+            while lay.count():
+                w = lay.takeAt(0).widget()
+                if w is not None:
+                    w.blockSignals(True)
+                    w.hide()
+                    w.deleteLater()
+        self.by = QComboBox()
+        self.by.setObjectName("pg_q_group_by")
+        dims = [str(d) for d in self.data.get("dimensions") or []]
+        self.by.addItems(dims)
+        if self.data.get("group_by") in dims:
+            self.by.setCurrentText(self.data["group_by"])
+        self.bar.addWidget(plain("By", wrap=False))
+        self.bar.addWidget(self.by)
+        self.picks: dict[str, QComboBox] = {}
+        where = self.data.get("where") or {}
+        for dim, values in (self.data.get("options") or {}).items():
+            box = QComboBox()
+            box.setObjectName(f"pg_q_pick_{dim}")
+            box.addItem(f"every {dim}", "")
+            for v in values:
+                box.addItem(str(v), str(v))
+            i = box.findData(str(where.get(dim, "")))
+            box.setCurrentIndex(max(i, 0))
+            box.currentIndexChanged.connect(lambda _i: self.requery())
+            self.picks[dim] = box
+            self.bar.addWidget(box)
+        self.by.currentTextChanged.connect(lambda _t: self.requery())
+        self.bar.addStretch(1)
+        measure = str(self.data.get("measure") or "lines")
+        groups = self.data.get("groups") or []
+        value = (lambda g: g.get("sum", 0)) if measure == "lines" else (lambda g: g.get("count", 0))
+        top = max((value(g) for g in groups), default=0) or 1
+        for r, g in enumerate(groups):
+            name = plain(str(g.get("key") or "(none)"), wrap=False)
+            num = plain(f"{value(g):,}", wrap=False)
+            num.setObjectName("pg_q_value")
+            self.grid.addWidget(name, r, 0)
+            self.grid.addWidget(num, r, 1)
+            bar = QFrame()
+            bar.setFixedHeight(10)
+            bar.setFixedWidth(max(2, int(200 * value(g) / top)))
+            bar.setStyleSheet(f"background: {_styles.BLUE}; border-radius: 3px;")
+            self.grid.addWidget(bar, r, 2)
+        if not groups:
+            self.grid.addWidget(plain("Nothing matches."), 0, 0)
+
+    def requery(self):
+        if self.ctx.ask is None:
+            return
+        values = {"group_by": self.by.currentText(),
+                  "where": {d: b.currentData() for d, b in self.picks.items() if b.currentData()}}
+        got = self.ctx.ask("block.query", values, self.spec.get("id") or "")
+        if got is not None:
+            self._draw(got)

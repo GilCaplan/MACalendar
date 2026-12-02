@@ -10,6 +10,8 @@ nothing a description says is ever run: it is validated data.
     GET    /tabs/<name>/view             the description AND what each block reads, in one answer
                                          (what a renderer draws, and what a phone caches offline);
                                          a built-in's shipped description too (`catalog.py`)
+    POST   /tabs/<name>/blocks/<id>/query  a query_table re-read with the group-by and picks chosen
+                                         on screen (fixed queries; only the block's own dimensions)
     GET    /tabs/<name>/rows             its records
     POST   /tabs/<name>/rows             add one (checked against the tab's fields)
     PATCH  /tabs/<name>/rows/<id>        change some of its values
@@ -26,7 +28,7 @@ from flask import jsonify, request
 from pydantic import ValidationError
 
 from assistant.db import get_db
-from assistant.playground.spec import EDITABLE, SOURCE_KEYS, TabSpec, check_row
+from assistant.playground.spec import EDITABLE, QUERY_SOURCES, SOURCE_KEYS, TabSpec, check_row
 
 
 def _err(msg: str, code: int = 400):
@@ -175,10 +177,20 @@ def _list_editor(db, spec, b) -> dict:
             "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show]}
 
 
+def _query_table(db, spec, b, group_by: str | None = None, where: dict | None = None) -> dict:
+    """Groups by the fixed queries of the block's source, by the block's own
+    group_by unless the screen picked another; `where` only on its picks."""
+    from assistant.playground import atlas
+    got = atlas.query(group_by or b.group_by, {k: v for k, v in (where or {}).items() if k in b.picks})
+    got["options"] = {k: v for k, v in got["options"].items() if k in b.picks}
+    return {**got, "measure": b.measure, "dimensions": list(QUERY_SOURCES[b.source]["dimensions"])}
+
+
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, form, button).
 RESOLVERS = {"list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
-             "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor}
+             "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
+             "query_table": _query_table}
 
 
 def view(db, spec: TabSpec) -> dict:
@@ -234,6 +246,25 @@ def register(app) -> None:
         db = get_db()
         spec = catalog.find(db, name)       # a built-in's shipped file, or the user's row
         return jsonify(view(db, spec)) if spec else _err("no such tab", 404)
+
+    @app.post("/tabs/<name>/blocks/<block_id>/query")
+    def tabs_block_query(name: str, block_id: str):
+        # A query table re-read with what was picked on screen. Only the
+        # block's own dimensions; the queries themselves are fixed.
+        from assistant.playground import catalog
+        spec = catalog.find(get_db(), name)
+        b = next((x for x in (spec.blocks if spec else []) if x.type == "query_table" and x.id == block_id), None)
+        if b is None:
+            return _err("no such table", 404)
+        body = _body()
+        group_by = str(body.get("group_by") or b.group_by)
+        if group_by not in QUERY_SOURCES[b.source]["dimensions"]:
+            return _err("that is not something this table groups by")
+        where = body.get("where") if isinstance(body.get("where"), dict) else {}
+        try:
+            return jsonify(_query_table(get_db(), spec, b, group_by, where))
+        except ValueError as e:
+            return _err(str(e))
 
     @app.get("/tabs/<name>/rows")
     def tabs_rows(name: str):

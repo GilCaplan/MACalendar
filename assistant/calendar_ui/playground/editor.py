@@ -59,10 +59,14 @@ CHOICES = {
     ("cards", "source"): tuple(_spec.SOURCE_KEYS),
     ("apply", "source"): tuple(_spec.APPLY_SOURCES),
     ("list_editor", "source"): tuple(_spec.EDITABLE),
+    ("query_table", "source"): tuple(_spec.QUERY_SOURCES),
+    ("query_table", "group_by"): _spec.QUERY_SOURCES["code_files"]["dimensions"],
+    ("query_table", "measure"): _spec.QUERY_SOURCES["code_files"]["measures"],
 }
 #: list properties whose items come from a fixed set: ticked, not typed
 MULTI = {("list", "actions"): _spec.ROW_ACTIONS,
-         ("cards", "actions"): tuple(a for acts in _spec.ITEM_ACTIONS.values() for a in acts)}
+         ("cards", "actions"): tuple(a for acts in _spec.ITEM_ACTIONS.values() for a in acts),
+         ("query_table", "picks"): _spec.QUERY_SOURCES["code_files"]["dimensions"]}
 #: list properties that name keys of the block's own app source (spec.SOURCE_KEYS)
 SOURCE_LISTS = {("cards", "show"), ("list_editor", "show")}
 #: properties that name ONE of the tab's fields: picked from them, not typed

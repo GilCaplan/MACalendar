@@ -37,6 +37,7 @@ enum PlayBlocks {
         "cards": { AnyView(PlayCards(ctx: $0)) },
         "apply": { AnyView(PlayApply(ctx: $0)) },
         "list_editor": { AnyView(PlayListEditor(ctx: $0)) },
+        "query_table": { AnyView(PlayQueryTable(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -640,6 +641,60 @@ struct PlayEntrySheet: View {
                 }
             }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+/// Groups by fixed queries: a group-by picker, a picker per dimension the
+/// block allows, a bar per group. A pick asks the Mac again (`block.query`);
+/// away, the last groups read stay.
+struct PlayQueryTable: View {
+    let ctx: PlayBlockContext
+    @State private var shown: PlayValue?
+    @State private var groupBy = ""
+    @State private var picks: [String: String] = [:]
+
+    private var data: PlayValue { shown ?? ctx.data }
+
+    private func requery() {
+        Task {
+            if let got = await ctx.ask("block.query",
+                                       ["group_by": groupBy, "where": picks.filter { !$0.value.isEmpty }],
+                                       ctx.block["id"].string, false) {
+                shown = got
+            }
+        }
+    }
+
+    var body: some View {
+        let groups = data["groups"].array
+        let byLines = data["measure"].string != "files"
+        let value: (PlayValue) -> Double = { byLines ? ($0["sum"].number ?? 0) : ($0["count"].number ?? 0) }
+        let top = max(groups.map(value).max() ?? 0, 1)
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(selection: Binding(get: { groupBy.isEmpty ? data["group_by"].string : groupBy },
+                                      set: { groupBy = $0; requery() })) {
+                ForEach(data["dimensions"].array.map(\.string), id: \.self) { Text(verbatim: $0).tag($0) }
+            } label: { Text("By") }
+            ForEach(data["options"].object.keys.sorted(), id: \.self) { dim in
+                Picker(selection: Binding(get: { picks[dim] ?? "" }, set: { picks[dim] = $0; requery() })) {
+                    Text(verbatim: "every \(dim)").tag("")
+                    ForEach(data["options"][dim].array.map(\.string), id: \.self) { Text(verbatim: $0).tag($0) }
+                } label: { Text(verbatim: dim) }
+            }
+            if groups.isEmpty { Text("Nothing matches.").foregroundColor(.secondary) }
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+                HStack {
+                    Text(verbatim: g["key"].string.isEmpty ? "(none)" : g["key"].string)
+                        .frame(width: 110, alignment: .leading)
+                    Text(verbatim: String(Int(value(g)))).monospacedDigit().frame(width: 70, alignment: .trailing)
+                    GeometryReader { geo in
+                        RoundedRectangle(cornerRadius: 3).fill(Color.accentColor)
+                            .frame(width: max(2, geo.size.width * value(g) / top), height: 10)
+                    }
+                    .frame(height: 10)
+                }
+            }
         }
     }
 }

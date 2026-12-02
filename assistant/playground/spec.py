@@ -59,10 +59,17 @@ EDITABLE: dict[str, dict] = {
         "title": ("text", "Title"), "category": ("text", "Category"), "location": ("text", "Location"),
         "notes": ("text", "Notes"), "also_todo": ("bool", "Also a to-do")}},
 }
+#: sources a `query_table` sums by fixed queries: the dimensions it groups and
+#: filters by, and what a group can measure (`playground/atlas.py` for code)
+QUERY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
+    "code_files": {"dimensions": ("platform", "layer", "feature", "language", "category"),
+                   "measures": ("lines", "files")},
+}
 #: What a block may DO. Nothing outside a tab's own rows is deleted.
 ACTIONS = ("rows.add", "rows.update", "rows.delete", "todo.create", "todo.toggle",
            "timer.create", "counter.create", *(a for acts in ITEM_ACTIONS.values() for a in acts),
-           *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()))
+           *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
+           "block.query")
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
 ADD_ACTIONS = ("rows.add", "todo.create", "timer.create", "counter.create")
@@ -394,12 +401,44 @@ class ListEditor(_Block):
         return self
 
 
+class QueryTable(_Block):
+    """A source summed in groups by fixed queries (QUERY_SOURCES): grouped by
+    one dimension, filtered by a value picked on screen for each dimension in
+    `picks`, measured in `measure`, with a bar per group. No query, column or
+    path is ever written in a description: only these names."""
+    type: Literal["query_table"]
+    source: str
+    group_by: str
+    measure: str = ""
+    picks: list[str] = []
+
+    @field_validator("source")
+    @classmethod
+    def _s(cls, v):
+        if v not in QUERY_SOURCES:
+            raise ValueError(f"a query table reads one of: {', '.join(QUERY_SOURCES)}")
+        return v
+
+    @model_validator(mode="after")
+    def _fits(self):
+        q = QUERY_SOURCES[self.source]
+        if not self.id:
+            raise ValueError("a query table needs an id (the screen asks for it again by it)")
+        if self.group_by not in q["dimensions"] or any(p not in q["dimensions"] for p in self.picks):
+            raise ValueError(f"it groups and picks by: {', '.join(q['dimensions'])}")
+        if not self.measure:
+            self.measure = q["measures"][0]
+        if self.measure not in q["measures"]:
+            raise ValueError(f"it measures: {', '.join(q['measures'])}")
+        return self
+
+
 Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
-                  | Apply | ListEditor, Field(discriminator="type")]
+                  | Apply | ListEditor | QueryTable, Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
-                              Apply, ListEditor))
+                              Apply, ListEditor, QueryTable))
 
 
 class TabSpec(BaseModel):
