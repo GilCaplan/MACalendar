@@ -93,7 +93,6 @@
 		AA00000080000000000000F1A /* JudeChatList.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000080000000000000F1B /* JudeChatList.swift */; };
 		AA000013000000000000001A /* LocalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000013000000000000001B /* LocalStore.swift */; };
 		AA000014000000000000001A /* HebrewDate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000014000000000000001B /* HebrewDate.swift */; };
-		AA000015000000000000001A /* CourseworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000015000000000000001B /* CourseworkView.swift */; };
 		AA000016000000000000001A /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000016000000000000001B /* Theme.swift */; };
 		F1A5C0000000000000020000 /* FSRS.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A5C0000000000000010000 /* FSRS.swift */; };
 		F1A5C0000000000000020001 /* FlashcardModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A5C0000000000000010001 /* FlashcardModels.swift */; };
@@ -103,7 +102,6 @@
 		F1A5C0000000000000020005 /* FlashcardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A5C0000000000000010005 /* FlashcardsView.swift */; };
 		F1A5C0000000000000020006 /* FlashcardStudyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A5C0000000000000010006 /* FlashcardStudyView.swift */; };
 		F1A5C0000000000000020007 /* FlashcardEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A5C0000000000000010007 /* FlashcardEditorView.swift */; };
-		AA000017000000000000001A /* CourseStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000017000000000000001B /* CourseStore.swift */; };
 		AA000018000000000000001A /* WorkoutModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000018000000000000001B /* WorkoutModels.swift */; };
 		AA000019000000000000001A /* WorkoutStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000019000000000000001B /* WorkoutStore.swift */; };
 		AA00001A000000000000001A /* WorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00001A000000000000001B /* WorkoutView.swift */; };
@@ -258,7 +256,6 @@
 		AA00000080000000000000F1B /* JudeChatList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JudeChatList.swift; sourceTree = "<group>"; };
 		AA000013000000000000001B /* LocalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStore.swift; sourceTree = "<group>"; };
 		AA000014000000000000001B /* HebrewDate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HebrewDate.swift; sourceTree = "<group>"; };
-		AA000015000000000000001B /* CourseworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseworkView.swift; sourceTree = "<group>"; };
 		AA000016000000000000001B /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		F1A5C0000000000000010000 /* FSRS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FSRS.swift; sourceTree = "<group>"; };
 		F1A5C0000000000000010001 /* FlashcardModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlashcardModels.swift; sourceTree = "<group>"; };
@@ -268,7 +265,6 @@
 		F1A5C0000000000000010005 /* FlashcardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlashcardsView.swift; sourceTree = "<group>"; };
 		F1A5C0000000000000010006 /* FlashcardStudyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlashcardStudyView.swift; sourceTree = "<group>"; };
 		F1A5C0000000000000010007 /* FlashcardEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlashcardEditorView.swift; sourceTree = "<group>"; };
-		AA000017000000000000001B /* CourseStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseStore.swift; sourceTree = "<group>"; };
 		AA000018000000000000001B /* WorkoutModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutModels.swift; sourceTree = "<group>"; };
 		AA000019000000000000001B /* WorkoutStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutStore.swift; sourceTree = "<group>"; };
 		AA00001A000000000000001B /* WorkoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutView.swift; sourceTree = "<group>"; };
@@ -587,7 +583,6 @@
 				AA0000FA000000000000F001 /* FeatureRegistry.swift */,
 				AA0000FC000000000000F001 /* Calendar */,
 				AA0000FC000000000000F002 /* Tasks */,
-				AA0000FC000000000000F003 /* Coursework */,
 				F1A5C0000000000000000F00 /* Flashcards */,
 				AA000037000000000000001A /* Workout */,
 				AA0000FC000000000000F005 /* Timer */,
@@ -638,15 +633,6 @@
 				F1A5C0000000000000010007 /* FlashcardEditorView.swift */,
 			);
 			path = Flashcards;
-			sourceTree = "<group>";
-		};
-		AA0000FC000000000000F003 /* Coursework */ = {
-			isa = PBXGroup;
-			children = (
-				AA000015000000000000001B /* CourseworkView.swift */,
-				AA000017000000000000001B /* CourseStore.swift */,
-			);
-			path = Coursework;
 			sourceTree = "<group>";
 		};
 		AA000037000000000000001A /* Workout */ = {
@@ -972,9 +958,7 @@
 				AA0000C800000000000000C1 /* WidgetSnapshot.swift in Sources */,
 				AA0000CB00000000000000C1 /* TagHistoryView.swift in Sources */,
 				AA000014000000000000001A /* HebrewDate.swift in Sources */,
-				AA000015000000000000001A /* CourseworkView.swift in Sources */,
 				AA000016000000000000001A /* Theme.swift in Sources */,
-				AA000017000000000000001A /* CourseStore.swift in Sources */,
 				F1A5C0000000000000020000 /* FSRS.swift in Sources */,
 				F1A5C0000000000000020001 /* FlashcardModels.swift in Sources */,
 				F1A5C0000000000000020002 /* FlashcardAPI.swift in Sources */,

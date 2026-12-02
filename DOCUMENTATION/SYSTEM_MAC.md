@@ -105,7 +105,6 @@ ask: a client that cannot show a dialog never gets the gate.
 | `assistant/calendar_ui/week_view.py` | 7-column week grid, resize handles, drag-to-move. |
 | `assistant/calendar_ui/month_view.py` | Month grid with an optional week-number column (cells go to `col + off` — they sat one column left until 2026-09-28), shades Sun/Tue/Thu/Sat columns. Pills show the time quieter than the title. |
 | `assistant/calendar_ui/todo_view.py` | Tasks panel. A **Whose** bar (Everyone · Mine · each person sharing with you) and, with the Account setting on, a section per person (DEVQA Q65/Q67). All signals deferred via `QTimer.singleShot(0)` to prevent re-entrant crashes. `TodoItemWidget` (L700) has inline `▸` expand button → `TodoDetailPanel` (L160) with notes/subtasks/attachments/tags/due-date/priority. `_TagBar` = filter chips (All/tags/Untagged/+) plus the "tag mode" combo (`config.todo.auto_tag`: every new task — UI, voice, or API without explicit tags — gets that tag). With tag mode off, a task created with no tag gets one inferred from its title by `assistant/actions/todo/tagging.py` ("buy chicken" → Groceries; nothing when unsure; `config.todo.auto_tag_infer: false` turns it off). Tags live in `todos.tags` (JSON list) + `todo_tags` palette table. |
-| `assistant/calendar_ui/coursework_view.py` | Coursework panel. Two-pane: course list (left) + assignment panel (right). Stores courses + assignments in SQLite. Calendar sync writes a `📚` event via `db.create_event_from_dict()`. |
 
 ---
 

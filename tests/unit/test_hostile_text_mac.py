@@ -124,7 +124,6 @@ _REVIEWED = {
     ("connected_calendars.py", "title"),                     # PROVIDERS, a constant
     ("connected_calendars.py", "g['summary']"), ("connected_calendars.py", "g['time']"),
     ("connected_calendars.py", "g['done']"),                 # guides(), constants
-    ("coursework_view.py", "num_size"), ("coursework_view.py", "font_size"),
     ("users_dialogs.py", "' · admin' if me['role'] == 'admin' else ''"),
     ("week_view.py", "self._font_size"), ("week_view.py", "self._icon_html()"),
     ("week_view.py", "self._title_html"), ("week_view.py", "sub_size"),  # escaped at 129

@@ -17,11 +17,11 @@ class CourseworkFeature(Feature):
     default_visible = True
 
     def panel(self):
-        # Imported here and not at module scope: the API server builds this
-        # registry and has no display, so importing Qt to answer a question
-        # about a tab would pull PyQt6 into a headless process.
-        from assistant.calendar_ui.coursework_view import CourseworkView
-        return CourseworkView
+        # Drawn from its shipped description (T9: the hand-built CourseworkView
+        # retired 2026-12-02). Imported here, not at module scope: the API
+        # server builds this registry and has no display.
+        from assistant.calendar_ui.playground.panel import described
+        return described(self.name, self.label)
 
     def blueprint(self):
         from assistant.features.coursework.routes import blueprint

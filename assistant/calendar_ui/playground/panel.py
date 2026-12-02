@@ -22,6 +22,21 @@ from assistant.playground.client import TabError
 logger = logging.getLogger(__name__)
 
 
+def described(name: str, label: str) -> type:
+    """A built-in tab whose hand-built Mac screen RETIRED (catalog.RETIRED):
+    a panel the window builds like any other (`create`), drawing the shipped
+    description through the API, as the phone does."""
+    class Described(TabPanel):
+        feature_name = name
+
+        @classmethod
+        def create(cls, db, *, config=None, dark: bool = False):
+            from assistant.playground.client import TabClient
+            return cls(name, label, TabClient(config), dark=dark)
+    Described.__name__ = Described.__qualname__ = f"Described_{name}"
+    return Described
+
+
 class TabPanel(FeaturePanel):
     _loaded = pyqtSignal(object, str)          # (view or None, error sentence)
 

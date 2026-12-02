@@ -171,39 +171,17 @@ def _offenders(client_src: str) -> list[str]:
     return offenders
 
 
-def test_the_coursework_paths_are_actually_queued(client_src):
-    """The specific bug: /courses and /assignments appeared in no enqueue call
-    site at all, while CourseStore's own comment claimed otherwise."""
-    for path in ("/courses", "/assignments"):
-        assert re.search(rf'(enqueue|mutate)\([^)]*"{path}', client_src) or \
-               re.search(rf'"{path}[^"]*",\s*method:', client_src), path
-
-
-def test_course_store_no_longer_claims_something_it_does_not_do(client_src):
-    """A doc comment that lies is worse than no comment: it is what stopped
-    anyone checking."""
-    store = ios_source("CourseStore.swift")
-    if "enqueue" in store:
-        # If it still makes the claim, the claim must now be TRUE — i.e. the
-        # client really does queue those paths.
-        assert re.search(r'(enqueue|mutate)\([^)]*"/courses', client_src), (
-            "CourseStore still promises offline queueing that APIClient does "
-            "not provide for /courses")
-
-
-def test_temp_ids_are_remapped_for_every_store_that_mints_them(client_src):
-    """`remapTemporaryID` rewrote queued paths and the todos/events arrays, but
-    CourseStore mints its own negative ids (`nextTemp`). A course created
-    offline and then edited would replay the edit against a placeholder id the
-    Mac never issued."""
-    store = ios_source("LocalStore.swift")
-    remap = re.search(r"func remapTemporaryID.*?\n    \}", store, re.S)
-    assert remap, "remapTemporaryID not found"
-    body = remap.group(0)
-    course_store = ios_source("CourseStore.swift")
-    if "nextTemp" in course_store:
-        assert "CourseStore" in body or "remapTemporaryID" in course_store, (
-            "CourseStore mints temporary ids that nothing remaps on reconnect")
+def test_the_described_coursework_tab_queues_its_writes():
+    """The Coursework screen that had this bug retired (2026-12-02): its tab
+    is drawn from a description, and every write a description makes goes
+    through `PlaygroundStore.act` -> `api.mutate`, which queues when the Mac
+    is away; a create carries one client_token, built once per request."""
+    store = ios_source("PlaygroundStore.swift")
+    models = ios_source("PlaygroundModels.swift")
+    assert "try await api.mutate(req.path, method: req.method, body: req.body)" in store
+    for action in ("course.create", "assignment.create"):
+        branch = models.split(f'case "{action}":')[1].split("case ")[0]
+        assert '"client_token": UUID().uuidString' in branch, action
 
 
 # ---------------------------------------------------------------------------
@@ -219,26 +197,12 @@ def test_creates_carry_an_idempotency_token(client_src):
     32 "buy groceries" rows of 2026-09-04..06. The server half is
     `assistant/features/idempotency.py`; this is the client half.
     """
-    for func in ("createCourse", "createAssignment", "createTimer", "createCounter"):
+    for func in ("createTimer", "createCounter"):
         body = next((b for n, b in _methods(client_src) if n == func), None)
         assert body, f"{func} not found"
         assert "client_token" in body, (
             f"{func} queues its create but mints no client_token — a replayed "
             f"create will land a second row")
-
-
-def test_the_token_is_minted_once_per_create(client_src):
-    """One token per thing the USER asked to create, reused on every attempt.
-    Minting inside the retry path instead would defeat the whole mechanism:
-    each replay would look like a different request."""
-    for func in ("createCourse", "createAssignment"):
-        body = next(b for n, b in _methods(client_src) if n == func)
-        # The token belongs to the body built ONCE at the top, which both the
-        # live request and the enqueued copy then share.
-        head = body.split("do {")[0]
-        assert "client_token" in head, (
-            f"{func} mints its token after the request begins — the queued "
-            f"copy would carry a different one")
 
 
 # ---------------------------------------------------------------------------
@@ -268,11 +232,11 @@ def test_every_cached_surface_reads_from_the_cache_when_offline(client_src):
     the screen showed no count to increment — which reads as a broken button,
     and is what it was reported as.
     """
-    for func in ("timers", "counters", "todos", "courses", "allAssignments"):
+    for func in ("timers", "counters", "todos"):
         body = next((b for n, b in _methods(client_src) if n == func), None)
         if body is None:
             continue
-        cached = "LocalStore" in body or "CourseStore" in body
+        cached = "LocalStore" in body
         assert "APIError.offline" in body and cached, (
             f"{func} has no offline fallback — its surface is empty away from "
             f"the Mac, and any optimistic write has nothing to apply to")
@@ -331,7 +295,7 @@ def test_a_tab_draws_its_cache_before_awaiting_the_mac(view, loader):
     # failed a function that was already correct.
     body = "\n".join(re.sub(r"//.*$", "", line) for line in body.split("\n"))
 
-    reads = [m.start() for m in re.finditer(r"\b(LocalStore|CourseStore)\.shared\.(all|events|holidays|cached)", body)]
+    reads = [m.start() for m in re.finditer(r"\b(LocalStore)\.shared\.(all|events|holidays|cached)", body)]
     awaits = [m.start() for m in re.finditer(r"\bawait\b", body)]
     assert reads, f"{view}.{loader} never consults the cache"
     assert awaits, f"{view}.{loader} makes no request — test needs updating"

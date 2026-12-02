@@ -132,7 +132,7 @@ def test_the_phone_draws_teach_from_its_description():
     store = (root / "Features/Playground/PlaygroundStore.swift").read_text(encoding="utf-8")
     assert 'AnyView(PlaygroundTabView(name: "teach"))' in reg and "LabelGameView" not in reg
     assert not (root / "Features/Teach").exists()
-    assert 'static let retired: Set<String> = ["teach"]' in store
-    assert catalog.RETIRED == {"teach"} and catalog.builtin("teach") is not None
+    assert "static let retired: Set<String> = [\"teach\"" in store
+    assert "teach" in catalog.RETIRED and catalog.builtin("teach") is not None
     # offline: a retired built-in's shipped description is read whatever the switch says
     assert "Self.retired.contains(t.name) || Self.useBuiltinDescriptions" in store
