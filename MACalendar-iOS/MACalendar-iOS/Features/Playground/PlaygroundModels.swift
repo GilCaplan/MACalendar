@@ -382,6 +382,10 @@ enum PlayAction {
         case "ranker.open" where !r.isEmpty: return ("POST", "/ranker/history/\(r)/open", [:])
         case "counter.cashout" where !r.isEmpty:
             return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
+        case "photo.source_add": return nil        // a folder is added on the computer that has it
+        case "photo.source_remove" where !r.isEmpty: return ("DELETE", "/photos/sources/\(r)", nil)
+        case "photo.index": return ("POST", "/photos/index", [:])
+        case "photo.faces": return ("POST", "/photos/faces", [:])
         case "block.query" where !r.isEmpty && values["date"] != nil:       // another day's reading
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["date": String((values["date"] as? String ?? "").prefix(10))])
         case "block.query" where !r.isEmpty && values["timers"] != nil:     // a session_totals' period and timers

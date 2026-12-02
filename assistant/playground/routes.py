@@ -345,6 +345,29 @@ def _inputs(db, spec, action: str) -> list[dict]:
     return inputs
 
 
+def _photo_sources(db, spec, b) -> dict:
+    """The folders Photo Finder reads, what it holds, and how its runs are going."""
+    from assistant.photos import consent, faces, indexer, people
+    from assistant.photos.routes import _public_source
+    from assistant.photos.store import PhotoStore
+    store = PhotoStore()
+    return {"sources": [_public_source(s, store) for s in store.sources()], "counts": store.counts(),
+            "paused": consent.paused(store), "index": indexer.state(), "faces": people.state(),
+            "face_models": faces.available(),
+            "info": ("Photo Finder reads only the folders you add here, and keeps everything on your own "
+                     "computers. Read new photos looks through them for photos and their dates; Find "
+                     "faces then finds the faces in them, which a search by picture needs. A folder "
+                     "synced from Google Drive is added like any other.")}
+
+
+def _face_search(db, spec, b) -> dict:
+    """What a search by picture may pick from: the folders, the periods, how many."""
+    from assistant.photos.store import PhotoStore
+    return {"sources": [{"id": s["id"], "label": s.get("label") or s.get("path") or s["id"]}
+                        for s in PhotoStore().sources() if s.get("kind") == "folder"],
+            "periods": ["week", "month", "year", "all"], "k": b.k}
+
+
 def _create(db, spec, b) -> dict:
     """A create block: per kind it offers, its name and its inputs."""
     from assistant.playground.spec import CREATE_LABELS
@@ -897,7 +920,7 @@ def _flash_queue(size: int) -> dict:
 
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, button).
-RESOLVERS = {"form": _form, "create": _create, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
+RESOLVERS = {"form": _form, "create": _create, "photo_sources": _photo_sources, "face_search": _face_search, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
              "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue,

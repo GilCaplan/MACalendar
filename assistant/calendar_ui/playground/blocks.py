@@ -64,6 +64,10 @@ class Ctx:
     #: `reading_plan(block_id, body=None)`: a reading's plan read (no body) or
     #: saved, through its one fixed route (TabPanel.reading_plan); raises TabError
     reading_plan: Callable[..., dict] | None = None
+    #: `search_face(image, name, sources=, period=, k=)` and `photo_thumb(id)`: Photo Finder's
+    #: two fixed routes for a picture sent and a thumbnail read (TabClient); raise TabError
+    search_face: Callable[..., dict] | None = None
+    photo_thumb: Callable[[str], bytes] | None = None
     #: `library_search(words)`: books in the hub's library (GET /library), for a plan's Add a book
     library_search: Callable[[str], list] | None = None
 
@@ -83,7 +87,8 @@ class Ctx:
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
                    ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
-                   library_search=self.library_search,
+                   library_search=self.library_search, search_face=self.search_face,
+                   photo_thumb=self.photo_thumb,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
 
@@ -509,6 +514,183 @@ class Segments(BlockView):
             b.setEnabled(False)
             row.addWidget(b, 1)
         self.lay.addLayout(row)
+
+
+def _run_text(name: str, st: dict) -> str:
+    if st.get("running"):
+        total = int(st.get("total") or 0)
+        return f"{name}: {st.get('done', 0)} of {total}" if total else f"{name}: starting"
+    if st.get("stopped") == "paused":
+        return f"{name}: paused"
+    return ""
+
+
+@block("photo_sources")
+class PhotoSources(BlockView):
+    """Photo Finder's folders: each with its photo count and Remove; Add folder
+    (picked here: the pick is the consent), Read new photos, Find faces."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QMessageBox, QToolButton
+        head = QHBoxLayout()
+        counts = self.data.get("counts") or {}
+        total = plain(f"{counts.get('photos', 0)} photos, {counts.get('faces', 0)} faces", wrap=False)
+        total.setObjectName("pg_photo_counts")
+        head.addWidget(total)
+        head.addStretch(1)
+        if self.data.get("info"):
+            i = QToolButton()
+            i.setText("i")
+            i.setObjectName("pg_photo_info")
+            i.setToolTip(str(self.data["info"]))
+            i.clicked.connect(lambda _=False: QMessageBox.information(self, "Photo Finder", str(self.data["info"])))
+            head.addWidget(i)
+        self.lay.addLayout(head)
+        for src in self.data.get("sources") or []:
+            row = QHBoxLayout()
+            name = plain(str(src.get("label") or src.get("path") or ""), wrap=False)
+            name.setToolTip(str(src.get("path") or ""))
+            row.addWidget(name)
+            row.addStretch(1)
+            n = plain(f"{src.get('photos', 0)} photos", wrap=False)
+            n.setStyleSheet(f"color: {self.ctx.muted};")
+            row.addWidget(n)
+            rm = QPushButton("Remove")
+            rm.setObjectName("pg_photo_remove")
+            rm.clicked.connect(lambda _=False, s=src: self._remove(s))
+            row.addWidget(rm)
+            self.lay.addLayout(row)
+        if not self.data.get("sources"):
+            none = plain("No folders yet. Add one to start.")
+            none.setStyleSheet(f"color: {self.ctx.muted};")
+            self.lay.addWidget(none)
+        bar = QHBoxLayout()
+        for text, name, do in (("Add folder...", "pg_photo_add", self._add),
+                               ("Read new photos", "pg_photo_index", lambda: self.ctx.act("photo.index")),
+                               ("Find faces", "pg_photo_faces", lambda: self.ctx.act("photo.faces"))):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.clicked.connect(lambda _=False, do=do: do())
+            if name == "pg_photo_faces" and not self.data.get("face_models"):
+                b.setEnabled(False)
+                b.setToolTip("The face models are not installed on this computer.")
+            bar.addWidget(b)
+        bar.addStretch(1)
+        self.lay.addLayout(bar)
+        runs = " · ".join(t for t in (_run_text("Reading", self.data.get("index") or {}),
+                                      _run_text("Faces", self.data.get("faces") or {})) if t)
+        if runs:
+            r = plain(runs)
+            r.setObjectName("pg_photo_runs")
+            r.setStyleSheet(f"color: {self.ctx.muted};")
+            self.lay.addWidget(r)
+
+    def _add(self):
+        import os
+
+        from PyQt6.QtWidgets import QFileDialog
+        path = QFileDialog.getExistingDirectory(self, "A folder of photos to search")
+        if path:
+            self.ctx.act("photo.source_add", {"path": path, "label": os.path.basename(path.rstrip("/")) or path})
+
+    def _remove(self, src: dict):
+        name = str(src.get("label") or src.get("path") or "this folder")
+        if confirm(self, f"Remove \u201c{name}\u201d from Photo Finder? What was read from it is forgotten; "
+                         "the photos themselves stay where they are."):
+            self.ctx.act("photo.source_remove", None, src.get("id"))
+
+
+@block("face_search")
+class FaceSearch(BlockView):
+    """Find a person by a picture: choose a picture, the folders and a period,
+    and the best photos come back as thumbnails, each same person or possibly."""
+
+    PERIOD_TEXT = {"week": "Last week", "month": "Last month", "year": "Last year", "all": "Any time"}
+
+    def build(self):
+        from PyQt6.QtWidgets import QGridLayout
+        self.picked: set[str] = {str(s["id"]) for s in self.data.get("sources") or []}
+        self.period = "all"
+        if self.data.get("sources"):
+            row = QHBoxLayout()
+            row.addWidget(plain("In:", wrap=False))
+            for s in self.data["sources"]:
+                b = QPushButton(str(s.get("label") or s["id"]))
+                b.setObjectName("pg_face_source")
+                b.setCheckable(True)
+                b.setChecked(True)
+                b.toggled.connect(lambda on, i=str(s["id"]): (self.picked.add(i) if on else self.picked.discard(i)))
+                row.addWidget(b)
+            row.addStretch(1)
+            self.lay.addLayout(row)
+        when = ChipsInput(list(self.data.get("periods") or ["all"]), self.PERIOD_TEXT)
+        when.setObjectName("pg_face_period")
+        when.set_value("all")
+        self.when = when
+        self.lay.addWidget(when)
+        go = QHBoxLayout()
+        self.choose = QPushButton("Choose a picture of the face...")
+        self.choose.setObjectName("pg_face_choose")
+        self.choose.clicked.connect(lambda _=False: self._choose())
+        go.addWidget(self.choose)
+        go.addStretch(1)
+        self.lay.addLayout(go)
+        self.note = plain("")
+        self.note.setObjectName("pg_face_note")
+        self.note.setStyleSheet(f"color: {self.ctx.muted};")
+        self.lay.addWidget(self.note)
+        self.grid = QGridLayout()
+        self.grid.setSpacing(8)
+        self.lay.addLayout(self.grid)
+
+    def _choose(self):
+        from PyQt6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self, "A picture of the face to find", "",
+                                              "Pictures (*.jpg *.jpeg *.png *.heic *.webp)")
+        if path:
+            with open(path, "rb") as f:
+                self.search(f.read(64 * 1024 * 1024), path.rsplit("/", 1)[-1])
+
+    def search(self, image: bytes, name: str = "picture.jpg"):
+        from assistant.playground.client import TabError
+        if self.ctx.search_face is None:
+            return
+        try:
+            got = self.ctx.search_face(image, name, sources=sorted(self.picked), period=self.when.value() or "all",
+                                       k=int(self.data.get("k") or 10))
+        except TabError as e:
+            self.note.setText(str(e))
+            return
+        self.show_results(got)
+
+    def show_results(self, got: dict):
+        from PyQt6.QtGui import QPixmap
+        _drop(self.grid)
+        photos = got.get("photos") or []
+        left_out = int(got.get("undated_left_out") or 0)
+        bits = [f"{len(photos)} found" if photos else "No photos with that face."]
+        if left_out:
+            bits.append(f"{left_out} without a date left out")
+        self.note.setText(" · ".join(bits))
+        for i, p in enumerate(photos):
+            cell = QVBoxLayout()
+            img = QLabel()
+            img.setObjectName("pg_face_result")
+            img.setFixedSize(150, 150)
+            img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            try:
+                pm = QPixmap()
+                pm.loadFromData(self.ctx.photo_thumb(str(p["id"])) if self.ctx.photo_thumb else b"")
+                img.setPixmap(pm.scaled(150, 150, Qt.AspectRatioMode.KeepAspectRatio,
+                                        Qt.TransformationMode.SmoothTransformation))
+            except Exception:                  # noqa: BLE001 - a missing thumbnail, not a failed search
+                img.setText("(no thumbnail)")
+            cell.addWidget(img)
+            cap = plain(" · ".join(x for x in (str(p.get("taken") or "no date")[:10], str(p.get("match") or "")) if x),
+                        wrap=False)
+            cap.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            cell.addWidget(cap)
+            self.grid.addLayout(cell, i // 4, i % 4)
 
 
 @block("button")
