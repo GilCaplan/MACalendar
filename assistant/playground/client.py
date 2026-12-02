@@ -142,6 +142,12 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/timer_sessions/{rid}/split", {}
     if action in DELETE_ROUTES and rid:
         return "DELETE", f"{DELETE_ROUTES[action]}/{rid}", None
+    if action == "todo.link":
+        # a link row's id names both: "<to-do id>.<event id>"
+        m = re.fullmatch(r"(\d+)\.(\d+)", str(row_id or ""))
+        if not m:
+            raise ValueError("pick an event to link")
+        return "PUT", f"/todos/{m.group(1)}/link", {"event_id": int(m.group(2))}
     if action == "tag.create":
         name = str(values.get("title") or "").strip()[:60]
         if not name:

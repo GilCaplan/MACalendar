@@ -78,11 +78,15 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
     if source == "rows":
         return db.tab_rows(set_key(spec.name, set_), limit)
     if source == "todos":
-        got = [t for t in db.get_todos(include_completed=completed) if bool(t.get("completed")) == completed]
+        # every list this person can see (DEVQA Q65): shared ones carry their owner's
+        # name in `whose` and namespaced ids, so their actions reach the owner's file
+        from assistant.users import sharing
+        got = [t for t in sharing.gather(lambda d: d.get_todos(include_completed=completed))
+               if bool(t.get("completed")) == completed]
         return [_item({**t, "completed": bool(t.get("completed")), "due_date": t.get("due_date") or "",
                        "priority": t.get("priority") or "none", "list": t.get("list") or "",
-                       "quantity": int(t.get("quantity") or 1),
-                       "linked": "On the calendar" if t.get("linked_event_id") else ""}, "todos")
+                       "quantity": int(t.get("quantity") or 1), "linked": _linked(db, t),
+                       "whose": (t.get("owner_name") or "Shared") if t.get("shared") else "Mine"}, "todos")
                 | {"completed": bool(t.get("completed"))}
                 for t in got[:limit]]
     if source == "events_today":
@@ -157,6 +161,16 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
         return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
                 for a in db.plan_applications()[:limit]]
     return []
+
+
+def _linked(db, todo: dict) -> str:
+    """A to-do's event as the card says it: its title and day (a shared one's
+    is in its owner's file: said only as on the calendar)."""
+    eid = todo.get("linked_event_id")
+    if not eid:
+        return ""
+    e = None if todo.get("shared") else db.get_event(int(eid))
+    return f"{e.get('title') or ''}, {e.get('date') or ''}".strip(", ") if e else "On the calendar"
 
 
 def _coursework(db, source: str, limit: int) -> list[dict]:
@@ -404,6 +418,15 @@ def _detail(db, source: str, item_id, name: str) -> dict:
         rows = [{"who": "You" if m.get("role") == "user" else "Jude", "text": str(m.get("content") or "")}
                 for m in JudeHistory().messages(str(item_id))]
         return {"label": label, "rows": rows[:500], "currency": "",
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    if source == "todos":                    # the events it may link to, soonest first
+        today = datetime.date.today()
+        todo = db.get_todo(item_id) or {}
+        events = db.get_events_between(today - datetime.timedelta(days=7), today + datetime.timedelta(days=60))
+        rows = [{"id": f"{item_id}.{e['id']}", "title": str(e.get("title") or ""), "date": str(e.get("date") or ""),
+                 "start": str(e.get("start_time") or ""),
+                 "linked": "Linked" if e["id"] == todo.get("linked_event_id") else ""} for e in events]
+        return {"label": label, "rows": rows[:500], "currency": "", **_row_meta(source, name),
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "timers":
         sessions = db.get_timer_sessions(item_id)
@@ -823,7 +846,7 @@ def register(app) -> None:
         if b.type == "cards":                          # one item's detail list
             body = _body()
             item, name = str(body.get("item") or ""), str(body.get("detail") or "")
-            numeric = b.source in ("timers", "counters", "courses")
+            numeric = b.source in ("timers", "counters", "courses", "todos")
             if name not in b.details or not (item.isdigit() if numeric else re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", item)):
                 return _err("that card has no such detail")
             return jsonify(_detail(get_db(), b.source, int(item) if numeric else item, name))

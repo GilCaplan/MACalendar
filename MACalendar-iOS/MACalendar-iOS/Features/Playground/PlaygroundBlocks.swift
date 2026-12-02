@@ -512,6 +512,7 @@ struct PlayCards: View {
         case "assignment.toggle", "todo.toggle": return "Done"
         case "timer_session.split": return "Split"
         case "todo.unlink": return "Unlink"
+        case "todo.link": return "Link"
         case "todo.up": return "Up"
         case "todo.down": return "Down"
         case _ where action.hasSuffix(".delete"): return "Delete"
@@ -606,6 +607,20 @@ struct PlayCards: View {
         }.map(\.element)
     }
 
+    /// the items grouped by `key`, "Mine" first then by name (the Mac's `sections_of`)
+    static func sections(_ items: [PlayValue], _ key: String) -> [(String, [PlayValue])] {
+        guard !key.isEmpty else { return [("", items)] }
+        var order: [String] = []
+        var groups: [String: [PlayValue]] = [:]
+        for it in items {
+            let g = it[key].string
+            if groups[g] == nil { order.append(g) }
+            groups[g, default: []].append(it)
+        }
+        return order.sorted { ($0 != "Mine" ? 1 : 0, $0.lowercased()) < ($1 != "Mine" ? 1 : 0, $1.lowercased()) }
+            .map { ($0, groups[$0] ?? []) }
+    }
+
     /// spec.SORTS: how each key a cards block may order by is ordered
     static let sortHow: [String: String] = ["due_date": "due", "priority": "priority"]
 
@@ -646,7 +661,13 @@ struct PlayCards: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("pg-cards-sort")
             }
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            let groups = Self.sections(items, ctx.block["sections"].string)
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+            if groups.count > 1 {
+                Text(verbatim: group.0.isEmpty ? "None" : group.0).font(.headline)
+                    .accessibilityIdentifier("pg-cards-section")
+            }
+            ForEach(Array(group.1.enumerated()), id: \.offset) { _, item in
                 TimelineView(.periodic(from: .now, by: 1)) { tl in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: item["title"].string).font(.headline)
@@ -694,6 +715,7 @@ struct PlayCards: View {
                         }
                     }
                 }
+            }
             }
         }
         .confirmationDialog(question, isPresented: Binding(get: { confirming != nil },

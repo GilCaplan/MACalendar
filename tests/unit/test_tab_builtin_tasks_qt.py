@@ -145,3 +145,10 @@ def test_filter_by_one_tag_or_none(qapp, fresh_calendar):
     assert titles() == ["Stamps"]
     click(chip("All"))
     assert titles() == ["Boots", "Stamps", "Tent"]
+
+
+def test_sections_head_each_persons_tasks_only_when_there_is_more_than_one():
+    items = [{"title": "a", "whose": "Mine"}, {"title": "b", "whose": "Dana"}, {"title": "c", "whose": "Mine"}]
+    assert [(g, [i["title"] for i in m]) for g, m in blocks.sections_of(items, "whose")] == [
+        ("Mine", ["a", "c"]), ("Dana", ["b"])]
+    assert blocks.sections_of(items, "") == [("", items)]
