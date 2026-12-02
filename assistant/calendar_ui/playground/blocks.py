@@ -1221,23 +1221,63 @@ class ListEditor(BlockView):
 
 @block("query_table")
 class QueryTable(BlockView):
-    """Groups by fixed queries: a group-by picker, a picker per dimension the
-    block allows, and per group its count, its measure and a bar. A change of
-    pick asks the server again (the named read `block.query`)."""
+    """Groups by fixed queries: a row of toggle chips for the group-by, one
+    per dimension the block allows (tap a value to filter on it, tap it again
+    for every value), and per group its measure, its share and a bar. A tap
+    asks the server again (the named read `block.query`); the chips read
+    their state from the answer, which echoes `group_by` and `where`."""
 
     def build(self):
         from PyQt6.QtWidgets import QGridLayout
-        self.bar = QHBoxLayout()
+        self.bar = QVBoxLayout()
+        self.bar.setSpacing(6)
         self.lay.addLayout(self.bar)
         self.grid = QGridLayout()
+        self.grid.setHorizontalSpacing(12)
         self.lay.addLayout(self.grid)
-        self.bar_grid = QGridLayout()
-        self.lay.addLayout(self.bar_grid)
         self._draw(self.data)
+
+    def _chip_row(self, title: str, key: str, options: list[str], picked: str, all_label: str | None):
+        from PyQt6.QtWidgets import QPushButton, QScrollArea
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        cap = plain(title.upper(), wrap=False)
+        cap.setMinimumWidth(80)
+        cap.setStyleSheet("color: gray; font-size: 11px;")
+        lay.addWidget(cap)
+        strip = QWidget()
+        chips = QHBoxLayout(strip)
+        chips.setContentsMargins(0, 0, 0, 0)
+        chips.setSpacing(6)
+        entries = ([(all_label, "")] if all_label is not None else []) + [(o, o) for o in options]
+        for label, value in entries:
+            btn = QPushButton(label)
+            btn.setObjectName(f"pg_q_chip_{key}")
+            btn.setProperty("value", value)
+            btn.setCheckable(True)
+            btn.setChecked(value == picked)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(
+                "QPushButton { border-radius: 11px; padding: 3px 10px; background: rgba(128,128,128,0.18);"
+                " border: none; }"
+                f"QPushButton:checked {{ background: {_styles.BLUE}; color: white; }}")
+            btn.clicked.connect(lambda _c=False, k=key, v=value: self.tap(k, v))
+            chips.addWidget(btn)
+        chips.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidget(strip)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFixedHeight(strip.sizeHint().height() + 14)
+        lay.addWidget(scroll, 1)
+        self.bar.addWidget(row)
 
     def _draw(self, data: dict):
         self.data = data or {}
-        # a redraw comes from a picker's own signal: off screen now, deleted later
+        # a redraw comes from a chip's own signal: off screen now, deleted later
         for lay in (self.bar, self.grid):
             while lay.count():
                 w = lay.takeAt(0).widget()
@@ -1245,52 +1285,51 @@ class QueryTable(BlockView):
                     w.blockSignals(True)
                     w.hide()
                     w.deleteLater()
-        self.by = QComboBox()
-        self.by.setObjectName("pg_q_group_by")
-        dims = [str(d) for d in self.data.get("dimensions") or []]
-        self.by.addItems(dims)
-        if self.data.get("group_by") in dims:
-            self.by.setCurrentText(self.data["group_by"])
-        self.bar.addWidget(plain("By", wrap=False))
-        self.bar.addWidget(self.by)
-        self.picks: dict[str, QComboBox] = {}
-        where = self.data.get("where") or {}
-        for dim, values in (self.data.get("options") or {}).items():
-            box = QComboBox()
-            box.setObjectName(f"pg_q_pick_{dim}")
-            box.addItem(f"every {dim}", "")
-            for v in values:
-                box.addItem(str(v), str(v))
-            i = box.findData(str(where.get(dim, "")))
-            box.setCurrentIndex(max(i, 0))
-            box.currentIndexChanged.connect(lambda _i: self.requery())
-            self.picks[dim] = box
-            self.bar.addWidget(box)
-        self.by.currentTextChanged.connect(lambda _t: self.requery())
-        self.bar.addStretch(1)
+        self.group_by = str(self.data.get("group_by") or "")
+        self.where = {str(k): str(v) for k, v in (self.data.get("where") or {}).items() if v not in (None, "")}
+        self._chip_row("Group by", "group_by", [str(d) for d in self.data.get("dimensions") or []],
+                       self.group_by, None)
+        for dim, values in sorted((self.data.get("options") or {}).items()):
+            self._chip_row(dim, dim, [str(v) for v in values], self.where.get(dim, ""), "All")
         measure = str(self.data.get("measure") or "lines")
         groups = self.data.get("groups") or []
         value = (lambda g: g.get("sum", 0)) if measure == "lines" else (lambda g: g.get("count", 0))
         top = max((value(g) for g in groups), default=0) or 1
+        total = sum(value(g) for g in groups) or 1
         for r, g in enumerate(groups):
             name = plain(str(g.get("key") or "(none)"), wrap=False)
             num = plain(f"{value(g):,}", wrap=False)
             num.setObjectName("pg_q_value")
+            num.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            share = plain(f"{round(value(g) / total * 100)}%", wrap=False)
+            share.setStyleSheet("color: gray;")
             self.grid.addWidget(name, r, 0)
             self.grid.addWidget(num, r, 1)
+            self.grid.addWidget(share, r, 2)
             bar = QFrame()
-            bar.setFixedHeight(10)
-            bar.setFixedWidth(max(2, int(200 * value(g) / top)))
+            bar.setFixedHeight(6)
+            bar.setFixedWidth(max(4, int(240 * value(g) / top)))
             bar.setStyleSheet(f"background: {_styles.BLUE}; border-radius: 3px;")
-            self.grid.addWidget(bar, r, 2)
+            self.grid.addWidget(bar, r, 3)
         if not groups:
             self.grid.addWidget(plain("Nothing matches."), 0, 0)
 
-    def requery(self):
+    def tap(self, key: str, value: str):
+        if key == "group_by":
+            self.requery(group_by=value)
+            return
+        where = dict(self.where)
+        if where.get(key) == value or not value:       # the picked one again, or All: every value
+            where.pop(key, None)
+        else:
+            where[key] = value
+        self.requery(where=where)
+
+    def requery(self, group_by: str | None = None, where: dict | None = None):
         if self.ctx.ask is None:
             return
-        values = {"group_by": self.by.currentText(),
-                  "where": {d: b.currentData() for d, b in self.picks.items() if b.currentData()}}
+        values = {"group_by": group_by or self.group_by,
+                  "where": self.where if where is None else where}
         got = self.ctx.ask("block.query", values, self.spec.get("id") or "")
         if got is not None:
             self._draw(got)

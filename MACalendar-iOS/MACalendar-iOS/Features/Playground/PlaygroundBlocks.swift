@@ -1149,51 +1149,121 @@ struct PlayEntrySheet: View {
 struct PlayQueryTable: View {
     let ctx: PlayBlockContext
     @State private var shown: PlayValue?
-    @State private var groupBy = ""
-    @State private var picks: [String: String] = [:]
 
     private var data: PlayValue { shown ?? ctx.data }
 
-    private func requery() {
+    /// The server echoes what it grouped by and filtered on, so the chips read
+    /// their state from the answer, never from a copy kept here.
+    private var groupBy: String { data["group_by"].string }
+    private var picks: [String: String] {
+        data["where"].object.mapValues(\.string).filter { !$0.value.isEmpty }
+    }
+
+    private func requery(groupBy: String? = nil, picks: [String: String]? = nil) {
         Task {
             if let got = await ctx.ask("block.query",
-                                       ["group_by": groupBy, "where": picks.filter { !$0.value.isEmpty }],
+                                       ["group_by": groupBy ?? self.groupBy, "where": picks ?? self.picks],
                                        ctx.block["id"].string, false) {
                 shown = got
             }
         }
     }
 
+    private func toggle(_ dim: String, _ value: String) {
+        var p = picks
+        p[dim] = p[dim] == value ? nil : value     // tap the picked one again: every value
+        requery(picks: p)
+    }
+
     var body: some View {
         let groups = data["groups"].array
         let byLines = data["measure"].string != "files"
         let value: (PlayValue) -> Double = { byLines ? ($0["sum"].number ?? 0) : ($0["count"].number ?? 0) }
+        let total = max(groups.map(value).reduce(0, +), 1)
         let top = max(groups.map(value).max() ?? 0, 1)
-        VStack(alignment: .leading, spacing: 8) {
-            Picker(selection: Binding(get: { groupBy.isEmpty ? data["group_by"].string : groupBy },
-                                      set: { groupBy = $0; requery() })) {
-                ForEach(data["dimensions"].array.map(\.string), id: \.self) { Text(verbatim: $0).tag($0) }
-            } label: { Text("By") }
+        VStack(alignment: .leading, spacing: 12) {
+            PlayChipRow(title: "Group by", options: data["dimensions"].array.map(\.string),
+                        picked: groupBy, all: nil) { requery(groupBy: $0) }
             ForEach(data["options"].object.keys.sorted(), id: \.self) { dim in
-                Picker(selection: Binding(get: { picks[dim] ?? "" }, set: { picks[dim] = $0; requery() })) {
-                    Text(verbatim: "every \(dim)").tag("")
-                    ForEach(data["options"][dim].array.map(\.string), id: \.self) { Text(verbatim: $0).tag($0) }
-                } label: { Text(verbatim: dim) }
+                PlayChipRow(title: dim.capitalized, options: data["options"][dim].array.map(\.string),
+                            picked: picks[dim] ?? "", all: "All") { toggle(dim, $0) }
             }
-            if groups.isEmpty { Text("Nothing matches.").foregroundColor(.secondary) }
-            ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
-                HStack {
-                    Text(verbatim: g["key"].string.isEmpty ? "(none)" : g["key"].string)
-                        .frame(width: 110, alignment: .leading)
-                    Text(verbatim: String(Int(value(g)))).monospacedDigit().frame(width: 70, alignment: .trailing)
-                    GeometryReader { geo in
-                        RoundedRectangle(cornerRadius: 3).fill(Color.accentColor)
-                            .frame(width: max(2, geo.size.width * value(g) / top), height: 10)
+            if !picks.isEmpty {
+                Button("Clear filters") { requery(picks: [:]) }
+                    .font(.footnote)
+                    .accessibilityIdentifier("pg-q-clear")
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                if groups.isEmpty { Text("Nothing matches.").foregroundColor(.secondary) }
+                ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(verbatim: g["key"].string.isEmpty ? "(none)" : g["key"].string)
+                                .lineLimit(2)
+                            Spacer(minLength: 8)
+                            Text(Int(value(g)), format: .number).monospacedDigit().fontWeight(.semibold)
+                            Text(verbatim: "\(Int((value(g) / total * 100).rounded()))%")
+                                .monospacedDigit().font(.caption).foregroundColor(.secondary)
+                                .frame(width: 38, alignment: .trailing)
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.secondary.opacity(0.15))
+                                Capsule().fill(Color.accentColor)
+                                    .frame(width: max(4, geo.size.width * value(g) / top))
+                            }
+                        }
+                        .frame(height: 6)
                     }
-                    .frame(height: 10)
+                }
+                if groups.count > 1 {
+                    HStack {
+                        Text("Total").foregroundColor(.secondary)
+                        Spacer()
+                        Text(Int(total), format: .number).monospacedDigit().foregroundColor(.secondary)
+                    }
+                    .font(.footnote)
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.08)))
+        }
+    }
+}
+
+/// A labelled row of toggle chips that scrolls sideways: one picked at a
+/// time, filled when picked. `all` names a first chip meaning "no filter"
+/// (its value is ""); nil when one must always be picked (a grouping).
+struct PlayChipRow: View {
+    let title: String
+    let options: [String]
+    let picked: String
+    let all: String?
+    let tap: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: title).font(.caption).foregroundColor(.secondary).textCase(.uppercase)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if let all { chip(all, value: "", on: picked.isEmpty) }
+                    ForEach(options, id: \.self) { chip($0, value: $0, on: picked == $0) }
                 }
             }
         }
+    }
+
+    private func chip(_ label: String, value: String, on: Bool) -> some View {
+        Button { tap(value) } label: {
+            Text(verbatim: label)
+                .font(.subheadline)
+                .lineLimit(1)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .foregroundColor(on ? .white : .primary)
+                .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
