@@ -513,7 +513,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | hybrid | [Counters](#counters) | tap counters + payouts | db `counters*` |
 | hybrid | [Saved plans](#saved-plans-a-named-set-of-events-put-on-a-week-or-a-month) | a named set of events put on a week or a month; made in an editor, from JSON, or from this week's calendar | `assistant/plans/`, `plans_dialog.py`, `PlansView.swift` |
 | UI | [Each kind of day in its own colour](#each-kind-of-day-in-its-own-colour-tasks-78) | Shabbat, chag, chol hamoed, fasts and minor festivals tint the whole day, colours in Settings; nothing new blocked | `observance.day_kind`, `settings_dialog.py` |
-| hybrid | [Teach](#teach--the-labelling-game) | the labelling game — label models' only non-circular data (iOS only) | `features/teach/`, `LabelGameView.swift` |
+| hybrid | [Teach](#teach--the-labelling-game) | the labelling game — label models' only non-circular data (iOS only) | `features/teach/`, `playground/builtin/teach.json` |
 | UI | [Magic words (Easter egg)](#magic-words--the-easter-egg) | say "dog" and a German Shepherd runs across the phone; 51 built-in graphics (the activities you actually do among them), your own photos, emoji, flags and symbols | `MACalendar-iOS/…/EasterEgg/` |
 | UI | [The loading screen](#the-loading-screen--your-own-wheel-of-death) | your own animated spinner and \"taking a while\" screen, built in Settings ▸ Easter egg (iOS and Mac) | `EasterEgg/EggLoader*.swift`, `mac/MagicWords/MacLoader.swift` |
 | engine | [Icons beside titles](#icons-beside-titles) | a dog drawn beside "walk my dog" — none, one or two, only in the word's sense; the title stays words; off by default | `engine/label/title_icons.py` |
@@ -1444,7 +1444,9 @@ buttons, hardest items first, so labelling is a few taps. It is where the label
 classifiers' only non-circular training data comes from: an EXPLICIT pick, not
 a label nobody objected to.
 **Where:** `assistant/features/teach/` (`GET /labels/next`, `POST /labels`,
-`POST /labels/retrain`); iOS `Features/Teach/LabelGameView.swift`. iOS only by
+`POST /labels/retrain`); on the phone the tab is drawn from its shipped
+description, `playground/builtin/teach.json` (a `pick_queue`; the hand-built
+`LabelGameView.swift` retired 2026-12-02, `catalog.RETIRED`). iOS only by
 design — `has_mac_panel = False`, reported in the manifest.
 **How:** Declared once to the feature registry like every tab; answers land in
 the label-feedback store the personal model is fitted on, and a refit still

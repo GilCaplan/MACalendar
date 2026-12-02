@@ -22,6 +22,10 @@ from assistant.playground.spec import RESERVED, TabSpec
 logger = logging.getLogger(__name__)
 
 BUILTIN_DIR = pathlib.Path(__file__).parent / "builtin"
+#: built-ins whose hand-built screen is RETIRED: the shipped description is
+#: the tab itself (the phone's `PlaygroundStore.retired` lists the same), so
+#: no "(described)" twin is listed beside it
+RETIRED = frozenset({"teach"})
 
 
 def bundled(folder: pathlib.Path | None = None) -> tuple[list[TabSpec], list[dict]]:

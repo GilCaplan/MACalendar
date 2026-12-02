@@ -119,7 +119,8 @@ enum FeatureRegistry {
                 make: { AnyView(RankerView()) }),
         Feature(name: "teach", label: "Teach", icon: "brain.head.profile",
                 order: 50, needsMac: true,
-                make: { AnyView(LabelGameView()) }),
+                // drawn from its shipped description (T9: the hand-built screen retired)
+                make: { AnyView(PlaygroundTabView(name: "teach")) }),
         // A tab on the phone, ON by default with a Mac paired; on the Mac it
         // is a separate app, so its switch is this phone's alone (perDevice).
         // The tab says how to install Jude on the Mac if it isn't.

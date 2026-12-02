@@ -874,49 +874,6 @@ class APIClient: ObservableObject {
         }
     }
 
-    // MARK: - Teaching the labeller
-
-    /// A batch of items worth labelling, hardest-first. The server does the
-    /// ranking — see `/labels/next` — because "which of these would teach the
-    /// most" is a question about the model, and the model is on the Mac.
-    func labelQueue(kind: String = "event", n: Int = 20) async throws -> LabelBatch {
-        let data = try await request("/labels/next?kind=\(kind)&n=\(n)")
-        return try decode(LabelBatch.self, from: data)
-    }
-
-    /// Record one answer. Returns whether enough NEW answers have accumulated
-    /// to be worth re-learning.
-    ///
-    /// Queued when the Mac is away, and of everything here this is the one
-    /// least replaceable: the user's own corrections are the only non-circular
-    /// label source the project has. Answered on the train, they now arrive.
-    /// A queued answer reports "not due" — nothing can be retrained until it
-    /// has actually landed.
-    @discardableResult
-    func recordLabel(kind: String, text: String, label: String,
-                     current: String?) async throws -> Bool {
-        var body: [String: Any] = ["kind": kind, "text": text, "label": label]
-        if let current { body["current"] = current }
-        guard let data = try await mutate("/labels", method: "POST", body: body) else { return false }
-        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return (obj?["retrain_due"] as? Bool) ?? false
-    }
-
-    /// Refit now. The promotion gate still applies on the Mac: a model that is
-    /// not better than the installed one does not ship, however many labels
-    /// arrived — so this can legitimately report "kept the old one".
-    func retrainLabels(kind: String = "event") async throws -> String {
-        let data = try await request("/labels/retrain", method: "POST",
-                                     body: ["kind": kind], timeout: Self.thinkingTimeout)
-        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let result = obj?["result"] as? [String: Any]
-        if result == nil { return "Nothing new to learn from yet." }
-        if (result?["promoted"] as? Bool) == true {
-            return "Learned. The new version is better, so it's the one in use."
-        }
-        return "Learned, but the old version was better — keeping it."
-    }
-
     // MARK: - Heartbeat
 
     /// Fire-and-forget "this phone is alive" ping. The Mac records the last

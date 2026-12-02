@@ -4,9 +4,9 @@ through POST /labels, Learn again through POST /labels/retrain. Invented
 events only; the label feedback store is the scratch one conftest points at,
 the Flask test client, never the live API.
 
-The PARITY list is what the hand-built Teach screen does (phone
-`LabelGameView.swift`; there is no Mac screen), each line covered (and
-checked here) or still missing."""
+The PARITY list is what the hand-built Teach screen did (phone
+`LabelGameView.swift`, retired 2026-12-02 once every line was covered; there
+was no Mac screen)."""
 from __future__ import annotations
 
 import os
@@ -123,3 +123,16 @@ def test_a_relearn_is_said_in_a_sentence():
     assert relearned({"ok": True, "result": None}) == "Nothing new to learn from yet."
     assert relearned({"result": {"promoted": True}}).startswith("Learned. The new")
     assert "kept" in relearned({"result": {"promoted": False}})
+
+
+def test_the_phone_draws_teach_from_its_description():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS"
+    reg = (root / "Features/FeatureRegistry.swift").read_text(encoding="utf-8")
+    store = (root / "Features/Playground/PlaygroundStore.swift").read_text(encoding="utf-8")
+    assert 'AnyView(PlaygroundTabView(name: "teach"))' in reg and "LabelGameView" not in reg
+    assert not (root / "Features/Teach").exists()
+    assert 'static let retired: Set<String> = ["teach"]' in store
+    assert catalog.RETIRED == {"teach"} and catalog.builtin("teach") is not None
+    # offline: a retired built-in's shipped description is read whatever the switch says
+    assert "Self.retired.contains(t.name) || Self.useBuiltinDescriptions" in store

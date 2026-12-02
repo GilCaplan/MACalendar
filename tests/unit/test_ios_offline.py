@@ -51,7 +51,7 @@ NOT_QUEUEABLE = {
     "sendText", "confirmCreate", "sendVoice", "uploadVoice",
     # Operate ON the queue, or ask the Mac to recompute something. Replaying a
     # "retrain now" from an hour ago asks for work nobody is waiting for.
-    "retryPending", "retrainLabels", "syncPending", "syncPendingVoice",
+    "retryPending", "syncPending", "syncPendingVoice",
     # Carries nothing of the user's: it asks the Mac to read ITS OWN calendar
     # for TODAY and copy what it finds into the task list. Replayed tomorrow it
     # would do a different job from the one asked for, and the count it returns
