@@ -172,6 +172,13 @@ enum PlayAction {
         case "rows.update" where !r.isEmpty: return ("PATCH", "/tabs/\(t)/rows/\(r)", ["data": values])
         case "rows.delete" where !r.isEmpty: return ("DELETE", "/tabs/\(t)/rows/\(r)", nil)
         case "counter.reset" where !r.isEmpty: return ("POST", "/counters/\(r)/reset", [:])
+        case "course.update" where !r.isEmpty, "assignment.update" where !r.isEmpty:
+            guard let body = PlayItemSettings.check(values) else { return nil }
+            return ("PATCH", (action == "course.update" ? "/courses/" : "/assignments/") + r, body)
+        case "course.up" where !r.isEmpty, "course.down" where !r.isEmpty:
+            return ("POST", "/courses/\(r)/move", ["by": action == "course.up" ? -1 : 1])
+        case "course.clear_completed" where !r.isEmpty: return ("DELETE", "/assignments/completed?course_id=\(r)", nil)
+        case "assignment.to_event" where !r.isEmpty: return ("POST", "/assignments/\(r)/event", [:])
         case "timer_session.create", "timer_session.update", "counter_press.update", "counter_press.create",
              "counter_payout.update":
             return detailRow(action, values, r)
@@ -290,12 +297,18 @@ enum PlayItemSettings {
                                                   "priority": ["none", "low", "medium", "high"],
                                                   "list": ["today", "general"]]
     static let numbers: Set<String> = ["hourly_rate", "max_session_minutes", "price_per_unit"]
-    static let texts: Set<String> = ["title", "name", "currency", "color"]
+    static let texts: Set<String> = ["title", "name", "currency", "color", "number"]
 
     static func check(_ values: [String: Any]) -> [String: Any]? {
         var out: [String: Any] = [:]
         for (k, v) in values {
             if k == "archived" { out[k] = v as? Bool ?? false; continue }
+            if k == "partners" {                      // a list: names typed with commas between
+                let names = (v as? [String]) ?? "\(v)".split(separator: ",").map(String.init)
+                out[k] = Array(names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                    .map { String($0.prefix(80)) }.prefix(20))
+                continue
+            }
             if k == "notes" { out[k] = String("\(v)".prefix(2000)); continue }
             if k == "due_date" {
                 let d = "\(v)".trimmingCharacters(in: .whitespaces)

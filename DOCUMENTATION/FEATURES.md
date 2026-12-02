@@ -413,7 +413,12 @@ does and what is still missing), then Coursework
 (`coursework.json`: the open assignments as cards with their course and due
 date and a Done button, courses with their open count, add a course, add an
 assignment with its course picked by name; a form for an app's own item draws
-the inputs its action declares, `spec.ADD_INPUTS`), then a first, read-only
+the inputs its action declares, `spec.ADD_INPUTS`; a course's Edit for its
+name, number, colour and partners, Up / Down to reorder (`POST /courses/<id>/move`),
+its assignments, done ones too, as a detail list whose rows tick, go to the
+calendar, change or delete, and Clear done after a question that states the
+count; an assignment's title and due date edited, its due date coloured by how
+soon it is, and put on the calendar once, `POST /assignments/<id>/event`), then a first, read-only
 Workout (`workout.json`: this week's planned sessions, the latest logged
 workouts with their length and sets done, a count, the saved routines), then
 Teach (`teach.json`: the labelling game as a `pick_queue`, one title at a time

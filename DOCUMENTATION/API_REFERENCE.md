@@ -373,6 +373,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/courses/<int:course_id>` |  |
 | `PATCH` | `/courses/<int:course_id>` |  |
 | `GET` | `/courses/<int:course_id>/assignments` |  |
+| `POST` | `/courses/<int:course_id>/move` | One place up (`by` -1) or down (1) in the list: positions renumbered in order. |
 
 ## /assignments
 
@@ -382,6 +383,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/assignments` |  |
 | `DELETE` | `/assignments/<int:asgn_id>` |  |
 | `PATCH` | `/assignments/<int:asgn_id>` |  |
+| `POST` | `/assignments/<int:asgn_id>/event` | Its due date on the calendar, as the old screens made it: an event at |
 | `PATCH` | `/assignments/<int:asgn_id>/toggle` |  |
 | `DELETE` | `/assignments/completed` |  |
 

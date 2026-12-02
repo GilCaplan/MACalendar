@@ -124,6 +124,15 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PATCH", f"/tabs/{t}/rows/{rid}", {"data": values}
     if action == "rows.delete" and rid:
         return "DELETE", f"/tabs/{t}/rows/{rid}", None
+    if action in ("course.update", "assignment.update") and rid:
+        source = "courses" if action == "course.update" else "assignments"
+        return "PATCH", f"/{source}/{rid}", item_settings(source, values)
+    if action in ("course.up", "course.down") and rid:
+        return "POST", f"/courses/{rid}/move", {"by": -1 if action == "course.up" else 1}
+    if action == "course.clear_completed" and rid:
+        return "DELETE", f"/assignments/completed?course_id={rid}", None
+    if action == "assignment.to_event" and rid:
+        return "POST", f"/assignments/{rid}/event", {}
     if action == "counter.reset" and rid:
         return "POST", f"/counters/{rid}/reset", {}
     if action in ("timer_session.create", "timer_session.update", "counter_press.update", "counter_press.create",
@@ -275,6 +284,9 @@ def item_settings(source: str, values: dict) -> dict:
                 out[key] = datetime.date.fromisoformat(str(v).strip()).isoformat() if str(v).strip() else ""
             except ValueError:
                 raise ValueError(f"{label} is a date, YYYY-MM-DD.") from None
+        elif kind == "list":
+            names = v if isinstance(v, list) else str(v).split(",")
+            out[key] = [" ".join(str(x).split())[:80] for x in names if str(x).strip()][:20]
         elif kind == "colour":
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(v)):
                 raise ValueError(f"{label} is a colour like #1a6fc4.")

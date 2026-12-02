@@ -7,10 +7,10 @@
   "fields": [],
   "blocks": [
     {"type": "heading", "id": "due_head", "text": "Open assignments"},
-    {"type": "cards", "id": "assignments", "source": "assignments", "show": ["course", "due_date"], "actions": ["assignment.toggle", "assignment.delete"]},
+    {"type": "cards", "id": "assignments", "source": "assignments", "show": ["course", "due_date", "on_calendar"], "actions": ["assignment.toggle", "assignment.to_event", "assignment.delete"], "edit": true},
     {"type": "form", "id": "new_assignment", "action": "assignment.create", "submit": "Add assignment"},
     {"type": "heading", "id": "courses_head", "text": "Courses"},
-    {"type": "cards", "id": "courses", "source": "courses", "show": ["number", "open"], "actions": ["course.delete"]},
+    {"type": "cards", "id": "courses", "source": "courses", "show": ["number", "open", "done", "partners"], "actions": ["course.up", "course.down", "course.clear_completed", "course.delete"], "edit": true, "details": ["assignments"]},
     {"type": "form", "id": "new_course", "action": "course.create", "submit": "Add course"}
   ]
 }
