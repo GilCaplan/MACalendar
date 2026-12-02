@@ -66,6 +66,8 @@ _FACE = "SELECT id, photo_id, embedding, cluster, person_id, label_source, statu
 _CLUSTER_FACES = ("SELECT id, embedding, person_id, label_source, status FROM faces "
                   "WHERE cluster = ? AND embedding IS NOT NULL")
 _ADD_EVAL = "INSERT INTO evaluations (at, report) VALUES (?, ?)"
+_PRUNE_EVALS = ("DELETE FROM evaluations WHERE at NOT IN "
+                "(SELECT at FROM evaluations ORDER BY at DESC LIMIT 20)")
 _LAST_EVAL = "SELECT at, report FROM evaluations ORDER BY at DESC LIMIT 1"
 _PENDING = ("SELECT p.id, p.source_id, p.rel_path, p.thumb, s.kind, s.path FROM photos p "
             "JOIN sources s ON s.id = p.source_id WHERE p.faces_done = 0 ORDER BY p.indexed_at")
@@ -207,6 +209,7 @@ def evaluate(store: PhotoStore, target: float | None = None) -> dict:
         report["false_tag_rate"] = rate
     with store.conn() as c:
         c.execute(_ADD_EVAL, (time.time(), json.dumps(report)))
+        c.execute(_PRUNE_EVALS)
     return report
 
 
