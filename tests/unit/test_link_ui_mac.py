@@ -203,8 +203,8 @@ def test_the_window_goes_to_the_todo_and_says_when_it_is_hidden(app, monkeypatch
         return r.status_code, r.get_json(silent=True) or {}
     panel = w._panels["tasks"]
     panel._client, panel._sync = TabClient(transport=go), True
-    panel._view = None                    # its first read has not arrived yet
     w.show()
+    panel._view, panel._loading = None, True      # its first read is on its way, not here yet
     toasts = []
     monkeypatch.setattr(w, "show_toast", lambda msg, *a, **k: toasts.append(msg))
     w.show_todo(10**9)                    # asked before the cards arrive: held, not refused
