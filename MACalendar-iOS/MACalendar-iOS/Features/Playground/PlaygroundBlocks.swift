@@ -99,6 +99,63 @@ struct PlayStat: View {
     }
 }
 
+/// A colour: classic swatches, or any shade from the system picker. Its value
+/// is #rrggbb ("" when none is chosen). The Mac's `blocks.ColourInput`.
+struct PlayColourInput: View {
+    let label: String
+    let presets: PlayValue
+    @Binding var value: String
+
+    /// the swatches when the server sends none (spec.NEW_COLOURS)
+    static let classic: [(String, String)] = [
+        ("blue", "#1a6fc4"), ("green", "#2e7d32"), ("orange", "#ef6c00"), ("red", "#c62828"),
+        ("purple", "#6a1b9a"), ("teal", "#00897b"), ("pink", "#d81b60"), ("yellow", "#f9a825"),
+        ("brown", "#6d4c41"), ("grey", "#616161")]
+
+    private var swatches: [(String, String)] {
+        let sent = presets.object.map { ($0.key, $0.value.string) }
+        guard !sent.isEmpty else { return Self.classic }
+        let order = Self.classic.map(\.0)
+        return sent.sorted { (order.firstIndex(of: $0.0) ?? 99) < (order.firstIndex(of: $1.0) ?? 99) }
+    }
+
+    /// any shade, through the system picker, kept as #rrggbb
+    private var picked: Binding<Color> {
+        Binding(get: { PlayFormat.colour(value) ?? .blue }, set: { c in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+            value = String(format: "#%02x%02x%02x", Int(round(r * 255)), Int(round(g * 255)), Int(round(b * 255)))
+        })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: label)
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(swatches, id: \.0) { name, hex in
+                            let on = value.lowercased() == hex.lowercased()
+                            Button { value = hex } label: {
+                                Circle().fill(PlayFormat.colour(hex) ?? .gray)
+                                    .frame(width: 28, height: 28)
+                                    .overlay(Circle().stroke(Color.primary, lineWidth: on ? 3 : 0).padding(-3))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(name.capitalized + (on ? ", chosen" : ""))
+                        }
+                    }
+                    .padding(4)
+                }
+                // any other shade
+                ColorPicker("Custom", selection: picked, supportsOpacity: false)
+                    .labelsHidden()
+                    .accessibilityLabel("Custom colour")
+            }
+        }
+    }
+}
+
 /// One input for a field of the tab, by its type.
 struct PlayFieldInput: View {
     let field: PlayValue
@@ -108,6 +165,8 @@ struct PlayFieldInput: View {
     var body: some View {
         let label = field["label"].string.isEmpty ? field["key"].string : field["label"].string
         switch field["type"].string {
+        case "colour":
+            PlayColourInput(label: label, presets: field["presets"], value: $value)
         case "bool":
             Toggle(isOn: $flag) { Text(verbatim: label) }
         case "pick":                                         // an item of an app source, by its title

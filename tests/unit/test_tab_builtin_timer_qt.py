@@ -101,7 +101,7 @@ def test_timers_and_counters_are_made_started_and_pressed_by_clicking(qapp, api,
         QTest.keyClicks(dlg.inputs["title"], "Writing")
         QTest.keyClicks(dlg.inputs["hourly_rate"], "120")
         pick(dlg.inputs["currency"], "USD")
-        pick(dlg.inputs["color"], "green")
+        click(dlg.inputs["color"].swatches["#2e7d32"])                    # a classic green
         pick(dlg.inputs["direction"], "i_owe")
     make("timer.create", timer_settings)
 
@@ -255,3 +255,20 @@ def test_archived_folds_and_the_counter_buttons_are_big(qapp, api, tabs):
     assert not any(w.isHidden() for w in p._sections["archived_head"])
     plus = p.findChild(QPushButton, "pg_card_counter.add")
     assert plus.minimumWidth() >= 56 and plus.minimumHeight() >= 40
+
+
+def test_a_colour_is_a_classic_swatch_or_any_shade(qapp, monkeypatch):
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QColorDialog
+
+    from assistant.calendar_ui.playground.blocks import ColourInput, field_input, input_value, set_input
+    w = field_input({"type": "colour", "presets": {"red": "#c62828", "teal": "#00897b"}})
+    assert isinstance(w, ColourInput) and input_value(w) == ""
+    w.show()
+    click(w.swatches["#00897b"])
+    assert input_value(w) == "#00897b" and w.swatches["#00897b"].isChecked()
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *a, **k: QColor("#123abc"))
+    click(w.custom)
+    assert input_value(w) == "#123abc" and "123abc" in w.custom.text()
+    set_input(w, "not a colour")
+    assert input_value(w) == ""

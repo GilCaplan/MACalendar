@@ -238,9 +238,10 @@ QUERY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
 #: record): per add action its inputs, (key, type, label). Types: text, date,
 #: and "pick:<source>", one item of that source picked by its title (the
 #: server sends the options with the form, `routes._form`).
-#: the colours a new timer or counter may take, by name (the first is the default)
+#: the classic colours offered as swatches (any other shade is picked as #rrggbb)
 NEW_COLOURS = {"blue": "#1a6fc4", "green": "#2e7d32", "orange": "#ef6c00", "red": "#c62828",
-               "purple": "#6a1b9a", "teal": "#00897b", "grey": "#616161"}
+               "purple": "#6a1b9a", "teal": "#00897b", "pink": "#d81b60", "yellow": "#f9a825",
+               "brown": "#6d4c41", "grey": "#616161"}
 #: the currencies a new timer or counter may count in (the first is the default)
 NEW_CURRENCIES = ("ILS", "USD", "EUR", "GBP")
 ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
@@ -248,7 +249,7 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     # a new timer or counter with its settings at once, as the old Timer tab
     # asked (Gil, 2026-12-02): kinds are text, number, or choice:<a>|<b>
     # (labels in CHOICE_LABELS; a colour is named, its hex in NEW_COLOURS)
-    "timer.create": (("title", "text", "Name"), ("color", "choice:" + "|".join(NEW_COLOURS), "Colour"),
+    "timer.create": (("title", "text", "Name"), ("color", "colour", "Colour"),
                      ("hourly_rate", "number", "Amount per hour (0 for none)"),
                      ("currency", "choice:" + "|".join(NEW_CURRENCIES), "Currency"),
                      ("timer_type", "choice:work|personal", "Type"),
@@ -256,7 +257,7 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "counter.create": (("title", "text", "Name"), ("price_per_unit", "number", "Amount each press (0 for none)"),
                        ("currency", "choice:" + "|".join(NEW_CURRENCIES), "Currency"),
                        ("direction", "choice:owed_to_me|i_owe", "Who pays"),
-                       ("color", "choice:" + "|".join(NEW_COLOURS), "Colour")),
+                       ("color", "colour", "Colour")),
     "tag.create": (("title", "text", "Tag"),),
     "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),

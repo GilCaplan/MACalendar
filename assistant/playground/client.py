@@ -217,8 +217,11 @@ def request_for(tab: str, action: str, values: dict | None = None,
         if values.get("direction") in ("owed_to_me", "i_owe"):
             body["direction"] = values["direction"]
         from assistant.playground.spec import NEW_COLOURS, NEW_CURRENCIES
-        if values.get("color") in NEW_COLOURS:
-            body["color"] = NEW_COLOURS[values["color"]]
+        colour = str(values.get("color") or "").strip()
+        if colour in NEW_COLOURS:
+            body["color"] = NEW_COLOURS[colour]
+        elif re.fullmatch(r"#[0-9a-fA-F]{6}", colour):     # a shade picked by hand
+            body["color"] = colour.lower()
         if values.get("currency") in NEW_CURRENCIES:
             body["currency"] = values["currency"]
         rate_key = "hourly_rate" if action == "timer.create" else "price_per_unit"
