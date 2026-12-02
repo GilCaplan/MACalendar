@@ -432,8 +432,9 @@ enum PlayFormat {
 /// running duration ticks once a second.
 struct PlayCards: View {
     let ctx: PlayBlockContext
-    /// an action that takes something off the calendar, waiting for its Yes
-    @State private var confirming: (action: String, id: String)?
+    /// an action that takes something off the calendar, settles money or
+    /// deletes, waiting for its Yes
+    @State private var confirming: (action: String, id: String, title: String)?
     /// the item whose settings are being edited (a card's Edit)
     @State private var editing: PlayValue?
     /// an item's detail list, read on demand
@@ -450,6 +451,7 @@ struct PlayCards: View {
         case "ranker.open": return "Open"
         case "todo.toggle": return "Done"
         case "todo.to_event": return "To calendar"
+        case _ where action.hasSuffix(".delete"): return "Delete"
         default: return action
         }
     }
@@ -490,7 +492,7 @@ struct PlayCards: View {
                                 ForEach(actions, id: \.self) { a in
                                     Button {
                                         if PlayCards.confirmFirst.contains(a) {
-                                            confirming = (a, item["id"].string)
+                                            confirming = (a, item["id"].string, item["title"].string)
                                         } else {
                                             ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:],
                                                     item["id"].string)
@@ -518,13 +520,18 @@ struct PlayCards: View {
                 }
             }
         }
-        .confirmationDialog(confirming?.action == "counter.cashout" ? "Mark everything owed on this counter as paid?"
-                            : "Take these events off the calendar?",
-                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+        .confirmationDialog(question, isPresented: Binding(get: { confirming != nil },
+                                                             set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible) {
-            Button(confirming?.action == "counter.cashout" ? "Cash out" : "Remove", role: .destructive) {
+            Button(yes, role: .destructive) {
                 if let c = confirming { ctx.act(c.action, [:], c.id) }
                 confirming = nil
+            }
+            .accessibilityIdentifier("pg-confirm-yes")
+            Button("No", role: .cancel) { confirming = nil }
+        } message: {
+            if confirming?.action.hasSuffix(".delete") == true, !ctx.data["delete_note"].string.isEmpty {
+                Text(verbatim: ctx.data["delete_note"].string)
             }
         }
         .sheet(item: Binding(get: { editing.map { PlayEditing(item: $0) } }, set: { editing = $0?.item })) { e in
@@ -533,8 +540,25 @@ struct PlayCards: View {
         .sheet(item: $detail) { d in PlayDetailSheet(detail: d) }
     }
 
-    /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, or settle money)
-    static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout"]
+    /// the question asked first; a delete names the item (plain text, never markup)
+    private var question: String {
+        guard let c = confirming else { return "" }
+        if c.action.hasSuffix(".delete") { return "Delete \u{201C}\(c.title)\u{201D}?" }
+        return c.action == "counter.cashout" ? "Mark everything owed on this counter as paid?"
+            : "Take these events off the calendar?"
+    }
+
+    private var yes: String {
+        guard let c = confirming else { return "" }
+        if c.action.hasSuffix(".delete") { return "Delete" }
+        return c.action == "counter.cashout" ? "Cash out" : "Remove"
+    }
+
+    /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
+    static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
+                                            "course.delete", "event.delete", "flashcard_set.delete",
+                                            "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
+                                            "todo.delete", "workout_session.delete", "workout_template.delete"]
 }
 
 struct PlayDetail: Identifiable {

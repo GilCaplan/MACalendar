@@ -42,7 +42,7 @@ PARITY = {
     "the ranked table itself, sorted, its columns": None,
     "the number list: read from pictures, edited, the filter switch": None,
     "recipes: pick, save, delete": None,
-    "delete a past search": None,
+    "delete a past search (after a Yes)": lambda: "ranker.delete" in _cards().actions,
     "start a new search": None,
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
@@ -54,7 +54,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 6
+    assert len(MISSING) == 5
 
 
 def test_the_actions_are_fixed_routes():

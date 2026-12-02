@@ -43,7 +43,7 @@ PARITY = {
     "ask a question and watch the answer stream in, with its sources": None,
     "modes (answer / study / sources), language, how many sources, search again": None,
     "clarifying questions and topic pivots": None,
-    "delete a conversation": None,
+    "delete a conversation (after a Yes)": lambda: "jude_chat.delete" in _cards("jude_chats").actions,
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
 
@@ -54,7 +54,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 4
+    assert len(MISSING) == 3
 
 
 def test_status_and_conversations_without_starting_jude(api, tabs):

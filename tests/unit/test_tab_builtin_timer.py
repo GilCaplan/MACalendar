@@ -66,7 +66,8 @@ PARITY = {
     <= set(_cards("counters").details),
     "cash out a counter (after a Yes), and its payouts": lambda: "counter.cashout" in _cards("counters").actions
     and "payouts" in _cards("counters").details,
-    "delete a timer or a counter (a description deletes nothing outside its own rows)": None,
+    "delete a timer or a counter (after a Yes)": lambda: "timer.delete" in _cards("timers").actions
+    and "counter.delete" in _cards("counters").actions,
     "a timer's sessions: add one by hand, edit, split, delete": None,
     "a counter's press: edit or delete one": None,
     "each card drawn in its item's colour": None,
@@ -81,7 +82,7 @@ def test_the_description_covers(what):
 
 def test_what_is_still_missing_is_said():
     # The PR lists these; the old screen stays until this list is empty.
-    assert len(MISSING) == 4
+    assert len(MISSING) == 3
 
 
 def test_the_actions_are_fixed_routes_carrying_their_instant():

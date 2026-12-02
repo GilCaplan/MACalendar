@@ -91,6 +91,15 @@ struct PlayTab: Identifiable, Hashable {
 /// timer or counter tap carries its own instant, so a write that waited in
 /// the offline queue lands when it was made.
 enum PlayAction {
+    /// each named delete (spec.DELETE_ACTIONS, client.DELETE_ROUTES) and the route it already has
+    static let deleteRoutes: [String: String] = [
+        "todo.delete": "/todos", "event.delete": "/events", "timer.delete": "/timers",
+        "counter.delete": "/counters", "course.delete": "/courses", "assignment.delete": "/assignments",
+        "plan.delete": "/plans", "workout_template.delete": "/workout/templates",
+        "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
+        "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
+    ]
+
     /// `recordSet` sends a rows.* action to another of the tab's record sets (`?set=`).
     static func request(tab: String, action: String, values: [String: Any], rowId: String?,
                         recordSet: String) -> (method: String, path: String, body: [String: Any]?)? {
@@ -109,6 +118,8 @@ enum PlayAction {
         case "rows.add": return ("POST", "/tabs/\(t)/rows", ["data": values])
         case "rows.update" where !r.isEmpty: return ("PATCH", "/tabs/\(t)/rows/\(r)", ["data": values])
         case "rows.delete" where !r.isEmpty: return ("DELETE", "/tabs/\(t)/rows/\(r)", nil)
+        case _ where deleteRoutes[action] != nil && !r.isEmpty:
+            return ("DELETE", deleteRoutes[action, default: ""] + "/" + r, nil)
         case "todo.create":
             let title = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             guard !title.isEmpty else { return nil }

@@ -367,8 +367,12 @@ tracked file placed once by platform, layer, feature, language and category,
 tab's own records, to-dos, today's events, counters, timers, saved plans and their applications: `spec.SOURCE_KEYS`)
 and actions (add / change / delete a record, add / tick a to-do, make a timer
 or a counter, start / stop a timer, press a counter up or down, preview /
-apply / save a saved plan, take an application back after a Yes), from fixed
-lists. With these, the saved-plans screen can be a tab of the user's own. A tab may keep more than one RECORD SET (`sets` beside `fields`, a block's
+apply / save a saved plan, take an application back after a Yes, and delete
+one item of an app source: a to-do, an event, a timer, a counter, a course, an
+assignment, a saved plan, a routine, a logged workout, a past ranker search, a
+flashcard set or a Jude conversation, each a named action over the route the
+tab already had, its card's Delete asking "Delete <title>?" with what goes
+with it, No by default: `spec.DELETE_ACTIONS`), from fixed lists. With these, the saved-plans screen can be a tab of the user's own. A tab may keep more than one RECORD SET (`sets` beside `fields`, a block's
 `set` naming which it reads and writes; rows of a set live under
 "<tab>:<set>", `/tabs/<name>/rows?set=`). A stat or grouped table may count only this month's or this
 year's records, or this year up to this month (`period`: this_month /
