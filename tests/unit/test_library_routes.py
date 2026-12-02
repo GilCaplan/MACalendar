@@ -2,6 +2,8 @@
 language. An invented library in tmp_path; nothing real is read or named."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from assistant.playground import reading
@@ -18,6 +20,9 @@ def api(fresh_calendar, tmp_path, monkeypatch):
     note.mkdir(parents=True)
     (note / "Notes on Code, Sample Laws.md").write_text("[Notes 1:1] n\n", encoding="utf-8")
     (tmp_path / "Secret.md").write_text("outside the folder\n")
+    (root / "titles.json").write_text(json.dumps({
+        "works": {"Code, Sample Laws": "קוד, הִלְכוֹת דוגמה"},
+        "folders": {"Law": "דין", "Code": "קוד", "Part One": "חלק א"}}), encoding="utf-8")
     monkeypatch.setattr(reading, "corpus_root", lambda config=None: root)
     from assistant.api.server import create_app
     return create_app().test_client()
@@ -44,3 +49,20 @@ def test_no_folder_set_lists_nothing_and_says_so(api, monkeypatch):
     monkeypatch.setattr(reading, "corpus_root", lambda config=None: None)
     assert api.get("/library?q=x").get_json() == {"works": [], "folder": False}
     assert api.get("/library/en/Code, Sample Laws").status_code == 404
+
+
+def test_a_hebrew_search_finds_the_work_and_every_answer_names_it_in_hebrew(api):
+    got = api.get("/library?q=הלכות").get_json()["works"]            # pointed in the title, not in the query
+    assert [w["name"] for w in got] == ["Code, Sample Laws"] and got[0]["he"] == "קוד, הִלְכוֹת דוגמה"
+    assert [w["name"] for w in api.get("/library?q=חלק").get_json()["works"]] == ["Code, Sample Laws"]
+
+
+def test_browse_walks_the_folders_by_name_with_hebrew_and_counts(api):
+    top = api.get("/library/browse").get_json()
+    assert top["folders"] == [{"name": "Law", "he": "דין", "works": 2}] and top["works"] == []
+    part = api.get("/library/browse?path=Law/Code/Part One").get_json()
+    assert part["he_path"] == "דין / קוד / חלק א"
+    assert [(w["name"], w["he"], w["languages"]) for w in part["works"]] == [
+        ("Code, Sample Laws", "קוד, הִלְכוֹת דוגמה", ["en", "xx"])]
+    assert api.get("/library/browse?path=../..").status_code == 404
+    assert api.get("/library/browse?path=Law/Nowhere").status_code == 404

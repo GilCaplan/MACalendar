@@ -866,6 +866,19 @@ def register(app) -> None:
         q = str(request.args.get("q") or "")[:200]
         return jsonify({"works": library.search(root, q), "folder": True})
 
+    @app.get("/library/browse")
+    def library_browse():
+        """One level of the texts folder: its folders, each with its Hebrew
+        name and how many works it holds, and the works in it."""
+        from assistant.playground import library, reading
+        root = reading.corpus_root()
+        if root is None:
+            return jsonify({"path": "", "folders": [], "works": [], "folder": False})
+        got = library.browse(root, str(request.args.get("path") or "")[:500])
+        if got is None:
+            return _err("No such folder in the texts folder.", 404)
+        return jsonify({**got, "folder": True})
+
     @app.get("/library/<lang>/<path:work>")
     def library_text(lang: str, work: str):
         """One work's text in one language, found by name (never a path), for

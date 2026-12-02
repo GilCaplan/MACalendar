@@ -329,6 +329,7 @@ struct PlayEditSheet: View {
 struct PlayTextPair: View {
     let ctx: PlayBlockContext
     @ObservedObject private var library = LibraryStore.shared
+    @State private var asking: PlayValue?
     var body: some View {
         // Its works kept on this phone: today's reading drawn from them, so it
         // moves on without the hub (Settings ▸ Books on this phone).
@@ -342,6 +343,31 @@ struct PlayTextPair: View {
                  : items.isEmpty ? "Nothing to read yet." : "\(first + 1)–\(first + items.count) of \(total)")
                 .font(.footnote).foregroundColor(.secondary)
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                passage(item)
+            }
+        }
+        // a passage held down: highlight part of it and ask Jude (Gil, 2026-12-02)
+        .sheet(item: Binding(get: { asking.map { AskItem(value: $0) } }, set: { asking = $0?.value })) { a in
+            AskJudeSheet(ref: Self.ref(a.value, block: ctx.block),
+                         texts: [ctx.block["left"].string, ctx.block["right"].string].map { a.value["data"][$0].string })
+        }
+    }
+
+    struct AskItem: Identifiable { let value: PlayValue; var id: String { value["id"].string } }
+
+    /// Where a passage is from: "Mishneh Torah, Sheqel Dues 1:3".
+    static func ref(_ item: PlayValue, block: PlayValue) -> String {
+        let id = item["id"].string
+        if let bar = id.firstIndex(of: "|") {
+            return "\(id[..<bar]) \(id[id.index(after: bar)...])"
+        }
+        let work = block["work"].string
+        return work.isEmpty ? id : "\(work) \(id)"
+    }
+
+    @ViewBuilder
+    private func passage(_ item: PlayValue) -> some View {
+        VStack {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach([ctx.block["left"].string, ctx.block["right"].string], id: \.self) { key in
                         let text = item["data"][key].string
@@ -353,7 +379,10 @@ struct PlayTextPair: View {
                             .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
                     }
                 }
-            }
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button { asking = item } label: { Label("Ask Jude about this", systemImage: "books.vertical") }
         }
     }
 }

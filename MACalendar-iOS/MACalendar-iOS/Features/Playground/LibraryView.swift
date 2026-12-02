@@ -52,7 +52,7 @@ struct LibraryView: View {
 
             Section {
                 HStack {
-                    TextField("Search the books on \(Hub.the)", text: $query)
+                    TextField("Search, e.g. Shekalim or שקלים", text: $query)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.search)
@@ -62,10 +62,15 @@ struct LibraryView: View {
                 }
                 if let note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
                 ForEach(Array(results.enumerated()), id: \.offset) { _, w in
-                    row(name: w["name"].string, where_: w["where"].string,
-                        languages: w["languages"].array.map(\.string), bytes: Int(w["bytes"].number ?? 0))
+                    LibraryWorkRow(work: w)
                 }
-            } header: { Text("Find a book") }
+                NavigationLink {
+                    LibraryFolderView(path: "", title: "All books")
+                } label: {
+                    Label("Browse all books", systemImage: "books.vertical")
+                }
+                .accessibilityIdentifier("library-browse")
+            } header: { Text("Find a book") } footer: { Text("Search in English or Hebrew, or browse by section.") }
 
             Section {
                 if store.kept.isEmpty {
@@ -76,6 +81,7 @@ struct LibraryView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: k.name)
+                            if let he = k.he, !he.isEmpty { Text(verbatim: he).font(.subheadline) }
                             Text(verbatim: "\(k.languages.joined(separator: " + ")) · \(Self.size(k.bytes))")
                                 .font(.caption).foregroundColor(.secondary)
                         }
@@ -98,12 +104,25 @@ struct LibraryView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    @ViewBuilder
-    private func row(name: String, where_: String, languages: [String], bytes: Int) -> some View {
+}
+
+/// One work from the hub (a search answer or a folder's): its names, where it
+/// sits, its size, and Get or Remove.
+struct LibraryWorkRow: View {
+    let work: PlayValue
+    @EnvironmentObject var api: APIClient
+    @ObservedObject private var store = LibraryStore.shared
+
+    var body: some View {
+        let name = work["name"].string
+        let langs = work["languages"].array.map(\.string)
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: name)
-                Text(verbatim: [where_, languages.joined(separator: " + "), Self.size(bytes)]
+                if !work["he"].string.isEmpty { Text(verbatim: work["he"].string).font(.subheadline) }
+                Text(verbatim: [work["where"].string, langs.joined(separator: " + "),
+                                ByteCountFormatter.string(fromByteCount: Int64(work["bytes"].number ?? 0),
+                                                          countStyle: .file)]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption).foregroundColor(.secondary).lineLimit(2)
             }
@@ -113,10 +132,70 @@ struct LibraryView: View {
             } else if store.has(name) {
                 Button("Remove", role: .destructive) { store.remove(name) }.buttonStyle(.borderless)
             } else {
-                Button("Get") { Task { await store.get(name, languages: languages, api: api) } }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("library-get-\(name)")
+                Button("Get") {
+                    Task { await store.get(name, languages: langs, he: work["he"].string, api: api) }
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("library-get-\(name)")
             }
+        }
+    }
+}
+
+/// The hub's texts folder one level at a time (`GET /library/browse`): its
+/// sections, each with its Hebrew name and how many works it holds, then the
+/// works in it, each with Get.
+struct LibraryFolderView: View {
+    let path: String
+    let title: String
+    @EnvironmentObject var api: APIClient
+    @State private var level: PlayValue = .null
+    @State private var note: String?
+
+    var body: some View {
+        List {
+            if let note { Text(verbatim: note).foregroundColor(.secondary) }
+            if !level["he_path"].string.isEmpty {
+                Text(verbatim: level["he_path"].string).font(.subheadline).foregroundColor(.secondary)
+            }
+            let folders = level["folders"].array
+            if !folders.isEmpty {
+                Section("Sections") {
+                    ForEach(Array(folders.enumerated()), id: \.offset) { _, f in
+                        NavigationLink {
+                            LibraryFolderView(path: path.isEmpty ? f["name"].string : "\(path)/\(f["name"].string)",
+                                              title: f["name"].string)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: f["name"].string)
+                                    if !f["he"].string.isEmpty { Text(verbatim: f["he"].string).font(.subheadline) }
+                                }
+                                Spacer()
+                                Text(Int(f["works"].number ?? 0), format: .number)
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            let works = level["works"].array
+            if !works.isEmpty {
+                Section("Books") {
+                    ForEach(Array(works.enumerated()), id: \.offset) { _, w in LibraryWorkRow(work: w) }
+                }
+            }
+        }
+        .navigationTitle(title)
+        .task {
+            let q = path.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? path
+            guard let data = try? await api.request("/library/browse?path=" + q),
+                  let v = try? JSONDecoder().decode(PlayValue.self, from: data) else {
+                note = "\(Hub.the) isn't reachable, so its books can't be listed right now."
+                return
+            }
+            level = v
+            if !v["folder"].bool { note = "No texts folder is set on \(Hub.the)." }
         }
     }
 }
