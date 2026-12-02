@@ -40,7 +40,7 @@ PARITY = {
         "when", "how", "device", "did", "fixed"} <= set(_cards("history").show),
     "the enrolled devices and when each last spoke": lambda: {"last_seen", "state"} <= set(_cards("devices").show),
     "History filtered by type, grouped by day, an entry expanded": None,
-    "rename or revoke a device": None,
+    "rename or revoke a device": lambda: _cards("devices").edit and "device.revoke" in _cards("devices").actions,
     "your name, photo and password (native on purpose)": None,
     "the admin's people: add, reset, disable, remove, sign out everywhere (native on purpose)": None,
     "sharing between people and vocabulary sharing (native on purpose)": None,
@@ -56,7 +56,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 7
+    assert len(MISSING) == 6
 
 
 def test_the_view_reads_history_and_devices(api, tabs):
@@ -73,3 +73,18 @@ def test_the_view_reads_history_and_devices(api, tabs):
     devs = {d["title"]: d for d in data["devices"]["items"]}
     assert (devs["Test phone"]["kind"], devs["Test phone"]["last_seen"], devs["Test phone"]["state"]) == (
         "ios", "never", "Active")
+
+
+def test_a_device_is_renamed_and_revoked_from_its_card(api, tabs):
+    from assistant import model_protocol
+    from assistant.playground.client import request_for
+    model_protocol.enroll("ios", "Spare phone")
+    dev = next(d for d in tabs.view("account")["data"]["devices"]["items"] if d["title"] == "Spare phone")
+    assert dev["settings"] == {"title": "Spare phone"}
+    tabs.act("account", "device.rename", {"title": "  Old   tablet "}, dev["id"])
+    tabs.act("account", "device.revoke", None, dev["id"])
+    got = next(d for d in tabs.view("account")["data"]["devices"]["items"] if d["id"] == dev["id"])
+    assert (got["title"], got["state"]) == ("Old tablet", "Revoked")
+    with pytest.raises(ValueError):
+        request_for("account", "device.rename", {"title": "   "}, dev["id"])
+    assert request_for("account", "device.revoke", None, "a/b")[1] == "/devices/a%2Fb/revoke"

@@ -332,6 +332,12 @@ enum PlayAction {
             return ("POST", "/todos/sync", ["list_name": list])
         case "todo.clear_synced": return ("DELETE", "/todos/synced", nil)
         case "todo.clear_completed": return ("DELETE", "/todos/completed", nil)
+        case "device.rename" where !r.isEmpty:
+            let label = String("\(values["title"] ?? "")".split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ").prefix(64))
+            guard !label.isEmpty else { return nil }
+            return ("POST", "/devices/\(r)/rename", ["label": label])
+        case "device.revoke" where !r.isEmpty: return ("POST", "/devices/\(r)/revoke", [:])
         case "ranker.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/ranker/history/\(r)", body)

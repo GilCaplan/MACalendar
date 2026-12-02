@@ -302,6 +302,13 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "DELETE", "/todos/completed", None
     if action == "todo.to_event" and rid:
         return "POST", f"/todos/{rid}/event", {}
+    if action == "device.rename" and rid:
+        label = " ".join(str(values.get("title") or "").split())[:64]
+        if not label:
+            raise ValueError("A device needs a name.")
+        return "POST", f"/devices/{rid}/rename", {"label": label}
+    if action == "device.revoke" and rid:
+        return "POST", f"/devices/{rid}/revoke", {}
     if action == "ranker.update" and rid:
         return "PATCH", f"/ranker/history/{rid}", item_settings("ranker_searches", values)
     if action == "ranker.open" and rid:
