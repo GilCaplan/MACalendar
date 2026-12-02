@@ -133,6 +133,12 @@ flashcards*.db*
 *.flashcards.json
 /decks/
 /study/
+
+# Photo Finder: the index, face data and thumbnails live in ~/.assistant_tools;
+# a copy dropped into the checkout must never ride along in a commit.
+photos*.db*
+photos_thumbs/
+photos_gazetteer/
 *.pdf
 
 # Ranker inputs are personal too: the screenshots it reads and the tables it
