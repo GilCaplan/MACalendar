@@ -352,6 +352,8 @@ def counters_press(cid: int):
     if not any(x["id"] == cid for x in db.get_counters(include_archived=True)):
         return jsonify({"error": "Not found", "code": 404}), 404
     amount = b.get("amount")
+    if amount is not None and (isinstance(amount, bool) or not isinstance(amount, (int, float))):
+        return jsonify({"error": "amount is a number", "code": 400}), 400
     db.create_counter_press(cid, delta=int(b.get("delta") or 1), label=str(b.get("label") or ""),
                             pressed_at=str(b.get("pressed_at") or "").strip() or None,
                             amount=abs(float(amount)) if amount is not None else None)
@@ -429,6 +431,45 @@ def counters_cashout(cid: int):
         out["nothing_owed"] = True
         return jsonify(out), 200
     return jsonify(out), 201
+
+
+@blueprint.post("/counters/<int:cid>/reset")
+def counters_reset(cid: int):
+    """Hard reset: every press of the counter discarded, no payout logged (a
+    data-entry correction; Cash out is the way that keeps a record)."""
+    db = get_db()
+    if not any(x["id"] == cid for x in db.get_counters(include_archived=True)):
+        return jsonify({"error": "Not found", "code": 404}), 404
+    presses = db.get_counter_presses(cid)
+    for p in presses:
+        db.delete_counter_press(p["id"])
+    return jsonify({"discarded": len(presses)})
+
+
+@blueprint.patch("/counter_payouts/<int:pid>")
+def counter_payout_update(pid: int):
+    """Change one payout: when it was paid, how much, its note."""
+    b = request.get_json(silent=True) or {}
+    b = b if isinstance(b, dict) else {}
+    fields: dict = {}
+    if "payout_at" in b:
+        fields["payout_at"] = _instant_or_none(b["payout_at"])
+        if fields["payout_at"] is None:
+            return jsonify({"error": "Paid is an ISO date and time.", "code": 400}), 400
+    if "amount" in b:
+        if isinstance(b["amount"], bool) or not isinstance(b["amount"], (int, float)) or b["amount"] < 0:
+            return jsonify({"error": "Amount is a number, zero or more.", "code": 400}), 400
+        fields["amount"] = float(b["amount"])
+    if "note" in b:
+        fields["note"] = str(b["note"] or "")[:200]
+    get_db().update_counter_payout(pid, **fields)
+    return jsonify({"ok": True})
+
+
+@blueprint.delete("/counter_payouts/<int:pid>")
+def counter_payout_delete(pid: int):
+    get_db().delete_counter_payout(pid)
+    return jsonify({"ok": True})
 
 
 @blueprint.get("/counters/<int:cid>/payouts")

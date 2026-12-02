@@ -38,6 +38,7 @@ DELETE_ROUTES = {
     "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
     "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
     "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
+    "counter_payout.delete": "/counter_payouts",
 }
 
 
@@ -52,6 +53,16 @@ def instant(text, label: str) -> str:
         raise ValueError(f"{label} is a date and a time, YYYY-MM-DD HH:MM.") from None
 
 
+def _amount(v, label: str) -> float:
+    try:
+        n = float(str(v).replace(",", "."))
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} is a number.") from None
+    if n < 0 or n != n:
+        raise ValueError(f"{label} is a number, zero or more.")
+    return n
+
+
 def _detail_row(action: str, values: dict, rid) -> tuple[str, str, dict]:
     """A detail row added or changed (spec.DETAIL_ROWS): each value checked."""
     v = dict(values or {})
@@ -59,7 +70,15 @@ def _detail_row(action: str, values: dict, rid) -> tuple[str, str, dict]:
     if not rid:
         raise ValueError("not an action a tab may take")
     body: dict = {}
-    if action == "counter_press.update":
+    if action == "counter_payout.update":
+        if v.get("payout_at"):
+            body["payout_at"] = instant(v["payout_at"], "Paid")
+        if v.get("amount") not in (None, ""):
+            body["amount"] = _amount(v["amount"], "Amount")
+        if "note" in v:
+            body["note"] = " ".join(str(v.get("note") or "").split())[:200]
+        return "PATCH", f"/counter_payouts/{rid}", body
+    if action in ("counter_press.update", "counter_press.create"):
         if v.get("pressed_at"):
             body["pressed_at"] = instant(v["pressed_at"], "When")
         if v.get("delta") not in (None, ""):
@@ -69,6 +88,11 @@ def _detail_row(action: str, values: dict, rid) -> tuple[str, str, dict]:
                 raise ValueError("Count is a whole number.") from None
         if "label" in v:
             body["label"] = " ".join(str(v.get("label") or "").split())[:200]
+        if action == "counter_press.create":
+            if v.get("amount") not in (None, ""):
+                body["amount"] = _amount(v["amount"], "Worth")
+            body.setdefault("delta", 1)
+            return "POST", f"/counters/{rid}/press", body
         return "PATCH", f"/counter_presses/{rid}", body
     for key, label in (("start_time", "Started"), ("end_time", "Ended")):
         if v.get(key):
@@ -100,7 +124,10 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PATCH", f"/tabs/{t}/rows/{rid}", {"data": values}
     if action == "rows.delete" and rid:
         return "DELETE", f"/tabs/{t}/rows/{rid}", None
-    if action in ("timer_session.create", "timer_session.update", "counter_press.update"):
+    if action == "counter.reset" and rid:
+        return "POST", f"/counters/{rid}/reset", {}
+    if action in ("timer_session.create", "timer_session.update", "counter_press.update", "counter_press.create",
+                  "counter_payout.update"):
         return _detail_row(action, values, rid)
     if action == "timer_session.split" and rid:
         return "POST", f"/timer_sessions/{rid}/split", {}

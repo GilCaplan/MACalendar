@@ -99,6 +99,7 @@ enum PlayAction {
         "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
         "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
         "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
+        "counter_payout.delete": "/counter_payouts",
     ]
 
     /// "YYYY-MM-DD HH:MM" as typed, as an ISO instant in this phone's zone (the Mac's `client.instant`)
@@ -120,10 +121,25 @@ enum PlayAction {
                           _ r: String) -> (method: String, path: String, body: [String: Any]?)? {
         guard !r.isEmpty else { return nil }
         var body: [String: Any] = [:]
-        if action == "counter_press.update" {
+        func amount(_ v: Any) -> Double? {
+            guard let n = Double("\(v)".replacingOccurrences(of: ",", with: ".")), n >= 0 else { return nil }
+            return n
+        }
+        if action == "counter_payout.update" {
+            if let w = values["payout_at"] { guard let i = instant(w) else { return nil }; body["payout_at"] = i }
+            if let a = values["amount"] { guard let n = amount(a) else { return nil }; body["amount"] = n }
+            if let n = values["note"] { body["note"] = String("\(n)".prefix(200)) }
+            return ("PATCH", "/counter_payouts/\(r)", body)
+        }
+        if action == "counter_press.update" || action == "counter_press.create" {
             if let w = values["pressed_at"] { guard let i = instant(w) else { return nil }; body["pressed_at"] = i }
             if let d = values["delta"] { guard let n = Double("\(d)") else { return nil }; body["delta"] = Int(n) }
             if let l = values["label"] { body["label"] = String("\(l)".prefix(200)) }
+            if action == "counter_press.create" {
+                if let a = values["amount"] { guard let n = amount(a) else { return nil }; body["amount"] = n }
+                if body["delta"] == nil { body["delta"] = 1 }
+                return ("POST", "/counters/\(r)/press", body)
+            }
             return ("PATCH", "/counter_presses/\(r)", body)
         }
         for k in ["start_time", "end_time"] {
@@ -155,7 +171,9 @@ enum PlayAction {
         case "rows.add": return ("POST", "/tabs/\(t)/rows", ["data": values])
         case "rows.update" where !r.isEmpty: return ("PATCH", "/tabs/\(t)/rows/\(r)", ["data": values])
         case "rows.delete" where !r.isEmpty: return ("DELETE", "/tabs/\(t)/rows/\(r)", nil)
-        case "timer_session.create", "timer_session.update", "counter_press.update":
+        case "counter.reset" where !r.isEmpty: return ("POST", "/counters/\(r)/reset", [:])
+        case "timer_session.create", "timer_session.update", "counter_press.update", "counter_press.create",
+             "counter_payout.update":
             return detailRow(action, values, r)
         case "timer_session.split" where !r.isEmpty: return ("POST", "/timer_sessions/\(r)/split", [:])
         case _ where deleteRoutes[action] != nil && !r.isEmpty:

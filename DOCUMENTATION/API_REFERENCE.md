@@ -479,6 +479,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/counters/<int:cid>/payouts` |  |
 | `POST` | `/counters/<int:cid>/press` | One tap. `pressed_at` optional — WHEN it was tapped, if not now; |
 | `GET` | `/counters/<int:cid>/presses` | Every press, newest first; or `?group=day\|week\|month` for one row per |
+| `POST` | `/counters/<int:cid>/reset` | Hard reset: every press of the counter discarded, no payout logged (a |
 
 ## /counter_presses
 
@@ -486,6 +487,13 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 |---|---|---|
 | `DELETE` | `/counter_presses/<int:pid>` |  |
 | `PATCH` | `/counter_presses/<int:pid>` | Change one press: when, how many (a whole number), its note. |
+
+## /counter_payouts
+
+| Method | Path | What it does |
+|---|---|---|
+| `DELETE` | `/counter_payouts/<int:pid>` |  |
+| `PATCH` | `/counter_payouts/<int:pid>` | Change one payout: when it was paid, how much, its note. |
 
 ## /workout
 

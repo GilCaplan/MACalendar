@@ -10,7 +10,10 @@
     {"type": "cards", "id": "timers", "source": "timers", "show": ["today_seconds", "total_seconds", "earnings"], "actions": ["timer.toggle", "timer.delete"], "edit": true, "details": ["sessions"]},
     {"type": "form", "id": "new_timer", "action": "timer.create", "submit": "New timer"},
     {"type": "heading", "id": "counters_head", "text": "Counters"},
-    {"type": "cards", "id": "counters", "source": "counters", "show": ["count", "today_count", "payout"], "actions": ["counter.add", "counter.subtract", "counter.cashout", "counter.delete"], "edit": true, "details": ["presses", "day", "week", "month", "payouts"]},
-    {"type": "form", "id": "new_counter", "action": "counter.create", "submit": "New counter"}
+    {"type": "cards", "id": "counters", "source": "counters", "show": ["count", "today_count", "payout"], "actions": ["counter.add", "counter.subtract", "counter.cashout", "counter.reset", "counter.delete"], "edit": true, "details": ["presses", "day", "week", "month", "payouts"]},
+    {"type": "form", "id": "new_counter", "action": "counter.create", "submit": "New counter"},
+    {"type": "heading", "id": "archived_head", "text": "Archived"},
+    {"type": "cards", "id": "archived_timers", "source": "timers", "show": ["total_seconds", "earnings"], "actions": ["timer.delete"], "edit": true, "archived": true, "details": ["sessions"]},
+    {"type": "cards", "id": "archived_counters", "source": "counters", "show": ["total_count", "payout"], "actions": ["counter.delete"], "edit": true, "archived": true, "details": ["presses", "payouts"]}
   ]
 }

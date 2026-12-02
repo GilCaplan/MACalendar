@@ -441,7 +441,7 @@ struct PlayCards: View {
     let ctx: PlayBlockContext
     /// an action that takes something off the calendar, settles money or
     /// deletes, waiting for its Yes
-    @State private var confirming: (action: String, id: String, title: String)?
+    @State private var confirming: (action: String, id: String, title: String, count: Int)?
     /// the item whose settings are being edited (a card's Edit)
     @State private var editing: PlayValue?
     /// an item's detail list, read on demand
@@ -458,6 +458,7 @@ struct PlayCards: View {
         case "ranker.open": return "Open"
         case "todo.toggle": return "Done"
         case "todo.to_event": return "To calendar"
+        case "counter.reset": return "Reset"
         case _ where action.hasSuffix(".delete"): return "Delete"
         default: return action
         }
@@ -499,7 +500,8 @@ struct PlayCards: View {
                                 ForEach(actions, id: \.self) { a in
                                     Button {
                                         if PlayCards.confirmFirst.contains(a) {
-                                            confirming = (a, item["id"].string, item["title"].string)
+                                            confirming = (a, item["id"].string, item["title"].string,
+                                                          Int(item["presses"].number ?? 0))
                                         } else {
                                             ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:],
                                                     item["id"].string)
@@ -557,6 +559,10 @@ struct PlayCards: View {
     private var question: String {
         guard let c = confirming else { return "" }
         if c.action.hasSuffix(".delete") { return "Delete \u{201C}\(c.title)\u{201D}?" }
+        if c.action == "counter.reset" {
+            return "Discard all \(c.count) press\(c.count == 1 ? "" : "es") of \u{201C}\(c.title)\u{201D}? "
+                + "No payout is logged; Cash out keeps a record."
+        }
         return c.action == "counter.cashout" ? "Mark everything owed on this counter as paid?"
             : "Take these events off the calendar?"
     }
@@ -564,12 +570,14 @@ struct PlayCards: View {
     private var yes: String {
         guard let c = confirming else { return "" }
         if c.action.hasSuffix(".delete") { return "Delete" }
+        if c.action == "counter.reset" { return "Discard" }
         return c.action == "counter.cashout" ? "Cash out" : "Remove"
     }
 
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
-                                            "timer_session.delete", "counter_press.delete",
+                                            "timer_session.delete", "counter_press.delete", "counter.reset",
+                                            "counter_payout.delete",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
                                             "todo.delete", "workout_session.delete", "workout_template.delete"]

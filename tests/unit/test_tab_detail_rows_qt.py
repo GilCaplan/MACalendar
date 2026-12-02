@@ -115,3 +115,27 @@ def test_a_card_is_drawn_in_its_items_colour(qapp, api, tabs):
     from PyQt6.QtWidgets import QFrame
     card = p.findChildren(QFrame, "pg_card")[0]
     assert "border-left: 4px solid #12ab34" in card.styleSheet()
+
+
+def test_a_hard_reset_says_how_many_presses_it_discards(qapp, api, tabs):
+    tabs.act("timer", "counter.create", {"title": "Cups"})
+    c = api.get("/counters").get_json()["counters"][0]["id"]
+    for _ in range(3):
+        api.post(f"/counters/{c}/press", json={"delta": 1})
+    p = TabPanel("timer", "Timer", tabs, sync=True)
+    p.resize(1400, 900)
+    p.show()
+    p.reload()
+    cards = next(x for x in p.findChildren(blocks.Cards) if x.findChild(QPushButton, "pg_card_counter.reset"))
+    seen = []
+
+    def go():
+        if getattr(cards, "confirm_box", None) is None:
+            QTimer.singleShot(20, go)
+            return
+        seen.append(cards.confirm_box.text())
+        click(cards.confirm_box.button(QMessageBox.StandardButton.Yes))
+    later(go)
+    click(cards.findChild(QPushButton, "pg_card_counter.reset"))
+    assert seen and seen[0].startswith("Discard all 3 presses of “Cups”?")
+    assert api.get(f"/counters/{c}/presses").get_json()["presses"] == []
