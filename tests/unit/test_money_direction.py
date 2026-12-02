@@ -9,17 +9,11 @@ meant) or 'i_owe'. It changes the words and keeps owed money out of
 
 from __future__ import annotations
 
-import os
 import sqlite3
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PyQt6.QtWidgets import QApplication  # noqa: E402
-
-from assistant.db import DIRECTIONS, SCHEMA_VERSION, CalendarDB  # noqa: E402
-from tests.unit._ios_sources import ios_source  # noqa: E402
+from assistant.db import SCHEMA_VERSION, CalendarDB
 
 
 @pytest.fixture
@@ -68,8 +62,3 @@ def test_a_file_from_before_reads_as_owed_to_me(tmp_path):
     assert (row["title"], row["direction"]) == ("Carpool", "owed_to_me")
     with sqlite3.connect(path) as c:
         assert c.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION >= 2
-
-
-VIEW = ios_source("TimerView.swift")
-API = ios_source("APIClient.swift")
-STORE = ios_source("LocalStore.swift")

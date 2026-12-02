@@ -101,12 +101,6 @@ def test_auto_stop_is_settable_without_touching_anything_else(client):
     assert timer()["hourly_rate"] == 70
 
 
-@pytest.mark.parametrize("minutes,shown", [
-    (0, "0 min"), (30, "30 min"), (45, "45 min"),
-    (60, "1 h"), (120, "2 h"), (150, "2 h 30 min"), (480, "8 h"),
-])
-
-
 def test_a_running_session_carries_its_start_as_a_number(client):
     tid = _timer(client)
     client.post(f"/timers/{tid}/start", json={})
