@@ -138,3 +138,9 @@ def test_the_period_grid_moves_months_and_saves_into_its_set():
     assert "struct PlayPeriodGrid" in blocks and '"rows.update"' in blocks and '"rows.add"' in blocks
     assert '["period": period]' in blocks
     assert "recordSet: set, reload: reload" in _src("PlaygroundTabView.swift")
+
+
+def test_the_time_chart_is_drawn_with_swift_charts():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "import Charts" in blocks and "struct PlayTimeChart" in blocks
+    assert "LineMark(" in blocks and "BarMark(" in blocks

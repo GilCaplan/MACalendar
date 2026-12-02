@@ -532,12 +532,41 @@ class PeriodGrid(_Block):
     totals: bool = True
 
 
+class TimeChart(_Block):
+    """Sums of number fields of a record set by month, over the last `months`
+    months, as bars or lines. A record's month is its `period_field`: a date
+    field, or a text field holding YYYY-MM (what a period grid keeps)."""
+    type: Literal["time_chart"]
+    period_field: str
+    series: list[str]
+    months: int = 12
+    style: Literal["bars", "lines"] = "bars"
+    label: str = ""
+
+    @field_validator("months")
+    @classmethod
+    def _m(cls, v):
+        return max(2, min(int(v), 60))
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 60)
+
+    def check(self, types):
+        _needs(types, self.period_field, ("date", "text"), "a time chart's period_field")
+        if not self.series or len(self.series) > 4:
+            raise ValueError("a time chart draws one to four series")
+        for k in self.series:
+            _needs(types, k, ("number",), "a time chart's series")
+
+
 Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
-                  | Apply | ListEditor | QueryTable | PeriodGrid, Field(discriminator="type")]
+                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart, Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
-                              Apply, ListEditor, QueryTable, PeriodGrid))
+                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart))
 
 
 class TabSpec(BaseModel):

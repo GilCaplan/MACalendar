@@ -267,11 +267,29 @@ def _period_grid(db, spec, b, period: str | None = None) -> dict:
             "totals": total_values if b.totals else None}
 
 
+def _time_chart(db, spec, b, today: datetime.date | None = None) -> dict:
+    """Per series, its sum in each of the last `months` months (oldest first)."""
+    this = (today or datetime.date.today()).isoformat()[:7]
+    months = [_shift(this, -n) for n in range(b.months - 1, -1, -1)]
+    sums = {k: dict.fromkeys(months, 0.0) for k in b.series}
+    for r in db.tab_rows(set_key(spec.name, b.set), 20000):
+        d = r.get("data") or {}
+        m = str(d.get(b.period_field) or "")[:7]
+        if m in sums[b.series[0]]:
+            for k in b.series:
+                sums[k][m] += _num_or_none(d.get(k)) or 0
+    labels = {f.key: f.label for f in spec.fields_of(b.set)}
+    return {"months": months, "style": b.style,
+            "series": [{"key": k, "label": labels.get(k, k), "values": [round(sums[k][m], 2) for m in months]}
+                       for k in b.series]}
+
+
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, form, button).
 RESOLVERS = {"list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
-             "query_table": _query_table, "period_grid": _period_grid}
+             "query_table": _query_table, "period_grid": _period_grid,
+             "time_chart": _time_chart}
 
 
 def view(db, spec: TabSpec) -> dict:
