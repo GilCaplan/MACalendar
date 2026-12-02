@@ -53,6 +53,8 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                         "state": ("text", "State")},
     "flashcard_sets": {"title": ("text", "Set"), "subject": ("text", "Subject"), "cards": ("count", "Cards"),
                        "due": ("count", "Due")},
+    "jude_status": {"title": ("text", "Jude"), "state": ("text", "State"), "reason": ("text", "Why")},
+    "jude_chats": {"title": ("text", "Conversation"), "mode": ("text", "Mode"), "when": ("text", "Last")},
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)
@@ -97,6 +99,7 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
            for by in ("day", "week", "month")},
         "payouts": ("Payouts", {"at": ("text", "Paid"), "amount": ("money", "Amount"), "note": ("text", "Note")}),
     },
+    "jude_chats": {"messages": ("Conversation", {"who": ("text", "Who"), "text": ("text", "Said")})},
 }
 #: sources whose item can be PREVIEWED on a date and then APPLIED (the
 #: `apply` block): source -> (preview action, apply action)

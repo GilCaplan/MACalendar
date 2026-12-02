@@ -177,7 +177,7 @@ enum PlayAction {
         case "plan.unapply" where !r.isEmpty: return ("DELETE", "/plans/applications/\(r)", nil)
         case "plan.save" where !r.isEmpty: return ("PUT", "/plans/\(r)", values)
         case "block.query" where !r.isEmpty && values["detail"] != nil:
-            return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["item": String((values["item"] as? String ?? "").prefix(20)),
+            return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["item": String("\(values["item"] ?? "")".prefix(64)),
                                                              "detail": String((values["detail"] as? String ?? "").prefix(20))])
         case "timer.update" where !r.isEmpty, "counter.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }

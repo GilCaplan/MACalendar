@@ -413,7 +413,9 @@ cards, opened back onto the screen, renamed or archived), then Flashcards
 (`flashcards.json`: a study session over what is due in every set, text cards
 only, the answer revealed before the four grades, through the same
 `pick_queue`; the sets with their counts, Edit; a basic card added to a set),
-each shown as a second row
+then a read-only Jude (`jude.json`: whether it can answer and why not, the
+conversations kept here, each opened as a read-only detail list; it never
+starts Jude), each shown as a second row
 "<label> (described)" beside the real screen only
 with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
 "Try the described tabs"; the descriptions ship inside the app, the repo's

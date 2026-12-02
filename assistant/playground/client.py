@@ -134,7 +134,7 @@ def request_for(tab: str, action: str, values: dict | None = None,
     if action == "plan.save" and rid:
         return "PUT", f"/plans/{rid}", values
     if action == "block.query" and rid and "detail" in values:
-        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"item": str(values.get("item") or "")[:20],
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"item": str(values.get("item") or "")[:64],
                                                           "detail": str(values.get("detail") or "")[:20]}
     if action == "block.query" and rid and "period" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"period": str(values.get("period") or "")[:7]}
