@@ -79,6 +79,8 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
         return _coursework(db, source, limit)
     if source.startswith("workout_"):
         return _workout(db, source, limit)
+    if source in ("history", "devices"):
+        return _account(source, limit)
     if source == "plan_applications":
         return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
                 for a in db.plan_applications()[:limit]]
@@ -127,6 +129,33 @@ def _workout(db, source: str, limit: int) -> list[dict]:
                    "minutes": _minutes(s.get("started_at"), s.get("ended_at")),
                    "sets": sum(1 for x in s.get("set_logs") or [] if not x.get("skipped"))}, source)
             for s in db.get_workout_sessions(limit=min(limit, 500))]
+
+
+#: how a History entry came in, in words
+_HOW = {"voice": "Spoken", "text": "Typed", "prompt": "Asked", "manual": "By hand", "upload": "Uploaded"}
+
+
+def _account(source: str, limit: int) -> list[dict]:
+    """The signed-in person's History (what was done, how, from which device,
+    and who corrected it), or the enrolled devices with when each last spoke."""
+    if source == "history":
+        from assistant.features.account import history
+        out = []
+        for e in history.entries(days=30, limit=min(limit, 200)):
+            fix = e.get("fixed") or {}
+            out.append(_item({**e, "title": e.get("said") or e.get("did") or "",
+                              "when": str(e.get("at") or "")[:16].replace("T", " "),
+                              "how": _HOW.get(e.get("type"), ""), "fixed": f"by {fix['by']}" if fix.get("by")
+                              else ""}, "history"))
+        return out
+    from assistant import model_protocol
+    out = []
+    for did, d in sorted(model_protocol.devices().items(), key=lambda kv: -float(kv[1].get("last_seen") or 0)):
+        seen = float(d.get("last_seen") or 0)
+        out.append(_item({"id": did, "title": d.get("label") or did, "kind": d.get("source") or "",
+                          "last_seen": datetime.datetime.fromtimestamp(seen).strftime("%Y-%m-%d %H:%M")
+                          if seen else "never", "state": "Revoked" if d.get("revoked") else "Active"}, "devices"))
+    return out[:limit]
 
 
 def _item(full: dict, source: str) -> dict:

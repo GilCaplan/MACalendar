@@ -402,7 +402,9 @@ workouts with their length and sets done, a count, the saved routines), then
 Teach (`teach.json`: the labelling game as a `pick_queue`, one title at a time
 from the queue `/labels/next` builds, the categories as buttons, the guess
 after the title, Skip, Keep going, Learn again when due; it gives the Mac the
-game too), each shown as a second row
+game too), then a read-only Account (`account.json`: the person's History and
+the enrolled devices; signing in, passwords, people and sharing stay in the
+hand-built screen on purpose), each shown as a second row
 "<label> (described)" beside the real screen only
 with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
 "Try the described tabs"; the descriptions ship inside the app, the repo's

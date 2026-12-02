@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "account",
+  "label": "Account",
+  "icon": "person.crop.circle",
+  "order": 90,
+  "fields": [],
+  "blocks": [
+    {"type": "heading", "id": "history_head", "text": "History"},
+    {"type": "cards", "id": "history", "source": "history", "show": ["when", "how", "device", "did", "fixed"],
+     "limit": 50},
+    {"type": "heading", "id": "devices_head", "text": "Devices"},
+    {"type": "cards", "id": "devices", "source": "devices", "show": ["kind", "last_seen", "state"]}
+  ]
+}
