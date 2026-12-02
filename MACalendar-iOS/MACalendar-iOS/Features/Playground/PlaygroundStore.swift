@@ -45,7 +45,7 @@ final class PlaygroundStore: ObservableObject {
     /// Built-in tabs whose hand-built screen is RETIRED (`catalog.RETIRED`):
     /// the tab bar draws the shipped description in its place, offline from
     /// the bundle, and no "(described)" twin is listed.
-    static let retired: Set<String> = ["teach", "coursework"]
+    static let retired: Set<String> = ["teach", "coursework", "timer"]
 
     /// The mark a built-in's described tab carries beside the hand-built one
     /// (the Mac's `host.DESCRIBED`): "Tasks (described)", never in its place.

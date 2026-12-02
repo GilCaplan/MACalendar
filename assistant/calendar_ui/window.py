@@ -539,7 +539,6 @@ class CalendarWindow(QMainWindow):
             self._stack.addWidget(_panel)
         # Named attributes for the call sites that already use them.
         self._todo_view = self._panels.get("tasks")
-        self._timer_view = self._panels.get("timer")
         self._coursework_view = self._panels.get("coursework")
         self._workout_view = self._panels.get("workout")
         # Tabs made from a description (T9): rows and panels after the
