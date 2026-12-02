@@ -42,6 +42,11 @@ final class PlaygroundStore: ObservableObject {
     /// A built-in's shipped description, as it came in the bundle.
     @Published private(set) var shipped: [String: PlayValue] = [:]
 
+    /// Built-in tabs whose hand-built screen is RETIRED (`catalog.RETIRED`):
+    /// the tab bar draws the shipped description in its place, offline from
+    /// the bundle, and no "(described)" twin is listed.
+    static let retired: Set<String> = ["teach"]
+
     /// The mark a built-in's described tab carries beside the hand-built one
     /// (the Mac's `host.DESCRIBED`): "Tasks (described)", never in its place.
     static let described = "~described"
@@ -86,14 +91,14 @@ final class PlaygroundStore: ObservableObject {
         let decoder = JSONDecoder()
         var list: [PlayTab] = []
         var bundled: [String: PlayValue] = [:]
-        if Self.useBuiltinDescriptions {
-            for url in (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: "builtin") ?? [])
-                .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-                if let d = try? Data(contentsOf: url), let v = try? decoder.decode(PlayValue.self, from: d),
-                   let t = PlayTab(v, builtin: true) {
-                    list.append(t)
-                    bundled[t.name] = v
-                }
+        for url in (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: "builtin") ?? [])
+            .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            if let d = try? Data(contentsOf: url), let v = try? decoder.decode(PlayValue.self, from: d),
+               let t = PlayTab(v, builtin: true) {
+                // a retired built-in IS its description (its own tab, below); the
+                // others show one beside their screen only with the switch on
+                if Self.retired.contains(t.name) || Self.useBuiltinDescriptions { bundled[t.name] = v }
+                if Self.useBuiltinDescriptions && !Self.retired.contains(t.name) { list.append(t) }
             }
         }
         shipped = bundled
@@ -102,9 +107,9 @@ final class PlaygroundStore: ObservableObject {
         }
         tabs = list
         var cached: [String: PlayValue] = [:]
-        for t in list {
-            if let d = try? Data(contentsOf: viewURL(t.name)), let v = try? decoder.decode(PlayValue.self, from: d) {
-                cached[t.name] = v
+        for name in list.map(\.name) + Self.retired.sorted() {
+            if let d = try? Data(contentsOf: viewURL(name)), let v = try? decoder.decode(PlayValue.self, from: d) {
+                cached[name] = v
             }
         }
         views = cached

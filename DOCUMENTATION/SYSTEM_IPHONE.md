@@ -370,7 +370,6 @@ MACalendar-iOS/                 (the app target)
     Coursework/             CourseworkView, CourseStore (local-only, no Mac sync)
     Workout/                WorkoutView + store, models, templates, live session, stats
     Timer/                  TimerView
-    Teach/                  LabelGameView
     Jude/                   JudeView, JudeClient, JudeModels, chat list, composer,
                             source card, trace panel  (an INTEGRATION — someone
                             else's program, see assistant/integrations/CONVENTION.md)
