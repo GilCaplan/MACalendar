@@ -208,3 +208,9 @@ def test_tasks_edit_and_go_on_the_calendar_from_the_phone():
     models = _src("PlaygroundModels.swift")
     assert '"/todos/\\(r)/event"' in models and '"/todos/\\(r)"' in models
     assert '"priority": ["none", "low", "medium", "high"]' in models
+
+
+def test_labels_and_grades_wait_in_the_offline_queue():
+    store = _src("PlaygroundStore.swift")
+    assert 'static let queuedWhenAway: Set<String> = ["label.record", "flashcard.review"]' in store
+    assert "try await api.mutate(req.path" in store

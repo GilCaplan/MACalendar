@@ -157,6 +157,10 @@ final class PlaygroundStore: ObservableObject {
         await refreshView(tab, api: api)
     }
 
+    /// answers queued while the Mac is away (the old Teach and Flashcards
+    /// screens kept them on a train): the user's own labels and grades
+    static let queuedWhenAway: Set<String> = ["label.record", "flashcard.review"]
+
     /// A named action whose ANSWER a block draws (a preview, what an apply
     /// made). It needs the Mac: away, the reason is said and nil returned.
     func ask(tab: String, action: String, values: [String: Any] = [:], rowId: String? = nil,
@@ -165,6 +169,14 @@ final class PlaygroundStore: ObservableObject {
                                            recordSet: recordSet) else { return nil }
         refusal = nil
         do {
+            // An answer worth keeping on a train (a label, a grade) waits in the
+            // offline queue like any write; the block moves on with an empty answer.
+            if Self.queuedWhenAway.contains(action) {
+                guard let data = try await api.mutate(req.path, method: req.method, body: req.body) else {
+                    return .obj(["queued": .boolean(true)])
+                }
+                return (try? JSONDecoder().decode(PlayValue.self, from: data)) ?? .obj([:])
+            }
             let data = try await api.request(req.path, method: req.method, body: req.body)
             if reload { await refreshView(tab, api: api) }
             return try? JSONDecoder().decode(PlayValue.self, from: data)

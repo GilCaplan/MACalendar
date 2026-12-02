@@ -1243,6 +1243,7 @@ class PickQueue(BlockView):
 
     def build(self):
         self.index, self.taught, self.due, self.shown = 0, 0, False, False
+        self.note = ""                       # what the last re-learn did
         self.body = QVBoxLayout()
         self.lay.addLayout(self.body)
         self._draw()
@@ -1267,12 +1268,28 @@ class PickQueue(BlockView):
     def _draw(self):
         from PyQt6.QtWidgets import QGridLayout
         self._clear()
+        from PyQt6.QtWidgets import QProgressBar
         items = [i for i in (self.data.get("items") or []) if isinstance(i, dict)]
+        total = int(self.data.get("labelled") or 0) + self.taught
+        if total and self.data.get("pick_key", "label") == "label":
+            count = plain(f"{total} taught")
+            count.setObjectName("pg_queue_total")
+            count.setStyleSheet(f"color: {self.ctx.muted};")
+            self.body.addWidget(count)
         if self.index >= len(items):
             said = f"{self.taught} taught this round" if self.taught else "Nothing needs you right now"
             end = plain(said)
             end.setObjectName("pg_queue_end")
             self.body.addWidget(end)
+            if int(self.data.get("remaining") or 0) > 0:
+                more = plain(f"{int(self.data['remaining'])} more waiting")
+                more.setObjectName("pg_queue_remaining")
+                more.setStyleSheet(f"color: {self.ctx.muted};")
+                self.body.addWidget(more)
+            if self.note:
+                note = plain(self.note)
+                note.setObjectName("pg_queue_note")
+                self.body.addWidget(note)
             row = QHBoxLayout()
             row.addWidget(self._button("Keep going", "pg_queue_more", self.more))
             if self.due and self.data.get("again"):
@@ -1281,6 +1298,14 @@ class PickQueue(BlockView):
             self.body.addLayout(row)
             return
         item = items[self.index]
+        # progress through THIS batch: a bar that never visibly moves is worse than none
+        bar = QProgressBar()
+        bar.setObjectName("pg_queue_progress")
+        bar.setRange(0, len(items))
+        bar.setValue(self.index)
+        bar.setTextVisible(False)
+        bar.setFixedHeight(6)
+        self.body.addWidget(bar)
         prompt = plain(self.spec.get("prompt") or "What kind of thing is this?")
         prompt.setStyleSheet(f"color: {self.ctx.muted};")
         self.body.addWidget(prompt)
@@ -1339,5 +1364,15 @@ class PickQueue(BlockView):
     def again(self):
         got = self.ctx.ask(self.data.get("again") or "", {"kind": self.data.get("kind")}) if self.ctx.ask else None
         if got is not None:
-            self.due = False
+            self.due, self.note = False, relearned(got)
             self._draw()
+
+
+def relearned(answer: dict) -> str:
+    """What a re-learn did, in a sentence (the phone's twin says the same)."""
+    result = answer.get("result") if isinstance(answer, dict) else None
+    if not isinstance(result, dict):
+        return "Nothing new to learn from yet."
+    if result.get("promoted"):
+        return "Learned. The new version is better, so it's the one in use."
+    return "Learned, but the old version was better, so it's kept."

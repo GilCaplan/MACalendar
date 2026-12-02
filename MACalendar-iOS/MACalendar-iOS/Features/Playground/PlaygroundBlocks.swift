@@ -1078,6 +1078,8 @@ struct PlayPickQueue: View {
     private var data: PlayValue { shown ?? ctx.data }
 
     @State private var shownAnswer = false
+    /// what the last re-learn did (the Mac's `relearned`)
+    @State private var note = ""
 
     private func pick(_ item: PlayValue, _ n: Int) {
         Task {
@@ -1105,15 +1107,28 @@ struct PlayPickQueue: View {
 
     private func again() {
         Task {
-            if await ctx.ask(data["again"].string, ["kind": data["kind"].string], nil, false) != nil { due = false }
+            if let got = await ctx.ask(data["again"].string, ["kind": data["kind"].string], nil, false) {
+                due = false
+                note = got["result"].isNull ? "Nothing new to learn from yet."
+                    : got["result"]["promoted"].bool ? "Learned. The new version is better, so it's the one in use."
+                    : "Learned, but the old version was better, so it's kept."
+            }
         }
     }
 
     var body: some View {
         let items = data["items"].array
+        let total = Int(data["labelled"].number ?? 0) + taught
         VStack(alignment: .leading, spacing: 10) {
+            if total > 0 && (data["pick_key"].string.isEmpty || data["pick_key"].string == "label") {
+                Text(verbatim: "\(total) taught").font(.caption).foregroundColor(.secondary)
+                    .accessibilityIdentifier("pg-queue-total")
+            }
             if index < items.count {
                 let item = items[index]
+                // progress through THIS batch: a bar that never visibly moves is worse than none
+                ProgressView(value: Double(index), total: Double(max(items.count, 1)))
+                    .accessibilityIdentifier("pg-queue-progress")
                 Text(verbatim: ctx.block["prompt"].string.isEmpty ? "What kind of thing is this?"
                      : ctx.block["prompt"].string).font(.footnote).foregroundColor(.secondary)
                 Text(verbatim: item["text"].string).font(.title3.weight(.semibold))
@@ -1142,6 +1157,13 @@ struct PlayPickQueue: View {
                 }
             } else {
                 Text(verbatim: taught > 0 ? "\(taught) taught this round" : "Nothing needs you right now")
+                if Int(data["remaining"].number ?? 0) > 0 {
+                    Text(verbatim: "\(Int(data["remaining"].number ?? 0)) more waiting")
+                        .font(.footnote).foregroundColor(.secondary)
+                }
+                if !note.isEmpty {
+                    Text(verbatim: note).font(.caption).foregroundColor(.secondary)
+                }
                 HStack {
                     Button("Keep going") { more() }.buttonStyle(.bordered)
                     if due && !data["again"].string.isEmpty {
