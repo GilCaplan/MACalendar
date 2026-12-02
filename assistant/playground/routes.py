@@ -83,10 +83,16 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
         from assistant.users import sharing
         got = [t for t in sharing.gather(lambda d: d.get_todos(include_completed=completed))
                if bool(t.get("completed")) == completed]
+        steps = db.subtask_counts()
+
+        def _steps(t):
+            done, n = (0, 0) if t.get("shared") else steps.get(t["id"], (0, 0))
+            return f"{done}/{n} done" if n else ""
         return [_item({**t, "completed": bool(t.get("completed")), "due_date": t.get("due_date") or "",
                        "priority": t.get("priority") or "none", "list": t.get("list") or "",
                        "quantity": int(t.get("quantity") or 1), "linked": _linked(db, t),
-                       "whose": (t.get("owner_name") or "Shared") if t.get("shared") else "Mine"}, "todos")
+                       "whose": (t.get("owner_name") or "Shared") if t.get("shared") else "Mine",
+                       "steps": _steps(t)}, "todos")
                 | {"completed": bool(t.get("completed"))}
                 for t in got[:limit]]
     if source == "events_today":
@@ -418,6 +424,12 @@ def _detail(db, source: str, item_id, name: str) -> dict:
         rows = [{"who": "You" if m.get("role") == "user" else "Jude", "text": str(m.get("content") or "")}
                 for m in JudeHistory().messages(str(item_id))]
         return {"label": label, "rows": rows[:500], "currency": "",
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    if source == "todos" and name == "subtasks":   # its steps, in their order
+        rows = [{"id": f"{item_id}.{x['id']}", "title": str(x.get("title") or ""),
+                 "done": "Done" if x.get("completed") else "", "settings": {"title": str(x.get("title") or "")}}
+                for x in db.get_subtasks(item_id)]
+        return {"label": label, "rows": rows[:500], "currency": "", **_row_meta(source, name),
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "todos":                    # the events it may link to, soonest first
         today = datetime.date.today()

@@ -26,7 +26,8 @@ _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "todos": {"title": ("text", "Title"), "due_date": ("due", "Due"), "priority": ("text", "Priority"),
               "list": ("text", "List"), "quantity": ("count", "How many"), "tags": ("text", "Tags"),
-              "linked": ("text", "Calendar"), "whose": ("text", "Whose")},
+              "linked": ("text", "Calendar"), "whose": ("text", "Whose"),
+              "steps": ("text", "Steps")},
     "events_today": {"title": ("text", "Title"), "start_time": ("time", "Starts"),
                      "end_time": ("time", "Ends")},
     "events_week": {"title": ("text", "Title"), "date": ("text", "Day"), "start_time": ("time", "Starts"),
@@ -72,7 +73,7 @@ SOURCES = ("rows", *SOURCE_KEYS)
 #: the tab already has, and what goes with the item, said in the question.
 #: One item at a time; a bulk delete is a separate action that states its count.
 DELETE_ACTIONS: dict[str, tuple[str, str]] = {
-    "todos": ("todo.delete", ""),
+    "todos": ("todo.delete", "Its steps go with it."),
     "events_today": ("event.delete", ""),
     "events_week": ("event.delete", ""),
     "timers": ("timer.delete", "Its sessions go with it."),
@@ -114,7 +115,7 @@ ARCHIVABLE = ("timers", "counters")
 COMPLETABLE: dict[str, str] = {"todos": "todo.clear_completed"}
 CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset", "course.clear_completed",
                    "todo.clear_completed", "todo.clear_synced",
-                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete",
+                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete", "subtask.delete",
                    "counter_payout.delete")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
@@ -162,7 +163,8 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
     "courses": {"assignments": ("Assignments", {"title": ("text", "Assignment"), "due_date": ("due", "Due"),
                                                 "done": ("text", "Done"), "on_calendar": ("text", "Calendar")})},
     # the events a to-do may be linked to (a week back to two months on), one Link each
-    "todos": {"link": ("Link to an event", {"title": ("text", "Event"), "date": ("text", "Day"),
+    "todos": {"subtasks": ("Steps", {"title": ("text", "Step"), "done": ("text", "Done")}),
+              "link": ("Link to an event", {"title": ("text", "Event"), "date": ("text", "Day"),
                                             "start": ("text", "At"), "linked": ("text", "Linked")})},
 }
 #: what a detail list's ROWS may do (a detail row is one thing of the item:
@@ -192,7 +194,11 @@ DETAIL_ROWS: dict[str, dict[str, dict]] = {
         "edit": ("assignment.update", {"title": ("text", "Title", ()), "due_date": ("date", "Due", ())}),
         "actions": ("assignment.toggle", "assignment.to_event"), "delete": "assignment.delete"}},
     # a row's id is "<to-do id>.<event id>": the one row names both
-    "todos": {"link": {"actions": ("todo.link",)}},
+    # a step's row id is "<to-do id>.<step id>" (routes go through the to-do)
+    "todos": {"link": {"actions": ("todo.link",)},
+              "subtasks": {"add": ("subtask.create", (("title", "text", "Step"),)),
+                           "edit": ("subtask.update", {"title": ("text", "Step", ())}),
+                           "actions": ("subtask.toggle",), "delete": "subtask.delete"}},
 }
 DETAILS["counters"]["presses"] = ("Presses", {"when": ("text", "When"), "delta": ("count", "Count"),
                                               "label": ("text", "Note"), "amount": ("money", "Worth")})

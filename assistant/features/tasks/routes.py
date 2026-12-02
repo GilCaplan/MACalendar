@@ -10,6 +10,7 @@ its name.
 | `GET/POST /todos` | the list, and create (idempotent on `client_token`) |
 | `PATCH/DELETE /todos/<id>` | edit one; `PATCH /todos/<id>/toggle` ticks it off |
 | `PUT/DELETE /todos/<id>/link` `POST /todos/<id>/event` | link it to an event (one thing), unlink it, or put it on the calendar linked |
+| `GET/POST /todos/<id>/subtasks` `PATCH/DELETE /todos/<id>/subtasks/<sid>` | a task's steps: list, add, rename or tick, delete |
 | `POST /todos/sync` `DELETE /todos/synced` `POST /todos/reorder` `DELETE /todos/completed` | the bulk operations |
 | `GET/POST /tags` `DELETE /tags/<name>` | the tag palette |
 | `GET /tags/rules` | the classifier AS DATA, so the phone can tag offline |
@@ -128,6 +129,7 @@ def todo_delete(todo_id: int):
     db, rid = sharing.for_request(todo_id, edit=True)
     if db.get_todo(rid) is None:
         return jsonify({"error": "Todo not found", "code": 404}), 404
+    db.delete_subtasks_for_todo(rid)          # its steps go with it
     db.delete_todo(rid)
     return jsonify({"deleted": todo_id})
 
@@ -171,6 +173,80 @@ def todo_to_event(todo_id: int):
         return jsonify({"error": "Todo not found", "code": 404}), 404
     return jsonify({"event": sharing.present(db.get_event(event_id)),
                     "todo": sharing.present(db.get_todo(rid))}), 201
+
+
+# ------------------------------------------------------------------
+# Subtasks: a task's steps, always addressed through their task, so the
+# task's owner (and whether this viewer may edit it) is checked first
+# ------------------------------------------------------------------
+
+SUBTASK_TITLE_MAX = 200
+
+
+def _subtask_title(data: dict):
+    title = " ".join(str(data.get("title") or "").split())[:SUBTASK_TITLE_MAX]
+    return title or None
+
+
+@blueprint.get("/todos/<int:todo_id>/subtasks")
+def subtasks_list(todo_id: int):
+    db, rid = sharing.for_request(todo_id)
+    if db.get_todo(rid) is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    return jsonify([{"id": s["id"], "title": s["title"], "completed": int(s["completed"] or 0),
+                     "position": s["position"]} for s in db.get_subtasks(rid)])
+
+
+@blueprint.post("/todos/<int:todo_id>/subtasks")
+def subtask_create(todo_id: int):
+    title = _subtask_title(request.get_json(silent=True) or {})
+    if title is None:
+        return jsonify({"error": "A step needs a title", "code": 400}), 400
+    db, rid = sharing.for_request(todo_id, edit=True)
+    if db.get_todo(rid) is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    return jsonify({"id": db.create_subtask(rid, title)}), 201
+
+
+def _own_subtask(todo_id: int, subtask_id: int):
+    """(db, the step) when the step belongs to that task, else (db, None)."""
+    db, rid = sharing.for_request(todo_id, edit=True)
+    step = next((s for s in db.get_subtasks(rid) if s["id"] == subtask_id), None)
+    return db, step
+
+
+@blueprint.patch("/todos/<int:todo_id>/subtasks/<int:subtask_id>")
+def subtask_update(todo_id: int, subtask_id: int):
+    """Rename (`title`) or tick (`completed` true/false; `toggle` true flips it)."""
+    data = request.get_json(silent=True) or {}
+    db, step = _own_subtask(todo_id, subtask_id)
+    if step is None:
+        return jsonify({"error": "Step not found", "code": 404}), 404
+    fields: dict = {}
+    if "title" in data:
+        title = _subtask_title(data)
+        if title is None:
+            return jsonify({"error": "A step needs a title", "code": 400}), 400
+        fields["title"] = title
+    if data.get("toggle") is True:
+        fields["completed"] = 0 if step["completed"] else 1
+    elif "completed" in data:
+        if not isinstance(data["completed"], (bool, int)):
+            return jsonify({"error": "completed is true or false", "code": 400}), 400
+        fields["completed"] = 1 if data["completed"] else 0
+    if not fields:
+        return jsonify({"error": "Nothing to change", "code": 400}), 400
+    db.update_subtask(subtask_id, **fields)
+    return jsonify({"id": subtask_id, **fields})
+
+
+@blueprint.delete("/todos/<int:todo_id>/subtasks/<int:subtask_id>")
+def subtask_delete(todo_id: int, subtask_id: int):
+    db, step = _own_subtask(todo_id, subtask_id)
+    if step is None:
+        return jsonify({"error": "Step not found", "code": 404}), 404
+    db.delete_subtask(subtask_id)
+    return jsonify({"deleted": subtask_id})
 
 
 @blueprint.post("/todos/sync")

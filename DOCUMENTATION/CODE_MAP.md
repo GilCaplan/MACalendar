@@ -114,7 +114,7 @@ the same file and tables (the package docstring has the map):
 | To-do ↔ event links (Q50, Q61) | `linked_todo(s)`, `link_todo`, `unlink_todo`, `create_linked_todo`, `create_linked_event`, `roll_series_todo` (the rolling to-do of a series) (`links.py` `LinksMixin`) |
 | **Todos** | `create_todo`, `get_todos`, `update_todo` (allowed-fields set), `toggle_todo_complete` |
 | | `delete_completed_todos`, `reorder_todos`, `sync_calendar_to_todos` |
-| **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `reorder_subtasks` |
+| **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `reorder_subtasks`, `subtask_counts` (done / all per task, for the Tasks tab's cards) |
 | | `delete_subtasks_for_todo` — **call before `delete_todo`** |
 | Categories as rows (Q99 step 1) | `category_doc`, `save_category_doc` (`categories.py`, pydantic `CategoryRow`) |
 | Occasions and the per-day "keep engine events off" switches (Q99 steps 2, 3) | `occasion_rows`, `replace_occasions`, `day_override_rows`, `replace_day_overrides`; which old file was taken in: `file_import_stamp` (`occasions.py`) |

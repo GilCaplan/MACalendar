@@ -108,6 +108,30 @@ def _detail_row(action: str, values: dict, rid) -> tuple[str, str, dict]:
     return "PATCH", f"/timer_sessions/{rid}", body
 
 
+def _subtask(action: str, values: dict, row_id) -> tuple[str, str, dict | None]:
+    """A task's step (spec.DETAIL_ROWS todos.subtasks): an add carries the
+    task's id, the rest a row id "<to-do id>.<step id>"."""
+    if action == "subtask.create":
+        if not re.fullmatch(r"\d+", str(row_id or "")):
+            raise ValueError("not an action a tab may take")
+        title = " ".join(str(values.get("title") or "").split())[:200]
+        if not title:
+            raise ValueError("A step needs a title.")
+        return "POST", f"/todos/{row_id}/subtasks", {"title": title}
+    m = re.fullmatch(r"(\d+)\.(\d+)", str(row_id or ""))
+    if not m or action not in ("subtask.update", "subtask.toggle", "subtask.delete"):
+        raise ValueError("not an action a tab may take")
+    path = f"/todos/{m.group(1)}/subtasks/{m.group(2)}"
+    if action == "subtask.delete":
+        return "DELETE", path, None
+    if action == "subtask.toggle":
+        return "PATCH", path, {"toggle": True}
+    title = " ".join(str(values.get("title") or "").split())[:200]
+    if not title:
+        raise ValueError("A step needs a title.")
+    return "PATCH", path, {"title": title}
+
+
 def request_for(tab: str, action: str, values: dict | None = None,
                 row_id: str | int | None = None, record_set: str = "") -> tuple[str, str, dict | None]:
     """(method, path, body) for a named action. ValueError for anything else.
@@ -142,6 +166,8 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/timer_sessions/{rid}/split", {}
     if action in DELETE_ROUTES and rid:
         return "DELETE", f"{DELETE_ROUTES[action]}/{rid}", None
+    if action.startswith("subtask."):
+        return _subtask(action, values, row_id)
     if action == "todo.link":
         # a link row's id names both: "<to-do id>.<event id>"
         m = re.fullmatch(r"(\d+)\.(\d+)", str(row_id or ""))

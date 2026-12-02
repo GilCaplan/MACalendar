@@ -503,7 +503,7 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
                "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
-               "todo.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset",
+               "todo.toggle": "Done", "subtask.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
                "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down",
