@@ -35,6 +35,10 @@ def _all_cards():
     return [b for b in catalog.builtin("tasks").blocks if b.type == "cards" and b.source == "todos"]
 
 
+def _blocks(kind):
+    return [b for b in catalog.builtin("tasks").blocks if b.type == kind]
+
+
 def _cards():
     s = catalog.builtin("tasks")
     assert s is not None, "tasks.json ships and validates"
@@ -59,7 +63,12 @@ PARITY = {
     "quantities (x5)": lambda: "quantity" in ITEM_FIELDS["todos"]["fields"] and "quantity" in _cards().show,
     "unlink a task from its event": lambda: "todo.unlink" in _cards().actions,
     # found on a second read of both old screens (2026-12-02), before any retirement:
-    "filter by one tag; manage tags (new, delete, auto-tag, how tags are chosen); the suggestion history": None,
+    # "how tags are chosen" on the old screen was its tag mode (the infer switch is config only)
+    "filter by one tag; manage tags (new, delete, auto-tag, how tags are chosen); the suggestion history": lambda: (
+        all(b.filter == "tags" for b in _all_cards() if b.match)
+        and any(b.type == "form" and b.action == "tag.create" for b in catalog.builtin("tasks").blocks)
+        and {"tag.mode", "tag.delete"} <= {a for b in _blocks("cards") if b.source == "tags" for a in b.actions}
+        and any(b.source == "tag_suggestions" for b in _blocks("cards"))),
     # drag is Up / Down here (the reorder line above): one place at a time, on both platforms
     "sort by priority or due date; drag to reorder": lambda: set(_cards().sorts) == {"due_date", "priority"},
     "attachments: add, open, remove": None,
@@ -78,7 +87,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 4
+    assert len(MISSING) == 3
 
 
 def test_settings_are_checked():
@@ -203,3 +212,46 @@ def test_cards_order_only_by_what_their_source_allows():
     with pytest.raises(ValueError):
         TabSpec.model_validate({"version": 1, "name": "mine", "label": "Mine", "fields": [], "blocks": [
             {"type": "cards", "source": "timers", "sorts": ["due_date"]}]})
+
+
+def _cards_of(tabs, block_id):
+    return tabs.view("tasks")["data"][block_id]["items"]
+
+
+def test_tags_are_made_set_as_tag_mode_and_deleted(api, tabs):
+    from assistant.config import load_config
+    tabs.act("tasks", "tag.create", {"title": "Road trip"})
+    tag = next(t for t in _cards_of(tabs, "tags") if t["title"] == "Road trip")
+    assert tag["id"] == "Road trip" and tag["on"] is False and tag["mode"] == ""
+    tabs.act("tasks", "tag.mode", {"on": False}, tag["id"])
+    assert load_config().todo.auto_tag == "Road trip"
+    tabs.act("tasks", "todo.create", {"title": "Pack the car"})
+    todo = next(t for t in api.get("/todos?list=all").get_json() if t["title"] == "Pack the car")
+    assert todo["tags"] == ["Road trip"]
+    tag = next(t for t in _cards_of(tabs, "tags") if t["title"] == "Road trip")
+    assert (tag["on"], tag["mode"], tag["open"]) == (True, "New tasks get it", 1)
+    tabs.act("tasks", "tag.mode", {"on": True}, tag["id"])
+    assert load_config().todo.auto_tag == ""
+    tabs.act("tasks", "tag.delete", None, "Road trip")
+    assert "Road trip" not in {t["title"] for t in _cards_of(tabs, "tags")}
+    assert next(t for t in api.get("/todos?list=all").get_json() if t["title"] == "Pack the car")["tags"] == []
+
+
+def test_a_past_suggestion_is_answered_again_or_folded_away(api, tabs):
+    from assistant.actions.todo.tag_discovery import answer
+    answer("gardening", False)
+    got = _cards_of(tabs, "suggested")
+    assert [(s["title"], s["status"]) for s in got] == [("Gardening", "No")]
+    tabs.act("tasks", "tag_suggestion.accept", None, got[0]["id"])
+    assert _cards_of(tabs, "suggested")[0]["status"] == "Yes"
+    assert any(t["name"].lower() == "gardening" for t in api.get("/tags").get_json())
+    tabs.act("tasks", "tag_suggestion.hide", None, got[0]["id"])
+    assert _cards_of(tabs, "suggested") == []
+
+
+def test_cards_filter_only_by_a_text_key():
+    from assistant.playground.spec import TabSpec
+    for key in ("title", "due_date", "nope"):
+        with pytest.raises(ValueError):
+            TabSpec.model_validate({"version": 1, "name": "mine", "label": "Mine", "fields": [], "blocks": [
+                {"type": "cards", "source": "todos", "filter": key}]})

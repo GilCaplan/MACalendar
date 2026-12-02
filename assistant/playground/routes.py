@@ -124,6 +124,21 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
         st = j.status() if j is not None else {"ready": False, "reason": "Jude isn't configured here."}
         state = "Running" if st.get("running") else "Ready" if st.get("ready") else "Not available"
         return [_item({"id": "jude", "title": "Jude", "state": state, "reason": st.get("reason") or ""}, source)]
+    if source == "tags":
+        from assistant.config import load_config
+        mode = str(getattr(load_config().todo, "auto_tag", "") or "")
+        open_tags = [t.get("tags") or [] for t in db.get_todos()]
+        return [_item({"id": t["name"], "title": t["name"], "color": t.get("color") or "",
+                       "open": sum(t["name"] in tags for tags in open_tags),
+                       "mode": "New tasks get it" if t["name"] == mode else "",
+                       "on": t["name"] == mode}, "tags") | {"on": t["name"] == mode}
+                for t in db.get_tags()[:limit]]
+    if source == "tag_suggestions":
+        from assistant.actions.todo.tag_discovery import history
+        words = {"accepted": "Yes", "refused": "No"}
+        return [_item({"id": h["name"].lower(), "title": h["name"], "status": words.get(h["status"], h["status"]),
+                       "when": str(h.get("ts") or "")[:16].replace("T", " ")}, "tag_suggestions")
+                for h in history() if not h.get("hidden")][:limit]
     if source == "jude_chats":
         # the conversations kept HERE (never Jude's own list: asking it would start Jude)
         from assistant.jude.history import JudeHistory

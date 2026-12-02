@@ -270,3 +270,12 @@ def test_the_phone_orders_cards_and_asks_before_clearing_synced_tasks():
     assert '"todo.clear_synced": "Remove the tasks the calendar sync added?' in blocks
     models = _src("PlaygroundModels.swift")
     assert 'case "todo.sync":' in models and '("DELETE", "/todos/synced", nil)' in models
+
+
+def test_the_phone_filters_cards_and_runs_the_tag_actions():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert 'Picker("Show", selection: $picked)' in blocks and "static func filtered(" in blocks
+    assert '["timer.toggle": "running", "tag.mode": "on"][a]' in blocks
+    models = _src("PlaygroundModels.swift")
+    assert '"tag.delete": "/tags"' in models and '("PATCH", "/config", ["todo": ["auto_tag":' in models
+    assert '"/tags/suggestions/revise"' in models

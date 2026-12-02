@@ -83,7 +83,10 @@ def texts(p) -> list[str]:
 
 
 def click(w):
-    QApplication.processEvents()              # a redraw's layout lands before the click
+    # a redraw's layout lands before the click: the scroll area grows a tall tab
+    # one round after the redraw, and until then its buttons may have no height
+    QApplication.processEvents()
+    QApplication.processEvents()
     QTest.mouseClick(w, Qt.MouseButton.LeftButton)
 
 

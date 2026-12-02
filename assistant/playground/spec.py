@@ -61,6 +61,9 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                        "due": ("count", "Due")},
     "jude_status": {"title": ("text", "Jude"), "state": ("text", "State"), "reason": ("text", "Why")},
     "jude_chats": {"title": ("text", "Conversation"), "mode": ("text", "Mode"), "when": ("text", "Last")},
+    "tags": {"title": ("text", "Tag"), "open": ("count", "Open tasks"), "mode": ("text", "Tag mode")},
+    "tag_suggestions": {"title": ("text", "Suggested tag"), "status": ("text", "Answer"),
+                        "when": ("text", "When")},
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)
@@ -82,6 +85,7 @@ DELETE_ACTIONS: dict[str, tuple[str, str]] = {
     "ranker_searches": ("ranker.delete", ""),
     "flashcard_sets": ("flashcard_set.delete", "Its cards and their progress go with it."),
     "jude_chats": ("jude_chat.delete", ""),
+    "tags": ("tag.delete", "Tasks that carry it lose only this tag."),
 }
 #: What an item of an app source may DO, per source (a card's buttons). Each
 #: is one fixed route (`client.request_for`); a delete is DELETE_ACTIONS'.
@@ -93,6 +97,10 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "courses": ("course.up", "course.down", "course.clear_completed"),
     "todos": ("todo.toggle", "todo.to_event", "todo.unlink", "todo.up", "todo.down"),
     "ranker_searches": ("ranker.open",),
+    # tag mode: every new task gets this tag (config todo.auto_tag), on or off
+    "tags": ("tag.mode",),
+    # a past suggestion's answer changed (taken back out of the tags when un-accepted), or folded away
+    "tag_suggestions": ("tag_suggestion.accept", "tag_suggestion.reject", "tag_suggestion.hide"),
 }
 for _src, (_del, _) in DELETE_ACTIONS.items():
     ITEM_ACTIONS[_src] = (*ITEM_ACTIONS.get(_src, ()), _del)
@@ -213,6 +221,7 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "todo.create": (("title", "text", "Title"),),
     "timer.create": (("title", "text", "Title"),),
     "counter.create": (("title", "text", "Title"),),
+    "tag.create": (("title", "text", "Tag"),),
     "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
                           ("due_date", "date", "Due")),
@@ -587,6 +596,8 @@ class Cards(_Block):
     details: list[str] = []
     #: keys the screen may order the cards by (SORTS of its source), besides as listed
     sorts: list[str] = []
+    #: a key whose values the screen filters the cards by (chips: All, each value, None)
+    filter: str = ""
 
     @field_validator("source")
     @classmethod
@@ -621,6 +632,8 @@ class Cards(_Block):
         if any(k not in keys or k == "title" for k in self.match) or len(self.match) > 3:
             raise ValueError(f"match takes up to three of: {', '.join(k for k in keys if k != 'title')}")
         self.match = {k: _line(v, 80) for k, v in self.match.items()}
+        if self.filter and (self.filter not in keys or keys[self.filter][0] != "text" or self.filter == "title"):
+            raise ValueError(f"{self.source} cards filter by a text key other than the title")
         if any(k not in SORTS.get(self.source, {}) for k in self.sorts):
             raise ValueError(f"{self.source} cards order by: {', '.join(SORTS.get(self.source, {})) or 'nothing'}")
         if self.archived and self.source not in ARCHIVABLE:

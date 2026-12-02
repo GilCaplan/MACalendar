@@ -506,7 +506,11 @@ ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "R
                "todo.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
-               "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down"}
+               "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down",
+               "tag_suggestion.accept": "Yes", "tag_suggestion.reject": "No", "tag_suggestion.hide": "Hide"}
+#: an action that flips its item's state carries that state (the route picks the way) and says which way
+STATE_KEY = {"timer.toggle": "running", "tag.mode": "on"}
+STATE_TEXT = {"timer.toggle": ("Start", "Stop"), "tag.mode": ("Tag mode", "Stop tag mode")}
 #: a bulk action's count, read off its item, so the question can state it
 COUNT_KEY = {"counter.reset": "presses", "course.clear_completed": "done"}
 
@@ -592,6 +596,25 @@ def sort_items(items: list, key: str, how: str) -> list:
     return sorted(items, key=lambda i: (not i.get(key), str(i.get(key) or "")))
 
 
+#: the filter chip for items whose key is empty ("Untagged")
+NONE = "\x00none"
+#: how a list key is shown (routes._item joins a list's names with it)
+JOIN = " \u00b7 "
+
+
+def filter_values(items: list, key: str) -> list[str]:
+    """The distinct values of `key` across the items, a list's names one by one, sorted."""
+    return sorted({v for i in items for v in str(i.get(key) or "").split(JOIN) if v}, key=str.casefold)
+
+
+def filter_items(items: list, key: str, picked: str) -> list:
+    if not picked:
+        return list(items)
+    if picked == NONE:
+        return [i for i in items if not str(i.get(key) or "")]
+    return [i for i in items if picked in str(i.get(key) or "").split(JOIN)]
+
+
 def _drop(lay, held: list | None = None) -> list:
     """Empty a layout, nested ones too: its widgets leave the tree now and are
     returned, to be held until Qt deletes them later."""
@@ -650,6 +673,20 @@ class Cards(BlockView):
             self.lay.addLayout(bar)
             from assistant.playground.spec import SORTS
             items = sort_items(items, self.order, SORTS.get(str(self.spec.get("source")), {}).get(self.order, ""))
+        fkey = str(self.spec.get("filter") or "")
+        if fkey:
+            bar = QHBoxLayout()
+            values = filter_values(self.data.get("items") or [], fkey)
+            for v, label in (("", "All"), *((x, x) for x in values), (NONE, "None")):
+                b = QPushButton(label)
+                b.setObjectName("pg_cards_filter")
+                b.setCheckable(True)
+                b.setChecked(v == self.picked)
+                b.clicked.connect(lambda _=False, v=v: self._pick(v))
+                bar.addWidget(b)
+            bar.addStretch(1)
+            self.lay.addLayout(bar)
+            items = filter_items(items, fkey, self.picked)
         grid = QGridLayout()
         grid.setSpacing(10)
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
@@ -680,8 +717,9 @@ class Cards(BlockView):
             row = QHBoxLayout()
             buttons: list[tuple[str, str, Callable]] = []         # (text, object name, what it does)
             for a in actions:
-                text = ("Stop" if item.get("running") else "Start") if a == "timer.toggle" else action_text(a)
-                values = {"running": bool(item.get("running"))} if a == "timer.toggle" else None
+                state = STATE_KEY.get(a)
+                text = STATE_TEXT[a][bool(item.get(state))] if state else action_text(a)
+                values = {state: bool(item.get(state))} if state else None
                 rid, name, n = item.get("id"), str(item.get("title") or ""), item.get(COUNT_KEY.get(a, ""))
                 buttons.append((text, f"pg_card_{a}",
                                 lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n)))
@@ -722,6 +760,13 @@ class Cards(BlockView):
 
     #: the key the cards are ordered by on screen ("" = as listed), kept across redraws
     order = ""
+
+    #: the filter value picked on screen ("" = all, NONE = items with none)
+    picked = ""
+
+    def _pick(self, value: str):
+        self.picked = value
+        self._order(self.order)
 
     def _order(self, key: str):
         """Redraw the cards in the order picked (the click comes from a button
