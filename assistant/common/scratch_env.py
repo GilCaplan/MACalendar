@@ -50,6 +50,7 @@ STORES: dict[str, tuple[str, str]] = {
     "FLASHCARDS": ("MACALENDAR_FLASHCARDS", "flashcards.db"),
     "RANKER": ("MACALENDAR_RANKER", "ranker.json"),
     "JUDE_CHATS": ("MACALENDAR_JUDE_CHATS", "jude_chats.db"),
+    "PHOTOS": ("MACALENDAR_PHOTOS", "photos.db"),
 }
 
 #: setdefault, not set — a board pins threads without stomping a caller's own
