@@ -249,12 +249,16 @@ enum PlayAction {
             var body: [String: Any] = ["title": String(title.prefix(200)), "client_token": UUID().uuidString]
             // a New form's settings, each checked (the Mac's client.request_for)
             let colours = ["blue": "#1a6fc4", "green": "#2e7d32", "orange": "#ef6c00", "red": "#c62828",
-                           "purple": "#6a1b9a", "teal": "#00897b", "grey": "#616161"]
+                           "purple": "#6a1b9a", "teal": "#00897b", "pink": "#d81b60", "yellow": "#f9a825",
+                           "brown": "#6d4c41", "grey": "#616161"]
             if action == "timer.create", let t = values["timer_type"] as? String, ["work", "personal"].contains(t) {
                 body["timer_type"] = t
             }
             if let d = values["direction"] as? String, ["owed_to_me", "i_owe"].contains(d) { body["direction"] = d }
-            if let c = values["color"] as? String, let hex = colours[c] { body["color"] = hex }
+            if let c = values["color"] as? String {
+                if let hex = colours[c] { body["color"] = hex }
+                else if c.range(of: #"^#[0-9a-fA-F]{6}$"#, options: .regularExpression) != nil { body["color"] = c.lowercased() }
+            }
             if let c = values["currency"] as? String, ["ILS", "USD", "EUR", "GBP"].contains(c) { body["currency"] = c }
             let rateKey = action == "timer.create" ? "hourly_rate" : "price_per_unit"
             if let raw = values[rateKey], !"\(raw)".trimmingCharacters(in: .whitespaces).isEmpty {

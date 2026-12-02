@@ -161,9 +161,72 @@ class Stat(BlockView):
         self.lay.addWidget(lab)
 
 
+#: the swatches when the server sends none (spec.NEW_COLOURS's classic set)
+CLASSIC_COLOURS = {"blue": "#1a6fc4", "green": "#2e7d32", "orange": "#ef6c00", "red": "#c62828",
+                   "purple": "#6a1b9a", "teal": "#00897b", "pink": "#d81b60", "yellow": "#f9a825",
+                   "brown": "#6d4c41", "grey": "#616161"}
+
+
+class ColourInput(QWidget):
+    """A colour: a row of classic swatches, and Custom... for any shade. Its
+    value is #rrggbb ("" when none is chosen)."""
+
+    def __init__(self, presets: dict | None = None) -> None:
+        super().__init__()
+        from PyQt6.QtWidgets import QHBoxLayout as _H
+        self._value = ""
+        lay = _H(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.swatches: dict[str, QPushButton] = {}
+        for name, hexv in (presets or CLASSIC_COLOURS).items():
+            b = QPushButton()
+            b.setObjectName(f"pg_swatch_{name}")
+            b.setToolTip(name.capitalize())
+            b.setFixedSize(22, 22)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, h=hexv: self.set_value(h))
+            self.swatches[hexv.lower()] = b
+            lay.addWidget(b)
+        self.custom = QPushButton("Custom…")
+        self.custom.setObjectName("pg_swatch_custom")
+        self.custom.setToolTip("Any shade")
+        self.custom.clicked.connect(lambda _=False: self._pick())
+        lay.addWidget(self.custom)
+        lay.addStretch(1)
+        self._paint()
+
+    def _pick(self):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QColorDialog
+        got = QColorDialog.getColor(QColor(self._value or "#1a6fc4"), self, "A colour")
+        if got.isValid():
+            self.set_value(got.name())
+
+    def set_value(self, value) -> None:
+        v = str(value or "").strip().lower()
+        self._value = v if re.fullmatch(r"#[0-9a-f]{6}", v) else ""
+        self._paint()
+
+    def value(self) -> str:
+        return self._value
+
+    def _paint(self):
+        for hexv, b in self.swatches.items():
+            on = hexv == self._value
+            b.setChecked(on)
+            b.setStyleSheet(f"background: {hexv}; border-radius: 11px; "
+                            f"border: {'3px solid palette(text)' if on else '1px solid rgba(0,0,0,0.2)'};")
+        custom = self._value and self._value not in self.swatches
+        self.custom.setText("Custom…" if not custom else f"Custom ({self._value})")
+        self.custom.setStyleSheet(f"border-left: 14px solid {self._value};" if custom else "")
+
+
 def field_input(f: dict) -> QWidget:
     """One input for a field of the tab, by its type."""
     t = f.get("type", "text")
+    if t == "colour":
+        return ColourInput(f.get("presets") or None)
     if t == "bool":
         return QCheckBox()
     if t == "choice":
@@ -201,6 +264,8 @@ def field_input(f: dict) -> QWidget:
 
 
 def input_value(w: QWidget):
+    if isinstance(w, ColourInput):
+        return w.value()
     if isinstance(w, QCheckBox):
         return w.isChecked()
     if isinstance(w, QComboBox):
@@ -209,7 +274,9 @@ def input_value(w: QWidget):
 
 
 def set_input(w: QWidget, value) -> None:
-    if isinstance(w, QCheckBox):
+    if isinstance(w, ColourInput):
+        w.set_value(value)
+    elif isinstance(w, QCheckBox):
         w.setChecked(bool(value))
     elif isinstance(w, QComboBox):
         if w.property("pick"):

@@ -326,6 +326,9 @@ def _inputs(db, spec, action: str) -> list[dict]:
         if kind.startswith("pick:"):
             one["options"] = [{"id": str(i["id"]), "title": i["title"]}
                               for i in _source(db, spec, kind.split(":", 1)[1], 200)]
+        elif kind == "colour":                         # classic swatches, or any shade as #rrggbb
+            from assistant.playground.spec import NEW_COLOURS
+            one["presets"] = NEW_COLOURS
         elif kind.startswith("choice:"):
             one["choices"] = kind.split(":", 1)[1].split("|")
             one["choice_labels"] = {c: CHOICE_LABELS.get(c, c) for c in one["choices"]}
@@ -448,8 +451,9 @@ def _cards(db, spec, b) -> dict:
            "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
     if b.edit:
         ed = ITEM_FIELDS[b.source]
+        from assistant.playground.spec import NEW_COLOURS
         out["edit"] = {"save": ed["save"], "fields": [
-            {"key": k, "type": "text" if t == "colour" else t, "label": lab, "choices": list(ch)}
+            {"key": k, "type": t, "label": lab, "choices": list(ch), **({"presets": NEW_COLOURS} if t == "colour" else {})}
             for k, (t, lab, ch) in ed["fields"].items()]}
     if b.source == "todos":                  # how devices keep a task's files (every one, or when opened)
         out["copies"] = attachments.mode()
