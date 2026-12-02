@@ -914,6 +914,16 @@ class PeriodGrid(BlockView):
                 edit.editingFinished.connect(lambda r=row, k=col["key"], e=edit: self.save(r, k, e.text()))
                 self.cells[(row.get("id"), col["key"])] = edit
                 self.grid.addWidget(edit, i, c)
+        note = self.data.get("note")
+        if note:
+            head = plain("Note", wrap=False)
+            head.setStyleSheet(f"color: {self.ctx.muted}; font-weight: 600;")
+            self.grid.addWidget(head, 0, len(cols) + 1)
+            for i, row in enumerate(rows, start=1):
+                edit = QLineEdit(str(row.get("note") or ""))
+                edit.setObjectName("pg_grid_note")
+                edit.editingFinished.connect(lambda r=row, e=edit, k=note: self.save_note(r, k, e.text()))
+                self.grid.addWidget(edit, i, len(cols) + 1)
         totals = self.data.get("totals")
         if totals and rows:
             n = len(rows) + 1
@@ -944,6 +954,18 @@ class PeriodGrid(BlockView):
         got = self.ctx.ask("block.query", {"period": period}, self.spec.get("id") or "")
         if got is not None:
             self._draw(got)
+
+    def save_note(self, row: dict, key: str, text: str):
+        """A row's note for the month, kept as plain text in its month record."""
+        if text.strip() == str(row.get("note") or "") or self.ctx.ask is None:
+            return
+        if row.get("entry"):
+            got = self.ctx.ask("rows.update", {key: text.strip()}, row["entry"])
+        else:
+            got = self.ctx.ask("rows.add", {"period": self.data.get("period"), "row": row.get("id"),
+                                            key: text.strip()})
+        if got is not None:
+            self.load(str(self.data.get("period")))
 
     def save(self, row: dict, key: str, text: str):
         """One cell left: its month's record for that row, made or changed.
