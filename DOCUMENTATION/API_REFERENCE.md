@@ -448,6 +448,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/todos/completed` |  |
 | `POST` | `/todos/reorder` |  |
 | `POST` | `/todos/sync` |  |
+| `DELETE` | `/todos/synced` | Take the to-dos the calendar sync made off every list (the old Tasks |
 
 ## /tags
 

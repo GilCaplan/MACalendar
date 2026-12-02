@@ -259,12 +259,19 @@ class Button(BlockView):
     def build(self):
         btn = QPushButton(self.spec.get("label", ""))
         btn.setObjectName("pg_button")
-        btn.clicked.connect(lambda _=False: self.ctx.act(self.spec.get("action"),
-                                                         dict(self.spec.get("values") or {})))
+        btn.clicked.connect(lambda _=False: self._press())
         row = QHBoxLayout()
         row.addWidget(btn)
         row.addStretch(1)
         self.lay.addLayout(row)
+
+    def _press(self):
+        """Its action; one that takes something away asks first (No by default)."""
+        from assistant.playground.spec import CONFIRM_ACTIONS
+        action = str(self.spec.get("action") or "")
+        if action in CONFIRM_ACTIONS and not confirm(self, CONFIRM_TEXT.get(action, "Are you sure?")):
+            return
+        self.ctx.act(action, dict(self.spec.get("values") or {}))
 
 
 class EditDialog(QDialog):
@@ -539,6 +546,7 @@ def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
     return CONFIRM_TEXT.get(action, "Are you sure?")
 #: what a renderer asks before an item action it confirms (spec.CONFIRM_ACTIONS)
 CONFIRM_TEXT = {"plan.unapply": "Take these events off the calendar?",
+                "todo.clear_synced": "Remove the tasks the calendar sync added? Tasks you typed stay.",
                 "counter.cashout": "Mark everything owed on this counter as paid?"}
 
 
@@ -570,6 +578,37 @@ def overflow(buttons: list, n_actions: int) -> tuple[list, list]:
     return buttons[:keep], buttons[keep:]
 
 
+PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def sort_items(items: list, key: str, how: str) -> list:
+    """The items in the order picked on screen: due soonest first (no date
+    last), priority high to none; as listed when no key. Stable, so ties keep
+    the list's own order."""
+    if not key:
+        return list(items)
+    if how == "priority":
+        return sorted(items, key=lambda i: PRIORITY_RANK.get(str(i.get(key) or ""), 3))
+    return sorted(items, key=lambda i: (not i.get(key), str(i.get(key) or "")))
+
+
+def _drop(lay, held: list | None = None) -> list:
+    """Empty a layout, nested ones too: its widgets leave the tree now and are
+    returned, to be held until Qt deletes them later."""
+    held = [] if held is None else held
+    while lay.count():
+        it = lay.takeAt(0)
+        w = it.widget()
+        if w is not None:
+            w.hide()
+            w.setParent(None)
+            w.deleteLater()
+            held.append(w)
+        elif it.layout() is not None:
+            _drop(it.layout(), held)
+    return held
+
+
 @block("cards")
 class Cards(BlockView):
     """An app source's items as cards: the title, each key the server says it
@@ -595,6 +634,22 @@ class Cards(BlockView):
             empty.setStyleSheet(f"color: {self.ctx.muted};")
             self.lay.addWidget(empty)
             return
+        sorts = [str(k) for k in self.spec.get("sorts") or []]
+        if sorts:
+            bar = QHBoxLayout()
+            bar.addWidget(plain("Order:", wrap=False))
+            for key in ("", *sorts):
+                label = next((str(k.get("label") or key) for k in keys if k.get("key") == key), "As listed")
+                b = QPushButton(label)
+                b.setObjectName(f"pg_cards_sort_{key or 'listed'}")
+                b.setCheckable(True)
+                b.setChecked(key == self.order)
+                b.clicked.connect(lambda _=False, k=key: self._order(k))
+                bar.addWidget(b)
+            bar.addStretch(1)
+            self.lay.addLayout(bar)
+            from assistant.playground.spec import SORTS
+            items = sort_items(items, self.order, SORTS.get(str(self.spec.get("source")), {}).get(self.order, ""))
         grid = QGridLayout()
         grid.setSpacing(10)
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
@@ -664,6 +719,18 @@ class Cards(BlockView):
             self._tick.setInterval(1000)
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
+
+    #: the key the cards are ordered by on screen ("" = as listed), kept across redraws
+    order = ""
+
+    def _order(self, key: str):
+        """Redraw the cards in the order picked (the click comes from a button
+        being replaced: the old widgets are held until the next redraw)."""
+        self.order = key
+        if getattr(self, "_tick", None) is not None:
+            self._tick.stop()
+        self._retired = _drop(self.lay)
+        self.build()
 
     def _do(self, action, values, rid, title="", count=None):
         """An item action; one that takes something off the calendar, settles

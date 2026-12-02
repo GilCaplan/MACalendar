@@ -55,7 +55,7 @@ BLOCK_MODELS = {m.model_fields["type"].annotation.__args__[0]: m
 #: the choices a property may take, where the schema lists them
 CHOICES = {
     ("list", "source"): _spec.SOURCES, ("stat", "source"): _spec.SOURCES,
-    ("form", "action"): _spec.ADD_ACTIONS, ("button", "action"): _spec.ADD_ACTIONS,
+    ("form", "action"): _spec.ADD_ACTIONS, ("button", "action"): (*_spec.ADD_ACTIONS, *_spec.BUTTON_ACTIONS),
     ("cards", "source"): tuple(_spec.SOURCE_KEYS),
     ("apply", "source"): tuple(_spec.APPLY_SOURCES),
     ("list_editor", "source"): tuple(_spec.EDITABLE),
@@ -67,7 +67,8 @@ CHOICES = {
 MULTI = {("list", "actions"): _spec.ROW_ACTIONS,
          ("cards", "actions"): tuple(a for acts in _spec.ITEM_ACTIONS.values() for a in acts),
          ("query_table", "picks"): _spec.QUERY_SOURCES["code_files"]["dimensions"],
-         ("flags", "checks"): _spec.FLAG_CHECKS}
+         ("flags", "checks"): _spec.FLAG_CHECKS,
+         ("cards", "sorts"): tuple(k for keys in _spec.SORTS.values() for k in keys)}
 #: list properties that name keys of the block's own app source (spec.SOURCE_KEYS)
 SOURCE_LISTS = {("cards", "show"), ("list_editor", "show")}
 #: properties that name ONE of the tab's fields: picked from them, not typed

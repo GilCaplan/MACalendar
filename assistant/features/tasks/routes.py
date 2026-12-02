@@ -10,7 +10,7 @@ its name.
 | `GET/POST /todos` | the list, and create (idempotent on `client_token`) |
 | `PATCH/DELETE /todos/<id>` | edit one; `PATCH /todos/<id>/toggle` ticks it off |
 | `PUT/DELETE /todos/<id>/link` `POST /todos/<id>/event` | link it to an event (one thing), unlink it, or put it on the calendar linked |
-| `POST /todos/sync` `POST /todos/reorder` `DELETE /todos/completed` | the bulk operations |
+| `POST /todos/sync` `DELETE /todos/synced` `POST /todos/reorder` `DELETE /todos/completed` | the bulk operations |
 | `GET/POST /tags` `DELETE /tags/<name>` | the tag palette |
 | `GET /tags/rules` | the classifier AS DATA, so the phone can tag offline |
 | `GET/POST /tags/suggestion*` | mined new-tag proposals and their verdicts |
@@ -177,9 +177,18 @@ def todo_to_event(todo_id: int):
 def todos_sync():
     data = request.get_json(silent=True) or {}
     list_name = data.get("list_name", "today")
+    if list_name not in ("today", "general"):
+        return jsonify({"error": "list_name is today or general", "code": 400}), 400
     db = get_db()
     count = db.sync_calendar_to_todos(list_name=list_name)
     return jsonify({"synced": count, "list": list_name})
+
+
+@blueprint.delete("/todos/synced")
+def todos_clear_synced():
+    """Take the to-dos the calendar sync made off every list (the old Tasks
+    tab's "Clear synced tasks"); ones typed by hand stay."""
+    return jsonify({"deleted": get_db().delete_todos_by_source("calendar_sync")})
 
 
 @blueprint.post("/todos/reorder")

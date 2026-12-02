@@ -105,7 +105,7 @@ ARCHIVABLE = ("timers", "counters")
 #: states how many)
 COMPLETABLE: dict[str, str] = {"todos": "todo.clear_completed"}
 CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset", "course.clear_completed",
-                   "todo.clear_completed",
+                   "todo.clear_completed", "todo.clear_synced",
                    *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete",
                    "counter_payout.delete")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
@@ -230,6 +230,15 @@ QUEUES: dict[str, dict[str, str]] = {
     # the four grades; text cards only (pictures and ordering stay native)
     "flashcards_due": {"kind": "flashcards", "pick": "flashcard.review", "again": ""},
 }
+#: what a BUTTON may run besides an add: pulling the calendar into a list
+#: (`todo.sync`, values {"list": "today" | "general"}: today's events into
+#: Today, the coming week's into General) and taking the synced ones off again
+#: (`todo.clear_synced`, asked first)
+BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": ("today", "general")},
+                                                        "todo.clear_synced": {}}
+#: what a cards block may order its items by on screen, per source: key -> how
+#: (due: soonest first, no date last; priority: high, medium, low, none)
+SORTS: dict[str, dict[str, str]] = {"todos": {"due_date": "due", "priority": "priority"}}
 #: What a block may DO. Outside a tab's own rows, only DELETE_ACTIONS delete,
 #: one item at a time and after a Yes.
 ACTIONS = tuple(dict.fromkeys((
@@ -238,7 +247,7 @@ ACTIONS = tuple(dict.fromkeys((
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
            *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), *DETAIL_ACTIONS,
-           *COMPLETABLE.values(),
+           *COMPLETABLE.values(), *BUTTON_ACTIONS,
            "block.query")))
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
@@ -408,9 +417,18 @@ class Button(_Block):
     @field_validator("action")
     @classmethod
     def _a(cls, v):
-        if v not in ADD_ACTIONS:
-            raise ValueError(f"a button takes one of: {', '.join(ADD_ACTIONS)}")
+        if v not in ADD_ACTIONS and v not in BUTTON_ACTIONS:
+            raise ValueError(f"a button takes one of: {', '.join((*ADD_ACTIONS, *BUTTON_ACTIONS))}")
         return v
+
+    @model_validator(mode="after")
+    def _values_fit(self):
+        allowed = BUTTON_ACTIONS.get(self.action)
+        if allowed is not None and (set(self.values) != set(allowed)
+                                    or any(str(self.values[k]) not in ch for k, ch in allowed.items())):
+            want = "; ".join(f"{k}: {' or '.join(ch)}" for k, ch in allowed.items()) or "no values"
+            raise ValueError(f"this button's values are {want}")
+        return self
 
 
 class Stat(_Block):
@@ -567,6 +585,8 @@ class Cards(_Block):
     match: dict[str, str] = {}
     #: detail lists a card can open (DETAILS of its source), read only
     details: list[str] = []
+    #: keys the screen may order the cards by (SORTS of its source), besides as listed
+    sorts: list[str] = []
 
     @field_validator("source")
     @classmethod
@@ -601,6 +621,8 @@ class Cards(_Block):
         if any(k not in keys or k == "title" for k in self.match) or len(self.match) > 3:
             raise ValueError(f"match takes up to three of: {', '.join(k for k in keys if k != 'title')}")
         self.match = {k: _line(v, 80) for k, v in self.match.items()}
+        if any(k not in SORTS.get(self.source, {}) for k in self.sorts):
+            raise ValueError(f"{self.source} cards order by: {', '.join(SORTS.get(self.source, {})) or 'nothing'}")
         if self.archived and self.source not in ARCHIVABLE:
             raise ValueError(f"only {', '.join(ARCHIVABLE)} keep archived items")
         if self.details and not self.id:

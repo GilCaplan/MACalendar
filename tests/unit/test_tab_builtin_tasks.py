@@ -60,11 +60,14 @@ PARITY = {
     "unlink a task from its event": lambda: "todo.unlink" in _cards().actions,
     # found on a second read of both old screens (2026-12-02), before any retirement:
     "filter by one tag; manage tags (new, delete, auto-tag, how tags are chosen); the suggestion history": None,
-    "sort by priority or due date; drag to reorder": None,
+    # drag is Up / Down here (the reorder line above): one place at a time, on both platforms
+    "sort by priority or due date; drag to reorder": lambda: set(_cards().sorts) == {"due_date", "priority"},
     "attachments: add, open, remove": None,
     "link a task to an existing event (pick it); open its event": None,
     "whose: shared to-dos by person, a section each": None,
-    "sync today's events into Today, the coming week into General, clear synced ones": None,
+    "sync today's events into Today, the coming week into General, clear synced ones": lambda: {
+        (b.action, str(b.values.get("list", ""))) for b in catalog.builtin("tasks").blocks if b.type == "button"}
+    == {("todo.sync", "today"), ("todo.sync", "general"), ("todo.clear_synced", "")},
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
 
@@ -75,7 +78,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 6
+    assert len(MISSING) == 4
 
 
 def test_settings_are_checked():
@@ -166,3 +169,37 @@ def test_move_refuses_a_bad_step(api):
     t = api.post("/todos", json={"title": "x"}).get_json()["id"]
     assert api.post(f"/todos/{t}/move", json={"by": 3}).status_code == 400
     assert api.post("/todos/987654/move", json={"by": 1}).status_code == 404
+
+
+def test_sync_pulls_todays_events_into_today_and_clear_synced_takes_only_those(api, tabs):
+    today = datetime.date.today().isoformat()
+    api.post("/events", json={"title": "Dentist", "date": today, "start_time": "10:00", "end_time": "11:00"})
+    tabs.act("tasks", "todo.create", {"title": "Typed by hand"})
+    tabs.act("tasks", "todo.sync", {"list": "today"})
+    titles = {t["title"]: t["list"] for t in api.get("/todos?list=all").get_json()}
+    assert titles == {"Dentist": "today", "Typed by hand": titles["Typed by hand"]}
+    tabs.act("tasks", "todo.clear_synced")
+    assert [t["title"] for t in api.get("/todos?list=all").get_json()] == ["Typed by hand"]
+
+
+def test_a_sync_button_names_a_known_list_and_nothing_else():
+    from assistant.playground.spec import TabSpec
+    base = {"version": 1, "name": "mine", "label": "Mine", "fields": []}
+    for values in ({"list": "someday"}, {}, {"list": "today", "extra": 1}):
+        with pytest.raises(ValueError):
+            TabSpec.model_validate({**base, "blocks": [
+                {"type": "button", "label": "Sync", "action": "todo.sync", "values": values}]})
+    with pytest.raises(ValueError):
+        request_for("tasks", "todo.sync", {"list": "elsewhere"})
+
+
+def test_the_sync_route_takes_only_today_or_general(api):
+    r = api.post("/todos/sync", json={"list_name": "x" * 50})
+    assert r.status_code == 400 and "x" * 50 not in r.get_json()["error"]
+
+
+def test_cards_order_only_by_what_their_source_allows():
+    from assistant.playground.spec import TabSpec
+    with pytest.raises(ValueError):
+        TabSpec.model_validate({"version": 1, "name": "mine", "label": "Mine", "fields": [], "blocks": [
+            {"type": "cards", "source": "timers", "sorts": ["due_date"]}]})

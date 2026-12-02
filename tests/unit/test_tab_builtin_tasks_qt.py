@@ -75,3 +75,38 @@ def test_up_and_a_counted_clear_all(qapp, fresh_calendar):
     answer(QMessageBox.StandardButton.Yes)
     click(clear)
     assert [t["title"] for t in api.get("/todos?list=all&include_completed=true").get_json()] == ["Third"]
+
+
+def test_order_by_due_or_priority_and_clear_synced_asks_first(qapp, fresh_calendar, monkeypatch):
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    tabs = TabClient(transport=go)
+    for title, due, prio in (("Later", "2031-05-01", "low"), ("Undated", "", "high"), ("Soon", "2031-01-01", "")):
+        tabs.act("tasks", "todo.create", {"title": title})
+        tid = api.get("/todos?list=all").get_json()[-1]["id"]
+        tabs.act("tasks", "todo.update", {"list": "today", "due_date": due or None, "priority": prio or "none"}, tid)
+    p = TabPanel("tasks", "Tasks", tabs, sync=True)
+    p.resize(1600, 1000)
+    p.show()
+    p.reload()
+    open_ = lambda: next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")  # noqa: E731
+    titles = lambda: [w.text() for w in open_().findChildren(QLabel)  # noqa: E731
+                      if w.text() in ("Later", "Undated", "Soon") and w.parent() is not None]
+    assert titles() == ["Later", "Undated", "Soon"]
+    click(open_().findChild(QPushButton, "pg_cards_sort_due_date"))
+    QApplication.processEvents()
+    assert titles() == ["Soon", "Later", "Undated"]
+    click(open_().findChild(QPushButton, "pg_cards_sort_priority"))
+    QApplication.processEvents()
+    assert titles() == ["Undated", "Later", "Soon"]
+
+    asked = []
+    monkeypatch.setattr(blocks, "confirm", lambda _parent, text: asked.append(text) or False)
+    clear = [b for b in p.findChildren(QPushButton, "pg_button") if b.text() == "Clear synced tasks"][0]
+    click(clear)
+    assert asked and asked[0].startswith("Remove the tasks the calendar sync added?")
+    assert len(api.get("/todos?list=all").get_json()) == 3

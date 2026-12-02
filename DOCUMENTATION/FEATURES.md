@@ -400,7 +400,10 @@ calendar; Done, Up / Down in its list (`POST /todos/<id>/move`), To calendar,
 Unlink, Delete, and Edit for title, priority, due date, list, notes, quantity
 and tags; the done ones in their own cards (`cards.completed`) to untick, and
 Clear all after a question that states the count (`cards.clear`,
-`spec.COMPLETABLE`)), then Timer (`timer.json`: timers and counters as cards, start / stop,
+`spec.COMPLETABLE`); the open ones ordered on screen as listed, by due date or
+by priority (`cards.sorts`, `spec.SORTS`); buttons that sync today's events
+into Today and the coming week into General and clear the synced ones after a
+Yes (`spec.BUTTON_ACTIONS`: `POST /todos/sync`, `DELETE /todos/synced`)), then Timer (`timer.json`: timers and counters as cards, start / stop,
 press up / down, make one; Edit a timer's or a counter's settings (name,
 type, rate, currency, colour, longest session, price, who pays, archived:
 `spec.ITEM_FIELDS`); open a timer's sessions, a counter's presses one by one
