@@ -37,6 +37,7 @@ from assistant.db import get_db
 from assistant.db.playground import set_key
 from assistant.playground.spec import (
     ADD_INPUTS,
+    COMPLETABLE,
     DELETE_ACTIONS,
     DETAIL_ROWS,
     DETAILS,
@@ -67,16 +68,20 @@ def _body() -> dict:
     return b if isinstance(b, dict) else {}
 
 
-def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived: bool = False) -> list[dict]:
+def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived: bool = False,
+            completed: bool = False) -> list[dict]:
     """What a block reads. Each source is code reviewed once; a description
     only names one."""
     if source == "rows":
         return db.tab_rows(set_key(spec.name, set_), limit)
     if source == "todos":
+        got = [t for t in db.get_todos(include_completed=completed) if bool(t.get("completed")) == completed]
         return [_item({**t, "completed": bool(t.get("completed")), "due_date": t.get("due_date") or "",
-                       "priority": t.get("priority") or "none", "list": t.get("list") or ""}, "todos")
+                       "priority": t.get("priority") or "none", "list": t.get("list") or "",
+                       "quantity": int(t.get("quantity") or 1),
+                       "linked": "On the calendar" if t.get("linked_event_id") else ""}, "todos")
                 | {"completed": bool(t.get("completed"))}
-                for t in db.get_todos(include_completed=False)[:limit]]
+                for t in got[:limit]]
     if source == "events_today":
         return [{"id": e["id"], "title": e["title"], "start_time": e.get("start_time") or "",
                  "end_time": e.get("end_time") or ""}
@@ -348,7 +353,10 @@ def _cards(db, spec, b) -> dict:
     title) its kind and label, so a renderer needs no copy of SOURCE_KEYS."""
     keys = SOURCE_KEYS[b.source]
     show = b.show or [k for k in keys if k != "title"]
-    out = {"items": _source(db, spec, b.source, b.limit, archived=b.archived),
+    items = _source(db, spec, b.source, 1000 if b.match else b.limit, archived=b.archived, completed=b.completed)
+    if b.match:                              # equal on the source's own keys, as shown
+        items = [i for i in items if all(str(i.get(k) or "") == v for k, v in b.match.items())][:b.limit]
+    out = {"items": items,
            "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
     if b.edit:
         ed = ITEM_FIELDS[b.source]
@@ -357,6 +365,9 @@ def _cards(db, spec, b) -> dict:
             for k, (t, lab, ch) in ed["fields"].items()]}
     if b.details:
         out["details"] = [{"name": d, "label": DETAILS[b.source][d][0]} for d in b.details]
+    if b.clear:                              # how many a Clear all would delete, said in its question
+        out["clear"] = {"action": COMPLETABLE[b.source],
+                        "count": len(_source(db, spec, b.source, 100000, completed=True))}
     gone = DELETE_ACTIONS.get(b.source)
     if gone and gone[0] in b.actions:        # said in the delete's question, after the title
         out["delete_note"] = gone[1]

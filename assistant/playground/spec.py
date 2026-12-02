@@ -24,8 +24,9 @@ _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 #: due (a YYYY-MM-DD date coloured by how soon it is: overdue, today, this week).
 #: Each source is implemented once, in code (routes.py).
 SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
-    "todos": {"title": ("text", "Title"), "due_date": ("text", "Due"), "priority": ("text", "Priority"),
-              "list": ("text", "List")},
+    "todos": {"title": ("text", "Title"), "due_date": ("due", "Due"), "priority": ("text", "Priority"),
+              "list": ("text", "List"), "quantity": ("count", "How many"), "tags": ("text", "Tags"),
+              "linked": ("text", "Calendar")},
     "events_today": {"title": ("text", "Title"), "start_time": ("time", "Starts"),
                      "end_time": ("time", "Ends")},
     "events_week": {"title": ("text", "Title"), "date": ("text", "Day"), "start_time": ("time", "Starts"),
@@ -90,7 +91,7 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "plan_applications": ("plan.unapply",),
     "assignments": ("assignment.toggle", "assignment.to_event"),
     "courses": ("course.up", "course.down", "course.clear_completed"),
-    "todos": ("todo.toggle", "todo.to_event"),
+    "todos": ("todo.toggle", "todo.to_event", "todo.unlink", "todo.up", "todo.down"),
     "ranker_searches": ("ranker.open",),
 }
 for _src, (_del, _) in DELETE_ACTIONS.items():
@@ -99,7 +100,12 @@ for _src, (_del, _) in DELETE_ACTIONS.items():
 #: calendar, settle money, or delete (every delete, No by default)
 #: sources whose items may be archived and so read archived (`cards.archived`)
 ARCHIVABLE = ("timers", "counters")
+#: sources whose items are ticked done and so read done (`cards.completed`),
+#: and the BULK action that clears the done ones (`cards.clear`; its question
+#: states how many)
+COMPLETABLE: dict[str, str] = {"todos": "todo.clear_completed"}
 CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset", "course.clear_completed",
+                   "todo.clear_completed",
                    *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete",
                    "counter_payout.delete")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
@@ -112,7 +118,8 @@ ITEM_FIELDS: dict[str, dict] = {
     "todos": {"save": "todo.update", "fields": {
         "title": ("text", "Title", ()), "priority": ("choice", "Priority", ("none", "low", "medium", "high")),
         "due_date": ("date", "Due", ()), "list": ("choice", "List", ("today", "general")),
-        "notes": ("text", "Notes", ())}},
+        "notes": ("text", "Notes", ()), "quantity": ("number", "How many", ()),
+        "tags": ("list", "Tags (commas between)", ())}},
     "timers": {"save": "timer.update", "fields": {
         "title": ("text", "Name", ()), "timer_type": ("choice", "Type", ("work", "personal")),
         "hourly_rate": ("number", "Hourly rate", ()), "currency": ("text", "Currency", ()),
@@ -231,6 +238,7 @@ ACTIONS = tuple(dict.fromkeys((
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
            *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), *DETAIL_ACTIONS,
+           *COMPLETABLE.values(),
            "block.query")))
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
@@ -551,6 +559,12 @@ class Cards(_Block):
     edit: bool = False
     #: only the ARCHIVED items (a source in ARCHIVABLE), to look at or unarchive
     archived: bool = False
+    #: only the DONE items (a source in COMPLETABLE), to look at or untick
+    completed: bool = False
+    #: a "Clear all" button over the done items (with `completed`), asked first with the count
+    clear: bool = False
+    #: only the items whose key equals the value, e.g. {"list": "today"} (keys of the source)
+    match: dict[str, str] = {}
     #: detail lists a card can open (DETAILS of its source), read only
     details: list[str] = []
 
@@ -580,6 +594,13 @@ class Cards(_Block):
         known = DETAILS.get(self.source, {})
         if any(d not in known for d in self.details):
             raise ValueError(f"{self.source} cards open only: {', '.join(known) or 'nothing'}")
+        if (self.completed or self.clear) and self.source not in COMPLETABLE:
+            raise ValueError(f"only {', '.join(COMPLETABLE)} keep done items")
+        if self.clear and not self.completed:
+            raise ValueError("clear empties the done items: it needs completed")
+        if any(k not in keys or k == "title" for k in self.match) or len(self.match) > 3:
+            raise ValueError(f"match takes up to three of: {', '.join(k for k in keys if k != 'title')}")
+        self.match = {k: _line(v, 80) for k, v in self.match.items()}
         if self.archived and self.source not in ARCHIVABLE:
             raise ValueError(f"only {', '.join(ARCHIVABLE)} keep archived items")
         if self.details and not self.id:

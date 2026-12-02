@@ -13,6 +13,7 @@ import datetime
 import pytest
 
 from assistant.playground import catalog
+from assistant.playground.spec import ITEM_FIELDS
 from assistant.playground.client import TabClient, item_settings, request_for
 
 
@@ -30,6 +31,10 @@ def tabs(api):
     return TabClient(transport=go)
 
 
+def _all_cards():
+    return [b for b in catalog.builtin("tasks").blocks if b.type == "cards" and b.source == "todos"]
+
+
 def _cards():
     s = catalog.builtin("tasks")
     assert s is not None, "tasks.json ships and validates"
@@ -39,18 +44,27 @@ def _cards():
 #: what the old screen does -> a check that the description covers it, or None (still missing)
 PARITY = {
     "add a task": lambda: any(b.type == "form" and b.action == "todo.create" for b in catalog.builtin("tasks").blocks),
-    "the open tasks with due date, priority and list": lambda: {"due_date", "priority", "list"}
-    <= set(_cards().show),
+    "the open tasks with due date, priority and list": lambda: {"due_date", "priority"}
+    <= set(_cards().show) and {"today", "general"} <= {b.match.get("list") for b in _all_cards()},
+    "Today and General as two lists; move a task between them": lambda: "list" in ITEM_FIELDS["todos"]["fields"],
     "tick a task done": lambda: "todo.toggle" in _cards().actions,
     "put a task on the calendar": lambda: "todo.to_event" in _cards().actions,
     "edit a task's title, priority, due date, list and notes": lambda: _cards().edit,
     "how many are open": lambda: any(b.type == "stat" for b in catalog.builtin("tasks").blocks),
-    "tags: filter by one, add, remove; the tag history": None,
-    "reorder by dragging; sort by priority or due date": None,
-    "the completed ones: show, untick, clear": None,
+    "tags on a task: add, remove (Edit)": lambda: "tags" in ITEM_FIELDS["todos"]["fields"] and "tags" in _cards().show,
+    "reorder (Up / Down in its list)": lambda: {"todo.up", "todo.down"} <= set(_cards().actions),
+    "the completed ones: show, untick, clear (the count asked)": lambda: any(
+        b.completed and b.clear and "todo.toggle" in b.actions for b in _all_cards()),
     "delete a task (after a Yes)": lambda: "todo.delete" in _cards().actions,
-    "quantities (x5); attachments": None,
-    "link a task to an existing event, unlink it": None,
+    "quantities (x5)": lambda: "quantity" in ITEM_FIELDS["todos"]["fields"] and "quantity" in _cards().show,
+    "unlink a task from its event": lambda: "todo.unlink" in _cards().actions,
+    # found on a second read of both old screens (2026-12-02), before any retirement:
+    "filter by one tag; manage tags (new, delete, auto-tag, how tags are chosen); the suggestion history": None,
+    "sort by priority or due date; drag to reorder": None,
+    "attachments: add, open, remove": None,
+    "link a task to an existing event (pick it); open its event": None,
+    "whose: shared to-dos by person, a section each": None,
+    "sync today's events into Today, the coming week into General, clear synced ones": None,
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
 
@@ -61,7 +75,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 5
+    assert len(MISSING) == 6
 
 
 def test_settings_are_checked():
@@ -90,3 +104,65 @@ def test_add_edit_put_on_the_calendar_and_tick(api, tabs):
         datetime.date.fromisoformat(day), datetime.date.fromisoformat(day)))
     tabs.act("tasks", "todo.toggle", None, item["id"])
     assert tabs.view("tasks")["data"]["open"]["items"] == []
+
+
+def _todos(api):
+    return api.get("/todos?list=all&include_completed=true").get_json()
+
+
+def test_lists_order_done_and_a_counted_clear(api, tabs):
+    for title, lst in (("Water the plants", "today"), ("Call the bank", "today"), ("Fix the shelf", "general")):
+        tabs.act("tasks", "todo.create", {"title": title})
+        tid = next(t["id"] for t in _todos(api) if t["title"] == title)
+        tabs.act("tasks", "todo.update", {"list": lst}, tid)
+    data = tabs.view("tasks")["data"]
+    assert [i["title"] for i in data["open"]["items"]] == ["Water the plants", "Call the bank"]
+    assert [i["title"] for i in data["general"]["items"]] == ["Fix the shelf"]
+
+    second = data["open"]["items"][1]["id"]
+    tabs.act("tasks", "todo.up", None, second)
+    assert [i["title"] for i in tabs.view("tasks")["data"]["open"]["items"]] == ["Call the bank", "Water the plants"]
+
+    tabs.act("tasks", "todo.update", {"quantity": "5", "tags": "home, errands"}, second)
+    card = tabs.view("tasks")["data"]["open"]["items"][0]
+    assert (card["quantity"], card["tags"], card["settings"]["tags"]) == (5, "home · errands", "home, errands")
+
+    for i in tabs.view("tasks")["data"]["open"]["items"]:
+        tabs.act("tasks", "todo.toggle", None, i["id"])
+    done = tabs.view("tasks")["data"]["done"]
+    assert len(done["items"]) == 2 and done["clear"] == {"action": "todo.clear_completed", "count": 2}
+    tabs.act("tasks", "todo.toggle", None, done["items"][0]["id"])           # untick
+    assert tabs.view("tasks")["data"]["done"]["clear"]["count"] == 1
+    assert tabs.act("tasks", "todo.clear_completed") == {"deleted": 1}
+    assert "clear" not in tabs.view("tasks")["data"]["done"] or \
+        tabs.view("tasks")["data"]["done"]["clear"]["count"] == 0
+
+
+def test_a_linked_task_is_unlinked(api, tabs):
+    tabs.act("tasks", "todo.create", {"title": "Book the hall"})
+    tid = _todos(api)[0]["id"]
+    tabs.act("tasks", "todo.to_event", None, tid)
+    data = tabs.view("tasks")["data"]
+    assert [i["linked"] for i in data["open"]["items"] + data["general"]["items"]] == ["On the calendar"]
+    tabs.act("tasks", "todo.unlink", None, tid)
+    assert _todos(api)[0]["linked_event_id"] is None
+
+
+def test_the_schema_holds_done_clear_and_match_to_their_sources():
+    from assistant.playground.spec import TabSpec
+    bad = [{"type": "cards", "source": "timers", "completed": True},
+           {"type": "cards", "source": "todos", "clear": True},
+           {"type": "cards", "source": "todos", "match": {"nope": "x"}},
+           {"type": "cards", "source": "todos", "match": {"title": "x"}}]
+    for b in bad:
+        with pytest.raises(ValueError):
+            TabSpec.model_validate({"version": 1, "name": "mine", "label": "Mine", "blocks": [b]})
+    ok = TabSpec.model_validate({"version": 1, "name": "mine", "label": "Mine", "blocks": [
+        {"type": "cards", "source": "todos", "match": {"list": "to\x00day"}}]})
+    assert ok.blocks[0].match == {"list": "to day"}
+
+
+def test_move_refuses_a_bad_step(api):
+    t = api.post("/todos", json={"title": "x"}).get_json()["id"]
+    assert api.post(f"/todos/{t}/move", json={"by": 3}).status_code == 400
+    assert api.post("/todos/987654/move", json={"by": 1}).status_code == 404
