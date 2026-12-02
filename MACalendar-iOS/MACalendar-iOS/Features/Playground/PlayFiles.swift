@@ -8,6 +8,7 @@ import Foundation
 /// every device keeps the files (`todo.attachment_copies` = every_device) a
 /// fresh view fetches the ones missing and drops the ones the hub no longer
 /// lists; otherwise a file is fetched each time it is opened.
+@MainActor
 enum PlayFiles {
     static let maxBytes = 25 * 1024 * 1024
     static let maxName = 120
@@ -17,12 +18,12 @@ enum PlayFiles {
             .appendingPathComponent("attachment_cache", isDirectory: true)
     }
 
-    static func isId(_ s: String) -> Bool {
+    nonisolated static func isId(_ s: String) -> Bool {
         s.count == 32 && s.allSatisfy { "0123456789abcdef".contains($0) }
     }
 
     /// the name a person sees: no folders, no control characters, no leading dots (the hub's `safe_name`)
-    static func safeName(_ name: String) -> String {
+    nonisolated static func safeName(_ name: String) -> String {
         let last = name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
         let shown = String(String.UnicodeScalarView(last.unicodeScalars.filter {
             !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format
@@ -35,7 +36,7 @@ enum PlayFiles {
     }
 
     /// a file row's id "<to-do id>.<file id>" as its two parts
-    static func row(_ rowId: String) -> (todo: String, file: String)? {
+    nonisolated static func row(_ rowId: String) -> (todo: String, file: String)? {
         let parts = rowId.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2, Int(parts[0]) != nil, isId(parts[1]) else { return nil }
         return (parts[0], parts[1])
