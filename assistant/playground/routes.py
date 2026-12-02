@@ -66,7 +66,7 @@ def _body() -> dict:
     return b if isinstance(b, dict) else {}
 
 
-def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[dict]:
+def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived: bool = False) -> list[dict]:
     """What a block reads. Each source is code reviewed once; a description
     only names one."""
     if source == "rows":
@@ -88,10 +88,13 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
                 for e in db.get_events_between(today, today + datetime.timedelta(days=6))[:limit]]
     if source == "counters":
         from assistant.features.timer.routes import _counter_out
-        return [_item(_counter_out(db, c), "counters") for c in db.get_counters()[:limit]]
+        got = [c for c in db.get_counters(include_archived=archived) if bool(c.get("archived")) == archived]
+        return [_item({**_counter_out(db, c), "presses": len(db.get_counter_presses(c["id"]))}, "counters")
+                for c in got[:limit]]
     if source == "timers":
         from assistant.features.timer.routes import _timer_out
-        return [_item(_timer_out(db, t), "timers") for t in db.get_timers()[:limit]]
+        got = [t for t in db.get_timers(include_archived=archived) if bool(t.get("archived")) == archived]
+        return [_item(_timer_out(db, t), "timers") for t in got[:limit]]
     if source == "plans":
         return [_item({**p, "title": p.get("name"), "item_count": len(p.get("items") or [])}, "plans")
                 for p in db.plans()[:limit]]
@@ -323,7 +326,7 @@ def _cards(db, spec, b) -> dict:
     title) its kind and label, so a renderer needs no copy of SOURCE_KEYS."""
     keys = SOURCE_KEYS[b.source]
     show = b.show or [k for k in keys if k != "title"]
-    out = {"items": _source(db, spec, b.source, b.limit),
+    out = {"items": _source(db, spec, b.source, b.limit, archived=b.archived),
            "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
     if b.edit:
         ed = ITEM_FIELDS[b.source]
@@ -366,8 +369,10 @@ def _detail(db, source: str, item_id, name: str) -> dict:
                               "label": str(x.get("label") or "")}}
                 for x in reversed(db.get_counter_presses(item_id))]
     elif name == "payouts":
-        rows = [{"at": str(x.get("payout_at") or "")[:16].replace("T", " "), "amount": x.get("amount"),
-                 "note": str(x.get("note") or "")} for x in db.get_counter_payouts(item_id)]
+        rows = [{"id": x["id"], "at": _clock(x.get("payout_at")), "amount": x.get("amount"),
+                 "note": str(x.get("note") or ""),
+                 "settings": {"payout_at": _clock(x.get("payout_at")), "amount": x.get("amount"),
+                              "note": str(x.get("note") or "")}} for x in db.get_counter_payouts(item_id)]
     else:
         from assistant.db import counter_press_amount
         from assistant.features.timer import press_groups

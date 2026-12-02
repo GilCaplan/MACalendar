@@ -98,7 +98,7 @@ def test_a_press_is_edited_and_deleted(api, tabs):
     item = tabs.view("timer")["data"]["counters"]["items"][0]["id"]
     tabs.act("timer", "counter.add", None, item)
     got = _detail(tabs, "counters", item, "presses")
-    assert got["edit"]["save"] == "counter_press.update" and "add" not in got
+    assert got["edit"]["save"] == "counter_press.update" and got["add"]["action"] == "counter_press.create"
     press = got["rows"][0]
     tabs.act("timer", "counter_press.update", {"delta": "3", "label": "big one",
                                                "pressed_at": "2030-05-01 08:15"}, press["id"])
@@ -117,3 +117,47 @@ def test_a_card_carries_its_items_colour_and_only_a_colour(api, tabs):
     assert tabs.view("timer")["data"]["timers"]["items"][0]["color"] == "#1a6fc4"
     api.patch(f"/timers/{item}", json={"color": "red; background: url(x)"})
     assert tabs.view("timer")["data"]["timers"]["items"][0]["color"] == ""
+
+
+def test_a_press_added_at_another_amount_a_payout_changed_and_a_hard_reset(api, tabs):
+    tabs.act("timer", "counter.create", {"title": "Rides"})
+    item = tabs.view("timer")["data"]["counters"]["items"][0]["id"]
+    tabs.act("timer", "counter.update", {"price_per_unit": "10"}, item)
+    tabs.act("timer", "counter_press.create", {"pressed_at": "2020-05-01 08:00", "amount": "25", "label": "long"},
+             item)
+    rows = _detail(tabs, "counters", item, "presses")["rows"]
+    assert [(r["delta"], r["amount"], r["label"]) for r in rows] == [(1, 25, "long")]
+    with pytest.raises(ValueError, match="Worth is a number"):
+        request_for("timer", "counter_press.create", {"amount": "-3"}, item)
+
+    tabs.act("timer", "counter.cashout", None, item)
+    pay = _detail(tabs, "counters", item, "payouts")
+    assert pay["edit"]["save"] == "counter_payout.update" and pay["row_actions"] == ["counter_payout.delete"]
+    tabs.act("timer", "counter_payout.update", {"amount": "20", "note": "less"}, pay["rows"][0]["id"])
+    row = _detail(tabs, "counters", item, "payouts")["rows"][0]
+    assert (row["amount"], row["note"]) == (20, "less")
+    tabs.act("timer", "counter_payout.delete", None, row["id"])
+    assert _detail(tabs, "counters", item, "payouts")["rows"] == []
+
+    tabs.act("timer", "counter.add", None, item)
+    card = tabs.view("timer")["data"]["counters"]["items"][0]
+    assert card["presses"] == 2
+    assert tabs.act("timer", "counter.reset", None, item) == {"discarded": 2}
+    assert _detail(tabs, "counters", item, "presses")["rows"] == []
+    assert api.post("/counters/987654/reset").status_code == 404
+    assert api.patch(f"/counter_payouts/{row['id']}", json={"amount": "x"}).status_code == 400
+    assert api.post(f"/counters/{item}/press", json={"amount": "x"}).status_code == 400
+
+
+def test_archived_items_have_their_own_cards_and_come_back(api, tabs):
+    from assistant.playground.spec import TabSpec
+    tabs.act("timer", "timer.create", {"title": "Old project"})
+    item = tabs.view("timer")["data"]["timers"]["items"][0]["id"]
+    tabs.act("timer", "timer.update", {"archived": True}, item)
+    data = tabs.view("timer")["data"]
+    assert data["timers"]["items"] == [] and [i["title"] for i in data["archived_timers"]["items"]] == ["Old project"]
+    tabs.act("timer", "timer.update", {"archived": False}, item)
+    assert tabs.view("timer")["data"]["archived_timers"]["items"] == []
+    with pytest.raises(ValueError, match="keep archived items"):
+        TabSpec.model_validate({"version": 1, "name": "mine", "label": "Mine", "blocks": [
+            {"type": "cards", "source": "todos", "archived": True}]})

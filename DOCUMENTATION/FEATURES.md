@@ -403,7 +403,11 @@ or by day / week / month, and its payouts (`spec.DETAILS`); a session added by
 hand, edited, split or deleted and a press edited or deleted from its detail
 list (`spec.DETAIL_ROWS`: `POST /timer_sessions/<id>/split`,
 `PATCH /counter_presses/<id>`; times typed as YYYY-MM-DD HH:MM, a delete asked
-first); each card drawn in its item's colour; cash a counter out
+first), a press added by hand at any amount, a payout edited or deleted; a
+counter hard-reset after a question that says how many presses it discards
+(`POST /counters/<id>/reset`, `PATCH`/`DELETE /counter_payouts/<id>`); the
+archived timers and counters in their own cards (`cards.archived`), to
+unarchive; each card drawn in its item's colour; cash a counter out
 after a Yes; `test_tab_builtin_timer.py` keeps the list of what the old screen
 does and what is still missing), then Coursework
 (`coursework.json`: the open assignments as cards with their course and due

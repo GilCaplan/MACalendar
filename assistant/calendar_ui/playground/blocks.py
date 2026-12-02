@@ -492,7 +492,7 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
                "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
-               "todo.toggle": "Done", "todo.to_event": "To calendar"}
+               "todo.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset"}
 
 
 def action_text(action: str) -> str:
@@ -500,8 +500,13 @@ def action_text(action: str) -> str:
     return "Delete" if action.endswith(".delete") else ACTION_TEXT.get(action, action)
 
 
-def confirm_text(action: str, title: str, note: str = "") -> str:
-    """The question before an action that asks first; a delete names the item."""
+def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
+    """The question before an action that asks first; a delete names the item,
+    and a bulk one says how many it takes."""
+    if action == "counter.reset":
+        n = int(count or 0)
+        return (f"Discard all {n} press{'' if n == 1 else 'es'} of \u201c{title}\u201d? "
+                "No payout is logged; Cash out keeps a record.")
     if action.endswith(".delete"):
         return f"Delete \u201c{title}\u201d? {note}".strip()
     return CONFIRM_TEXT.get(action, "Are you sure?")
@@ -573,8 +578,8 @@ class Cards(BlockView):
                 b = QPushButton(text)
                 b.setObjectName(f"pg_card_{a}")
                 values = {"running": bool(item.get("running"))} if a == "timer.toggle" else None
-                rid, name = item.get("id"), str(item.get("title") or "")
-                b.clicked.connect(lambda _=False, a=a, r=rid, vals=values, t=name: self._do(a, vals, r, t))
+                rid, name, n = item.get("id"), str(item.get("title") or ""), item.get("presses")
+                b.clicked.connect(lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n))
                 row.addWidget(b)
             if self.data.get("edit"):
                 b = QPushButton("Edit")
@@ -597,12 +602,12 @@ class Cards(BlockView):
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
 
-    def _do(self, action, values, rid, title=""):
+    def _do(self, action, values, rid, title="", count=None):
         """An item action; one that takes something off the calendar, settles
         money or deletes asks first (No by default)."""
         from assistant.playground.spec import CONFIRM_ACTIONS
         if action in CONFIRM_ACTIONS and not confirm(
-                self, confirm_text(action, str(title), str(self.data.get("delete_note") or ""))):
+                self, confirm_text(action, str(title), str(self.data.get("delete_note") or ""), count)):
             return
         self.ctx.act(action, values, rid)
 

@@ -31,7 +31,7 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                     "end_time": ("time", "Ends"), "location": ("text", "Where")},
     "counters": {"title": ("text", "Title"), "count": ("count", "Count"),
                  "today_count": ("count", "Today"), "total_count": ("count", "All time"),
-                 "payout": ("money", "Payout")},
+                 "payout": ("money", "Payout"), "presses": ("count", "Presses")},
     "timers": {"title": ("text", "Title"), "today_seconds": ("duration", "Today"),
                "total_seconds": ("duration", "Total"), "earnings": ("money", "Earned"),
                "session_count": ("count", "Sessions")},
@@ -84,7 +84,7 @@ DELETE_ACTIONS: dict[str, tuple[str, str]] = {
 #: is one fixed route (`client.request_for`); a delete is DELETE_ACTIONS'.
 ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "timers": ("timer.toggle",),
-    "counters": ("counter.add", "counter.subtract", "counter.cashout"),
+    "counters": ("counter.add", "counter.subtract", "counter.cashout", "counter.reset"),
     "plan_applications": ("plan.unapply",),
     "assignments": ("assignment.toggle",),
     "todos": ("todo.toggle", "todo.to_event"),
@@ -94,8 +94,11 @@ for _src, (_del, _) in DELETE_ACTIONS.items():
     ITEM_ACTIONS[_src] = (*ITEM_ACTIONS.get(_src, ()), _del)
 #: item actions a renderer asks a Yes for first: they take something off the
 #: calendar, settle money, or delete (every delete, No by default)
-CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout",
-                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete")
+#: sources whose items may be archived and so read archived (`cards.archived`)
+ARCHIVABLE = ("timers", "counters")
+CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset",
+                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete",
+                   "counter_payout.delete")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
 #: Types: text, number, bool, choice, date, colour (#rrggbb). Nothing here deletes.
@@ -146,9 +149,16 @@ DETAIL_ROWS: dict[str, dict[str, dict]] = {
                                           "end_time": ("datetime", "Ended", ()), "notes": ("text", "Notes", ())}),
         "split": "timer_session.split", "delete": "timer_session.delete"}},
     "counters": {"presses": {
+        "add": ("counter_press.create", (("pressed_at", "datetime", "When"), ("delta", "number", "Count"),
+                                         ("amount", "number", "Worth, if not the usual price"),
+                                         ("label", "text", "Note"))),
         "edit": ("counter_press.update", {"pressed_at": ("datetime", "When", ()), "delta": ("number", "Count", ()),
                                           "label": ("text", "Note", ())}),
-        "delete": "counter_press.delete"}},
+        "delete": "counter_press.delete"},
+        "payouts": {
+        "edit": ("counter_payout.update", {"payout_at": ("datetime", "Paid", ()), "amount": ("number", "Amount", ()),
+                                           "note": ("text", "Note", ())}),
+        "delete": "counter_payout.delete"}},
 }
 DETAILS["counters"]["presses"] = ("Presses", {"when": ("text", "When"), "delta": ("count", "Count"),
                                               "label": ("text", "Note"), "amount": ("money", "Worth")})
@@ -524,6 +534,8 @@ class Cards(_Block):
     limit: int = 50
     #: an Edit button per card for the item's settings (ITEM_FIELDS)
     edit: bool = False
+    #: only the ARCHIVED items (a source in ARCHIVABLE), to look at or unarchive
+    archived: bool = False
     #: detail lists a card can open (DETAILS of its source), read only
     details: list[str] = []
 
@@ -553,6 +565,8 @@ class Cards(_Block):
         known = DETAILS.get(self.source, {})
         if any(d not in known for d in self.details):
             raise ValueError(f"{self.source} cards open only: {', '.join(known) or 'nothing'}")
+        if self.archived and self.source not in ARCHIVABLE:
+            raise ValueError(f"only {', '.join(ARCHIVABLE)} keep archived items")
         if self.details and not self.id:
             raise ValueError("cards with details need an id (the screen asks for a detail by it)")
         return self

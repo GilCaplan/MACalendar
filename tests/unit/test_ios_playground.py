@@ -225,3 +225,9 @@ def test_detail_rows_act_and_cards_take_their_colour_on_the_phone():
     assert '"timer_session.delete", "counter_press.delete"' in blocks.split("static let confirmFirst")[1]
     assert 'PlayFormat.colour(item["color"].string)' in blocks and 'case "datetime":' in blocks
     assert '"/timer_sessions/\\(r)/split"' in models and "static func instant(" in models
+
+
+def test_the_phone_resets_a_counter_with_the_count_said():
+    blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
+    assert '"/counters/\\(r)/reset"' in models and '"/counter_payouts/\\(r)"' in models
+    assert 'Discard all \\(c.count) press' in blocks and 'case "counter.reset": return "Reset"' in blocks
