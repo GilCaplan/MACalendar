@@ -254,6 +254,8 @@ the rest:
                                a suite grading cards reschedules real exam prep
     MACALENDAR_RANKER          the Ranker tab's own store
     MACALENDAR_JUDE_CHATS      what you asked Jude and what it answered
+    MACALENDAR_TODO_FILES / MACALENDAR_ATTACHMENT_CACHE
+                               a task's files on the hub, and this device's copies
 
 The feedback file is the one to be careful with: it holds the user's own
 CORRECTIONS, which are the only non-circular label source this project has, so

@@ -35,29 +35,3 @@ def app():
     from PyQt6.QtWidgets import QApplication
     return QApplication.instance() or QApplication([])
 
-
-def test_the_mac_button_opens_the_explainer(app, tmp_path):
-    from PyQt6.QtCore import Qt
-    from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QMessageBox, QToolButton
-
-    from assistant.calendar_ui.todo_view import _TagBar
-    from assistant.db import CalendarDB
-    bar = _TagBar(CalendarDB(path=str(tmp_path / "c.db")))
-    bar.show()
-    btn = bar.findChild(QToolButton, "tags_explain_btn")
-    assert btn is not None
-    QTest.mouseClick(btn, Qt.MouseButton.LeftButton)
-    box = bar.findChild(QMessageBox, "tags_explain_box")
-    assert box is not None and box.text().startswith("How a to-do gets its tag:")
-    assert box.textFormat() == Qt.TextFormat.PlainText
-    box.close()
-
-
-def test_the_phone_shows_it_from_the_rules():
-    import pathlib
-    ios = pathlib.Path(__file__).resolve().parents[2] / "MACalendar-iOS" / "MACalendar-iOS"
-    tasks = (ios / "Features/Tasks/TasksView.swift").read_text(encoding="utf-8")
-    assert "InfoTip(TagClassifier.shared.rules?.explain" in tasks
-    models = (ios / "API/Models.swift").read_text(encoding="utf-8")
-    assert "let explain: String?" in models

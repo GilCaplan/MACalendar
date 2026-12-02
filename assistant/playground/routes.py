@@ -14,7 +14,8 @@ nothing a description says is ever run: it is validated data.
                                          on screen (fixed queries; only the block's own dimensions),
                                          or a period_grid read for another month ({period: YYYY-MM}),
                                          or a pick_queue's next batch, or a card's detail list
-                                         ({item, detail})
+                                         ({item, detail}), or a session_totals read for another
+                                         period and timers ({period, timers: [ids]})
     GET    /tabs/<name>/rows             its records (?set=<record set> for another of its sets;
                                          the same on the three below)
     POST   /tabs/<name>/rows             add one (checked against the tab's fields)
@@ -35,8 +36,10 @@ from pydantic import ValidationError
 
 from assistant.db import get_db
 from assistant.db.playground import set_key
+from assistant.features.tasks import attachments
 from assistant.playground.spec import (
     ADD_INPUTS,
+    COMPLETABLE,
     DELETE_ACTIONS,
     DETAIL_ROWS,
     DETAILS,
@@ -45,6 +48,8 @@ from assistant.playground.spec import (
     QUERY_SOURCES,
     QUEUES,
     SOURCE_KEYS,
+    TOTAL_PERIODS,
+    WHO_PAYS,
     TabSpec,
     check_row,
 )
@@ -67,16 +72,31 @@ def _body() -> dict:
     return b if isinstance(b, dict) else {}
 
 
-def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived: bool = False) -> list[dict]:
+def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived: bool = False,
+            completed: bool = False) -> list[dict]:
     """What a block reads. Each source is code reviewed once; a description
     only names one."""
     if source == "rows":
         return db.tab_rows(set_key(spec.name, set_), limit)
     if source == "todos":
+        # every list this person can see (DEVQA Q65): shared ones carry their owner's
+        # name in `whose` and namespaced ids, so their actions reach the owner's file
+        from assistant.users import sharing
+        got = [t for t in sharing.gather(lambda d: d.get_todos(include_completed=completed))
+               if bool(t.get("completed")) == completed]
+        steps = db.subtask_counts()
+
+        def _steps(t):
+            done, n = (0, 0) if t.get("shared") else steps.get(t["id"], (0, 0))
+            return f"{done}/{n} done" if n else ""
         return [_item({**t, "completed": bool(t.get("completed")), "due_date": t.get("due_date") or "",
-                       "priority": t.get("priority") or "none", "list": t.get("list") or ""}, "todos")
+                       "priority": t.get("priority") or "none", "list": t.get("list") or "",
+                       "quantity": int(t.get("quantity") or 1), "linked": _linked(db, t),
+                       "whose": (t.get("owner_name") or "Shared") if t.get("shared") else "Mine",
+                       "steps": _steps(t), "files": _files_word(t)}, "todos")
+                | {"attachments": attachments.listed(t)}
                 | {"completed": bool(t.get("completed"))}
-                for t in db.get_todos(include_completed=False)[:limit]]
+                for t in got[:limit]]
     if source == "events_today":
         return [{"id": e["id"], "title": e["title"], "start_time": e.get("start_time") or "",
                  "end_time": e.get("end_time") or ""}
@@ -116,6 +136,21 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
         st = j.status() if j is not None else {"ready": False, "reason": "Jude isn't configured here."}
         state = "Running" if st.get("running") else "Ready" if st.get("ready") else "Not available"
         return [_item({"id": "jude", "title": "Jude", "state": state, "reason": st.get("reason") or ""}, source)]
+    if source == "tags":
+        from assistant.config import load_config
+        mode = str(getattr(load_config().todo, "auto_tag", "") or "")
+        open_tags = [t.get("tags") or [] for t in db.get_todos()]
+        return [_item({"id": t["name"], "title": t["name"], "color": t.get("color") or "",
+                       "open": sum(t["name"] in tags for tags in open_tags),
+                       "mode": "New tasks get it" if t["name"] == mode else "",
+                       "on": t["name"] == mode}, "tags") | {"on": t["name"] == mode}
+                for t in db.get_tags()[:limit]]
+    if source == "tag_suggestions":
+        from assistant.actions.todo.tag_discovery import history
+        words = {"accepted": "Yes", "refused": "No"}
+        return [_item({"id": h["name"].lower(), "title": h["name"], "status": words.get(h["status"], h["status"]),
+                       "when": str(h.get("ts") or "")[:16].replace("T", " ")}, "tag_suggestions")
+                for h in history() if not h.get("hidden")][:limit]
     if source == "jude_chats":
         # the conversations kept HERE (never Jude's own list: asking it would start Jude)
         from assistant.jude.history import JudeHistory
@@ -134,6 +169,32 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
         return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
                 for a in db.plan_applications()[:limit]]
     return []
+
+
+def _grouped() -> bool:
+    """Account's "group shared to-dos by person" for whoever asks; with no
+    users there is nobody else's to group, so it reads as on."""
+    from assistant import users
+    from assistant.users import registry
+    uid = users.current()
+    if not uid:
+        return True
+    return bool(((registry.get(uid) or {}).get("settings") or {}).get("todos_group_by_owner"))
+
+
+def _files_word(todo: dict) -> str:
+    n = len(attachments.listed(todo))
+    return "" if not n else "1 file" if n == 1 else f"{n} files"
+
+
+def _linked(db, todo: dict) -> str:
+    """A to-do's event as the card says it: its title and day (a shared one's
+    is in its owner's file: said only as on the calendar)."""
+    eid = todo.get("linked_event_id")
+    if not eid:
+        return ""
+    e = None if todo.get("shared") else db.get_event(int(eid))
+    return f"{e.get('title') or ''}, {e.get('date') or ''}".strip(", ") if e else "On the calendar"
 
 
 def _coursework(db, source: str, limit: int) -> list[dict]:
@@ -235,6 +296,8 @@ def _item(full: dict, source: str) -> dict:
     colour = str(full.get("color") or "")
     out["color"] = colour if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""   # the card is drawn in it
     out["running"] = bool(full.get("running"))
+    # who pays: a money value reads "owed to you" or "you owe" (the old cards' words)
+    out["direction"] = str(full.get("direction") or "") if full.get("direction") in WHO_PAYS else ""
     out["as_of"] = round(time.time(), 1)
     if source in ITEM_FIELDS:                # what its Edit dialog starts from
         out["settings"] = {k: ", ".join(_partners(full.get(k))) if t == "list" else full.get(k)
@@ -348,15 +411,29 @@ def _cards(db, spec, b) -> dict:
     title) its kind and label, so a renderer needs no copy of SOURCE_KEYS."""
     keys = SOURCE_KEYS[b.source]
     show = b.show or [k for k in keys if k != "title"]
-    out = {"items": _source(db, spec, b.source, b.limit, archived=b.archived),
+    items = _source(db, spec, b.source, 1000 if b.match else b.limit, archived=b.archived, completed=b.completed)
+    if b.match:                              # equal on the source's own keys, as shown
+        items = [i for i in items if all(str(i.get(k) or "") == v for k, v in b.match.items())][:b.limit]
+    out = {"items": items,
            "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
     if b.edit:
         ed = ITEM_FIELDS[b.source]
         out["edit"] = {"save": ed["save"], "fields": [
             {"key": k, "type": "text" if t == "colour" else t, "label": lab, "choices": list(ch)}
             for k, (t, lab, ch) in ed["fields"].items()]}
+    if b.source == "todos":                  # how devices keep a task's files (every one, or when opened)
+        out["copies"] = attachments.mode()
+    if b.source == "tags":                   # how a to-do gets its tags, the Mac's own words (the "i")
+        from assistant.actions.todo import tagging
+        from assistant.config import load_config
+        out["info"] = tagging.explain(load_config())
+    if b.sections:                           # the person's own switch: shared to-dos grouped by person, or mixed in
+        out["grouped"] = _grouped()
     if b.details:
         out["details"] = [{"name": d, "label": DETAILS[b.source][d][0]} for d in b.details]
+    if b.clear:                              # how many a Clear all would delete, said in its question
+        out["clear"] = {"action": COMPLETABLE[b.source],
+                        "count": len(_source(db, spec, b.source, 100000, completed=True))}
     gone = DELETE_ACTIONS.get(b.source)
     if gone and gone[0] in b.actions:        # said in the delete's question, after the title
         out["delete_note"] = gone[1]
@@ -373,6 +450,30 @@ def _detail(db, source: str, item_id, name: str) -> dict:
         rows = [{"who": "You" if m.get("role") == "user" else "Jude", "text": str(m.get("content") or "")}
                 for m in JudeHistory().messages(str(item_id))]
         return {"label": label, "rows": rows[:500], "currency": "",
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    if source == "todos" and name == "files":      # its files on the hub, as listed
+        from assistant.users import sharing
+        db_, rid = sharing.for_request(int(item_id))
+        got = attachments.listed(db_.get_todo(rid))
+        rows = [{"id": f"{item_id}.{a['id']}", "name": a["name"], "size": attachments.human_size(a["size"]),
+                 "added": a["added"].replace("T", " ")[:16], "file": a} for a in got]
+        return {"label": label, "rows": rows[:500], "currency": "", "copies": attachments.mode(),
+                **_row_meta(source, name),
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    if source == "todos" and name == "subtasks":   # its steps, in their order
+        rows = [{"id": f"{item_id}.{x['id']}", "title": str(x.get("title") or ""),
+                 "done": "Done" if x.get("completed") else "", "settings": {"title": str(x.get("title") or "")}}
+                for x in db.get_subtasks(item_id)]
+        return {"label": label, "rows": rows[:500], "currency": "", **_row_meta(source, name),
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    if source == "todos":                    # the events it may link to, soonest first
+        today = datetime.date.today()
+        todo = db.get_todo(item_id) or {}
+        events = db.get_events_between(today - datetime.timedelta(days=7), today + datetime.timedelta(days=60))
+        rows = [{"id": f"{item_id}.{e['id']}", "title": str(e.get("title") or ""), "date": str(e.get("date") or ""),
+                 "start": str(e.get("start_time") or ""),
+                 "linked": "Linked" if e["id"] == todo.get("linked_event_id") else ""} for e in events]
+        return {"label": label, "rows": rows[:500], "currency": "", **_row_meta(source, name),
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "timers":
         sessions = db.get_timer_sessions(item_id)
@@ -637,6 +738,28 @@ def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
     return {"latest": latest, "sections": sections, "currency": spec.settings.currency}
 
 
+def _session_totals(db, spec, b, period: str = "week", picked: list[int] | None = None) -> dict:
+    """The timers' totals over a period and the timers picked on screen
+    (features/timer/totals.py): the periods to pick from, the active timers to
+    tick, the four totals, today's line (the old top bar) and, when the block
+    exports, the CSV text."""
+    from assistant.features.timer import totals
+    days = TOTAL_PERIODS[period][1]
+    timers = db.get_timers(include_archived=False)
+    known = {t["id"] for t in timers}
+    chosen = {i for i in (picked or []) if i in known}
+    out = {"periods": [{"key": k, "label": lab} for k, (lab, _d) in TOTAL_PERIODS.items()],
+           "period": period, "picked": sorted(chosen),
+           "timer_list": [{"id": t["id"], "title": str(t.get("title") or ""),
+                       "color": c if re.fullmatch(r"#[0-9a-fA-F]{6}", c := str(t.get("color") or "")) else ""}
+                      for t in timers],
+           **totals.totals(db, days, chosen), "today": totals.today(db)}
+    if b.export:
+        out["csv"] = totals.to_csv(db, days, chosen)
+        out["filename"] = "timer_export.csv"
+    return out
+
+
 def _pick_queue(db, spec, b) -> dict:
     """The next batch of a queue: per item its text (and `answer`, shown
     before the options when the queue reveals), what a pick sends (`send`,
@@ -695,7 +818,8 @@ def _flash_queue(size: int) -> dict:
 RESOLVERS = {"form": _form, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
-             "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue}
+             "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue,
+             "session_totals": _session_totals}
 
 
 def tab_key(name: str) -> str:
@@ -711,6 +835,10 @@ def view(db, spec: TabSpec) -> dict:
         resolve = RESOLVERS.get(b.type)
         data[b.id or str(i)] = resolve(db, spec, b) if resolve else {}
     return {"tab": spec.model_dump(), "data": data}
+
+
+#: blocks the screen may ask again with what was picked on it
+_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals")
 
 
 def register(app) -> None:
@@ -785,19 +913,27 @@ def register(app) -> None:
         from assistant.playground import catalog
         spec = catalog.find(get_db(), name)
         b = next((x for x in (spec.blocks if spec else [])
-                  if x.type in ("query_table", "period_grid", "pick_queue", "cards") and x.id == block_id), None)
+                  if x.type in _QUERYABLE and x.id == block_id), None)
         if b is None:
             return _err("no such table", 404)
         if b.type == "cards":                          # one item's detail list
             body = _body()
             item, name = str(body.get("item") or ""), str(body.get("detail") or "")
-            numeric = b.source in ("timers", "counters", "courses")
+            numeric = b.source in ("timers", "counters", "courses", "todos")
             if name not in b.details or not (item.isdigit() if numeric else re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", item)):
                 return _err("that card has no such detail")
             return jsonify(_detail(get_db(), b.source, int(item) if numeric else item, name))
         if b.type == "pick_queue":                     # the next batch
             return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()
+        if b.type == "session_totals":
+            period, picked = str(body.get("period") or ""), body.get("timers")
+            if period not in TOTAL_PERIODS:
+                return _err("period is one of: " + ", ".join(TOTAL_PERIODS))
+            if not isinstance(picked, list) or len(picked) > 500 \
+                    or not all(isinstance(i, int) and not isinstance(i, bool) for i in picked):
+                return _err("timers is a list of timer ids")
+            return jsonify(_session_totals(get_db(), spec, b, period, picked))
         if b.type == "period_grid":
             period = str(body.get("period") or "")
             if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):

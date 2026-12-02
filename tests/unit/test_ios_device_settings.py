@@ -29,9 +29,10 @@ SHARED_FIELDS = ("israelHolidays", "observanceEnabled", "speakReplies",
 
 
 def _pushes() -> str:
-    """Every patchShared(...) argument in the phone's Settings and Tasks."""
-    tasks = (ROOT / "Features" / "Tasks" / "TasksView.swift").read_text()
-    return "\n".join(re.findall(r"patchShared\((.*?)\)\s*\}", SETTINGS + tasks, re.S))
+    """Every patchShared(...) argument in the phone's Settings (the old Tasks
+    screen's show-completed toggle retired with it: the described tab shows the
+    done ones in their own cards)."""
+    return "\n".join(re.findall(r"patchShared\((.*?)\)\s*\}", SETTINGS, re.S))
 
 
 def _adopt_body() -> str:
@@ -65,7 +66,7 @@ def test_what_the_assistant_does_is_still_shared_both_ways():
         assert f"shared.{field}" in body, f"the phone stopped adopting {field}"
     pushed = _pushes()
     for key in ("\"observance\"", "\"israel_holidays\"", "\"mute\"",
-                "\"show_completed\"", "\"title_emoji\"", "\"events\""):
+                "\"title_emoji\"", "\"events\""):
         assert key in pushed, f"the phone stopped sharing {key}"
 
 

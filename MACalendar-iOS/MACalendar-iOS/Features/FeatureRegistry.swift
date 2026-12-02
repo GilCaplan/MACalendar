@@ -98,7 +98,8 @@ enum FeatureRegistry {
                 make: { AnyView(CalendarTabView()) }),
         Feature(name: "tasks", label: "Tasks", icon: "checklist",
                 order: 10, pinned: true,
-                make: { AnyView(TasksView()) }),
+                // drawn from its shipped description (T9: the hand-built screen retired)
+                make: { AnyView(PlaygroundTabView(name: "tasks")) }),
         Feature(name: "coursework", label: "Coursework", icon: "graduationcap",
                 order: 20,
                 // drawn from its shipped description (T9: the hand-built screen retired)
@@ -113,7 +114,8 @@ enum FeatureRegistry {
                 make: { AnyView(WorkoutView()) }),
         Feature(name: "timer", label: "Timer", icon: "timer",
                 order: 40,
-                make: { AnyView(TimerView()) }),
+                // drawn from its shipped description (T9: the hand-built screen retired)
+                make: { AnyView(PlaygroundTabView(name: "timer")) }),
         // Ranks on the phone itself (DEVQA Q90); the Mac only syncs.
         Feature(name: "ranker", label: "Ranker", icon: "list.number",
                 order: 45,

@@ -321,7 +321,8 @@ def test_a_built_in_is_read_only_and_duplicates_into_a_tab_of_your_own(qapp, api
     assert ed.save_btn.isEnabled() and status(ed) == "Ready to save."
     click(ed.save_btn)
     got = api.get("/tabs/tasks_copy").get_json()
-    assert [b["type"] for b in got["blocks"]] == ["form", "stat", "cards"]
+    from assistant.playground import catalog
+    assert [b["type"] for b in got["blocks"]] == [b.type for b in catalog.builtin("tasks").blocks]
     close(ed)
 
 
@@ -416,8 +417,12 @@ def test_problems_are_said_in_the_editors_words_and_marked_in_the_tree(qapp, tab
     close(ed)
 
 
-def test_a_built_ins_panel_opens_it_read_only(qapp, api, tabs):
+def test_a_built_ins_panel_opens_it_read_only(qapp, api, tabs, monkeypatch):
     import types
+    # The twin mechanism, shown on Tasks (the richest description). Tasks itself
+    # retired its hand-built screen, so it is pinned un-retired for this test.
+    from assistant.playground import catalog
+    monkeypatch.setattr(catalog, "RETIRED", catalog.RETIRED - {"tasks"})
 
     from assistant.calendar_ui.playground.host import CustomTabs
     from tests.unit.test_tab_renderer_qt import _Window

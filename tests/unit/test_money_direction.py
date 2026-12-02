@@ -9,22 +9,11 @@ meant) or 'i_owe'. It changes the words and keeps owed money out of
 
 from __future__ import annotations
 
-import os
 import sqlite3
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PyQt6.QtWidgets import QApplication  # noqa: E402
-
-from assistant.db import DIRECTIONS, SCHEMA_VERSION, CalendarDB  # noqa: E402
-from tests.unit._ios_sources import ios_source  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
+from assistant.db import SCHEMA_VERSION, CalendarDB
 
 
 @pytest.fixture
@@ -73,44 +62,3 @@ def test_a_file_from_before_reads_as_owed_to_me(tmp_path):
     assert (row["title"], row["direction"]) == ("Carpool", "owed_to_me")
     with sqlite3.connect(path) as c:
         assert c.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION >= 2
-
-
-def test_the_mac_dialogs_offer_it_and_the_card_says_it(qapp, tmp_path):
-    from assistant.calendar_ui import timer_view as tv
-
-    for dialog in (tv.CounterDialog(direction="i_owe"), tv.TimerDialog(direction="i_owe")):
-        combo = dialog._direction_combo
-        assert [combo.itemData(i) for i in range(combo.count())] == list(DIRECTIONS)
-        assert dialog.result_direction == "i_owe"
-        combo.setCurrentIndex(0)
-        assert dialog.result_direction == "owed_to_me"
-
-    assert tv._money_phrase("₪87.50", "i_owe") == "you owe ₪87.50"
-    assert tv._money_phrase("₪87.50", "owed_to_me") == "owed to you ₪87.50"
-
-    db = CalendarDB(str(tmp_path / "c.db"))
-    cid = db.create_counter(title="Driver", price_per_unit=10, direction="i_owe")
-    db.create_counter_press(cid, delta=2)
-    card = tv.CounterCard(next(c for c in db.get_counters() if c["id"] == cid), db)
-    card.refresh()
-    assert card._payout_lbl.text() == "you owe ₪20.00"
-
-
-VIEW = ios_source("TimerView.swift")
-API = ios_source("APIClient.swift")
-STORE = ios_source("LocalStore.swift")
-
-
-def test_the_phone_offers_it_and_sends_it_everywhere():
-    assert 'case id, title, color, currency, archived, running, earnings, direction' in VIEW
-    assert 'case id, title, currency, color, archived, count, payout, direction' in VIEW
-    assert '[("owed_to_me", "They owe me"), ("i_owe", "I owe them")]' in VIEW
-    assert 'Picker("Money", selection: $direction)' in VIEW
-    # create and edit, timer and counter: all four send it
-    assert VIEW.count('"direction": direction') == 4
-    # the words follow it
-    assert "TimerFormat.owed(counter.payout, counter.currency, counter.direction)" in VIEW
-    assert '" · owed \\(' not in VIEW
-    # and a row created with the Mac away keeps it
-    assert API.count('direction: body["direction"] as? String') == 2
-    assert "direction: String? = nil) -> TallyCounter" in STORE

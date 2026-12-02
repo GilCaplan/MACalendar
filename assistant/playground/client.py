@@ -16,7 +16,9 @@ supplies a path or a URL.
 from __future__ import annotations
 
 import datetime
+import json
 import logging
+import os
 import re
 import uuid
 from urllib.parse import quote
@@ -38,7 +40,7 @@ DELETE_ROUTES = {
     "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
     "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
     "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
-    "counter_payout.delete": "/counter_payouts",
+    "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
 }
 
 
@@ -108,6 +110,39 @@ def _detail_row(action: str, values: dict, rid) -> tuple[str, str, dict]:
     return "PATCH", f"/timer_sessions/{rid}", body
 
 
+def _subtask(action: str, values: dict, row_id) -> tuple[str, str, dict | None]:
+    """A task's step (spec.DETAIL_ROWS todos.subtasks): an add carries the
+    task's id, the rest a row id "<to-do id>.<step id>"."""
+    if action == "subtask.create":
+        if not re.fullmatch(r"\d+", str(row_id or "")):
+            raise ValueError("not an action a tab may take")
+        title = " ".join(str(values.get("title") or "").split())[:200]
+        if not title:
+            raise ValueError("A step needs a title.")
+        return "POST", f"/todos/{row_id}/subtasks", {"title": title}
+    m = re.fullmatch(r"(\d+)\.(\d+)", str(row_id or ""))
+    if not m or action not in ("subtask.update", "subtask.toggle", "subtask.delete"):
+        raise ValueError("not an action a tab may take")
+    path = f"/todos/{m.group(1)}/subtasks/{m.group(2)}"
+    if action == "subtask.delete":
+        return "DELETE", path, None
+    if action == "subtask.toggle":
+        return "PATCH", path, {"toggle": True}
+    title = " ".join(str(values.get("title") or "").split())[:200]
+    if not title:
+        raise ValueError("A step needs a title.")
+    return "PATCH", path, {"title": title}
+
+
+def attachment_row(row_id) -> tuple[str, str]:
+    """A file row's id "<to-do id>.<file id>" as its two parts (the file id is
+    the 32 hex characters the hub made)."""
+    m = re.fullmatch(r"(\d+)\.([0-9a-f]{32})", str(row_id or ""))
+    if not m:
+        raise ValueError("pick a file")
+    return m.group(1), m.group(2)
+
+
 def request_for(tab: str, action: str, values: dict | None = None,
                 row_id: str | int | None = None, record_set: str = "") -> tuple[str, str, dict | None]:
     """(method, path, body) for a named action. ValueError for anything else.
@@ -142,6 +177,28 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/timer_sessions/{rid}/split", {}
     if action in DELETE_ROUTES and rid:
         return "DELETE", f"{DELETE_ROUTES[action]}/{rid}", None
+    if action.startswith("subtask."):
+        return _subtask(action, values, row_id)
+    if action == "todo.link":
+        # a link row's id names both: "<to-do id>.<event id>"
+        m = re.fullmatch(r"(\d+)\.(\d+)", str(row_id or ""))
+        if not m:
+            raise ValueError("pick an event to link")
+        return "PUT", f"/todos/{m.group(1)}/link", {"event_id": int(m.group(2))}
+    if action == "tag.create":
+        name = str(values.get("title") or "").strip()[:60]
+        if not name:
+            raise ValueError("A tag needs a name.")
+        return "POST", "/tags", {"name": name}
+    if action == "tag.mode" and rid:
+        # tag mode on (every new task gets this tag) or, when it is on, off
+        name = "" if values.get("on") else str(row_id)[:60]
+        return "PATCH", "/config", {"todo": {"auto_tag": name}}
+    if action.startswith("tag_suggestion.") and rid:
+        name = str(row_id)[:60]
+        if action == "tag_suggestion.hide":
+            return "POST", "/tags/suggestions/revise", {"name": name, "hidden": True}
+        return "POST", "/tags/suggestions/revise", {"name": name, "accept": action == "tag_suggestion.accept"}
     if action == "todo.create":
         title = str(values.get("title") or "").strip()
         if not title:
@@ -220,8 +277,38 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PATCH", f"/{source}/{rid}", item_settings(source, values)
     if action == "todo.update" and rid:
         return "PATCH", f"/todos/{rid}", item_settings("todos", values)
+    if action == "todo.unlink" and rid:
+        return "DELETE", f"/todos/{rid}/link", None
+    if action in ("todo.up", "todo.down") and rid:
+        return "POST", f"/todos/{rid}/move", {"by": -1 if action == "todo.up" else 1}
+    if action == "todo.sync":
+        lst = str(values.get("list") or "")
+        if lst not in ("today", "general"):
+            raise ValueError("a sync names a list: today or general")
+        return "POST", "/todos/sync", {"list_name": lst}
+    if action == "todo.clear_synced":
+        return "DELETE", "/todos/synced", None
+    if action == "todo.attachment_copies":
+        mode = str(values.get("mode") or "")
+        if mode not in ("every_device", "on_demand"):
+            raise ValueError("files are kept on every device or fetched when opened")
+        return "PATCH", "/config", {"todo": {"attachment_copies": mode}}
+    if action == "attachment.delete":
+        todo, fid = attachment_row(row_id)
+        return "DELETE", f"/todos/{todo}/attachments/{fid}", None
+    if action in ("attachment.add", "attachment.open"):
+        raise ValueError("not an action a tab may take")    # TabClient's own: a file, not a JSON body
+    if action == "todo.clear_completed":
+        return "DELETE", "/todos/completed", None
     if action == "todo.to_event" and rid:
         return "POST", f"/todos/{rid}/event", {}
+    if action == "device.rename" and rid:
+        label = " ".join(str(values.get("title") or "").split())[:64]
+        if not label:
+            raise ValueError("A device needs a name.")
+        return "POST", f"/devices/{rid}/rename", {"label": label}
+    if action == "device.revoke" and rid:
+        return "POST", f"/devices/{rid}/revoke", {}
     if action == "ranker.update" and rid:
         return "PATCH", f"/ranker/history/{rid}", item_settings("ranker_searches", values)
     if action == "ranker.open" and rid:
@@ -250,6 +337,11 @@ def request_for(tab: str, action: str, values: dict | None = None,
     if action == "block.query" and rid and "detail" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"item": str(values.get("item") or "")[:64],
                                                           "detail": str(values.get("detail") or "")[:20]}
+    if action == "block.query" and rid and "timers" in values:       # a session_totals' period and timers
+        picked = values.get("timers") if isinstance(values.get("timers"), list) else []
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", {
+            "period": str(values.get("period") or "")[:10],
+            "timers": [int(i) for i in picked[:500] if str(i).isdigit()]}
     if action == "block.query" and rid and "period" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"period": str(values.get("period") or "")[:7]}
     if action == "block.query" and rid:
@@ -298,6 +390,8 @@ def item_settings(source: str, values: dict) -> dict:
             if key in ("title", "name") and not text:
                 raise ValueError("It needs a name.")
             out[key] = text
+    if "quantity" in out:
+        out["quantity"] = max(1, int(out["quantity"]))
     if "max_session_minutes" in out:
         out["max_session_minutes"] = int(out["max_session_minutes"])
     if "currency" in out and not re.fullmatch(r"[A-Za-z]{3}", out["currency"]):
@@ -319,9 +413,11 @@ def _never_connected(e: Exception) -> bool:
 class TabClient:
     """`transport(method, path, body) -> (status, json)` replaces HTTP (tests)."""
 
-    def __init__(self, config=None, *, transport=None, timeout: float = 15) -> None:
+    def __init__(self, config=None, *, transport=None, raw=None, timeout: float = 15) -> None:
         self._config = config
         self._transport = transport
+        #: `raw(method, path, files) -> (status, bytes)`: a file up or down (tests)
+        self._raw = raw
         self._timeout = timeout
 
     # ------------------------------------------------------------ where
@@ -394,8 +490,100 @@ class TabClient:
 
     def act(self, tab: str, action: str, values: dict | None = None,
             row_id: str | int | None = None, record_set: str = "") -> dict:
+        if action == "attachment.add":
+            return self.attach(row_id, str((values or {}).get("file") or ""))
+        if action == "attachment.open":
+            return {"open_path": self.copy_of(row_id, (values or {}).get("file") or {}, (values or {}).get("copies"))}
         try:
             method, path, body = request_for(tab, action, values, row_id, record_set)
         except ValueError as e:
             raise TabError(str(e)) from None
         return self.call(method, path, body)
+
+    # ------------------------------------------------------------ a task's files
+    def _bytes(self, method: str, path: str, files=None) -> tuple[int, bytes]:
+        if self._raw is not None:
+            return self._raw(method, path, files)
+        import requests
+        last = None
+        for base, headers in self.targets():
+            try:
+                r = requests.request(method, base + path, files=files, headers=headers,
+                                     timeout=(3, max(self._timeout, 120)))
+            except requests.exceptions.RequestException as e:
+                if _never_connected(e):
+                    last = e
+                    continue
+                raise TabError(AWAY) from e
+            return r.status_code, r.content
+        raise TabError(AWAY) from last
+
+    @staticmethod
+    def _refusal(status: int, body: bytes) -> TabError:
+        try:
+            msg = json.loads(body or b"{}").get("error")
+        except (ValueError, AttributeError):
+            msg = ""
+        return TabError(str(msg or f"The assistant answered {status}."))
+
+    def attach(self, todo_id, local_path: str) -> dict:
+        """Send a file this person picked on this device to the hub, under the task."""
+        from assistant.features.tasks import attachments
+        if not re.fullmatch(r"\d+", str(todo_id or "")):
+            raise TabError("Pick a task first.")
+        if not local_path or not os.path.isfile(local_path):
+            raise TabError("Pick a file.")
+        if os.path.getsize(local_path) > attachments.MAX_FILE_BYTES:
+            raise TabError(f"A file is at most {attachments.MAX_FILE_BYTES // (1024 * 1024)} MB.")
+        with open(local_path, "rb") as f:
+            data = f.read()
+        status, body = self._bytes("POST", f"/todos/{todo_id}/attachments",
+                                   {"file": (attachments.safe_name(os.path.basename(local_path)), data)})
+        if status >= 400:
+            raise self._refusal(status, body)
+        try:
+            return json.loads(body or b"{}")
+        except ValueError:
+            return {}
+
+    def copy_of(self, row_id, entry: dict, copies=None) -> str:
+        """This device's copy of a file, fetched from the hub first unless the
+        files are kept on every device and the copy is already whole."""
+        from assistant.features.tasks import attachments
+        try:
+            todo, fid = attachment_row(row_id)
+        except ValueError as e:
+            raise TabError(str(e)) from None
+        entry = {"id": fid, "name": attachments.safe_name((entry or {}).get("name")),
+                 "size": int((entry or {}).get("size") or -1)}
+        if copies == "every_device" and attachments.have_copy(todo, entry):
+            return attachments.cached_path(todo, entry)
+        status, body = self._bytes("GET", f"/todos/{todo}/attachments/{fid}")
+        if status >= 400:
+            raise self._refusal(status, body)
+        try:
+            return attachments.keep_copy(todo, entry, body)
+        except attachments.AttachmentError as e:
+            raise TabError(str(e)) from None
+
+    def keep_copies(self, view: dict) -> int:
+        """When files are kept on every device: fetch the ones this device has
+        no whole copy of, and drop copies the hub no longer lists. How many
+        were fetched; a file that cannot be fetched now is tried next time."""
+        from assistant.features.tasks import attachments
+        fetched = 0
+        for block in (view or {}).get("data", {}).values():
+            if not isinstance(block, dict) or block.get("copies") != "every_device":
+                continue
+            for item in block.get("items") or []:
+                files = [a for a in item.get("attachments") or [] if isinstance(a, dict)]
+                tid = str(item.get("id"))
+                try:
+                    attachments.prune(tid, files)
+                    for a in files:
+                        if not attachments.have_copy(tid, a):
+                            self.copy_of(f"{tid}.{a.get('id')}", a)
+                            fetched += 1
+                except (TabError, attachments.AttachmentError, OSError):
+                    logger.info("a task's file could not be kept on this device now", exc_info=True)
+        return fetched

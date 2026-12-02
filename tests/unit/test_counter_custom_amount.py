@@ -8,23 +8,9 @@ still reprices every ordinary press as before.
 """
 from __future__ import annotations
 
-import os
-
 import pytest
-from PyQt6.QtCore import Qt
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
-
-from assistant.calendar_ui import timer_view as tv  # noqa: E402
-from assistant.db import CalendarDB, counter_press_amount  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
+from assistant.db import CalendarDB, counter_press_amount
 
 
 @pytest.fixture
@@ -69,41 +55,3 @@ def test_an_old_database_gains_the_column(tmp_path):
     cid = db.create_counter(title="Carpool", price_per_unit=7.5)
     db.create_counter_press(cid, amount=5.0)
     assert db.get_counter_presses(cid)[0]["amount"] == 5.0
-
-
-def test_the_mac_button_asks_and_adds_that_amount(qapp, tmp_path, monkeypatch):
-    db = CalendarDB(str(tmp_path / "cal.db"))
-    cid = db.create_counter(title="Carpool", price_per_unit=7.5)
-    db.create_counter_press(cid)
-    view = tv.TimerView(db)
-    card = view._counter_cards[cid]
-    from PyQt6.QtWidgets import QInputDialog
-    asked = {}
-
-    def fake_get_double(parent, title, label, value, *a, **k):
-        asked["default"] = value
-        return 5.0, True
-    monkeypatch.setattr(QInputDialog, "getDouble", staticmethod(fake_get_double))
-
-    QTest.mouseClick(card._plus_amount_btn, Qt.MouseButton.LeftButton)
-
-    assert asked["default"] == 7.5                  # opens on the usual price
-    assert card.current_count() == 2
-    assert card._payout_lbl.text() == "owed to you ₪12.50"
-    assert db.get_counter_presses(cid)[-1]["amount"] == 5.0
-
-
-def test_the_phone_offers_it_too():
-    """The Mac got `+₪` on 2026-10-22 and the phone did not, so a ride at its
-    own price could only be logged from the Mac (reported 2026-10-25). The
-    phone's row asks for an amount, sends it with the press, moves its offline
-    preview by it, and shows it in the press history."""
-    from tests.unit._ios_sources import ios_source
-    view = ios_source("TimerView.swift")
-    api = ios_source("APIClient.swift")
-    store = ios_source("LocalStore.swift")
-    assert 'Text("+\\(symbol)")' in view and "onPress(1, v)" in view
-    assert "var amount: Double?" in view and "case id, delta, label, amount" in view
-    assert 'body["amount"] = amount' in api
-    assert "bumpCounter(id, delta: delta, amount: amount)" in api
-    assert "func bumpCounter(_ id: Int, delta: Int, amount: Double? = nil)" in store
