@@ -11,6 +11,7 @@ its name.
 | `PATCH/DELETE /todos/<id>` | edit one; `PATCH /todos/<id>/toggle` ticks it off |
 | `PUT/DELETE /todos/<id>/link` `POST /todos/<id>/event` | link it to an event (one thing), unlink it, or put it on the calendar linked |
 | `GET/POST /todos/<id>/subtasks` `PATCH/DELETE /todos/<id>/subtasks/<sid>` | a task's steps: list, add, rename or tick, delete |
+| `GET/POST /todos/<id>/attachments` `GET/DELETE /todos/<id>/attachments/<fid>` | a task's files, kept on the hub (`attachments.py`) |
 | `POST /todos/sync` `DELETE /todos/synced` `POST /todos/reorder` `DELETE /todos/completed` | the bulk operations |
 | `GET/POST /tags` `DELETE /tags/<name>` | the tag palette |
 | `GET /tags/rules` | the classifier AS DATA, so the phone can tag offline |
@@ -27,10 +28,12 @@ one — see the ordering note in its docstring for why that matters.
 from __future__ import annotations
 
 import logging
+import os
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 
 from assistant.api.server import create_todo_from_body
+from assistant.features.tasks import attachments
 from assistant.users import sharing
 
 logger = logging.getLogger(__name__)
@@ -104,6 +107,7 @@ def todo_update(todo_id: int):
         return jsonify({"error": "Task changed on the Mac since you edited it",
                         "code": 409, "current": sharing.present(todo)}), 409
 
+    data.pop("attachments", None)             # only the attachment routes write the file list
     db.update_todo(rid, **data)
     return jsonify({"id": todo_id})
 
@@ -131,6 +135,7 @@ def todo_delete(todo_id: int):
         return jsonify({"error": "Todo not found", "code": 404}), 404
     db.delete_subtasks_for_todo(rid)          # its steps go with it
     db.delete_todo(rid)
+    attachments.remove_all(rid)               # and its files
     return jsonify({"deleted": todo_id})
 
 
@@ -247,6 +252,68 @@ def subtask_delete(todo_id: int, subtask_id: int):
         return jsonify({"error": "Step not found", "code": 404}), 404
     db.delete_subtask(subtask_id)
     return jsonify({"deleted": subtask_id})
+
+
+# ------------------------------------------------------------------
+# Attachments: a task's files, kept on the hub; a file is named in a request
+# only by the id this server made for it, checked against the task's list
+# ------------------------------------------------------------------
+
+@blueprint.get("/todos/<int:todo_id>/attachments")
+def attachments_list(todo_id: int):
+    db, rid = sharing.for_request(todo_id)
+    todo = db.get_todo(rid)
+    if todo is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    return jsonify({"files": attachments.listed(todo), "copies": attachments.mode(),
+                    "max_bytes": attachments.MAX_FILE_BYTES})
+
+
+@blueprint.post("/todos/<int:todo_id>/attachments")
+def attachment_add(todo_id: int):
+    """multipart field `file`; its name is cleaned, its bytes capped."""
+    f = request.files.get("file")
+    if f is None:
+        return jsonify({"error": "Send the file as multipart field 'file'", "code": 400}), 400
+    db, rid = sharing.for_request(todo_id, edit=True)
+    todo = db.get_todo(rid)
+    if todo is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    try:
+        entry = attachments.add(db, todo, f.filename, f.stream)
+    except attachments.TooLarge as e:
+        return jsonify({"error": str(e), "code": 413}), 413
+    except attachments.AttachmentError as e:
+        return jsonify({"error": str(e), "code": 400}), 400
+    return jsonify(entry), 201
+
+
+def _attachment(todo_id: int, file_id: str, edit: bool = False):
+    db, rid = sharing.for_request(todo_id, edit=edit)
+    todo = db.get_todo(rid)
+    entry = next((a for a in attachments.listed(todo) if a["id"] == file_id), None) if todo else None
+    return db, todo, entry
+
+
+@blueprint.get("/todos/<int:todo_id>/attachments/<file_id>")
+def attachment_get(todo_id: int, file_id: str):
+    """The bytes, always as a download (never rendered by a browser)."""
+    _db, todo, entry = _attachment(todo_id, file_id)
+    path = attachments.path_of(todo["id"], file_id) if entry else ""
+    if not entry or not path or not os.path.isfile(path):
+        return jsonify({"error": "File not found", "code": 404}), 404
+    resp = send_file(path, mimetype="application/octet-stream", as_attachment=True,
+                     download_name=entry["name"], max_age=0)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@blueprint.delete("/todos/<int:todo_id>/attachments/<file_id>")
+def attachment_delete(todo_id: int, file_id: str):
+    db, todo, entry = _attachment(todo_id, file_id, edit=True)
+    if not entry or not attachments.remove(db, todo, file_id):
+        return jsonify({"error": "File not found", "code": 404}), 404
+    return jsonify({"deleted": file_id})
 
 
 @blueprint.post("/todos/sync")

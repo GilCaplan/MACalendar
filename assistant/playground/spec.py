@@ -27,7 +27,7 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "todos": {"title": ("text", "Title"), "due_date": ("due", "Due"), "priority": ("text", "Priority"),
               "list": ("text", "List"), "quantity": ("count", "How many"), "tags": ("text", "Tags"),
               "linked": ("text", "Calendar"), "whose": ("text", "Whose"),
-              "steps": ("text", "Steps")},
+              "steps": ("text", "Steps"), "files": ("text", "Files")},
     "events_today": {"title": ("text", "Title"), "start_time": ("time", "Starts"),
                      "end_time": ("time", "Ends")},
     "events_week": {"title": ("text", "Title"), "date": ("text", "Day"), "start_time": ("time", "Starts"),
@@ -115,7 +115,7 @@ ARCHIVABLE = ("timers", "counters")
 COMPLETABLE: dict[str, str] = {"todos": "todo.clear_completed"}
 CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset", "course.clear_completed",
                    "todo.clear_completed", "todo.clear_synced",
-                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete", "subtask.delete",
+                   *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete", "subtask.delete", "attachment.delete",
                    "counter_payout.delete")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
@@ -164,6 +164,8 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
                                                 "done": ("text", "Done"), "on_calendar": ("text", "Calendar")})},
     # the events a to-do may be linked to (a week back to two months on), one Link each
     "todos": {"subtasks": ("Steps", {"title": ("text", "Step"), "done": ("text", "Done")}),
+              # its files, kept on the hub; Open fetches (or reads this device's copy) and opens it
+              "files": ("Files", {"name": ("text", "File"), "size": ("text", "Size"), "added": ("text", "Added")}),
               "link": ("Link to an event", {"title": ("text", "Event"), "date": ("text", "Day"),
                                             "start": ("text", "At"), "linked": ("text", "Linked")})},
 }
@@ -198,7 +200,11 @@ DETAIL_ROWS: dict[str, dict[str, dict]] = {
     "todos": {"link": {"actions": ("todo.link",)},
               "subtasks": {"add": ("subtask.create", (("title", "text", "Step"),)),
                            "edit": ("subtask.update", {"title": ("text", "Step", ())}),
-                           "actions": ("subtask.toggle",), "delete": "subtask.delete"}},
+                           "actions": ("subtask.toggle",), "delete": "subtask.delete"},
+              # Add picks a file on the device (an input of type "file", read by the client, never a path
+              # sent to the server); Open is the client's own (fetch or read the copy, then open)
+              "files": {"add": ("attachment.add", (("file", "file", "File"),)),
+                        "actions": ("attachment.open",), "delete": "attachment.delete"}},
 }
 DETAILS["counters"]["presses"] = ("Presses", {"when": ("text", "When"), "delta": ("count", "Count"),
                                               "label": ("text", "Note"), "amount": ("money", "Worth")})
@@ -254,8 +260,12 @@ QUEUES: dict[str, dict[str, str]] = {
 #: (`todo.sync`, values {"list": "today" | "general"}: today's events into
 #: Today, the coming week's into General) and taking the synced ones off again
 #: (`todo.clear_synced`, asked first)
+#: and how every device keeps a task's files (`todo.attachment_copies`, values
+#: {"mode": "every_device" | "on_demand"}, features/tasks/attachments.py)
 BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": ("today", "general")},
-                                                        "todo.clear_synced": {}}
+                                                        "todo.clear_synced": {},
+                                                        "todo.attachment_copies": {
+                                                            "mode": ("every_device", "on_demand")}}
 #: what a cards block may order its items by on screen, per source: key -> how
 #: (due: soonest first, no date last; priority: high, medium, low, none)
 SORTS: dict[str, dict[str, str]] = {"todos": {"due_date": "due", "priority": "priority"}}

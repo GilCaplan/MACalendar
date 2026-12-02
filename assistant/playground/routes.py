@@ -36,6 +36,7 @@ from pydantic import ValidationError
 
 from assistant.db import get_db
 from assistant.db.playground import set_key
+from assistant.features.tasks import attachments
 from assistant.playground.spec import (
     ADD_INPUTS,
     COMPLETABLE,
@@ -92,7 +93,8 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
                        "priority": t.get("priority") or "none", "list": t.get("list") or "",
                        "quantity": int(t.get("quantity") or 1), "linked": _linked(db, t),
                        "whose": (t.get("owner_name") or "Shared") if t.get("shared") else "Mine",
-                       "steps": _steps(t)}, "todos")
+                       "steps": _steps(t), "files": _files_word(t)}, "todos")
+                | {"attachments": attachments.listed(t)}
                 | {"completed": bool(t.get("completed"))}
                 for t in got[:limit]]
     if source == "events_today":
@@ -167,6 +169,11 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
         return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
                 for a in db.plan_applications()[:limit]]
     return []
+
+
+def _files_word(todo: dict) -> str:
+    n = len(attachments.listed(todo))
+    return "" if not n else "1 file" if n == 1 else f"{n} files"
 
 
 def _linked(db, todo: dict) -> str:
@@ -403,6 +410,8 @@ def _cards(db, spec, b) -> dict:
         out["edit"] = {"save": ed["save"], "fields": [
             {"key": k, "type": "text" if t == "colour" else t, "label": lab, "choices": list(ch)}
             for k, (t, lab, ch) in ed["fields"].items()]}
+    if b.source == "todos":                  # how devices keep a task's files (every one, or when opened)
+        out["copies"] = attachments.mode()
     if b.details:
         out["details"] = [{"name": d, "label": DETAILS[b.source][d][0]} for d in b.details]
     if b.clear:                              # how many a Clear all would delete, said in its question
@@ -424,6 +433,15 @@ def _detail(db, source: str, item_id, name: str) -> dict:
         rows = [{"who": "You" if m.get("role") == "user" else "Jude", "text": str(m.get("content") or "")}
                 for m in JudeHistory().messages(str(item_id))]
         return {"label": label, "rows": rows[:500], "currency": "",
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    if source == "todos" and name == "files":      # its files on the hub, as listed
+        from assistant.users import sharing
+        db_, rid = sharing.for_request(int(item_id))
+        got = attachments.listed(db_.get_todo(rid))
+        rows = [{"id": f"{item_id}.{a['id']}", "name": a["name"], "size": attachments.human_size(a["size"]),
+                 "added": a["added"].replace("T", " ")[:16], "file": a} for a in got]
+        return {"label": label, "rows": rows[:500], "currency": "", "copies": attachments.mode(),
+                **_row_meta(source, name),
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "todos" and name == "subtasks":   # its steps, in their order
         rows = [{"id": f"{item_id}.{x['id']}", "title": str(x.get("title") or ""),

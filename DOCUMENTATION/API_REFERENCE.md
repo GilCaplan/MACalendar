@@ -440,6 +440,10 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/todos` | Create a task. Idempotent on `client_token` — a repeat returns 200 + the existing id. |
 | `DELETE` | `/todos/<int:todo_id>` |  |
 | `PATCH` | `/todos/<int:todo_id>` |  |
+| `GET` | `/todos/<int:todo_id>/attachments` |  |
+| `POST` | `/todos/<int:todo_id>/attachments` | multipart field `file`; its name is cleaned, its bytes capped. |
+| `DELETE` | `/todos/<int:todo_id>/attachments/<file_id>` |  |
+| `GET` | `/todos/<int:todo_id>/attachments/<file_id>` | The bytes, always as a download (never rendered by a browser). |
 | `POST` | `/todos/<int:todo_id>/event` | Put this to-do on the calendar as its linked event — on `date` (else its |
 | `DELETE` | `/todos/<int:todo_id>/link` |  |
 | `PUT` | `/todos/<int:todo_id>/link` | Link this to-do to `event_id`: from now on they are one thing (see |

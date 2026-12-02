@@ -152,3 +152,61 @@ def test_sections_head_each_persons_tasks_only_when_there_is_more_than_one():
     assert [(g, [i["title"] for i in m]) for g, m in blocks.sections_of(items, "whose")] == [
         ("Mine", ["a", "c"]), ("Dana", ["b"])]
     assert blocks.sections_of(items, "") == [("", items)]
+
+
+def _detail(cards, name):
+    """A card's detail, as a button or as its entry under More."""
+    from PyQt6.QtGui import QAction
+    btn = cards.findChild(QPushButton, name)
+    if btn is not None:
+        click(btn)
+    else:
+        QApplication.processEvents()
+        cards.findChild(QAction, name).trigger()
+    return cards.detail_dialog
+
+
+def test_a_tasks_steps_and_files_by_clicking(qapp, fresh_calendar, tmp_path, monkeypatch):
+    import io
+    monkeypatch.setenv("MACALENDAR_TODO_FILES", str(tmp_path / "hub"))
+    monkeypatch.setenv("MACALENDAR_ATTACHMENT_CACHE", str(tmp_path / "device"))
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+
+    def raw(method, path, files):
+        data = {k: (io.BytesIO(v[1]), v[0]) for k, v in (files or {}).items()} or None
+        r = api.open(path, method=method, data=data, content_type="multipart/form-data" if data else None)
+        return r.status_code, r.get_data()
+    tabs = TabClient(transport=go, raw=raw)
+    tabs.act("tasks", "todo.create", {"title": "Fix the bike"})
+    tid = api.get("/todos?list=all").get_json()[0]["id"]
+    api.post(f"/todos/{tid}/subtasks", json={"title": "Buy a tube"})
+    picked = tmp_path / "manual.txt"
+    picked.write_bytes(b"invented manual")
+    opened = []
+    monkeypatch.setattr(blocks, "pick_file", lambda parent: str(picked))
+    monkeypatch.setattr(blocks, "open_file", opened.append)
+    p = TabPanel("tasks", "Tasks", tabs, sync=True)
+    p.resize(1600, 1000)
+    p.show()
+    p.reload()
+    cards = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")
+    assert "0/1 done" in [w.text() for w in cards.findChildren(QLabel)]
+
+    dlg = _detail(cards, "pg_card_detail_subtasks")
+    click([w for w in dlg.findChildren(QPushButton, "pg_detail_subtask.toggle") if w.isVisibleTo(dlg)][0])
+    assert [w.text() for w in dlg.findChildren(QLabel, "pg_detail_done") if w.isVisibleTo(dlg)] == ["Done"]
+    dlg.close()
+
+    cards = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")
+    dlg = _detail(cards, "pg_card_detail_files")
+    click([w for w in dlg.findChildren(QPushButton, "pg_detail_add") if w.isVisibleTo(dlg)][0])
+    assert [w.text() for w in dlg.findChildren(QLabel, "pg_detail_name") if w.isVisibleTo(dlg)] == ["manual.txt"]
+    assert dlg.findChild(QLabel, "pg_detail_copies").text().startswith("Each file is fetched")
+    click([w for w in dlg.findChildren(QPushButton, "pg_detail_attachment.open") if w.isVisibleTo(dlg)][0])
+    assert len(opened) == 1 and open(opened[0], "rb").read() == b"invented manual"
+    dlg.close()

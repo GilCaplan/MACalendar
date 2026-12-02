@@ -503,11 +503,14 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
                "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
-               "todo.toggle": "Done", "subtask.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset",
+               "todo.toggle": "Done", "subtask.toggle": "Done", "attachment.open": "Open", "todo.to_event": "To calendar", "counter.reset": "Reset",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
                "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down",
                "todo.link": "Link", "tag_suggestion.accept": "Yes", "tag_suggestion.reject": "No", "tag_suggestion.hide": "Hide"}
+#: how devices hold a task's files (todo.attachment_copies), said under its Files list
+COPIES_TEXT = {"every_device": "Every device keeps a copy of these files, so they open offline.",
+               "on_demand": "Each file is fetched from the hub when it is opened."}
 #: an action that flips its item's state carries that state (the route picks the way) and says which way
 STATE_KEY = {"timer.toggle": "running", "tag.mode": "on"}
 STATE_TEXT = {"timer.toggle": ("Start", "Stop"), "tag.mode": ("Tag mode", "Stop tag mode")}
@@ -909,6 +912,11 @@ class DetailDialog(QDialog):
                 col += 1
         if not rows:
             grid.addWidget(plain("Nothing here yet."), row0 + 1, 0)
+        if got.get("copies") in COPIES_TEXT:             # how this device holds a task's files
+            note = plain(COPIES_TEXT[got["copies"]])
+            note.setObjectName("pg_detail_copies")
+            note.setStyleSheet(f"color: {self.ctx.muted};")
+            grid.addWidget(note, len(rows) + row0 + 2, 0, 1, max(1, len(keys)))
         self.grid_host.show()                            # filled first: a dialog already open shows it all now
 
     def _again(self) -> None:
@@ -932,6 +940,11 @@ class DetailDialog(QDialog):
 
     def _add(self) -> None:
         add = self.got.get("add") or {}
+        if any(f.get("type") == "file" for f in self._fields(add).values()):
+            path = pick_file(self)                       # a file on this machine, sent by the client
+            if path and self.ctx.ask(str(add.get("action") or ""), {"file": path}, self.item.get("id")) is not None:
+                self._again()
+            return
         values = self._ask_values(self._fields(add), {})
         if values is not None and self.ctx.ask(str(add.get("action") or ""), values, self.item.get("id")) is not None:
             self._again()
@@ -948,6 +961,12 @@ class DetailDialog(QDialog):
         what = str(row.get(keys[0].get("key")) or "") if keys else ""
         if action in CONFIRM_ACTIONS and not confirm(self, confirm_text(action, what)):
             return
+        if action == "attachment.open":                  # this device's copy, fetched when it has none
+            got = self.ctx.ask(action, {"file": row.get("file") or {}, "copies": self.got.get("copies")},
+                               row.get("id"))
+            if got and got.get("open_path"):
+                open_file(str(got["open_path"]))
+            return
         if self.ctx.ask(action, {}, row.get("id")) is not None:
             self._again()
 
@@ -955,6 +974,19 @@ class DetailDialog(QDialog):
         if self.changed and self.ctx.ask is not None:    # the card's totals moved: read the tab again
             self.ctx.ask("block.query", {"item": self.item.get("id"), "detail": self.name}, self.block_id,
                          reload=True)
+
+
+def pick_file(parent) -> str:
+    """A file this person picks on this Mac ("" when they cancel)."""
+    from PyQt6.QtWidgets import QFileDialog
+    return QFileDialog.getOpenFileName(parent, "Add a file")[0]
+
+
+def open_file(path: str) -> None:
+    """Open a local copy in the app this Mac opens that kind of file with."""
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtGui import QDesktopServices
+    QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
 
 @block("apply")

@@ -1,5 +1,7 @@
 import Charts
+import QuickLook
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The building blocks a tab description may name, drawn natively (T9c). ONE
 // registry: a block is one view and one line in `PlayBlocks.registry`, and
@@ -510,6 +512,7 @@ struct PlayCards: View {
         case "course.clear_completed": return "Clear done"
         case "assignment.to_event", "todo.to_event": return "To calendar"
         case "assignment.toggle", "todo.toggle", "subtask.toggle": return "Done"
+        case "attachment.open": return "Open"
         case "timer_session.split": return "Split"
         case "todo.unlink": return "Unlink"
         case "todo.link": return "Link"
@@ -768,7 +771,7 @@ struct PlayCards: View {
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
                                             "course.clear_completed", "todo.clear_completed", "todo.clear_synced", "tag.delete",
-                                            "counter_payout.delete", "subtask.delete",
+                                            "counter_payout.delete", "subtask.delete", "attachment.delete",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
                                             "todo.delete", "workout_session.delete", "workout_template.delete"]
@@ -803,6 +806,8 @@ struct PlayDetailSheet: View {
     @State private var form: PlayRowForm?
     @State private var deleting: PlayValue?
     @State private var changed = false
+    @State private var pickingFile = false
+    @State private var preview: URL?
 
     private var shown: PlayValue { data ?? detail.data }
 
@@ -816,6 +821,23 @@ struct PlayDetailSheet: View {
         }
     }
 
+    /// how devices hold a task's files, said under its Files list (the Mac's COPIES_TEXT)
+    static let copiesText = ["every_device": "Every device keeps a copy of these files, so they open offline.",
+                             "on_demand": "Each file is fetched from the hub when it is opened."]
+
+    /// an add whose input is a file picked on this phone (spec.DETAIL_ROWS todos.files)
+    private var takesFile: Bool { shown["add"]["inputs"].array.contains { $0["type"].string == "file" } }
+
+    private func open(_ r: PlayValue) {
+        guard let ctx else { return }
+        Task {
+            if let got = await ctx.ask("attachment.open", ["file": r["file"], "copies": shown["copies"].string],
+                                       r["id"].string, false), !got["open_path"].string.isEmpty {
+                preview = URL(fileURLWithPath: got["open_path"].string)
+            }
+        }
+    }
+
     var body: some View {
         let keys = shown["keys"].array
         let rows = shown["rows"].array
@@ -823,7 +845,10 @@ struct PlayDetailSheet: View {
         let acts = shown["row_actions"].array.map(\.string)
         StackNavigation {
             List {
-                if !shown["add"].isNull {
+                if !shown["add"].isNull && takesFile {
+                    Button("Add a file") { pickingFile = true }
+                        .accessibilityIdentifier("pg-detail-add")
+                } else if !shown["add"].isNull {
                     Button("Add") {
                         form = PlayRowForm(title: "Add", fields: shown["add"]["inputs"].array, start: .obj([:])) { v in
                             run(shown["add"]["action"].string, v, detail.item)
@@ -832,6 +857,9 @@ struct PlayDetailSheet: View {
                     .accessibilityIdentifier("pg-detail-add")
                 }
                 if rows.isEmpty { Text("Nothing here yet.").foregroundColor(.secondary) }
+                if let said = Self.copiesText[shown["copies"].string] {
+                    Text(said).font(.caption).foregroundColor(.secondary)
+                }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
@@ -856,7 +884,9 @@ struct PlayDetailSheet: View {
                                 }
                                 ForEach(acts, id: \.self) { a in
                                     Button(PlayCards.text(a), role: a.hasSuffix(".delete") ? .destructive : nil) {
-                                        if PlayCards.confirmFirst.contains(a) { deleting = r } else { run(a, [:], r["id"].string) }
+                                        if PlayCards.confirmFirst.contains(a) { deleting = r }
+                                        else if a == "attachment.open" { open(r) }
+                                        else { run(a, [:], r["id"].string) }
                                     }
                                     .buttonStyle(.bordered)
                                     .accessibilityIdentifier("pg-detail-\(a)")
@@ -879,6 +909,10 @@ struct PlayDetailSheet: View {
                 Button("No", role: .cancel) { deleting = nil }
             }
             .sheet(item: $form) { f in PlayRowFormSheet(form: f) }
+            .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item]) { picked in
+                if case .success(let url) = picked { run(shown["add"]["action"].string, ["file": url], detail.item) }
+            }
+            .quickLookPreview($preview)
         }
         .onDisappear {
             // the card's totals moved: read the tab again

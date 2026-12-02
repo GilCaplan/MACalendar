@@ -204,6 +204,15 @@ enum PlayAction {
              "counter_payout.update":
             return detailRow(action, values, r)
         case "timer_session.split" where !r.isEmpty: return ("POST", "/timer_sessions/\(r)/split", [:])
+        case "todo.attachment_copies":
+            let mode = values["mode"] as? String ?? ""
+            guard ["every_device", "on_demand"].contains(mode) else { return nil }
+            return ("PATCH", "/config", ["todo": ["attachment_copies": mode]])
+        case "attachment.add", "attachment.open":
+            return nil              // a file, not a JSON body: PlaygroundStore.ask sends these (PlayFiles)
+        case "attachment.delete":
+            guard let f = PlayFiles.row(rowId ?? "") else { return nil }
+            return ("DELETE", "/todos/\(f.todo)/attachments/\(f.file)", nil)
         case "subtask.create", "subtask.update", "subtask.toggle", "subtask.delete":
             return subtask(action, values, rowId ?? "")
         case "todo.link":
