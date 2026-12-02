@@ -965,3 +965,70 @@ class PeriodGrid(BlockView):
             got = self.ctx.ask("rows.add", body)
         if got is not None:
             self.load(str(self.data.get("period")))
+
+
+#: a series' colour, in order (drawn shapes only, no text in them)
+SERIES = ("#1a6fc4", "#e07b39", "#2e7d32", "#8e44ad")
+
+
+class _Chart(QWidget):
+    """Bars or lines of up to four series over months, painted."""
+
+    def __init__(self, data: dict, muted: str):
+        super().__init__()
+        self.data, self.muted = data, muted
+        self.setMinimumHeight(180)
+
+    def paintEvent(self, _e):  # noqa: N802 - Qt's name
+        from PyQt6.QtCore import QPointF, QRectF
+        from PyQt6.QtGui import QColor, QPainter, QPen
+        months = self.data.get("months") or []
+        series = [s for s in (self.data.get("series") or []) if isinstance(s, dict)]
+        if not months or not series:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h, pad = self.width(), self.height(), 22
+        top = max((max(s.get("values") or [0]) for s in series), default=0) or 1
+        slot = (w - 2 * pad) / len(months)
+        y = lambda v: h - pad - (h - 2 * pad) * (v / top)                # noqa: E731
+        p.setPen(QPen(QColor(self.muted)))
+        for i, m in enumerate(months):
+            if i % max(1, len(months) // 6) == 0:
+                p.drawText(QPointF(pad + i * slot, h - 4), str(m)[2:])
+        for n, s in enumerate(series):
+            colour = QColor(SERIES[n % len(SERIES)])
+            vals = s.get("values") or []
+            if self.data.get("style") == "lines":
+                p.setPen(QPen(colour, 2))
+                pts = [QPointF(pad + (i + 0.5) * slot, y(v)) for i, v in enumerate(vals)]
+                for a, b in zip(pts, pts[1:]):
+                    p.drawLine(a, b)
+            else:
+                bw = slot * 0.8 / len(series)
+                for i, v in enumerate(vals):
+                    p.fillRect(QRectF(pad + i * slot + slot * 0.1 + n * bw, y(v), bw, h - pad - y(v)), colour)
+        p.end()
+
+
+@block("time_chart")
+class TimeChart(BlockView):
+    """A series' sums by month as bars or lines, with a key below."""
+
+    def build(self):
+        if self.spec.get("label"):
+            self.lay.addWidget(plain(self.spec["label"]))
+        self.chart = _Chart(self.data, self.ctx.muted)
+        self.chart.setObjectName("pg_time_chart")
+        self.lay.addWidget(self.chart)
+        key = QHBoxLayout()
+        for n, s in enumerate(self.data.get("series") or []):
+            dot = QFrame()
+            dot.setFixedSize(10, 10)
+            dot.setStyleSheet(f"background: {SERIES[n % len(SERIES)]}; border-radius: 5px;")
+            key.addWidget(dot)
+            lab = plain(str(s.get("label") or ""), wrap=False)
+            lab.setObjectName("pg_chart_key")
+            key.addWidget(lab)
+        key.addStretch(1)
+        self.lay.addLayout(key)

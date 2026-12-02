@@ -376,7 +376,9 @@ year's records (`period`, `date_field`). A period_grid lays the rows of one reco
 in another set, one record per month and row, pre-filled from the row's
 default or last month, with computed columns (minus / plus / percent, named,
 never an expression), a totals row and a column coloured green at or above
-zero and red below. The user's tabs are rows in their calendar file and never enter the repository;
+zero and red below. A time_chart draws sums of number fields of a set by month
+over the last N months, bars or lines (painted on the Mac, Swift Charts on
+the phone). The user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks
 (`playground/builtin/tasks.json`: add a task, the open tasks with a tick, a

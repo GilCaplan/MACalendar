@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 // The building blocks a tab description may name, drawn natively (T9c). ONE
@@ -39,6 +40,7 @@ enum PlayBlocks {
         "list_editor": { AnyView(PlayListEditor(ctx: $0)) },
         "query_table": { AnyView(PlayQueryTable(ctx: $0)) },
         "period_grid": { AnyView(PlayPeriodGrid(ctx: $0)) },
+        "time_chart": { AnyView(PlayTimeChart(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -810,6 +812,43 @@ struct PlayPeriodGrid: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Sums by month as bars or lines (the Mac's `blocks.TimeChart`), one colour
+/// per series, with its key.
+struct PlayTimeChart: View {
+    let ctx: PlayBlockContext
+
+    private struct Point: Identifiable {
+        let series: String
+        let month: String
+        let value: Double
+        var id: String { series + month }
+    }
+
+    var body: some View {
+        let months = ctx.data["months"].array.map(\.string)
+        let points = ctx.data["series"].array.flatMap { s in
+            s["values"].array.enumerated().compactMap { i, v -> Point? in
+                i < months.count ? Point(series: s["label"].string, month: String(months[i].suffix(5)),
+                                         value: v.number ?? 0) : nil
+            }
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            if !ctx.block["label"].string.isEmpty { Text(verbatim: ctx.block["label"].string).font(.headline) }
+            Chart(points) { p in
+                if ctx.data["style"].string == "lines" {
+                    LineMark(x: .value("Month", p.month), y: .value("Sum", p.value))
+                        .foregroundStyle(by: .value("Series", p.series))
+                } else {
+                    BarMark(x: .value("Month", p.month), y: .value("Sum", p.value))
+                        .foregroundStyle(by: .value("Series", p.series))
+                        .position(by: .value("Series", p.series))
+                }
+            }
+            .frame(height: 200)
         }
     }
 }
