@@ -97,10 +97,10 @@ def test_caps_on_size_count_and_empty(api, monkeypatch):
 def test_an_old_mac_path_in_the_list_is_kept_but_never_served(api):
     from assistant.api.server import get_db
     tid = _task(api)
-    get_db().update_todo(tid, attachments='["/Users/someone/notes.txt"]')
+    get_db().update_todo(tid, attachments='["old mac folder/notes.txt"]')
     _up(api, tid, "new.txt", b"new")
     assert [f["name"] for f in api.get(f"/todos/{tid}/attachments").get_json()["files"]] == ["new.txt"]
-    assert "/Users/someone/notes.txt" in get_db().get_todo(tid)["attachments"]
+    assert "old mac folder/notes.txt" in get_db().get_todo(tid)["attachments"]
 
 
 def test_deleting_a_task_takes_its_files(api, tmp_path):
