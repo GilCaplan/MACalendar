@@ -534,6 +534,9 @@ class PeriodGrid(_Block):
     totals: bool = True
     #: a text field of the block's set shown as an editable note per row ("" = none)
     note: str = ""
+    #: two of its columns, [budget, actual]: per row a pair of bars, the actual
+    #: green when at most the budget and red above it ([] = no bars)
+    bars: list[str] = []
 
 
 class TimeChart(_Block):
@@ -717,6 +720,8 @@ class TabSpec(BaseModel):
             known.append(c.key)
         if b.note:
             _needs(entry_types, b.note, ("text",), "a period grid's note")
+        if b.bars and (len(b.bars) != 2 or any(c not in b.columns for c in b.bars)):
+            raise ValueError("bars names two of its columns: the budget, then the actual")
         if b.colour and b.colour not in [c.key for c in b.computed]:
             raise ValueError("colour names one of its computed columns")
 

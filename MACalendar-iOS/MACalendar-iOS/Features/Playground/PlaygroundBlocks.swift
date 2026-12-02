@@ -833,6 +833,34 @@ struct PlayPeriodGrid: View {
                     }
                 }
             }
+            if data["bars"].array.count == 2 { bars }
+        }
+    }
+
+    /// Per row its budget (grey) against its actual (green at most the budget,
+    /// red above it), both on one scale (the Mac's `_PairBars`).
+    @ViewBuilder private var bars: some View {
+        let pair = data["bars"].array.map(\.string)
+        let rows = data["rows"].array
+        let top = max(rows.flatMap { r in pair.map { abs(r["values"][$0].number ?? 0) } }.max() ?? 0, 1)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                let budget = row["values"][pair[0]].number ?? 0
+                let actual = row["values"][pair[1]].number
+                HStack {
+                    Text(verbatim: row["label"].string).font(.caption).frame(width: 110, alignment: .leading)
+                    GeometryReader { geo in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Rectangle().fill(Color.secondary.opacity(0.5))
+                                .frame(width: geo.size.width * max(budget, 0) / top, height: 7)
+                            Rectangle().fill((actual ?? 0) > budget ? Color.red : Color.green)
+                                .frame(width: geo.size.width * max(actual ?? 0, 0) / top, height: 7)
+                        }
+                    }
+                    .frame(height: 16)
+                    .accessibilityIdentifier("pg-grid-bar")
+                }
+            }
         }
     }
 }

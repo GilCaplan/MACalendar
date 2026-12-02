@@ -144,3 +144,9 @@ def test_the_time_chart_is_drawn_with_swift_charts():
     blocks = _src("PlaygroundBlocks.swift")
     assert "import Charts" in blocks and "struct PlayTimeChart" in blocks
     assert "LineMark(" in blocks and "BarMark(" in blocks
+
+
+def test_the_grid_draws_budget_against_actual_bars():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert 'data["bars"].array.count == 2' in blocks and '"pg-grid-bar"' in blocks
+    assert "> budget ? Color.red : Color.green" in blocks

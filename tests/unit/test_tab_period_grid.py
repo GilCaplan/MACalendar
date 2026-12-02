@@ -44,6 +44,8 @@ def _grid(**kw):
     ({"computed": [{"key": "xx", "op": "minus", "of": ["expected", "later"]}]}, "columns before it"),
     ({"computed": [{"key": "xx", "op": "eval", "of": ["expected", "actual"]}]}, "op"),
     ({"colour": "actual"}, "colour"),
+    ({"bars": ["expected"]}, "bars"),
+    ({"bars": ["expected", "left"]}, "bars"),
 ])
 def test_a_grid_names_only_what_its_sets_have(change, why):
     with pytest.raises(ValueError, match=why):
@@ -79,3 +81,11 @@ def test_a_note_per_row_is_kept_in_the_months_record(api, tabs):
     assert g["note"] == "note" and g["rows"][0]["note"] == "guests twice"
     with pytest.raises(ValueError, match="note"):
         TabSpec.model_validate(_grid(note="actual"))
+
+
+def test_bars_carry_the_budget_and_actual_columns(api, tabs):
+    api.put("/tabs/budget", json=_grid(bars=["expected", "actual"]))
+    tabs.act("budget", "rows.add", {"name": "Food", "plan": 100, "on": True})
+    assert tabs.act("budget", "block.query", {"period": "2030-05"}, "sheet")["bars"] == ["expected", "actual"]
+    api.put("/tabs/budget", json=TAB)
+    assert tabs.act("budget", "block.query", {"period": "2030-05"}, "sheet")["bars"] == []
