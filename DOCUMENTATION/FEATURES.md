@@ -411,7 +411,11 @@ gets it) and the past tag suggestions with their answer, answered again or
 hidden (`tag_suggestions` source, `POST /tags/suggestions/revise`); a task
 linked to an event picked from a week back to two months on (the card's `link`
 detail, `todo.link`: `PUT /todos/<id>/link`) and the card naming that event;
-shared to-dos mixed in and headed by person (`whose`, `cards.sections`)), then Timer (`timer.json`: timers and counters as cards, start / stop,
+shared to-dos mixed in and headed by person (`whose`, `cards.sections`); a
+task's steps on its card ("1/3 done") and in its `subtasks` detail: add,
+rename, tick, delete after a Yes (`GET/POST /todos/<id>/subtasks`,
+`PATCH/DELETE /todos/<id>/subtasks/<sid>`: a step is only reached through its
+own task, and deleting a task takes its steps)), then Timer (`timer.json`: timers and counters as cards, start / stop,
 press up / down, make one; Edit a timer's or a counter's settings (name,
 type, rate, currency, colour, longest session, price, who pays, archived:
 `spec.ITEM_FIELDS`); open a timer's sessions, a counter's presses one by one

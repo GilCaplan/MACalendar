@@ -153,6 +153,27 @@ enum PlayAction {
         return ("PATCH", "/timer_sessions/\(r)", body)
     }
 
+    /// a task's step (spec.DETAIL_ROWS todos.subtasks): an add carries the task's id,
+    /// the rest a row id "<to-do id>.<step id>" (the Mac's `client._subtask`)
+    static func subtask(_ action: String, _ values: [String: Any],
+                        _ rowId: String) -> (method: String, path: String, body: [String: Any]?)? {
+        let title = String("\(values["title"] ?? "")".split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .prefix(200))
+        if action == "subtask.create" {
+            guard let todo = Int(rowId), todo >= 0, !title.isEmpty else { return nil }
+            return ("POST", "/todos/\(todo)/subtasks", ["title": title])
+        }
+        let parts = rowId.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, let todo = Int(parts[0]), let step = Int(parts[1]), todo >= 0, step >= 0
+        else { return nil }
+        let path = "/todos/\(todo)/subtasks/\(step)"
+        switch action {
+        case "subtask.delete": return ("DELETE", path, nil)
+        case "subtask.toggle": return ("PATCH", path, ["toggle": true])
+        default: return title.isEmpty ? nil : ("PATCH", path, ["title": title])
+        }
+    }
+
     /// `recordSet` sends a rows.* action to another of the tab's record sets (`?set=`).
     static func request(tab: String, action: String, values: [String: Any], rowId: String?,
                         recordSet: String) -> (method: String, path: String, body: [String: Any]?)? {
@@ -183,6 +204,8 @@ enum PlayAction {
              "counter_payout.update":
             return detailRow(action, values, r)
         case "timer_session.split" where !r.isEmpty: return ("POST", "/timer_sessions/\(r)/split", [:])
+        case "subtask.create", "subtask.update", "subtask.toggle", "subtask.delete":
+            return subtask(action, values, rowId ?? "")
         case "todo.link":
             // a link row's id names both: "<to-do id>.<event id>" (the Mac's request_for)
             let parts = (rowId ?? "").split(separator: ".").map(String.init)

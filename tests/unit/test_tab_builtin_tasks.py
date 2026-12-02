@@ -72,8 +72,10 @@ PARITY = {
     # drag is Up / Down here (the reorder line above): one place at a time, on both platforms
     "sort by priority or due date; drag to reorder": lambda: set(_cards().sorts) == {"due_date", "priority"},
     "attachments: add, open, remove": None,
-    # found on a third read (2026-12-02): the Mac's task detail panel; no route serves them yet
-    "subtasks: add, tick, rename, delete (Mac)": None,
+    # found on a third read (2026-12-02): the Mac's task detail panel; now on both platforms
+    "subtasks: add, tick, rename, delete (Mac)": lambda: all(
+        "subtasks" in b.details and "steps" in b.show for b in _all_cards() if b.match) and set(
+        DETAIL_ROWS["todos"]["subtasks"]) == {"add", "edit", "actions", "delete"},
     # "open its event": the card names the event (title, day); the calendar is a tab away
     "link a task to an existing event (pick it); open its event": lambda: all(
         "link" in b.details for b in _all_cards() if b.match) and DETAIL_ROWS["todos"]["link"]["actions"] == (
@@ -93,7 +95,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 2
+    assert len(MISSING) == 1
 
 
 def test_settings_are_checked():
@@ -285,3 +287,51 @@ def test_a_link_row_id_names_a_task_and_an_event_or_nothing():
     for bad in ("4", "4.x", "../4.1", ""):
         with pytest.raises(ValueError):
             request_for("tasks", "todo.link", None, bad)
+
+
+def test_a_tasks_steps_are_added_renamed_ticked_and_deleted(api, tabs):
+    tabs.act("tasks", "todo.create", {"title": "Paint the fence"})
+    tid = api.get("/todos?list=all").get_json()[0]["id"]
+    tabs.act("tasks", "subtask.create", {"title": "Buy  paint"}, tid)
+    tabs.act("tasks", "subtask.create", {"title": "Sand it"}, tid)
+    got = tabs.act("tasks", "block.query", {"item": tid, "detail": "subtasks"}, "general")
+    assert [(r["title"], r["done"]) for r in got["rows"]] == [("Buy paint", ""), ("Sand it", "")]
+    assert got["row_actions"] == ["subtask.toggle", "subtask.delete"] and got["add"]["action"] == "subtask.create"
+    first, second = (r["id"] for r in got["rows"])
+    tabs.act("tasks", "subtask.toggle", None, first)
+    tabs.act("tasks", "subtask.update", {"title": "Buy white paint"}, first)
+    data = tabs.view("tasks")["data"]
+    item = next(i for i in data["open"]["items"] + data["general"]["items"] if i["id"] == tid)
+    assert item["steps"] == "1/2 done"
+    tabs.act("tasks", "subtask.delete", None, second)
+    rows = api.get(f"/todos/{tid}/subtasks").get_json()
+    assert [(r["title"], r["completed"]) for r in rows] == [("Buy white paint", 1)]
+    api.delete(f"/todos/{tid}")
+    assert api.get(f"/todos/{tid}/subtasks").status_code == 404
+
+
+def test_step_routes_check_their_inputs_and_their_task(api):
+    a = api.post("/todos", json={"title": "Alpha", "client_token": "t-a"}).get_json()["id"]
+    b = api.post("/todos", json={"title": "Beta", "client_token": "t-b"}).get_json()["id"]
+    assert api.post(f"/todos/{a}/subtasks", json={"title": "  "}).status_code == 400
+    assert api.post("/todos/99999/subtasks", json={"title": "x"}).status_code == 404
+    sid = api.post(f"/todos/{a}/subtasks", json={"title": "x" * 500}).get_json()["id"]
+    assert len(api.get(f"/todos/{a}/subtasks").get_json()[0]["title"]) == 200
+    # a step is reached only through its own task
+    assert api.patch(f"/todos/{b}/subtasks/{sid}", json={"title": "y"}).status_code == 404
+    assert api.delete(f"/todos/{b}/subtasks/{sid}").status_code == 404
+    assert api.patch(f"/todos/{a}/subtasks/{sid}", json={"completed": "yes"}).status_code == 400
+    assert api.patch(f"/todos/{a}/subtasks/{sid}", json={}).status_code == 400
+    err = api.patch(f"/todos/{a}/subtasks/{sid}", json={"title": "<b>"}).get_json()
+    assert err["title"] == "<b>"          # stored as plain text; never echoed in an error
+    assert "<b>" not in api.post(f"/todos/{a}/subtasks", json={"title": ""}).get_data(as_text=True)
+
+
+def test_a_step_row_id_names_a_task_and_a_step_or_nothing():
+    assert request_for("tasks", "subtask.toggle", None, "4.17") == ("PATCH", "/todos/4/subtasks/17", {"toggle": True})
+    assert request_for("tasks", "subtask.delete", None, "4.17") == ("DELETE", "/todos/4/subtasks/17", None)
+    assert request_for("tasks", "subtask.create", {"title": "a"}, 4) == ("POST", "/todos/4/subtasks", {"title": "a"})
+    for action, rid in (("subtask.toggle", "4"), ("subtask.delete", "../4.1"), ("subtask.create", "4.1"),
+                        ("subtask.update", ""), ("subtask.nope", "4.1")):
+        with pytest.raises(ValueError):
+            request_for("tasks", action, {"title": "a"}, rid)

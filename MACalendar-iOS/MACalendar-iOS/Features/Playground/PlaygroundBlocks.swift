@@ -509,7 +509,7 @@ struct PlayCards: View {
         case "course.down": return "Down"
         case "course.clear_completed": return "Clear done"
         case "assignment.to_event", "todo.to_event": return "To calendar"
-        case "assignment.toggle", "todo.toggle": return "Done"
+        case "assignment.toggle", "todo.toggle", "subtask.toggle": return "Done"
         case "timer_session.split": return "Split"
         case "todo.unlink": return "Unlink"
         case "todo.link": return "Link"
@@ -768,7 +768,7 @@ struct PlayCards: View {
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
                                             "course.clear_completed", "todo.clear_completed", "todo.clear_synced", "tag.delete",
-                                            "counter_payout.delete",
+                                            "counter_payout.delete", "subtask.delete",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
                                             "todo.delete", "workout_session.delete", "workout_template.delete"]

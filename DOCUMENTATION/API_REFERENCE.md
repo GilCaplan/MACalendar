@@ -422,6 +422,10 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/todos/<int:todo_id>/link` |  |
 | `PUT` | `/todos/<int:todo_id>/link` | Link this to-do to `event_id`: from now on they are one thing (see |
 | `POST` | `/todos/<int:todo_id>/move` | One place up (`by` -1) or down (1) among the open to-dos of its list. |
+| `GET` | `/todos/<int:todo_id>/subtasks` |  |
+| `POST` | `/todos/<int:todo_id>/subtasks` |  |
+| `DELETE` | `/todos/<int:todo_id>/subtasks/<int:subtask_id>` |  |
+| `PATCH` | `/todos/<int:todo_id>/subtasks/<int:subtask_id>` | Rename (`title`) or tick (`completed` true/false; `toggle` true flips it). |
 | `PATCH` | `/todos/<int:todo_id>/toggle` |  |
 | `DELETE` | `/todos/completed` |  |
 | `POST` | `/todos/reorder` |  |
