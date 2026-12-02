@@ -47,6 +47,9 @@ dependencies = [
     # Photo Finder (assistant/photos/): reading images defensively, with a
     # decompression-bomb limit. MIT-CMU licence. Pure local.
     "Pillow>=11.0",
+    # Photo Finder's face models (YuNet, SFace) run on it; MIT. faster-whisper
+    # already pulls it in, named here because Photo Finder uses it directly.
+    "onnxruntime>=1.17",
 ]
 
 [project.optional-dependencies]

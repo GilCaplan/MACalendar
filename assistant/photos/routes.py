@@ -12,16 +12,23 @@
 | `GET /photos/index` | the run's progress (done, total, skipped) and the skip reasons |
 | `POST /photos/phone/items` | `{device, items: [{asset_id, taken_at?, date_source?, lat?, lon?, width?, height?, thumb?}]}` photos a phone read within its OS permission; thumbnails, never originals |
 | `GET /photos/thumb/<id>` | one thumbnail (JPEG) |
+| `POST /photos/faces` `GET /photos/faces` | find faces in photos not yet looked at (background, model gate) / its progress |
+| `GET /photos/people` | the people you named, their example counts, the auto-tag threshold and the last local evaluation |
+| `GET /photos/who?n=` | the next "Who is this?" cards, most informative first |
+| `POST /photos/who` | `{face_id, action: name/confirm/reject/not_person/skip/never, name?, person_id?}` |
+| `GET /photos/face/<id>` | one face crop (JPEG) |
 | `POST /photos/search` | `{request}` or `{filter}`, `k?`: the best K with why each matched, and the filter used (to correct it); a name not among the people you named comes back as `ask`, never guessed |
 
 Error messages are fixed text and never echo what was sent.
 """
 from __future__ import annotations
 
+import os
+
 from flask import Blueprint, jsonify, request, send_file
 
-from assistant.photos import consent, gazetteer, indexer, query
-from assistant.photos.store import PhotoStore
+from assistant.photos import consent, faces, gazetteer, indexer, people, query
+from assistant.photos.store import PhotoStore, face_crop_name
 
 blueprint = Blueprint("photos", __name__)
 
@@ -32,6 +39,7 @@ def _bad(msg: str, code: int = 400):
 
 @blueprint.errorhandler(consent.ConsentError)
 @blueprint.errorhandler(query.FilterError)
+@blueprint.errorhandler(people.PeopleError)
 def _refused(e):
     return _bad(str(e))
 
@@ -181,6 +189,53 @@ def _lenient(raw: dict):
             except query.FilterError:
                 continue
         return query.validate(keep)
+
+
+@blueprint.post("/photos/faces")
+def start_faces():
+    store = PhotoStore()
+    if consent.paused(store):
+        return _bad("Indexing is paused.", 409)
+    if not faces.available():
+        return _bad("The face model is not installed on this machine.", 409)
+    return jsonify({"started": people.run_in_background(store), **people.state()}), 202
+
+
+@blueprint.get("/photos/faces")
+def faces_state():
+    return jsonify(people.state())
+
+
+@blueprint.get("/photos/people")
+def list_people():
+    store = PhotoStore()
+    return jsonify({"people": people.people_list(store), "threshold": people.threshold(store),
+                    "min_examples": consent.settings(store)["min_examples"],
+                    "evaluation": people.last_evaluation(store)})
+
+
+@blueprint.get("/photos/who")
+def who_cards():
+    n = request.args.get("n", type=int)
+    if n is not None and not 1 <= n <= 50:
+        return _bad("n must be from 1 to 50.")
+    return jsonify(people.cards(PhotoStore(), n))
+
+
+@blueprint.post("/photos/who")
+def who_answer():
+    body = _body()
+    return jsonify(people.answer(PhotoStore(), body.get("face_id"), body.get("action"),
+                                 name=body.get("name"), person_id=body.get("person_id")))
+
+
+@blueprint.get("/photos/face/<face_id>")
+def face_crop(face_id: str):
+    store = PhotoStore()
+    path = os.path.join(store.thumbs, face_crop_name(face_id)) if face_id.isalnum() else None
+    if not path or not os.path.isfile(path):
+        return _bad("No such face.", 404)
+    return send_file(path, mimetype="image/jpeg", max_age=0)
 
 
 def register(app) -> None:
