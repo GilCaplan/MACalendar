@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "ranker",
+  "label": "Ranker",
+  "icon": "list.number",
+  "order": 45,
+  "fields": [],
+  "blocks": [
+    {"type": "heading", "id": "searches_head", "text": "Past searches"},
+    {"type": "stat", "id": "searches_count", "label": "Searches kept", "source": "ranker_searches"},
+    {"type": "cards", "id": "searches", "source": "ranker_searches", "show": ["when", "rows", "state"],
+     "actions": ["ranker.open"], "edit": true}
+  ]
+}

@@ -141,6 +141,8 @@ flashcards*.db*
 # try something must not ride along in a commit (the repo is public).
 # The one committed fixture, tests/fixtures/ranker/, is stripped of names.
 ranker.json
+# ...but the Ranker tab's shipped description is code, not a ranked table
+!assistant/playground/builtin/ranker.json
 /ranker/
 *.ranker.*
 Screenshot*.png
