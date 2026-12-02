@@ -658,6 +658,46 @@ class PlaygroundConfig(BaseModel):
     reading_corpus: str = ""
 
 
+class PhotosConfig(BaseModel):
+    """Photo Finder (T9h; assistant/photos/DECISION.md). Machine-wide
+    defaults; the per-user choices (K, session length, pause) live in the
+    user's own photos.db and start from these."""
+    #: how many results a search returns
+    k: int = 20
+    #: cards per "Who is this?" session
+    session_length: int = 10
+    #: labelled examples of a person before they are ever auto-tagged
+    min_examples: int = 5
+    #: the false-tag rate the auto-tag threshold is chosen for (held-out labels)
+    false_tag_target: float = 0.02
+    #: where the face model runs: "local" on this machine; the PC's GPU is the
+    #: default host and a Mac the fallback (DECISION.md (b))
+    face_device: str = "cpu"
+    #: the CUDA device face work may use; the PC keeps GPU 1 idle
+    gpu_index: int = 0
+    #: optional local image-text ranking for the free-text part of a search
+    text_ranking: bool = True
+    #: defensive parsing: files bigger than this are skipped (MB)
+    max_file_mb: int = 80
+    #: and images with more pixels than this (decompression-bomb limit)
+    max_pixels: int = 90_000_000
+
+    @field_validator("k", "session_length")
+    @classmethod
+    def _small(cls, v: int) -> int:
+        return max(1, min(int(v), 200))
+
+    @field_validator("min_examples")
+    @classmethod
+    def _floor(cls, v: int) -> int:
+        return max(5, min(int(v), 500))
+
+    @field_validator("gpu_index")
+    @classmethod
+    def _gpu(cls, v: int) -> int:
+        return max(0, int(v))
+
+
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
     stt_engine: Literal["whisper", "mlx", "google"] = "whisper"
@@ -705,6 +745,7 @@ class AppConfig(BaseModel):
     update: UpdateConfig = UpdateConfig()
     history: HistoryConfig = HistoryConfig()
     playground: PlaygroundConfig = PlaygroundConfig()
+    photos: PhotosConfig = PhotosConfig()
 
     @field_validator("confirmation_level")
     @classmethod
