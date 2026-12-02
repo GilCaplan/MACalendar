@@ -396,7 +396,9 @@ the old screen does and what is still missing), then Coursework
 (`coursework.json`: the open assignments as cards with their course and due
 date and a Done button, courses with their open count, add a course, add an
 assignment with its course picked by name; a form for an app's own item draws
-the inputs its action declares, `spec.ADD_INPUTS`), each shown as a second row
+the inputs its action declares, `spec.ADD_INPUTS`), then a first, read-only
+Workout (`workout.json`: this week's planned sessions, the latest logged
+workouts with their length and sets done, a count, the saved routines), each shown as a second row
 "<label> (described)" beside the real screen only
 with `playground.builtin_descriptions: true` (on the phone: Settings ▸ Tabs ▸
 "Try the described tabs"; the descriptions ship inside the app, the repo's

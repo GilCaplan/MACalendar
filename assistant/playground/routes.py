@@ -76,6 +76,8 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
                 for p in db.plans()[:limit]]
     if source in ("courses", "assignments"):
         return _coursework(db, source, limit)
+    if source.startswith("workout_"):
+        return _workout(db, source, limit)
     if source == "plan_applications":
         return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
                 for a in db.plan_applications()[:limit]]
@@ -93,6 +95,37 @@ def _coursework(db, source: str, limit: int) -> list[dict]:
     out = [_item({**a, "course": c.get("name")}, "assignments") for c in courses for a in open_by[c["id"]]]
     out.sort(key=lambda a: (not a.get("due_date"), a.get("due_date") or "", a["id"]))
     return out[:limit]
+
+
+def _minutes(start: str, end: str) -> int:
+    try:
+        return max(0, round((datetime.datetime.fromisoformat(end) - datetime.datetime.fromisoformat(start))
+                            .total_seconds() / 60))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _workout(db, source: str, limit: int) -> list[dict]:
+    """The week's planned sessions (today and the six days after), the saved
+    routines with their size, or the latest logged workouts, newest first."""
+    names = {t["id"]: t.get("name") or "" for t in db.get_workout_templates()}
+    if source == "workout_week":
+        today = datetime.date.today()
+        items = db.get_workout_plan_items(start_date=today.isoformat(),
+                                          end_date=(today + datetime.timedelta(days=6)).isoformat())
+        return [_item({**i, "done": "Done" if i.get("session_id") else ""}, source) for i in items[:limit]]
+    if source == "workout_templates":
+        out = []
+        for t in db.get_workout_templates()[:limit]:
+            blocks = t.get("blocks") or []
+            sets = sum(len(b.get(k) or []) for b in blocks for k in ("sets", "sets_a", "sets_b"))
+            out.append(_item({**t, "title": t.get("name"), "exercises": len(blocks), "sets": sets}, source))
+        return out
+    return [_item({**s, "title": names.get(s.get("template_id")) or "Workout",
+                   "day": str(s.get("started_at") or "")[:10],
+                   "minutes": _minutes(s.get("started_at"), s.get("ended_at")),
+                   "sets": sum(1 for x in s.get("set_logs") or [] if not x.get("skipped"))}, source)
+            for s in db.get_workout_sessions(limit=min(limit, 500))]
 
 
 def _item(full: dict, source: str) -> dict:
