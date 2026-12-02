@@ -485,6 +485,10 @@ struct PlayCards: View {
     private func label(_ action: String, _ item: PlayValue) -> String {
         switch action {
         case "timer.toggle": return item["running"].bool ? "Stop" : "Start"
+        case "tag.mode": return item["on"].bool ? "Stop tag mode" : "Tag mode"
+        case "tag_suggestion.accept": return "Yes"
+        case "tag_suggestion.reject": return "No"
+        case "tag_suggestion.hide": return "Hide"
         case "counter.add": return "+1"
         case "counter.subtract": return "-1"
         case "plan.unapply": return "Remove"
@@ -543,7 +547,9 @@ struct PlayCards: View {
                     confirming = (a, item["id"].string, item["title"].string,
                                   Int(item[Self.countKey[a] ?? ""].number ?? 0))
                 } else {
-                    ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:], item["id"].string)
+                    // a flip carries the item's state, so the route picks the way (the Mac's STATE_KEY)
+                    let state = ["timer.toggle": "running", "tag.mode": "on"][a]
+                    ctx.act(a, state.map { [$0: item[$0].bool] } ?? [:], item["id"].string)
                 }
             }
         }
@@ -569,6 +575,22 @@ struct PlayCards: View {
 
     /// the key the cards are ordered by on screen ("" = as listed; the Mac's `Cards.order`)
     @State private var order = ""
+    /// the filter value picked on screen ("" = all, `none` = items with none; the Mac's `Cards.picked`)
+    @State private var picked = ""
+    static let none = "\u{0}none"
+    static let join = " \u{00B7} "
+
+    /// the distinct values of `key`, a list's names one by one (the Mac's `filter_values`)
+    static func values(_ items: [PlayValue], _ key: String) -> [String] {
+        Array(Set(items.flatMap { $0[key].string.components(separatedBy: join) }.filter { !$0.isEmpty }))
+            .sorted { $0.lowercased() < $1.lowercased() }
+    }
+
+    static func filtered(_ items: [PlayValue], _ key: String, _ picked: String) -> [PlayValue] {
+        if key.isEmpty || picked.isEmpty { return items }
+        if picked == none { return items.filter { $0[key].string.isEmpty } }
+        return items.filter { $0[key].string.components(separatedBy: join).contains(picked) }
+    }
 
     /// due soonest first (no date last), priority high to none; stable (the Mac's `sort_items`)
     static func sorted(_ items: [PlayValue], by key: String, how: String) -> [PlayValue] {
@@ -589,7 +611,9 @@ struct PlayCards: View {
 
     var body: some View {
         let keys = ctx.data["keys"].array
-        let items = Self.sorted(ctx.data["items"].array, by: order, how: Self.sortHow[order] ?? "")
+        let fkey = ctx.block["filter"].string
+        let items = Self.filtered(Self.sorted(ctx.data["items"].array, by: order, how: Self.sortHow[order] ?? ""),
+                                  fkey, picked)
         let sorts = ctx.block["sorts"].array.map(\.string)
         let actions = ctx.block["actions"].array.map(\.string)
         VStack(alignment: .leading, spacing: 10) {
@@ -600,6 +624,15 @@ struct PlayCards: View {
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("pg-cards-clear")
+            }
+            if !fkey.isEmpty && !ctx.data["items"].array.isEmpty {
+                Picker("Show", selection: $picked) {
+                    Text("All").tag("")
+                    ForEach(Self.values(ctx.data["items"].array, fkey), id: \.self) { Text(verbatim: $0).tag($0) }
+                    Text("None").tag(Self.none)
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("pg-cards-filter")
             }
             if items.isEmpty {
                 Text("Nothing here yet.").foregroundColor(.secondary)
@@ -712,7 +745,7 @@ struct PlayCards: View {
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
-                                            "course.clear_completed", "todo.clear_completed", "todo.clear_synced",
+                                            "course.clear_completed", "todo.clear_completed", "todo.clear_synced", "tag.delete",
                                             "counter_payout.delete",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",

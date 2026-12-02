@@ -24,6 +24,8 @@ def qapp():
 
 
 def click(w):
+    # twice: the scroll area grows a tall tab one round after a redraw
+    QApplication.processEvents()
     QApplication.processEvents()
     QTest.mouseClick(w, Qt.MouseButton.LeftButton)
 
@@ -110,3 +112,36 @@ def test_order_by_due_or_priority_and_clear_synced_asks_first(qapp, fresh_calend
     click(clear)
     assert asked and asked[0].startswith("Remove the tasks the calendar sync added?")
     assert len(api.get("/todos?list=all").get_json()) == 3
+
+
+def test_filter_by_one_tag_or_none(qapp, fresh_calendar):
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    tabs = TabClient(transport=go)
+    for title, tags in (("Tent", "Road trip, Outdoors"), ("Boots", "Outdoors"), ("Stamps", "")):
+        tabs.act("tasks", "todo.create", {"title": title})
+        tid = api.get("/todos?list=all").get_json()[-1]["id"]
+        tabs.act("tasks", "todo.update", {"list": "today", "tags": tags}, tid)
+    p = TabPanel("tasks", "Tasks", tabs, sync=True)
+    p.resize(1600, 1000)
+    p.show()
+    p.reload()
+    open_ = lambda: next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")  # noqa: E731
+    titles = lambda: sorted(w.text() for w in open_().findChildren(QLabel)  # noqa: E731
+                            if w.text() in ("Tent", "Boots", "Stamps"))
+    chip = lambda text: next(b for b in open_().findChildren(QPushButton, "pg_cards_filter")  # noqa: E731
+                             if b.text() == text)
+    assert [b.text() for b in open_().findChildren(QPushButton, "pg_cards_filter")] == [
+        "All", "Outdoors", "Road trip", "None"]
+    click(chip("Road trip"))
+    assert titles() == ["Tent"]
+    click(chip("Outdoors"))
+    assert titles() == ["Boots", "Tent"]
+    click(chip("None"))
+    assert titles() == ["Stamps"]
+    click(chip("All"))
+    assert titles() == ["Boots", "Stamps", "Tent"]

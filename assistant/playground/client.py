@@ -38,7 +38,7 @@ DELETE_ROUTES = {
     "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
     "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
     "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
-    "counter_payout.delete": "/counter_payouts",
+    "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
 }
 
 
@@ -142,6 +142,20 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/timer_sessions/{rid}/split", {}
     if action in DELETE_ROUTES and rid:
         return "DELETE", f"{DELETE_ROUTES[action]}/{rid}", None
+    if action == "tag.create":
+        name = str(values.get("title") or "").strip()[:60]
+        if not name:
+            raise ValueError("A tag needs a name.")
+        return "POST", "/tags", {"name": name}
+    if action == "tag.mode" and rid:
+        # tag mode on (every new task gets this tag) or, when it is on, off
+        name = "" if values.get("on") else str(row_id)[:60]
+        return "PATCH", "/config", {"todo": {"auto_tag": name}}
+    if action.startswith("tag_suggestion.") and rid:
+        name = str(row_id)[:60]
+        if action == "tag_suggestion.hide":
+            return "POST", "/tags/suggestions/revise", {"name": name, "hidden": True}
+        return "POST", "/tags/suggestions/revise", {"name": name, "accept": action == "tag_suggestion.accept"}
     if action == "todo.create":
         title = str(values.get("title") or "").strip()
         if not title:

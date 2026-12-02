@@ -99,7 +99,7 @@ enum PlayAction {
         "workout_session.delete": "/workout/sessions", "ranker.delete": "/ranker/history",
         "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
         "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
-        "counter_payout.delete": "/counter_payouts",
+        "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
     ]
 
     /// "YYYY-MM-DD HH:MM" as typed, as an ISO instant in this phone's zone (the Mac's `client.instant`)
@@ -183,6 +183,19 @@ enum PlayAction {
              "counter_payout.update":
             return detailRow(action, values, r)
         case "timer_session.split" where !r.isEmpty: return ("POST", "/timer_sessions/\(r)/split", [:])
+        case "tag.create":
+            let name = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { return nil }
+            return ("POST", "/tags", ["name": String(name.prefix(60))])
+        case "tag.mode" where !r.isEmpty:
+            // tag mode on (every new task gets this tag) or, when it is on, off (the Mac's request_for)
+            let on = values["on"] as? Bool ?? false
+            return ("PATCH", "/config", ["todo": ["auto_tag": on ? "" : String((rowId ?? "").prefix(60))]])
+        case "tag_suggestion.accept" where !r.isEmpty, "tag_suggestion.reject" where !r.isEmpty:
+            return ("POST", "/tags/suggestions/revise",
+                    ["name": String((rowId ?? "").prefix(60)), "accept": action == "tag_suggestion.accept"])
+        case "tag_suggestion.hide" where !r.isEmpty:
+            return ("POST", "/tags/suggestions/revise", ["name": String((rowId ?? "").prefix(60)), "hidden": true])
         case _ where deleteRoutes[action] != nil && !r.isEmpty:
             return ("DELETE", deleteRoutes[action, default: ""] + "/" + r, nil)
         case "todo.create":
