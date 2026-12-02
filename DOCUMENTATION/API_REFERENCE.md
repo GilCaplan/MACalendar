@@ -443,7 +443,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 |---|---|---|
 | `POST` | `/labels` | {"kind": "event", "text": "...", "label": "Fitness"} — or `labels` |
 | `GET` | `/labels/model/<kind>` | The learned labeller's n-gram half as data (`engine/label/export.py`), |
-| `GET` | `/labels/next` | Items worth labelling, hardest-first. |
+| `GET` | `/labels/next` | Items worth labelling, hardest-first (`label_queue`). |
 | `POST` | `/labels/retrain` | Refit now. The gate still applies — a model that is not better than |
 
 ## /timers
