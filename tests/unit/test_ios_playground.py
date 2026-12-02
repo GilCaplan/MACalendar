@@ -202,3 +202,9 @@ def test_a_queue_can_reveal_its_answer_and_flashcards_route():
 def test_a_time_input_and_the_event_route():
     assert 'case "time":' in _src("PlaygroundBlocks.swift")
     assert '"/events"' in _src("PlaygroundModels.swift")
+
+
+def test_tasks_edit_and_go_on_the_calendar_from_the_phone():
+    models = _src("PlaygroundModels.swift")
+    assert '"/todos/\\(r)/event"' in models and '"/todos/\\(r)"' in models
+    assert '"priority": ["none", "low", "medium", "high"]' in models

@@ -448,6 +448,8 @@ struct PlayCards: View {
         case "assignment.toggle": return "Done"
         case "counter.cashout": return "Cash out"
         case "ranker.open": return "Open"
+        case "todo.toggle": return "Done"
+        case "todo.to_event": return "To calendar"
         default: return action
         }
     }

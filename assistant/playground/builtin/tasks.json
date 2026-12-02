@@ -7,7 +7,8 @@
   "fields": [],
   "blocks": [
     {"type": "form", "id": "new", "action": "todo.create", "submit": "Add task"},
-    {"type": "list", "id": "open", "source": "todos", "actions": ["todo.toggle"], "limit": 200},
-    {"type": "stat", "id": "left", "label": "Open tasks", "source": "todos", "measure": "count"}
+    {"type": "stat", "id": "left", "label": "Open tasks", "source": "todos", "measure": "count"},
+    {"type": "cards", "id": "open", "source": "todos", "show": ["due_date", "priority", "list"],
+     "actions": ["todo.toggle", "todo.to_event"], "edit": true, "limit": 200}
   ]
 }

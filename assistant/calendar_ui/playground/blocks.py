@@ -488,7 +488,8 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
-               "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open"}
+               "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
+               "todo.toggle": "Done", "todo.to_event": "To calendar"}
 #: what a renderer asks before an item action it confirms (spec.CONFIRM_ACTIONS)
 CONFIRM_TEXT = {"plan.unapply": "Take these events off the calendar?",
                 "counter.cashout": "Mark everything owed on this counter as paid?"}

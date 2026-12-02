@@ -23,7 +23,8 @@ _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 #: `currency`), duration (seconds; it ticks while the item is `running`), time.
 #: Each source is implemented once, in code (routes.py).
 SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
-    "todos": {"title": ("text", "Title"), "due_date": ("text", "Due")},
+    "todos": {"title": ("text", "Title"), "due_date": ("text", "Due"), "priority": ("text", "Priority"),
+              "list": ("text", "List")},
     "events_today": {"title": ("text", "Title"), "start_time": ("time", "Starts"),
                      "end_time": ("time", "Ends")},
     "events_week": {"title": ("text", "Title"), "date": ("text", "Day"), "start_time": ("time", "Starts"),
@@ -67,15 +68,20 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "counters": ("counter.add", "counter.subtract", "counter.cashout"),
     "plan_applications": ("plan.unapply",),
     "assignments": ("assignment.toggle",),
+    "todos": ("todo.toggle", "todo.to_event"),
     "ranker_searches": ("ranker.open",),
 }
 #: item actions a renderer asks a Yes for first: they take something off the calendar
 CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
-#: Types: text, number, bool, choice, colour (#rrggbb). Nothing here deletes.
+#: Types: text, number, bool, choice, date, colour (#rrggbb). Nothing here deletes.
 _WHO_PAYS = ("owed_to_me", "i_owe")
 ITEM_FIELDS: dict[str, dict] = {
+    "todos": {"save": "todo.update", "fields": {
+        "title": ("text", "Title", ()), "priority": ("choice", "Priority", ("none", "low", "medium", "high")),
+        "due_date": ("date", "Due", ()), "list": ("choice", "List", ("today", "general")),
+        "notes": ("text", "Notes", ())}},
     "timers": {"save": "timer.update", "fields": {
         "title": ("text", "Name", ()), "timer_type": ("choice", "Type", ("work", "personal")),
         "hourly_rate": ("number", "Hourly rate", ()), "currency": ("text", "Currency", ()),

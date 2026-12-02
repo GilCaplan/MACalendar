@@ -321,7 +321,7 @@ def test_a_built_in_is_read_only_and_duplicates_into_a_tab_of_your_own(qapp, api
     assert ed.save_btn.isEnabled() and status(ed) == "Ready to save."
     click(ed.save_btn)
     got = api.get("/tabs/tasks_copy").get_json()
-    assert [b["type"] for b in got["blocks"]] == ["form", "list", "stat"]
+    assert [b["type"] for b in got["blocks"]] == ["form", "stat", "cards"]
     close(ed)
 
 

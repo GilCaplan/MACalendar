@@ -122,6 +122,10 @@ def request_for(tab: str, action: str, values: dict | None = None,
     if action in ("timer.update", "counter.update") and rid:
         source = "timers" if action == "timer.update" else "counters"
         return "PATCH", f"/{source}/{rid}", item_settings(source, values)
+    if action == "todo.update" and rid:
+        return "PATCH", f"/todos/{rid}", item_settings("todos", values)
+    if action == "todo.to_event" and rid:
+        return "POST", f"/todos/{rid}/event", {}
     if action == "ranker.update" and rid:
         return "PATCH", f"/ranker/history/{rid}", item_settings("ranker_searches", values)
     if action == "ranker.open" and rid:
@@ -179,10 +183,17 @@ def item_settings(source: str, values: dict) -> dict:
             if str(v) not in choices:
                 raise ValueError(f"{label} is one of: {', '.join(choices)}.")
             out[key] = str(v)
+        elif kind == "date":
+            try:
+                out[key] = datetime.date.fromisoformat(str(v).strip()).isoformat() if str(v).strip() else ""
+            except ValueError:
+                raise ValueError(f"{label} is a date, YYYY-MM-DD.") from None
         elif kind == "colour":
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(v)):
                 raise ValueError(f"{label} is a colour like #1a6fc4.")
             out[key] = str(v)
+        elif key == "notes":
+            out[key] = str(v)[:2000]                        # its own lines kept
         else:
             text = " ".join(str(v).split())[:200]
             if key in ("title", "name") and not text:

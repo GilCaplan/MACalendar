@@ -193,6 +193,10 @@ enum PlayAction {
         case "timer.update" where !r.isEmpty, "counter.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", (action == "timer.update" ? "/timers/" : "/counters/") + r, body)
+        case "todo.update" where !r.isEmpty:
+            guard let body = PlayItemSettings.check(values) else { return nil }
+            return ("PATCH", "/todos/\(r)", body)
+        case "todo.to_event" where !r.isEmpty: return ("POST", "/todos/\(r)/event", [:])
         case "ranker.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/ranker/history/\(r)", body)
@@ -213,7 +217,9 @@ enum PlayAction {
 /// declared keys only, each of its type; nil when one is not.
 enum PlayItemSettings {
     static let choices: [String: Set<String>] = ["timer_type": ["work", "personal"],
-                                                  "direction": ["owed_to_me", "i_owe"]]
+                                                  "direction": ["owed_to_me", "i_owe"],
+                                                  "priority": ["none", "low", "medium", "high"],
+                                                  "list": ["today", "general"]]
     static let numbers: Set<String> = ["hourly_rate", "max_session_minutes", "price_per_unit"]
     static let texts: Set<String> = ["title", "name", "currency", "color"]
 
@@ -221,6 +227,14 @@ enum PlayItemSettings {
         var out: [String: Any] = [:]
         for (k, v) in values {
             if k == "archived" { out[k] = v as? Bool ?? false; continue }
+            if k == "notes" { out[k] = String("\(v)".prefix(2000)); continue }
+            if k == "due_date" {
+                let d = "\(v)".trimmingCharacters(in: .whitespaces)
+                guard d.isEmpty || d.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
+                else { return nil }
+                out[k] = d
+                continue
+            }
             let text = (v as? String ?? "\(v)").trimmingCharacters(in: .whitespaces)
             if let allowed = choices[k] {
                 guard allowed.contains(text) else { return nil }
