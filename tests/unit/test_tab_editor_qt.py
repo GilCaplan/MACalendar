@@ -99,12 +99,17 @@ def close(ed):
 
 
 def pick_tab(ed, text):
-    """Choose a tab from the editor's list: open it with a click, move to the
-    entry with the arrow keys, press Return (what a person does)."""
+    """Choose a tab from the editor's list: open it from the keyboard (F4),
+    move to the entry with the arrow keys, press Return (what a person does).
+    Not by clicking it open: a mouse click on a combo box under the offscreen
+    platform aborted the interpreter on CI about 2 runs in 5 (Fatal Python
+    error: Aborted inside QTest.mouseClick, 2026-12-02), never locally."""
     box = ed.findChild(QComboBox, "ed_open")
     i = box.findText(text)
     assert i >= 0, [box.itemText(n) for n in range(box.count())]
-    click(box)
+    QApplication.processEvents()
+    box.setFocus()
+    QTest.keyClick(box, Qt.Key.Key_F4)
     QTest.qWait(50)
     view = box.view()
     for _ in range(abs(i - box.currentIndex())):
