@@ -192,11 +192,30 @@ def test_the_window_goes_to_the_todo_and_says_when_it_is_hidden(app, monkeypatch
 
     w = CalendarWindow(config=load_config().model_copy(deep=True))
     w._pipeline = _Pipeline()
+    # Tasks is a described tab: it reads its cards from the API. Point it at
+    # the Flask test client (never the live port) and read in-line.
+    from assistant.api.server import create_app
+    from assistant.playground.client import TabClient
+    flask = create_app().test_client()
+
+    def go(method, path, body):
+        r = flask.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    panel = w._panels["tasks"]
+    panel._client, panel._sync = TabClient(transport=go), True
+    panel._view = None                    # its first read has not arrived yet
     w.show()
     toasts = []
     monkeypatch.setattr(w, "show_toast", lambda msg, *a, **k: toasts.append(msg))
+    w.show_todo(10**9)                    # asked before the cards arrive: held, not refused
+    assert not toasts and panel._pending_reveal is not None
+    panel.reload()                        # the cards arrive; no card shows it: say so then
+    assert panel._pending_reveal is None and toasts and "not shown" in toasts[-1]
+    toasts.clear()
     w.show_todo(open_id)
     assert w._view_mode == "tasks" and not toasts
-    w.show_todo(done_id)
-    assert toasts and "completed" in toasts[-1]
+    w.show_todo(done_id)                  # the described tab lists done ones under Done
+    assert not toasts
+    w.show_todo(10**9)                    # no card shows it: say so
+    assert toasts and "not shown" in toasts[-1]
     w.close()
