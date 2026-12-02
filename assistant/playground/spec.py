@@ -151,11 +151,13 @@ def _needs(types: dict[str, str], key: str, kinds: tuple[str, ...], what: str) -
 
 
 def _period_check(b, types: dict[str, str]) -> None:
-    """A period filter reads a date field of the block's record set, and only rows read it."""
+    """A period filter reads a date field (or a YYYY-MM text field) of the
+    block's record set, and only rows read it."""
     if b.period != "all":
         if getattr(b, "source", "rows") != "rows":
             raise ValueError("a period filter reads a tab's own records")
-        _needs(types, b.date_field, ("date",), "a period filter's date_field")
+        # a date, or a month key "YYYY-MM" in a text field (what a period grid keeps)
+        _needs(types, b.date_field, ("date", "text"), "a period filter's date_field")
 
 
 class Heading(_Block):
@@ -251,7 +253,7 @@ class Stat(_Block):
     measure: Literal["count", "sum"] = "count"
     field: str = ""                      # for sum: a number field of the tab
     #: only the records whose `date_field` falls in this period (today's month / year)
-    period: Literal["all", "this_month", "this_year"] = "all"
+    period: Literal["all", "this_month", "this_year", "year_to_date"] = "all"
     date_field: str = ""
 
     def check(self, types):
@@ -366,7 +368,7 @@ class Table(_Block):
     group_by: str
     sum: str = ""
     chart: Literal["none", "bar"] = "bar"
-    period: Literal["all", "this_month", "this_year"] = "all"
+    period: Literal["all", "this_month", "this_year", "year_to_date"] = "all"
     date_field: str = ""
 
     def check(self, types):
