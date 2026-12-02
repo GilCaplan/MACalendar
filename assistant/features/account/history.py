@@ -22,7 +22,10 @@ import time
 #: How it arrived. "prompt" is a command whose kind was not recorded (older
 #: rows, the pending-queue retry, clients that do not say); "manual" was done
 #: by hand in an editor, "upload" came in a JSON upload (`activity.py`).
-TYPES = ("voice", "text", "prompt", "manual", "upload")
+TYPES = ("voice", "text", "prompt", "manual", "upload", "photo_search")
+#: Rows of the activity table, not commands ("photo_search": a Photo Finder
+#: request, said = what was typed, did = how many photos it found).
+ACTIVITY_TYPES = ("manual", "upload", "photo_search")
 _DONE = {"created": "Created", "changed": "Changed", "deleted": "Deleted",
          "completed": "Completed", "reopened": "Reopened"}
 _NOUN = {"event": "event", "todo": "to-do"}
@@ -77,7 +80,21 @@ def _activity(since: float, limit: int) -> list[dict]:
         return []
     out = []
     for a in rows:
-        if a.get("source") == "test" or a.get("kind") not in ("manual", "upload"):
+        if a.get("source") == "test" or a.get("kind") not in ACTIVITY_TYPES:
+            continue
+        if a.get("kind") == "photo_search":
+            from assistant.features.account.activity import photo_search_parts
+            found, text = photo_search_parts(a.get("what") or "")
+            out.append({
+                "id": -int(a["id"]),
+                "at": _dt.datetime.fromtimestamp(float(a["at"])).astimezone().isoformat(timespec="seconds"),
+                "_ts": float(a["at"]),
+                "type": "photo_search",
+                "device": a.get("machine") or device_label(a.get("source") or "", a.get("device") or ""),
+                "said": text,
+                "did": f"Photo search: {found} photo{'' if found == 1 else 's'} found",
+                "ok": True, "changes": [], "fixed": None,
+            })
             continue
         rid = a.get("event_id") if a.get("record_type") == "event" else a.get("todo_id")
         out.append({
@@ -107,7 +124,7 @@ def entries(days: int = 30, limit: int = 200, kind: str | None = None) -> list[d
     from assistant.intent.memory import get_memory
     from assistant.pairing.addresses import server_name
     since = time.time() - days * 86400
-    rows = [] if kind in ("manual", "upload") else \
+    rows = [] if kind in ACTIVITY_TYPES else \
         get_memory().history(since_ts=since, limit=limit)
     fixes = _fixes() if rows else {}
     hub = server_name()
