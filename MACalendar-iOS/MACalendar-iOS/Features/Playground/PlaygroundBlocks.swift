@@ -282,15 +282,21 @@ struct PlayTextPair: View {
         let first = Int(ctx.data["index"].number ?? 0)
         let total = Int(ctx.data["total"].number ?? 0)
         VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: ctx.data["finished"].bool ? "Finished: all \(total) read."
+            Text(verbatim: !ctx.data["heading"].string.isEmpty ? ctx.data["heading"].string
+                 : ctx.data["finished"].bool ? "Finished: all \(total) read."
                  : items.isEmpty ? "Nothing to read yet." : "\(first + 1)–\(first + items.count) of \(total)")
                 .font(.footnote).foregroundColor(.secondary)
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 HStack(alignment: .top, spacing: 12) {
-                    Text(verbatim: item["data"][ctx.block["left"].string].string)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(verbatim: item["data"][ctx.block["right"].string].string)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach([ctx.block["left"].string, ctx.block["right"].string], id: \.self) { key in
+                        let text = item["data"][key].string
+                        // a right-to-left text sits on the right, as it is read
+                        let rtl = text.unicodeScalars.first { $0.properties.isAlphabetic }
+                            .map { (0x0590...0x08FF).contains($0.value) } ?? false
+                        Text(verbatim: text)
+                            .multilineTextAlignment(rtl ? .trailing : .leading)
+                            .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
+                    }
                 }
             }
         }

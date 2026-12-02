@@ -328,8 +328,9 @@ class TextPair(BlockView):
     def build(self):
         items = self.data.get("items") or []
         total, first = self.data.get("total", 0), self.data.get("index", 0)
-        where = (f"Finished: all {total} read." if self.data.get("finished") else
-                 f"{first + 1}–{first + len(items)} of {total}" if items else "Nothing to read yet.")
+        where = self.data.get("heading") or (
+            f"Finished: all {total} read." if self.data.get("finished") else
+            f"{first + 1}–{first + len(items)} of {total}" if items else "Nothing to read yet.")
         head = plain(where)
         head.setObjectName("pg_pair_where")
         head.setStyleSheet(f"color: {self.ctx.muted};")

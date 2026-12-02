@@ -108,6 +108,11 @@ def _num(v) -> float:
 
 
 def _text_pair(db, spec, b) -> dict:
+    if b.source == "corpus":
+        from assistant.playground import reading
+        done = len({str((r.get("data") or {}).get(b.marks) or "")[:10]
+                    for r in db.tab_rows(spec.name, 5000)} - {""}) if b.marks else 0
+        return reading.today(reading.corpus_root(), b, done)
     rows = db.tab_rows(spec.name, 5000)
     day = 0
     if b.start:

@@ -650,6 +650,12 @@ class PlaygroundConfig(BaseModel):
     its hand-built screen, "<label> (described)", so the two can be compared;
     the hand-built one stays until the description matches it."""
     builtin_descriptions: bool = False
+    #: a folder of texts a tab may read one section a day from (a text_pair
+    #: with source "corpus"): `<folder>/<language>/<any group>/<work>.md`, one
+    #: line per passage, `[<work> <section>:<n>] text`. A relative path is
+    #: under `jude.path`. Empty: no tab reads texts. Never committed: what a
+    #: person reads is theirs (config.yaml is gitignored).
+    reading_corpus: str = ""
 
 
 class AppConfig(BaseModel):
