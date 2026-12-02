@@ -116,6 +116,8 @@ struct PlayFieldInput: View {
             TextField(label + " (HH:MM)", text: $value).keyboardType(.numbersAndPunctuation)
         case "datetime":
             TextField(label + " (YYYY-MM-DD HH:MM)", text: $value).keyboardType(.numbersAndPunctuation)
+        case "list":
+            TextField(label, text: $value)
         default:
             TextField(label, text: $value)
         }
@@ -408,6 +410,18 @@ struct PlayTable: View {
 /// the Mac's twin is `blocks.fmt_value`. A running duration adds the time
 /// since it was read (`as_of`).
 enum PlayFormat {
+    /// a due date's colour by how soon it is (the Mac's `due_tone`): overdue
+    /// red, today orange, this week blue; later or no date, none
+    static func due(_ day: String) -> Color? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: String(day.prefix(10))) else { return nil }
+        let cal = Calendar.current
+        let left = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: d)).day ?? 99
+        return left < 0 ? .red : left == 0 ? .orange : left <= 7 ? .blue : nil
+    }
+
     /// an item's colour, #rrggbb only (anything else draws no colour)
     static func colour(_ hex: String) -> Color? {
         hex.range(of: #"^#[0-9a-fA-F]{6}$"#, options: .regularExpression) == nil ? nil : Color(hex: hex)
@@ -458,11 +472,27 @@ struct PlayCards: View {
         case "ranker.open": return "Open"
         case "todo.toggle": return "Done"
         case "todo.to_event": return "To calendar"
+        default: return Self.text(action)
+        }
+    }
+
+    /// a button's text for a named action (the Mac's `blocks.action_text`)
+    static func text(_ action: String) -> String {
+        switch action {
         case "counter.reset": return "Reset"
+        case "course.up": return "Up"
+        case "course.down": return "Down"
+        case "course.clear_completed": return "Clear done"
+        case "assignment.to_event", "todo.to_event": return "To calendar"
+        case "assignment.toggle", "todo.toggle": return "Done"
+        case "timer_session.split": return "Split"
         case _ where action.hasSuffix(".delete"): return "Delete"
         default: return action
         }
     }
+
+    /// a bulk action's count, read off its item, so the question states it (the Mac's COUNT_KEY)
+    static let countKey: [String: String] = ["counter.reset": "presses", "course.clear_completed": "done"]
 
     private func openDetail(_ item: PlayValue, _ name: String) {
         Task {
@@ -492,6 +522,8 @@ struct PlayCards: View {
                                 Text(verbatim: PlayFormat.value(k["kind"].string, item[k["key"].string],
                                                                 item: item, now: tl.date))
                                     .monospacedDigit()
+                                    .foregroundColor(k["kind"].string == "due"
+                                                     ? PlayFormat.due(item[k["key"].string].string) : nil)
                             }
                         }
                         // an item made offline has no id until the Mac answers
@@ -501,7 +533,7 @@ struct PlayCards: View {
                                     Button {
                                         if PlayCards.confirmFirst.contains(a) {
                                             confirming = (a, item["id"].string, item["title"].string,
-                                                          Int(item["presses"].number ?? 0))
+                                                          Int(item[Self.countKey[a] ?? ""].number ?? 0))
                                         } else {
                                             ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:],
                                                     item["id"].string)
@@ -559,6 +591,9 @@ struct PlayCards: View {
     private var question: String {
         guard let c = confirming else { return "" }
         if c.action.hasSuffix(".delete") { return "Delete \u{201C}\(c.title)\u{201D}?" }
+        if c.action == "course.clear_completed" {
+            return "Delete all \(c.count) completed assignment\(c.count == 1 ? "" : "s") of \u{201C}\(c.title)\u{201D}?"
+        }
         if c.action == "counter.reset" {
             return "Discard all \(c.count) press\(c.count == 1 ? "" : "es") of \u{201C}\(c.title)\u{201D}? "
                 + "No payout is logged; Cash out keeps a record."
@@ -571,12 +606,14 @@ struct PlayCards: View {
         guard let c = confirming else { return "" }
         if c.action.hasSuffix(".delete") { return "Delete" }
         if c.action == "counter.reset" { return "Discard" }
+        if c.action == "course.clear_completed" { return "Delete them" }
         return c.action == "counter.cashout" ? "Cash out" : "Remove"
     }
 
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
+                                            "course.clear_completed",
                                             "counter_payout.delete",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
@@ -664,7 +701,7 @@ struct PlayDetailSheet: View {
                                     .buttonStyle(.bordered)
                                 }
                                 ForEach(acts, id: \.self) { a in
-                                    Button(a.hasSuffix(".delete") ? "Delete" : "Split", role: a.hasSuffix(".delete") ? .destructive : nil) {
+                                    Button(PlayCards.text(a), role: a.hasSuffix(".delete") ? .destructive : nil) {
                                         if PlayCards.confirmFirst.contains(a) { deleting = r } else { run(a, [:], r["id"].string) }
                                     }
                                     .buttonStyle(.bordered)

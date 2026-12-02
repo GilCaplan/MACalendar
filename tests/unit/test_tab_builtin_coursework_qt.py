@@ -55,3 +55,48 @@ def test_add_a_course_then_an_assignment_to_it(qapp, fresh_calendar):
     assert live(p, QLabel, "pg_card_course")[0].text() == "Algebra"
     QTest.mouseClick(live(p, QPushButton, "pg_card_assignment.toggle")[0], Qt.MouseButton.LeftButton)
     assert api.get("/assignments").get_json()[0]["completed"] == 1
+
+
+def test_clear_done_states_the_count_and_a_course_opens_its_assignments(qapp, fresh_calendar):
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QMessageBox
+
+    from assistant.api.server import create_app
+    from assistant.calendar_ui.playground import blocks
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    c = api.post("/courses", json={"name": "Geology"}).get_json()["id"]
+    for t in ("Map", "Rocks"):
+        a = api.post("/assignments", json={"course_id": c, "title": t, "due_date": "2030-01-02"}).get_json()["id"]
+        api.patch(f"/assignments/{a}/toggle")
+    p = TabPanel("coursework", "Coursework", TabClient(transport=go), sync=True)
+    p.resize(1400, 900)
+    p.show()
+    p.reload()
+    cards = next(x for x in p.findChildren(blocks.Cards) if x.findChild(QPushButton, "pg_card_course.clear_completed"))
+
+    click = lambda w: (QApplication.processEvents(), QTest.mouseClick(w, Qt.MouseButton.LeftButton))  # noqa: E731
+    seen = []
+
+    def answer():
+        if getattr(cards, "confirm_box", None) is None:
+            QTimer.singleShot(20, answer)
+            return
+        seen.append(cards.confirm_box.text())
+        click(cards.confirm_box.button(QMessageBox.StandardButton.No))
+    QTimer.singleShot(0, answer)
+    click(cards.findChild(QPushButton, "pg_card_course.clear_completed"))
+    assert seen == ["Delete all 2 completed assignments of “Geology”?"]
+    assert len(api.get(f"/courses/{c}/assignments").get_json()) == 2          # No kept them
+
+    click(cards.findChild(QPushButton, "pg_card_detail_assignments"))
+    dlg = cards.detail_dialog
+    rows = [w.text() for w in dlg.findChildren(QLabel, "pg_detail_title") if w.isVisibleTo(dlg)]
+    assert sorted(rows) == ["Map", "Rocks"]
+    click([w for w in dlg.findChildren(QPushButton, "pg_detail_assignment.to_event") if w.isVisibleTo(dlg)][0])
+    assert "On the calendar" in [w.text() for w in dlg.findChildren(QLabel, "pg_detail_on_calendar")
+                                 if w.isVisibleTo(dlg)]
+    dlg.close()

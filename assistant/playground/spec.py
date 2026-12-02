@@ -20,7 +20,8 @@ _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 
 #: The app's own sources a block may read, each item's keys, and how each key
 #: is shown: (kind, label). Kinds: text, count, money (with the item's
-#: `currency`), duration (seconds; it ticks while the item is `running`), time.
+#: `currency`), duration (seconds; it ticks while the item is `running`), time,
+#: due (a YYYY-MM-DD date coloured by how soon it is: overdue, today, this week).
 #: Each source is implemented once, in code (routes.py).
 SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "todos": {"title": ("text", "Title"), "due_date": ("text", "Due"), "priority": ("text", "Priority"),
@@ -39,9 +40,10 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
               "item_count": ("count", "Events")},
     "plan_applications": {"title": ("text", "Plan"), "start_date": ("text", "From"),
                           "repeat": ("count", "Times"), "events": ("count", "Events")},
-    "courses": {"title": ("text", "Course"), "number": ("text", "Number"), "open": ("count", "Open")},
+    "courses": {"title": ("text", "Course"), "number": ("text", "Number"), "open": ("count", "Open"),
+                "done": ("count", "Done"), "partners": ("text", "Partners")},
     "assignments": {"title": ("text", "Assignment"), "course": ("text", "Course"),
-                    "due_date": ("text", "Due")},
+                    "due_date": ("due", "Due"), "on_calendar": ("text", "Calendar")},
     "workout_week": {"title": ("text", "Session"), "date": ("text", "Day"), "start_time": ("time", "At"),
                      "detail": ("text", "What"), "done": ("text", "Done")},
     "workout_templates": {"title": ("text", "Routine"), "exercises": ("count", "Exercises"),
@@ -86,7 +88,8 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "timers": ("timer.toggle",),
     "counters": ("counter.add", "counter.subtract", "counter.cashout", "counter.reset"),
     "plan_applications": ("plan.unapply",),
-    "assignments": ("assignment.toggle",),
+    "assignments": ("assignment.toggle", "assignment.to_event"),
+    "courses": ("course.up", "course.down", "course.clear_completed"),
     "todos": ("todo.toggle", "todo.to_event"),
     "ranker_searches": ("ranker.open",),
 }
@@ -96,12 +99,13 @@ for _src, (_del, _) in DELETE_ACTIONS.items():
 #: calendar, settle money, or delete (every delete, No by default)
 #: sources whose items may be archived and so read archived (`cards.archived`)
 ARCHIVABLE = ("timers", "counters")
-CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset",
+CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset", "course.clear_completed",
                    *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete",
                    "counter_payout.delete")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
-#: Types: text, number, bool, choice, date, colour (#rrggbb). Nothing here deletes.
+#: Types: text, number, bool, choice, date, colour (#rrggbb), list (a few
+#: short names, typed with commas between). Nothing here deletes.
 #: (Deleting an item is DELETE_ACTIONS', above.)
 _WHO_PAYS = ("owed_to_me", "i_owe")
 ITEM_FIELDS: dict[str, dict] = {
@@ -118,6 +122,11 @@ ITEM_FIELDS: dict[str, dict] = {
         "title": ("text", "Name", ()), "price_per_unit": ("number", "Price each", ()),
         "currency": ("text", "Currency", ()), "color": ("colour", "Colour", ()),
         "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
+    "courses": {"save": "course.update", "fields": {
+        "name": ("text", "Name", ()), "number": ("text", "Number", ()), "color": ("colour", "Colour", ()),
+        "partners": ("list", "Partners (commas between)", ())}},
+    "assignments": {"save": "assignment.update", "fields": {
+        "title": ("text", "Title", ()), "due_date": ("date", "Due", ())}},
     "ranker_searches": {"save": "ranker.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
     "flashcard_sets": {"save": "flashcard_set.update", "fields": {
@@ -135,6 +144,8 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
         "payouts": ("Payouts", {"at": ("text", "Paid"), "amount": ("money", "Amount"), "note": ("text", "Note")}),
     },
     "jude_chats": {"messages": ("Conversation", {"who": ("text", "Who"), "text": ("text", "Said")})},
+    "courses": {"assignments": ("Assignments", {"title": ("text", "Assignment"), "due_date": ("due", "Due"),
+                                                "done": ("text", "Done"), "on_calendar": ("text", "Calendar")})},
 }
 #: what a detail list's ROWS may do (a detail row is one thing of the item:
 #: a timer's session, a counter's press), per source and detail: Add (the
@@ -159,12 +170,16 @@ DETAIL_ROWS: dict[str, dict[str, dict]] = {
         "edit": ("counter_payout.update", {"payout_at": ("datetime", "Paid", ()), "amount": ("number", "Amount", ()),
                                            "note": ("text", "Note", ())}),
         "delete": "counter_payout.delete"}},
+    "courses": {"assignments": {
+        "edit": ("assignment.update", {"title": ("text", "Title", ()), "due_date": ("date", "Due", ())}),
+        "actions": ("assignment.toggle", "assignment.to_event"), "delete": "assignment.delete"}},
 }
 DETAILS["counters"]["presses"] = ("Presses", {"when": ("text", "When"), "delta": ("count", "Count"),
                                               "label": ("text", "Note"), "amount": ("money", "Worth")})
 DETAIL_ACTIONS = tuple(dict.fromkeys(
     a for per in DETAIL_ROWS.values() for d in per.values()
-    for a in (d.get("add", ("",))[0], d.get("edit", ("",))[0], d.get("split", ""), d.get("delete", "")) if a))
+    for a in (d.get("add", ("",))[0], d.get("edit", ("",))[0], *d.get("actions", ()), d.get("split", ""),
+              d.get("delete", "")) if a))
 #: sources whose item can be PREVIEWED on a date and then APPLIED (the
 #: `apply` block): source -> (preview action, apply action)
 APPLY_SOURCES: dict[str, tuple[str, str]] = {"plans": ("plan.preview", "plan.apply")}

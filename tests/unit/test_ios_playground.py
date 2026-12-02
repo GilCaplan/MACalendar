@@ -231,3 +231,12 @@ def test_the_phone_resets_a_counter_with_the_count_said():
     blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
     assert '"/counters/\\(r)/reset"' in models and '"/counter_payouts/\\(r)"' in models
     assert 'Discard all \\(c.count) press' in blocks and 'case "counter.reset": return "Reset"' in blocks
+
+
+def test_coursework_gaps_route_and_draw_on_the_phone():
+    blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
+    for route in ('"/courses/\\(r)/move"', '"/assignments/completed?course_id=\\(r)"', '"/assignments/\\(r)/event"'):
+        assert route in models, route
+    assert 'if k == "partners"' in models and '"number"' in models.split("static let texts")[1].split("\n")[0]
+    assert "static func due(" in blocks and 'Delete all \\(c.count) completed assignment' in blocks
+    assert '"course.clear_completed": "done"' in blocks

@@ -185,6 +185,8 @@ def field_input(f: dict) -> QWidget:
         edit.setPlaceholderText("0")
     elif t == "datetime":
         edit.setPlaceholderText("YYYY-MM-DD HH:MM")
+    elif t == "list":
+        edit.setPlaceholderText("names, with commas between")
     return edit
 
 
@@ -492,7 +494,23 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
                "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
-               "todo.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset"}
+               "todo.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset",
+               "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
+               "assignment.to_event": "To calendar", "timer_session.split": "Split"}
+#: a bulk action's count, read off its item, so the question can state it
+COUNT_KEY = {"counter.reset": "presses", "course.clear_completed": "done"}
+
+
+def due_tone(day) -> str:
+    """A due date's colour by how soon it is: overdue red, today orange, this
+    week blue; later or no date, none."""
+    import datetime as _dt
+    try:
+        d = _dt.date.fromisoformat(str(day or "")[:10])
+    except ValueError:
+        return ""
+    left = (d - _dt.date.today()).days
+    return "#d0453a" if left < 0 else "#e08a1e" if left == 0 else "#2f6fd0" if left <= 7 else ""
 
 
 def action_text(action: str) -> str:
@@ -503,6 +521,9 @@ def action_text(action: str) -> str:
 def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
     """The question before an action that asks first; a delete names the item,
     and a bulk one says how many it takes."""
+    if action == "course.clear_completed":
+        n = int(count or 0)
+        return f"Delete all {n} completed assignment{'' if n == 1 else 's'} of \u201c{title}\u201d?"
     if action == "counter.reset":
         n = int(count or 0)
         return (f"Discard all {n} press{'' if n == 1 else 'es'} of \u201c{title}\u201d? "
@@ -566,6 +587,8 @@ class Cards(BlockView):
                 lab.setStyleSheet(f"color: {self.ctx.muted};")
                 val = plain(fmt_value(k.get("kind", "text"), item.get(k.get("key")), item), wrap=False)
                 val.setObjectName(f"pg_card_{k.get('key')}")
+                if k.get("kind") == "due" and due_tone(item.get(k.get("key"))):
+                    val.setStyleSheet(f"color: {due_tone(item.get(k.get('key')))}; font-weight: 600;")
                 line.addWidget(lab)
                 line.addStretch(1)
                 line.addWidget(val)
@@ -578,7 +601,7 @@ class Cards(BlockView):
                 b = QPushButton(text)
                 b.setObjectName(f"pg_card_{a}")
                 values = {"running": bool(item.get("running"))} if a == "timer.toggle" else None
-                rid, name, n = item.get("id"), str(item.get("title") or ""), item.get("presses")
+                rid, name, n = item.get("id"), str(item.get("title") or ""), item.get(COUNT_KEY.get(a, ""))
                 b.clicked.connect(lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n))
                 row.addWidget(b)
             if self.data.get("edit"):
@@ -689,6 +712,8 @@ class DetailDialog(QDialog):
                 v = r.get(k.get("key"))
                 cell = plain("" if v is None else fmt_value(k.get("kind", "text"), v, cur), wrap=False)
                 cell.setObjectName(f"pg_detail_{k.get('key')}")
+                if k.get("kind") == "due" and due_tone(v) and not r.get("done"):
+                    cell.setStyleSheet(f"color: {due_tone(v)};")
                 grid.addWidget(cell, i, c)
             if r.get("id") is None:
                 continue
@@ -700,7 +725,7 @@ class DetailDialog(QDialog):
                 grid.addWidget(b, i, col)
                 col += 1
             for a in acts:
-                b = QPushButton(action_text(a) if a.endswith(".delete") else a.split(".")[-1].capitalize())
+                b = QPushButton(action_text(a))
                 b.setObjectName(f"pg_detail_{a}")
                 b.clicked.connect(lambda _=False, a=a, rr=r: self._row_action(a, rr))
                 grid.addWidget(b, i, col)

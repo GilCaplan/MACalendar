@@ -26,6 +26,7 @@ The `todo.*` actions a description may name use the existing /todos routes.
 from __future__ import annotations
 
 import datetime
+import json
 import re
 import time
 
@@ -139,13 +140,30 @@ def _coursework(db, source: str, limit: int) -> list[dict]:
     """Courses with their open assignments counted, or every open assignment
     with its course's name, soonest due first (no date last)."""
     courses = db.get_courses()
-    open_by = {c["id"]: [a for a in db.get_assignments(c["id"]) if not a.get("completed")] for c in courses}
+    every = {c["id"]: db.get_assignments(c["id"]) for c in courses}
+    open_by = {cid: [a for a in got if not a.get("completed")] for cid, got in every.items()}
     if source == "courses":
-        return [_item({**c, "title": c.get("name"), "open": len(open_by[c["id"]])}, "courses")
+        return [_item({**c, "title": c.get("name"), "open": len(open_by[c["id"]]),
+                       "done": len(every[c["id"]]) - len(open_by[c["id"]]),
+                       "partners": _partners(c.get("partners"))}, "courses")
                 for c in courses[:limit]]
-    out = [_item({**a, "course": c.get("name")}, "assignments") for c in courses for a in open_by[c["id"]]]
+    out = [_item({**a, "course": c.get("name"), "on_calendar": _on_calendar(a)}, "assignments")
+           for c in courses for a in open_by[c["id"]]]
     out.sort(key=lambda a: (not a.get("due_date"), a.get("due_date") or "", a["id"]))
     return out[:limit]
+
+
+def _partners(v) -> list[str]:
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            v = []
+    return [str(x) for x in v if str(x).strip()] if isinstance(v, list) else []
+
+
+def _on_calendar(a: dict) -> str:
+    return "On the calendar" if a.get("calendar_event_id") is not None else ""
 
 
 def _minutes(start: str, end: str) -> int:
@@ -219,7 +237,11 @@ def _item(full: dict, source: str) -> dict:
     out["running"] = bool(full.get("running"))
     out["as_of"] = round(time.time(), 1)
     if source in ITEM_FIELDS:                # what its Edit dialog starts from
-        out["settings"] = {k: full.get(k) for k in ITEM_FIELDS[source]["fields"]}
+        out["settings"] = {k: ", ".join(_partners(full.get(k))) if t == "list" else full.get(k)
+                           for k, (t, _lab, _ch) in ITEM_FIELDS[source]["fields"].items()}
+    for k, (kind, _lab) in SOURCE_KEYS[source].items():
+        if isinstance(out.get(k), list):     # a list shows as its names
+            out[k] = " \u00b7 ".join(str(x) for x in out[k])
     return out
 
 
@@ -368,6 +390,13 @@ def _detail(db, source: str, item_id, name: str) -> dict:
                  "settings": {"pressed_at": _clock(x.get("pressed_at")), "delta": x.get("delta"),
                               "label": str(x.get("label") or "")}}
                 for x in reversed(db.get_counter_presses(item_id))]
+    elif source == "courses":
+        rows = [{"id": a["id"], "title": str(a.get("title") or ""), "due_date": str(a.get("due_date") or ""),
+                 "done": "Done" if a.get("completed") else "", "on_calendar": _on_calendar(a),
+                 "settings": {"title": str(a.get("title") or ""), "due_date": str(a.get("due_date") or "")}}
+                for a in db.get_assignments(item_id)]
+        return {"label": label, "rows": rows[:500], "currency": "", **_row_meta(source, name),
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     elif name == "payouts":
         rows = [{"id": x["id"], "at": _clock(x.get("payout_at")), "amount": x.get("amount"),
                  "note": str(x.get("note") or ""),
@@ -385,15 +414,22 @@ def _detail(db, source: str, item_id, name: str) -> dict:
                       else db.get_counters(include_archived=True)) if x["id"] == item_id), "")
     out = {"label": label, "rows": rows[:500], "currency": currency,
            "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    return {**out, **_row_meta(source, name)}
+
+
+def _row_meta(source: str, name: str) -> dict:
+    """What a detail list's rows may do (spec.DETAIL_ROWS), drawn by the renderer."""
     can = DETAIL_ROWS.get(source, {}).get(name)
-    if can:                                  # what its rows may do, drawn by the renderer
-        if "add" in can:
-            out["add"] = {"action": can["add"][0], "inputs": [
-                {"key": k, "type": t, "label": lab} for k, t, lab in can["add"][1]]}
-        if "edit" in can:
-            out["edit"] = {"save": can["edit"][0], "fields": [
-                {"key": k, "type": t, "label": lab, "choices": list(ch)} for k, (t, lab, ch) in can["edit"][1].items()]}
-        out["row_actions"] = [a for a in (can.get("split"), can.get("delete")) if a]
+    if not can:
+        return {}
+    out: dict = {}
+    if "add" in can:
+        out["add"] = {"action": can["add"][0], "inputs": [
+            {"key": k, "type": t, "label": lab} for k, t, lab in can["add"][1]]}
+    if "edit" in can:
+        out["edit"] = {"save": can["edit"][0], "fields": [
+            {"key": k, "type": t, "label": lab, "choices": list(ch)} for k, (t, lab, ch) in can["edit"][1].items()]}
+    out["row_actions"] = [a for a in (*can.get("actions", ()), can.get("split"), can.get("delete")) if a]
     return out
 
 
@@ -729,7 +765,7 @@ def register(app) -> None:
         if b.type == "cards":                          # one item's detail list
             body = _body()
             item, name = str(body.get("item") or ""), str(body.get("detail") or "")
-            numeric = b.source in ("timers", "counters")
+            numeric = b.source in ("timers", "counters", "courses")
             if name not in b.details or not (item.isdigit() if numeric else re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", item)):
                 return _err("that card has no such detail")
             return jsonify(_detail(get_db(), b.source, int(item) if numeric else item, name))
