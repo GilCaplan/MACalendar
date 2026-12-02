@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from urllib.parse import quote
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -44,11 +45,20 @@ class CustomTabs(QObject):
         self._client = client or TabClient(getattr(window, "_config", None))
         self._sync = sync
         self._tabs: dict[str, dict] = {}       # name -> {label, icon}
+        #: every one of the person's tabs from the last listing, hidden ones
+        #: too: (name, label, visible), for Settings ▸ Tabs
+        self.listed: list[tuple[str, str, bool]] = []
         self._listed.connect(self._apply)
 
     def modes(self) -> list[tuple[str, str]]:
         """(label, name) per custom tab, for the window's mode list."""
         return [(t["label"], n) for n, t in self._tabs.items()]
+
+    def set_visible(self, name: str, on: bool) -> None:
+        """Show or hide one of the person's tabs (on the hub, so every device
+        follows), then list again."""
+        self._client.call("PATCH", f"/tabs/{quote(name, safe='')}/visible", {"visible": bool(on)})
+        self.refresh()
 
     def refresh(self) -> None:
         if self._sync:
@@ -71,9 +81,13 @@ class CustomTabs(QObject):
         # screen ("Tasks (described)"), never in its place; a user's tab never
         # takes a name a built-in panel already has.
         want = {}
+        self.listed = [(str(t["name"]), str(t.get("label") or t["name"]), t.get("visible") is not False)
+                       for t in tabs if isinstance(t, dict) and t.get("name") and not t.get("builtin")]
         for t in tabs:
             if not isinstance(t, dict) or not t.get("name"):
                 continue
+            if t.get("visible") is False:
+                continue                       # switched off in Settings ▸ Tabs
             if t.get("builtin") and t["name"] in catalog.RETIRED:
                 continue                       # it IS the built-in's own panel now, no twin
             key = t["name"] + DESCRIBED if t.get("builtin") else t["name"]

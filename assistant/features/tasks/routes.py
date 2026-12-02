@@ -10,7 +10,9 @@ its name.
 | `GET/POST /todos` | the list, and create (idempotent on `client_token`) |
 | `PATCH/DELETE /todos/<id>` | edit one; `PATCH /todos/<id>/toggle` ticks it off |
 | `PUT/DELETE /todos/<id>/link` `POST /todos/<id>/event` | link it to an event (one thing), unlink it, or put it on the calendar linked |
-| `POST /todos/sync` `POST /todos/reorder` `DELETE /todos/completed` | the bulk operations |
+| `GET/POST /todos/<id>/subtasks` `PATCH/DELETE /todos/<id>/subtasks/<sid>` | a task's steps: list, add, rename or tick, delete |
+| `GET/POST /todos/<id>/attachments` `GET/DELETE /todos/<id>/attachments/<fid>` | a task's files, kept on the hub (`attachments.py`) |
+| `POST /todos/sync` `DELETE /todos/synced` `POST /todos/reorder` `DELETE /todos/completed` | the bulk operations |
 | `GET/POST /tags` `DELETE /tags/<name>` | the tag palette |
 | `GET /tags/rules` | the classifier AS DATA, so the phone can tag offline |
 | `GET/POST /tags/suggestion*` | mined new-tag proposals and their verdicts |
@@ -26,10 +28,12 @@ one — see the ordering note in its docstring for why that matters.
 from __future__ import annotations
 
 import logging
+import os
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 
 from assistant.api.server import create_todo_from_body
+from assistant.features.tasks import attachments
 from assistant.users import sharing
 
 logger = logging.getLogger(__name__)
@@ -103,6 +107,7 @@ def todo_update(todo_id: int):
         return jsonify({"error": "Task changed on the Mac since you edited it",
                         "code": 409, "current": sharing.present(todo)}), 409
 
+    data.pop("attachments", None)             # only the attachment routes write the file list
     db.update_todo(rid, **data)
     return jsonify({"id": todo_id})
 
@@ -128,7 +133,9 @@ def todo_delete(todo_id: int):
     db, rid = sharing.for_request(todo_id, edit=True)
     if db.get_todo(rid) is None:
         return jsonify({"error": "Todo not found", "code": 404}), 404
+    db.delete_subtasks_for_todo(rid)          # its steps go with it
     db.delete_todo(rid)
+    attachments.remove_all(rid)               # and its files
     return jsonify({"deleted": todo_id})
 
 
@@ -173,13 +180,158 @@ def todo_to_event(todo_id: int):
                     "todo": sharing.present(db.get_todo(rid))}), 201
 
 
+# ------------------------------------------------------------------
+# Subtasks: a task's steps, always addressed through their task, so the
+# task's owner (and whether this viewer may edit it) is checked first
+# ------------------------------------------------------------------
+
+SUBTASK_TITLE_MAX = 200
+
+
+def _subtask_title(data: dict):
+    title = " ".join(str(data.get("title") or "").split())[:SUBTASK_TITLE_MAX]
+    return title or None
+
+
+@blueprint.get("/todos/<int:todo_id>/subtasks")
+def subtasks_list(todo_id: int):
+    db, rid = sharing.for_request(todo_id)
+    if db.get_todo(rid) is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    return jsonify([{"id": s["id"], "title": s["title"], "completed": int(s["completed"] or 0),
+                     "position": s["position"]} for s in db.get_subtasks(rid)])
+
+
+@blueprint.post("/todos/<int:todo_id>/subtasks")
+def subtask_create(todo_id: int):
+    title = _subtask_title(request.get_json(silent=True) or {})
+    if title is None:
+        return jsonify({"error": "A step needs a title", "code": 400}), 400
+    db, rid = sharing.for_request(todo_id, edit=True)
+    if db.get_todo(rid) is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    return jsonify({"id": db.create_subtask(rid, title)}), 201
+
+
+def _own_subtask(todo_id: int, subtask_id: int):
+    """(db, the step) when the step belongs to that task, else (db, None)."""
+    db, rid = sharing.for_request(todo_id, edit=True)
+    step = next((s for s in db.get_subtasks(rid) if s["id"] == subtask_id), None)
+    return db, step
+
+
+@blueprint.patch("/todos/<int:todo_id>/subtasks/<int:subtask_id>")
+def subtask_update(todo_id: int, subtask_id: int):
+    """Rename (`title`) or tick (`completed` true/false; `toggle` true flips it)."""
+    data = request.get_json(silent=True) or {}
+    db, step = _own_subtask(todo_id, subtask_id)
+    if step is None:
+        return jsonify({"error": "Step not found", "code": 404}), 404
+    fields: dict = {}
+    if "title" in data:
+        title = _subtask_title(data)
+        if title is None:
+            return jsonify({"error": "A step needs a title", "code": 400}), 400
+        fields["title"] = title
+    if data.get("toggle") is True:
+        fields["completed"] = 0 if step["completed"] else 1
+    elif "completed" in data:
+        if not isinstance(data["completed"], (bool, int)):
+            return jsonify({"error": "completed is true or false", "code": 400}), 400
+        fields["completed"] = 1 if data["completed"] else 0
+    if not fields:
+        return jsonify({"error": "Nothing to change", "code": 400}), 400
+    db.update_subtask(subtask_id, **fields)
+    return jsonify({"id": subtask_id, **fields})
+
+
+@blueprint.delete("/todos/<int:todo_id>/subtasks/<int:subtask_id>")
+def subtask_delete(todo_id: int, subtask_id: int):
+    db, step = _own_subtask(todo_id, subtask_id)
+    if step is None:
+        return jsonify({"error": "Step not found", "code": 404}), 404
+    db.delete_subtask(subtask_id)
+    return jsonify({"deleted": subtask_id})
+
+
+# ------------------------------------------------------------------
+# Attachments: a task's files, kept on the hub; a file is named in a request
+# only by the id this server made for it, checked against the task's list
+# ------------------------------------------------------------------
+
+@blueprint.get("/todos/<int:todo_id>/attachments")
+def attachments_list(todo_id: int):
+    db, rid = sharing.for_request(todo_id)
+    todo = db.get_todo(rid)
+    if todo is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    return jsonify({"files": attachments.listed(todo), "copies": attachments.mode(),
+                    "max_bytes": attachments.MAX_FILE_BYTES})
+
+
+@blueprint.post("/todos/<int:todo_id>/attachments")
+def attachment_add(todo_id: int):
+    """multipart field `file`; its name is cleaned, its bytes capped."""
+    f = request.files.get("file")
+    if f is None:
+        return jsonify({"error": "Send the file as multipart field 'file'", "code": 400}), 400
+    db, rid = sharing.for_request(todo_id, edit=True)
+    todo = db.get_todo(rid)
+    if todo is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    try:
+        entry = attachments.add(db, todo, f.filename, f.stream)
+    except attachments.TooLarge as e:
+        return jsonify({"error": str(e), "code": 413}), 413
+    except attachments.AttachmentError as e:
+        return jsonify({"error": str(e), "code": 400}), 400
+    return jsonify(entry), 201
+
+
+def _attachment(todo_id: int, file_id: str, edit: bool = False):
+    db, rid = sharing.for_request(todo_id, edit=edit)
+    todo = db.get_todo(rid)
+    entry = next((a for a in attachments.listed(todo) if a["id"] == file_id), None) if todo else None
+    return db, todo, entry
+
+
+@blueprint.get("/todos/<int:todo_id>/attachments/<file_id>")
+def attachment_get(todo_id: int, file_id: str):
+    """The bytes, always as a download (never rendered by a browser)."""
+    _db, todo, entry = _attachment(todo_id, file_id)
+    path = attachments.path_of(todo["id"], file_id) if entry else ""
+    if not entry or not path or not os.path.isfile(path):
+        return jsonify({"error": "File not found", "code": 404}), 404
+    resp = send_file(path, mimetype="application/octet-stream", as_attachment=True,
+                     download_name=entry["name"], max_age=0)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@blueprint.delete("/todos/<int:todo_id>/attachments/<file_id>")
+def attachment_delete(todo_id: int, file_id: str):
+    db, todo, entry = _attachment(todo_id, file_id, edit=True)
+    if not entry or not attachments.remove(db, todo, file_id):
+        return jsonify({"error": "File not found", "code": 404}), 404
+    return jsonify({"deleted": file_id})
+
+
 @blueprint.post("/todos/sync")
 def todos_sync():
     data = request.get_json(silent=True) or {}
     list_name = data.get("list_name", "today")
+    if list_name not in ("today", "general"):
+        return jsonify({"error": "list_name is today or general", "code": 400}), 400
     db = get_db()
     count = db.sync_calendar_to_todos(list_name=list_name)
     return jsonify({"synced": count, "list": list_name})
+
+
+@blueprint.delete("/todos/synced")
+def todos_clear_synced():
+    """Take the to-dos the calendar sync made off every list (the old Tasks
+    tab's "Clear synced tasks"); ones typed by hand stay."""
+    return jsonify({"deleted": get_db().delete_todos_by_source("calendar_sync")})
 
 
 @blueprint.post("/todos/reorder")
@@ -191,6 +343,24 @@ def todos_reorder():
         return jsonify({"error": "Missing 'list' or 'ids'", "code": 400}), 400
     db = get_db()
     db.reorder_todos(list_name, [int(i) for i in ids])
+    return jsonify({"ok": True})
+
+
+@blueprint.post("/todos/<int:todo_id>/move")
+def todo_move(todo_id: int):
+    """One place up (`by` -1) or down (1) among the open to-dos of its list."""
+    by = (request.get_json(silent=True) or {}).get("by")
+    if by not in (-1, 1):
+        return jsonify({"error": "by is -1 or 1", "code": 400}), 400
+    db, rid = sharing.for_request(todo_id, edit=True)
+    todo = db.get_todo(rid)
+    if todo is None:
+        return jsonify({"error": "Todo not found", "code": 404}), 404
+    ids = [t["id"] for t in db.get_todos(list_name=todo.get("list"))]
+    i = ids.index(rid)
+    j = min(max(i + by, 0), len(ids) - 1)
+    ids[i], ids[j] = ids[j], ids[i]
+    db.reorder_todos(todo.get("list"), ids)
     return jsonify({"ok": True})
 
 

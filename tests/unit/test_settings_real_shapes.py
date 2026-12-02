@@ -507,6 +507,45 @@ def test_settings_tabs_has_an_account_switch_that_hides_the_tab(
     assert window._view_btn_account.visible is False
 
 
+def test_settings_tabs_lists_the_persons_own_tabs_by_itself(
+        app, real_config, odd_categories, monkeypatch):
+    """Gil, 2026-12-02: the Tabs list "should auto get updated with new
+    tabs". Each of the person's tabs has a switch; unticking one + Save asks
+    the hub to hide it, and an untouched one is left alone."""
+    cfg, cfg_file = real_config
+    monkeypatch.setattr(config_store, "CONFIG_PATH", str(cfg_file))
+    monkeypatch.setenv("MACALENDAR_CONFIG", str(cfg_file))
+
+    class _Tabs:
+        listed = [("plants", "Plants", True), ("books", "Books", False)]
+        switched: list = []
+
+        def set_visible(self, name, on):
+            self.switched.append((name, on))
+
+    window = _Window(cfg)
+    window._custom_tabs = _Tabs()
+    failures: list = []
+    seen: dict = {}
+
+    def interact(dlg):
+        plants = dlg.findChild(QCheckBox, "tab_cb_custom_plants")
+        books = dlg.findChild(QCheckBox, "tab_cb_custom_books")
+        seen["labels"] = (plants.text(), books.text())
+        seen["before"] = (plants.isChecked(), books.isChecked())
+        _click(plants)
+        QTest.mouseClick(dlg.save_button, Qt.MouseButton.LeftButton)
+
+    _drive(interact, failures)
+    open_settings(window)
+    if failures:
+        raise failures[0]
+
+    assert seen["labels"] == ("Show Plants tab", "Show Books tab")
+    assert seen["before"] == (True, False)
+    assert window._custom_tabs.switched == [("plants", False)]
+
+
 def test_emoji_in_titles_is_one_setting_in_two_places(app, real_config, odd_categories, monkeypatch):
     """TASKS 51: Gil asked for the switch under Easter egg AND under
     Assistant. Two combos, one value: changing either moves the other, and

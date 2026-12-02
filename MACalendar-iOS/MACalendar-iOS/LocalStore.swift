@@ -323,13 +323,10 @@ class LocalStore: ObservableObject {
         holidays = (try? d.decode([Holiday].self,       from: Data(contentsOf: url("mc_holidays.json")))) ?? []
         holy     = (try? d.decode(HolyWindowsCache.self, from: Data(contentsOf: url("mc_holy_windows.json")))) ?? HolyWindowsCache()
         digests  = (try? d.decode([DayDigest].self,     from: Data(contentsOf: url("mc_digests.json"))))  ?? []
-        timers   = (try? d.decode([WorkTimer].self,     from: Data(contentsOf: url("mc_timers.json"))))   ?? []
-        counters = (try? d.decode([TallyCounter].self,  from: Data(contentsOf: url("mc_counters.json")))) ?? []
         pending  = (try? d.decode([PendingChange].self, from: Data(contentsOf: url("mc_pending.json"))))  ?? []
         pendingCount = pending.count
         // Prevent temp-ID collisions after a restart: start below the lowest existing negative ID.
-        let negIDs = (events.map { $0.id } + todos.map { $0.id } + timers.map { $0.id }
-                      + counters.map { $0.id }).filter { $0 < 0 }
+        let negIDs = (events.map { $0.id } + todos.map { $0.id }).filter { $0 < 0 }
         nextTemp = (negIDs.min().map { $0 - 1 }) ?? -1
         sweepLive(atLaunch: true)
         loadVoice()
@@ -401,8 +398,7 @@ class LocalStore: ObservableObject {
     /// taking it costs a retain rather than a copy.
     private func scheduleCacheWrite() {
         let snapshot = CacheSnapshot(events: events, todos: todos, tags: tags,
-                                     holidays: holidays, holy: holy, digests: digests,
-                                     timers: timers, counters: counters, dir: dir)
+                                     holidays: holidays, holy: holy, digests: digests, dir: dir)
         cacheFlush?.cancel()
         cacheFlush = Task.detached(priority: .utility) {
             // Long enough to swallow a burst of taps, short enough that
@@ -425,8 +421,6 @@ class LocalStore: ObservableObject {
         let holidays: [Holiday]
         let holy: HolyWindowsCache
         let digests: [DayDigest]
-        let timers: [WorkTimer]
-        let counters: [TallyCounter]
         let dir: URL
 
         /// Atomic: the background write and `flushCachesNow` (on the app going
@@ -440,8 +434,6 @@ class LocalStore: ObservableObject {
             try? e.encode(holidays).write(to: dir.appendingPathComponent("mc_holidays.json"), options: .atomic)
             try? e.encode(holy).write(to:     dir.appendingPathComponent("mc_holy_windows.json"), options: .atomic)
             try? e.encode(digests).write(to:  dir.appendingPathComponent("mc_digests.json"), options: .atomic)
-            try? e.encode(timers).write(to:   dir.appendingPathComponent("mc_timers.json"), options: .atomic)
-            try? e.encode(counters).write(to: dir.appendingPathComponent("mc_counters.json"), options: .atomic)
         }
     }
 
@@ -450,221 +442,14 @@ class LocalStore: ObservableObject {
     func flushCachesNow() {
         cacheFlush?.cancel()
         CacheSnapshot(events: events, todos: todos, tags: tags, holidays: holidays,
-                      holy: holy, digests: digests, timers: timers, counters: counters,
-                      dir: dir).write()
-    }
-
-    // MARK: - Timers and counters, offline
-
-    /// The Timer tab was the ONLY surface with no cache at all.
-    ///
-    /// `APIClient.timers()`/`counters()` were the only reads in the app that
-    /// did not fall back to this store, so away from the Mac the tab had
-    /// nothing to draw — and tapping ＋ queued the press correctly while the
-    /// screen showed no count to increment, which reads as "the button is
-    /// broken". Queueing the write was never enough on its own: a surface with
-    /// no local state has nothing to apply it to.
-    @Published var timers: [WorkTimer] = []
-    @Published var counters: [TallyCounter] = []
-
-    /// Merge rather than replace.
-    ///
-    /// The app normally fetches `archived=false`, so a wholesale replace meant
-    /// the cache only ever held UNARCHIVED rows — and "Show archived" offline
-    /// filtered a list that had never contained one, so the switch appeared to
-    /// do nothing. Merging by id keeps an archived row once it has been seen,
-    /// and the fresh copy still wins for anything in this answer.
-    ///
-    /// But merge-only never let go: a timer archived or deleted ON THE MAC
-    /// stayed active in this copy and came back every time the phone was
-    /// offline. So a WHOLE list (`listed`) also settles what it left out —
-    /// gone from the active list means archived (or deleted; the archived
-    /// list will tell), gone from the full list means deleted. Placeholder
-    /// rows and rows with a write still queued are this phone's news, and
-    /// are kept as they are.
-    enum Listed { case active, all }
-
-    func cacheTimers(_ fresh: [WorkTimer], listed: Listed? = nil) {
-        var byID = Dictionary(timers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for t in fresh { byID[t.id] = t }
-        if let listed {
-            let seen = Set(fresh.map(\.id))
-            for (id, t) in byID where id > 0 && !seen.contains(id) && !hasQueuedWrite("/timers", id) {
-                switch listed {
-                case .active: if t.archived == 0 { byID[id]?.archived = 1 }
-                case .all: byID[id] = nil
-                }
-            }
-        }
-        timers = byID.values.sorted { $0.id < $1.id }
-        persist()
-    }
-
-    func cacheCounters(_ fresh: [TallyCounter], listed: Listed? = nil) {
-        var byID = Dictionary(counters.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        // A counter with a press or cash-out still waiting to replay keeps the
-        // row the tap made. The Mac's copy predates that write, so taking it
-        // put the count back to 12 under a cash-out that had not landed yet.
-        for c in fresh where byID[c.id] == nil || !hasQueuedWrite("/counters", c.id) { byID[c.id] = c }
-        if let listed {
-            let seen = Set(fresh.map(\.id))
-            for (id, c) in byID where id > 0 && !seen.contains(id) && !hasQueuedWrite("/counters", id) {
-                switch listed {
-                case .active: if c.archived == 0 { byID[id]?.archived = 1 }
-                case .all: byID[id] = nil
-                }
-            }
-        }
-        counters = byID.values.sorted { $0.id < $1.id }
-        persist()
-    }
-
-    /// The Mac's row, unless a write to it is still queued: then the cached one
-    /// the tap made, which is newer. See `cacheCounters`.
-    func preferQueued(_ fresh: [TallyCounter]) -> [TallyCounter] {
-        fresh.map { f in
-            hasQueuedWrite("/counters", f.id) ? (counters.first(where: { $0.id == f.id }) ?? f) : f
-        }
+                      holy: holy, digests: digests, dir: dir).write()
     }
 
     /// A write for `<collection>/<id>` (or below it) still waiting to replay.
-    /// Whole segments only: `/timers/1` must not match `/timers/12`.
+    /// Whole segments only: `/todos/1` must not match `/todos/12`.
     func hasQueuedWrite(_ collection: String, _ id: Int) -> Bool {
         let path = "\(collection)/\(id)"
         return pending.contains { $0.path == path || $0.path.hasPrefix(path + "/") || $0.path.hasPrefix(path + "?") }
-    }
-
-    /// Start a timer in the cache, so the clock runs from the moment of the tap.
-    ///
-    /// The same gap `bumpCounter` closed, on the surface where it shows most:
-    /// starting a timer offline queued the write correctly, but the cached
-    /// timer still said `running: nil`, so the row sat at 00:00 next to a
-    /// timer the user had just started. `TimerRow.liveSeconds` reads
-    /// `running.startedAt`; with no session there is nothing for the
-    /// once-a-second tick to count from.
-    ///
-    /// `id: 0` marks it as ours: the Mac assigns the real session id when the
-    /// queued start replays, and its answer replaces this wholesale.
-    func startTimerLocally(_ id: Int, at when: Date = Date()) {
-        guard let i = timers.firstIndex(where: { $0.id == id }), timers[i].running == nil else { return }
-        let stamp = ISO8601DateFormatter().string(from: when)
-        timers[i].running = TimerSession(
-            id: 0, title: timers[i].title, startTime: stamp, endTime: nil,
-            notes: "", seconds: 0, running: true,
-            startEpoch: when.timeIntervalSince1970, endEpoch: nil)
-        persist()
-    }
-
-    /// Stop it, and fold the elapsed time into the totals the row displays.
-    func stopTimerLocally(_ id: Int, at when: Date = Date()) {
-        guard let i = timers.firstIndex(where: { $0.id == id }),
-              let session = timers[i].running else { return }
-        let started = session.startEpoch
-            ?? ISO8601DateFormatter().date(from: session.startTime)?.timeIntervalSince1970
-            ?? when.timeIntervalSince1970
-        let elapsed = max(0, when.timeIntervalSince1970 - started)
-        timers[i].running = nil
-        timers[i].totalSeconds += elapsed
-        timers[i].todaySeconds += elapsed
-        timers[i].sessionCount += 1
-        timers[i].earnings = ((timers[i].totalSeconds / 3600) * timers[i].hourlyRate * 100).rounded() / 100
-        persist()
-    }
-
-    /// Archive / unarchive or delete in the cache at the tap, like the start
-    /// and the press above. They used to wait for the Mac's answer and a full
-    /// reload, which over the tailnet is seconds, and with the Mac away the
-    /// row never moved at all while the write sat in the queue (Gil,
-    /// 2026-10-19: "Archive on timer tab either slow or not working").
-    /// A timer made while the Mac cannot hear, under a placeholder id, so it
-    /// is on the tab at once — and on a phone with no Mac at all, ever (Gil,
-    /// 2026-10-19: "I also made a new timer and it didn't save on tab"). The
-    /// queued create carries the placeholder as `_temp_id`, and the Mac's id
-    /// replaces it when it replays (`remapTemporaryID`).
-    func insertTimer(title: String, hourlyRate: Double, color: String, currency: String,
-                     maxSessionMinutes: Int, direction: String? = nil) -> WorkTimer {
-        let t = WorkTimer(id: nextTemp, title: title, hourlyRate: hourlyRate, color: color,
-                          currency: currency, timerType: "work", maxSessionMinutes: maxSessionMinutes,
-                          archived: 0, running: nil, totalSeconds: 0, todaySeconds: 0,
-                          sessionCount: 0, earnings: 0, direction: direction)
-        nextTemp -= 1
-        timers.append(t)
-        persist()
-        return t
-    }
-
-    func insertCounter(title: String, pricePerUnit: Double, currency: String, color: String,
-                       direction: String? = nil) -> TallyCounter {
-        let c = TallyCounter(id: nextTemp, title: title, pricePerUnit: pricePerUnit, currency: currency,
-                             color: color, archived: 0, count: 0, totalCount: 0, todayCount: 0, payout: 0,
-                             direction: direction)
-        nextTemp -= 1
-        counters.append(c)
-        persist()
-        return c
-    }
-
-    func setTimerArchived(_ id: Int, _ archived: Bool) {
-        guard let i = timers.firstIndex(where: { $0.id == id }) else { return }
-        timers[i].archived = archived ? 1 : 0
-        persist()
-    }
-
-    func setCounterArchived(_ id: Int, _ archived: Bool) {
-        guard let i = counters.firstIndex(where: { $0.id == id }) else { return }
-        counters[i].archived = archived ? 1 : 0
-        persist()
-    }
-
-    func removeTimer(_ id: Int) {
-        timers.removeAll { $0.id == id }
-        persist()
-    }
-
-    func removeCounter(_ id: Int) {
-        counters.removeAll { $0.id == id }
-        persist()
-    }
-
-    func allTimers(includeArchived: Bool = false) -> [WorkTimer] {
-        includeArchived ? timers : timers.filter { $0.archived == 0 }
-    }
-
-    func allCounters(includeArchived: Bool = false) -> [TallyCounter] {
-        includeArchived ? counters : counters.filter { $0.archived == 0 }
-    }
-
-    /// Apply a press to the cached counter, so ＋ moves the number immediately
-    /// whether or not the Mac is there.
-    ///
-    /// This is a PREVIEW, not a second source of truth: the queued press
-    /// carries its own `pressed_at`, and when it replays the Mac recomputes
-    /// every total from the presses it holds. Its answer is the one that
-    /// lands. `payout` MOVES by this press's worth rather than being
-    /// recomputed as `count × price_per_unit`: a press made on the Mac at its
-    /// own amount (5 instead of the usual 7.5) is already inside the Mac's
-    /// figure, and recomputing would wipe it out.
-    ///
-    /// `amount` is a press at its own price (the `+₪` button), signed by the
-    /// delta the way `db.counter_press_amount` signs it; nil is the usual price.
-    func bumpCounter(_ id: Int, delta: Int, amount: Double? = nil) {
-        guard let i = counters.firstIndex(where: { $0.id == id }) else { return }
-        counters[i].count += delta
-        counters[i].totalCount += delta
-        counters[i].todayCount += delta
-        let worth = amount.map { delta >= 0 ? $0 : -$0 } ?? Double(delta) * counters[i].pricePerUnit
-        counters[i].payout = ((counters[i].payout + worth) * 100).rounded() / 100
-        persist()
-    }
-
-    /// Cash-out, on screen at the tap: the open cycle closes, so its count and
-    /// what it owes go to zero. Today's and all-time counts are history and
-    /// stay. The Mac's answer replaces this when it comes.
-    func cashOutCounter(_ id: Int) {
-        guard let i = counters.firstIndex(where: { $0.id == id }) else { return }
-        counters[i].count = 0
-        counters[i].payout = 0
-        persist()
     }
 
     // MARK: - Holidays (the Hebrew calendar, offline)
@@ -1627,19 +1412,6 @@ class LocalStore: ObservableObject {
         }
         for (i, t) in todos.enumerated() where t.id == tempID { todos[i].id = realID }
         for (i, e) in events.enumerated() where e.id == tempID { events[i].id = realID }
-        // Timers and counters made offline. A fetch can land the Mac's row
-        // before this runs; then the placeholder simply goes, so one id is
-        // never held by two rows.
-        if timers.contains(where: { $0.id == realID }) {
-            timers.removeAll { $0.id == tempID }
-        } else {
-            for (i, t) in timers.enumerated() where t.id == tempID { timers[i].id = realID }
-        }
-        if counters.contains(where: { $0.id == realID }) {
-            counters.removeAll { $0.id == tempID }
-        } else {
-            for (i, c) in counters.enumerated() where c.id == tempID { counters[i].id = realID }
-        }
         // Flashcards keeps its own cache too (a set or card made on the train).
         FlashcardStore.shared.remapTemporaryID(tempID, to: realID)
         persist()

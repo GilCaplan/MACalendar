@@ -519,6 +519,8 @@ struct JudeView: View {
                 }
                 .padding(16)
             }
+            // Dragging the conversation puts the keyboard away, as Messages does.
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.turns.last?.answer) { _ in
                 withAnimation { proxy.scrollTo(chat.turns.last?.id, anchor: .bottom) }
             }

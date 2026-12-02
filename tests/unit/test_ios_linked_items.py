@@ -34,9 +34,7 @@ def test_every_title_surface_carries_the_done_mark():
 
 
 def test_a_task_opens_its_event():
-    row = _read("Features/Tasks/TaskRowView.swift")
-    assert 'Label("Open Event", systemImage: "calendar")' in row
-    assert "CalendarNavigator.shared.open(eventId: eventId)" in row
+    # the described Tasks card names its event (title, day); Calendar opens one by id
     tab = _read("Features/Calendar/CalendarTabView.swift")
     assert ".onReceive(nav.$openEventId)" in tab and ".sheet(item: $openedEvent)" in tab
 
@@ -47,6 +45,7 @@ def test_an_event_shows_its_todo_after_saving_and_cancel_goes_nowhere():
     assert 'Button("Cancel") { showTodoAfter = nil; dismiss() }' in editor
     assert "errorMessage = nil; showTodoAfter = nil" in editor
     assert "TaskFocus.shared.todoId = t" in editor
-    tasks = _read("Features/Tasks/TasksView.swift")
-    assert "ScrollViewReader { proxy in" in tasks and "proxy.scrollTo(id, anchor: .center)" in tasks
-    assert ".onReceive(TaskFocus.shared.$todoId)" in tasks and ".id(todo.id)" in tasks
+    tasks = _read("Features/Playground/PlaygroundTabView.swift")
+    assert "ScrollViewReader { proxy in" in tasks and 'proxy.scrollTo("item-\\(id)", anchor: .center)' in tasks
+    assert ".onReceive(TaskFocus.shared.$todoId)" in tasks
+    assert '.id("item-\\(item["id"].string)")' in _read("Features/Playground/PlaygroundBlocks.swift")

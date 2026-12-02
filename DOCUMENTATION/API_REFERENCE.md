@@ -248,7 +248,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 
 | Method | Path | What it does |
 |---|---|---|
-| `GET` | `/tabs` |  |
+| `GET` | `/tabs` | Every tab of the person's, each with `visible`: a hidden tab is |
 | `DELETE` | `/tabs/<name>` |  |
 | `GET` | `/tabs/<name>` |  |
 | `PUT` | `/tabs/<name>` |  |
@@ -258,6 +258,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/tabs/<name>/rows/<row_id>` |  |
 | `PATCH` | `/tabs/<name>/rows/<row_id>` |  |
 | `GET` | `/tabs/<name>/view` |  |
+| `PATCH` | `/tabs/<name>/visible` | Show or hide one of the person's tabs, in the same `features:` map |
 | `POST` | `/tabs/preview` |  |
 
 ## /sync
@@ -447,13 +448,23 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/todos` | Create a task. Idempotent on `client_token` — a repeat returns 200 + the existing id. |
 | `DELETE` | `/todos/<int:todo_id>` |  |
 | `PATCH` | `/todos/<int:todo_id>` |  |
+| `GET` | `/todos/<int:todo_id>/attachments` |  |
+| `POST` | `/todos/<int:todo_id>/attachments` | multipart field `file`; its name is cleaned, its bytes capped. |
+| `DELETE` | `/todos/<int:todo_id>/attachments/<file_id>` |  |
+| `GET` | `/todos/<int:todo_id>/attachments/<file_id>` | The bytes, always as a download (never rendered by a browser). |
 | `POST` | `/todos/<int:todo_id>/event` | Put this to-do on the calendar as its linked event — on `date` (else its |
 | `DELETE` | `/todos/<int:todo_id>/link` |  |
 | `PUT` | `/todos/<int:todo_id>/link` | Link this to-do to `event_id`: from now on they are one thing (see |
+| `POST` | `/todos/<int:todo_id>/move` | One place up (`by` -1) or down (1) among the open to-dos of its list. |
+| `GET` | `/todos/<int:todo_id>/subtasks` |  |
+| `POST` | `/todos/<int:todo_id>/subtasks` |  |
+| `DELETE` | `/todos/<int:todo_id>/subtasks/<int:subtask_id>` |  |
+| `PATCH` | `/todos/<int:todo_id>/subtasks/<int:subtask_id>` | Rename (`title`) or tick (`completed` true/false; `toggle` true flips it). |
 | `PATCH` | `/todos/<int:todo_id>/toggle` |  |
 | `DELETE` | `/todos/completed` |  |
 | `POST` | `/todos/reorder` |  |
 | `POST` | `/todos/sync` |  |
+| `DELETE` | `/todos/synced` | Take the to-dos the calendar sync made off every list (the old Tasks |
 
 ## /tags
 

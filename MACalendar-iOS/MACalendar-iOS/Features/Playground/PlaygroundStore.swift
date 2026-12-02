@@ -45,7 +45,7 @@ final class PlaygroundStore: ObservableObject {
     /// Built-in tabs whose hand-built screen is RETIRED (`catalog.RETIRED`):
     /// the tab bar draws the shipped description in its place, offline from
     /// the bundle, and no "(described)" twin is listed.
-    static let retired: Set<String> = ["teach", "coursework"]
+    static let retired: Set<String> = ["teach", "coursework", "timer", "tasks"]
 
     /// The mark a built-in's described tab carries beside the hand-built one
     /// (the Mac's `host.DESCRIBED`): "Tasks (described)", never in its place.
@@ -55,7 +55,7 @@ final class PlaygroundStore: ObservableObject {
     /// with the switch on, each shipped built-in's description too, as a
     /// second tab beside its hand-built screen.
     var features: [Feature] {
-        tabs.map { t in
+        tabs.filter(\.visible).map { t in
             Feature(name: t.builtin ? t.name + Self.described : t.name,
                     label: t.builtin ? "\(t.label) (described)" : t.label,
                     icon: t.icon, order: 1000 + t.order,
@@ -65,7 +65,28 @@ final class PlaygroundStore: ObservableObject {
 
     func has(_ name: String) -> Bool {
         let plain = name.hasSuffix(Self.described) ? String(name.dropLast(Self.described.count)) : name
-        return tabs.contains { $0.name == plain && $0.builtin == name.hasSuffix(Self.described) }
+        return tabs.contains { $0.name == plain && $0.builtin == name.hasSuffix(Self.described) && $0.visible }
+    }
+
+    /// The person's own tabs, hidden ones too: Settings ▸ Tabs lists a switch
+    /// for each, so a new tab appears there by itself.
+    var ownTabs: [PlayTab] { tabs.filter { !$0.builtin } }
+
+    /// Show or hide one of the person's tabs: here at once (the phone's copy
+    /// of the list), on the hub through the write queue, so it travels.
+    func setVisible(_ name: String, _ on: Bool, api: APIClient) {
+        guard let d = try? Data(contentsOf: listURL), let v = try? JSONDecoder().decode(PlayValue.self, from: d)
+        else { return }
+        let list = v.array.map { t -> PlayValue in
+            guard t["name"].string == name, case .obj(var o) = t else { return t }
+            o["visible"] = .boolean(on)
+            return .obj(o)
+        }
+        save(.arr(list), to: listURL)
+        load()
+        FeatureRouter.shared.bounceOffMissing()
+        let path = "/tabs/\(name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name)/visible"
+        Task { await api.mutateOrTell(path, method: "PATCH", body: ["visible": on]) }
     }
 
     /// Turn the built-in tabs' descriptions on or off (Settings ▸ Tabs).
@@ -142,6 +163,7 @@ final class PlaygroundStore: ObservableObject {
               let v = try? JSONDecoder().decode(PlayValue.self, from: data) else { return }
         views[name] = v
         save(v, to: viewURL(name))
+        await PlayFiles.keepCopies(view: v, api: api)       // a task's files, when every device keeps them
     }
 
     // MARK: - acting
@@ -177,6 +199,24 @@ final class PlaygroundStore: ObservableObject {
     /// made). It needs the Mac: away, the reason is said and nil returned.
     func ask(tab: String, action: String, values: [String: Any] = [:], rowId: String? = nil,
              recordSet: String = "", reload: Bool = false, api: APIClient) async -> PlayValue? {
+        // a task's files: a file picked on this phone, or this phone's copy (PlayFiles), not a JSON body
+        if action == "attachment.add" || action == "attachment.open" {
+            refusal = nil
+            do {
+                if action == "attachment.add", let file = values["file"] as? URL {
+                    try await PlayFiles.upload(api: api, todo: rowId ?? "", file: file)
+                    return .obj([:])
+                }
+                if action == "attachment.open", let entry = values["file"] as? PlayValue {
+                    let url = try await PlayFiles.open(api: api, rowId: rowId ?? "", entry: entry,
+                                                       copies: values["copies"] as? String ?? "")
+                    return .obj(["open_path": .str(url.path)])
+                }
+            } catch {
+                refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+            }
+            return nil
+        }
         guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
                                            recordSet: recordSet) else { return nil }
         refusal = nil

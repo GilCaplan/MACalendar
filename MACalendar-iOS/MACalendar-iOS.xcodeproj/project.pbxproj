@@ -21,8 +21,6 @@
 		AA000009000000000000001A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000009000000000000001B /* SettingsView.swift */; };
 		AA00000E6600000000000150 /* SettingsFold.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000E6600000000000250 /* SettingsFold.swift */; };
 		AAF0000500000000000000A5 /* ServersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAF0000500000000000000B5 /* ServersView.swift */; };
-		AA00000A000000000000001A /* TaskRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000A000000000000001B /* TaskRowView.swift */; };
-		AA00000B000000000000001A /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000B000000000000001B /* TasksView.swift */; };
 		AA00000C000000000000001A /* VoiceButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000C000000000000001B /* VoiceButton.swift */; };
 		AA00009A00000000000000A1 /* VocabularyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00009A00000000000000B1 /* VocabularyView.swift */; };
 		AA0000AF00000000000000A1 /* LexiconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000AF00000000000000B1 /* LexiconView.swift */; };
@@ -33,7 +31,6 @@
 		AA00009E00000000000000A1 /* AssistantReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00009E00000000000000B1 /* AssistantReviewView.swift */; };
 		AA00009F00000000000000A1 /* CategoriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00009F00000000000000B1 /* CategoriesView.swift */; };
 		AA0000A000000000000000A1 /* EventStacking.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A000000000000000B1 /* EventStacking.swift */; };
-		AA0000A100000000000000A1 /* TimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A100000000000000B1 /* TimerView.swift */; };
 		AA0000A200000000000000A1 /* GuestsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A200000000000000B1 /* GuestsSection.swift */; };
 		AA0000C100000000000000A1 /* LinkedTodo.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000C100000000000000B1 /* LinkedTodo.swift */; };
 		AA0000A300000000000000A1 /* ThinkingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A300000000000000B1 /* ThinkingView.swift */; };
@@ -121,7 +118,6 @@
 		AA0000C800000000000000C1 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B800000000000000C1 /* WidgetSnapshot.swift */; };
 		AA0000C900000000000000C1 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B800000000000000C1 /* WidgetSnapshot.swift */; };
 		AA0000CA00000000000000C1 /* UpNextHomeWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B900000000000000C1 /* UpNextHomeWidget.swift */; };
-		AA0000CB00000000000000C1 /* TagHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000BC00000000000000C1 /* TagHistoryView.swift */; };
 		AA0000FA000000000000F002 /* FeatureRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000FA000000000000F001 /* FeatureRegistry.swift */; };
 		AA0000FB000000000000F002 /* CalendarTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000FB000000000000F001 /* CalendarTabView.swift */; };
 		AB000003000000000000001A /* OfflineSyncUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB000002000000000000001B /* OfflineSyncUITests.swift */; };
@@ -168,6 +164,7 @@
 		935BBF81B0669771D087A285 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBE67AA26904D6F6CA5EBAEC /* LibraryStore.swift */; };
 		9C4B4148A125C2799FF63272 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416B31E227597BF4923C7BA3 /* LibraryView.swift */; };
 		36178510A7EB86F9B0BA6471 /* ReadingDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */; };
+		D8C57076B67A141340939C3D /* PlayFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -185,8 +182,6 @@
 		AA000009000000000000001B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AA00000E6600000000000250 /* SettingsFold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsFold.swift; sourceTree = "<group>"; };
 		AAF0000500000000000000B5 /* ServersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServersView.swift; sourceTree = "<group>"; };
-		AA00000A000000000000001B /* TaskRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskRowView.swift; sourceTree = "<group>"; };
-		AA00000B000000000000001B /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
 		AA00000C000000000000001B /* VoiceButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceButton.swift; sourceTree = "<group>"; };
 		AA00009A00000000000000B1 /* VocabularyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularyView.swift; sourceTree = "<group>"; };
 		AA0000AF00000000000000B1 /* LexiconView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LexiconView.swift; sourceTree = "<group>"; };
@@ -197,7 +192,6 @@
 		AA00009E00000000000000B1 /* AssistantReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantReviewView.swift; sourceTree = "<group>"; };
 		AA00009F00000000000000B1 /* CategoriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoriesView.swift; sourceTree = "<group>"; };
 		AA0000A000000000000000B1 /* EventStacking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventStacking.swift; sourceTree = "<group>"; };
-		AA0000A100000000000000B1 /* TimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerView.swift; sourceTree = "<group>"; };
 		AA0000A200000000000000B1 /* GuestsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuestsSection.swift; sourceTree = "<group>"; };
 		AA0000C100000000000000B1 /* LinkedTodo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedTodo.swift; sourceTree = "<group>"; };
 		AA0000A300000000000000B1 /* ThinkingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThinkingView.swift; sourceTree = "<group>"; };
@@ -288,7 +282,6 @@
 		AA0000B900000000000000C1 /* UpNextHomeWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpNextHomeWidget.swift; sourceTree = "<group>"; };
 		AA0000BA00000000000000C1 /* MACalendar-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "MACalendar-iOS.entitlements"; sourceTree = "<group>"; };
 		AA0000BB00000000000000C1 /* MACalendarWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MACalendarWidgets.entitlements; sourceTree = "<group>"; };
-		AA0000BC00000000000000C1 /* TagHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagHistoryView.swift; sourceTree = "<group>"; };
 		AA0000FA000000000000F001 /* FeatureRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureRegistry.swift; sourceTree = "<group>"; };
 		AA0000FB000000000000F001 /* CalendarTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarTabView.swift; sourceTree = "<group>"; };
 		AA0000A000000000000000C1 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
@@ -338,6 +331,7 @@
 		FBE67AA26904D6F6CA5EBAEC /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
 		416B31E227597BF4923C7BA3 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingDay.swift; sourceTree = "<group>"; };
+		2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayFiles.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -543,7 +537,6 @@
 				AA000009000000000000001B /* SettingsView.swift */,
 				AA00000E6600000000000250 /* SettingsFold.swift */,
 				AAF0000500000000000000B5 /* ServersView.swift */,
-				AA0000BC00000000000000C1 /* TagHistoryView.swift */,
 				AA00000C000000000000001B /* VoiceButton.swift */,
 				AA00009A00000000000000B1 /* VocabularyView.swift */,
 				AA0000AF00000000000000B1 /* LexiconView.swift */,
@@ -588,10 +581,8 @@
 			children = (
 				AA0000FA000000000000F001 /* FeatureRegistry.swift */,
 				AA0000FC000000000000F001 /* Calendar */,
-				AA0000FC000000000000F002 /* Tasks */,
 				F1A5C0000000000000000F00 /* Flashcards */,
 				AA000037000000000000001A /* Workout */,
-				AA0000FC000000000000F005 /* Timer */,
 				AA0000090000000000000F1A /* Jude */,
 				CA2E6940E91EA65CC78C5BE8 /* Ranker */,
 				805D3177F555034A5CBBEF3A /* Playground */,
@@ -615,15 +606,6 @@
 				4EF2555F381257AD6FA8BF81 /* PlansView.swift */,
 			);
 			path = Calendar;
-			sourceTree = "<group>";
-		};
-		AA0000FC000000000000F002 /* Tasks */ = {
-			isa = PBXGroup;
-			children = (
-				AA00000B000000000000001B /* TasksView.swift */,
-				AA00000A000000000000001B /* TaskRowView.swift */,
-			);
-			path = Tasks;
 			sourceTree = "<group>";
 		};
 		F1A5C0000000000000000F00 /* Flashcards */ = {
@@ -653,14 +635,6 @@
 				AA00001E000000000000001B /* WorkoutStatsView.swift */,
 			);
 			path = Workout;
-			sourceTree = "<group>";
-		};
-		AA0000FC000000000000F005 /* Timer */ = {
-			isa = PBXGroup;
-			children = (
-				AA0000A100000000000000B1 /* TimerView.swift */,
-			);
-			path = Timer;
 			sourceTree = "<group>";
 		};
 		AA000036000000000000001A = {
@@ -735,6 +709,7 @@
 				FBE67AA26904D6F6CA5EBAEC /* LibraryStore.swift */,
 				416B31E227597BF4923C7BA3 /* LibraryView.swift */,
 				4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */,
+				2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */,
 			);
 			path = Playground;
 			sourceTree = "<group>";
@@ -892,8 +867,6 @@
 				AA000009000000000000001A /* SettingsView.swift in Sources */,
 				AA00000E6600000000000150 /* SettingsFold.swift in Sources */,
 				AAF0000500000000000000A5 /* ServersView.swift in Sources */,
-				AA00000A000000000000001A /* TaskRowView.swift in Sources */,
-				AA00000B000000000000001A /* TasksView.swift in Sources */,
 				AA00000C000000000000001A /* VoiceButton.swift in Sources */,
 				AA00009A00000000000000A1 /* VocabularyView.swift in Sources */,
 				AA0000AF00000000000000A1 /* LexiconView.swift in Sources */,
@@ -906,7 +879,6 @@
 				AA00009E00000000000000A1 /* AssistantReviewView.swift in Sources */,
 				AA00009F00000000000000A1 /* CategoriesView.swift in Sources */,
 				AA0000A000000000000000A1 /* EventStacking.swift in Sources */,
-				AA0000A100000000000000A1 /* TimerView.swift in Sources */,
 				AA0000A200000000000000A1 /* GuestsSection.swift in Sources */,
 				AA0000C100000000000000A1 /* LinkedTodo.swift in Sources */,
 				AA00009C00000000000000A1 /* AssistantIcons.swift in Sources */,
@@ -965,7 +937,6 @@
 				AA0000C100000000000000C1 /* LiveActivityManager.swift in Sources */,
 				AA0000C000000000000000C1 /* UpNextActivityAttributes.swift in Sources */,
 				AA0000C800000000000000C1 /* WidgetSnapshot.swift in Sources */,
-				AA0000CB00000000000000C1 /* TagHistoryView.swift in Sources */,
 				AA000014000000000000001A /* HebrewDate.swift in Sources */,
 				AA000016000000000000001A /* Theme.swift in Sources */,
 				F1A5C0000000000000020000 /* FSRS.swift in Sources */,
@@ -1004,6 +975,7 @@
 				935BBF81B0669771D087A285 /* LibraryStore.swift in Sources */,
 				9C4B4148A125C2799FF63272 /* LibraryView.swift in Sources */,
 				36178510A7EB86F9B0BA6471 /* ReadingDay.swift in Sources */,
+				D8C57076B67A141340939C3D /* PlayFiles.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

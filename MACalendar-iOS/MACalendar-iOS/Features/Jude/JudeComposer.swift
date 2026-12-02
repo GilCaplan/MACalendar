@@ -66,6 +66,15 @@ struct JudeComposer: View {
                     .frame(minHeight: 64, alignment: .top)
                     .textFieldStyle(.roundedBorder)
                     .focused($focused)
+                    // Multi-line, so Return is a new line and nothing put the
+                    // keyboard away (reported from the phone): a Done above it.
+                    .toolbar {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button("Done") { focused = false }
+                                .accessibilityIdentifier("jude-keyboard-done")
+                        }
+                    }
                     .disabled(isBusy || isTranscribing)
                     // Hebrew is written right to left, and a left-aligned
                     // field put the caret before the first letter typed.
