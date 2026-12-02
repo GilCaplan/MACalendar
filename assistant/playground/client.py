@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 import uuid
 from urllib.parse import quote
 
@@ -88,6 +89,11 @@ def request_for(tab: str, action: str, values: dict | None = None,
                                    "current": str(current)[:80] if current else None}
     if action == "assignment.toggle" and rid:
         return "PATCH", f"/assignments/{rid}/toggle", {}
+    if action in ("timer.update", "counter.update") and rid:
+        source = "timers" if action == "timer.update" else "counters"
+        return "PATCH", f"/{source}/{rid}", item_settings(source, values)
+    if action == "counter.cashout" and rid:
+        return "POST", f"/counters/{rid}/cashout", {"cashed_at": datetime.datetime.now().astimezone().isoformat()}
     # The instant goes WITH the request, as the phone's queued writes send it:
     # a tap read against the server's clock later would land at the wrong time.
     now = datetime.datetime.now().astimezone().isoformat()
@@ -107,6 +113,9 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "DELETE", f"/plans/applications/{rid}", None
     if action == "plan.save" and rid:
         return "PUT", f"/plans/{rid}", values
+    if action == "block.query" and rid and "detail" in values:
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"item": str(values.get("item") or "")[:20],
+                                                          "detail": str(values.get("detail") or "")[:20]}
     if action == "block.query" and rid and "period" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"period": str(values.get("period") or "")[:7]}
     if action == "block.query" and rid:
@@ -114,6 +123,44 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"group_by": str(values.get("group_by") or ""),
                                                           "where": {str(k): str(v) for k, v in where.items()}}
     raise ValueError("not an action a tab may take")
+
+
+def item_settings(source: str, values: dict) -> dict:
+    """The settings an Edit sends, each checked against its declared type
+    (spec.ITEM_FIELDS): unknown keys dropped, ValueError naming the setting."""
+    from assistant.playground.spec import ITEM_FIELDS
+    out = {}
+    for key, (kind, label, choices) in ITEM_FIELDS[source]["fields"].items():
+        if key not in values or values[key] is None:
+            continue
+        v = values[key]
+        if kind == "bool":
+            out[key] = bool(v) if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
+        elif kind == "number":
+            try:
+                out[key] = max(0.0, float(v))
+            except (TypeError, ValueError):
+                raise ValueError(f"{label} is a number.") from None
+        elif kind == "choice":
+            if str(v) not in choices:
+                raise ValueError(f"{label} is one of: {', '.join(choices)}.")
+            out[key] = str(v)
+        elif kind == "colour":
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(v)):
+                raise ValueError(f"{label} is a colour like #1a6fc4.")
+            out[key] = str(v)
+        else:
+            text = " ".join(str(v).split())[:200]
+            if key == "title" and not text:
+                raise ValueError("It needs a name.")
+            out[key] = text
+    if "max_session_minutes" in out:
+        out["max_session_minutes"] = int(out["max_session_minutes"])
+    if "currency" in out and not re.fullmatch(r"[A-Za-z]{3}", out["currency"]):
+        raise ValueError("Currency is a three-letter code.")
+    if "currency" in out:
+        out["currency"] = out["currency"].upper()
+    return out
 
 
 def _never_connected(e: Exception) -> bool:

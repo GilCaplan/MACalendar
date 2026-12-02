@@ -159,6 +159,14 @@ enum PlayAction {
             return ("POST", "/plans/\(r)/" + (action == "plan.preview" ? "preview" : "apply"), body)
         case "plan.unapply" where !r.isEmpty: return ("DELETE", "/plans/applications/\(r)", nil)
         case "plan.save" where !r.isEmpty: return ("PUT", "/plans/\(r)", values)
+        case "block.query" where !r.isEmpty && values["detail"] != nil:
+            return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["item": String((values["item"] as? String ?? "").prefix(20)),
+                                                             "detail": String((values["detail"] as? String ?? "").prefix(20))])
+        case "timer.update" where !r.isEmpty, "counter.update" where !r.isEmpty:
+            guard let body = PlayItemSettings.check(values) else { return nil }
+            return ("PATCH", (action == "timer.update" ? "/timers/" : "/counters/") + r, body)
+        case "counter.cashout" where !r.isEmpty:
+            return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
         case "block.query" where !r.isEmpty && values["period"] != nil:
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["period": values["period"] as? String ?? ""])
         case "block.query" where !r.isEmpty:
@@ -166,5 +174,35 @@ enum PlayAction {
                     ["group_by": values["group_by"] as? String ?? "", "where": values["where"] ?? [String: Any]()])
         default: return nil
         }
+    }
+}
+
+/// The settings a card's Edit sends (the Mac's `client.item_settings`): the
+/// declared keys only, each of its type; nil when one is not.
+enum PlayItemSettings {
+    static let choices: [String: Set<String>] = ["timer_type": ["work", "personal"],
+                                                  "direction": ["owed_to_me", "i_owe"]]
+    static let numbers: Set<String> = ["hourly_rate", "max_session_minutes", "price_per_unit"]
+    static let texts: Set<String> = ["title", "currency", "color"]
+
+    static func check(_ values: [String: Any]) -> [String: Any]? {
+        var out: [String: Any] = [:]
+        for (k, v) in values {
+            if k == "archived" { out[k] = v as? Bool ?? false; continue }
+            let text = (v as? String ?? "\(v)").trimmingCharacters(in: .whitespaces)
+            if let allowed = choices[k] {
+                guard allowed.contains(text) else { return nil }
+                out[k] = text
+            } else if numbers.contains(k) {
+                guard let n = Double(text), n >= 0 else { return nil }
+                if k == "max_session_minutes" { out[k] = Int(n) } else { out[k] = n }
+            } else if texts.contains(k) {
+                if k == "title" && text.isEmpty { return nil }
+                if k == "color" && text.range(of: #"^#[0-9a-fA-F]{6}$"#, options: .regularExpression) == nil { return nil }
+                if k == "currency" && text.range(of: #"^[A-Za-z]{3}$"#, options: .regularExpression) == nil { return nil }
+                out[k] = k == "currency" ? text.uppercased() : String(text.prefix(200))
+            }
+        }
+        return out
     }
 }

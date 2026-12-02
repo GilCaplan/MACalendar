@@ -11,8 +11,8 @@ from __future__ import annotations
 import pytest
 
 from assistant.playground import catalog
-from assistant.playground.client import TabClient, request_for
-from assistant.playground.spec import TabSpec
+from assistant.playground.client import TabClient, TabError, request_for
+from assistant.playground.spec import ITEM_FIELDS, TabSpec
 
 
 @pytest.fixture
@@ -55,13 +55,21 @@ PARITY = {
     "a counter's count, today and payout": lambda: {"count", "today_count", "payout"} <= set(_cards("counters").show),
     "press a counter up and down": lambda: {"counter.add", "counter.subtract"} <= set(_cards("counters").actions),
     "make a counter": lambda: bool(_blocks("form", action="counter.create")),
-    "a timer's type, hourly rate, currency, colour and longest session": None,
-    "rename, archive or delete a timer or a counter": None,
-    "a timer's sessions: list, add one by hand, edit, split, delete": None,
-    "a counter's price, direction (owed to me / I owe) and colour": None,
-    "a counter's presses by day / week / month, edit or delete a press": None,
-    "cash out a counter, and its payouts": None,
-    "press groups": None,
+    "a timer's type, hourly rate, currency, colour and longest session (Edit)": lambda: _cards("timers").edit
+    and {"timer_type", "hourly_rate", "currency", "color", "max_session_minutes"} <= set(ITEM_FIELDS["timers"]["fields"]),
+    "rename or archive a timer or a counter": lambda: _cards("timers").edit and _cards("counters").edit
+    and {"title", "archived"} <= set(ITEM_FIELDS["counters"]["fields"]) & set(ITEM_FIELDS["timers"]["fields"]),
+    "a counter's price, direction (owed to me / I owe) and colour (Edit)": lambda: {
+        "price_per_unit", "direction", "color"} <= set(ITEM_FIELDS["counters"]["fields"]),
+    "a timer's sessions listed": lambda: "sessions" in _cards("timers").details,
+    "a counter's presses by day / week / month (press groups)": lambda: {"day", "week", "month"}
+    <= set(_cards("counters").details),
+    "cash out a counter (after a Yes), and its payouts": lambda: "counter.cashout" in _cards("counters").actions
+    and "payouts" in _cards("counters").details,
+    "delete a timer or a counter (a description deletes nothing outside its own rows)": None,
+    "a timer's sessions: add one by hand, edit, split, delete": None,
+    "a counter's press: edit or delete one": None,
+    "each card drawn in its item's colour": None,
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
 
@@ -73,7 +81,7 @@ def test_the_description_covers(what):
 
 def test_what_is_still_missing_is_said():
     # The PR lists these; the old screen stays until this list is empty.
-    assert len(MISSING) == 7
+    assert len(MISSING) == 4
 
 
 def test_the_actions_are_fixed_routes_carrying_their_instant():
@@ -119,3 +127,44 @@ def test_cards_take_only_what_their_source_has():
                                                    "actions": ["timer.toggle"]}]})
     with pytest.raises(ValueError):
         TabSpec.model_validate({**base, "blocks": [{"type": "cards", "source": "rows"}]})
+
+
+def test_settings_are_checked_before_sending():
+    from assistant.playground.client import item_settings
+    got = item_settings("timers", {"title": " Deep  work ", "hourly_rate": "120", "currency": "eur",
+                                   "max_session_minutes": "90", "archived": True, "running": True})
+    assert got == {"title": "Deep work", "hourly_rate": 120.0, "currency": "EUR", "max_session_minutes": 90,
+                   "archived": True}                                            # unknown keys dropped
+    for bad in ({"direction": "both"}, {"color": "red"}, {"hourly_rate": "lots"}, {"title": "  "},
+                {"currency": "euro"}):
+        with pytest.raises(ValueError):
+            item_settings("timers", bad)
+    m, p, b = request_for("timer", "counter.update", {"price_per_unit": 5}, 2)
+    assert (m, p, b) == ("PATCH", "/counters/2", {"price_per_unit": 5.0})
+    m, p, b = request_for("timer", "counter.cashout", None, 2)
+    assert (m, p) == ("POST", "/counters/2/cashout") and b["cashed_at"]
+
+
+def test_edit_cash_out_and_the_detail_lists(api, tabs):
+    tabs.act("timer", "timer.create", {"title": "Writing"})
+    tabs.act("timer", "counter.create", {"title": "Rides"})
+    view = tabs.view("timer")
+    timer, counter = view["data"]["timers"]["items"][0], view["data"]["counters"]["items"][0]
+    assert timer["settings"]["title"] == "Writing" and view["data"]["timers"]["edit"]["save"] == "timer.update"
+    tabs.act("timer", "counter.update", {"title": "Carpool", "price_per_unit": 10}, counter["id"])
+    for _ in range(3):
+        tabs.act("timer", "counter.add", None, counter["id"])
+    tabs.act("timer", "timer.toggle", {"running": False}, timer["id"])
+    tabs.act("timer", "timer.toggle", {"running": True}, timer["id"])
+    got = tabs.view("timer")["data"]["counters"]["items"][0]
+    assert (got["title"], got["payout"]) == ("Carpool", 30)
+    day = tabs.act("timer", "block.query", {"item": counter["id"], "detail": "day"}, "counters")
+    assert [(r["presses"], r["amount"]) for r in day["rows"]] == [(3, 30)] and day["label"] == "By day"
+    tabs.act("timer", "counter.cashout", None, counter["id"])
+    assert tabs.view("timer")["data"]["counters"]["items"][0]["payout"] == 0
+    paid = tabs.act("timer", "block.query", {"item": counter["id"], "detail": "payouts"}, "counters")
+    assert [r["amount"] for r in paid["rows"]] == [30] and paid["currency"]
+    sessions = tabs.act("timer", "block.query", {"item": timer["id"], "detail": "sessions"}, "timers")
+    assert len(sessions["rows"]) == 1 and sessions["rows"][0]["end"] != "running"
+    with pytest.raises(TabError, match="no such detail"):                 # a detail the card does not open
+        tabs.act("timer", "block.query", {"item": timer["id"], "detail": "payouts"}, "timers")

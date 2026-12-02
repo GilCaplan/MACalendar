@@ -257,13 +257,19 @@ struct PlayEditing: Identifiable {
 struct PlayEditSheet: View {
     let ctx: PlayBlockContext
     let item: PlayValue
+    /// an app item's settings (a card's Edit): its fields and save action,
+    /// starting from `item["settings"]`; only what is set is sent
+    var settings: PlayValue? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var input = PlayFieldValues()
+
+    private var fields: [PlayValue] { settings.map { $0["fields"].array } ?? ctx.fields }
+    private var start: PlayValue { settings == nil ? item["data"] : item["settings"] }
 
     var body: some View {
         StackNavigation {
             Form {
-                ForEach(ctx.fields, id: \.self) { f in
+                ForEach(fields, id: \.self) { f in
                     let k = f["key"].string
                     PlayFieldInput(field: f, value: Binding(get: { input.text[k] ?? "" }, set: { input.text[k] = $0 }),
                                    flag: Binding(get: { input.flags[k] ?? false }, set: { input.flags[k] = $0 }))
@@ -274,19 +280,23 @@ struct PlayEditSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        var values = input.values(for: ctx.fields)
-                        for f in ctx.fields where values[f["key"].string] == nil { values[f["key"].string] = NSNull() }
-                        ctx.act("rows.update", values, item["id"].string)
+                        var values = input.values(for: fields)
+                        if let settings {
+                            ctx.act(settings["save"].string, values, item["id"].string)
+                        } else {
+                            for f in fields where values[f["key"].string] == nil { values[f["key"].string] = NSNull() }
+                            ctx.act("rows.update", values, item["id"].string)
+                        }
                         dismiss()
                     }
                 }
             }
         }
         .onAppear {
-            for f in ctx.fields {
+            for f in fields {
                 let k = f["key"].string
-                if f["type"].string == "bool" { input.flags[k] = item["data"][k].bool }
-                else { input.text[k] = item["data"][k].string }
+                if f["type"].string == "bool" { input.flags[k] = start[k].bool }
+                else { input.text[k] = start[k].string }
             }
         }
     }
@@ -422,6 +432,10 @@ struct PlayCards: View {
     let ctx: PlayBlockContext
     /// an action that takes something off the calendar, waiting for its Yes
     @State private var confirming: (action: String, id: String)?
+    /// the item whose settings are being edited (a card's Edit)
+    @State private var editing: PlayValue?
+    /// an item's detail list, read on demand
+    @State private var detail: PlayDetail?
 
     private func label(_ action: String, _ item: PlayValue) -> String {
         switch action {
@@ -430,7 +444,17 @@ struct PlayCards: View {
         case "counter.subtract": return "-1"
         case "plan.unapply": return "Remove"
         case "assignment.toggle": return "Done"
+        case "counter.cashout": return "Cash out"
         default: return action
+        }
+    }
+
+    private func openDetail(_ item: PlayValue, _ name: String) {
+        Task {
+            if let got = await ctx.ask("block.query", ["item": item["id"].string, "detail": name],
+                                       ctx.block["id"].string, false) {
+                detail = PlayDetail(title: item["title"].string, data: got)
+            }
         }
     }
 
@@ -470,6 +494,16 @@ struct PlayCards: View {
                                     .buttonStyle(.bordered)
                                     .accessibilityIdentifier("pg-card-\(a)")
                                 }
+                                if !ctx.data["edit"].isNull {
+                                    Button("Edit") { editing = item }.buttonStyle(.bordered)
+                                        .accessibilityIdentifier("pg-card-edit")
+                                }
+                                ForEach(ctx.data["details"].array, id: \.self) { d in
+                                    Button { openDetail(item, d["name"].string) } label: {
+                                        Text(verbatim: d["label"].string)
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
                             }
                         }
                     }
@@ -479,18 +513,61 @@ struct PlayCards: View {
                 }
             }
         }
-        .confirmationDialog("Take these events off the calendar?",
+        .confirmationDialog(confirming?.action == "counter.cashout" ? "Mark everything owed on this counter as paid?"
+                            : "Take these events off the calendar?",
                             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
+            Button(confirming?.action == "counter.cashout" ? "Cash out" : "Remove", role: .destructive) {
                 if let c = confirming { ctx.act(c.action, [:], c.id) }
                 confirming = nil
             }
         }
+        .sheet(item: Binding(get: { editing.map { PlayEditing(item: $0) } }, set: { editing = $0?.item })) { e in
+            PlayEditSheet(ctx: ctx, item: e.item, settings: ctx.data["edit"])
+        }
+        .sheet(item: $detail) { d in PlayDetailSheet(detail: d) }
     }
 
-    /// spec.CONFIRM_ACTIONS: asked first, they take something off the calendar
-    static let confirmFirst: Set<String> = ["plan.unapply"]
+    /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, or settle money)
+    static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout"]
+}
+
+struct PlayDetail: Identifiable {
+    let title: String
+    let data: PlayValue
+    var id: String { title + data["label"].string }
+}
+
+/// An item's detail list (spec.DETAILS), read only: a row per entry.
+struct PlayDetailSheet: View {
+    let detail: PlayDetail
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let keys = detail.data["keys"].array
+        let rows = detail.data["rows"].array
+        let money = PlayValue.obj(["currency": .str(detail.data["currency"].string)])
+        StackNavigation {
+            List {
+                if rows.isEmpty { Text("Nothing here yet.").foregroundColor(.secondary) }
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
+                            HStack {
+                                Text(verbatim: k["label"].string).font(.caption).foregroundColor(.secondary)
+                                Spacer()
+                                Text(verbatim: r[k["key"].string].isNull ? ""
+                                     : PlayFormat.value(k["kind"].string, r[k["key"].string], item: money))
+                                    .font(.caption).monospacedDigit()
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(detail.title + ": " + detail.data["label"].string)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
 }
 
 /// Pick an item, a start date and how many times; Preview draws what it would

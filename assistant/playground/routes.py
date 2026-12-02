@@ -13,7 +13,8 @@ nothing a description says is ever run: it is validated data.
     POST   /tabs/<name>/blocks/<id>/query  a query_table re-read with the group-by and picks chosen
                                          on screen (fixed queries; only the block's own dimensions),
                                          or a period_grid read for another month ({period: YYYY-MM}),
-                                         or a pick_queue's next batch
+                                         or a pick_queue's next batch, or a card's detail list
+                                         ({item, detail})
     GET    /tabs/<name>/rows             its records (?set=<record set> for another of its sets;
                                          the same on the three below)
     POST   /tabs/<name>/rows             add one (checked against the tab's fields)
@@ -33,7 +34,17 @@ from pydantic import ValidationError
 
 from assistant.db import get_db
 from assistant.db.playground import set_key
-from assistant.playground.spec import ADD_INPUTS, EDITABLE, QUERY_SOURCES, QUEUES, SOURCE_KEYS, TabSpec, check_row
+from assistant.playground.spec import (
+    ADD_INPUTS,
+    DETAILS,
+    EDITABLE,
+    ITEM_FIELDS,
+    QUERY_SOURCES,
+    QUEUES,
+    SOURCE_KEYS,
+    TabSpec,
+    check_row,
+)
 
 
 def _err(msg: str, code: int = 400):
@@ -168,6 +179,8 @@ def _item(full: dict, source: str) -> dict:
     out["currency"] = str(full.get("currency") or "")
     out["running"] = bool(full.get("running"))
     out["as_of"] = round(time.time(), 1)
+    if source in ITEM_FIELDS:                # what its Edit dialog starts from
+        out["settings"] = {k: full.get(k) for k in ITEM_FIELDS[source]["fields"]}
     return out
 
 
@@ -274,8 +287,51 @@ def _cards(db, spec, b) -> dict:
     title) its kind and label, so a renderer needs no copy of SOURCE_KEYS."""
     keys = SOURCE_KEYS[b.source]
     show = b.show or [k for k in keys if k != "title"]
-    return {"items": _source(db, spec, b.source, b.limit),
-            "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
+    out = {"items": _source(db, spec, b.source, b.limit),
+           "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]}
+    if b.edit:
+        ed = ITEM_FIELDS[b.source]
+        out["edit"] = {"save": ed["save"], "fields": [
+            {"key": k, "type": "text" if t == "colour" else t, "label": lab, "choices": list(ch)}
+            for k, (t, lab, ch) in ed["fields"].items()]}
+    if b.details:
+        out["details"] = [{"name": d, "label": DETAILS[b.source][d][0]} for d in b.details]
+    return out
+
+
+def _detail(db, source: str, item_id: int, name: str) -> dict:
+    """One item's detail list (spec.DETAILS), newest first, read only."""
+    label, keys = DETAILS[source][name]
+    rows: list[dict] = []
+    if source == "timers":
+        sessions = db.get_timer_sessions(item_id)
+        rows = [{"start": str(x.get("start_time") or "")[:16].replace("T", " "),
+                 "end": str(x.get("end_time") or "")[:16].replace("T", " ") or "running",
+                 "minutes": _minutes(x.get("start_time"), x.get("end_time")) if x.get("end_time") else None,
+                 "notes": str(x.get("notes") or "")} for x in reversed(sessions)]
+    elif name == "payouts":
+        rows = [{"at": str(x.get("payout_at") or "")[:16].replace("T", " "), "amount": x.get("amount"),
+                 "note": str(x.get("note") or "")} for x in db.get_counter_payouts(item_id)]
+    else:
+        from assistant.db import counter_press_amount
+        from assistant.features.timer import press_groups
+        counter = next((c for c in db.get_counters(include_archived=True) if c["id"] == item_id), None)
+        price = float((counter or {}).get("price_per_unit") or 0)
+        rows = press_groups.group(db.get_counter_presses(item_id), name, _week_starts(),
+                                  amount_of=lambda p: counter_press_amount(p, price))
+    currency = next((str(x.get("currency") or "") for x in
+                     (db.get_timers(include_archived=True) if source == "timers"
+                      else db.get_counters(include_archived=True)) if x["id"] == item_id), "")
+    return {"label": label, "rows": rows[:500], "currency": currency,
+            "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+
+
+def _week_starts() -> str:
+    try:
+        from assistant.config import load_config
+        return load_config().ui.week_starts
+    except Exception:            # noqa: BLE001 - no config: the default week
+        return "sunday"
 
 
 def _apply(db, spec, b) -> dict:
@@ -542,9 +598,15 @@ def register(app) -> None:
         from assistant.playground import catalog
         spec = catalog.find(get_db(), name)
         b = next((x for x in (spec.blocks if spec else [])
-                  if x.type in ("query_table", "period_grid", "pick_queue") and x.id == block_id), None)
+                  if x.type in ("query_table", "period_grid", "pick_queue", "cards") and x.id == block_id), None)
         if b is None:
             return _err("no such table", 404)
+        if b.type == "cards":                          # one item's detail list
+            body = _body()
+            item, name = str(body.get("item") or ""), str(body.get("detail") or "")
+            if name not in b.details or not item.isdigit():
+                return _err("that card has no such detail")
+            return jsonify(_detail(get_db(), b.source, int(item), name))
         if b.type == "pick_queue":                     # the next batch
             return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()

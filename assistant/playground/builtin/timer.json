@@ -7,12 +7,10 @@
   "fields": [],
   "blocks": [
     {"type": "heading", "id": "timers_head", "text": "Timers"},
-    {"type": "cards", "id": "timers", "source": "timers",
-     "show": ["today_seconds", "total_seconds", "earnings"], "actions": ["timer.toggle"]},
+    {"type": "cards", "id": "timers", "source": "timers", "show": ["today_seconds", "total_seconds", "earnings"], "actions": ["timer.toggle"], "edit": true, "details": ["sessions"]},
     {"type": "form", "id": "new_timer", "action": "timer.create", "submit": "New timer"},
     {"type": "heading", "id": "counters_head", "text": "Counters"},
-    {"type": "cards", "id": "counters", "source": "counters",
-     "show": ["count", "today_count", "payout"], "actions": ["counter.add", "counter.subtract"]},
+    {"type": "cards", "id": "counters", "source": "counters", "show": ["count", "today_count", "payout"], "actions": ["counter.add", "counter.subtract", "counter.cashout"], "edit": true, "details": ["day", "week", "month", "payouts"]},
     {"type": "form", "id": "new_counter", "action": "counter.create", "submit": "New counter"}
   ]
 }

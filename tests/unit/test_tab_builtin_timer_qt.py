@@ -75,3 +75,35 @@ def test_timers_and_counters_are_made_started_and_pressed_by_clicking(qapp, api,
     click(p.findChild(QPushButton, "pg_card_counter.subtract"))
     assert p.findChild(QLabel, "pg_card_count").text() == "1"
     assert api.get("/counters").get_json()["counters"][0]["count"] == 1
+
+
+def test_edit_a_counter_cash_it_out_and_open_its_days(qapp, api, tabs, monkeypatch):
+    from assistant.calendar_ui.playground import blocks
+    tabs.act("timer", "counter.create", {"title": "Rides"})
+    p = TabPanel("timer", "Timer", tabs, sync=True)
+    p.resize(700, 900)
+    p.show()
+    p.reload()
+
+    def fill(dlg):
+        dlg.inputs["title"].clear()
+        QTest.keyClicks(dlg.inputs["title"], "Carpool")
+        dlg.inputs["price_per_unit"].clear()
+        QTest.keyClicks(dlg.inputs["price_per_unit"], "12")
+        return 1
+    monkeypatch.setattr(blocks.EditDialog, "exec", fill)
+    click(p.findChild(QPushButton, "pg_card_edit"))
+    got = api.get("/counters").get_json()["counters"][0]
+    assert (got["title"], got["price_per_unit"]) == ("Carpool", 12)
+    click(p.findChild(QPushButton, "pg_card_counter.add"))
+
+    asked = []
+    monkeypatch.setattr(blocks, "confirm", lambda _parent, text: asked.append(text) or True)
+    click(p.findChild(QPushButton, "pg_card_counter.cashout"))
+    assert asked and "paid" in asked[0]
+    assert api.get("/counters").get_json()["counters"][0]["payout"] == 0
+
+    cards = p.findChildren(blocks.Cards)
+    click(p.findChild(QPushButton, "pg_card_detail_payouts"))
+    dlg = next(c.detail_dialog for c in cards if getattr(c, "detail_dialog", None))
+    assert [w.text() for w in dlg.findChildren(QLabel, "pg_detail_amount")][0].startswith("12.00")
