@@ -13,8 +13,8 @@ import datetime
 import pytest
 
 from assistant.playground import catalog
-from assistant.playground.spec import ITEM_FIELDS
 from assistant.playground.client import TabClient, item_settings, request_for
+from assistant.playground.spec import ITEM_FIELDS
 
 
 @pytest.fixture
