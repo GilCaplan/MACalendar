@@ -504,6 +504,11 @@ def create_app() -> Flask:
     from assistant.playground import routes as _tab_routes
     _tab_routes.register(app)
 
+    # Photo Finder (T9h): consent, sources and the privacy controls. HTTP
+    # only; lives in assistant/photos/.
+    from assistant.photos import routes as _photo_routes
+    _photo_routes.register(app)
+
     # Pairing (DEVQA Q69): the QR code's one-time code and enrolment by it.
     # HTTP only; lives in assistant/pairing/.
     from assistant.pairing import routes as _pairing_routes

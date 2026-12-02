@@ -29,9 +29,9 @@ from PyQt6.QtWidgets import (
 #: The filter's choices: (value, label). "fixed" is a view, not a type.
 FILTERS = (("all", "Everything"), ("voice", "Spoken"), ("text", "Typed"),
            ("prompt", "Other prompts"), ("manual", "By hand"), ("upload", "Uploaded"),
-           ("fixed", "Fixed by the hub"))
+           ("photo_search", "Photo searches"), ("fixed", "Fixed by the hub"))
 _KIND = {"voice": "Spoken", "text": "Typed", "prompt": "Prompt", "manual": "By hand",
-         "upload": "Uploaded"}
+         "upload": "Uploaded", "photo_search": "Photo search"}
 #: Done in an editor or a JSON upload (TASKS 63d): nothing was said, so the
 #: row's heading is what was done.
 _NOT_SAID = ("manual", "upload")
@@ -166,7 +166,16 @@ class HistoryView(QWidget):
             if fix:
                 QTreeWidgetItem(item, ["The phone heard: " + _text(fix.get("phone_said"))])
                 QTreeWidgetItem(item, ["The hub read: " + _text(fix.get("hub_said"))])
-                for field, pair in ((fix.get("differences") or {}).get("fields") or {}).items():
-                    if isinstance(pair, (list, tuple)) and len(pair) == 2:
-                        QTreeWidgetItem(item, [f"{_text(field, 30)}: {_text(pair[0], 60)} "
-                                               f"became {_text(pair[1], 60)}"])
+                fields = (fix.get("differences") or {}).get("fields") or []
+                if isinstance(fields, dict):            # {field: [before, after]}
+                    for field, pair in fields.items():
+                        if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                            QTreeWidgetItem(item, [f"{_text(field, 30)}: {_text(pair[0], 60)} "
+                                                   f"became {_text(pair[1], 60)}"])
+                elif isinstance(fields, list) and fields:
+                    # What the offline reconcile actually stores: the names of
+                    # the fields that differed (offline/reconcile.py). Read as
+                    # a dict, it crashed the window on start once a real
+                    # corrected reading reached History (2026-12-02).
+                    QTreeWidgetItem(item, ["Differed in: " + ", ".join(
+                        _text(f, 30) for f in fields[:12] if isinstance(f, str))])

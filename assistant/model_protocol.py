@@ -372,6 +372,18 @@ def serving(source: str | None):
         _request_priority.reset(token)
 
 
+@contextlib.contextmanager
+def at_priority(kind: str):
+    """Run the model calls under this block at `kind` (LIVE or BACKGROUND),
+    whatever the request is. For work that is never urgent even when a
+    person started it (Photo Finder's searches and face work)."""
+    token = _request_priority.set(BACKGROUND if kind == BACKGROUND else LIVE)
+    try:
+        yield
+    finally:
+        _request_priority.reset(token)
+
+
 def priority() -> str:
     """The priority of the work being done right now.
 
