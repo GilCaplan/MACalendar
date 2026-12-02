@@ -267,7 +267,7 @@ def _period_grid(db, spec, b, period: str | None = None) -> dict:
         for k in b.computed:
             values[k.key] = _compute(k.op, values.get(k.of[0]), values.get(k.of[1]))
         out.append({"id": r["id"], "label": str(rd.get(b.label_field) or ""), "entry": (e or {}).get("id"),
-                    "values": values, "filled": filled, "note": ed.get("note")})
+                    "values": values, "filled": filled, "note": str(ed.get(b.note) or "") if b.note else None})
     total_values = {c: round(v, 2) for c, v in totals.items()}
     for k in b.computed:
         total_values[k.key] = _compute(k.op, total_values.get(k.of[0]), total_values.get(k.of[1]))
@@ -275,7 +275,7 @@ def _period_grid(db, spec, b, period: str | None = None) -> dict:
     cols = [{"key": c, "label": fields[c].label, "computed": False} for c in b.columns] + \
         [{"key": k.key, "label": k.label or k.key.replace("_", " ").capitalize(), "computed": True}
          for k in b.computed]
-    return {"period": period, "rows": out, "columns": cols, "colour": b.colour,
+    return {"period": period, "rows": out, "columns": cols, "colour": b.colour, "note": b.note,
             "totals": total_values if b.totals else None}
 
 

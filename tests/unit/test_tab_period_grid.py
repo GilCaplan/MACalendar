@@ -69,3 +69,13 @@ def test_a_month_prefilled_edited_computed_and_totalled(api, tabs):
     assert nxt["rows"][0]["values"]["expected"] == 100                       # the default wins over last month
     assert api.post("/tabs/budget/blocks/sheet/query", json={"period": "2030-13"}).status_code == 400
     assert tabs.view("budget")["data"]["sheet"]["period"]                     # this month by default
+
+
+def test_a_note_per_row_is_kept_in_the_months_record(api, tabs):
+    api.put("/tabs/budget", json={**TAB, "blocks": [{**TAB["blocks"][0], "note": "note"}]})
+    food = tabs.act("budget", "rows.add", {"name": "Food", "plan": 100, "on": True})["id"]
+    tabs.act("budget", "rows.add", {"period": "2030-05", "row": food, "note": "guests twice"}, record_set="months")
+    g = tabs.act("budget", "block.query", {"period": "2030-05"}, "sheet")
+    assert g["note"] == "note" and g["rows"][0]["note"] == "guests twice"
+    with pytest.raises(ValueError, match="note"):
+        TabSpec.model_validate(_grid(note="actual"))

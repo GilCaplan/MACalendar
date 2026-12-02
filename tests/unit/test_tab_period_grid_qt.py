@@ -54,3 +54,25 @@ def test_typing_a_cell_saves_the_month_and_colours_the_difference(qapp, fresh_ca
     QTest.mouseClick(p.findChild(QPushButton, "pg_grid_next"), Qt.MouseButton.LeftButton)
     assert p.findChild(QLabel, "pg_grid_month").text() != this_month
     assert live(p, QLineEdit, "pg_grid_cell_actual")[0].text() == "130"           # last month's, pre-filled
+
+
+def test_a_rows_note_is_typed_and_kept(qapp, fresh_calendar):
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    api.put("/tabs/budget", json={**TAB, "blocks": [{**TAB["blocks"][0], "note": "note"}]})
+    api.post("/tabs/budget/rows", json={"data": {"name": "Food", "plan": 100, "on": True}})
+    p = TabPanel("budget", "Budget", TabClient(transport=go), sync=True)
+    p.resize(900, 500)
+    p.show()
+    p.reload()
+    note = live(p, QLineEdit, "pg_grid_note")[0]
+    note.setFocus()
+    QTest.keyClicks(note, "<b>guests</b>")
+    QTest.keyClick(note, Qt.Key.Key_Return)
+    rows = api.get("/tabs/budget/rows?set=months").get_json()["rows"]
+    assert rows[0]["data"]["note"] == "<b>guests</b>"
+    assert live(p, QLineEdit, "pg_grid_note")[0].text() == "<b>guests</b>"      # plain text, never markup

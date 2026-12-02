@@ -740,6 +740,18 @@ struct PlayPeriodGrid: View {
         load(String(format: "%04d-%02d", n / 12, n % 12 + 1))
     }
 
+    private func saveNote(_ row: PlayValue) {
+        let key = data["note"].string
+        let text = (typed[row["id"].string + "/~note"] ?? "").trimmingCharacters(in: .whitespaces)
+        Task {
+            let got = row["entry"].string.isEmpty
+                ? await ctx.ask("rows.add", ["period": data["period"].string, "row": row["id"].string, key: text],
+                                nil, false)
+                : await ctx.ask("rows.update", [key: text], row["entry"].string, false)
+            if got != nil { load(data["period"].string) }
+        }
+    }
+
     private func save(_ row: PlayValue, _ key: String) {
         let text = (typed[row["id"].string + "/" + key] ?? "").trimmingCharacters(in: .whitespaces)
         let value: Any = text.isEmpty ? NSNull() : text
@@ -796,6 +808,15 @@ struct PlayPeriodGrid: View {
                                         .foregroundColor(row["filled"][key].bool ? .secondary : .primary)
                                         .onSubmit { save(row, key) }
                                 }
+                            }
+                            if !data["note"].string.isEmpty {
+                                TextField("Note", text: Binding(
+                                    get: { typed[row["id"].string + "/~note"] ?? row["note"].string },
+                                    set: { typed[row["id"].string + "/~note"] = $0 }))
+                                    .frame(width: 140)
+                                    .textFieldStyle(.roundedBorder)
+                                    .onSubmit { saveNote(row) }
+                                    .accessibilityIdentifier("pg-grid-note")
                             }
                         }
                     }

@@ -532,6 +532,8 @@ class PeriodGrid(_Block):
     computed: list[Computed] = []
     colour: str = ""
     totals: bool = True
+    #: a text field of the block's set shown as an editable note per row ("" = none)
+    note: str = ""
 
 
 class TimeChart(_Block):
@@ -713,6 +715,8 @@ class TabSpec(BaseModel):
             if any(x not in known for x in c.of) or c.key in known:
                 raise ValueError("a computed column works on columns before it, under a new key")
             known.append(c.key)
+        if b.note:
+            _needs(entry_types, b.note, ("text",), "a period grid's note")
         if b.colour and b.colour not in [c.key for c in b.computed]:
             raise ValueError("colour names one of its computed columns")
 
