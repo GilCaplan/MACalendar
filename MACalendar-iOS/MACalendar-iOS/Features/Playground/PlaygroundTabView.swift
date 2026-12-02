@@ -113,7 +113,8 @@ struct PlaygroundTabView: View {
                                 await store.ask(tab: name, action: action, values: values, rowId: rowId,
                                                 recordSet: other, reload: false, api: api)
                             },
-                            fieldsOf: { other in other.isEmpty ? fields : tab["sets"][other].array }))
+                            fieldsOf: { other in other.isEmpty ? fields : tab["sets"][other].array },
+                            tab: name))
                         }
                     }
                     // A long tab (a day's reading) ends with the way back up

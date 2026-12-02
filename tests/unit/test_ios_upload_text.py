@@ -12,7 +12,7 @@ def _sheet() -> str:
 
 def test_json_goes_to_the_upload_and_anything_else_to_the_assistant():
     src = _sheet()
-    assert "guard Self.isJSON(text) else { await sendLines(); return }" in src
+    assert "guard Self.isJSON(clean) else { await sendLines(); return }" in src
     assert 'hasPrefix("{")' in src and 'hasPrefix("[")' in src
     assert "api.uploadItems(doc)" in src
 

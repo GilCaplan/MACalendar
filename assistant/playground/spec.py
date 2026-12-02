@@ -648,6 +648,9 @@ class DayMarks(_Block):
     info: str = ""
     #: drawn open; by default it is one line (the run) that opens to the grid
     open: bool = False
+    #: the reading it marks (a text_pair's id): a tap on a day opens that day's
+    #: section to read and mark, and a day marked after it was due shows as late
+    reads: str = ""
 
     @field_validator("days")
     @classmethod

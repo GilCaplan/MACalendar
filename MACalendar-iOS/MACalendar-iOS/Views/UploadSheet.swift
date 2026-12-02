@@ -115,13 +115,33 @@ struct UploadSheet: View {
         text = String(decoding: data, as: UTF8.self)
     }
 
+    /// JSON as it arrives from a paste: the phone's curly quotes made straight
+    /// again (typing turns " into “ ”, which no JSON reader takes), a ```json
+    /// fence from a chat answer and a byte-order mark taken off.
+    static func cleaned(_ text: String) -> String {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("\u{FEFF}") { t.removeFirst() }
+        if t.hasPrefix("```") {
+            t = t.components(separatedBy: "\n").dropFirst().joined(separator: "\n")
+            if let end = t.range(of: "```", options: .backwards) { t = String(t[..<end.lowerBound]) }
+        }
+        return t.replacingOccurrences(of: "\u{201C}", with: "\"").replacingOccurrences(of: "\u{201D}", with: "\"")
+            .replacingOccurrences(of: "\u{2018}", with: "'").replacingOccurrences(of: "\u{2019}", with: "'")
+    }
+
     private func upload() async {
         busy = true; defer { busy = false }
-        let raw = Data(text.utf8)
+        let clean = Self.cleaned(text)
+        let raw = Data(clean.utf8)
         guard raw.count <= Self.maxBytes else { result = "That is larger than 1 MB."; return }
-        guard Self.isJSON(text) else { await sendLines(); return }
-        guard let doc = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
-            result = "That is not a JSON object."
+        guard Self.isJSON(clean) else { await sendLines(); return }
+        guard let any = try? JSONSerialization.jsonObject(with: raw) else {
+            result = "That is not valid JSON."
+            return
+        }
+        // a plain list of items is fine: the hub sorts events from to-dos
+        guard let doc = (any as? [String: Any]) ?? (any as? [Any]).map({ ["items": $0] as [String: Any] }) else {
+            result = "That is not a JSON object or a list of items."
             return
         }
         result = await api.uploadItems(doc)

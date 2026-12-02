@@ -376,3 +376,72 @@ def test_a_tab_reads_itself_the_first_time_it_is_shown(qapp, api, tabs):
     assert p._view is None
     p.show()                                   # nobody called reload: showing it reads it
     assert p._view is not None and p._view["tab"]["name"] == "walks"
+
+
+def test_a_reading_day_opens_its_section_and_the_plan_is_changed_in_its_dialog(qapp, fresh_calendar, tmp_path, monkeypatch):
+    """Gil, 2026-12-03: a missed day is opened from the marks, read and marked
+    (late, amber); the plan (books, chapter, start) is changed in the app."""
+    import datetime
+
+    from PyQt6.QtWidgets import QDialog, QToolButton
+
+    from assistant.api.server import create_app
+    from assistant.calendar_ui.playground import blocks
+    from assistant.calendar_ui.playground.panel import TabPanel
+    from assistant.playground import reading
+    root = tmp_path / "texts"
+    for lang, words in (("en", ("one", "two")), ("xx", ("uno", "dos"))):
+        d = root / lang / "G"
+        d.mkdir(parents=True)
+        (d / "Sample Book.md").write_text(f"[Sample Book 1:1] {words[0]}\n[Sample Book 2:1] {words[1]}\n")
+        (d / "Next Book.md").write_text("[Next Book 1:1] next\n")
+    monkeypatch.setattr(reading, "corpus_root", lambda config=None: root)
+    api = create_app().test_client()
+    today = reading.reading_day(datetime.datetime.now(), 6)
+    start = today - datetime.timedelta(days=1)
+    tab = {"name": "daily", "label": "Daily", "fields": [{"key": "day", "type": "date"}], "blocks": [
+        {"type": "day_marks", "id": "done", "field": "day", "reads": "read", "open": True},
+        {"type": "text_pair", "id": "read", "source": "corpus", "work": "Sample Book", "left": "en", "right": "xx",
+         "start": start.isoformat(), "marks": "day"}]}
+    assert api.put("/tabs/daily", json=tab).status_code == 200
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    p = TabPanel("daily", "Daily", TabClient(transport=go), sync=True)
+    p.resize(900, 700)
+    p.show()
+    p.reload()
+    qapp.processEvents()
+    marks = next(x for x in p.findChildren(blocks.DayMarks) if not x.isHidden())
+    seen = {}
+
+    def read_it(dlg):
+        seen["texts"] = [lab.text() for lab in dlg.findChildren(QLabel, "pg_day_text")]
+        return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(QDialog, "exec", lambda self: read_it(self))
+    marks._open(next(d for d in marks.data["days"] if d["date"] == start.isoformat()))
+    assert seen["texts"] == ["one", "uno"]
+    days = {d["date"]: d for d in api.get("/tabs/daily/view").get_json()["data"]["done"]["days"]}
+    assert days[start.isoformat()]["done"] and days[start.isoformat()]["late"]
+    qapp.processEvents()
+    marks = next(x for x in p.findChildren(blocks.DayMarks) if not x.isHidden())
+    late = marks.findChild(QPushButton, f"pg_day_{start.isoformat()}")
+    assert blocks.LATE in late.styleSheet()
+
+    pair = next(x for x in p.findChildren(blocks.TextPair) if not x.isHidden())
+    assert pair.findChild(QToolButton, "pg_pair_plan") is not None
+
+    def plan_it(dlg):
+        dlg.query.setText("next")
+        dlg._find()
+        dlg._add(dlg.found.item(0).data(Qt.ItemDataRole.UserRole))
+        dlg.works.setCurrentRow(1)
+        dlg._move(-1)                                          # Next Book first
+        dlg.when.setCurrentIndex(dlg.when.findData("tomorrow"))
+        return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(blocks.ReadingPlanDialog, "exec", lambda self: plan_it(self))
+    pair.edit_plan()
+    plan = api.get("/tabs/daily/reading/read").get_json()
+    assert [w["name"] for w in plan["works"]] == ["Next Book", "Sample Book"]
+    assert plan["start"] == (datetime.date.today() + datetime.timedelta(days=1)).isoformat()

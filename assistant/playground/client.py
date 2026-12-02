@@ -409,6 +409,8 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {
             "period": str(values.get("period") or "")[:10],
             "timers": [int(i) for i in picked[:500] if str(i).isdigit()]}
+    if action == "block.query" and rid and "date" in values:          # another day's reading
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"date": str(values.get("date") or "")[:10]}
     if action == "block.query" and rid and "period" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"period": str(values.get("period") or "")[:7]}
     if action == "block.query" and rid:

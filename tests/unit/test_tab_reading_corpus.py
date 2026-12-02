@@ -78,7 +78,8 @@ def test_the_tab_view_reads_it_and_stores_no_text(fresh_calendar, corpus, monkey
     from assistant.api.server import create_app
     monkeypatch.setattr(reading, "corpus_root", lambda config=None: corpus / "texts")
     api = create_app().test_client()
-    body = {**TAB, "blocks": [{**TAB["blocks"][0], "start": datetime.date.today().isoformat()}, TAB["blocks"][1]]}
+    day = reading.reading_day(datetime.datetime.now(), 6).isoformat()    # before 06:00 it is still yesterday's
+    body = {**TAB, "blocks": [{**TAB["blocks"][0], "start": day}, TAB["blocks"][1]]}
     assert api.put("/tabs/daily", json=body).status_code == 200
     data = api.get("/tabs/daily/view").get_json()["data"]
     assert [i["data"]["xx"] for i in data["read"]["items"]] in (["uno", "dos"], ["tres"])
@@ -162,3 +163,52 @@ def test_the_parity_cases_cover_every_shape_and_build():
     headings = {c["expect"]["heading"] for c in got}
     assert {"2a of 4", "Finished: all 3 read.", "9 is not a chapter of Code, Laws A."} <= headings
     assert any(h.startswith("Flat Book") for h in headings)
+
+
+def test_a_missed_day_is_read_later_and_its_mark_shows_late(fresh_calendar, corpus, monkeypatch):
+    """Gil, 2026-12-03: tap a past day in the marks to read that day's section,
+    mark it, and see it in another shade: read, but late. Before the start it
+    says when it starts."""
+    from assistant.api.server import create_app
+    monkeypatch.setattr(reading, "corpus_root", lambda config=None: corpus / "texts")
+    api = create_app().test_client()
+    today = reading.reading_day(datetime.datetime.now(), 6)
+    start = today - datetime.timedelta(days=1)
+    body = {**TAB, "blocks": [{**TAB["blocks"][0], "start": start.isoformat()},
+                              {**TAB["blocks"][1], "reads": "read"}]}
+    assert api.put("/tabs/daily", json=body).status_code == 200
+    got = api.post("/tabs/daily/blocks/read/query", json={"date": start.isoformat()}).get_json()
+    assert [i["data"]["xx"] for i in got["items"]] == ["uno", "dos"] and got["on"] == start.isoformat()
+    early = api.post("/tabs/daily/blocks/read/query",
+                     json={"date": (start - datetime.timedelta(days=3)).isoformat()}).get_json()
+    assert early["items"] == [] and early["heading"].startswith("Starts")
+    api.post("/tabs/daily/rows", json={"data": {"day": start.isoformat()}})    # marked today: a day late
+    api.post("/tabs/daily/rows", json={"data": {"day": today.isoformat()}})    # on its own day
+    days = {d["date"]: d for d in api.get("/tabs/daily/view").get_json()["data"]["done"]["days"]}
+    assert days[start.isoformat()]["late"] is True and days[today.isoformat()]["late"] is False
+    marks = api.get("/tabs/daily/view").get_json()["data"]["done"]
+    assert marks["reads"] == "read" and "amber" in marks["info"]
+    assert api.post("/tabs/daily/blocks/read/query", json={"date": "soon"}).status_code == 400
+
+
+def test_the_reading_plan_is_read_and_changed_from_the_screen(fresh_calendar, corpus, monkeypatch):
+    """Gil, 2026-12-03: controls in the app for where I am and what comes next,
+    above all when a new book is loaded and the old one dropped."""
+    from assistant.api.server import create_app
+    monkeypatch.setattr(reading, "corpus_root", lambda config=None: corpus / "texts")
+    root = corpus / "texts"
+    for lang, word in (("en", "next"), ("xx", "siguiente")):
+        (root / lang / "Group" / "Next Book.md").write_text(f"[Next Book 1:1] {word}\n", encoding="utf-8")
+    api = create_app().test_client()
+    assert api.put("/tabs/daily", json=TAB).status_code == 200
+    plan = api.get("/tabs/daily/reading/read").get_json()
+    assert [w["name"] for w in plan["works"]] == ["Sample Book"] and plan["chapters"] == ["1", "2"]
+    r = api.post("/tabs/daily/reading/read", json={"works": ["Next Book", "Sample Book"], "begin": "1",
+                                                   "start": "2030-02-01"})
+    assert r.status_code == 200
+    plan = api.get("/tabs/daily/reading/read").get_json()
+    assert [w["name"] for w in plan["works"]] == ["Next Book", "Sample Book"]
+    assert (plan["begin"], plan["start"]) == ("1", "2030-02-01")
+    assert api.post("/tabs/daily/reading/read", json={"works": ["../x"]}).status_code == 400
+    assert api.post("/tabs/daily/reading/read", json={"works": []}).status_code == 400
+    assert api.get("/tabs/daily/reading/nope").status_code == 404

@@ -168,6 +168,21 @@ class TabPanel(FeaturePanel):
             if pending is not None and not self.reveal(pending[0]) and pending[1] is not None:
                 pending[1]()
 
+    def reading_plan(self, block_id: str, body: dict | None = None) -> dict:
+        """A reading's plan on this tab: read (no body) or saved, through its
+        fixed route; the tab is read again after a save."""
+        from urllib.parse import quote
+        path = f"/tabs/{quote(self.feature_name, safe='')}/reading/{quote(block_id, safe='')}"
+        got = self._client.call("POST" if body is not None else "GET", path, body)
+        if body is not None:
+            self.reload()
+        return got
+
+    def library_search(self, words: str) -> list:
+        """Books in the hub's library whose names hold the words."""
+        from urllib.parse import quote
+        return list(self._client.call("GET", f"/library?q={quote(words[:200], safe='')}").get("works") or [])
+
     def _switch_row(self, key: str, spec: dict, data: dict):
         """Today / General: a button per option with how many items its blocks
         hold; one option's blocks shown at a time (kept across redraws)."""
@@ -267,7 +282,8 @@ class TabPanel(FeaturePanel):
         self._retired = retired
         tab = view.get("tab") or {}
         data = view.get("data") or {}
-        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask)
+        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask,
+                         reading_plan=self.reading_plan, library_search=self.library_search)
         section: list | None = None            # the blocks under a folding heading
         section_key = ""
         self._sections: dict[str, list] = {}
