@@ -155,6 +155,10 @@ FESTIVAL_DAYS = {
     "2026-10-03": {"sukkot", "simchat-torah", "shabbat"},   # 22 Tishrei, a Saturday
     "2026-09-12": {"rosh-hashanah", "shabbat"},    # 1 Tishrei 5787
     "2026-12-06": {"chanukah"},                    # 26 Kislev
+    "2026-12-02": set(),                           # 22 Kislev: three days before, not yet
+    "2026-12-04": {"chanukah"},                    # 24 Kislev, erev Chanukah (a Friday)
+    "2026-12-12": {"chanukah"},                    # 2 Tevet 5787, the eighth day (Kislev has 30)
+    "2026-12-13": set(),                           # 3 Tevet 5787: over
     "2026-03-03": {"purim"},                       # 14 Adar 5786 (a plain year)
     "2027-03-23": {"purim"},                       # 14 Adar II 5787 (a leap year)
     "2027-02-21": set(),                           # 14 Adar I 5787 (Purim Katan): not Purim

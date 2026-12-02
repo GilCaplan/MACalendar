@@ -304,12 +304,18 @@ enum EggFestivals {
         guard let m = c.month, let d = c.day, let y = c.year else { return [] }
         let leap = cal.range(of: .month, in: .year, for: date)?.count == 13
         let adar = leap ? 7 : 7                    // Adar (plain year) and Adar II (leap) are both month 7
-        _ = y
         var out: [Festival] = []
         if (m == 13 && d >= 25) || (m == 1 && d <= 2) { out.append(roshHashanah) }
         if m == 1 && (22...23).contains(d) { out.append(simchatTorah) }
         if m == 1 && (11...23).contains(d) { out.append(sukkot) }
-        if (m == 3 && d >= 22) || (m == 4 && d <= 3) { out.append(chanukah) }
+        // Chanukah only from erev Chanukah (24 Kislev, the first candle that
+        // night) to its eighth day: 2 Tevet, or 3 when Kislev has 29 days. It
+        // opened on 22 Kislev, three days before the first candle, and read
+        // as a mistake (Gil, 2026-12-02).
+        let kislevDays = cal.range(of: .day, in: .month,
+                                   for: cal.date(from: DateComponents(year: y, month: 3, day: 1)) ?? date)?.count ?? 30
+        let lastTevet = kislevDays == 29 ? 3 : 2
+        if (m == 3 && d >= 24) || (m == 4 && d <= lastTevet) { out.append(chanukah) }
         if m == adar && (10...15).contains(d) { out.append(purim) }
         if m == 8 && (12...22).contains(d) { out.append(pesach) }
         if m == 10 && (3...7).contains(d) { out.append(shavuot) }
