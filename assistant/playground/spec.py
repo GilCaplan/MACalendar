@@ -568,12 +568,48 @@ class TimeChart(_Block):
             _needs(types, k, ("number",), "a time chart's series")
 
 
+#: what a flags block may look for in a period grid's months (each a fixed
+#: computation in routes.py, never an expression)
+FLAG_CHECKS = ("over_running", "biggest_over", "trend")
+
+
+class Flags(_Block):
+    """What stands out in a period grid's months (`grid`, the id of a
+    period_grid block of this tab), comparing its `budget` and `actual`
+    columns over the last `months` months: rows over budget two or more months
+    running, the biggest overspends (`top` of them), and the last three months
+    against the three before."""
+    type: Literal["flags"]
+    grid: str
+    budget: str
+    actual: str
+    checks: list[Literal["over_running", "biggest_over", "trend"]] = list(FLAG_CHECKS)
+    months: int = 12
+    top: int = 3
+    label: str = ""
+
+    @field_validator("months")
+    @classmethod
+    def _m(cls, v):
+        return max(6, min(int(v), 36))
+
+    @field_validator("top")
+    @classmethod
+    def _t(cls, v):
+        return max(1, min(int(v), 10))
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 60)
+
+
 Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
-                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart, Field(discriminator="type")]
+                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags, Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
-                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart))
+                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags))
 
 
 class TabSpec(BaseModel):
@@ -693,6 +729,12 @@ class TabSpec(BaseModel):
         b.check(types)
         if isinstance(b, PeriodGrid):
             self._check_grid(b, types)
+        if isinstance(b, Flags):
+            g = next((x for x in self.blocks if isinstance(x, PeriodGrid) and x.id and x.id == b.grid), None)
+            if g is None:
+                raise ValueError("grid names the id of a period grid of this tab")
+            if b.budget not in g.columns or b.actual not in g.columns or b.budget == b.actual:
+                raise ValueError("budget and actual name two of that grid's columns")
 
     def _check_grid(self, b, entry_types: dict) -> None:
         if not b.set:

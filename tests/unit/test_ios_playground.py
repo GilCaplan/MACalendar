@@ -150,3 +150,9 @@ def test_the_grid_draws_budget_against_actual_bars():
     blocks = _src("PlaygroundBlocks.swift")
     assert 'data["bars"].array.count == 2' in blocks and '"pg-grid-bar"' in blocks
     assert "> budget ? Color.red : Color.green" in blocks
+
+
+def test_flags_are_drawn_as_plain_lines_coloured_by_tone():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "struct PlayFlags" in blocks and '"pg-flag"' in blocks
+    assert 'Text(verbatim: x["label"].string' in blocks
