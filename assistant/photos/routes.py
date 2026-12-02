@@ -12,6 +12,7 @@
 | `GET /photos/index` | the run's progress (done, total, skipped) and the skip reasons |
 | `POST /photos/phone/items` | `{device, items: [{asset_id, taken_at?, date_source?, lat?, lon?, width?, height?, thumb?}]}` photos a phone read within its OS permission; thumbnails, never originals |
 | `GET /photos/thumb/<id>` | one thumbnail (JPEG) |
+| `POST /photos/search` | `{request}` or `{filter}`, `k?`: the best K with why each matched, and the filter used (to correct it); a name not among the people you named comes back as `ask`, never guessed |
 
 Error messages are fixed text and never echo what was sent.
 """
@@ -19,7 +20,7 @@ from __future__ import annotations
 
 from flask import Blueprint, jsonify, request, send_file
 
-from assistant.photos import consent, gazetteer, indexer
+from assistant.photos import consent, gazetteer, indexer, query
 from assistant.photos.store import PhotoStore
 
 blueprint = Blueprint("photos", __name__)
@@ -30,6 +31,7 @@ def _bad(msg: str, code: int = 400):
 
 
 @blueprint.errorhandler(consent.ConsentError)
+@blueprint.errorhandler(query.FilterError)
 def _refused(e):
     return _bad(str(e))
 
@@ -143,6 +145,42 @@ def thumb(photo_id: str):
     if not path:
         return _bad("No such photo.", 404)
     return send_file(path, mimetype="image/jpeg", max_age=0)
+
+
+@blueprint.post("/photos/search")
+def search():
+    body = _body()
+    store = PhotoStore()
+    prefs = consent.settings(store)
+    k = body.get("k", prefs["k"])
+    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 200:
+        return _bad("k must be a whole number from 1 to 200.")
+    named = query.people(store)
+    if isinstance(body.get("filter"), dict):
+        raw, how = body["filter"], "given"
+    else:
+        raw, how = query.parse(body.get("request"), list(named.values()))
+    f = query.validate(raw) if how == "given" else _lenient(raw)
+    ids, unknown = query.resolve_people(f, named)
+    out = {"filter": f.model_dump(), "read_by": how, "known_people": sorted(named.values())}
+    if unknown:
+        return jsonify({**out, "ask": {"unknown_people": unknown}, "results": []})
+    return jsonify({**out, "results": query.search(store, f, k=k, person_ids=ids)})
+
+
+def _lenient(raw: dict):
+    """A model's or the rules' filter: invalid fields are dropped, not fatal."""
+    try:
+        return query.validate(raw)
+    except query.FilterError:
+        keep = {}
+        for key, val in raw.items():
+            try:
+                query.validate({key: val})
+                keep[key] = val
+            except query.FilterError:
+                continue
+        return query.validate(keep)
 
 
 def register(app) -> None:
