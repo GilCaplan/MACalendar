@@ -39,6 +39,12 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "courses": {"title": ("text", "Course"), "number": ("text", "Number"), "open": ("count", "Open")},
     "assignments": {"title": ("text", "Assignment"), "course": ("text", "Course"),
                     "due_date": ("text", "Due")},
+    "workout_week": {"title": ("text", "Session"), "date": ("text", "Day"), "start_time": ("time", "At"),
+                     "detail": ("text", "What"), "done": ("text", "Done")},
+    "workout_templates": {"title": ("text", "Routine"), "exercises": ("count", "Exercises"),
+                          "sets": ("count", "Sets")},
+    "workout_sessions": {"title": ("text", "Workout"), "day": ("text", "Day"), "minutes": ("count", "Minutes"),
+                         "sets": ("count", "Sets done")},
 }
 #: Where a block may READ from: this tab's own records, or one of the above.
 SOURCES = ("rows", *SOURCE_KEYS)

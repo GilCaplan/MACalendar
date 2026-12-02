@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "workout",
+  "label": "Workout",
+  "icon": "figure.strengthtraining.traditional",
+  "order": 30,
+  "fields": [],
+  "blocks": [
+    {"type": "heading", "id": "week_head", "text": "This week"},
+    {"type": "cards", "id": "week", "source": "workout_week", "show": ["date", "start_time", "detail", "done"]},
+    {"type": "stat", "id": "logged", "label": "Workouts logged", "source": "workout_sessions"},
+    {"type": "heading", "id": "recent_head", "text": "Recent workouts"},
+    {"type": "cards", "id": "recent", "source": "workout_sessions", "show": ["day", "minutes", "sets"], "limit": 10},
+    {"type": "heading", "id": "routines_head", "text": "Routines"},
+    {"type": "cards", "id": "routines", "source": "workout_templates", "show": ["exercises", "sets"]}
+  ]
+}
