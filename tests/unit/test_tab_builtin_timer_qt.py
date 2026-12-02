@@ -75,11 +75,45 @@ def test_timers_and_counters_are_made_started_and_pressed_by_clicking(qapp, api,
     p.resize(700, 900)
     p.show()
     p.reload()
-    forms = p.findChildren(QLineEdit, "pg_input_title")
-    QTest.keyClicks(forms[0], "Writing")
-    click([b for b in p.findChildren(QPushButton, "pg_submit") if b.text() == "New timer"][0])
-    QTest.keyClicks(p.findChildren(QLineEdit, "pg_input_title")[1], "Glasses of water")
-    click([b for b in p.findChildren(QPushButton, "pg_submit") if b.text() == "New counter"][0])
+    # One New (Gil, 2026-12-02): pick the kind, then its settings, as the old tab asked
+    from PyQt6.QtWidgets import QComboBox, QDialog
+
+    from assistant.calendar_ui.playground import blocks
+    assert not p.findChildren(QLineEdit, "pg_input_title")              # no title box on the tab itself
+    qapp.processEvents()                       # a widget added to a shown window shows on the next pass
+    new = next(w for w in p.findChildren(blocks.Create) if not w.isHidden())
+
+    def make(kind, fill):
+        def run(dlg):
+            fill(dlg)
+            return QDialog.DialogCode.Accepted
+        orig = blocks.CreateDialog.exec
+        blocks.CreateDialog.exec = lambda self: run(self)
+        try:
+            new.open(next(o for o in new.data["options"] if o["action"] == kind))
+        finally:
+            blocks.CreateDialog.exec = orig
+
+    def pick(box: QComboBox, value):
+        box.setCurrentIndex(box.findData(value))
+
+    def timer_settings(dlg):
+        QTest.keyClicks(dlg.inputs["title"], "Writing")
+        QTest.keyClicks(dlg.inputs["hourly_rate"], "120")
+        pick(dlg.inputs["currency"], "USD")
+        pick(dlg.inputs["color"], "green")
+        pick(dlg.inputs["direction"], "i_owe")
+    make("timer.create", timer_settings)
+
+    def counter_settings(dlg):
+        QTest.keyClicks(dlg.inputs["title"], "Glasses of water")
+        QTest.keyClicks(dlg.inputs["price_per_unit"], "2.5")
+    make("counter.create", counter_settings)
+    t = api.get("/timers").get_json()["timers"][0]
+    assert (t["title"], t["hourly_rate"], t["currency"], t["color"], t["direction"]) == (
+        "Writing", 120, "USD", "#2e7d32", "i_owe")
+    c = api.get("/counters").get_json()["counters"][0]
+    assert (c["title"], c["price_per_unit"], c["currency"]) == ("Glasses of water", 2.5, "ILS")
     titles = [lab.text() for lab in p.findChildren(QLabel)]
     assert "Writing" in titles and "Glasses of water" in titles
 
@@ -199,3 +233,25 @@ def test_the_mac_and_the_phone_draw_timer_from_its_description(qapp):
     assert 'AnyView(PlaygroundTabView(name: "timer"))' in (ios / "Features/FeatureRegistry.swift").read_text()
     retired = (ios / "Features/Playground/PlaygroundStore.swift").read_text().split("static let retired")[1]
     assert '"timer"' in retired.split("\n")[0]
+
+
+def test_archived_folds_and_the_counter_buttons_are_big(qapp, api, tabs):
+    from PyQt6.QtWidgets import QToolButton
+    tabs.act("timer", "counter.create", {"title": "Rides"})
+    p = TabPanel("timer", "Timer", tabs, sync=True)
+    p.resize(700, 900)
+    p.show()
+    p.reload()
+    qapp.processEvents()
+    fold = p.findChild(QToolButton, "pg_fold_archived_head")
+    assert fold is not None and not fold.isChecked()                    # starts folded
+    archived = p._sections["archived_head"]
+    assert archived and all(w.isHidden() for w in archived)
+    click(fold)
+    qapp.processEvents()
+    assert not any(w.isHidden() for w in archived)
+    p.reload()                                                          # the choice survives a redraw
+    qapp.processEvents()
+    assert not any(w.isHidden() for w in p._sections["archived_head"])
+    plus = p.findChild(QPushButton, "pg_card_counter.add")
+    assert plus.minimumWidth() >= 56 and plus.minimumHeight() >= 40

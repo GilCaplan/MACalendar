@@ -230,7 +230,7 @@ def test_detail_rows_act_and_cards_take_their_colour_on_the_phone():
 def test_the_phone_resets_a_counter_with_the_count_said():
     blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
     assert '"/counters/\\(r)/reset"' in models and '"/counter_payouts/\\(r)"' in models
-    assert 'Discard all \\(c.count) press' in blocks and 'case "counter.reset": return "Reset"' in blocks
+    assert 'Discard all \\(c.count) press' in blocks and 'case "counter.reset": return "Reset count to zero"' in blocks
 
 
 def test_coursework_gaps_route_and_draw_on_the_phone():

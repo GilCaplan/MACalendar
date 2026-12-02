@@ -4,6 +4,27 @@ import SwiftUI
 /// each through `PlayBlocks.registry`. It draws the phone's copy at once and
 /// asks the Mac for a fresh one behind it, so it works on a train.
 struct PlaygroundTabView: View {
+    /// a folding heading's id -> shown (this view's; starts as its description says)
+    @State private var folds: [String: Bool] = [:]
+
+    private func isOpen(_ key: String, _ heading: PlayValue) -> Bool {
+        folds[key] ?? (heading["fold"].string == "open")
+    }
+
+    /// The folding heading a block sits under (up to the next heading), if any.
+    static func section(of i: Int, in blocks: [PlayValue]) -> (key: String, block: PlayValue)? {
+        var j = i - 1
+        while j >= 0 {
+            let b = blocks[j]
+            if b["type"].string == "heading" {
+                guard ["open", "closed"].contains(b["fold"].string) else { return nil }
+                return (b["id"].string.isEmpty ? String(j) : b["id"].string, b)
+            }
+            j -= 1
+        }
+        return nil
+    }
+
     /// A tab long enough to want a way back up: a text to read, or ten blocks or more.
     static func isLong(_ tab: PlayValue) -> Bool {
         let blocks = tab["blocks"].array
@@ -34,6 +55,23 @@ struct PlaygroundTabView: View {
                     }
                     ForEach(Array(tab["blocks"].array.enumerated()), id: \.offset) { i, block in
                         let key = block["id"].string.isEmpty ? String(i) : block["id"].string
+                        let fold = Self.section(of: i, in: tab["blocks"].array)
+                        if ["open", "closed"].contains(block["fold"].string) {
+                            // a folding heading: a tap shows or hides the blocks under it
+                            Button {
+                                withAnimation { folds[key] = !isOpen(key, block) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: isOpen(key, block) ? "chevron.down" : "chevron.right")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(verbatim: block["text"].string).font(.title3.bold())
+                                    Spacer()
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("pg-fold-\(key)")
+                        } else if fold == nil || isOpen(fold!.key, fold!.block) {
                         // a block of another record set reads that set's fields and writes to it
                         let set = block["set"].string
                         PlayBlocks.view(PlayBlockContext(
@@ -52,6 +90,7 @@ struct PlaygroundTabView: View {
                                                 recordSet: other, reload: false, api: api)
                             },
                             fieldsOf: { other in other.isEmpty ? fields : tab["sets"][other].array }))
+                        }
                     }
                     // A long tab (a day's reading) ends with the way back up
                     if Self.isLong(tab) {

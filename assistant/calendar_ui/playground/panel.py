@@ -55,6 +55,8 @@ class TabPanel(FeaturePanel):
         self.title = label
         self._client, self._dark, self._sync = client, dark, sync
         self._view: dict | None = None
+        self._folds: dict[str, bool] = {}      # a folding heading's id -> shown
+        self._sections: dict[str, list] = {}
         self._loading = False                  # a read on its way (showEvent does not start a second)
         self._pending_reveal = None            # (item id, missing) until the first draw
         self._loaded.connect(self._on_loaded)
@@ -151,6 +153,28 @@ class TabPanel(FeaturePanel):
             if pending is not None and not self.reveal(pending[0]) and pending[1] is not None:
                 pending[1]()
 
+    def _fold_row(self, key: str, text: str):
+        """A folding heading: its arrow and text, a click shows or hides the
+        blocks under it (kept across redraws)."""
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QToolButton
+        b = QToolButton()
+        b.setObjectName(f"pg_fold_{key}")
+        b.setText("  " + text)
+        b.setCheckable(True)
+        b.setChecked(self._folds[key])
+        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        b.setArrowType(Qt.ArrowType.DownArrow if self._folds[key] else Qt.ArrowType.RightArrow)
+        b.setStyleSheet("QToolButton { border: none; font-size: 16px; font-weight: 700; }")
+
+        def flip(on: bool):
+            self._folds[key] = on
+            b.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+            for w in self._sections.get(key, []):
+                w.setVisible(on)
+        b.toggled.connect(flip)
+        return b
+
     def _say(self, sentence: str) -> None:
         self._note.setText(sentence)
         self._note.setVisible(bool(sentence))
@@ -199,15 +223,31 @@ class TabPanel(FeaturePanel):
         tab = view.get("tab") or {}
         data = view.get("data") or {}
         ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask)
+        section: list | None = None            # the blocks under a folding heading
+        section_key = ""
+        self._sections: dict[str, list] = {}
         for i, spec in enumerate(tab.get("blocks") or []):
             if not isinstance(spec, dict):
                 continue
+            key = spec.get("id") or str(i)
+            if spec.get("type") == "heading":
+                section, section_key = None, ""
+                if spec.get("fold") in ("open", "closed"):
+                    if key not in self._folds:                  # its first draw: as described
+                        self._folds[key] = spec["fold"] == "open"
+                    w = self._fold_row(key, str(spec.get("text") or ""))
+                    self._lay.addWidget(w)
+                    section, section_key = self._sections.setdefault(key, []), key
+                    continue
             try:
-                w = blocks.make(spec, data.get(spec.get("id") or str(i)) or {}, ctx)
+                w = blocks.make(spec, data.get(key) or {}, ctx)
             except Exception:                  # noqa: BLE001 - one bad block, not a blank tab
                 logger.exception("tab %s: a block failed to draw", self.feature_name)
                 w = blocks.unknown(spec, ctx)
             self._lay.addWidget(w)
+            if section is not None:
+                section.append(w)
+                w.setVisible(self._folds.get(section_key, True))
         if is_long(tab):                       # a day's reading ends with the way back up
             top = QPushButton("Back to top")
             top.setObjectName("pg_back_to_top")

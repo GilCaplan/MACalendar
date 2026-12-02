@@ -168,6 +168,12 @@ def field_input(f: dict) -> QWidget:
         return QCheckBox()
     if t == "choice":
         box = QComboBox()
+        labels = f.get("choice_labels") or {}
+        if labels:                                      # shown by its label, sent as its value
+            box.setProperty("pick", True)
+            for c in f.get("choices", []):
+                box.addItem(str(labels.get(c, c)), str(c))
+            return box
         box.addItem("")
         for c in f.get("choices", []):
             box.addItem(str(c))
@@ -206,7 +212,10 @@ def set_input(w: QWidget, value) -> None:
     if isinstance(w, QCheckBox):
         w.setChecked(bool(value))
     elif isinstance(w, QComboBox):
-        i = w.findText("" if value is None else str(value))
+        if w.property("pick"):
+            i = w.findData("" if value is None else str(value))
+        else:
+            i = w.findText("" if value is None else str(value))
         w.setCurrentIndex(max(i, 0))
     else:
         w.setText("" if value is None else str(value))
@@ -256,6 +265,62 @@ class Form(BlockView):
         if self.ctx.act(self.spec.get("action", "rows.add"), self.values()):
             for w in self.inputs.values():
                 set_input(w, None)
+
+
+class CreateDialog(QDialog):
+    """A new item of one kind: the inputs the server sent for its action."""
+
+    def __init__(self, label: str, inputs: list, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"New {label.lower()}")
+        self.inputs: dict[str, QWidget] = {}
+        form = QFormLayout(self)
+        for f in inputs:
+            if not isinstance(f, dict) or not f.get("key"):
+                continue
+            w = field_input(f)
+            w.setObjectName(f"pg_new_{f['key']}")
+            self.inputs[str(f["key"])] = w
+            form.addRow(plain(f.get("label") or f["key"], wrap=False), w)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setText(f"Add {label.lower()}")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+
+    def values(self) -> dict:
+        return {k: v for k, w in self.inputs.items() if (v := input_value(w)) != ""}
+
+
+@block("create")
+class Create(BlockView):
+    """One New button for several kinds (a timer or a counter): pick the kind
+    from its menu, then fill in what that kind needs."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QMenu, QToolButton
+        self.btn = QToolButton()
+        self.btn.setObjectName("pg_create")
+        self.btn.setText(f"{self.spec.get('submit') or 'New'}  ▾")
+        self.btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.btn.setStyleSheet("QToolButton { padding: 6px 14px; font-weight: 600; }")
+        menu = QMenu(self.btn)
+        for o in self.data.get("options") or []:
+            if isinstance(o, dict) and o.get("action"):
+                act = menu.addAction(str(o.get("label") or o["action"]))
+                act.setObjectName(f"pg_create_{o['action']}")
+                act.triggered.connect(lambda _=False, o=o: self.open(o))
+        self.btn.setMenu(menu)
+        row = QHBoxLayout()
+        row.addWidget(self.btn)
+        row.addStretch(1)
+        self.lay.addLayout(row)
+
+    def open(self, option: dict):
+        dlg = CreateDialog(str(option.get("label") or ""), option.get("inputs") or [], self)
+        self.dialog = dlg                       # tests reach the open dialog through this
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.ctx.act(option["action"], dlg.values())
 
 
 @block("button")
@@ -673,8 +738,8 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
-               "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
-               "todo.toggle": "Done", "subtask.toggle": "Done", "device.revoke": "Revoke", "attachment.open": "Open", "todo.to_event": "To calendar", "counter.reset": "Reset",
+               "assignment.toggle": "Done", "counter.cashout": "Mark all as paid", "ranker.open": "Open",
+               "todo.toggle": "Done", "subtask.toggle": "Done", "device.revoke": "Revoke", "attachment.open": "Open", "todo.to_event": "To calendar", "counter.reset": "Reset count to zero",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
                "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down",
@@ -718,7 +783,7 @@ def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
     if action == "counter.reset":
         n = int(count or 0)
         return (f"Discard all {n} press{'' if n == 1 else 'es'} of \u201c{title}\u201d? "
-                "No payout is logged; Cash out keeps a record.")
+                "No payment is logged; Mark all as paid keeps a record.")
     if action.endswith(".delete"):
         return f"Delete \u201c{title}\u201d? {note}".strip()
     if action == "device.revoke":
@@ -748,6 +813,8 @@ def confirm(parent, text: str) -> bool:
 #: and the rest go under More (a counter has +1, -1, Cash out, Reset, Delete,
 #: Edit and five detail lists)
 CARD_BUTTONS = 4
+#: card buttons drawn large (Gil, 2026-12-02: the counter's + and - were too small)
+BIG_BUTTONS = ("pg_card_counter.add", "pg_card_counter.subtract")
 
 
 def overflow(buttons: list, n_actions: int) -> tuple[list, list]:
@@ -943,6 +1010,9 @@ class Cards(BlockView):
                 b = QPushButton(text)
                 b.setObjectName(obj)
                 b.clicked.connect(do)
+                if obj in BIG_BUTTONS:              # a counter's + and -: big enough to hit without looking
+                    b.setMinimumSize(64, 40)
+                    b.setStyleSheet("font-size: 18px; font-weight: 700;")
                 row.addWidget(b)
             if more:
                 from PyQt6.QtWidgets import QMenu, QToolButton

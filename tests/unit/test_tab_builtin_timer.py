@@ -50,11 +50,11 @@ PARITY = {
     "a timer's time today, all time and earnings": lambda: {"today_seconds", "total_seconds", "earnings"}
     <= set(_cards("timers").show),
     "start and stop a timer, the clock ticking while it runs": lambda: "timer.toggle" in _cards("timers").actions,
-    "make a timer": lambda: bool(_blocks("form", action="timer.create")),
+    "make a timer": lambda: any("timer.create" in b.options for b in _blocks("create")),
     "list the counters": lambda: _cards("counters") is not None,
     "a counter's count, today and payout": lambda: {"count", "today_count", "payout"} <= set(_cards("counters").show),
     "press a counter up and down": lambda: {"counter.add", "counter.subtract"} <= set(_cards("counters").actions),
-    "make a counter": lambda: bool(_blocks("form", action="counter.create")),
+    "make a counter": lambda: any("counter.create" in b.options for b in _blocks("create")),
     "a timer's type, hourly rate, currency, colour and longest session (Edit)": lambda: _cards("timers").edit
     and {"timer_type", "hourly_rate", "currency", "color", "max_session_minutes"} <= set(ITEM_FIELDS["timers"]["fields"]),
     "rename or archive a timer or a counter": lambda: _cards("timers").edit and _cards("counters").edit
@@ -180,7 +180,7 @@ def test_edit_cash_out_and_the_detail_lists(api, tabs):
     got = tabs.view("timer")["data"]["counters"]["items"][0]
     assert (got["title"], got["payout"]) == ("Carpool", 30)
     day = tabs.act("timer", "block.query", {"item": counter["id"], "detail": "day"}, "counters")
-    assert [(r["presses"], r["amount"]) for r in day["rows"]] == [(3, 30)] and day["label"] == "By day"
+    assert [(r["presses"], r["amount"]) for r in day["rows"]] == [(3, 30)] and day["label"] == "History by day"
     tabs.act("timer", "counter.cashout", None, counter["id"])
     assert tabs.view("timer")["data"]["counters"]["items"][0]["payout"] == 0
     paid = tabs.act("timer", "block.query", {"item": counter["id"], "detail": "payouts"}, "counters")

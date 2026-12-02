@@ -313,14 +313,31 @@ def _form(db, spec, b) -> dict:
     (id and title) read from its source. A tab's own record form reads nothing."""
     if b.action not in ADD_INPUTS:
         return {}
+    return {"inputs": _inputs(db, spec, b.action)}
+
+
+def _inputs(db, spec, action: str) -> list[dict]:
+    """An add action's inputs: a pick with its options read from its source, a
+    choice with its values and how each reads."""
+    from assistant.playground.spec import CHOICE_LABELS
     inputs = []
-    for key, kind, label in ADD_INPUTS[b.action]:
+    for key, kind, label in ADD_INPUTS[action]:
         one = {"key": key, "label": label, "type": kind.split(":")[0]}
         if kind.startswith("pick:"):
             one["options"] = [{"id": str(i["id"]), "title": i["title"]}
                               for i in _source(db, spec, kind.split(":", 1)[1], 200)]
+        elif kind.startswith("choice:"):
+            one["choices"] = kind.split(":", 1)[1].split("|")
+            one["choice_labels"] = {c: CHOICE_LABELS.get(c, c) for c in one["choices"]}
         inputs.append(one)
-    return {"inputs": inputs}
+    return inputs
+
+
+def _create(db, spec, b) -> dict:
+    """A create block: per kind it offers, its name and its inputs."""
+    from assistant.playground.spec import CREATE_LABELS
+    return {"options": [{"action": a, "label": CREATE_LABELS.get(a, a.split(".")[0].capitalize()),
+                         "inputs": _inputs(db, spec, a)} for a in b.options]}
 
 
 def _list(db, spec, b) -> dict:
@@ -837,7 +854,7 @@ def _flash_queue(size: int) -> dict:
 
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, button).
-RESOLVERS = {"form": _form, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
+RESOLVERS = {"form": _form, "create": _create, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
              "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue,
