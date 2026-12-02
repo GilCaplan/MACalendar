@@ -210,8 +210,27 @@ def request_for(tab: str, action: str, values: dict | None = None,
         title = str(values.get("title") or "").strip()
         if not title:
             raise ValueError("It needs a title.")
-        return "POST", "/timers" if action == "timer.create" else "/counters", {
-            "title": title[:200], "client_token": uuid.uuid4().hex}
+        body = {"title": title[:200], "client_token": uuid.uuid4().hex}
+        # the details a New form asks for, each checked; anything else is ignored
+        if values.get("timer_type") in ("work", "personal") and action == "timer.create":
+            body["timer_type"] = values["timer_type"]
+        if values.get("direction") in ("owed_to_me", "i_owe"):
+            body["direction"] = values["direction"]
+        from assistant.playground.spec import NEW_COLOURS, NEW_CURRENCIES
+        if values.get("color") in NEW_COLOURS:
+            body["color"] = NEW_COLOURS[values["color"]]
+        if values.get("currency") in NEW_CURRENCIES:
+            body["currency"] = values["currency"]
+        rate_key = "hourly_rate" if action == "timer.create" else "price_per_unit"
+        if values.get(rate_key) not in (None, ""):
+            try:
+                rate = float(values[rate_key])
+            except (TypeError, ValueError):
+                raise ValueError("The rate is a number.") from None
+            if not 0 <= rate <= 1_000_000:
+                raise ValueError("The rate is a number from 0 up.")
+            body[rate_key] = rate
+        return "POST", "/timers" if action == "timer.create" else "/counters", body
     if action == "event.create":
         title = str(values.get("title") or "").strip()
         day = str(values.get("date") or "").strip()

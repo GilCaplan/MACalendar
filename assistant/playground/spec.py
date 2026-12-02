@@ -158,10 +158,10 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
     "timers": {"sessions": ("Sessions", {"start": ("text", "Started"), "end": ("text", "Ended"),
                                          "minutes": ("count", "Minutes"), "notes": ("text", "Notes")})},
     "counters": {
-        **{by: (f"By {by}", {"start": ("text", "From"), "end": ("text", "To"), "presses": ("count", "Presses"),
+        **{by: (f"History by {by}", {"start": ("text", "From"), "end": ("text", "To"), "presses": ("count", "Presses"),
                              "total": ("count", "Net"), "amount": ("money", "Worth")})
            for by in ("day", "week", "month")},
-        "payouts": ("Payouts", {"at": ("text", "Paid"), "amount": ("money", "Amount"), "note": ("text", "Note")}),
+        "payouts": ("Payments made", {"at": ("text", "Paid"), "amount": ("money", "Amount"), "note": ("text", "Note")}),
     },
     "jude_chats": {"messages": ("Conversation", {"who": ("text", "Who"), "text": ("text", "Said")})},
     "courses": {"assignments": ("Assignments", {"title": ("text", "Assignment"), "due_date": ("due", "Due"),
@@ -210,7 +210,7 @@ DETAIL_ROWS: dict[str, dict[str, dict]] = {
               "files": {"add": ("attachment.add", (("file", "file", "File"),)),
                         "actions": ("attachment.open",), "delete": "attachment.delete"}},
 }
-DETAILS["counters"]["presses"] = ("Presses", {"when": ("text", "When"), "delta": ("count", "Count"),
+DETAILS["counters"]["presses"] = ("Every press", {"when": ("text", "When"), "delta": ("count", "Count"),
                                               "label": ("text", "Note"), "amount": ("money", "Worth")})
 DETAIL_ACTIONS = tuple(dict.fromkeys(
     a for per in DETAIL_ROWS.values() for d in per.values()
@@ -238,10 +238,25 @@ QUERY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
 #: record): per add action its inputs, (key, type, label). Types: text, date,
 #: and "pick:<source>", one item of that source picked by its title (the
 #: server sends the options with the form, `routes._form`).
+#: the colours a new timer or counter may take, by name (the first is the default)
+NEW_COLOURS = {"blue": "#1a6fc4", "green": "#2e7d32", "orange": "#ef6c00", "red": "#c62828",
+               "purple": "#6a1b9a", "teal": "#00897b", "grey": "#616161"}
+#: the currencies a new timer or counter may count in (the first is the default)
+NEW_CURRENCIES = ("ILS", "USD", "EUR", "GBP")
 ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "todo.create": (("title", "text", "Title"),),
-    "timer.create": (("title", "text", "Title"),),
-    "counter.create": (("title", "text", "Title"),),
+    # a new timer or counter with its settings at once, as the old Timer tab
+    # asked (Gil, 2026-12-02): kinds are text, number, or choice:<a>|<b>
+    # (labels in CHOICE_LABELS; a colour is named, its hex in NEW_COLOURS)
+    "timer.create": (("title", "text", "Name"), ("color", "choice:" + "|".join(NEW_COLOURS), "Colour"),
+                     ("hourly_rate", "number", "Amount per hour (0 for none)"),
+                     ("currency", "choice:" + "|".join(NEW_CURRENCIES), "Currency"),
+                     ("timer_type", "choice:work|personal", "Type"),
+                     ("direction", "choice:owed_to_me|i_owe", "Who pays")),
+    "counter.create": (("title", "text", "Name"), ("price_per_unit", "number", "Amount each press (0 for none)"),
+                       ("currency", "choice:" + "|".join(NEW_CURRENCIES), "Currency"),
+                       ("direction", "choice:owed_to_me|i_owe", "Who pays"),
+                       ("color", "choice:" + "|".join(NEW_COLOURS), "Colour")),
     "tag.create": (("title", "text", "Tag"),),
     "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
@@ -373,6 +388,9 @@ def _period_check(b, types: dict[str, str]) -> None:
 class Heading(_Block):
     type: Literal["heading"]
     text: str
+    #: a section that folds: a tap on the heading shows or hides the blocks
+    #: after it, up to the next heading. "open" starts shown, "closed" folded.
+    fold: Literal["", "open", "closed"] = ""
 
     @field_validator("text")
     @classmethod
@@ -435,6 +453,34 @@ class Form(_Block):
     @classmethod
     def _s(cls, v):
         return _line(v, 30) or "Add"
+
+
+#: what a choice's values read as on screen
+CHOICE_LABELS = {"work": "Work", "personal": "Personal", "owed_to_me": "They pay me", "i_owe": "I pay them",
+                 "ILS": "₪ shekel", "USD": "$ dollar", "EUR": "€ euro", "GBP": "£ pound",
+                 **{k: k.capitalize() for k in NEW_COLOURS}}
+#: what a create block calls each kind of new thing
+CREATE_LABELS = {"timer.create": "Timer", "counter.create": "Counter", "todo.create": "To-do"}
+
+
+class Create(_Block):
+    """One New button for several kinds of item (a timer or a counter): choose
+    the kind, then fill in what that kind needs (its ADD_INPUTS)."""
+    type: Literal["create"]
+    options: list[str]
+    submit: str = "New"
+
+    @field_validator("options")
+    @classmethod
+    def _o(cls, v):
+        if not v or any(a not in ADD_INPUTS for a in v):
+            raise ValueError(f"a create block offers some of: {', '.join(ADD_INPUTS)}")
+        return list(dict.fromkeys(v))
+
+    @field_validator("submit")
+    @classmethod
+    def _s(cls, v):
+        return _line(v, 30) or "New"
 
 
 class Button(_Block):
@@ -950,13 +996,13 @@ class SessionTotals(_Block):
 TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Month", 30), "all": ("All time", 0)}
 
 
-Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
+Block = Annotated[Heading | Text | ListBlock | Form | Create | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
                   | SessionTotals,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
-                    for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
+                    for m in (Heading, Text, ListBlock, Form, Create, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
                               SessionTotals))
 
