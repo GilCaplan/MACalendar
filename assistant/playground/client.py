@@ -409,6 +409,18 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {
             "period": str(values.get("period") or "")[:10],
             "timers": [int(i) for i in picked[:500] if str(i).isdigit()]}
+    if action == "photo.source_add":
+        path = str(values.get("path") or "").strip()
+        if not path:
+            raise ValueError("Pick a folder.")
+        return "POST", "/photos/sources", {"kind": "folder", "path": path[:1000], "consent": True,
+                                           "label": str(values.get("label") or "")[:80]}
+    if action == "photo.source_remove" and rid:
+        return "DELETE", f"/photos/sources/{rid}", None
+    if action == "photo.index":
+        return "POST", "/photos/index", {}
+    if action == "photo.faces":
+        return "POST", "/photos/faces", {}
     if action == "block.query" and rid and "date" in values:          # another day's reading
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"date": str(values.get("date") or "")[:10]}
     if action == "block.query" and rid and "period" in values:
@@ -594,6 +606,22 @@ class TabClient:
         except (ValueError, AttributeError):
             msg = ""
         return TabError(str(msg or f"The assistant answered {status}."))
+
+    def search_face(self, image: bytes, name: str, *, sources: list[str], period: str, k: int) -> dict:
+        """Photos with the face in `image` (a picture chosen on this computer), sent once and never kept."""
+        files = {"image": (name or "picture.jpg", image, "application/octet-stream"),
+                 "sources": (None, ",".join(sources)), "period": (None, period), "k": (None, str(k))}
+        status, body = self._bytes("POST", "/photos/search/face", files)
+        if status >= 400:
+            raise self._refusal(status, body)
+        return json.loads(body or b"{}")
+
+    def photo_thumb(self, photo_id: str) -> bytes:
+        """One indexed photo's small thumbnail (JPEG)."""
+        status, body = self._bytes("GET", f"/photos/thumb/{quote(str(photo_id), safe='')}")
+        if status >= 400:
+            raise self._refusal(status, body)
+        return body
 
     def attach(self, todo_id, local_path: str) -> dict:
         """Send a file this person picked on this device to the hub, under the task."""

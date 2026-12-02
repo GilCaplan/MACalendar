@@ -66,3 +66,15 @@ tracking, face data kept on the user's own machines).
    card stack's server side, evaluation recorded locally;
 6. the tab: the blocks `prompt_input`, `image_grid`, `card_stack`,
    `permission_gate` and the declared photo capability, on both apps.
+
+**What was built for the tab first (2026-12-03).** Gil's ask was to find a
+person by a picture of them, in chosen folders, with a period: so the first
+tab is `face_search` (a picture chosen on the device, folders and a period,
+the top 10 as thumbnails; `face_search.py`, POST /photos/search/face) and
+`photo_sources` (the folders, Add folder on the computer that has it, Remove,
+Read new photos, Find faces). The typed request (`prompt_input`), the "Who is
+this?" stack (`card_stack`) and the phone's own library (`permission_gate`)
+follow. **Google Drive** is a folder like any other: synced to the PC by a
+sync tool (rclone, or Google's own client where it runs), so the assistant
+itself never goes online; the sync tool's sign-in is done once, by the user,
+at the PC.

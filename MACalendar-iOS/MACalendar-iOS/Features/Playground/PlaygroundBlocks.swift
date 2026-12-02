@@ -1,4 +1,5 @@
 import Charts
+import PhotosUI
 import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
@@ -48,6 +49,8 @@ enum PlayBlocks {
         "stat": { AnyView(PlayStat(ctx: $0)) },
         "form": { AnyView(PlayForm(ctx: $0)) },
         "create": { AnyView(PlayCreate(ctx: $0)) },
+        "photo_sources": { AnyView(PlayPhotoSources(ctx: $0)) },
+        "face_search": { AnyView(PlayFaceSearch(ctx: $0)) },
         "segments": { AnyView(EmptyView().id($0.block["id"].string)) },   // drawn by PlaygroundTabView
         "button": { AnyView(PlayButton(ctx: $0)) },
         "list": { AnyView(PlayList(ctx: $0)) },
@@ -1532,7 +1535,7 @@ struct PlayCards: View {
     }
 
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
-    static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
+    static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "photo.source_remove", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
                                             "course.clear_completed", "todo.clear_completed", "todo.clear_synced", "tag.delete",
                                             "counter_payout.delete", "subtask.delete", "attachment.delete", "device.revoke",
@@ -2619,5 +2622,165 @@ struct PlaySessionTotals: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.3)))
+    }
+}
+
+
+/// Photo Finder's folders (on the hub): each with its photo count and Remove,
+/// Read new photos and Find faces. A folder is added on the computer that has it.
+struct PlayPhotoSources: View {
+    let ctx: PlayBlockContext
+    @State private var removing: PlayValue?
+
+    private func run(_ name: String, _ st: PlayValue) -> String? {
+        if st["running"].bool {
+            let total = Int(st["total"].number ?? 0)
+            return total > 0 ? "\(name): \(Int(st["done"].number ?? 0)) of \(total)" : "\(name): starting"
+        }
+        return st["stopped"].string == "paused" ? "\(name): paused" : nil
+    }
+
+    var body: some View {
+        let counts = ctx.data["counts"]
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(verbatim: "\(Int(counts["photos"].number ?? 0)) photos, \(Int(counts["faces"].number ?? 0)) faces")
+                    .font(.subheadline)
+                Spacer()
+                if !ctx.data["info"].string.isEmpty { PlayInfoButton(title: "Photo Finder", info: ctx.data["info"].string) }
+            }
+            ForEach(Array(ctx.data["sources"].array.enumerated()), id: \.offset) { _, src in
+                HStack {
+                    Image(systemName: src["kind"].string == "phone" ? "iphone" : "folder")
+                    Text(verbatim: src["label"].string.isEmpty ? src["path"].string : src["label"].string)
+                    Spacer()
+                    Text(verbatim: "\(Int(src["photos"].number ?? 0))").foregroundColor(.secondary).monospacedDigit()
+                    Button(role: .destructive) { removing = src } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                }
+            }
+            if ctx.data["sources"].array.isEmpty {
+                Text("No folders yet. Add one on the computer that has it (Photos tab, Add folder).")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
+            HStack {
+                Button("Read new photos") { ctx.act("photo.index", [:], nil) }.buttonStyle(.bordered)
+                Button("Find faces") { ctx.act("photo.faces", [:], nil) }.buttonStyle(.bordered)
+                    .disabled(!ctx.data["face_models"].bool)
+            }
+            let runs = [run("Reading", ctx.data["index"]), run("Faces", ctx.data["faces"])].compactMap { $0 }
+            if !runs.isEmpty { Text(verbatim: runs.joined(separator: " · ")).font(.caption).foregroundColor(.secondary) }
+        }
+        .confirmationDialog("Remove \(removing?["label"].string ?? "this folder") from Photo Finder?",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                if let r = removing { ctx.act("photo.source_remove", [:], r["id"].string) }
+                removing = nil
+            }
+        } message: { Text("What was read from it is forgotten; the photos stay where they are.") }
+    }
+}
+
+/// Find a person by a picture: a picture from this phone, the folders and a
+/// period to look in, and the best photos as thumbnails.
+struct PlayFaceSearch: View {
+    let ctx: PlayBlockContext
+    @EnvironmentObject var api: APIClient
+    @State private var item: PhotosPickerItem?
+    @State private var picked: Set<String>?
+    @State private var period = "all"
+    @State private var results: [PlayValue] = []
+    @State private var note: String?
+    @State private var busy = false
+    @State private var thumbs: [String: UIImage] = [:]
+
+    private static let periods = [("week", "Last week"), ("month", "Last month"), ("year", "Last year"), ("all", "Any time")]
+
+    private func search(_ data: Data) {
+        let sources = Array(picked ?? Set(ctx.data["sources"].array.map { $0["id"].string })).sorted()
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let raw = try await api.searchFace(image: data, sources: sources, period: period,
+                                                   k: Int(ctx.data["k"].number ?? 10))
+                let v = try JSONDecoder().decode(PlayValue.self, from: raw)
+                results = v["photos"].array
+                let left = Int(v["undated_left_out"].number ?? 0)
+                note = results.isEmpty ? "No photos with that face." :
+                    "\(results.count) found" + (left > 0 ? " · \(left) without a date left out" : "")
+                for p in results where thumbs[p["id"].string] == nil {
+                    if let d = try? await api.request("/photos/thumb/\(p["id"].string)"), let img = UIImage(data: d) {
+                        thumbs[p["id"].string] = img
+                    }
+                }
+            } catch {
+                note = (error as? APIError)?.serverSentence ?? "\(Hub.the) couldn't search right now."
+            }
+        }
+    }
+
+    var body: some View {
+        let sources = ctx.data["sources"].array
+        VStack(alignment: .leading, spacing: 10) {
+            if !sources.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(sources.enumerated()), id: \.offset) { _, s in
+                            let id = s["id"].string
+                            let on = (picked ?? Set(sources.map { $0["id"].string })).contains(id)
+                            Button {
+                                var set = picked ?? Set(sources.map { $0["id"].string })
+                                if on { set.remove(id) } else { set.insert(id) }
+                                picked = set
+                            } label: {
+                                Label(s["label"].string, systemImage: "folder").font(.subheadline)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .foregroundColor(on ? .white : .primary)
+                                    .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            Picker("When", selection: $period) {
+                ForEach(Self.periods, id: \.0) { Text($0.1).tag($0.0) }
+            }
+            .pickerStyle(.segmented)
+            PhotosPicker(selection: $item, matching: .images) {
+                Label(busy ? "Searching…" : "Choose a picture of the face", systemImage: "person.crop.square")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(busy || sources.isEmpty)
+            .accessibilityIdentifier("pg-face-choose")
+            .onChange(of: item) { new in
+                guard let new else { return }
+                Task {
+                    if let data = try? await new.loadTransferable(type: Data.self) { search(data) }
+                    item = nil
+                }
+            }
+            if let note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+                ForEach(Array(results.enumerated()), id: \.offset) { _, p in
+                    VStack(spacing: 3) {
+                        Group {
+                            if let img = thumbs[p["id"].string] {
+                                Image(uiImage: img).resizable().scaledToFill()
+                            } else {
+                                Rectangle().fill(Color.secondary.opacity(0.15))
+                            }
+                        }
+                        .frame(width: 100, height: 100).clipShape(RoundedRectangle(cornerRadius: 8))
+                        Text(verbatim: (p["taken"].string.isEmpty ? "no date" : String(p["taken"].string.prefix(10)))
+                             + " · " + p["match"].string)
+                            .font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                    }
+                }
+            }
+        }
     }
 }

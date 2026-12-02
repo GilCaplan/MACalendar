@@ -2400,6 +2400,32 @@ enum APIError: LocalizedError {
 extension APIClient {
     /// POST /upload and say, in a line or two, what the hub did. Offline it is
     /// queued (`mutate`), which is safe: the hub skips items it already has.
+    /// Photo Finder: the photos with the face in `image`, in the folders and
+    /// period picked. The picture goes to the hub once and is never kept.
+    func searchFace(image: Data, sources: [String], period: String, k: Int) async throws -> Data {
+        guard !base.isEmpty, let url = URL(string: base + "/photos/search/face") else { throw APIError.badURL }
+        var req = URLRequest(url: url, timeoutInterval: 120)
+        req.httpMethod = "POST"
+        authorize(&req)
+        let boundary = UUID().uuidString
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        var body = Data()
+        for (name, value) in [("sources", sources.joined(separator: ",")), ("period", period), ("k", String(k))] {
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
+        }
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"picture.jpg\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: image/jpeg\r\n\r\n".data(using: .utf8)!)
+        body.append(image)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        req.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            throw APIError.offline(msg ?? "\(Hub.the) couldn't search those photos.")
+        }
+        return data
+    }
+
     func uploadItems(_ doc: [String: Any]) async -> String {
         do {
             guard let data = try await mutate("/upload", method: "POST", body: doc) else {

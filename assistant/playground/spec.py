@@ -118,7 +118,7 @@ COMPLETABLE: dict[str, str] = {"todos": "todo.clear_completed"}
 CONFIRM_ACTIONS = ("plan.unapply", "device.revoke", "counter.cashout", "counter.reset", "course.clear_completed",
                    "todo.clear_completed", "todo.clear_synced",
                    *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete", "subtask.delete", "attachment.delete",
-                   "counter_payout.delete")
+                   "counter_payout.delete", "photo.source_remove")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
 #: source: the action that saves them and each key's (type, label, choices).
 #: Types: text, number, bool, choice, date, colour (#rrggbb), list (a few
@@ -285,6 +285,9 @@ QUEUES: dict[str, dict[str, str]] = {
 #: (`todo.clear_synced`, asked first)
 #: and how every device keeps a task's files (`todo.attachment_copies`, values
 #: {"mode": "every_device" | "on_demand"}, features/tasks/attachments.py)
+#: Photo Finder's own (photo_sources): grant a folder picked on this computer,
+#: remove one (asked first), read new photos, find their faces
+PHOTO_ACTIONS = ("photo.source_add", "photo.source_remove", "photo.index", "photo.faces")
 BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": ("today", "general")},
                                                         "todo.clear_synced": {},
                                                         "todo.attachment_copies": {
@@ -301,7 +304,7 @@ ACTIONS = tuple(dict.fromkeys((
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
            *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), *DETAIL_ACTIONS,
            *COMPLETABLE.values(), *BUTTON_ACTIONS,
-           "block.query")))
+           "block.query", *PHOTO_ACTIONS)))
 #: which of them each kind of block may offer (the editor reads these too)
 ROW_ACTIONS = ("rows.update", "rows.delete", "todo.toggle")
 ADD_ACTIONS = ("rows.add", *ADD_INPUTS)
@@ -489,6 +492,26 @@ class Create(_Block):
     @classmethod
     def _s(cls, v):
         return _line(v, 30) or "New"
+
+
+class PhotoSources(_Block):
+    """Photo Finder's folders: each granted source with how many photos it
+    holds, Add folder (picked on this computer: the pick is the consent),
+    Remove (asked first), Read new photos and Find faces with their progress."""
+    type: Literal["photo_sources"]
+
+
+class FaceSearch(_Block):
+    """Find a person by a picture of them: a picture chosen on the device, the
+    folders and a period to look in, and the best `k` photos as thumbnails,
+    each 'same person' or 'possibly' (POST /photos/search/face)."""
+    type: Literal["face_search"]
+    k: int = 10
+
+    @field_validator("k")
+    @classmethod
+    def _k(cls, v):
+        return max(1, min(int(v), 50))
 
 
 class Button(_Block):
@@ -1067,13 +1090,13 @@ class SessionTotals(_Block):
 TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Month", 30), "all": ("All time", 0)}
 
 
-Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | Button | Stat | TextPair | DayMarks | Table | Cards
+Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | PhotoSources | FaceSearch | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
                   | SessionTotals,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
-                    for m in (Heading, Text, ListBlock, Form, Create, Segments, Button, Stat, TextPair, DayMarks, Table, Cards,
+                    for m in (Heading, Text, ListBlock, Form, Create, Segments, PhotoSources, FaceSearch, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
                               SessionTotals))
 
