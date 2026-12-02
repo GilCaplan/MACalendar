@@ -10,6 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QAction  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QComboBox, QLabel, QLineEdit, QPushButton  # noqa: E402
 
@@ -24,6 +25,17 @@ def qapp():
 
 def live(p, cls, name):
     return [w for w in p.findChildren(cls, name) if not w.isHidden()]
+
+
+def choose(w, name):
+    """A card's button that sits under More (a crowded card): the menu's own
+    entry, checked to be under the card's More, triggered as a pick does."""
+    from PyQt6.QtGui import QAction
+    from PyQt6.QtWidgets import QToolButton
+    act = w.findChild(QAction, name)
+    assert act is not None and isinstance(act.parent().parent(), QToolButton), name
+    QApplication.processEvents()
+    act.trigger()
 
 
 def test_add_a_course_then_an_assignment_to_it(qapp, fresh_calendar):
@@ -76,7 +88,7 @@ def test_clear_done_states_the_count_and_a_course_opens_its_assignments(qapp, fr
     p.resize(1400, 900)
     p.show()
     p.reload()
-    cards = next(x for x in p.findChildren(blocks.Cards) if x.findChild(QPushButton, "pg_card_course.clear_completed"))
+    cards = next(x for x in p.findChildren(blocks.Cards) if x.findChild(QAction, "pg_card_course.clear_completed"))
 
     click = lambda w: (QApplication.processEvents(), QTest.mouseClick(w, Qt.MouseButton.LeftButton))  # noqa: E731
     seen = []
@@ -88,11 +100,11 @@ def test_clear_done_states_the_count_and_a_course_opens_its_assignments(qapp, fr
         seen.append(cards.confirm_box.text())
         click(cards.confirm_box.button(QMessageBox.StandardButton.No))
     QTimer.singleShot(0, answer)
-    click(cards.findChild(QPushButton, "pg_card_course.clear_completed"))
+    choose(cards, "pg_card_course.clear_completed")
     assert seen == ["Delete all 2 completed assignments of “Geology”?"]
     assert len(api.get(f"/courses/{c}/assignments").get_json()) == 2          # No kept them
 
-    click(cards.findChild(QPushButton, "pg_card_detail_assignments"))
+    choose(cards, "pg_card_detail_assignments")
     dlg = cards.detail_dialog
     rows = [w.text() for w in dlg.findChildren(QLabel, "pg_detail_title") if w.isVisibleTo(dlg)]
     assert sorted(rows) == ["Map", "Rocks"]

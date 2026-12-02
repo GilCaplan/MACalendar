@@ -554,6 +554,20 @@ def confirm(parent, text: str) -> bool:
         parent.confirm_box = None
 
 
+#: a card shows at most this many buttons; past it, the first two actions stay
+#: and the rest go under More (a counter has +1, -1, Cash out, Reset, Delete,
+#: Edit and five detail lists)
+CARD_BUTTONS = 4
+
+
+def overflow(buttons: list, n_actions: int) -> tuple[list, list]:
+    """(shown, under More) for a card's buttons, actions first."""
+    if len(buttons) <= CARD_BUTTONS:
+        return buttons, []
+    keep = min(2, n_actions) or 1
+    return buttons[:keep], buttons[keep:]
+
+
 @block("cards")
 class Cards(BlockView):
     """An app source's items as cards: the title, each key the server says it
@@ -607,25 +621,38 @@ class Cards(BlockView):
                 if k.get("kind") == "duration" and item.get("running"):
                     self._live.append((val, k.get("key"), item))
             row = QHBoxLayout()
+            buttons: list[tuple[str, str, Callable]] = []         # (text, object name, what it does)
             for a in actions:
                 text = ("Stop" if item.get("running") else "Start") if a == "timer.toggle" else action_text(a)
-                b = QPushButton(text)
-                b.setObjectName(f"pg_card_{a}")
                 values = {"running": bool(item.get("running"))} if a == "timer.toggle" else None
                 rid, name, n = item.get("id"), str(item.get("title") or ""), item.get(COUNT_KEY.get(a, ""))
-                b.clicked.connect(lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n))
-                row.addWidget(b)
+                buttons.append((text, f"pg_card_{a}",
+                                lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n)))
             if self.data.get("edit"):
-                b = QPushButton("Edit")
-                b.setObjectName("pg_card_edit")
-                b.clicked.connect(lambda _=False, it=item: self._edit(it))
-                row.addWidget(b)
+                buttons.append(("Edit", "pg_card_edit", lambda _=False, it=item: self._edit(it)))
             for d in self.data.get("details") or []:
                 name = str(d.get("name") or "")
-                b = QPushButton(str(d.get("label") or ""))
-                b.setObjectName(f"pg_card_detail_{name}")
-                b.clicked.connect(lambda _=False, it=item, n=name: self._detail(it, n))
+                buttons.append((str(d.get("label") or ""), f"pg_card_detail_{name}",
+                                lambda _=False, it=item, n=name: self._detail(it, n)))
+            shown, more = overflow(buttons, len(actions))
+            for text, obj, do in shown:
+                b = QPushButton(text)
+                b.setObjectName(obj)
+                b.clicked.connect(do)
                 row.addWidget(b)
+            if more:
+                from PyQt6.QtWidgets import QMenu, QToolButton
+                tb = QToolButton()
+                tb.setText("More")
+                tb.setObjectName("pg_card_more")
+                tb.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+                menu = QMenu(tb)
+                for text, obj, do in more:
+                    act = menu.addAction(text)
+                    act.setObjectName(obj)
+                    act.triggered.connect(do)
+                tb.setMenu(menu)
+                row.addWidget(tb)
             row.addStretch(1)
             v.addLayout(row)
             grid.addWidget(card, i // 2, i % 2)
@@ -1341,6 +1368,123 @@ class TimeChart(BlockView):
             key.addWidget(lab)
         key.addStretch(1)
         self.lay.addLayout(key)
+
+
+def save_path(parent, suggested: str) -> str:
+    """Where to save an export: the person picks (a test replaces this)."""
+    import os
+
+    from PyQt6.QtWidgets import QFileDialog
+    path, _ = QFileDialog.getSaveFileName(parent, "Export CSV",
+                                          os.path.join(os.path.expanduser("~"), "Desktop", suggested),
+                                          "CSV files (*.csv)")
+    return path
+
+
+@block("session_totals")
+class SessionTotals(BlockView):
+    """The timers' totals (the old Stats view): a period picked, four tiles
+    (time tracked, earnings, timers, sessions), a tick per active timer (none
+    ticked = all) and Export CSV, which saves the sessions behind the tiles.
+    A change of pick asks the server again (the named read `block.query`)."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QGridLayout
+        if self.spec.get("label"):
+            self.lay.addWidget(plain(self.spec["label"]))
+        self.bar = QHBoxLayout()
+        self.lay.addLayout(self.bar)
+        self.tiles = QGridLayout()
+        self.lay.addLayout(self.tiles)
+        self.ticks_box = QVBoxLayout()
+        self.lay.addLayout(self.ticks_box)
+        self._draw(self.data)
+
+    def _draw(self, data: dict):
+        self.data = data or {}
+        # a redraw comes from a click inside this block: the old widgets leave
+        # the tree now, are held until the next redraw and deleted by Qt later
+        self._retired = []
+        for lay in (self.bar, self.tiles, self.ticks_box):
+            while lay.count():
+                w = lay.takeAt(0).widget()
+                if w is not None:
+                    w.blockSignals(True)
+                    w.hide()
+                    w.setParent(None)
+                    w.deleteLater()
+                    self._retired.append(w)
+        period = str(self.data.get("period") or "")
+        for p in self.data.get("periods") or []:
+            key = str(p.get("key") or "")
+            b = QPushButton(str(p.get("label") or ""))
+            b.setObjectName(f"pg_totals_period_{key}")
+            b.setCheckable(True)
+            b.setChecked(key == period)
+            b.clicked.connect(lambda _=False, k=key: self.requery(period=k))
+            self.bar.addWidget(b)
+        self.bar.addStretch(1)
+        if self.data.get("csv") is not None:
+            b = QPushButton("Export CSV")
+            b.setObjectName("pg_totals_export")
+            b.setToolTip("Save the sessions behind these totals to a CSV file")
+            b.clicked.connect(lambda _=False: self.export())
+            self.bar.addWidget(b)
+        secs = int(float(self.data.get("seconds") or 0))
+        earned = "  \u00b7  ".join(f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip()
+                                    for e in self.data.get("earnings") or []) or "\u2014"
+        border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
+        for n, (label, value, name) in enumerate((
+                ("Tracked time", f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}", "seconds"),
+                ("Earnings", earned, "earnings"),
+                ("Timers", str(int(self.data.get("timers") or 0)), "timers"),
+                ("Sessions", str(int(self.data.get("sessions") or 0)), "sessions"))):
+            tile = QFrame()
+            tile.setObjectName("pg_totals_tile")
+            tile.setStyleSheet(f"QFrame#pg_totals_tile {{ border: 1px solid {border}; border-radius: 8px; }}")
+            v = QVBoxLayout(tile)
+            lab = plain(label, wrap=False)
+            lab.setStyleSheet(f"color: {self.ctx.muted};")
+            val = plain(value, wrap=False)
+            val.setObjectName(f"pg_totals_{name}")
+            val.setStyleSheet("font-size: 18px; font-weight: 700;")
+            v.addWidget(lab)
+            v.addWidget(val)
+            self.tiles.addWidget(tile, 0, n)
+        timers = self.data.get("timer_list") or []
+        picked = set(self.data.get("picked") or [])
+        self.ticks: dict[int, QCheckBox] = {}
+        if timers:
+            head = plain("Timers counted (none ticked = all)")
+            head.setStyleSheet(f"color: {self.ctx.muted};")
+            self.ticks_box.addWidget(head)
+        for t in timers:
+            box = QCheckBox(str(t.get("title") or ""))
+            box.setObjectName(f"pg_totals_tick_{t.get('id')}")
+            box.setChecked(t.get("id") in picked)
+            colour = str(t.get("color") or "")
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
+                box.setStyleSheet(f"QCheckBox {{ border-left: 4px solid {colour}; padding-left: 4px; }}")
+            box.toggled.connect(lambda _on: self.requery())
+            self.ticks[t.get("id")] = box
+            self.ticks_box.addWidget(box, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def requery(self, period: str | None = None):
+        if self.ctx.ask is None:
+            return
+        values = {"period": period or str(self.data.get("period") or "week"),
+                  "timers": [i for i, b in self.ticks.items() if b.isChecked()]}
+        got = self.ctx.ask("block.query", values, self.spec.get("id") or "")
+        if got is not None:
+            self._draw(got)
+
+    def export(self) -> str:
+        """The CSV text the server made for these totals, saved where the person says."""
+        path = save_path(self, str(self.data.get("filename") or "export.csv"))
+        if path:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(str(self.data.get("csv") or ""))
+        return path
 
 
 @block("flags")

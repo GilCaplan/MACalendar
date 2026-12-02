@@ -82,7 +82,11 @@ PARITY = {
     in ITEM_FIELDS["timers"]["fields"] and _cards("timers").edit,
     "a payout edited or deleted; a counter hard-reset (its press log discarded) after a Yes": lambda: {
         "edit", "delete"} <= set(DETAIL_ROWS["counters"]["payouts"]) and "counter.reset" in _cards("counters").actions,
-    "work / personal filter; period tiles (time and earnings) and Export CSV (Mac)": None,
+    # the Mac's Stats view (its "work / personal" was the new-timer dialog's type, covered by Edit):
+    "Stats: week / month / all time, tiles (time, earnings, timers, sessions), a subset of timers ticked, "
+    "Export CSV (Mac)": lambda: any(b.export for b in _blocks("session_totals")),
+    "a crowded card (a counter's eleven buttons) keeps two and puts the rest under More": lambda: True,
+
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
 
@@ -94,7 +98,7 @@ def test_the_description_covers(what):
 
 def test_what_is_still_missing_is_said():
     # The PR lists these; the old screen stays until this list is empty.
-    assert len(MISSING) == 1
+    assert MISSING == []
 
 
 def test_the_actions_are_fixed_routes_carrying_their_instant():
@@ -181,3 +185,47 @@ def test_edit_cash_out_and_the_detail_lists(api, tabs):
     assert len(sessions["rows"]) == 1 and sessions["rows"][0]["end"] != "running"
     with pytest.raises(TabError, match="no such detail"):                 # a detail the card does not open
         tabs.act("timer", "block.query", {"item": timer["id"], "detail": "payouts"}, "timers")
+
+
+def _session(api, tid, start, hours):
+    import datetime as dt
+    api.post(f"/timers/{tid}/sessions", json={"start_time": start.isoformat(),
+                                               "end_time": (start + dt.timedelta(hours=hours)).isoformat()})
+
+
+def test_totals_count_the_period_and_the_timers_picked(api, tabs):
+    import datetime as dt
+    tabs.act("timer", "timer.create", {"title": "Writing"})
+    tabs.act("timer", "timer.create", {"title": "Garden"})
+    ids = {t["title"]: t["id"] for t in api.get("/timers").get_json()["timers"]}
+    api.patch(f"/timers/{ids['Writing']}", json={"hourly_rate": 40, "currency": "EUR"})
+    api.patch(f"/timers/{ids['Garden']}", json={"hourly_rate": 10, "currency": "EUR", "timer_type": "personal"})
+    now = dt.datetime.now().astimezone().replace(microsecond=0)
+    _session(api, ids["Writing"], now - dt.timedelta(days=2), 1.5)
+    _session(api, ids["Writing"], now - dt.timedelta(days=100), 2)
+    _session(api, ids["Garden"], now - dt.timedelta(days=3), 1)
+    week = tabs.view("timer")["data"]["totals"]
+    assert week["period"] == "week" and [p["key"] for p in week["periods"]] == ["week", "month", "all"]
+    assert (week["seconds"], week["sessions"], week["timers"]) == (9000, 2, 2)
+    assert week["earnings"] == [{"currency": "EUR", "amount": 60.0}]      # a personal timer earns nothing
+    every = tabs.act("timer", "block.query", {"period": "all", "timers": [ids["Writing"]]}, "totals")
+    assert (every["seconds"], every["sessions"], every["timers"], every["picked"]) == (12600, 2, 1, [ids["Writing"]])
+    rows = every["csv"].splitlines()
+    assert rows[0] == "project,start,end,duration_hours,hourly_rate,currency,earned"
+    assert len(rows) == 4 and rows[-1] == "TOTAL,,,3.5000,,,140.00 EUR"
+
+
+def test_a_title_is_written_to_the_csv_as_text_never_a_formula(api, tabs):
+    import datetime as dt
+    tabs.act("timer", "timer.create", {"title": "=HYPERLINK(1)"})
+    tid = api.get("/timers").get_json()["timers"][0]["id"]
+    _session(api, tid, dt.datetime.now().astimezone() - dt.timedelta(hours=3), 1)
+    csv_text = tabs.view("timer")["data"]["totals"]["csv"]
+    assert "\n'=HYPERLINK(1)," in csv_text
+
+
+@pytest.mark.parametrize("body", [{"period": "decade", "timers": []}, {"period": "week", "timers": "1"},
+                                  {"period": "week", "timers": [True]}, {"period": "week"}])
+def test_a_totals_query_takes_only_a_known_period_and_timer_ids(api, body):
+    r = api.post("/tabs/timer/blocks/totals/query", json=body)
+    assert r.status_code == 400 and "decade" not in r.get_json()["error"]

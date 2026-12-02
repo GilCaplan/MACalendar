@@ -254,3 +254,11 @@ def test_tasks_lists_done_and_clear_on_the_phone():
     assert '"/todos/\\(r)/move"' in models and '"/todos/\\(r)/link"' in models and '"/todos/completed"' in models
     assert 'ctx.data["clear"]["count"]' in blocks and 'Delete all \\(c.count) completed task' in blocks
     assert 'if k == "partners" || k == "tags"' in models and 'if k == "quantity"' in models
+
+
+def test_the_phone_draws_session_totals_and_puts_a_crowded_card_under_more():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert '"session_totals": { AnyView(PlaySessionTotals(ctx: $0)) }' in blocks
+    assert "ShareLink(item: data[\"csv\"].string" in blocks and '"timers": Array(t).sorted()' in blocks
+    assert "static let cardButtons = 4" in blocks and "Menu {" in blocks
+    assert 'values["timers"] != nil' in _src("PlaygroundModels.swift")

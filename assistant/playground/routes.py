@@ -14,7 +14,8 @@ nothing a description says is ever run: it is validated data.
                                          on screen (fixed queries; only the block's own dimensions),
                                          or a period_grid read for another month ({period: YYYY-MM}),
                                          or a pick_queue's next batch, or a card's detail list
-                                         ({item, detail})
+                                         ({item, detail}), or a session_totals read for another
+                                         period and timers ({period, timers: [ids]})
     GET    /tabs/<name>/rows             its records (?set=<record set> for another of its sets;
                                          the same on the three below)
     POST   /tabs/<name>/rows             add one (checked against the tab's fields)
@@ -46,6 +47,7 @@ from assistant.playground.spec import (
     QUERY_SOURCES,
     QUEUES,
     SOURCE_KEYS,
+    TOTAL_PERIODS,
     TabSpec,
     check_row,
 )
@@ -648,6 +650,27 @@ def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
     return {"latest": latest, "sections": sections, "currency": spec.settings.currency}
 
 
+def _session_totals(db, spec, b, period: str = "week", picked: list[int] | None = None) -> dict:
+    """The timers' totals over a period and the timers picked on screen
+    (features/timer/totals.py): the periods to pick from, the active timers to
+    tick, the four totals and, when the block exports, the CSV text."""
+    from assistant.features.timer import totals
+    days = TOTAL_PERIODS[period][1]
+    timers = db.get_timers(include_archived=False)
+    known = {t["id"] for t in timers}
+    chosen = {i for i in (picked or []) if i in known}
+    out = {"periods": [{"key": k, "label": lab} for k, (lab, _d) in TOTAL_PERIODS.items()],
+           "period": period, "picked": sorted(chosen),
+           "timer_list": [{"id": t["id"], "title": str(t.get("title") or ""),
+                       "color": c if re.fullmatch(r"#[0-9a-fA-F]{6}", c := str(t.get("color") or "")) else ""}
+                      for t in timers],
+           **totals.totals(db, days, chosen)}
+    if b.export:
+        out["csv"] = totals.to_csv(db, days, chosen)
+        out["filename"] = "timer_export.csv"
+    return out
+
+
 def _pick_queue(db, spec, b) -> dict:
     """The next batch of a queue: per item its text (and `answer`, shown
     before the options when the queue reveals), what a pick sends (`send`,
@@ -706,7 +729,8 @@ def _flash_queue(size: int) -> dict:
 RESOLVERS = {"form": _form, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
-             "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue}
+             "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue,
+             "session_totals": _session_totals}
 
 
 def view(db, spec: TabSpec) -> dict:
@@ -716,6 +740,10 @@ def view(db, spec: TabSpec) -> dict:
         resolve = RESOLVERS.get(b.type)
         data[b.id or str(i)] = resolve(db, spec, b) if resolve else {}
     return {"tab": spec.model_dump(), "data": data}
+
+
+#: blocks the screen may ask again with what was picked on it
+_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals")
 
 
 def register(app) -> None:
@@ -770,7 +798,7 @@ def register(app) -> None:
         from assistant.playground import catalog
         spec = catalog.find(get_db(), name)
         b = next((x for x in (spec.blocks if spec else [])
-                  if x.type in ("query_table", "period_grid", "pick_queue", "cards") and x.id == block_id), None)
+                  if x.type in _QUERYABLE and x.id == block_id), None)
         if b is None:
             return _err("no such table", 404)
         if b.type == "cards":                          # one item's detail list
@@ -783,6 +811,14 @@ def register(app) -> None:
         if b.type == "pick_queue":                     # the next batch
             return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()
+        if b.type == "session_totals":
+            period, picked = str(body.get("period") or ""), body.get("timers")
+            if period not in TOTAL_PERIODS:
+                return _err("period is one of: " + ", ".join(TOTAL_PERIODS))
+            if not isinstance(picked, list) or len(picked) > 500 \
+                    or not all(isinstance(i, int) and not isinstance(i, bool) for i in picked):
+                return _err("timers is a list of timer ids")
+            return jsonify(_session_totals(get_db(), spec, b, period, picked))
         if b.type == "period_grid":
             period = str(body.get("period") or "")
             if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):

@@ -827,13 +827,36 @@ class Flags(_Block):
         return _line(v, 60)
 
 
+class SessionTotals(_Block):
+    """Totals of the timers' sessions (the Mac's old Stats view): over a
+    period picked on screen (`periods`: the last 7 days, the last 30, or all
+    time) and the active timers ticked on screen (none ticked = all of them),
+    the time tracked, the earnings per currency, how many timers and how many
+    sessions. `export` offers the sessions behind those totals as a CSV file.
+    Each total is a fixed computation in routes.py."""
+    type: Literal["session_totals"]
+    export: bool = True
+    label: str = ""
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 60)
+
+
+#: the periods a session_totals block picks between: key -> (label, days back; 0 = all time)
+TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Month", 30), "all": ("All time", 0)}
+
+
 Block = Annotated[Heading | Text | ListBlock | Form | Button | Stat | TextPair | DayMarks | Table | Cards
-                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue,
+                  | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
+                  | SessionTotals,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Button, Stat, TextPair, DayMarks, Table, Cards,
-                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue))
+                              Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
+                              SessionTotals))
 
 
 class TabSettings(BaseModel):

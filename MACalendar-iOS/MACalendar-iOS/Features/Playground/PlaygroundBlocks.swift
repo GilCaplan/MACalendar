@@ -48,6 +48,7 @@ enum PlayBlocks {
         "time_chart": { AnyView(PlayTimeChart(ctx: $0)) },
         "flags": { AnyView(PlayFlags(ctx: $0)) },
         "pick_queue": { AnyView(PlayPickQueue(ctx: $0)) },
+        "session_totals": { AnyView(PlaySessionTotals(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -497,6 +498,46 @@ struct PlayCards: View {
     /// a bulk action's count, read off its item, so the question states it (the Mac's COUNT_KEY)
     static let countKey: [String: String] = ["counter.reset": "presses", "course.clear_completed": "done"]
 
+    /// One of a card's buttons: its accessibility id, text and what it does.
+    struct CardButton: Identifiable {
+        let id: String
+        let label: String
+        let run: () -> Void
+    }
+
+    /// A card shows at most this many buttons; past it the first two actions
+    /// stay and the rest go under More (the Mac's `blocks.CARD_BUTTONS`).
+    static let cardButtons = 4
+
+    static func overflow(_ all: [CardButton], _ actions: Int) -> ([CardButton], [CardButton]) {
+        guard all.count > cardButtons else { return (all, []) }
+        let keep = max(min(2, actions), 1)
+        return (Array(all.prefix(keep)), Array(all.dropFirst(keep)))
+    }
+
+    /// The item's buttons in order: its actions, Edit, then its detail lists.
+    private func buttons(_ item: PlayValue, _ actions: [String]) -> [CardButton] {
+        var out = actions.map { a in
+            CardButton(id: "pg-card-\(a)", label: label(a, item)) {
+                if PlayCards.confirmFirst.contains(a) {
+                    confirming = (a, item["id"].string, item["title"].string,
+                                  Int(item[Self.countKey[a] ?? ""].number ?? 0))
+                } else {
+                    ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:], item["id"].string)
+                }
+            }
+        }
+        if !ctx.data["edit"].isNull {
+            out.append(CardButton(id: "pg-card-edit", label: "Edit") { editing = item })
+        }
+        for d in ctx.data["details"].array {
+            out.append(CardButton(id: "pg-card-detail-\(d["name"].string)", label: d["label"].string) {
+                openDetail(item, d["name"].string)
+            })
+        }
+        return out
+    }
+
     private func openDetail(_ item: PlayValue, _ name: String) {
         Task {
             if let got = await ctx.ask("block.query", ["item": item["id"].string, "detail": name],
@@ -539,29 +580,23 @@ struct PlayCards: View {
                         }
                         // an item made offline has no id until the Mac answers
                         if !item["id"].string.isEmpty {
+                            let split = Self.overflow(buttons(item, actions), actions.count)
                             HStack {
-                                ForEach(actions, id: \.self) { a in
-                                    Button {
-                                        if PlayCards.confirmFirst.contains(a) {
-                                            confirming = (a, item["id"].string, item["title"].string,
-                                                          Int(item[Self.countKey[a] ?? ""].number ?? 0))
-                                        } else {
-                                            ctx.act(a, a == "timer.toggle" ? ["running": item["running"].bool] : [:],
-                                                    item["id"].string)
+                                ForEach(split.0) { b in
+                                    Button(action: b.run) { Text(verbatim: b.label) }
+                                        .buttonStyle(.bordered)
+                                        .accessibilityIdentifier(b.id)
+                                }
+                                if !split.1.isEmpty {
+                                    // a crowded card (a counter's eleven buttons): the rest under More
+                                    Menu {
+                                        ForEach(split.1) { b in
+                                            Button(action: b.run) { Text(verbatim: b.label) }
+                                                .accessibilityIdentifier(b.id)
                                         }
-                                    } label: { Text(verbatim: label(a, item)) }
+                                    } label: { Text("More") }
                                     .buttonStyle(.bordered)
-                                    .accessibilityIdentifier("pg-card-\(a)")
-                                }
-                                if !ctx.data["edit"].isNull {
-                                    Button("Edit") { editing = item }.buttonStyle(.bordered)
-                                        .accessibilityIdentifier("pg-card-edit")
-                                }
-                                ForEach(ctx.data["details"].array, id: \.self) { d in
-                                    Button { openDetail(item, d["name"].string) } label: {
-                                        Text(verbatim: d["label"].string)
-                                    }
-                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("pg-card-more")
                                 }
                             }
                         }
@@ -1348,5 +1383,87 @@ struct PlayPickQueue: View {
                 }
             }
         }
+    }
+}
+
+/// The timers' totals (the Mac's `blocks.SessionTotals`, the old Stats view):
+/// a period picked, four tiles, a tick per active timer (none ticked = all)
+/// and Export CSV, shared as the text the server made for these totals.
+struct PlaySessionTotals: View {
+    let ctx: PlayBlockContext
+    @State private var shown: PlayValue?
+    @State private var picked: Set<Int>?
+
+    private var data: PlayValue { shown ?? ctx.data }
+    private var ticked: Set<Int> { picked ?? Set(data["picked"].array.compactMap { $0.number.map { Int($0) } }) }
+
+    private func requery(period: String? = nil, ticks: Set<Int>? = nil) {
+        let p = period ?? data["period"].string
+        let t = ticks ?? ticked
+        Task {
+            if let got = await ctx.ask("block.query", ["period": p, "timers": Array(t).sorted()],
+                                       ctx.block["id"].string, false) {
+                shown = got
+                picked = t
+            }
+        }
+    }
+
+    private static func clock(_ secs: Int) -> String {
+        String(format: "%d:%02d:%02d", secs / 3600, secs % 3600 / 60, secs % 60)
+    }
+
+    var body: some View {
+        let earned = data["earnings"].array.map { e in
+            PlayBlocks.money(String(format: "%.2f", e["amount"].number ?? 0), e["currency"].string)
+        }.joined(separator: " \u{00B7} ")
+        VStack(alignment: .leading, spacing: 10) {
+            if !ctx.block["label"].string.isEmpty { Text(verbatim: ctx.block["label"].string).font(.headline) }
+            Picker("Period", selection: Binding(get: { data["period"].string }, set: { requery(period: $0) })) {
+                ForEach(data["periods"].array, id: \.self) { p in
+                    Text(verbatim: p["label"].string).tag(p["key"].string)
+                }
+            }
+            .pickerStyle(.segmented)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                tile("Tracked time", Self.clock(Int(data["seconds"].number ?? 0)))
+                tile("Earnings", earned.isEmpty ? "\u{2014}" : earned)
+                tile("Timers", String(Int(data["timers"].number ?? 0)))
+                tile("Sessions", String(Int(data["sessions"].number ?? 0)))
+            }
+            if !data["timer_list"].array.isEmpty {
+                Text("Timers counted (none ticked = all)").font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(data["timer_list"].array, id: \.self) { t in
+                let id = Int(t["id"].number ?? 0)
+                Toggle(isOn: Binding(get: { ticked.contains(id) }, set: { on in
+                    var next = ticked
+                    if on { next.insert(id) } else { next.remove(id) }
+                    requery(ticks: next)
+                })) {
+                    HStack {
+                        if let c = PlayFormat.colour(t["color"].string) { Circle().fill(c).frame(width: 8, height: 8) }
+                        Text(verbatim: t["title"].string)
+                    }
+                }
+                .accessibilityIdentifier("pg-totals-tick-\(id)")
+            }
+            if !data["csv"].isNull {
+                ShareLink(item: data["csv"].string, preview: SharePreview(data["filename"].string)) {
+                    Label("Export CSV", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("pg-totals-export")
+            }
+        }
+    }
+
+    private func tile(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundColor(.secondary)
+            Text(verbatim: value).font(.headline).monospacedDigit()
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.3)))
     }
 }
