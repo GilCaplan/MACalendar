@@ -148,3 +148,24 @@ def test_done_by_hand_or_uploaded_reads_as_what_was_done(qapp):
     assert [h for _, h in _heads(v)] == [heads[1]]
     v.close()
     v.deleteLater()
+
+
+def test_a_real_fix_lists_the_fields_that_differed_and_never_crashes(qapp):
+    """The offline reconcile stores `differences.fields` as a LIST of field
+    names (offline/reconcile.py); read as a dict it crashed the calendar window
+    on start once such an entry reached History (2026-12-02)."""
+    real = [{**ENTRIES[0], "fixed": {"by": "Study PC", "phone_said": "lunch friday",
+                                     "hub_said": "lunch friday at one",
+                                     "differences": {"fields": ["start", "title"],
+                                                     "phone_only": [], "mac_only": []}}}]
+    v = history_view.HistoryView(fetch=lambda: real)
+    v.show()
+    v.reload_now()
+    texts = []
+    top = v.tree.topLevelItem(0)
+    stack = [top]
+    while stack:
+        it = stack.pop()
+        texts.append(it.text(0))
+        stack += [it.child(i) for i in range(it.childCount())]
+    assert "Differed in: start, title" in texts
