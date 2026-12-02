@@ -413,7 +413,16 @@ counter hard-reset after a question that says how many presses it discards
 (`POST /counters/<id>/reset`, `PATCH`/`DELETE /counter_payouts/<id>`); the
 archived timers and counters in their own cards (`cards.archived`), to
 unarchive; each card drawn in its item's colour; cash a counter out
-after a Yes; `test_tab_builtin_timer.py` keeps the list of what the old screen
+after a Yes; the old Stats view as a `session_totals` block: a period (the
+last 7 days, 30 days, all time), tiles for time tracked, earnings per
+currency, timers and sessions, the active timers ticked to count a subset,
+and Export CSV of the sessions behind them (`features/timer/totals.py`; a
+title that starts like a formula is written as text), with the old top bar's
+line for today above the tiles (time, counted, earned and owed per currency,
+running); money on a timer or counter card reads "owed to you" or "you owe" by
+who pays; a card with more than
+four buttons keeps its first two and puts the rest under More;
+`test_tab_builtin_timer.py` keeps the list of what the old screen
 does and what is still missing), then Coursework
 (`coursework.json`: the open assignments as cards with their course and due
 date and a Done button, courses with their open count, add a course, add an

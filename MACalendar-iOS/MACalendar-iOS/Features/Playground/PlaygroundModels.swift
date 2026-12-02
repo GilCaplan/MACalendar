@@ -283,6 +283,10 @@ enum PlayAction {
         case "ranker.open" where !r.isEmpty: return ("POST", "/ranker/history/\(r)/open", [:])
         case "counter.cashout" where !r.isEmpty:
             return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
+        case "block.query" where !r.isEmpty && values["timers"] != nil:     // a session_totals' period and timers
+            let picked = (values["timers"] as? [Int] ?? []).prefix(500)
+            return ("POST", "/tabs/\(t)/blocks/\(r)/query",
+                    ["period": String((values["period"] as? String ?? "").prefix(10)), "timers": Array(picked)])
         case "block.query" where !r.isEmpty && values["period"] != nil:
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["period": values["period"] as? String ?? ""])
         case "block.query" where !r.isEmpty:

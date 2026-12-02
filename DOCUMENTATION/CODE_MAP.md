@@ -455,6 +455,7 @@ ships its own routes; `assistant/features/CONVENTION.md` is how to add one
 | The tab editor (desktop): open any tab, tree, properties read off the schema, live preview over real data, JSON, problems in words, duplicate a built-in, delete | `calendar_ui/playground/editor.py` — `TabEditor`, `BLOCK_MODELS`, `problems`, `copy_name`, `open_editor`; window `_on_new_tab`; read-only preview route `POST /tabs/preview` (`playground/routes.py`) |
 | Custom tabs on the phone: the block registry, the cached copy and the actions, one tab | `MACalendar-iOS/Features/Playground/` — `PlayBlocks.registry`, `PlaygroundStore`, `PlaygroundTabView`, `PlayAction.request` |
 | Counter history grouped by day / week / month (`?group=`) | `features/timer/press_groups.py` — `group` |
+| Timers' totals over a period and a subset of timers, and their sessions as CSV (the `session_totals` block) | `features/timer/totals.py` — `totals`, `to_csv`; `playground/routes.py` — `_session_totals` |
 | Each kind of Jewish day and its colour (the whole-day tint) | `observance.py` — `day_kind`; colours in Settings (`calendar_ui/settings_dialog.py`) |
 | Tasks, Timer, Coursework, Workout, Teach | `features/<name>/routes.py` |
 | Flashcards (store, FSRS scheduling, import) | `features/flashcards/` — `store.py`, `fsrs.py`, `routes.py` (`import_set`) |

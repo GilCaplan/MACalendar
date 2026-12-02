@@ -256,6 +256,11 @@ def request_for(tab: str, action: str, values: dict | None = None,
     if action == "block.query" and rid and "detail" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"item": str(values.get("item") or "")[:64],
                                                           "detail": str(values.get("detail") or "")[:20]}
+    if action == "block.query" and rid and "timers" in values:       # a session_totals' period and timers
+        picked = values.get("timers") if isinstance(values.get("timers"), list) else []
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", {
+            "period": str(values.get("period") or "")[:10],
+            "timers": [int(i) for i in picked[:500] if str(i).isdigit()]}
     if action == "block.query" and rid and "period" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"period": str(values.get("period") or "")[:7]}
     if action == "block.query" and rid:
