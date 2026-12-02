@@ -11,7 +11,8 @@ nothing a description says is ever run: it is validated data.
                                          (what a renderer draws, and what a phone caches offline);
                                          a built-in's shipped description too (`catalog.py`)
     POST   /tabs/<name>/blocks/<id>/query  a query_table re-read with the group-by and picks chosen
-                                         on screen (fixed queries; only the block's own dimensions)
+                                         on screen (fixed queries; only the block's own dimensions),
+                                         or a period_grid read for another month ({period: YYYY-MM})
     GET    /tabs/<name>/rows             its records (?set=<record set> for another of its sets;
                                          the same on the three below)
     POST   /tabs/<name>/rows             add one (checked against the tab's fields)
@@ -23,6 +24,7 @@ The `todo.*` actions a description may name use the existing /todos routes.
 from __future__ import annotations
 
 import datetime
+import re
 import time
 
 from flask import jsonify, request
@@ -202,11 +204,74 @@ def _query_table(db, spec, b, group_by: str | None = None, where: dict | None = 
     return {**got, "measure": b.measure, "dimensions": list(QUERY_SOURCES[b.source]["dimensions"])}
 
 
+def _num_or_none(v):
+    try:
+        return None if v is None or v == "" else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _compute(op: str, a, b):
+    if a is None or b is None:
+        return None
+    if op == "minus":
+        return round(a - b, 2)
+    if op == "plus":
+        return round(a + b, 2)
+    return round(a / b * 100, 1) if b else None          # percent
+
+
+def _shift(period: str, months: int) -> str:
+    y, m = int(period[:4]), int(period[5:7])
+    n = y * 12 + (m - 1) + months
+    return f"{n // 12:04d}-{n % 12 + 1:02d}"
+
+
+def _period_grid(db, spec, b, period: str | None = None) -> dict:
+    """One month of the grid: per active row its stored numbers (or what they
+    are pre-filled with, marked so), its computed columns, and the totals."""
+    period = period or datetime.date.today().isoformat()[:7]
+    rows = [r for r in db.tab_rows(set_key(spec.name, b.rows_set), 5000)
+            if not b.active_field or (r.get("data") or {}).get(b.active_field) is not False]
+    entries = db.tab_rows(set_key(spec.name, b.set), 20000)
+    def by_row(p):
+        return {str((e.get("data") or {}).get("row")): e for e in entries
+                if (e.get("data") or {}).get("period") == p}
+    now, last = by_row(period), by_row(_shift(period, -1))
+    out, totals = [], {c: 0.0 for c in b.columns}
+    for r in rows:
+        rd = r.get("data") or {}
+        e = now.get(r["id"])
+        ed = (e or {}).get("data") or {}
+        values, filled = {}, {}
+        for c in b.columns:
+            v = _num_or_none(ed.get(c))
+            if v is None and c in b.defaults:
+                v, filled[c] = _num_or_none(rd.get(b.defaults[c])), True
+            elif v is None and r["id"] in last:
+                v, filled[c] = _num_or_none((last[r["id"]].get("data") or {}).get(c)), True
+            values[c] = v
+            totals[c] += v or 0
+        for k in b.computed:
+            values[k.key] = _compute(k.op, values.get(k.of[0]), values.get(k.of[1]))
+        out.append({"id": r["id"], "label": str(rd.get(b.label_field) or ""), "entry": (e or {}).get("id"),
+                    "values": values, "filled": filled, "note": ed.get("note")})
+    total_values = {c: round(v, 2) for c, v in totals.items()}
+    for k in b.computed:
+        total_values[k.key] = _compute(k.op, total_values.get(k.of[0]), total_values.get(k.of[1]))
+    fields = {f.key: f for f in spec.fields_of(b.set)}
+    cols = [{"key": c, "label": fields[c].label, "computed": False} for c in b.columns] + \
+        [{"key": k.key, "label": k.label or k.key.replace("_", " ").capitalize(), "computed": True}
+         for k in b.computed]
+    return {"period": period, "rows": out, "columns": cols, "colour": b.colour,
+            "totals": total_values if b.totals else None}
+
+
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, form, button).
 RESOLVERS = {"list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
-             "query_table": _query_table}
+             "query_table": _query_table, "period_grid": _period_grid}
 
 
 def view(db, spec: TabSpec) -> dict:
@@ -269,10 +334,16 @@ def register(app) -> None:
         # block's own dimensions; the queries themselves are fixed.
         from assistant.playground import catalog
         spec = catalog.find(get_db(), name)
-        b = next((x for x in (spec.blocks if spec else []) if x.type == "query_table" and x.id == block_id), None)
+        b = next((x for x in (spec.blocks if spec else [])
+                  if x.type in ("query_table", "period_grid") and x.id == block_id), None)
         if b is None:
             return _err("no such table", 404)
         body = _body()
+        if b.type == "period_grid":
+            period = str(body.get("period") or "")
+            if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
+                return _err("period is a month, YYYY-MM")
+            return jsonify(_period_grid(get_db(), spec, b, period))
         group_by = str(body.get("group_by") or b.group_by)
         if group_by not in QUERY_SOURCES[b.source]["dimensions"]:
             return _err("that is not something this table groups by")

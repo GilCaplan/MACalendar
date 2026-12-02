@@ -19,7 +19,7 @@ import logging
 import re
 import typing
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
@@ -591,8 +591,12 @@ class TabEditor(QDialog):
             return ("multi", MULTI[(btype, key)])
         if (btype, key) in SOURCE_LISTS:
             return "sourcekeys"
-        if key == "set":
+        if key in ("set", "rows_set"):
             return "setref"
+        args = typing.get_args(f.annotation)
+        if typing.get_origin(f.annotation) is list and args and isinstance(args[0], type) \
+                and issubclass(args[0], BaseModel):
+            return "jsonlist"
         if key in FIELD_REFS and f.annotation is str:
             return "fieldref"
         ann = f.annotation
@@ -683,6 +687,10 @@ class TabEditor(QDialog):
             w = QLineEdit(", ".join(str(v) for v in (value or [])))
             w.setPlaceholderText("comma, separated")
             w.textEdited.connect(lambda t: put([p.strip() for p in t.split(",") if p.strip()]))
+        elif how == "jsonlist":
+            w = QLineEdit(json.dumps(value or [], ensure_ascii=False))
+            w.setPlaceholderText('[{"key": "...", ...}]')
+            w.textEdited.connect(lambda t: self._put_json(target, key, t, kind=list))
         elif how == "values":
             w = QLineEdit(json.dumps(value or {}, ensure_ascii=False))
             w.setPlaceholderText('{"field": "value"}')
@@ -720,14 +728,15 @@ class TabEditor(QDialog):
             lay.addWidget(QLabel("(add a field first)"))
         return box
 
-    def _put_json(self, target: dict, key: str, text: str) -> None:
+    def _put_json(self, target: dict, key: str, text: str, kind: type = dict) -> None:
         try:
-            v = json.loads(text or "{}")
+            v = json.loads(text or ("{}" if kind is dict else "[]"))
         except ValueError:
             self.status.setText(f"{key}: not valid JSON yet")
             return
-        if not isinstance(v, dict):
-            self.status.setText(f'{key}: an object, like {{"field": "value"}}')
+        if not isinstance(v, kind):
+            self.status.setText(f'{key}: an object, like {{"field": "value"}}' if kind is dict
+                                else f"{key}: a list, like [...]")
             return
         target[key] = v
         self._changed()

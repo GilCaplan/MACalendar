@@ -131,3 +131,10 @@ def test_a_block_of_another_record_set_reads_and_writes_that_set():
     assert 'tab["sets"][set].array' in view and "recordSet: set" in view
     assert 'req.path + "?set=" + rs' in _src("PlaygroundModels.swift")
     assert 'b["set"].string == recordSet' in _src("PlaygroundStore.swift")
+
+
+def test_the_period_grid_moves_months_and_saves_into_its_set():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "struct PlayPeriodGrid" in blocks and '"rows.update"' in blocks and '"rows.add"' in blocks
+    assert '["period": period]' in blocks
+    assert "recordSet: set, reload: reload" in _src("PlaygroundTabView.swift")

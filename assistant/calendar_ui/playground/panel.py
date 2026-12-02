@@ -107,11 +107,12 @@ class TabPanel(FeaturePanel):
         self.reload()
         return True
 
-    def ask(self, action: str, values: dict | None = None, row_id=None, *, reload: bool = False):
+    def ask(self, action: str, values: dict | None = None, row_id=None, *, reload: bool = False,
+            record_set: str = ""):
         """A named action whose ANSWER the block draws (a preview, what an
         apply made). None, with the reason shown, when refused or away."""
         try:
-            got = self._client.act(self.feature_name, action, values, row_id)
+            got = self._client.act(self.feature_name, action, values, row_id, record_set)
         except TabError as e:
             self._say(str(e))
             return None

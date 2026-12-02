@@ -37,7 +37,7 @@ struct PlaygroundTabView: View {
                             },
                             ask: { action, values, rowId, reload in
                                 await store.ask(tab: name, action: action, values: values, rowId: rowId,
-                                                reload: reload, api: api)
+                                                recordSet: set, reload: reload, api: api)
                             }))
                     }
                 }
