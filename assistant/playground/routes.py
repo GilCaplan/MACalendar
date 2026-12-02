@@ -70,8 +70,9 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "") -> list[
     if source == "rows":
         return db.tab_rows(set_key(spec.name, set_), limit)
     if source == "todos":
-        return [{"id": t["id"], "title": t["title"], "completed": bool(t.get("completed")),
-                 "due_date": t.get("due_date") or ""}
+        return [_item({**t, "completed": bool(t.get("completed")), "due_date": t.get("due_date") or "",
+                       "priority": t.get("priority") or "none", "list": t.get("list") or ""}, "todos")
+                | {"completed": bool(t.get("completed"))}
                 for t in db.get_todos(include_completed=False)[:limit]]
     if source == "events_today":
         return [{"id": e["id"], "title": e["title"], "start_time": e.get("start_time") or "",

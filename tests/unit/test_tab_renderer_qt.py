@@ -255,6 +255,6 @@ def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs
     assert not p.findChild(QPushButton, "pg_edit_tab").isHidden()        # opens read only, to duplicate
     QTest.keyClicks(p.findChild(QLineEdit, "pg_input_title"), "Return the library book")
     click(p.findChild(QPushButton, "pg_submit"))
-    click(p.findChildren(QCheckBox, "pg_toggle")[0])
+    click(p.findChild(QPushButton, "pg_card_todo.toggle"))                # the open tasks are cards now
     done = api.get("/todos?list=all&include_completed=true").get_json()
     assert [(t["title"], bool(t["completed"])) for t in done] == [("Return the library book", True)]
