@@ -161,6 +161,19 @@ playground:
   # jude.path). <folder>/<language>/<group>/<work>.md, lines "[<work> <n>:<m>] text".
   reading_corpus: ""
 
+photos:
+  # Photo Finder (assistant/photos/DECISION.md). Nothing is read until a source
+  # is granted in the tab; these are the starting values of the per-user settings.
+  k: 20                    # results per search
+  session_length: 10       # cards per "Who is this?" session
+  min_examples: 5          # labelled faces before a person is auto-tagged (5 or more)
+  false_tag_target: 0.02   # the auto-tag threshold keeps false tags under this
+  face_device: cpu         # cpu, or cuda on the machine with the GPU
+  gpu_index: 0             # the only GPU face work may use
+  text_ranking: true       # optional local image-text ranking, when installed
+  max_file_mb: 80          # bigger files are skipped
+  max_pixels: 90000000     # decompression-bomb limit
+
 history:
   # Account > History keeps what was done by hand or by upload this many days
   # (7 to 3650). Commands are kept by the command memory.
