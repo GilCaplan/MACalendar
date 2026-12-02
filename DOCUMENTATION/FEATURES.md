@@ -382,7 +382,9 @@ a pair of bars per row, the actual green within the budget and red over it. A fl
 block reads a period grid's stored months (`grid`, `budget`, `actual`) and
 lists, by fixed computations (`spec.FLAG_CHECKS`), the rows over budget two
 months or more running, the biggest overspends, and the last three months
-against the three before. A time_chart draws sums of number fields of a set by month
+against the three before. A tab may carry `settings` (fixed keys; `currency`, a
+three-letter code) and the stat, the period grid and the flags show amounts in
+it. A time_chart draws sums of number fields of a set by month
 over the last N months, bars or lines (painted on the Mac, Swift Charts on
 the phone). The user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and

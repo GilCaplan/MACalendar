@@ -122,7 +122,8 @@ def _stat(db, spec, b) -> dict:
     items = in_period(_source(db, spec, b.source, 5000, b.set), b)
     if b.measure == "count":
         return {"value": len(items)}
-    return {"value": sum(_num((r.get("data") or {}).get(b.field)) for r in items)}
+    return {"value": sum(_num((r.get("data") or {}).get(b.field)) for r in items),
+            "currency": spec.settings.currency}
 
 
 def _num(v) -> float:
@@ -276,6 +277,7 @@ def _period_grid(db, spec, b, period: str | None = None) -> dict:
         [{"key": k.key, "label": k.label or k.key.replace("_", " ").capitalize(), "computed": True}
          for k in b.computed]
     return {"period": period, "rows": out, "columns": cols, "colour": b.colour, "note": b.note, "bars": b.bars,
+            "currency": spec.settings.currency,
             "totals": total_values if b.totals else None}
 
 
@@ -322,7 +324,7 @@ def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
             cell[(row, month)] = (default.get(row) if budget is None else budget, actual)
     filled = [m for m in window if any((r, m) in cell for r in label)]
     if not filled:
-        return {"latest": None, "sections": []}
+        return {"latest": None, "sections": [], "currency": spec.settings.currency}
     latest = filled[-1]
     window = window[:window.index(latest) + 1]
     over = {k: round(a - bud, 2) for k, (bud, a) in cell.items() if bud is not None and a > bud}
@@ -363,7 +365,7 @@ def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
             title = "Last 3 months against the 3 before"
         sections.append({"key": check, "title": title,
                          "lines": [{k: v for k, v in x.items() if k != "_sort"} for x in lines]})
-    return {"latest": latest, "sections": sections}
+    return {"latest": latest, "sections": sections, "currency": spec.settings.currency}
 
 
 #: block type -> what the server resolves for it. A block with no entry reads

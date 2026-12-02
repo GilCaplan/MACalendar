@@ -612,6 +612,20 @@ BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags))
 
 
+class TabSettings(BaseModel):
+    """A tab's own settings, each a fixed key. `currency`: an ISO 4217 code
+    (three capital letters) that money amounts are shown in, or "" for none."""
+    currency: str = ""
+
+    @field_validator("currency")
+    @classmethod
+    def _cur(cls, v):
+        v = str(v or "").strip().upper()
+        if v and not re.fullmatch(r"[A-Z]{3}", v):
+            raise ValueError("a currency is a three-letter code, like EUR")
+        return v
+
+
 class TabSpec(BaseModel):
     version: int = VERSION
     name: str
@@ -622,6 +636,7 @@ class TabSpec(BaseModel):
     #: more record sets beside `fields`, each its own fields (a list of
     #: categories AND the month's entries against them, say)
     sets: dict[str, list[TabField]] = {}
+    settings: TabSettings = TabSettings()
     blocks: list[Block] = []
 
     @field_validator("version")

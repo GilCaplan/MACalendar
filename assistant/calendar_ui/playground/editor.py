@@ -564,7 +564,7 @@ class TabEditor(QDialog):
         kind, i = sel
         if kind == _ROOT:
             target = self.draft
-            rows = [("name", "text"), ("label", "text"), ("icon", "text"), ("order", "int")]
+            rows = [("name", "text"), ("label", "text"), ("icon", "text"), ("order", "int"), ("settings", "values")]
         elif kind == _FIELD:
             target = self.draft["fields"][i]
             rows = [("key", "text"), ("label", "text"), ("type", _spec.FIELD_TYPES)]

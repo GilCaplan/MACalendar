@@ -25,6 +25,11 @@ struct PlayBlockContext {
 }
 
 enum PlayBlocks {
+    /// A number with the tab's currency code after it, when it has one (the Mac's `blocks.money`).
+    static func money(_ text: String, _ currency: String) -> String {
+        currency.isEmpty || text.isEmpty ? text : text + " " + currency
+    }
+
     static let registry: [String: (PlayBlockContext) -> AnyView] = [
         "heading": { AnyView(PlayHeading(ctx: $0)) },
         "text": { AnyView(PlayText(ctx: $0)) },
@@ -73,7 +78,8 @@ struct PlayStat: View {
     let ctx: PlayBlockContext
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: ctx.data["value"].isNull ? "0" : ctx.data["value"].string)
+            Text(verbatim: PlayBlocks.money(ctx.data["value"].isNull ? "0" : ctx.data["value"].string,
+                                            ctx.data["currency"].string))
                 .font(.title.bold()).monospacedDigit()
             Text(verbatim: ctx.block["label"].string).font(.footnote).foregroundColor(.secondary)
         }
@@ -780,6 +786,9 @@ struct PlayPeriodGrid: View {
                 Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityIdentifier("pg-grid-prev")
                 Text(verbatim: data["period"].string).font(.headline).monospacedDigit()
                 Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityIdentifier("pg-grid-next")
+                if !data["currency"].string.isEmpty {
+                    Text(verbatim: "Amounts in " + data["currency"].string).font(.caption).foregroundColor(.secondary)
+                }
             }
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
@@ -929,7 +938,8 @@ struct PlayFlags: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(verbatim: x["label"].string + ": " + x["detail"].string).font(.footnote)
                         Spacer()
-                        Text(verbatim: Self.fmt(x["amount"])).font(.footnote.bold()).monospacedDigit()
+                        Text(verbatim: PlayBlocks.money(Self.fmt(x["amount"]), ctx.data["currency"].string))
+                            .font(.footnote.bold()).monospacedDigit()
                             .foregroundColor(x["tone"].string == "over" ? .red
                                              : x["tone"].string == "under" ? .green : .primary)
                     }
