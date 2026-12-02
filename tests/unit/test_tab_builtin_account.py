@@ -66,9 +66,10 @@ def test_the_view_reads_history_and_devices(api, tabs):
     get_memory().record(transcript="lunch with Ada friday", source="mac", result="Added lunch", success=True)
     get_memory().record(transcript="not for the history", source="test", result="x", success=True)
     data = tabs.view("account")["data"]
-    hist = data["history"]["items"]
-    assert [h["title"] for h in hist] == ["lunch with Ada friday"]                     # test traffic left out
-    assert hist[0]["did"] == "Added lunch" and hist[0]["when"]
-    devs = data["devices"]["items"]
-    assert [(d["title"], d["kind"], d["last_seen"], d["state"]) for d in devs] == [
-        ("Test phone", "ios", "never", "Active")]
+    # the memory store is the suite's shared scratch one: look for these entries, not only these
+    hist = {h["title"]: h for h in data["history"]["items"]}
+    assert "not for the history" not in hist                                          # test traffic left out
+    assert hist["lunch with Ada friday"]["did"] == "Added lunch" and hist["lunch with Ada friday"]["when"]
+    devs = {d["title"]: d for d in data["devices"]["items"]}
+    assert (devs["Test phone"]["kind"], devs["Test phone"]["last_seen"], devs["Test phone"]["state"]) == (
+        "ios", "never", "Active")
