@@ -180,11 +180,25 @@ struct PlayForm: View {
 
 struct PlayButton: View {
     let ctx: PlayBlockContext
+    /// one that takes something away waits for its Yes (the Mac's `Button._press`)
+    @State private var asking = false
+    static let confirmFirst: [String: String] = [
+        "todo.clear_synced": "Remove the tasks the calendar sync added? Tasks you typed stay."]
+
+    private func run() {
+        ctx.act(ctx.block["action"].string, ctx.block["values"].object.mapValues(\.any), nil)
+    }
+
     var body: some View {
         Button {
-            ctx.act(ctx.block["action"].string, ctx.block["values"].object.mapValues(\.any), nil)
+            if Self.confirmFirst[ctx.block["action"].string] != nil { asking = true } else { run() }
         } label: { Text(verbatim: ctx.block["label"].string) }
         .buttonStyle(.bordered)
+        .confirmationDialog(Self.confirmFirst[ctx.block["action"].string] ?? "", isPresented: $asking,
+                            titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { run() }
+            Button("No", role: .cancel) {}
+        }
     }
 }
 
@@ -553,9 +567,30 @@ struct PlayCards: View {
         }
     }
 
+    /// the key the cards are ordered by on screen ("" = as listed; the Mac's `Cards.order`)
+    @State private var order = ""
+
+    /// due soonest first (no date last), priority high to none; stable (the Mac's `sort_items`)
+    static func sorted(_ items: [PlayValue], by key: String, how: String) -> [PlayValue] {
+        guard !key.isEmpty else { return items }
+        let rank: (PlayValue) -> String = { it in
+            let v = it[key].string
+            if how == "priority" { return ["high": "0", "medium": "1", "low": "2"][v] ?? "3" }
+            return v.isEmpty ? "1" : "0" + v
+        }
+        return items.enumerated().sorted { a, b in
+            let (ra, rb) = (rank(a.element), rank(b.element))
+            return ra == rb ? a.offset < b.offset : ra < rb
+        }.map(\.element)
+    }
+
+    /// spec.SORTS: how each key a cards block may order by is ordered
+    static let sortHow: [String: String] = ["due_date": "due", "priority": "priority"]
+
     var body: some View {
-        let items = ctx.data["items"].array
         let keys = ctx.data["keys"].array
+        let items = Self.sorted(ctx.data["items"].array, by: order, how: Self.sortHow[order] ?? "")
+        let sorts = ctx.block["sorts"].array.map(\.string)
         let actions = ctx.block["actions"].array.map(\.string)
         VStack(alignment: .leading, spacing: 10) {
             // a Clear all over the done items, asked first with the count
@@ -568,6 +603,15 @@ struct PlayCards: View {
             }
             if items.isEmpty {
                 Text("Nothing here yet.").foregroundColor(.secondary)
+            } else if !sorts.isEmpty {
+                Picker("Order", selection: $order) {
+                    Text("As listed").tag("")
+                    ForEach(sorts, id: \.self) { k in
+                        Text(verbatim: keys.first(where: { $0["key"].string == k })?["label"].string ?? k).tag(k)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("pg-cards-sort")
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 TimelineView(.periodic(from: .now, by: 1)) { tl in

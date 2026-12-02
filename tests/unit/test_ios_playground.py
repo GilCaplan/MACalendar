@@ -262,3 +262,11 @@ def test_the_phone_draws_session_totals_and_puts_a_crowded_card_under_more():
     assert "ShareLink(item: data[\"csv\"].string" in blocks and '"timers": Array(t).sorted()' in blocks
     assert "static let cardButtons = 4" in blocks and "Menu {" in blocks
     assert 'values["timers"] != nil' in _src("PlaygroundModels.swift")
+
+
+def test_the_phone_orders_cards_and_asks_before_clearing_synced_tasks():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert 'Picker("Order", selection: $order)' in blocks and "static func sorted(" in blocks
+    assert '"todo.clear_synced": "Remove the tasks the calendar sync added?' in blocks
+    models = _src("PlaygroundModels.swift")
+    assert 'case "todo.sync":' in models and '("DELETE", "/todos/synced", nil)' in models

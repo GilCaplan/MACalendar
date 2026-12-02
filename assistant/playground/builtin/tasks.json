@@ -9,9 +9,12 @@
     {"type": "form", "id": "new", "action": "todo.create", "submit": "Add task"},
     {"type": "stat", "id": "left", "label": "Open tasks", "source": "todos", "measure": "count"},
     {"type": "heading", "id": "today_head", "text": "Today"},
-    {"type": "cards", "id": "open", "source": "todos", "show": ["due_date", "priority", "quantity", "tags", "linked"], "actions": ["todo.toggle", "todo.up", "todo.down", "todo.to_event", "todo.unlink", "todo.delete"], "edit": true, "limit": 200, "match": {"list": "today"}},
+    {"type": "button", "id": "sync_today", "label": "Sync today's events", "action": "todo.sync", "values": {"list": "today"}},
+    {"type": "cards", "id": "open", "source": "todos", "show": ["due_date", "priority", "quantity", "tags", "linked"], "actions": ["todo.toggle", "todo.up", "todo.down", "todo.to_event", "todo.unlink", "todo.delete"], "edit": true, "limit": 200, "match": {"list": "today"}, "sorts": ["due_date", "priority"]},
     {"type": "heading", "id": "general_head", "text": "General"},
-    {"type": "cards", "id": "general", "source": "todos", "show": ["due_date", "priority", "quantity", "tags", "linked"], "actions": ["todo.toggle", "todo.up", "todo.down", "todo.to_event", "todo.unlink", "todo.delete"], "edit": true, "limit": 200, "match": {"list": "general"}},
+    {"type": "button", "id": "sync_week", "label": "Sync the coming week", "action": "todo.sync", "values": {"list": "general"}},
+    {"type": "button", "id": "clear_synced", "label": "Clear synced tasks", "action": "todo.clear_synced"},
+    {"type": "cards", "id": "general", "source": "todos", "show": ["due_date", "priority", "quantity", "tags", "linked"], "actions": ["todo.toggle", "todo.up", "todo.down", "todo.to_event", "todo.unlink", "todo.delete"], "edit": true, "limit": 200, "match": {"list": "general"}, "sorts": ["due_date", "priority"]},
     {"type": "heading", "id": "done_head", "text": "Done"},
     {"type": "cards", "id": "done", "source": "todos", "show": ["list", "tags"], "actions": ["todo.toggle", "todo.delete"], "limit": 100, "completed": true, "clear": true}
   ]

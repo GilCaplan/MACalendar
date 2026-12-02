@@ -276,6 +276,11 @@ enum PlayAction {
         case "todo.unlink" where !r.isEmpty: return ("DELETE", "/todos/\(r)/link", nil)
         case "todo.up" where !r.isEmpty, "todo.down" where !r.isEmpty:
             return ("POST", "/todos/\(r)/move", ["by": action == "todo.up" ? -1 : 1])
+        case "todo.sync":
+            let list = values["list"] as? String ?? ""
+            guard ["today", "general"].contains(list) else { return nil }
+            return ("POST", "/todos/sync", ["list_name": list])
+        case "todo.clear_synced": return ("DELETE", "/todos/synced", nil)
         case "todo.clear_completed": return ("DELETE", "/todos/completed", nil)
         case "ranker.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }

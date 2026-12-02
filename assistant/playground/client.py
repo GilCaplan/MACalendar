@@ -224,6 +224,13 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "DELETE", f"/todos/{rid}/link", None
     if action in ("todo.up", "todo.down") and rid:
         return "POST", f"/todos/{rid}/move", {"by": -1 if action == "todo.up" else 1}
+    if action == "todo.sync":
+        lst = str(values.get("list") or "")
+        if lst not in ("today", "general"):
+            raise ValueError("a sync names a list: today or general")
+        return "POST", "/todos/sync", {"list_name": lst}
+    if action == "todo.clear_synced":
+        return "DELETE", "/todos/synced", None
     if action == "todo.clear_completed":
         return "DELETE", "/todos/completed", None
     if action == "todo.to_event" and rid:
