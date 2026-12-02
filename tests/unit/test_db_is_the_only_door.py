@@ -21,6 +21,7 @@ ALLOWED = {
     "assistant/intent/memory.py": "the command memory (memory.db)",
     "assistant/features/flashcards/store.py": "the flashcard decks (their own file)",
     "assistant/jude/history.py": "Jude's chat history (its own file)",
+    "assistant/photos/store.py": "Photo Finder's index and face data (its own 0600 file, per user)",
     # Replication copies rows of every table without knowing their schema.
     "assistant/sync/changelog.py": "sync: the change log and triggers",
     "assistant/sync/replica.py": "sync: applying the hub's rows",
