@@ -370,7 +370,8 @@ or a counter, start / stop a timer, press a counter up or down, preview /
 apply / save a saved plan, take an application back after a Yes), from fixed
 lists. With these, the saved-plans screen can be a tab of the user's own. A tab may keep more than one RECORD SET (`sets` beside `fields`, a block's
 `set` naming which it reads and writes; rows of a set live under
-"<tab>:<set>", `/tabs/<name>/rows?set=`). The user's tabs are rows in their calendar file and never enter the repository;
+"<tab>:<set>", `/tabs/<name>/rows?set=`). A stat or grouped table may count only this month's or this
+year's records (`period`, `date_field`). The user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks
 (`playground/builtin/tasks.json`: add a task, the open tasks with a tick, a

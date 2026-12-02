@@ -95,8 +95,17 @@ def _list(db, spec, b) -> dict:
     return {"items": _source(db, spec, b.source, b.limit, b.set)}
 
 
+def in_period(rows: list[dict], b, today: datetime.date | None = None) -> list[dict]:
+    """The records whose `date_field` is in the block's period (this month or year)."""
+    if getattr(b, "period", "all") == "all":
+        return rows
+    today = today or datetime.date.today()
+    prefix = today.isoformat()[:7] if b.period == "this_month" else today.isoformat()[:4]
+    return [r for r in rows if str((r.get("data") or {}).get(b.date_field) or "").startswith(prefix)]
+
+
 def _stat(db, spec, b) -> dict:
-    items = _source(db, spec, b.source, 500, b.set)
+    items = in_period(_source(db, spec, b.source, 5000, b.set), b)
     if b.measure == "count":
         return {"value": len(items)}
     return {"value": sum(_num((r.get("data") or {}).get(b.field)) for r in items)}
@@ -141,7 +150,7 @@ def _day_marks(db, spec, b) -> dict:
 
 def _table(db, spec, b) -> dict:
     groups: dict[str, dict] = {}
-    for r in db.tab_rows(set_key(spec.name, b.set), 5000):
+    for r in in_period(db.tab_rows(set_key(spec.name, b.set), 5000), b):
         data = r.get("data") or {}
         v = data.get(b.group_by)
         key = "" if v is None else (("yes" if v else "no") if isinstance(v, bool) else str(v))
