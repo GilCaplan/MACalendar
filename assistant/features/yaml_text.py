@@ -67,23 +67,29 @@ def set_nested(text: str, parent: str, key: str, value) -> str:
             end = i
             break
 
-    key_re = re.compile(rf"^(\s+){re.escape(key)}\s*:\s*(.*?)(\s+#.*)?$")
+    # The block's OWN keys sit at one indentation, the first entry's; a deeper
+    # line belongs to a nested block (todo: sync: mode), so neither the match
+    # nor the insert may land there. Matching at any depth edited todo.sync.mode
+    # for "todo.mode", and inserting at the last line's depth put a new
+    # todo key inside todo.sync, where nothing reads it.
+    child = next((re.match(r"^(\s*)", lines[i]).group(1) for i in range(start + 1, end)
+                  if lines[i].strip() and not lines[i].lstrip().startswith("#")), "  ") or "  "
+    key_re = re.compile(rf"^{re.escape(child)}{re.escape(key)}\s*:\s*(.*?)(\s+#.*)?$")
     for i in range(start + 1, end):
         m = key_re.match(lines[i])
         if m:
-            indent, _old, trailing = m.group(1), m.group(2), m.group(3) or ""
-            lines[i] = f"{indent}{key}: {_fmt(value)}{trailing}"
+            _old, trailing = m.group(1), m.group(2) or ""
+            lines[i] = f"{child}{key}: {_fmt(value)}{trailing}"
             return "\n".join(lines)
 
-    # Present block, absent key: insert after the last real entry in it, so a
-    # trailing blank line or comment stays where the author put it.
+    # Present block, absent key: insert after the last real entry in it (its
+    # nested lines included), so a trailing blank line or comment stays where
+    # the author put it, at the block's own indentation.
     insert = start + 1
-    indent = "  "
     for i in range(start + 1, end):
         if lines[i].strip() and not lines[i].lstrip().startswith("#"):
             insert = i + 1
-            indent = re.match(r"^(\s*)", lines[i]).group(1) or "  "
-    lines.insert(insert, f"{indent}{key}: {_fmt(value)}")
+    lines.insert(insert, f"{child}{key}: {_fmt(value)}")
     return "\n".join(lines)
 
 
