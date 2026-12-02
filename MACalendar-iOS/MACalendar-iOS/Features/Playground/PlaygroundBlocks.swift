@@ -182,7 +182,7 @@ struct PlayButton: View {
     let ctx: PlayBlockContext
     /// one that takes something away waits for its Yes (the Mac's `Button._press`)
     @State private var asking = false
-    static let confirmFirst: [String: String] = [
+    static let askFirst: [String: String] = [
         "todo.clear_synced": "Remove the tasks the calendar sync added? Tasks you typed stay."]
 
     private func run() {
@@ -191,10 +191,10 @@ struct PlayButton: View {
 
     var body: some View {
         Button {
-            if Self.confirmFirst[ctx.block["action"].string] != nil { asking = true } else { run() }
+            if Self.askFirst[ctx.block["action"].string] != nil { asking = true } else { run() }
         } label: { Text(verbatim: ctx.block["label"].string) }
         .buttonStyle(.bordered)
-        .confirmationDialog(Self.confirmFirst[ctx.block["action"].string] ?? "", isPresented: $asking,
+        .confirmationDialog(Self.askFirst[ctx.block["action"].string] ?? "", isPresented: $asking,
                             titleVisibility: .visible) {
             Button("Remove", role: .destructive) { run() }
             Button("No", role: .cancel) {}
@@ -712,7 +712,7 @@ struct PlayCards: View {
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
-                                            "course.clear_completed", "todo.clear_completed",
+                                            "course.clear_completed", "todo.clear_completed", "todo.clear_synced",
                                             "counter_payout.delete",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
