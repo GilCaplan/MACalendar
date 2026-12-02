@@ -398,8 +398,12 @@ with due date, priority and list, Done, To calendar, and Edit for title,
 priority, due date, list and notes), then Timer (`timer.json`: timers and counters as cards, start / stop,
 press up / down, make one; Edit a timer's or a counter's settings (name,
 type, rate, currency, colour, longest session, price, who pays, archived:
-`spec.ITEM_FIELDS`); open a timer's sessions or a counter's presses by day /
-week / month and its payouts (`spec.DETAILS`, read only); cash a counter out
+`spec.ITEM_FIELDS`); open a timer's sessions, a counter's presses one by one
+or by day / week / month, and its payouts (`spec.DETAILS`); a session added by
+hand, edited, split or deleted and a press edited or deleted from its detail
+list (`spec.DETAIL_ROWS`: `POST /timer_sessions/<id>/split`,
+`PATCH /counter_presses/<id>`; times typed as YYYY-MM-DD HH:MM, a delete asked
+first); each card drawn in its item's colour; cash a counter out
 after a Yes; `test_tab_builtin_timer.py` keeps the list of what the old screen
 does and what is still missing), then Coursework
 (`coursework.json`: the open assignments as cards with their course and due

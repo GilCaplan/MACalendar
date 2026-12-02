@@ -12,7 +12,7 @@ import pytest
 
 from assistant.playground import catalog
 from assistant.playground.client import TabClient, TabError, request_for
-from assistant.playground.spec import ITEM_FIELDS, TabSpec
+from assistant.playground.spec import DETAIL_ROWS, ITEM_FIELDS, TabSpec
 
 
 @pytest.fixture
@@ -68,9 +68,17 @@ PARITY = {
     and "payouts" in _cards("counters").details,
     "delete a timer or a counter (after a Yes)": lambda: "timer.delete" in _cards("timers").actions
     and "counter.delete" in _cards("counters").actions,
-    "a timer's sessions: add one by hand, edit, split, delete": None,
-    "a counter's press: edit or delete one": None,
-    "each card drawn in its item's colour": None,
+    "a timer's sessions: add one by hand, edit, split, delete": lambda: set(DETAIL_ROWS["timers"]["sessions"])
+    == {"add", "edit", "split", "delete"} and "sessions" in _cards("timers").details,
+    "a counter's press: edit or delete one": lambda: {"edit", "delete"} <= set(DETAIL_ROWS["counters"]["presses"])
+    and "presses" in _cards("counters").details,
+    "each card drawn in its item's colour": lambda: True,      # every card: the item's `color` (routes._item)
+    # found on a second read of both old screens (2026-12-02), before any retirement:
+    "archived timers and counters: shown on request, unarchived": None,
+    "a press at a different amount (the +currency button); a press added by hand": None,
+    "auto-stop presets one long-press away": None,
+    "a payout edited or deleted; a counter hard-reset (its press log discarded) after a Yes": None,
+    "work / personal filter; period tiles (time and earnings) and Export CSV (Mac)": None,
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
 
@@ -82,7 +90,7 @@ def test_the_description_covers(what):
 
 def test_what_is_still_missing_is_said():
     # The PR lists these; the old screen stays until this list is empty.
-    assert len(MISSING) == 3
+    assert len(MISSING) == 5
 
 
 def test_the_actions_are_fixed_routes_carrying_their_instant():

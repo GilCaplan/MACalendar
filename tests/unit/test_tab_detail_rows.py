@@ -1,0 +1,119 @@
+"""Detail rows that act (spec.DETAIL_ROWS): a timer's sessions added by hand,
+edited, split and deleted; a counter's presses edited and deleted; and each
+card carrying its item's colour. Invented timers, the Flask test client,
+never the live API."""
+from __future__ import annotations
+
+import pytest
+
+from assistant.playground.client import TabClient, TabError, instant, request_for
+from assistant.playground.spec import ACTIONS, CONFIRM_ACTIONS, DETAIL_ACTIONS, DETAIL_ROWS, DETAILS
+
+
+@pytest.fixture
+def api(fresh_calendar):
+    from assistant.api.server import create_app
+    return create_app().test_client()
+
+
+@pytest.fixture
+def tabs(api):
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    return TabClient(transport=go)
+
+
+def _detail(tabs, block, item, name):
+    return tabs.act("timer", "block.query", {"item": item, "detail": name}, block)
+
+
+def test_every_row_action_is_named_routed_and_a_delete_asks_first():
+    for source, per in DETAIL_ROWS.items():
+        for name, can in per.items():
+            assert name in DETAILS[source]
+            if "delete" in can:
+                assert can["delete"] in CONFIRM_ACTIONS
+    for a in DETAIL_ACTIONS:
+        assert a in ACTIONS
+    assert request_for("timer", "timer_session.split", None, 4) == ("POST", "/timer_sessions/4/split", {})
+    assert request_for("timer", "counter_press.delete", None, 4) == ("DELETE", "/counter_presses/4", None)
+
+
+def test_typed_times_are_checked_and_never_sent_as_typed():
+    assert instant("2030-05-01 09:30", "Started").startswith("2030-05-01T09:30:00")
+    for bad in ("tomorrow", "2030-13-01 09:30", "2030-05-01", "'; drop table--"):
+        with pytest.raises(ValueError, match="Started is a date and a time"):
+            request_for("timer", "timer_session.update", {"start_time": bad}, 1)
+    with pytest.raises(ValueError, match="ends before"):
+        request_for("timer", "timer_session.create", {"start_time": "2030-05-01 10:00",
+                                                      "end_time": "2030-05-01 09:00"}, 1)
+    with pytest.raises(ValueError, match="whole number"):
+        request_for("timer", "counter_press.update", {"delta": "lots"}, 1)
+
+
+def test_the_routes_refuse_what_is_not_a_time_or_a_count(api):
+    t = api.post("/timers", json={"title": "Reading"}).get_json()["id"]
+    sid = api.post(f"/timers/{t}/sessions", json={"start_time": "2030-05-01T09:00:00+00:00",
+                                                  "end_time": "2030-05-01T10:00:00+00:00"}).get_json()["id"]
+    r = api.patch(f"/timer_sessions/{sid}", json={"end_time": "<script>"})
+    assert r.status_code == 400 and "<script>" not in r.get_data(as_text=True)
+    assert api.patch(f"/timer_sessions/{sid}", json={"id": 99, "timer_id": 5}).status_code == 200
+    c = api.post("/counters", json={"title": "Cups"}).get_json()["id"]
+    api.post(f"/counters/{c}/press", json={"delta": 1})
+    pid = api.get(f"/counters/{c}/presses").get_json()["presses"][0]["id"]
+    assert api.patch(f"/counter_presses/{pid}", json={"delta": "9"}).status_code == 400
+    assert api.patch(f"/counter_presses/{pid}", json={"delta": True}).status_code == 400
+    assert api.post("/timer_sessions/987654/split").status_code == 404
+
+
+def test_sessions_are_added_edited_split_and_deleted(api, tabs):
+    tabs.act("timer", "timer.create", {"title": "Reading"})
+    item = tabs.view("timer")["data"]["timers"]["items"][0]["id"]
+    got = _detail(tabs, "timers", item, "sessions")
+    assert got["add"]["action"] == "timer_session.create" and got["row_actions"] == [
+        "timer_session.split", "timer_session.delete"] and got["rows"] == []
+
+    tabs.act("timer", "timer_session.create", {"start_time": "2030-05-01 09:00", "end_time": "2030-05-01 11:00",
+                                              "notes": "chapter one"}, item)
+    rows = _detail(tabs, "timers", item, "sessions")["rows"]
+    assert [(r["start"], r["end"], r["minutes"], r["notes"]) for r in rows] == [
+        ("2030-05-01 09:00", "2030-05-01 11:00", 120, "chapter one")]
+    assert rows[0]["settings"]["start_time"] == "2030-05-01 09:00"
+
+    tabs.act("timer", "timer_session.update", {"end_time": "2030-05-01 10:00", "notes": "short"}, rows[0]["id"])
+    rows = _detail(tabs, "timers", item, "sessions")["rows"]
+    assert (rows[0]["minutes"], rows[0]["notes"]) == (60, "short")
+
+    tabs.act("timer", "timer_session.split", None, rows[0]["id"])
+    rows = _detail(tabs, "timers", item, "sessions")["rows"]
+    assert sorted(r["minutes"] for r in rows) == [30, 30]
+
+    tabs.act("timer", "timer_session.delete", None, rows[0]["id"])
+    assert len(_detail(tabs, "timers", item, "sessions")["rows"]) == 1
+
+
+def test_a_press_is_edited_and_deleted(api, tabs):
+    tabs.act("timer", "counter.create", {"title": "Cups"})
+    item = tabs.view("timer")["data"]["counters"]["items"][0]["id"]
+    tabs.act("timer", "counter.add", None, item)
+    got = _detail(tabs, "counters", item, "presses")
+    assert got["edit"]["save"] == "counter_press.update" and "add" not in got
+    press = got["rows"][0]
+    tabs.act("timer", "counter_press.update", {"delta": "3", "label": "big one",
+                                               "pressed_at": "2030-05-01 08:15"}, press["id"])
+    row = _detail(tabs, "counters", item, "presses")["rows"][0]
+    assert (row["delta"], row["label"], row["when"]) == (3, "big one", "2030-05-01 08:15")
+    tabs.act("timer", "counter_press.delete", None, press["id"])
+    assert _detail(tabs, "counters", item, "presses")["rows"] == []
+    with pytest.raises(TabError):
+        tabs.act("timer", "counter_press.update", {"pressed_at": "soon"}, press["id"])
+
+
+def test_a_card_carries_its_items_colour_and_only_a_colour(api, tabs):
+    tabs.act("timer", "timer.create", {"title": "Reading"})
+    item = tabs.view("timer")["data"]["timers"]["items"][0]["id"]
+    tabs.act("timer", "timer.update", {"color": "#1a6fc4"}, item)
+    assert tabs.view("timer")["data"]["timers"]["items"][0]["color"] == "#1a6fc4"
+    api.patch(f"/timers/{item}", json={"color": "red; background: url(x)"})
+    assert tabs.view("timer")["data"]["timers"]["items"][0]["color"] == ""

@@ -9,6 +9,7 @@ says `<img src=…>` is read, not rendered.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -182,6 +183,8 @@ def field_input(f: dict) -> QWidget:
         edit.setPlaceholderText("HH:MM")
     elif t == "number":
         edit.setPlaceholderText("0")
+    elif t == "datetime":
+        edit.setPlaceholderText("YYYY-MM-DD HH:MM")
     return edit
 
 
@@ -545,7 +548,9 @@ class Cards(BlockView):
         for i, item in enumerate(items):
             card = QFrame()
             card.setObjectName("pg_card")
-            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px; }}")
+            colour = str(item.get("color") or "")            # the item's own colour, checked by the server
+            accent = f" border-left: 4px solid {colour};" if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""
+            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent} }}")
             v = QVBoxLayout(card)
             title = plain(item.get("title") or "")
             title.setStyleSheet("font-weight: 700;")
@@ -613,37 +618,136 @@ class Cards(BlockView):
             self.ctx.act(ed.get("save") or "", values, item.get("id"))
 
     def _detail(self, item: dict, name: str):
-        """One item's detail list, read on demand and shown as plain rows."""
+        """One item's detail list, read on demand; its rows act when the
+        server says they may (spec.DETAIL_ROWS): Add, Edit, Split, Delete."""
         if self.ctx.ask is None:
             return
-        got = self.ctx.ask("block.query", {"item": item.get("id"), "detail": name}, self.spec.get("id") or "")
+        bid = self.spec.get("id") or ""
+        got = self.ctx.ask("block.query", {"item": item.get("id"), "detail": name}, bid)
         if got is None:
             return
-        from PyQt6.QtWidgets import QGridLayout
-        dlg = QDialog(self)
-        dlg.setWindowTitle(f"{item.get('title') or ''}: {got.get('label') or ''}")
-        grid = QGridLayout(dlg)
-        keys = [k for k in got.get("keys") or [] if isinstance(k, dict)]
-        for c, k in enumerate(keys):
-            head = plain(str(k.get("label") or ""), wrap=False)
-            head.setStyleSheet(f"color: {self.ctx.muted}; font-weight: 600;")
-            grid.addWidget(head, 0, c)
-        rows = [r for r in got.get("rows") or [] if isinstance(r, dict)]
-        cur = {"currency": got.get("currency") or ""}
-        for i, r in enumerate(rows, start=1):
-            for c, k in enumerate(keys):
-                v = r.get(k.get("key"))
-                cell = plain("" if v is None else fmt_value(k.get("kind", "text"), v, cur), wrap=False)
-                cell.setObjectName(f"pg_detail_{k.get('key')}")
-                grid.addWidget(cell, i, c)
-        if not rows:
-            grid.addWidget(plain("Nothing here yet."), 1, 0)
+        dlg = DetailDialog(self.ctx, item, name, bid, got, self)
         self.detail_dialog = dlg                         # held: a test reads it
         dlg.open()
 
     def _update_live(self):
         for lab, key, item in self._live:
             lab.setText(fmt_value("duration", item.get(key), item))
+
+
+class DetailDialog(QDialog):
+    """One item's detail rows as a grid, plain text. When the answer carries
+    them, an Add button and per row Edit / Split / Delete (Delete asks first);
+    after each the rows are read again, and the tab once the dialog closes."""
+
+    def __init__(self, ctx: Ctx, item: dict, name: str, block_id: str, got: dict, parent) -> None:
+        from PyQt6.QtWidgets import QGridLayout
+        super().__init__(parent)
+        self.ctx, self.item, self.name, self.block_id = ctx, item, name, block_id
+        self.changed = False
+        self.confirm_box = None
+        self.edit_dialog: EditDialog | None = None
+        self.setWindowTitle(f"{item.get('title') or ''}: {got.get('label') or ''}")
+        self.outer = QVBoxLayout(self)
+        self.grid_host = QWidget()
+        self.grid = QGridLayout(self.grid_host)
+        self.outer.addWidget(self.grid_host)
+        self.finished.connect(self._done)
+        self._fill(got)
+
+    def _fill(self, got: dict) -> None:
+        from PyQt6.QtWidgets import QGridLayout
+        self.got = got
+        self.grid_host.hide()
+        self.grid_host.setParent(None)
+        self.grid_host.deleteLater()
+        self.grid_host = QWidget()
+        grid = self.grid = QGridLayout(self.grid_host)
+        self.outer.insertWidget(0, self.grid_host)
+        row0 = 0
+        if isinstance(got.get("add"), dict):
+            add = QPushButton("Add")
+            add.setObjectName("pg_detail_add")
+            add.clicked.connect(lambda _=False: self._add())
+            grid.addWidget(add, 0, 0)
+            row0 = 1
+        keys = [k for k in got.get("keys") or [] if isinstance(k, dict)]
+        for c, k in enumerate(keys):
+            head = plain(str(k.get("label") or ""), wrap=False)
+            head.setStyleSheet(f"color: {self.ctx.muted}; font-weight: 600;")
+            grid.addWidget(head, row0, c)
+        rows = [r for r in got.get("rows") or [] if isinstance(r, dict)]
+        cur = {"currency": got.get("currency") or ""}
+        acts = [a for a in got.get("row_actions") or [] if isinstance(a, str)]
+        for i, r in enumerate(rows, start=row0 + 1):
+            for c, k in enumerate(keys):
+                v = r.get(k.get("key"))
+                cell = plain("" if v is None else fmt_value(k.get("kind", "text"), v, cur), wrap=False)
+                cell.setObjectName(f"pg_detail_{k.get('key')}")
+                grid.addWidget(cell, i, c)
+            if r.get("id") is None:
+                continue
+            col = len(keys)
+            if isinstance(got.get("edit"), dict):
+                b = QPushButton("Edit")
+                b.setObjectName("pg_detail_edit")
+                b.clicked.connect(lambda _=False, rr=r: self._edit(rr))
+                grid.addWidget(b, i, col)
+                col += 1
+            for a in acts:
+                b = QPushButton(action_text(a) if a.endswith(".delete") else a.split(".")[-1].capitalize())
+                b.setObjectName(f"pg_detail_{a}")
+                b.clicked.connect(lambda _=False, a=a, rr=r: self._row_action(a, rr))
+                grid.addWidget(b, i, col)
+                col += 1
+        if not rows:
+            grid.addWidget(plain("Nothing here yet."), row0 + 1, 0)
+        self.grid_host.show()                            # filled first: a dialog already open shows it all now
+
+    def _again(self) -> None:
+        self.changed = True
+        got = self.ctx.ask("block.query", {"item": self.item.get("id"), "detail": self.name}, self.block_id)
+        if got is not None:
+            self._fill(got)
+
+    def _fields(self, spec: dict) -> dict:
+        return {f["key"]: f for f in spec.get("fields") or spec.get("inputs") or [] if isinstance(f, dict) and f.get("key")}
+
+    def _ask_values(self, fields: dict, values: dict) -> dict | None:
+        dlg = EditDialog(self.ctx, values, self, fields=fields)
+        self.edit_dialog = dlg                           # held: a test fills and accepts it
+        try:
+            if not dlg.exec():
+                return None
+            return {k: v for k, v in dlg.values().items() if v is not None}
+        finally:
+            self.edit_dialog = None
+
+    def _add(self) -> None:
+        add = self.got.get("add") or {}
+        values = self._ask_values(self._fields(add), {})
+        if values is not None and self.ctx.ask(str(add.get("action") or ""), values, self.item.get("id")) is not None:
+            self._again()
+
+    def _edit(self, row: dict) -> None:
+        ed = self.got.get("edit") or {}
+        values = self._ask_values(self._fields(ed), row.get("settings") or {})
+        if values is not None and self.ctx.ask(str(ed.get("save") or ""), values, row.get("id")) is not None:
+            self._again()
+
+    def _row_action(self, action: str, row: dict) -> None:
+        from assistant.playground.spec import CONFIRM_ACTIONS
+        keys = [k for k in self.got.get("keys") or [] if isinstance(k, dict)]
+        what = str(row.get(keys[0].get("key")) or "") if keys else ""
+        if action in CONFIRM_ACTIONS and not confirm(self, confirm_text(action, what)):
+            return
+        if self.ctx.ask(action, {}, row.get("id")) is not None:
+            self._again()
+
+    def _done(self, _result=0) -> None:
+        if self.changed and self.ctx.ask is not None:    # the card's totals moved: read the tab again
+            self.ctx.ask("block.query", {"item": self.item.get("id"), "detail": self.name}, self.block_id,
+                         reload=True)
 
 
 @block("apply")

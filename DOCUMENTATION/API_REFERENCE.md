@@ -487,6 +487,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 |---|---|---|
 | `DELETE` | `/timer_sessions/<int:sid>` |  |
 | `PATCH` | `/timer_sessions/<int:sid>` |  |
+| `POST` | `/timer_sessions/<int:sid>/split` | Cut one session in two at its middle (the Mac's Split). |
 
 ## /counters
 
@@ -506,6 +507,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | Method | Path | What it does |
 |---|---|---|
 | `DELETE` | `/counter_presses/<int:pid>` |  |
+| `PATCH` | `/counter_presses/<int:pid>` | Change one press: when, how many (a whole number), its note. |
 
 ## /workout
 

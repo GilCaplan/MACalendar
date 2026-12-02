@@ -37,6 +37,7 @@ from assistant.db.playground import set_key
 from assistant.playground.spec import (
     ADD_INPUTS,
     DELETE_ACTIONS,
+    DETAIL_ROWS,
     DETAILS,
     EDITABLE,
     ITEM_FIELDS,
@@ -210,6 +211,8 @@ def _item(full: dict, source: str) -> dict:
     out = {"id": full["id"], **{k: full.get(k) for k in SOURCE_KEYS[source]}}
     out["title"] = str(out.get("title") or "")
     out["currency"] = str(full.get("currency") or "")
+    colour = str(full.get("color") or "")
+    out["color"] = colour if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""   # the card is drawn in it
     out["running"] = bool(full.get("running"))
     out["as_of"] = round(time.time(), 1)
     if source in ITEM_FIELDS:                # what its Edit dialog starts from
@@ -348,10 +351,20 @@ def _detail(db, source: str, item_id, name: str) -> dict:
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "timers":
         sessions = db.get_timer_sessions(item_id)
-        rows = [{"start": str(x.get("start_time") or "")[:16].replace("T", " "),
-                 "end": str(x.get("end_time") or "")[:16].replace("T", " ") or "running",
+        rows = [{"id": x["id"], "start": _clock(x.get("start_time")), "end": _clock(x.get("end_time")) or "running",
                  "minutes": _minutes(x.get("start_time"), x.get("end_time")) if x.get("end_time") else None,
-                 "notes": str(x.get("notes") or "")} for x in reversed(sessions)]
+                 "notes": str(x.get("notes") or ""),
+                 "settings": {"start_time": _clock(x.get("start_time")), "end_time": _clock(x.get("end_time")),
+                              "notes": str(x.get("notes") or "")}} for x in reversed(sessions)]
+    elif name == "presses":
+        from assistant.db import counter_press_amount
+        counter = next((c for c in db.get_counters(include_archived=True) if c["id"] == item_id), None)
+        price = float((counter or {}).get("price_per_unit") or 0)
+        rows = [{"id": x["id"], "when": _clock(x.get("pressed_at")), "delta": x.get("delta"),
+                 "label": str(x.get("label") or ""), "amount": counter_press_amount(x, price),
+                 "settings": {"pressed_at": _clock(x.get("pressed_at")), "delta": x.get("delta"),
+                              "label": str(x.get("label") or "")}}
+                for x in reversed(db.get_counter_presses(item_id))]
     elif name == "payouts":
         rows = [{"at": str(x.get("payout_at") or "")[:16].replace("T", " "), "amount": x.get("amount"),
                  "note": str(x.get("note") or "")} for x in db.get_counter_payouts(item_id)]
@@ -365,8 +378,31 @@ def _detail(db, source: str, item_id, name: str) -> dict:
     currency = next((str(x.get("currency") or "") for x in
                      (db.get_timers(include_archived=True) if source == "timers"
                       else db.get_counters(include_archived=True)) if x["id"] == item_id), "")
-    return {"label": label, "rows": rows[:500], "currency": currency,
-            "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    out = {"label": label, "rows": rows[:500], "currency": currency,
+           "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    can = DETAIL_ROWS.get(source, {}).get(name)
+    if can:                                  # what its rows may do, drawn by the renderer
+        if "add" in can:
+            out["add"] = {"action": can["add"][0], "inputs": [
+                {"key": k, "type": t, "label": lab} for k, t, lab in can["add"][1]]}
+        if "edit" in can:
+            out["edit"] = {"save": can["edit"][0], "fields": [
+                {"key": k, "type": t, "label": lab, "choices": list(ch)} for k, (t, lab, ch) in can["edit"][1].items()]}
+        out["row_actions"] = [a for a in (can.get("split"), can.get("delete")) if a]
+    return out
+
+
+def _clock(iso) -> str:
+    """A stored instant as the person reads and types it: YYYY-MM-DD HH:MM, local."""
+    if not iso:
+        return ""
+    try:
+        t = datetime.datetime.fromisoformat(str(iso))
+    except ValueError:
+        return str(iso)[:16].replace("T", " ")
+    if t.tzinfo is not None:
+        t = t.astimezone()
+    return t.strftime("%Y-%m-%d %H:%M")
 
 
 def _week_starts() -> str:
