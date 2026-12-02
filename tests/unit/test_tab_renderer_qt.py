@@ -267,9 +267,24 @@ def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs
     w._stack.resize(600, 800)
     w._stack.show()
     assert not p.findChild(QPushButton, "pg_edit_tab").isHidden()        # opens read only, to duplicate
-    QTest.keyClicks(p.findChild(QLineEdit, "pg_input_title"), "Return the library book")
-    click(p.findChild(QPushButton, "pg_submit"))
-    click(p.findChild(QPushButton, "pg_card_todo.toggle"))                # the open tasks are cards now
+    from PyQt6.QtWidgets import QDialog, QToolButton
+
+    from assistant.calendar_ui.playground import blocks as _b
+    add = next(x for x in p.findChildren(_b.Create))                     # Add task, then its form
+    orig = _b.CreateDialog.exec
+
+    def fill(dlg):
+        QTest.keyClicks(dlg.inputs["title"], "Return the library book")
+        return QDialog.DialogCode.Accepted
+    _b.CreateDialog.exec = fill
+    try:
+        add.open(add.data["options"][0])
+    finally:
+        _b.CreateDialog.exec = orig
+    qapp.processEvents()
+    tick = next(b for b in p.findChildren(QToolButton, "pg_card_todo.toggle") if not b.isHidden())
+    assert tick.text() == "○"                                            # a compact row's tick
+    click(tick)
     done = api.get("/todos?list=all&include_completed=true").get_json()
     assert [(t["title"], bool(t["completed"])) for t in done] == [("Return the library book", True)]
 
@@ -305,43 +320,48 @@ def test_a_reading_tab_ends_with_back_to_top(qapp, api, tabs):
     assert p._scroll.verticalScrollBar().value() == 0
 
 
-def test_a_readings_aa_sizes_the_text_picks_the_languages_and_stacks_them(qapp, api, tabs, monkeypatch):
-    """Gil, 2026-12-02: make the reading's text larger, show English, Hebrew or
-    both, and lay them out so they never run into each other, following the
-    window's width. The choice is kept in memory here, never in real settings."""
-    from PyQt6.QtWidgets import QToolButton
+def test_a_readings_zoom_is_continuous_on_one_language_or_both_and_stacks_them(qapp, api, tabs, monkeypatch):
+    """Gil, 2026-12-02/03: zoom on a continuous scale like a magnifier, on one
+    language or both with both still shown, laid out so they never run into
+    each other. The choice is kept in memory here, never in real settings."""
+    from PyQt6.QtWidgets import QSlider, QToolButton
 
     from assistant.calendar_ui.playground import blocks
-    from tests.unit.test_tab_blocks_reading import PHRASES
-    kept = {"step": 1, "show": "both", "layout": "auto"}
+    from tests.unit.test_tab_blocks_reading import PHRASES, TODAY
+    kept = {"zoom": 1.0, "zoom_on": "both", "show": "both", "layout": "auto"}
     monkeypatch.setattr(blocks, "reading_prefs", lambda: dict(kept))
     monkeypatch.setattr(blocks, "save_reading_prefs", lambda p: kept.update(p))
-    from tests.unit.test_tab_blocks_reading import TODAY
     today_first = {**PHRASES, "blocks": [{**PHRASES["blocks"][0], "start": TODAY.isoformat(), "per_day": 1}]}
     api.put("/tabs/phrasebook", json=today_first)
     api.post("/tabs/phrasebook/rows", json={"data": {"here": "good morning", "there": "בוקר טוב"}})
     p = panel_for(today_first, api, tabs)
     p.resize(900, 600)
     p.show()
-    qapp.processEvents()                       # a widget added to a shown window shows on the next pass
-    pair = next(x for x in p.findChildren(blocks.TextPair) if not x.isHidden())   # a redraw retires the old one
+    qapp.processEvents()
+    pair = next(x for x in p.findChildren(blocks.TextPair) if not x.isHidden())
+
     def texts():
         qapp.processEvents()
         return [lab for lab in pair.findChildren(QLabel, "pg_pair_text")
                 if not lab.isHidden() and not lab.parentWidget().isHidden()]
+
+    def size(lab):
+        return float(lab.styleSheet().split("font-size:")[1].split("pt")[0])
     assert [t.text() for t in texts()] == ["good morning", "בוקר טוב"]
-    assert p.findChild(QToolButton, "pg_pair_size").text() == "Aa"
-    before = texts()[0].styleSheet()
-    pair._acts["Larger"].trigger()
-    assert kept["step"] == 2 and texts()[0].styleSheet() != before
-    assert texts()[1].alignment() & Qt.AlignmentFlag.AlignRight           # Hebrew sits on the right
+    assert p.findChild(QToolButton, "pg_pair_size").text() == "Zoom"
+    slider = pair.findChild(QSlider, "pg_pair_zoom")
+    slider.setValue(137)                                                    # any point on the scale
+    assert kept["zoom"] == 1.37 and size(texts()[0]) == size(texts()[1]) > 0
+    pair._acts["zoom_on:right"].trigger()                                   # Hebrew only grows; both stay
+    en, he = texts()
+    assert size(he) > size(en) and len(texts()) == 2
+    assert he.alignment() & Qt.AlignmentFlag.AlignRight
     pair._acts["show:left"].trigger()
     assert [t.text() for t in texts()] == ["good morning"]
     pair._acts["show:both"].trigger()
-    assert not pair.stacked()                                               # wide window, normal-ish size
-    for _ in range(3):
-        pair._acts["Larger"].trigger()
-    assert kept["step"] == 5 and pair.stacked()                             # large: one above the other
+    assert not pair.stacked()                                               # wide window, modest zoom
+    slider.setValue(180)
+    assert pair.stacked()                                                   # large: one above the other
     pair._acts["layout:side"].trigger()
     assert not pair.stacked()
 
