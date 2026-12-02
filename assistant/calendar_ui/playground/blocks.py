@@ -375,30 +375,151 @@ class List(BlockView):
             self.ctx.act("rows.update", dlg.values(), item.get("id"))
 
 
+#: how big a reading's text can be made (Aa > Larger / Smaller), as a scale of the app's size
+READING_SCALES = (0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.4)
+#: the language name shown for a code in a reading's menu
+LANG_NAMES = {"en": "English", "he": "Hebrew", "ar": "Arabic", "fr": "French", "es": "Spanish", "de": "German"}
+
+
+def reading_prefs() -> dict:
+    """This computer's choice for every reading: size step, which side(s), layout."""
+    from PyQt6.QtCore import QSettings
+    q = QSettings("MACalendar", "reading")
+    try:
+        step = int(q.value("step", 1))
+    except (TypeError, ValueError):
+        step = 1
+    show = str(q.value("show", "both"))
+    layout = str(q.value("layout", "auto"))
+    return {"step": max(0, min(step, len(READING_SCALES) - 1)),
+            "show": show if show in ("both", "left", "right") else "both",
+            "layout": layout if layout in ("auto", "side", "stack") else "auto"}
+
+
+def save_reading_prefs(prefs: dict) -> None:
+    from PyQt6.QtCore import QSettings
+    q = QSettings("MACalendar", "reading")
+    for k, v in prefs.items():
+        q.setValue(k, v)
+
+
 @block("text_pair")
 class TextPair(BlockView):
-    """Today's section: each record's two texts side by side."""
+    """Today's section, each passage's two texts. Aa (top right) makes the
+    text larger or smaller, shows both languages or one, and lays them side
+    by side or one above the other; Auto goes one above the other once the
+    text is large or the window narrow. The texts wrap to the window's width,
+    so they never run into each other. The choice is this computer's."""
 
     def build(self):
+        from PyQt6.QtWidgets import QMenu, QToolButton
         items = self.data.get("items") or []
         total, first = self.data.get("total", 0), self.data.get("index", 0)
         where = self.data.get("heading") or (
             f"Finished: all {total} read." if self.data.get("finished") else
             f"{first + 1}–{first + len(items)} of {total}" if items else "Nothing to read yet.")
+        top = QHBoxLayout()
         head = plain(where)
         head.setObjectName("pg_pair_where")
         head.setStyleSheet(f"color: {self.ctx.muted};")
-        self.lay.addWidget(head)
+        top.addWidget(head, 1)
+        self.size_btn = QToolButton()
+        self.size_btn.setObjectName("pg_pair_size")
+        self.size_btn.setText("Aa")
+        self.size_btn.setToolTip("Text size, which language, and layout")
+        self.size_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.size_btn)
         left, right = self.spec.get("left"), self.spec.get("right")
-        for item in items:
-            row = QHBoxLayout()
+        self._acts = {}
+        for name, slot in (("Larger", lambda: self._step(1)), ("Smaller", lambda: self._step(-1)),
+                           ("Normal size", lambda: self._set(step=1))):
+            self._acts[name] = menu.addAction(name, slot)
+        menu.addSeparator()
+        for name, show in ((f"{LANG_NAMES.get(left, left)} and {LANG_NAMES.get(right, right)}", "both"),
+                           (f"{LANG_NAMES.get(left, left)} only", "left"),
+                           (f"{LANG_NAMES.get(right, right)} only", "right")):
+            self._acts["show:" + show] = menu.addAction(name, lambda s=show: self._set(show=s))
+        menu.addSeparator()
+        for name, lay in (("Layout: automatic", "auto"), ("Side by side", "side"), ("One above the other", "stack")):
+            self._acts["layout:" + lay] = menu.addAction(name, lambda v=lay: self._set(layout=v))
+        for k, act in self._acts.items():
+            if ":" in k:
+                act.setCheckable(True)
+        self.size_btn.setMenu(menu)
+        top.addWidget(self.size_btn)
+        self.lay.addLayout(top)
+        self.body = QWidget()
+        self.body_lay = QVBoxLayout(self.body)
+        self.body_lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.addWidget(self.body)
+        self._items = items
+        self._draw_texts()
+
+    def _step(self, d: int):
+        self._set(step=reading_prefs()["step"] + d)
+
+    def _set(self, **change):
+        prefs = {**reading_prefs(), **change}
+        prefs["step"] = max(0, min(int(prefs["step"]), len(READING_SCALES) - 1))
+        save_reading_prefs(prefs)
+        self._draw_texts()
+
+    def stacked(self, prefs: dict | None = None) -> bool:
+        prefs = prefs or reading_prefs()
+        if prefs["show"] != "both" or prefs["layout"] == "stack":
+            return prefs["show"] == "both"
+        if prefs["layout"] == "side":
+            return False
+        # automatic: one above the other once the text is large or the window narrow
+        return READING_SCALES[prefs["step"]] >= 1.5 or 0 < self.width() < 520
+
+    def _draw_texts(self):
+        while self.body_lay.count():
+            item = self.body_lay.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        prefs = reading_prefs()
+        for k, act in self._acts.items():
+            if ":" in k:
+                kind, v = k.split(":", 1)
+                act.setChecked(prefs[kind] == v)
+        self._acts["Larger"].setEnabled(prefs["step"] < len(READING_SCALES) - 1)
+        self._acts["Smaller"].setEnabled(prefs["step"] > 0)
+        size = round(self.font().pointSizeF() * READING_SCALES[prefs["step"]], 1)
+        left, right = self.spec.get("left"), self.spec.get("right")
+        keys = [left, right] if prefs["show"] == "both" else [left] if prefs["show"] == "left" else [right]
+        stacked = self.stacked(prefs)
+        self._stacked_now = stacked
+        for item in self._items:
+            box = QWidget()
+            row = QVBoxLayout(box) if stacked else QHBoxLayout(box)
+            row.setContentsMargins(0, 2, 0, 6)
             data = item.get("data") or {}
-            for key in (left, right):
-                lab = plain(data.get(key) or "")
+            for key in keys:
+                text = str(data.get(key) or "")
+                lab = plain(text)                          # word-wrapped: it fits the window's width
                 lab.setObjectName("pg_pair_text")
-                lab.setAlignment(Qt.AlignmentFlag.AlignTop)
+                lab.setAlignment(Qt.AlignmentFlag.AlignTop | (Qt.AlignmentFlag.AlignRight if _rtl(text)
+                                                              else Qt.AlignmentFlag.AlignLeft))
+                lab.setStyleSheet(f"font-size: {size}pt;")
                 row.addWidget(lab, 1)
-            self.lay.addLayout(row)
+            self.body_lay.addWidget(box)
+
+    def resizeEvent(self, event):                      # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        # automatic layout follows the window: redrawn when crossing the narrow width
+        if getattr(self, "_items", None) and reading_prefs()["layout"] == "auto" \
+                and self.stacked() != getattr(self, "_stacked_now", None):
+            self._draw_texts()
+
+
+def _rtl(text: str) -> bool:
+    """Whether a text's first letter is written right to left (Hebrew, Arabic)."""
+    for ch in text:
+        if ch.isalpha():
+            return 0x0590 <= ord(ch) <= 0x08FF
+    return False
 
 
 @block("day_marks")
@@ -1287,7 +1408,20 @@ class QueryTable(BlockView):
         self.lay.addLayout(self.grid)
         self._draw(self.data)
 
-    def _chip_row(self, title: str, key: str, options: list[str], picked: str, all_label: str | None):
+    def _info(self, title: str, text: str):
+        """An i: its text as a tooltip, and in a box when clicked."""
+        from PyQt6.QtWidgets import QMessageBox, QToolButton
+        b = QToolButton()
+        b.setObjectName("pg_q_info")
+        b.setText("i")
+        b.setToolTip(text)
+        b.setStyleSheet("QToolButton { border: 1px solid gray; border-radius: 8px; min-width: 14px; "
+                        "max-width: 14px; min-height: 14px; max-height: 14px; font-size: 10px; font-weight: 700; }")
+        b.clicked.connect(lambda _=False: QMessageBox.information(self, title, text))
+        return b
+
+    def _chip_row(self, title: str, key: str, options: list[str], picked: str, all_label: str | None,
+                  info: str = ""):
         from PyQt6.QtWidgets import QPushButton, QScrollArea
         row = QWidget()
         lay = QHBoxLayout(row)
@@ -1297,13 +1431,15 @@ class QueryTable(BlockView):
         cap.setMinimumWidth(80)
         cap.setStyleSheet("color: gray; font-size: 11px;")
         lay.addWidget(cap)
+        if info:
+            lay.addWidget(self._info(title, info))
         strip = QWidget()
         chips = QHBoxLayout(strip)
         chips.setContentsMargins(0, 0, 0, 0)
         chips.setSpacing(6)
         entries = ([(all_label, "")] if all_label is not None else []) + [(o, o) for o in options]
         for label, value in entries:
-            btn = QPushButton(label)
+            btn = QPushButton("All" if value == "all" else label)
             btn.setObjectName(f"pg_q_chip_{key}")
             btn.setProperty("value", value)
             btn.setCheckable(True)
@@ -1337,10 +1473,24 @@ class QueryTable(BlockView):
                     w.deleteLater()
         self.group_by = str(self.data.get("group_by") or "")
         self.where = {str(k): str(v) for k, v in (self.data.get("where") or {}).items() if v not in (None, "")}
+        info = self.data.get("info") or {}
+        if info.get("about"):
+            line = QHBoxLayout()
+            how = plain("How to read this", wrap=False)
+            how.setStyleSheet("color: gray;")
+            line.addWidget(how)
+            line.addWidget(self._info("How to read this", str(info["about"])))
+            line.addStretch(1)
+            holder = QWidget()
+            holder.setLayout(line)
+            self.bar.addWidget(holder)
         self._chip_row("Group by", "group_by", [str(d) for d in self.data.get("dimensions") or []],
-                       self.group_by, None)
+                       self.group_by, None, "Picks what each row below is. All: everything that matches, in one row.")
+        # no filter on what the rows already are (grouped by layer, a layer filter only repeats them)
         for dim, values in sorted((self.data.get("options") or {}).items()):
-            self._chip_row(dim, dim, [str(v) for v in values], self.where.get(dim, ""), "All")
+            if dim != self.group_by:
+                self._chip_row(dim, dim, [str(v) for v in values], self.where.get(dim, ""), "All",
+                               str(info.get(dim) or ""))
         measure = str(self.data.get("measure") or "lines")
         groups = self.data.get("groups") or []
         value = (lambda g: g.get("sum", 0)) if measure == "lines" else (lambda g: g.get("count", 0))
@@ -1366,7 +1516,8 @@ class QueryTable(BlockView):
 
     def tap(self, key: str, value: str):
         if key == "group_by":
-            self.requery(group_by=value)
+            where = {k: v for k, v in self.where.items() if k != value}   # grouped by it: its filter cleared
+            self.requery(group_by=value, where=where)
             return
         where = dict(self.where)
         if where.get(key) == value or not value:       # the picked one again, or All: every value

@@ -338,6 +338,58 @@ struct PlayTextPair: View {
     let ctx: PlayBlockContext
     @ObservedObject private var library = LibraryStore.shared
     @State private var asking: PlayValue?
+    /// Aa (top right): how big, which language(s), and how laid out — this phone's choice
+    @AppStorage("readingStep") private var step = 1
+    @AppStorage("readingShow") private var show = "both"          // both | left | right
+    @AppStorage("readingLayout") private var layout = "auto"      // auto | side | stack
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    /// The Mac's `READING_SCALES`: the same steps on both
+    static let scales: [CGFloat] = [0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.4]
+    static let names = ["en": "English", "he": "Hebrew", "ar": "Arabic", "fr": "French", "es": "Spanish", "de": "German"]
+    private func name(_ code: String) -> String { Self.names[code] ?? code }
+    private var scale: CGFloat { Self.scales[max(0, min(step, Self.scales.count - 1))] }
+    /// One above the other: asked for, or (automatic) once the text is large on a narrow screen
+    private var stacked: Bool {
+        guard show == "both" else { return false }
+        if layout == "stack" { return true }
+        if layout == "side" { return false }
+        return scale >= 1.5 || (widthClass == .compact && scale >= 1.3)
+    }
+
+    private var sizeMenu: some View {
+        let l = ctx.block["left"].string, r = ctx.block["right"].string
+        return Menu {
+            Section("Text size") {
+                Button { step = min(step + 1, Self.scales.count - 1) } label: { Label("Larger", systemImage: "plus.magnifyingglass") }
+                    .disabled(step >= Self.scales.count - 1)
+                Button { step = max(step - 1, 0) } label: { Label("Smaller", systemImage: "minus.magnifyingglass") }
+                    .disabled(step <= 0)
+                Button("Normal size") { step = 1 }
+            }
+            Section("Show") {
+                Picker("Show", selection: $show) {
+                    Text("\(name(l)) and \(name(r))").tag("both")
+                    Text("\(name(l)) only").tag("left")
+                    Text("\(name(r)) only").tag("right")
+                }
+            }
+            if show == "both" {
+                Section("Layout") {
+                    Picker("Layout", selection: $layout) {
+                        Text("Automatic").tag("auto")
+                        Text("Side by side").tag("side")
+                        Text("One above the other").tag("stack")
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "textformat.size").imageScale(.large)
+        }
+        .accessibilityLabel("Text size and languages")
+        .accessibilityIdentifier("pg-reading-size")
+    }
+
     var body: some View {
         // Its works kept on this phone: today's reading drawn from them, so it
         // moves on without the hub (Settings ▸ Books on this phone).
@@ -346,10 +398,14 @@ struct PlayTextPair: View {
         let first = Int(data["index"].number ?? 0)
         let total = Int(data["total"].number ?? 0)
         VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: !data["heading"].string.isEmpty ? data["heading"].string
-                 : data["finished"].bool ? "Finished: all \(total) read."
-                 : items.isEmpty ? "Nothing to read yet." : "\(first + 1)–\(first + items.count) of \(total)")
-                .font(.footnote).foregroundColor(.secondary)
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: !data["heading"].string.isEmpty ? data["heading"].string
+                     : data["finished"].bool ? "Finished: all \(total) read."
+                     : items.isEmpty ? "Nothing to read yet." : "\(first + 1)–\(first + items.count) of \(total)")
+                    .font(.footnote).foregroundColor(.secondary)
+                Spacer()
+                sizeMenu
+            }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 passage(item)
             }
@@ -375,18 +431,22 @@ struct PlayTextPair: View {
 
     @ViewBuilder
     private func passage(_ item: PlayValue) -> some View {
-        VStack {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach([ctx.block["left"].string, ctx.block["right"].string], id: \.self) { key in
-                        let text = item["data"][key].string
-                        // a right-to-left text sits on the right, as it is read
-                        let rtl = text.unicodeScalars.first { $0.properties.isAlphabetic }
-                            .map { (0x0590...0x08FF).contains($0.value) } ?? false
-                        Text(verbatim: text)
-                            .multilineTextAlignment(rtl ? .trailing : .leading)
-                            .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
-                    }
-                }
+        let l = ctx.block["left"].string, r = ctx.block["right"].string
+        let keys = show == "left" ? [l] : show == "right" ? [r] : [l, r]
+        let layoutBox = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layoutBox {
+            ForEach(keys, id: \.self) { key in
+                let text = item["data"][key].string
+                // a right-to-left text sits on the right, as it is read
+                let rtl = text.unicodeScalars.first { $0.properties.isAlphabetic }
+                    .map { (0x0590...0x08FF).contains($0.value) } ?? false
+                Text(verbatim: text)
+                    .font(.system(size: UIFont.preferredFont(forTextStyle: .body).pointSize * scale))
+                    .multilineTextAlignment(rtl ? .trailing : .leading)
+                    .fixedSize(horizontal: false, vertical: true)     // wraps: never runs into its neighbour
+                    .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
+            }
         }
         .contentShape(Rectangle())
         .contextMenu {
@@ -1271,9 +1331,12 @@ struct PlayQueryTable: View {
     }
 
     private func requery(groupBy: String? = nil, picks: [String: String]? = nil) {
+        let by = groupBy ?? self.groupBy
+        var filters = picks ?? self.picks
+        filters[by] = nil                          // grouped by it: its own filter is cleared
         Task {
             if let got = await ctx.ask("block.query",
-                                       ["group_by": groupBy ?? self.groupBy, "where": picks ?? self.picks],
+                                       ["group_by": by, "where": filters],
                                        ctx.block["id"].string, false) {
                 shown = got
             }
@@ -1293,11 +1356,19 @@ struct PlayQueryTable: View {
         let total = max(groups.map(value).reduce(0, +), 1)
         let top = max(groups.map(value).max() ?? 0, 1)
         VStack(alignment: .leading, spacing: 12) {
+            if !data["info"]["about"].string.isEmpty {
+                PlayInfoLine(text: "How to read this", info: data["info"]["about"].string)
+            }
             PlayChipRow(title: "Group by", options: data["dimensions"].array.map(\.string),
-                        picked: groupBy, all: nil) { requery(groupBy: $0) }
-            ForEach(data["options"].object.keys.sorted(), id: \.self) { dim in
+                        picked: groupBy, all: nil,
+                        info: "Picks what each row below is. All: everything that matches, in one row.") {
+                requery(groupBy: $0)
+            }
+            // no filter on what the rows already are: grouped by layer, a layer
+            // filter would only repeat the rows (and a set one is cleared)
+            ForEach(data["options"].object.keys.sorted().filter { $0 != groupBy }, id: \.self) { dim in
                 PlayChipRow(title: dim.capitalized, options: data["options"][dim].array.map(\.string),
-                            picked: picks[dim] ?? "", all: "All") { toggle(dim, $0) }
+                            picked: picks[dim] ?? "", all: "All", info: data["info"][dim].string) { toggle(dim, $0) }
             }
             if !picks.isEmpty {
                 Button("Clear filters") { requery(picks: [:]) }
@@ -1342,6 +1413,31 @@ struct PlayQueryTable: View {
     }
 }
 
+/// An i that says what something means, in an alert (iOS 16: no popover sizing).
+struct PlayInfoButton: View {
+    let title: String
+    let info: String
+    @State private var shown = false
+    var body: some View {
+        Button { shown = true } label: { Image(systemName: "info.circle").font(.caption) }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("What \(title) means")
+            .alert(title, isPresented: $shown) { Button("OK", role: .cancel) {} } message: { Text(verbatim: info) }
+    }
+}
+
+/// A line with an i, for what a whole block means.
+struct PlayInfoLine: View {
+    let text: String
+    let info: String
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(verbatim: text).font(.footnote).foregroundColor(.secondary)
+            PlayInfoButton(title: text, info: info)
+        }
+    }
+}
+
 /// A labelled row of toggle chips that scrolls sideways: one picked at a
 /// time, filled when picked. `all` names a first chip meaning "no filter"
 /// (its value is ""); nil when one must always be picked (a grouping).
@@ -1350,15 +1446,20 @@ struct PlayChipRow: View {
     let options: [String]
     let picked: String
     let all: String?
+    /// what this row means, behind an i beside its title ("" = no i)
+    var info: String = ""
     let tap: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: title).font(.caption).foregroundColor(.secondary).textCase(.uppercase)
+            HStack(spacing: 4) {
+                Text(verbatim: title).font(.caption).foregroundColor(.secondary).textCase(.uppercase)
+                if !info.isEmpty { PlayInfoButton(title: title, info: info) }
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     if let all { chip(all, value: "", on: picked.isEmpty) }
-                    ForEach(options, id: \.self) { chip($0, value: $0, on: picked == $0) }
+                    ForEach(options, id: \.self) { chip($0 == "all" ? "All" : $0, value: $0, on: picked == $0) }
                 }
             }
         }
