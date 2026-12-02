@@ -247,3 +247,42 @@ def test_an_app_item_made_or_ticked_offline_shows_at_once():
     assert '"course.create": "courses"' in store and '"assignment.create": "assignments"' in store
     assert 'static let goneWhenTicked: Set<String> = ["assignment.toggle", "todo.toggle"]' in store
     assert 'block["items"] = .arr([.obj(["id": .str(""), "title": .str(title)])]' in store
+
+
+def test_tasks_lists_done_and_clear_on_the_phone():
+    blocks, models = _src("PlaygroundBlocks.swift"), _src("PlaygroundModels.swift")
+    assert '"/todos/\\(r)/move"' in models and '"/todos/\\(r)/link"' in models and '"/todos/completed"' in models
+    assert 'ctx.data["clear"]["count"]' in blocks and 'Delete all \\(c.count) completed task' in blocks
+    assert 'if k == "partners" || k == "tags"' in models and 'if k == "quantity"' in models
+
+
+def test_the_phone_draws_session_totals_and_puts_a_crowded_card_under_more():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert '"session_totals": { AnyView(PlaySessionTotals(ctx: $0)) }' in blocks
+    assert "ShareLink(item: data[\"csv\"].string" in blocks and '"timers": Array(t).sorted()' in blocks
+    assert "static let cardButtons = 4" in blocks and "Menu {" in blocks
+    assert 'values["timers"] != nil' in _src("PlaygroundModels.swift")
+
+
+def test_the_phone_orders_cards_and_asks_before_clearing_synced_tasks():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert 'Picker("Order", selection: $order)' in blocks and "static func sorted(" in blocks
+    assert '"todo.clear_synced": "Remove the tasks the calendar sync added?' in blocks
+    models = _src("PlaygroundModels.swift")
+    assert 'case "todo.sync":' in models and '("DELETE", "/todos/synced", nil)' in models
+
+
+def test_the_phone_filters_cards_and_runs_the_tag_actions():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert 'Picker("Show", selection: $picked)' in blocks and "static func filtered(" in blocks
+    assert '["timer.toggle": "running", "tag.mode": "on"][a]' in blocks
+    models = _src("PlaygroundModels.swift")
+    assert '"tag.delete": "/tags"' in models and '("PATCH", "/config", ["todo": ["auto_tag":' in models
+    assert '"/tags/suggestions/revise"' in models
+
+
+def test_the_phone_links_a_task_and_heads_each_persons_section():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "static func sections(" in blocks and 'accessibilityIdentifier("pg-cards-section")' in blocks
+    assert 'case "todo.link": return "Link"' in blocks
+    assert '("PUT", "/todos/\\(todo)/link", ["event_id": event])' in _src("PlaygroundModels.swift")

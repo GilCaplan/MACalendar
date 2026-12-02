@@ -50,6 +50,8 @@ STORES: dict[str, tuple[str, str]] = {
     "FLASHCARDS": ("MACALENDAR_FLASHCARDS", "flashcards.db"),
     "RANKER": ("MACALENDAR_RANKER", "ranker.json"),
     "JUDE_CHATS": ("MACALENDAR_JUDE_CHATS", "jude_chats.db"),
+    "TODO_FILES": ("MACALENDAR_TODO_FILES", "todo_files"),
+    "ATTACHMENT_CACHE": ("MACALENDAR_ATTACHMENT_CACHE", "attachment_cache"),
     "PHOTOS": ("MACALENDAR_PHOTOS", "photos.db"),
 }
 

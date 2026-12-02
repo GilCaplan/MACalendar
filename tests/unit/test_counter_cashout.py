@@ -29,7 +29,6 @@ import sqlite3
 import pytest
 
 from assistant.db import CalendarDB, open_presses
-from tests.unit._ios_sources import ios_source
 
 
 @pytest.fixture
@@ -143,19 +142,6 @@ def test_an_older_file_keeps_its_counts(tmp_path):
     assert sum(1 for p in presses if p["payout_id"] is not None) == 2
 
 
-def test_the_mac_pays_what_its_dialog_showed(tmp_path):
-    db = CalendarDB(str(tmp_path / "c.db"))
-    cid = db.create_counter(title="x", price_per_unit=1)
-    db.create_counter_press(cid, pressed_at="2026-11-01T09:00:00+02:00")
-    db.create_counter_press(cid, pressed_at="2026-11-01T09:30:00+02:00")    # the phone, while it was open
-    paid = db.cash_out_counter(cid, "2026-11-01T09:00", bank_until="2026-11-01T09:10:00+02:00",
-                               count=1, amount=5.0)
-    assert (paid["count"], paid["amount"]) == (1, 5.0)                     # the dialog's numbers
-    assert len(open_presses(db.get_counter_presses(cid))) == 1
-    from assistant.calendar_ui import timer_view
-    assert timer_view._presses_since(db.get_counter_presses(cid)) == open_presses(db.get_counter_presses(cid))
-
-
 def test_the_latest_cash_out_is_the_latest_moment(tmp_path):
     db = CalendarDB(str(tmp_path / "c.db"))
     cid = db.create_counter(title="x", price_per_unit=1)
@@ -170,30 +156,3 @@ def test_the_latest_cash_out_is_the_latest_moment(tmp_path):
 def test_sync_carries_the_link_when_a_payout_is_renumbered():
     from assistant.sync.changelog import FKS
     assert ("counter_presses", "payout_id") in FKS["counter_payouts"]
-
-
-VIEW = ios_source("TimerView.swift")
-API = ios_source("APIClient.swift")
-STORE = ios_source("LocalStore.swift")
-
-
-def _func(src: str, sig: str) -> str:
-    return src.split(sig, 1)[1].split("\n    }\n", 1)[0]
-
-
-def test_the_phone_cashes_out_at_the_tap():
-    body = _func(API, "func cashOutCounter(_ id: Int) async {")
-    assert body.index("LocalStore.shared.cashOutCounter(id)") < body.index("mutateOrTell("), \
-        "the cache must move before the Mac is asked"
-    local = _func(STORE, "func cashOutCounter(_ id: Int) {")
-    assert "counters[i].count = 0" in local and "counters[i].payout = 0" in local
-    assert "totalCount" not in local and "todayCount" not in local   # history is not cleared
-    assert ".onReceive(LocalStore.shared.$counters)" in VIEW          # the tab redraws from it
-    # and the button cannot be pressed again on an empty cycle
-    assert '.disabled(counter.count == 0)' in VIEW
-
-
-def test_the_phone_does_not_take_an_older_mac_row_over_a_queued_tap():
-    cache = _func(STORE, "func cacheCounters(_ fresh: [TallyCounter], listed: Listed? = nil) {")
-    assert '!hasQueuedWrite("/counters", c.id)' in cache
-    assert "return LocalStore.shared.preferQueued(items)" in _func(API, "func counters(archived: Bool = false)")

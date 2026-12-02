@@ -128,9 +128,9 @@ def test_tasks_follows_the_grouping_switch_without_reappearing():
     2026-09-28: switching it off changed nothing). It lives in UserSession,
     which Account writes and Tasks observes."""
     root = SWIFT.parents[1]
-    tasks = (root / "Features" / "Tasks" / "TasksView.swift").read_text()
+    tasks = (root / "Features" / "Playground" / "PlaygroundBlocks.swift").read_text()
     session = (root / "API" / "UserSession.swift").read_text()
     assert "@Published var groupSharedTodos" in session
+    assert "@ObservedObject private var session = UserSession.shared" in tasks
     assert "session.groupSharedTodos" in tasks
-    assert not re.search(r"@State private var groupByOwner", tasks)
     assert "session.groupSharedTodos = v" in SWIFT.read_text()

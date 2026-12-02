@@ -114,8 +114,9 @@ the same file and tables (the package docstring has the map):
 | To-do ↔ event links (Q50, Q61) | `linked_todo(s)`, `link_todo`, `unlink_todo`, `create_linked_todo`, `create_linked_event`, `roll_series_todo` (the rolling to-do of a series) (`links.py` `LinksMixin`) |
 | **Todos** | `create_todo`, `get_todos`, `update_todo` (allowed-fields set), `toggle_todo_complete` |
 | | `delete_completed_todos`, `reorder_todos`, `sync_calendar_to_todos` |
-| **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `reorder_subtasks` |
+| **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `reorder_subtasks`, `subtask_counts` (done / all per task, for the Tasks tab's cards) |
 | | `delete_subtasks_for_todo` — **call before `delete_todo`** |
+| Task files (on the hub) | `features/tasks/attachments.py`: `add`, `remove`, `listed` (the `attachments` column's own entries), `safe_name`; the device half `cached_path`, `keep_copy`, `prune`; clients `TabClient.attach / copy_of / keep_copies` (Mac), `PlayFiles` (phone) |
 | Categories as rows (Q99 step 1) | `category_doc`, `save_category_doc` (`categories.py`, pydantic `CategoryRow`) |
 | Occasions and the per-day "keep engine events off" switches (Q99 steps 2, 3) | `occasion_rows`, `replace_occasions`, `day_override_rows`, `replace_day_overrides`; which old file was taken in: `file_import_stamp` (`occasions.py`) |
 | The vocabulary's rows (Q99 step 4) | `vocab_doc`, `save_vocab_doc` (writes only changed rows), `vocab_version` (`vocab.py`, pydantic `VocabRow`); the rules stay in `stt/vocab.py` `VocabStore` |
@@ -343,35 +344,16 @@ Used by the rule parser (`_resolve_anaphora`) and by actions for "delete it",
 `STATUS_SWITCH_XXX` in `_handle_status()`, set `view_switch = "switch_xxx"` on
 the action class.
 
-### Tasks (Todo) View — `todo_view.py`
-| What | Symbol |
-|------|--------|
-| 2-field modal for embedded hyperlinks | `InsertLinkDialog` |
-| Compact checkbox row for subtasks | `SubtaskRow` |
-| Expandable inline panel | `TodoDetailPanel` (`_build`, `load`, `_switch_to_edit`, `_on_insert_link`, `_reload_subtasks`, `_on_add_attachment`) |
-| Single task row | `TodoItemWidget` (`_build`, `_toggle_expand`, `_update_item_size`, `set_list_item`) |
-| The list | `TodoListWidget` (`populate`, `_on_deleted`, `_make_new_task_row`) |
-| Section header, the view | `SectionHeader`, `TodoView.refresh` |
+### Tasks — drawn from `playground/builtin/tasks.json`
+The hand-built `todo_view.py` retired 2026-12-02 (`catalog.RETIRED`): the tab
+is its shipped description on both apps. Routes: `features/tasks/routes.py`
+(to-dos, steps, files, tags); files on the hub: `features/tasks/attachments.py`.
+An event's "Show in Tasks" lands on the card through `TabPanel.reveal`.
 
-**Crash prevention pattern (important):** every signal that triggers a widget
-rebuild uses `QTimer.singleShot(0, signal.emit)` to prevent re-entrant
-`deleteLater()` crashes — see `_on_toggled`, `_on_edited`, `_on_deleted`.
-
-**QListWidget expand pattern:** `_toggle_expand()` → `_detail_panel.show()/hide()`
-→ `_update_item_size()` → `item.setSizeHint(self.sizeHint())` +
-`list_widget.setFixedHeight(recalculated)`.
-
-### Timer View — `timer_view.py`
-| What | Symbol |
-|------|--------|
-| Main container, 1 s `QTimer` drives all live displays | `TimerView` |
-| Single timer card (header + collapsible sessions) | `TimerCard` |
-| Collapsible list of `SessionRow` widgets | `SessionsPanel`, `SessionRow` |
-| Create/edit dialogs | `TimerDialog`, `SessionEditDialog` |
-| HH:MM:SS and $X.XX helpers | `_fmt_duration`, `_fmt_earnings` |
-
-Timer is purely UI-local (no voice action). Data stays in local SQLite, never
-synced to iOS.
+### Timer — drawn from `playground/builtin/timer.json`
+The hand-built `timer_view.py` retired 2026-12-02 (`catalog.RETIRED`): the tab
+is its shipped description on both apps. Totals and the CSV export:
+`features/timer/totals.py`; the routes: `features/timer/routes.py`.
 
 ### Other Views
 | File | Class | Key method |
@@ -449,12 +431,13 @@ ships its own routes; `assistant/features/CONVENTION.md` is how to add one
 | JSON upload of events and to-dos (`POST /upload`) | `upload/schema.py` — `event`, `todo`, `document`; `upload/apply.py` — `run`, `content_token`; `upload/FORMAT.md` |
 | Calendar: `/events` list, get, `.ics`, edit, series delete | `features/calendar/routes.py` — `events_list`, `event_get`, `event_ics` |
 | Saved plans: shapes, placing on a week / month, preview, apply, take off, and "this week as a plan" (`/plans…`) | `plans/model.py` — `SavedPlan`, `PlanItem`; `plans/apply.py` — `placements`, `preview`, `apply`, `remove`, `current_use`; `plans/capture.py` — `from_calendar`; `plans/routes.py`; Mac `calendar_ui/plans_dialog.py` — `PlansDialog`; phone `Features/Calendar/PlansView.swift` |
-| Custom tabs, the tab playground (T9): the description schema, the routes, a tab's view | `playground/spec.py` — `TabSpec`, `check_row`, the SOURCES / SOURCE_KEYS / ACTIONS / ITEM_ACTIONS / DELETE_ACTIONS / DETAIL_ROWS / ARCHIVABLE / ADD_INPUTS (COUNT_KEY in the renderers) / QUEUES / ITEM_FIELDS / DETAILS / APPLY_SOURCES / EDITABLE / CONFIRM_ACTIONS / QUERY_SOURCES / FLAG_CHECKS whitelists; the code atlas source (tracked files, fixed queries) `playground/atlas.py` — `place`, `query`; texts read a section a day `playground/reading.py` — `corpus_root`, `find`, `today`; `playground/routes.py` — `view`, `RESOLVERS` (what each block reads); `playground/DECISION.md` |
+| Custom tabs, the tab playground (T9): the description schema, the routes, a tab's view | `playground/spec.py` — `TabSpec`, `check_row`, the SOURCES / SOURCE_KEYS / ACTIONS / ITEM_ACTIONS / DELETE_ACTIONS / DETAIL_ROWS / ARCHIVABLE / COMPLETABLE / ADD_INPUTS (COUNT_KEY in the renderers) / QUEUES / ITEM_FIELDS / DETAILS / APPLY_SOURCES / EDITABLE / CONFIRM_ACTIONS / QUERY_SOURCES / FLAG_CHECKS whitelists; the code atlas source (tracked files, fixed queries) `playground/atlas.py` — `place`, `query`; texts read a section a day `playground/reading.py` — `corpus_root`, `find`, `today`; `playground/routes.py` — `view`, `RESOLVERS` (what each block reads); `playground/DECISION.md` |
 | Custom tabs: built-in description files and user rows as one list; the HTTP client and the named actions | `playground/catalog.py` — `bundled`, `find`; the shipped built-in descriptions `playground/builtin/*.json` (flag `playground.builtin_descriptions`); `playground/client.py` — `TabClient`, `request_for`, `DELETE_ROUTES` |
 | Custom tabs on the Mac: the block registry, one tab as a panel, the sidebar rows | `calendar_ui/playground/blocks.py` — `BLOCKS`, `@block`, `make`; `panel.py` — `TabPanel`; `host.py` — `CustomTabs` |
 | The tab editor (desktop): open any tab, tree, properties read off the schema, live preview over real data, JSON, problems in words, duplicate a built-in, delete | `calendar_ui/playground/editor.py` — `TabEditor`, `BLOCK_MODELS`, `problems`, `copy_name`, `open_editor`; window `_on_new_tab`; read-only preview route `POST /tabs/preview` (`playground/routes.py`) |
 | Custom tabs on the phone: the block registry, the cached copy and the actions, one tab | `MACalendar-iOS/Features/Playground/` — `PlayBlocks.registry`, `PlaygroundStore`, `PlaygroundTabView`, `PlayAction.request` |
 | Counter history grouped by day / week / month (`?group=`) | `features/timer/press_groups.py` — `group` |
+| Timers' totals over a period and a subset of timers, and their sessions as CSV (the `session_totals` block) | `features/timer/totals.py` — `totals`, `to_csv`; `playground/routes.py` — `_session_totals` |
 | Each kind of Jewish day and its colour (the whole-day tint) | `observance.py` — `day_kind`; colours in Settings (`calendar_ui/settings_dialog.py`) |
 | Tasks, Timer, Coursework, Workout, Teach | `features/<name>/routes.py` |
 | Flashcards (store, FSRS scheduling, import) | `features/flashcards/` — `store.py`, `fsrs.py`, `routes.py` (`import_set`) |
@@ -530,10 +513,7 @@ Swift files go into the Xcode project with `scripts/xcode_add.py`, never by hand
 
 | Symptom | Where to look |
 |---------|--------------|
-| Task list doesn't update after change | the `QTimer.singleShot(0, …emit)` pattern in `TodoListWidget`; `TodoView.refresh` |
 | Enter key in new task field does nothing | `_commit()` in `_make_new_task_row()` — check `blockSignals` not left True |
-| Expanded task row doesn't resize | `TodoItemWidget._update_item_size` |
-| Subtasks not deleted with parent task | `TodoListWidget._on_deleted` must call `delete_subtasks_for_todo()` first |
 | Voice command goes to LLM instead of fast path | `RULE_THRESHOLD` (`intent/rule_parser.py`), used by the front door in `engine/fastrule/fast_track.py` — check `RuleParseResult.confidence` |
 | Every command takes the deep track on a dev box | spaCy missing — `_RULE_PARSER_AVAILABLE` is False and the rule parser is disabled entirely |
 | New DB field not persisting | add to `_TODO_MIGRATIONS` **and** to `update_todo`'s `allowed` set |

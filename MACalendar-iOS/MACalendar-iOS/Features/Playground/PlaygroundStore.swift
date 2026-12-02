@@ -45,7 +45,7 @@ final class PlaygroundStore: ObservableObject {
     /// Built-in tabs whose hand-built screen is RETIRED (`catalog.RETIRED`):
     /// the tab bar draws the shipped description in its place, offline from
     /// the bundle, and no "(described)" twin is listed.
-    static let retired: Set<String> = ["teach", "coursework"]
+    static let retired: Set<String> = ["teach", "coursework", "timer", "tasks"]
 
     /// The mark a built-in's described tab carries beside the hand-built one
     /// (the Mac's `host.DESCRIBED`): "Tasks (described)", never in its place.
@@ -142,6 +142,7 @@ final class PlaygroundStore: ObservableObject {
               let v = try? JSONDecoder().decode(PlayValue.self, from: data) else { return }
         views[name] = v
         save(v, to: viewURL(name))
+        await PlayFiles.keepCopies(view: v, api: api)       // a task's files, when every device keeps them
     }
 
     // MARK: - acting
@@ -177,6 +178,24 @@ final class PlaygroundStore: ObservableObject {
     /// made). It needs the Mac: away, the reason is said and nil returned.
     func ask(tab: String, action: String, values: [String: Any] = [:], rowId: String? = nil,
              recordSet: String = "", reload: Bool = false, api: APIClient) async -> PlayValue? {
+        // a task's files: a file picked on this phone, or this phone's copy (PlayFiles), not a JSON body
+        if action == "attachment.add" || action == "attachment.open" {
+            refusal = nil
+            do {
+                if action == "attachment.add", let file = values["file"] as? URL {
+                    try await PlayFiles.upload(api: api, todo: rowId ?? "", file: file)
+                    return .obj([:])
+                }
+                if action == "attachment.open", let entry = values["file"] as? PlayValue {
+                    let url = try await PlayFiles.open(api: api, rowId: rowId ?? "", entry: entry,
+                                                       copies: values["copies"] as? String ?? "")
+                    return .obj(["open_path": .str(url.path)])
+                }
+            } catch {
+                refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+            }
+            return nil
+        }
         guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
                                            recordSet: recordSet) else { return nil }
         refusal = nil

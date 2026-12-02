@@ -259,12 +259,19 @@ class Button(BlockView):
     def build(self):
         btn = QPushButton(self.spec.get("label", ""))
         btn.setObjectName("pg_button")
-        btn.clicked.connect(lambda _=False: self.ctx.act(self.spec.get("action"),
-                                                         dict(self.spec.get("values") or {})))
+        btn.clicked.connect(lambda _=False: self._press())
         row = QHBoxLayout()
         row.addWidget(btn)
         row.addStretch(1)
         self.lay.addLayout(row)
+
+    def _press(self):
+        """Its action; one that takes something away asks first (No by default)."""
+        from assistant.playground.spec import CONFIRM_ACTIONS
+        action = str(self.spec.get("action") or "")
+        if action in CONFIRM_ACTIONS and not confirm(self, CONFIRM_TEXT.get(action, "Are you sure?")):
+            return
+        self.ctx.act(action, dict(self.spec.get("values") or {}))
 
 
 class EditDialog(QDialog):
@@ -481,8 +488,10 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
         secs = int(secs)
         return f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}"
     if kind == "money":
-        amount = f"{float(v or 0):.2f}"
-        return f"{amount} {item.get('currency') or ''}".strip()
+        amount = f"{float(v or 0):.2f} {item.get('currency') or ''}".strip()
+        # an item that says who pays reads it in words, as the old cards did
+        who = item.get("direction") if float(v or 0) else ""
+        return f"you owe {amount}" if who == "i_owe" else f"owed to you {amount}" if who == "owed_to_me" else amount
     if kind == "count":
         n = float(v or 0)
         return str(int(n)) if n.is_integer() else str(n)
@@ -494,9 +503,17 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
                "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
-               "todo.toggle": "Done", "todo.to_event": "To calendar", "counter.reset": "Reset",
+               "todo.toggle": "Done", "subtask.toggle": "Done", "device.revoke": "Revoke", "attachment.open": "Open", "todo.to_event": "To calendar", "counter.reset": "Reset",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
-               "assignment.to_event": "To calendar", "timer_session.split": "Split"}
+               "assignment.to_event": "To calendar", "timer_session.split": "Split",
+               "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down",
+               "todo.link": "Link", "tag_suggestion.accept": "Yes", "tag_suggestion.reject": "No", "tag_suggestion.hide": "Hide"}
+#: how devices hold a task's files (todo.attachment_copies), said under its Files list
+COPIES_TEXT = {"every_device": "Every device keeps a copy of these files, so they open offline.",
+               "on_demand": "Each file is fetched from the hub when it is opened."}
+#: an action that flips its item's state carries that state (the route picks the way) and says which way
+STATE_KEY = {"timer.toggle": "running", "tag.mode": "on"}
+STATE_TEXT = {"timer.toggle": ("Start", "Stop"), "tag.mode": ("Tag mode", "Stop tag mode")}
 #: a bulk action's count, read off its item, so the question can state it
 COUNT_KEY = {"counter.reset": "presses", "course.clear_completed": "done"}
 
@@ -521,6 +538,9 @@ def action_text(action: str) -> str:
 def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
     """The question before an action that asks first; a delete names the item,
     and a bulk one says how many it takes."""
+    if action == "todo.clear_completed":
+        n = int(count or 0)
+        return f"Delete all {n} completed task{'' if n == 1 else 's'}?"
     if action == "course.clear_completed":
         n = int(count or 0)
         return f"Delete all {n} completed assignment{'' if n == 1 else 's'} of \u201c{title}\u201d?"
@@ -530,9 +550,12 @@ def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
                 "No payout is logged; Cash out keeps a record.")
     if action.endswith(".delete"):
         return f"Delete \u201c{title}\u201d? {note}".strip()
+    if action == "device.revoke":
+        return f"Revoke \u201c{title}\u201d? It keeps working only on its own, and can never act as you again."
     return CONFIRM_TEXT.get(action, "Are you sure?")
 #: what a renderer asks before an item action it confirms (spec.CONFIRM_ACTIONS)
 CONFIRM_TEXT = {"plan.unapply": "Take these events off the calendar?",
+                "todo.clear_synced": "Remove the tasks the calendar sync added? Tasks you typed stay.",
                 "counter.cashout": "Mark everything owed on this counter as paid?"}
 
 
@@ -550,6 +573,81 @@ def confirm(parent, text: str) -> bool:
         parent.confirm_box = None
 
 
+#: a card shows at most this many buttons; past it, the first two actions stay
+#: and the rest go under More (a counter has +1, -1, Cash out, Reset, Delete,
+#: Edit and five detail lists)
+CARD_BUTTONS = 4
+
+
+def overflow(buttons: list, n_actions: int) -> tuple[list, list]:
+    """(shown, under More) for a card's buttons, actions first."""
+    if len(buttons) <= CARD_BUTTONS:
+        return buttons, []
+    keep = min(2, n_actions) or 1
+    return buttons[:keep], buttons[keep:]
+
+
+PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def sort_items(items: list, key: str, how: str) -> list:
+    """The items in the order picked on screen: due soonest first (no date
+    last), priority high to none; as listed when no key. Stable, so ties keep
+    the list's own order."""
+    if not key:
+        return list(items)
+    if how == "priority":
+        return sorted(items, key=lambda i: PRIORITY_RANK.get(str(i.get(key) or ""), 3))
+    return sorted(items, key=lambda i: (not i.get(key), str(i.get(key) or "")))
+
+
+#: the filter chip for items whose key is empty ("Untagged")
+NONE = "\x00none"
+#: how a list key is shown (routes._item joins a list's names with it)
+JOIN = " \u00b7 "
+
+
+def filter_values(items: list, key: str) -> list[str]:
+    """The distinct values of `key` across the items, a list's names one by one, sorted."""
+    return sorted({v for i in items for v in str(i.get(key) or "").split(JOIN) if v}, key=str.casefold)
+
+
+def filter_items(items: list, key: str, picked: str) -> list:
+    if not picked:
+        return list(items)
+    if picked == NONE:
+        return [i for i in items if not str(i.get(key) or "")]
+    return [i for i in items if picked in str(i.get(key) or "").split(JOIN)]
+
+
+def sections_of(items: list, key: str) -> list[tuple[str, list]]:
+    """The items grouped by `key` ("Mine" first, then by name), each group in
+    the items' own order; one group of all when no key."""
+    if not key:
+        return [("", list(items))]
+    groups: dict[str, list] = {}
+    for it in items:
+        groups.setdefault(str(it.get(key) or ""), []).append(it)
+    return sorted(groups.items(), key=lambda g: (g[0] != "Mine", g[0].casefold()))
+
+
+def _drop(lay, held: list | None = None) -> list:
+    """Empty a layout, nested ones too: its widgets leave the tree now and are
+    returned, to be held until Qt deletes them later."""
+    held = [] if held is None else held
+    while lay.count():
+        it = lay.takeAt(0)
+        w = it.widget()
+        if w is not None:
+            w.hide()
+            w.setParent(None)
+            w.deleteLater()
+            held.append(w)
+        elif it.layout() is not None:
+            _drop(it.layout(), held)
+    return held
+
+
 @block("cards")
 class Cards(BlockView):
     """An app source's items as cards: the title, each key the server says it
@@ -563,17 +661,76 @@ class Cards(BlockView):
         keys = [k for k in (self.data.get("keys") or []) if isinstance(k, dict)]
         actions = self.spec.get("actions") or []
         self._live: list[tuple[QLabel, str, dict]] = []
+        if self.data.get("info"):                     # an "i" that says how these come about, plain text
+            from PyQt6.QtWidgets import QToolButton
+            info = QToolButton()
+            info.setText("i")
+            info.setObjectName("pg_cards_info")
+            info.setToolTip("How this works")
+            info.clicked.connect(lambda _=False: self._info(str(self.data["info"])))
+            self.lay.addWidget(info)
+        clear = self.data.get("clear")
+        if isinstance(clear, dict) and int(clear.get("count") or 0) > 0:
+            n, act = int(clear["count"]), str(clear.get("action") or "")
+            b = QPushButton(f"Clear all ({n})")
+            b.setObjectName("pg_cards_clear")
+            b.clicked.connect(lambda _=False, a=act, n=n: self._do(a, None, None, "", n))
+            self.lay.addWidget(b)
         if not items:
             empty = plain("Nothing here yet.")
             empty.setStyleSheet(f"color: {self.ctx.muted};")
             self.lay.addWidget(empty)
             return
+        sorts = [str(k) for k in self.spec.get("sorts") or []]
+        if sorts:
+            bar = QHBoxLayout()
+            bar.addWidget(plain("Order:", wrap=False))
+            for key in ("", *sorts):
+                label = next((str(k.get("label") or key) for k in keys if k.get("key") == key), "As listed")
+                b = QPushButton(label)
+                b.setObjectName(f"pg_cards_sort_{key or 'listed'}")
+                b.setCheckable(True)
+                b.setChecked(key == self.order)
+                b.clicked.connect(lambda _=False, k=key: self._order(k))
+                bar.addWidget(b)
+            bar.addStretch(1)
+            self.lay.addLayout(bar)
+            from assistant.playground.spec import SORTS
+            items = sort_items(items, self.order, SORTS.get(str(self.spec.get("source")), {}).get(self.order, ""))
+        fkey = str(self.spec.get("filter") or "")
+        if fkey:
+            bar = QHBoxLayout()
+            values = filter_values(self.data.get("items") or [], fkey)
+            for v, label in (("", "All"), *((x, x) for x in values), (NONE, "None")):
+                b = QPushButton(label)
+                b.setObjectName("pg_cards_filter")
+                b.setCheckable(True)
+                b.setChecked(v == self.picked)
+                b.clicked.connect(lambda _=False, v=v: self._pick(v))
+                bar.addWidget(b)
+            bar.addStretch(1)
+            self.lay.addLayout(bar)
+            items = filter_items(items, fkey, self.picked)
         grid = QGridLayout()
         grid.setSpacing(10)
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
+        skey = str(self.spec.get("sections") or "") if self.data.get("grouped", True) else ""
+        groups = sections_of(items, skey)
+        place = 0                                 # grid cell: two cards a row, a heading takes a whole row
+        items = [it for _g, members in groups for it in members]
+        firsts = {id(members[0]): g for g, members in groups if members}   # a heading over each group's first
         for i, item in enumerate(items):
+            heading = firsts.get(id(item))
+            if heading is not None and len(groups) > 1:
+                place += place % 2
+                head = plain(heading or "None", wrap=False)
+                head.setObjectName("pg_cards_section")
+                head.setStyleSheet("font-weight: 700;")
+                grid.addWidget(head, place // 2, 0, 1, 2)
+                place += 2
             card = QFrame()
             card.setObjectName("pg_card")
+            card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
             colour = str(item.get("color") or "")            # the item's own colour, checked by the server
             accent = f" border-left: 4px solid {colour};" if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""
             card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent} }}")
@@ -596,34 +753,68 @@ class Cards(BlockView):
                 if k.get("kind") == "duration" and item.get("running"):
                     self._live.append((val, k.get("key"), item))
             row = QHBoxLayout()
+            buttons: list[tuple[str, str, Callable]] = []         # (text, object name, what it does)
             for a in actions:
-                text = ("Stop" if item.get("running") else "Start") if a == "timer.toggle" else action_text(a)
-                b = QPushButton(text)
-                b.setObjectName(f"pg_card_{a}")
-                values = {"running": bool(item.get("running"))} if a == "timer.toggle" else None
+                state = STATE_KEY.get(a)
+                text = STATE_TEXT[a][bool(item.get(state))] if state else action_text(a)
+                values = {state: bool(item.get(state))} if state else None
                 rid, name, n = item.get("id"), str(item.get("title") or ""), item.get(COUNT_KEY.get(a, ""))
-                b.clicked.connect(lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n))
-                row.addWidget(b)
+                buttons.append((text, f"pg_card_{a}",
+                                lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n)))
             if self.data.get("edit"):
-                b = QPushButton("Edit")
-                b.setObjectName("pg_card_edit")
-                b.clicked.connect(lambda _=False, it=item: self._edit(it))
-                row.addWidget(b)
+                buttons.append(("Edit", "pg_card_edit", lambda _=False, it=item: self._edit(it)))
             for d in self.data.get("details") or []:
                 name = str(d.get("name") or "")
-                b = QPushButton(str(d.get("label") or ""))
-                b.setObjectName(f"pg_card_detail_{name}")
-                b.clicked.connect(lambda _=False, it=item, n=name: self._detail(it, n))
+                buttons.append((str(d.get("label") or ""), f"pg_card_detail_{name}",
+                                lambda _=False, it=item, n=name: self._detail(it, n)))
+            shown, more = overflow(buttons, len(actions))
+            for text, obj, do in shown:
+                b = QPushButton(text)
+                b.setObjectName(obj)
+                b.clicked.connect(do)
                 row.addWidget(b)
+            if more:
+                from PyQt6.QtWidgets import QMenu, QToolButton
+                tb = QToolButton()
+                tb.setText("More")
+                tb.setObjectName("pg_card_more")
+                tb.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+                menu = QMenu(tb)
+                for text, obj, do in more:
+                    act = menu.addAction(text)
+                    act.setObjectName(obj)
+                    act.triggered.connect(do)
+                tb.setMenu(menu)
+                row.addWidget(tb)
             row.addStretch(1)
             v.addLayout(row)
-            grid.addWidget(card, i // 2, i % 2)
+            grid.addWidget(card, place // 2, place % 2)
+            place += 1
         self.lay.addLayout(grid)
         if self._live:
             self._tick = QTimer(self)
             self._tick.setInterval(1000)
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
+
+    #: the key the cards are ordered by on screen ("" = as listed), kept across redraws
+    order = ""
+
+    #: the filter value picked on screen ("" = all, NONE = items with none)
+    picked = ""
+
+    def _pick(self, value: str):
+        self.picked = value
+        self._order(self.order)
+
+    def _order(self, key: str):
+        """Redraw the cards in the order picked (the click comes from a button
+        being replaced: the old widgets are held until the next redraw)."""
+        self.order = key
+        if getattr(self, "_tick", None) is not None:
+            self._tick.stop()
+        self._retired = _drop(self.lay)
+        self.build()
 
     def _do(self, action, values, rid, title="", count=None):
         """An item action; one that takes something off the calendar, settles
@@ -657,6 +848,16 @@ class Cards(BlockView):
         dlg = DetailDialog(self.ctx, item, name, bid, got, self)
         self.detail_dialog = dlg                         # held: a test reads it
         dlg.open()
+
+    def _info(self, text: str) -> None:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(self)
+        box.setObjectName("pg_cards_info_box")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text)
+        self.info_box = box                              # held: a test reads it
+        box.open()
 
     def _update_live(self):
         for lab, key, item in self._live:
@@ -732,6 +933,11 @@ class DetailDialog(QDialog):
                 col += 1
         if not rows:
             grid.addWidget(plain("Nothing here yet."), row0 + 1, 0)
+        if got.get("copies") in COPIES_TEXT:             # how this device holds a task's files
+            note = plain(COPIES_TEXT[got["copies"]])
+            note.setObjectName("pg_detail_copies")
+            note.setStyleSheet(f"color: {self.ctx.muted};")
+            grid.addWidget(note, len(rows) + row0 + 2, 0, 1, max(1, len(keys)))
         self.grid_host.show()                            # filled first: a dialog already open shows it all now
 
     def _again(self) -> None:
@@ -755,6 +961,11 @@ class DetailDialog(QDialog):
 
     def _add(self) -> None:
         add = self.got.get("add") or {}
+        if any(f.get("type") == "file" for f in self._fields(add).values()):
+            path = pick_file(self)                       # a file on this machine, sent by the client
+            if path and self.ctx.ask(str(add.get("action") or ""), {"file": path}, self.item.get("id")) is not None:
+                self._again()
+            return
         values = self._ask_values(self._fields(add), {})
         if values is not None and self.ctx.ask(str(add.get("action") or ""), values, self.item.get("id")) is not None:
             self._again()
@@ -771,6 +982,12 @@ class DetailDialog(QDialog):
         what = str(row.get(keys[0].get("key")) or "") if keys else ""
         if action in CONFIRM_ACTIONS and not confirm(self, confirm_text(action, what)):
             return
+        if action == "attachment.open":                  # this device's copy, fetched when it has none
+            got = self.ctx.ask(action, {"file": row.get("file") or {}, "copies": self.got.get("copies")},
+                               row.get("id"))
+            if got and got.get("open_path"):
+                open_file(str(got["open_path"]))
+            return
         if self.ctx.ask(action, {}, row.get("id")) is not None:
             self._again()
 
@@ -778,6 +995,19 @@ class DetailDialog(QDialog):
         if self.changed and self.ctx.ask is not None:    # the card's totals moved: read the tab again
             self.ctx.ask("block.query", {"item": self.item.get("id"), "detail": self.name}, self.block_id,
                          reload=True)
+
+
+def pick_file(parent) -> str:
+    """A file this person picks on this Mac ("" when they cancel)."""
+    from PyQt6.QtWidgets import QFileDialog
+    return QFileDialog.getOpenFileName(parent, "Add a file")[0]
+
+
+def open_file(path: str) -> None:
+    """Open a local copy in the app this Mac opens that kind of file with."""
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtGui import QDesktopServices
+    QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
 
 @block("apply")
@@ -1369,6 +1599,147 @@ class TimeChart(BlockView):
             key.addWidget(lab)
         key.addStretch(1)
         self.lay.addLayout(key)
+
+
+def today_line(t) -> str:
+    """The old top bar's words for today: "Today: 1:30:00 · 4 counted ·
+    60.00 EUR earned · you owe 5.00 EUR · Running"."""
+    if not isinstance(t, dict):
+        return ""
+    secs = int(float(t.get("seconds") or 0))
+    parts = [f"Today: {secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}"]
+    if t.get("counted"):
+        parts.append(f"{int(t['counted']):,} counted")
+    parts += [f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip() + " earned"
+              for e in t.get("earned") or []]
+    parts += ["you owe " + f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip()
+              for e in t.get("owed") or []]
+    if t.get("running"):
+        parts.append("Running")
+    return "  \u00b7  ".join(parts)
+
+
+def save_path(parent, suggested: str) -> str:
+    """Where to save an export: the person picks (a test replaces this)."""
+    import os
+
+    from PyQt6.QtWidgets import QFileDialog
+    path, _ = QFileDialog.getSaveFileName(parent, "Export CSV",
+                                          os.path.join(os.path.expanduser("~"), "Desktop", suggested),
+                                          "CSV files (*.csv)")
+    return path
+
+
+@block("session_totals")
+class SessionTotals(BlockView):
+    """The timers' totals (the old Stats view): a period picked, four tiles
+    (time tracked, earnings, timers, sessions), a tick per active timer (none
+    ticked = all) and Export CSV, which saves the sessions behind the tiles.
+    A change of pick asks the server again (the named read `block.query`)."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QGridLayout
+        if self.spec.get("label"):
+            self.lay.addWidget(plain(self.spec["label"]))
+        self.bar = QHBoxLayout()
+        self.lay.addLayout(self.bar)
+        self.tiles = QGridLayout()
+        self.lay.addLayout(self.tiles)
+        self.ticks_box = QVBoxLayout()
+        self.lay.addLayout(self.ticks_box)
+        self._draw(self.data)
+
+    def _draw(self, data: dict):
+        self.data = data or {}
+        # a redraw comes from a click inside this block: the old widgets leave
+        # the tree now, are held until the next redraw and deleted by Qt later
+        self._retired = []
+        for lay in (self.bar, self.tiles, self.ticks_box):
+            while lay.count():
+                w = lay.takeAt(0).widget()
+                if w is not None:
+                    w.blockSignals(True)
+                    w.hide()
+                    w.setParent(None)
+                    w.deleteLater()
+                    self._retired.append(w)
+        period = str(self.data.get("period") or "")
+        for p in self.data.get("periods") or []:
+            key = str(p.get("key") or "")
+            b = QPushButton(str(p.get("label") or ""))
+            b.setObjectName(f"pg_totals_period_{key}")
+            b.setCheckable(True)
+            b.setChecked(key == period)
+            b.clicked.connect(lambda _=False, k=key: self.requery(period=k))
+            self.bar.addWidget(b)
+        self.bar.addStretch(1)
+        if self.data.get("csv") is not None:
+            b = QPushButton("Export CSV")
+            b.setObjectName("pg_totals_export")
+            b.setToolTip("Save the sessions behind these totals to a CSV file")
+            b.clicked.connect(lambda _=False: self.export())
+            self.bar.addWidget(b)
+        line = today_line(self.data.get("today"))
+        if line:
+            lab = plain(line)
+            lab.setObjectName("pg_totals_today")
+            lab.setStyleSheet(f"color: {self.ctx.muted};")
+            self.tiles.addWidget(lab, 1, 0, 1, 4)
+        secs = int(float(self.data.get("seconds") or 0))
+        earned = "  \u00b7  ".join(f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip()
+                                    for e in self.data.get("earnings") or []) or "\u2014"
+        border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
+        for n, (label, value, name) in enumerate((
+                ("Tracked time", f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}", "seconds"),
+                ("Earnings", earned, "earnings"),
+                ("Timers", str(int(self.data.get("timers") or 0)), "timers"),
+                ("Sessions", str(int(self.data.get("sessions") or 0)), "sessions"))):
+            tile = QFrame()
+            tile.setObjectName("pg_totals_tile")
+            tile.setStyleSheet(f"QFrame#pg_totals_tile {{ border: 1px solid {border}; border-radius: 8px; }}")
+            v = QVBoxLayout(tile)
+            lab = plain(label, wrap=False)
+            lab.setStyleSheet(f"color: {self.ctx.muted};")
+            val = plain(value, wrap=False)
+            val.setObjectName(f"pg_totals_{name}")
+            val.setStyleSheet("font-size: 18px; font-weight: 700;")
+            v.addWidget(lab)
+            v.addWidget(val)
+            self.tiles.addWidget(tile, 0, n)
+        timers = self.data.get("timer_list") or []
+        picked = set(self.data.get("picked") or [])
+        self.ticks: dict[int, QCheckBox] = {}
+        if timers:
+            head = plain("Timers counted (none ticked = all)")
+            head.setStyleSheet(f"color: {self.ctx.muted};")
+            self.ticks_box.addWidget(head)
+        for t in timers:
+            box = QCheckBox(str(t.get("title") or ""))
+            box.setObjectName(f"pg_totals_tick_{t.get('id')}")
+            box.setChecked(t.get("id") in picked)
+            colour = str(t.get("color") or "")
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
+                box.setStyleSheet(f"QCheckBox {{ border-left: 4px solid {colour}; padding-left: 4px; }}")
+            box.toggled.connect(lambda _on: self.requery())
+            self.ticks[t.get("id")] = box
+            self.ticks_box.addWidget(box, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def requery(self, period: str | None = None):
+        if self.ctx.ask is None:
+            return
+        values = {"period": period or str(self.data.get("period") or "week"),
+                  "timers": [i for i, b in self.ticks.items() if b.isChecked()]}
+        got = self.ctx.ask("block.query", values, self.spec.get("id") or "")
+        if got is not None:
+            self._draw(got)
+
+    def export(self) -> str:
+        """The CSV text the server made for these totals, saved where the person says."""
+        path = save_path(self, str(self.data.get("filename") or "export.csv"))
+        if path:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(str(self.data.get("csv") or ""))
+        return path
 
 
 @block("flags")
