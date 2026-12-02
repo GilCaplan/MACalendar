@@ -85,3 +85,38 @@ def to_csv(db, days: int, picked: set[int] | None = None, today: datetime.date |
     w.writerow(["TOTAL", "", "", f"{total / 3600:.4f}", "", "",
                 "; ".join(f"{a:.2f} {_cell(c)}".strip() for c, a in earned.items())])
     return buf.getvalue()
+
+
+def today(db, now: datetime.datetime | None = None) -> dict:
+    """The old Mac top bar's line for today, over the active timers and
+    counters: time tracked today (a session still running counts), how many
+    counted today, money earned and money owed per currency (never netted:
+    what you owe is its own words), and whether a timer runs."""
+    from assistant.db import counter_press_amount
+    day = (now or datetime.datetime.now()).date().isoformat()
+    secs, counted, running = 0.0, 0, False
+    earned: dict[str, float] = {}
+    owed: dict[str, float] = {}
+    for t in db.get_timers(include_archived=False):
+        rate, cur = _rate(t), str(t.get("currency") or "")
+        for s in db.get_timer_sessions(t["id"]):
+            start, open_ = str(s.get("start_time") or "")[:10], not s.get("end_time")
+            running = running or open_
+            if start == day or (open_ and start <= day):
+                x = _secs(s["start_time"], s.get("end_time"))
+                secs += x
+                if rate > 0:
+                    bucket = owed if t.get("direction") == "i_owe" else earned
+                    bucket[cur] = bucket.get(cur, 0.0) + x / 3600 * rate
+    for c in db.get_counters(include_archived=False):
+        price, cur = float(c.get("price_per_unit") or 0), str(c.get("currency") or "")
+        for p in db.get_counter_presses(c["id"]):
+            if str(p.get("pressed_at") or "")[:10] != day:
+                continue
+            counted += int(p.get("delta") or 0)
+            if price > 0 or p.get("amount") is not None:
+                bucket = owed if c.get("direction") == "i_owe" else earned
+                bucket[cur] = bucket.get(cur, 0.0) + counter_press_amount(p, price)
+    money = lambda d: [{"currency": c, "amount": round(a, 2)} for c, a in d.items()]  # noqa: E731
+    return {"seconds": round(secs, 1), "counted": counted, "earned": money(earned), "owed": money(owed),
+            "running": running}

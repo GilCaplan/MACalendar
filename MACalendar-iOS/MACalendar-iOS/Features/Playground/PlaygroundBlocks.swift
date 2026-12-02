@@ -436,8 +436,14 @@ enum PlayFormat {
             let s = Int(secs)
             return String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
         case "money":
-            return (String(format: "%.2f", v.number ?? 0) + " " + item["currency"].string)
+            let amount = (String(format: "%.2f", v.number ?? 0) + " " + item["currency"].string)
                 .trimmingCharacters(in: .whitespaces)
+            // an item that says who pays reads it in words, as the old cards did (the Mac's fmt_value)
+            switch (v.number ?? 0) == 0 ? "" : item["direction"].string {
+            case "i_owe": return "you owe " + amount
+            case "owed_to_me": return "owed to you " + amount
+            default: return amount
+            }
         case "count":
             return v.isNull ? "0" : v.string
         case "time":
@@ -1413,6 +1419,21 @@ struct PlaySessionTotals: View {
         String(format: "%d:%02d:%02d", secs / 3600, secs % 3600 / 60, secs % 60)
     }
 
+    /// The old top bar's words for today (the Mac's `blocks.today_line`).
+    static func today(_ t: PlayValue) -> String {
+        if t.isNull { return "" }
+        let money: (PlayValue) -> String = { e in
+            PlayBlocks.money(String(format: "%.2f", e["amount"].number ?? 0), e["currency"].string)
+        }
+        var parts = ["Today: " + clock(Int(t["seconds"].number ?? 0))]
+        let counted = Int(t["counted"].number ?? 0)
+        if counted != 0 { parts.append("\(counted) counted") }
+        parts += t["earned"].array.map { money($0) + " earned" }
+        parts += t["owed"].array.map { "you owe " + money($0) }
+        if t["running"].bool { parts.append("Running") }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
     var body: some View {
         let earned = data["earnings"].array.map { e in
             PlayBlocks.money(String(format: "%.2f", e["amount"].number ?? 0), e["currency"].string)
@@ -1425,6 +1446,9 @@ struct PlaySessionTotals: View {
                 }
             }
             .pickerStyle(.segmented)
+            if !Self.today(data["today"]).isEmpty {
+                Text(verbatim: Self.today(data["today"])).font(.caption).foregroundColor(.secondary)
+            }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 tile("Tracked time", Self.clock(Int(data["seconds"].number ?? 0)))
                 tile("Earnings", earned.isEmpty ? "\u{2014}" : earned)

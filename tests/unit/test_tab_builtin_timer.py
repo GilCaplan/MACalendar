@@ -86,6 +86,10 @@ PARITY = {
     "Stats: week / month / all time, tiles (time, earnings, timers, sessions), a subset of timers ticked, "
     "Export CSV (Mac)": lambda: any(b.export for b in _blocks("session_totals")),
     "a crowded card (a counter's eleven buttons) keeps two and puts the rest under More": lambda: True,
+    # a third read, before retiring (2026-12-02):
+    "the top bar's line for today: time, counted, earned, you owe, running (Mac)": lambda: bool(
+        _blocks("session_totals")),
+    "money in words: \"owed to you\" / \"you owe\" by who pays": lambda: True,   # routes._item `direction`
 
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
@@ -229,3 +233,22 @@ def test_a_title_is_written_to_the_csv_as_text_never_a_formula(api, tabs):
 def test_a_totals_query_takes_only_a_known_period_and_timer_ids(api, body):
     r = api.post("/tabs/timer/blocks/totals/query", json=body)
     assert r.status_code == 400 and "decade" not in r.get_json()["error"]
+
+
+def test_today_line_folds_timers_and_counters_and_keeps_owed_apart(api, tabs):
+    import datetime as dt
+    tabs.act("timer", "timer.create", {"title": "Writing"})
+    tabs.act("timer", "counter.create", {"title": "Rides"})
+    tid = api.get("/timers").get_json()["timers"][0]["id"]
+    cid = api.get("/counters").get_json()["counters"][0]["id"]
+    api.patch(f"/timers/{tid}", json={"hourly_rate": 20, "currency": "EUR"})
+    api.patch(f"/counters/{cid}", json={"price_per_unit": 5, "currency": "EUR", "direction": "i_owe"})
+    now = dt.datetime.now().astimezone().replace(microsecond=0)
+    _session(api, tid, now - dt.timedelta(minutes=30), 0.25)
+    for _ in range(2):
+        api.post(f"/counters/{cid}/press", json={"delta": 1})
+    t = tabs.view("timer")["data"]["totals"]["today"]
+    assert (t["seconds"], t["counted"], t["running"]) == (900, 2, False)
+    assert t["earned"] == [{"currency": "EUR", "amount": 5.0}] and t["owed"] == [{"currency": "EUR", "amount": 10.0}]
+    counter = tabs.view("timer")["data"]["counters"]["items"][0]
+    assert counter["direction"] == "i_owe"

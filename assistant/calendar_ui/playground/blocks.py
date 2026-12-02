@@ -481,8 +481,10 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
         secs = int(secs)
         return f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}"
     if kind == "money":
-        amount = f"{float(v or 0):.2f}"
-        return f"{amount} {item.get('currency') or ''}".strip()
+        amount = f"{float(v or 0):.2f} {item.get('currency') or ''}".strip()
+        # an item that says who pays reads it in words, as the old cards did
+        who = item.get("direction") if float(v or 0) else ""
+        return f"you owe {amount}" if who == "i_owe" else f"owed to you {amount}" if who == "owed_to_me" else amount
     if kind == "count":
         n = float(v or 0)
         return str(int(n)) if n.is_integer() else str(n)
@@ -1370,6 +1372,24 @@ class TimeChart(BlockView):
         self.lay.addLayout(key)
 
 
+def today_line(t) -> str:
+    """The old top bar's words for today: "Today: 1:30:00 · 4 counted ·
+    60.00 EUR earned · you owe 5.00 EUR · Running"."""
+    if not isinstance(t, dict):
+        return ""
+    secs = int(float(t.get("seconds") or 0))
+    parts = [f"Today: {secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}"]
+    if t.get("counted"):
+        parts.append(f"{int(t['counted']):,} counted")
+    parts += [f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip() + " earned"
+              for e in t.get("earned") or []]
+    parts += ["you owe " + f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip()
+              for e in t.get("owed") or []]
+    if t.get("running"):
+        parts.append("Running")
+    return "  \u00b7  ".join(parts)
+
+
 def save_path(parent, suggested: str) -> str:
     """Where to save an export: the person picks (a test replaces this)."""
     import os
@@ -1430,6 +1450,12 @@ class SessionTotals(BlockView):
             b.setToolTip("Save the sessions behind these totals to a CSV file")
             b.clicked.connect(lambda _=False: self.export())
             self.bar.addWidget(b)
+        line = today_line(self.data.get("today"))
+        if line:
+            lab = plain(line)
+            lab.setObjectName("pg_totals_today")
+            lab.setStyleSheet(f"color: {self.ctx.muted};")
+            self.tiles.addWidget(lab, 1, 0, 1, 4)
         secs = int(float(self.data.get("seconds") or 0))
         earned = "  \u00b7  ".join(f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip()
                                     for e in self.data.get("earnings") or []) or "\u2014"

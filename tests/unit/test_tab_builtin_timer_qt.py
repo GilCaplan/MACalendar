@@ -58,6 +58,16 @@ def test_a_running_duration_ticks_from_when_it_was_read():
     assert fmt_value("duration", 3600, {"running": False}, now=99999) == "1:00:00"
     assert fmt_value("money", 12.5, item) == "12.50 EUR"
     assert fmt_value("count", 3.0, item) == "3"
+    assert fmt_value("money", 4, {"currency": "EUR", "direction": "i_owe"}) == "you owe 4.00 EUR"
+    assert fmt_value("money", 4, {"currency": "EUR", "direction": "owed_to_me"}) == "owed to you 4.00 EUR"
+    assert fmt_value("money", 0, {"currency": "EUR", "direction": "owed_to_me"}) == "0.00 EUR"
+
+
+def test_the_today_line_reads_as_the_old_top_bar():
+    from assistant.calendar_ui.playground.blocks import today_line
+    line = today_line({"seconds": 5400, "counted": 4, "earned": [{"currency": "EUR", "amount": 60}],
+                       "owed": [{"currency": "EUR", "amount": 5}], "running": True})
+    assert line == "Today: 1:30:00  \u00b7  4 counted  \u00b7  60.00 EUR earned  \u00b7  you owe 5.00 EUR  \u00b7  Running"
 
 
 def test_timers_and_counters_are_made_started_and_pressed_by_clicking(qapp, api, tabs):

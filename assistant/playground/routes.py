@@ -48,6 +48,7 @@ from assistant.playground.spec import (
     QUEUES,
     SOURCE_KEYS,
     TOTAL_PERIODS,
+    WHO_PAYS,
     TabSpec,
     check_row,
 )
@@ -242,6 +243,8 @@ def _item(full: dict, source: str) -> dict:
     colour = str(full.get("color") or "")
     out["color"] = colour if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""   # the card is drawn in it
     out["running"] = bool(full.get("running"))
+    # who pays: a money value reads "owed to you" or "you owe" (the old cards' words)
+    out["direction"] = str(full.get("direction") or "") if full.get("direction") in WHO_PAYS else ""
     out["as_of"] = round(time.time(), 1)
     if source in ITEM_FIELDS:                # what its Edit dialog starts from
         out["settings"] = {k: ", ".join(_partners(full.get(k))) if t == "list" else full.get(k)
@@ -653,7 +656,8 @@ def _flags(db, spec, b, today: datetime.date | None = None) -> dict:
 def _session_totals(db, spec, b, period: str = "week", picked: list[int] | None = None) -> dict:
     """The timers' totals over a period and the timers picked on screen
     (features/timer/totals.py): the periods to pick from, the active timers to
-    tick, the four totals and, when the block exports, the CSV text."""
+    tick, the four totals, today's line (the old top bar) and, when the block
+    exports, the CSV text."""
     from assistant.features.timer import totals
     days = TOTAL_PERIODS[period][1]
     timers = db.get_timers(include_archived=False)
@@ -664,7 +668,7 @@ def _session_totals(db, spec, b, period: str = "week", picked: list[int] | None 
            "timer_list": [{"id": t["id"], "title": str(t.get("title") or ""),
                        "color": c if re.fullmatch(r"#[0-9a-fA-F]{6}", c := str(t.get("color") or "")) else ""}
                       for t in timers],
-           **totals.totals(db, days, chosen)}
+           **totals.totals(db, days, chosen), "today": totals.today(db)}
     if b.export:
         out["csv"] = totals.to_csv(db, days, chosen)
         out["filename"] = "timer_export.csv"

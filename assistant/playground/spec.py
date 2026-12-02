@@ -113,7 +113,7 @@ CONFIRM_ACTIONS = ("plan.unapply", "counter.cashout", "counter.reset", "course.c
 #: Types: text, number, bool, choice, date, colour (#rrggbb), list (a few
 #: short names, typed with commas between). Nothing here deletes.
 #: (Deleting an item is DELETE_ACTIONS', above.)
-_WHO_PAYS = ("owed_to_me", "i_owe")
+WHO_PAYS = ("owed_to_me", "i_owe")
 ITEM_FIELDS: dict[str, dict] = {
     "todos": {"save": "todo.update", "fields": {
         "title": ("text", "Title", ()), "priority": ("choice", "Priority", ("none", "low", "medium", "high")),
@@ -124,11 +124,11 @@ ITEM_FIELDS: dict[str, dict] = {
         "title": ("text", "Name", ()), "timer_type": ("choice", "Type", ("work", "personal")),
         "hourly_rate": ("number", "Hourly rate", ()), "currency": ("text", "Currency", ()),
         "color": ("colour", "Colour", ()), "max_session_minutes": ("number", "Longest session, minutes", ()),
-        "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
+        "direction": ("choice", "Who pays", WHO_PAYS), "archived": ("bool", "Archived", ())}},
     "counters": {"save": "counter.update", "fields": {
         "title": ("text", "Name", ()), "price_per_unit": ("number", "Price each", ()),
         "currency": ("text", "Currency", ()), "color": ("colour", "Colour", ()),
-        "direction": ("choice", "Who pays", _WHO_PAYS), "archived": ("bool", "Archived", ())}},
+        "direction": ("choice", "Who pays", WHO_PAYS), "archived": ("bool", "Archived", ())}},
     "courses": {"save": "course.update", "fields": {
         "name": ("text", "Name", ()), "number": ("text", "Number", ()), "color": ("colour", "Colour", ()),
         "partners": ("list", "Partners (commas between)", ())}},
