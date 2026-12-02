@@ -330,6 +330,65 @@ class Installer:
         for name in self.model_names():
             self.run([ollama, "pull", name])
 
+    #: Photo Finder's offline data, fetched ONCE here and never at run time
+    #: (assistant/photos/DECISION.md has each licence). (folder, url, files
+    #: kept from it — a .zip is unpacked, anything else saved as is).
+    PHOTO_DATA = [
+        ("geonames", "https://download.geonames.org/export/dump/cities1000.zip", ["cities1000.txt"]),
+        ("geonames", "https://download.geonames.org/export/dump/admin1CodesASCII.txt",
+         ["admin1CodesASCII.txt"]),
+        ("geonames", "https://download.geonames.org/export/dump/countryInfo.txt", ["countryInfo.txt"]),
+        # Face detector (YuNet, MIT) and embedder (SFace, Apache 2.0), pinned by hash.
+        ("faces", "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
+                  "face_detection_yunet/face_detection_yunet_2023mar.onnx",
+         ["face_detection_yunet_2023mar.onnx"]),
+        ("faces", "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
+                  "face_recognition_sface/face_recognition_sface_2021dec.onnx",
+         ["face_recognition_sface_2021dec.onnx"]),
+    ]
+    PHOTO_SHA256 = {
+        "face_detection_yunet_2023mar.onnx":
+            "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+        "face_recognition_sface_2021dec.onnx":
+            "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+    }
+
+    def photo_data(self) -> None:
+        """Place names (GeoNames, CC BY 4.0) and the face models for Photo Finder. Machine-wide and
+        not personal; a file already there is kept, so an update does not
+        re-download. Nothing is fatal: without them places stay unknown."""
+        import hashlib
+        import io
+        import urllib.request
+        import zipfile
+        self.say("Photo Finder's offline place names and face models")
+        base = Path(os.environ.get("MACALENDAR_PHOTO_MODELS")
+                    or Path.home() / ".assistant_tools" / "photo_models")
+        for folder, url, files in self.PHOTO_DATA:
+            dest = base / folder
+            if all((dest / f).exists() for f in files):
+                continue
+            self.plan.append(f"download {url}")
+            if self.a.dry_run:
+                continue
+            try:
+                dest.mkdir(parents=True, exist_ok=True)
+                with urllib.request.urlopen(url, timeout=120) as r:
+                    data = r.read()
+                if url.endswith(".zip"):
+                    with zipfile.ZipFile(io.BytesIO(data)) as z:
+                        for f in files:
+                            (dest / f).write_bytes(z.read(f))
+                else:
+                    want = self.PHOTO_SHA256.get(files[0])
+                    if want and hashlib.sha256(data).hexdigest() != want:
+                        print(f"   {files[0]} did not match its pinned hash; not installed.")
+                        continue
+                    (dest / files[0]).write_bytes(data)
+            except Exception as e:  # noqa: BLE001 — optional data, never fatal
+                print(f"   Could not download {url.rsplit('/', 1)[-1]} ({type(e).__name__}); "
+                      "photo places stay unknown until the installer runs again.")
+
     def model_names(self) -> list[str]:
         """What config.yaml names (the engine's model, its verifier, and the
         label embedder) — read through the venv, which has the YAML parser."""
@@ -552,6 +611,7 @@ class Installer:
                 self.jude_step()
         if not self.a.no_model:
             self.models()
+            self.photo_data()
         if not self.a.no_apps:
             self.choose_icons()
             self.apps(role, with_jude)
@@ -717,6 +777,12 @@ check("windows (Qt)", qt)
 check("language model (spaCy)", nlp)
 check("the brain starts", brain)
 check("the engine's models", engine_models)
+def photos():
+    import PIL
+    from assistant.photos import gazetteer
+    return True, f"Pillow {PIL.__version__}" + ("" if gazetteer.available()
+                                                else "; place names not downloaded")
+check("photo reading (Photo Finder)", photos)
 check("this computer's role", role)
 check("the assistant's model", model)
 print(json.dumps(res))
