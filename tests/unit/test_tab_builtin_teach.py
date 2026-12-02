@@ -46,8 +46,10 @@ PARITY = {
     "the categories as buttons, the app's guess shown after the title": lambda: _game().type == "pick_queue",   # the block draws both
     "skip an item": lambda: _game().type == "pick_queue",
     "keep going with the next batch; re-learn when enough labels arrived": lambda: bool(_game().id),
-    "progress through the batch (a bar)": None,
-    "label to-dos (several tags each), not only events": None,
+    # the block draws a bar through the batch, the total taught, what waits, what a re-learn did
+    "progress through the batch (a bar)": lambda: _game().type == "pick_queue",
+    "how many taught in all, how many more wait, what a re-learn did": lambda: _game().type == "pick_queue",
+    # (the old screen asks events only, `kind: "event"`: labelling to-dos was never its job)
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
 
@@ -58,7 +60,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 2
+    assert MISSING == []
 
 
 def test_a_queue_is_named_never_given():
@@ -99,6 +101,9 @@ def test_the_game_reads_the_queue_records_a_pick_and_moves_on(api, tabs):
     p.show()
     p.reload()
     live = lambda cls, name: [w for w in p.findChildren(cls, name) if not w.isHidden()]  # noqa: E731
+    from PyQt6.QtWidgets import QProgressBar
+    bar = live(QProgressBar, "pg_queue_progress")[0]
+    assert (bar.value(), bar.maximum()) == (0, len(texts))
     first = live(QLabel, "pg_queue_text")[0].text()
     option = live(QPushButton, "pg_queue_option")[0]
     picked = option.text()
@@ -108,5 +113,13 @@ def test_the_game_reads_the_queue_records_a_pick_and_moves_on(api, tabs):
     for _ in range(len(texts) - 1):
         QTest.mouseClick(live(QPushButton, "pg_queue_skip")[0], Qt.MouseButton.LeftButton)
     assert live(QLabel, "pg_queue_end")[0].text() == "1 taught this round"
+    assert live(QLabel, "pg_queue_total")[0].text() == "1 taught"
     QTest.mouseClick(live(QPushButton, "pg_queue_more")[0], Qt.MouseButton.LeftButton)
     assert first not in [w.text() for w in live(QLabel, "pg_queue_text")]       # labelled: not asked again
+
+
+def test_a_relearn_is_said_in_a_sentence():
+    from assistant.calendar_ui.playground.blocks import relearned
+    assert relearned({"ok": True, "result": None}) == "Nothing new to learn from yet."
+    assert relearned({"result": {"promoted": True}}).startswith("Learned. The new")
+    assert "kept" in relearned({"result": {"promoted": False}})
