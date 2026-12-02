@@ -45,6 +45,7 @@ enum PlayBlocks {
         "text": { AnyView(PlayText(ctx: $0)) },
         "stat": { AnyView(PlayStat(ctx: $0)) },
         "form": { AnyView(PlayForm(ctx: $0)) },
+        "create": { AnyView(PlayCreate(ctx: $0)) },
         "button": { AnyView(PlayButton(ctx: $0)) },
         "list": { AnyView(PlayList(ctx: $0)) },
         "text_pair": { AnyView(PlayTextPair(ctx: $0)) },
@@ -117,7 +118,10 @@ struct PlayFieldInput: View {
         case "choice":
             Picker(selection: $value) {
                 Text("—").tag("")
-                ForEach(field["choices"].array.map(\.string), id: \.self) { Text(verbatim: $0).tag($0) }
+                ForEach(field["choices"].array.map(\.string), id: \.self) { c in
+                    let shown = field["choice_labels"][c].string
+                    Text(verbatim: shown.isEmpty ? c : shown).tag(c)
+                }
             } label: { Text(verbatim: label) }
         case "number":
             TextField(label, text: $value).keyboardType(.decimalPad)
@@ -668,7 +672,7 @@ struct PlayCards: View {
         case "counter.subtract": return "-1"
         case "plan.unapply": return "Remove"
         case "assignment.toggle": return "Done"
-        case "counter.cashout": return "Cash out"
+        case "counter.cashout": return "Mark all as paid"
         case "ranker.open": return "Open"
         case "todo.toggle": return "Done"
         case "todo.to_event": return "To calendar"
@@ -679,7 +683,7 @@ struct PlayCards: View {
     /// a button's text for a named action (the Mac's `blocks.action_text`)
     static func text(_ action: String) -> String {
         switch action {
-        case "counter.reset": return "Reset"
+        case "counter.reset": return "Reset count to zero"
         case "course.up": return "Up"
         case "course.down": return "Down"
         case "course.clear_completed": return "Clear done"
@@ -710,6 +714,8 @@ struct PlayCards: View {
     /// A card shows at most this many buttons; past it the first two actions
     /// stay and the rest go under More (the Mac's `blocks.CARD_BUTTONS`).
     static let cardButtons = 4
+    /// drawn large (the Mac's BIG_BUTTONS)
+    static let bigButtons: Set<String> = ["pg-card-counter.add", "pg-card-counter.subtract"]
 
     static func overflow(_ all: [CardButton], _ actions: Int) -> ([CardButton], [CardButton]) {
         guard all.count > cardButtons else { return (all, []) }
@@ -873,9 +879,19 @@ struct PlayCards: View {
                             let split = Self.overflow(buttons(item, actions), actions.count)
                             HStack {
                                 ForEach(split.0) { b in
-                                    Button(action: b.run) { Text(verbatim: b.label) }
-                                        .buttonStyle(.bordered)
+                                    if Self.bigButtons.contains(b.id) {
+                                        // a counter's + and -: big enough to hit without looking
+                                        Button(action: b.run) {
+                                            Text(verbatim: b.label).font(.title2.weight(.bold))
+                                                .frame(minWidth: 56, minHeight: 40)
+                                        }
+                                        .buttonStyle(.borderedProminent)
                                         .accessibilityIdentifier(b.id)
+                                    } else {
+                                        Button(action: b.run) { Text(verbatim: b.label) }
+                                            .buttonStyle(.bordered)
+                                            .accessibilityIdentifier(b.id)
+                                    }
                                 }
                                 if !split.1.isEmpty {
                                     // a crowded card (a counter's eleven buttons): the rest under More
@@ -940,7 +956,7 @@ struct PlayCards: View {
         }
         if c.action == "counter.reset" {
             return "Discard all \(c.count) press\(c.count == 1 ? "" : "es") of \u{201C}\(c.title)\u{201D}? "
-                + "No payout is logged; Cash out keeps a record."
+                + "No payment is logged; Mark all as paid keeps a record."
         }
         return c.action == "counter.cashout" ? "Mark everything owed on this counter as paid?"
             : "Take these events off the calendar?"
@@ -952,7 +968,7 @@ struct PlayCards: View {
         if c.action == "counter.reset" { return "Discard" }
         if c.action == "device.revoke" { return "Revoke" }
         if c.action == "course.clear_completed" || c.action == "todo.clear_completed" { return "Delete them" }
-        return c.action == "counter.cashout" ? "Cash out" : "Remove"
+        return c.action == "counter.cashout" ? "Mark as paid" : "Remove"
     }
 
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)
@@ -1435,6 +1451,35 @@ struct PlayInfoLine: View {
             Text(verbatim: text).font(.footnote).foregroundColor(.secondary)
             PlayInfoButton(title: text, info: info)
         }
+    }
+}
+
+/// One New button for several kinds (a timer or a counter): its menu picks
+/// the kind, then a form asks for what that kind needs (the server's inputs).
+struct PlayCreate: View {
+    let ctx: PlayBlockContext
+    @State private var form: PlayRowForm?
+
+    var body: some View {
+        let options = ctx.data["options"].array
+        Menu {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, o in
+                Button(o["label"].string) {
+                    let action = o["action"].string
+                    form = PlayRowForm(title: "New \(o["label"].string.lowercased())",
+                                       fields: o["inputs"].array, start: .obj([:])) { values in
+                        ctx.act(action, values, nil)
+                    }
+                }
+                .accessibilityIdentifier("pg-create-\(o["action"].string)")
+            }
+        } label: {
+            Label(ctx.block["submit"].string.isEmpty ? "New" : ctx.block["submit"].string, systemImage: "plus")
+                .font(.headline)
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("pg-create")
+        .sheet(item: $form) { PlayRowFormSheet(form: $0) }
     }
 }
 
