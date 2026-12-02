@@ -56,6 +56,10 @@ class TabPanel(FeaturePanel):
         self._client, self._dark, self._sync = client, dark, sync
         self._view: dict | None = None
         self._folds: dict[str, bool] = {}      # a folding heading's id -> shown
+        self._switch_pick: dict[str, int] = {}  # a switch's id -> the option shown
+        self._switch_buttons: dict[str, list] = {}
+        self._switch_blocks: dict[str, list] = {}
+        self._switched: dict[str, tuple[str, int]] = {}
         self._sections: dict[str, list] = {}
         self._loading = False                  # a read on its way (showEvent does not start a second)
         self._pending_reveal = None            # (item id, missing) until the first draw
@@ -120,7 +124,18 @@ class TabPanel(FeaturePanel):
             self._pending_reveal = (item_id, missing)
             return True
         for card in self._body.findChildren(QFrame, "pg_card"):
-            if card.property("item_id") == str(item_id) and card.isVisibleTo(self):
+            if card.property("item_id") != str(item_id):
+                continue
+            for sk, members in self._switch_blocks.items():        # in the list not shown: show it
+                for n, w in members:
+                    if w.isAncestorOf(card) and self._switch_pick.get(sk) != n:
+                        self._switch_to(sk, n)
+            for fk, members in self._sections.items():              # under a folded heading: open it
+                if any(w.isAncestorOf(card) for w in members) and not self._folds.get(fk):
+                    btn = self.findChild(QWidget, f"pg_fold_{fk}")
+                    if btn is not None:
+                        btn.setChecked(True)
+            if card.isVisibleTo(self):
                 self._scroll.ensureWidgetVisible(card)
                 return True
         return False
@@ -152,6 +167,51 @@ class TabPanel(FeaturePanel):
             pending, self._pending_reveal = self._pending_reveal, None
             if pending is not None and not self.reveal(pending[0]) and pending[1] is not None:
                 pending[1]()
+
+    def reading_plan(self, block_id: str, body: dict | None = None) -> dict:
+        """A reading's plan on this tab: read (no body) or saved, through its
+        fixed route; the tab is read again after a save."""
+        from urllib.parse import quote
+        path = f"/tabs/{quote(self.feature_name, safe='')}/reading/{quote(block_id, safe='')}"
+        got = self._client.call("POST" if body is not None else "GET", path, body)
+        if body is not None:
+            self.reload()
+        return got
+
+    def library_search(self, words: str) -> list:
+        """Books in the hub's library whose names hold the words."""
+        from urllib.parse import quote
+        return list(self._client.call("GET", f"/library?q={quote(words[:200], safe='')}").get("works") or [])
+
+    def _switch_row(self, key: str, spec: dict, data: dict):
+        """Today / General: a button per option with how many items its blocks
+        hold; one option's blocks shown at a time (kept across redraws)."""
+        from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self._switch_pick.setdefault(key, 0)
+        buttons = []
+        for n, o in enumerate(spec.get("options") or []):
+            count = sum(len((data.get(b) or {}).get("items") or []) for b in o.get("show") or [])
+            b = QPushButton(f"{o.get('label')} · {count}")
+            b.setObjectName(f"pg_switch_{key}_{n}")
+            b.setCheckable(True)
+            b.setChecked(self._switch_pick[key] == n)
+            b.setMinimumHeight(32)
+            b.clicked.connect(lambda _=False, n=n: self._switch_to(key, n))
+            buttons.append(b)
+            lay.addWidget(b, 1)
+        self._switch_buttons[key] = buttons
+        return row
+
+    def _switch_to(self, key: str, n: int):
+        self._switch_pick[key] = n
+        for i, b in enumerate(self._switch_buttons.get(key, [])):
+            b.setChecked(i == n)
+        for opt, w in self._switch_blocks.get(key, []):
+            w.setVisible(opt == n)
 
     def _fold_row(self, key: str, text: str):
         """A folding heading: its arrow and text, a click shows or hides the
@@ -222,10 +282,20 @@ class TabPanel(FeaturePanel):
         self._retired = retired
         tab = view.get("tab") or {}
         data = view.get("data") or {}
-        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask)
+        ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask,
+                         reading_plan=self.reading_plan, library_search=self.library_search)
         section: list | None = None            # the blocks under a folding heading
         section_key = ""
         self._sections: dict[str, list] = {}
+        # a switch (Today / General): block id -> (switch id, option); one option shown at a time
+        self._switched: dict[str, tuple[str, int]] = {}
+        self._switch_blocks: dict[str, list] = {}
+        for i, spec in enumerate(tab.get("blocks") or []):
+            if isinstance(spec, dict) and spec.get("type") == "segments":
+                sk = spec.get("id") or str(i)
+                for n, o in enumerate(spec.get("options") or []):
+                    for bid in o.get("show") or []:
+                        self._switched[str(bid)] = (sk, n)
         for i, spec in enumerate(tab.get("blocks") or []):
             if not isinstance(spec, dict):
                 continue
@@ -239,12 +309,20 @@ class TabPanel(FeaturePanel):
                     self._lay.addWidget(w)
                     section, section_key = self._sections.setdefault(key, []), key
                     continue
+            if spec.get("type") == "segments":
+                w = self._switch_row(key, spec, data)
+                self._lay.addWidget(w)
+                continue
             try:
                 w = blocks.make(spec, data.get(key) or {}, ctx)
             except Exception:                  # noqa: BLE001 - one bad block, not a blank tab
                 logger.exception("tab %s: a block failed to draw", self.feature_name)
                 w = blocks.unknown(spec, ctx)
             self._lay.addWidget(w)
+            if key in self._switched:
+                sk, n = self._switched[key]
+                self._switch_blocks.setdefault(sk, []).append((n, w))
+                w.setVisible(self._switch_pick.get(sk, 0) == n)
             if section is not None:
                 section.append(w)
                 w.setVisible(self._folds.get(section_key, True))

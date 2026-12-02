@@ -30,6 +30,8 @@ struct PlayBlockContext {
     }
     /// A record set's fields ("" = the tab's own).
     var fieldsOf: (_ set: String) -> [PlayValue] = { _ in [] }
+    /// the tab's name (a reading's plan has a route of its own)
+    var tab: String = ""
 
     func field(_ key: String) -> PlayValue? { fields.first { $0["key"].string == key } }
 }
@@ -46,6 +48,7 @@ enum PlayBlocks {
         "stat": { AnyView(PlayStat(ctx: $0)) },
         "form": { AnyView(PlayForm(ctx: $0)) },
         "create": { AnyView(PlayCreate(ctx: $0)) },
+        "segments": { AnyView(EmptyView().id($0.block["id"].string)) },   // drawn by PlaygroundTabView
         "button": { AnyView(PlayButton(ctx: $0)) },
         "list": { AnyView(PlayList(ctx: $0)) },
         "text_pair": { AnyView(PlayTextPair(ctx: $0)) },
@@ -95,6 +98,125 @@ struct PlayStat: View {
                                             ctx.data["currency"].string))
                 .font(.title.bold()).monospacedDigit()
             Text(verbatim: ctx.block["label"].string).font(.footnote).foregroundColor(.secondary)
+        }
+    }
+}
+
+/// A few labelled choices as chips, one tapped (the first when none is).
+struct PlayChoiceChips: View {
+    let label: String
+    let field: PlayValue
+    @Binding var value: String
+
+    var body: some View {
+        let choices = field["choices"].array.map(\.string)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: label).font(.subheadline).foregroundColor(.secondary)
+            HStack(spacing: 6) {
+                ForEach(choices, id: \.self) { c in
+                    let on = (value.isEmpty ? choices.first : value) == c
+                    Button { value = c } label: {
+                        Text(verbatim: field["choice_labels"][c].string.isEmpty ? c : field["choice_labels"][c].string)
+                            .font(.subheadline)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .foregroundColor(on ? .white : .primary)
+                            .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .onAppear { if value.isEmpty, let first = choices.first { value = first } }
+    }
+}
+
+/// When a task is due: quick picks, or Pick a day... with a calendar.
+struct PlayDueInput: View {
+    let label: String
+    let field: PlayValue
+    @Binding var value: String
+    @State private var picking = false
+    @State private var day = Date()
+
+    private static let iso: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    var body: some View {
+        let choices = field["choices"].array.map(\.string)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: label).font(.subheadline).foregroundColor(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(choices + ["date"], id: \.self) { c in
+                        let on = c == "date" ? picking : (!picking && (value.isEmpty ? "none" : value) == c)
+                        Button {
+                            if c == "date" { picking = true; value = Self.iso.string(from: day) }
+                            else { picking = false; value = c == "none" ? "" : c }
+                        } label: {
+                            Text(verbatim: c == "date" ? "Pick a day…"
+                                 : (field["choice_labels"][c].string.isEmpty ? c : field["choice_labels"][c].string))
+                                .font(.subheadline)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .foregroundColor(on ? .white : .primary)
+                                .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if picking {
+                DatePicker("Day", selection: Binding(get: { day }, set: { day = $0; value = Self.iso.string(from: $0) }),
+                           displayedComponents: .date)
+                    .datePickerStyle(.compact)
+            }
+        }
+    }
+}
+
+/// Tags: the person's own to tap (several), and a new one typed.
+struct PlayTagsInput: View {
+    let label: String
+    let options: [String]
+    @Binding var value: String
+    @State private var typed = ""
+
+    private var picked: [String] { value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
+
+    private func set(_ list: [String]) { value = list.filter { !$0.isEmpty }.joined(separator: ",") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: label).font(.subheadline).foregroundColor(.secondary)
+            if !options.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(options, id: \.self) { t in
+                            let on = picked.contains(t)
+                            Button { set(on ? picked.filter { $0 != t } : picked + [t]) } label: {
+                                Text(verbatim: "#" + t).font(.subheadline)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .foregroundColor(on ? .white : .primary)
+                                    .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            TextField("A new tag", text: $typed)
+                .textInputAutocapitalization(.never)
+                .onSubmit {
+                    let t = typed.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+                    if !t.isEmpty, !picked.contains(t) { set(picked + [t]) }
+                    typed = ""
+                }
+            let extra = picked.filter { !options.contains($0) }
+            if !extra.isEmpty {
+                Text(verbatim: extra.map { "#" + $0 }.joined(separator: " ")).font(.caption).foregroundColor(.secondary)
+            }
         }
     }
 }
@@ -165,6 +287,13 @@ struct PlayFieldInput: View {
     var body: some View {
         let label = field["label"].string.isEmpty ? field["key"].string : field["label"].string
         switch field["type"].string {
+        case "due":
+            PlayDueInput(label: label, field: field, value: $value)
+        case "tags":
+            PlayTagsInput(label: label, options: field["options"].array.map(\.string), value: $value)
+        case "choice" where !field["choice_labels"].isNull && field["choices"].array.count <= 5:
+            // a few labelled choices: tapped, not picked from a list
+            PlayChoiceChips(label: label, field: field, value: $value)
         case "colour":
             PlayColourInput(label: label, presets: field["presets"], value: $value)
         case "bool":
@@ -341,6 +470,46 @@ struct PlayList: View {
     }
 }
 
+/// A card's options sorted by what they are for (Money, History, Manage...),
+/// each with a sentence saying what it does: the More (or ⋯) of a card.
+struct PlayOptionsSheet: View {
+    let title: String
+    let groups: [(String, [(PlayCards.CardButton, String)])]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        StackNavigation {
+            List {
+                ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+                    Section(g.0) {
+                        ForEach(Array(g.1.enumerated()), id: \.offset) { _, pair in
+                            Button {
+                                dismiss()
+                                // after the sheet is gone: an option may open a sheet of its own
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { pair.0.run() }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: pair.0.label)
+                                        .foregroundColor(pair.0.key.hasSuffix(".delete") ? .red : .primary)
+                                    if !pair.1.isEmpty {
+                                        Text(verbatim: pair.1).font(.footnote).foregroundColor(.secondary)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                            .accessibilityIdentifier(pair.0.id)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(Text(verbatim: title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 struct PlayEditing: Identifiable {
     let item: PlayValue
     var id: String { item["id"].string }
@@ -401,56 +570,90 @@ struct PlayTextPair: View {
     let ctx: PlayBlockContext
     @ObservedObject private var library = LibraryStore.shared
     @State private var asking: PlayValue?
-    /// Aa (top right): how big, which language(s), and how laid out — this phone's choice
-    @AppStorage("readingStep") private var step = 1
-    @AppStorage("readingShow") private var show = "both"          // both | left | right
-    @AppStorage("readingLayout") private var layout = "auto"      // auto | side | stack
+    @State private var adjusting = false
+    /// the magnifier (top right): how big, on which language(s), which shown,
+    /// and how laid out — this phone's choice
+    @AppStorage("readingZoom") private var zoom = 1.0                   // 0.7 ... 3.0, continuous
+    @AppStorage("readingZoomOn") private var zoomOn = "both"            // both | left | right
+    @AppStorage("readingShow") private var show = "both"                // both | left | right
+    @AppStorage("readingLayout") private var layout = "auto"            // auto | side | stack
     @Environment(\.horizontalSizeClass) private var widthClass
 
-    /// The Mac's `READING_SCALES`: the same steps on both
-    static let scales: [CGFloat] = [0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.4]
     static let names = ["en": "English", "he": "Hebrew", "ar": "Arabic", "fr": "French", "es": "Spanish", "de": "German"]
     private func name(_ code: String) -> String { Self.names[code] ?? code }
-    private var scale: CGFloat { Self.scales[max(0, min(step, Self.scales.count - 1))] }
+    /// the zoom a side's text is drawn at: the chosen zoom, or normal on the side it does not apply to
+    private func scale(for key: String) -> CGFloat {
+        let l = ctx.block["left"].string
+        let on = zoomOn == "both" || (zoomOn == "left" && key == l) || (zoomOn == "right" && key != l)
+        return on ? CGFloat(min(max(zoom, 0.7), 3.0)) : 1.0
+    }
     /// One above the other: asked for, or (automatic) once the text is large on a narrow screen
     private var stacked: Bool {
         guard show == "both" else { return false }
         if layout == "stack" { return true }
         if layout == "side" { return false }
-        return scale >= 1.5 || (widthClass == .compact && scale >= 1.3)
+        return zoom >= 1.5 || (widthClass == .compact && zoom >= 1.3)
+    }
+
+    @State private var planning = false
+
+    /// The plan (a corpus reading): which books, from which chapter, from when.
+    private var planButton: some View {
+        Button { planning = true } label: { Image(systemName: "books.vertical").imageScale(.large) }
+            .accessibilityLabel("Reading plan")
+            .accessibilityIdentifier("pg-reading-plan")
+            .sheet(isPresented: $planning) { PlayReadingPlanSheet(tab: ctx.tab, block: ctx.block["id"].string) }
     }
 
     private var sizeMenu: some View {
-        let l = ctx.block["left"].string, r = ctx.block["right"].string
-        return Menu {
-            Section("Text size") {
-                Button { step = min(step + 1, Self.scales.count - 1) } label: { Label("Larger", systemImage: "plus.magnifyingglass") }
-                    .disabled(step >= Self.scales.count - 1)
-                Button { step = max(step - 1, 0) } label: { Label("Smaller", systemImage: "minus.magnifyingglass") }
-                    .disabled(step <= 0)
-                Button("Normal size") { step = 1 }
-            }
-            Section("Show") {
-                Picker("Show", selection: $show) {
-                    Text("\(name(l)) and \(name(r))").tag("both")
-                    Text("\(name(l)) only").tag("left")
-                    Text("\(name(r)) only").tag("right")
-                }
-            }
-            if show == "both" {
-                Section("Layout") {
-                    Picker("Layout", selection: $layout) {
-                        Text("Automatic").tag("auto")
-                        Text("Side by side").tag("side")
-                        Text("One above the other").tag("stack")
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: "textformat.size").imageScale(.large)
+        Button { adjusting = true } label: {
+            Image(systemName: "plus.magnifyingglass").imageScale(.large)
         }
         .accessibilityLabel("Text size and languages")
         .accessibilityIdentifier("pg-reading-size")
+        .sheet(isPresented: $adjusting) { controls.presentationDetents([.height(380), .medium]) }
+    }
+
+    private var controls: some View {
+        let l = ctx.block["left"].string, r = ctx.block["right"].string
+        return StackNavigation {
+            Form {
+                Section("Text size") {
+                    HStack {
+                        Image(systemName: "textformat.size.smaller")
+                        Slider(value: $zoom, in: 0.7...3.0)
+                        Image(systemName: "textformat.size.larger")
+                    }
+                    Text(verbatim: "\(Int((zoom * 100).rounded()))%").monospacedDigit().foregroundColor(.secondary)
+                    Picker("Applies to", selection: $zoomOn) {
+                        Text("Both").tag("both")
+                        Text(verbatim: name(l)).tag("left")
+                        Text(verbatim: name(r)).tag("right")
+                    }
+                    .pickerStyle(.segmented)
+                    Button("Normal size") { zoom = 1.0 }
+                }
+                Section("Show") {
+                    Picker("Show", selection: $show) {
+                        Text("Both").tag("both")
+                        Text(verbatim: name(l)).tag("left")
+                        Text(verbatim: name(r)).tag("right")
+                    }
+                    .pickerStyle(.segmented)
+                    if show == "both" {
+                        Picker("Layout", selection: $layout) {
+                            Text("Automatic").tag("auto")
+                            Text("Side by side").tag("side")
+                            Text("Above / below").tag("stack")
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
+            }
+            .navigationTitle("Reading")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { adjusting = false } } }
+        }
     }
 
     var body: some View {
@@ -467,6 +670,7 @@ struct PlayTextPair: View {
                      : items.isEmpty ? "Nothing to read yet." : "\(first + 1)–\(first + items.count) of \(total)")
                     .font(.footnote).foregroundColor(.secondary)
                 Spacer()
+                if ctx.block["source"].string == "corpus" && !ctx.tab.isEmpty { planButton }
                 sizeMenu
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
@@ -505,7 +709,7 @@ struct PlayTextPair: View {
                 let rtl = text.unicodeScalars.first { $0.properties.isAlphabetic }
                     .map { (0x0590...0x08FF).contains($0.value) } ?? false
                 Text(verbatim: text)
-                    .font(.system(size: UIFont.preferredFont(forTextStyle: .body).pointSize * scale))
+                    .font(.system(size: UIFont.preferredFont(forTextStyle: .body).pointSize * scale(for: key)))
                     .multilineTextAlignment(rtl ? .trailing : .leading)
                     .fixedSize(horizontal: false, vertical: true)     // wraps: never runs into its neighbour
                     .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
@@ -518,11 +722,202 @@ struct PlayTextPair: View {
     }
 }
 
+/// A daily reading's plan (Gil, 2026-12-03): the books in order (the first is
+/// read now), the chapter to carry on from, and when it starts; a new book is
+/// found in the hub's library, an old one swiped away.
+struct PlayReadingPlanSheet: View {
+    let tab: String
+    let block: String
+    @EnvironmentObject var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var works: [PlayValue] = []
+    @State private var chapters: [String] = []
+    @State private var begin = ""
+    @State private var startChoice = "keep"          // keep | today | tomorrow | date
+    @State private var startDay = Date()
+    @State private var start = ""
+    @State private var query = ""
+    @State private var found: [PlayValue] = []
+    @State private var note: String?
+
+    private var path: String {
+        let t = tab.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? tab
+        let b = block.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? block
+        return "/tabs/\(t)/reading/\(b)"
+    }
+    private static let iso: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f
+    }()
+
+    private func load() async {
+        guard let data = try? await api.request(path), let v = try? JSONDecoder().decode(PlayValue.self, from: data)
+        else { note = "\(Hub.the) isn't reachable, so the plan can't be read right now."; return }
+        works = v["works"].array
+        chapters = v["chapters"].array.map(\.string)
+        begin = v["begin"].string
+        start = v["start"].string
+    }
+
+    private func search() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { found = []; return }
+        Task {
+            let p = "/library?q=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? q)
+            if let data = try? await api.request(p), let v = try? JSONDecoder().decode(PlayValue.self, from: data) {
+                found = Array(v["works"].array.prefix(15))
+            }
+        }
+    }
+
+    private func save() {
+        var body: [String: Any] = ["works": works.map { $0["name"].string }, "begin": begin]
+        let today = Calendar.current.startOfDay(for: Date())
+        switch startChoice {
+        case "today": body["start"] = Self.iso.string(from: today)
+        case "tomorrow": body["start"] = Self.iso.string(from: today.addingTimeInterval(86_400))
+        case "date": body["start"] = Self.iso.string(from: startDay)
+        default: break
+        }
+        Task {
+            do {
+                _ = try await api.request(path, method: "POST", body: body)
+                await PlaygroundStore.shared.refreshView(tab, api: api)
+                dismiss()
+            } catch {
+                note = (error as? APIError)?.serverSentence ?? "\(Hub.the) didn't take the plan. Try again when it is reachable."
+            }
+        }
+    }
+
+    var body: some View {
+        StackNavigation {
+            Form {
+                if let note { Text(verbatim: note).foregroundColor(.orange) }
+                Section {
+                    ForEach(Array(works.enumerated()), id: \.offset) { i, w in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: w["name"].string).fontWeight(i == 0 ? .semibold : .regular)
+                            if !w["he"].string.isEmpty { Text(verbatim: w["he"].string).font(.subheadline) }
+                            if i == 0 { Text("Reading now").font(.caption).foregroundColor(.secondary) }
+                        }
+                    }
+                    .onDelete { works.remove(atOffsets: $0); begin = "" }
+                    .onMove { works.move(fromOffsets: $0, toOffset: $1); begin = "" }
+                } header: { Text("Books, in order") } footer: {
+                    Text("Swipe to remove one, drag to reorder. The first is read now; each next one starts when it ends.")
+                }
+                Section("Add a book") {
+                    TextField("Search, e.g. Shekalim or שקלים", text: $query).onSubmit(search).submitLabel(.search)
+                    ForEach(Array(found.enumerated()), id: \.offset) { _, w in
+                        Button {
+                            works.append(.obj(["name": w["name"], "he": w["he"]]))
+                            found = []; query = ""
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: w["name"].string)
+                                if !w["he"].string.isEmpty { Text(verbatim: w["he"].string).font(.subheadline) }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Picker("Carry on from", selection: $begin) {
+                        Text("The first chapter").tag("")
+                        ForEach(chapters, id: \.self) { Text("Chapter \($0)").tag($0) }
+                    }
+                    Picker("Starting", selection: $startChoice) {
+                        Text(start.isEmpty ? "As set" : "As set (\(start))").tag("keep")
+                        Text("Today").tag("today")
+                        Text("Tomorrow").tag("tomorrow")
+                        Text("On a day…").tag("date")
+                    }
+                    if startChoice == "date" { DatePicker("Day", selection: $startDay, displayedComponents: .date) }
+                } header: { Text("Where you are") } footer: {
+                    Text("The chosen chapter is read on the start day; each day after, the next one.")
+                }
+            }
+            .navigationTitle("Reading plan")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(works.isEmpty) }
+                ToolbarItem(placement: .navigationBarLeading) { EditButton() }
+            }
+        }
+        .task { await load() }
+    }
+}
+
+/// One day's section of a reading, opened from its mark: read it, then mark
+/// it read (or take the mark back). A day read after it passed shows late.
+struct PlayDayReadingSheet: View {
+    let ctx: PlayBlockContext
+    let day: PlayValue
+    @Environment(\.dismiss) private var dismiss
+    @State private var section: PlayValue = .null
+
+    private var title: String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: day["date"].string) else { return day["date"].string }
+        return d.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+
+    var body: some View {
+        StackNavigation {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: section["heading"].string).font(.footnote).foregroundColor(.secondary)
+                    ForEach(Array(section["items"].array.enumerated()), id: \.offset) { _, item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(item["data"].object.keys.sorted(), id: \.self) { k in
+                                let text = item["data"][k].string
+                                let rtl = text.unicodeScalars.first { $0.properties.isAlphabetic }
+                                    .map { (0x0590...0x08FF).contains($0.value) } ?? false
+                                Text(verbatim: text)
+                                    .multilineTextAlignment(rtl ? .trailing : .leading)
+                                    .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
+                            }
+                        }
+                        Divider()
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(Text(verbatim: title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if day["done"].bool {
+                        Button("Unmark") {
+                            ctx.act("rows.delete", [:], day["row"].string)
+                            dismiss()
+                        }
+                    } else {
+                        Button("Mark as read") {
+                            ctx.act("rows.add", [ctx.block["field"].string: day["date"].string], nil)
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("pg-mark-read")
+                    }
+                }
+            }
+        }
+        .task {
+            if let got = await ctx.ask("block.query", ["date": day["date"].string], ctx.data["reads"].string, false) {
+                section = got
+            }
+        }
+    }
+}
+
 /// A square per day, filled when it is done; a tap marks or unmarks it.
 struct PlayDayMarks: View {
     let ctx: PlayBlockContext
     @State private var expanded: Bool?
     @State private var explaining = false
+    /// a day whose section is open to read and mark (a reading's marks)
+    @State private var reading: PlayValue?
 
     private static let iso: DateFormatter = {
         let f = DateFormatter()
@@ -572,6 +967,9 @@ struct PlayDayMarks: View {
                     } message: {
                         Text(verbatim: ctx.data["info"].string)
                     }
+                    .sheet(item: Binding(get: { reading.map { PlayEditing(item: $0) } }, set: { reading = $0?.item })) { r in
+                        PlayDayReadingSheet(ctx: ctx, day: r.item)
+                    }
             }
             if open {
                 VStack(spacing: 4) {
@@ -602,7 +1000,9 @@ struct PlayDayMarks: View {
         let dayNum = String(Int(date.suffix(2)) ?? 0)
         let firstOfMonth = date.hasSuffix("-01")
         Button {
-            if done, !d["row"].string.isEmpty {
+            if !ctx.data["reads"].string.isEmpty {
+                reading = d                               // that day's section: read it, then mark it
+            } else if done, !d["row"].string.isEmpty {
                 ctx.act("rows.delete", [:], d["row"].string)
             } else {
                 ctx.act("rows.add", [ctx.block["field"].string: date], nil)
@@ -616,7 +1016,8 @@ struct PlayDayMarks: View {
             }
             .foregroundColor(done ? .white : .primary)
             .frame(maxWidth: .infinity).frame(height: 34)
-            .background(RoundedRectangle(cornerRadius: 6).fill(done ? Color.accentColor : Color(.systemGray5)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(
+                done ? (d["late"].bool ? Color.orange.opacity(0.8) : Color.accentColor) : Color(.systemGray5)))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: date == today ? 2 : 0))
         }
         .buttonStyle(.plain)
@@ -715,6 +1116,8 @@ struct PlayCards: View {
     @State private var confirming: (action: String, id: String, title: String, count: Int)?
     /// the item whose settings are being edited (a card's Edit)
     @State private var editing: PlayValue?
+    /// the item whose options are shown, sorted by what they are for (More / ⋯)
+    @State private var options: PlayValue?
     /// an item's detail list, read on demand
     @State private var detail: PlayDetail?
     /// Account's "group shared to-dos by person" (DEVQA Q65), followed as it changes
@@ -731,7 +1134,7 @@ struct PlayCards: View {
         case "counter.subtract": return "-1"
         case "plan.unapply": return "Remove"
         case "assignment.toggle": return "Done"
-        case "counter.cashout": return "Mark all as paid"
+        case "counter.cashout": return "Cash out"
         case "ranker.open": return "Open"
         case "todo.toggle": return "Done"
         case "todo.to_event": return "To calendar"
@@ -768,6 +1171,8 @@ struct PlayCards: View {
         let id: String
         let label: String
         let run: () -> Void
+        /// what its explanation and group are filed under (ctx.data["help"])
+        var key: String = ""
     }
 
     /// A card shows at most this many buttons; past it the first two actions
@@ -785,7 +1190,7 @@ struct PlayCards: View {
     /// The item's buttons in order: its actions, Edit, then its detail lists.
     private func buttons(_ item: PlayValue, _ actions: [String]) -> [CardButton] {
         var out = actions.map { a in
-            CardButton(id: "pg-card-\(a)", label: label(a, item)) {
+            CardButton(id: "pg-card-\(a)", label: label(a, item), run: {
                 if PlayCards.confirmFirst.contains(a) {
                     confirming = (a, item["id"].string, item["title"].string,
                                   Int(item[Self.countKey[a] ?? ""].number ?? 0))
@@ -794,15 +1199,14 @@ struct PlayCards: View {
                     let state = ["timer.toggle": "running", "tag.mode": "on"][a]
                     ctx.act(a, state.map { [$0: item[$0].bool] } ?? [:], item["id"].string)
                 }
-            }
+            }, key: a)
         }
         if !ctx.data["edit"].isNull {
-            out.append(CardButton(id: "pg-card-edit", label: "Edit") { editing = item })
+            out.append(CardButton(id: "pg-card-edit", label: "Edit", run: { editing = item }, key: "edit"))
         }
         for d in ctx.data["details"].array {
-            out.append(CardButton(id: "pg-card-detail-\(d["name"].string)", label: d["label"].string) {
-                openDetail(item, d["name"].string)
-            })
+            out.append(CardButton(id: "pg-card-detail-\(d["name"].string)", label: d["label"].string,
+                                  run: { openDetail(item, d["name"].string) }, key: "detail:" + d["name"].string))
         }
         return out
     }
@@ -888,7 +1292,31 @@ struct PlayCards: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("pg-cards-clear")
             }
-            if !fkey.isEmpty && !ctx.data["items"].array.isEmpty {
+            if ctx.block["compact"].bool && (!fkey.isEmpty || !sorts.isEmpty) && !ctx.data["items"].array.isEmpty {
+                HStack {
+                    Spacer()
+                    Menu {
+                        if !sorts.isEmpty {
+                            Picker("Order", selection: $order) {
+                                Text("As listed").tag("")
+                                ForEach(sorts, id: \.self) { k in
+                                    Text(verbatim: keys.first(where: { $0["key"].string == k })?["label"].string ?? k).tag(k)
+                                }
+                            }
+                        }
+                        if !fkey.isEmpty {
+                            Picker("Show", selection: $picked) {
+                                Text("All").tag("")
+                                ForEach(Self.values(ctx.data["items"].array, fkey), id: \.self) { Text(verbatim: $0).tag($0) }
+                                Text("None").tag(Self.none)
+                            }
+                        }
+                    } label: {
+                        Label("Sort & filter", systemImage: "line.3.horizontal.decrease.circle").font(.footnote)
+                    }
+                    .accessibilityIdentifier("pg-cards-sort-filter")
+                }
+            } else if !fkey.isEmpty && !ctx.data["items"].array.isEmpty {
                 Picker("Show", selection: $picked) {
                     Text("All").tag("")
                     ForEach(Self.values(ctx.data["items"].array, fkey), id: \.self) { Text(verbatim: $0).tag($0) }
@@ -899,7 +1327,7 @@ struct PlayCards: View {
             }
             if items.isEmpty {
                 Text("Nothing here yet.").foregroundColor(.secondary)
-            } else if !sorts.isEmpty {
+            } else if !sorts.isEmpty && !ctx.block["compact"].bool {
                 Picker("Order", selection: $order) {
                     Text("As listed").tag("")
                     ForEach(sorts, id: \.self) { k in
@@ -919,6 +1347,9 @@ struct PlayCards: View {
                     .accessibilityIdentifier("pg-cards-section")
             }
             ForEach(Array(group.1.enumerated()), id: \.offset) { _, item in
+                if ctx.block["compact"].bool {
+                    compactRow(item, keys: keys, actions: actions)
+                } else {
                 TimelineView(.periodic(from: .now, by: 1)) { tl in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: item["title"].string).font(.headline)
@@ -953,13 +1384,10 @@ struct PlayCards: View {
                                     }
                                 }
                                 if !split.1.isEmpty {
-                                    // a crowded card (a counter's eleven buttons): the rest under More
-                                    Menu {
-                                        ForEach(split.1) { b in
-                                            Button(action: b.run) { Text(verbatim: b.label) }
-                                                .accessibilityIdentifier(b.id)
-                                        }
-                                    } label: { Text("More") }
+                                    // a crowded card: the rest under More, sorted by what each is for
+                                    Button { options = item } label: {
+                                        Text("More").font(.body.weight(.semibold)).frame(minWidth: 56, minHeight: 40)
+                                    }
                                     .buttonStyle(.bordered)
                                     .accessibilityIdentifier("pg-card-more")
                                 }
@@ -976,6 +1404,7 @@ struct PlayCards: View {
                             RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 4).padding(.vertical, 6)
                         }
                     }
+                }
                 }
             }
             }
@@ -998,6 +1427,78 @@ struct PlayCards: View {
             PlayEditSheet(ctx: ctx, item: e.item, settings: ctx.data["edit"])
         }
         .sheet(item: $detail) { d in PlayDetailSheet(detail: d, ctx: ctx) }
+        .sheet(item: Binding(get: { options.map { PlayEditing(item: $0) } }, set: { options = $0?.item })) { o in
+            PlayOptionsSheet(title: o.item["title"].string,
+                             groups: grouped(buttons(o.item, actions).filter { !PlayCards.tickKeys.contains($0.key) }))
+        }
+    }
+
+    /// actions a compact row draws as its tick (spec.TICK_ACTIONS)
+    static let tickKeys: Set<String> = ["todo.toggle", "assignment.toggle", "subtask.toggle"]
+
+    /// options sorted into the server's groups, each with its sentence
+    private func grouped(_ all: [CardButton]) -> [(String, [(CardButton, String)])] {
+        let help = ctx.data["help"]
+        let order = ctx.data["groups"].array.map(\.string) + ["More"]
+        var groups: [String: [(CardButton, String)]] = [:]
+        for b in all {
+            let g = help[b.key]["group"].string.isEmpty ? "More" : help[b.key]["group"].string
+            groups[g, default: []].append((b, help[b.key]["help"].string))
+        }
+        return groups.keys.sorted { (order.firstIndex(of: $0) ?? 99) < (order.firstIndex(of: $1) ?? 99) }
+            .map { ($0, groups[$0] ?? []) }
+    }
+
+    /// One line: the tick, the title and a chip per value it has, and ⋯ for the rest
+    @ViewBuilder
+    private func compactRow(_ item: PlayValue, keys: [PlayValue], actions: [String]) -> some View {
+        let all = item["id"].string.isEmpty ? [] : buttons(item, actions)
+        let tick = all.first { PlayCards.tickKeys.contains($0.key) }
+        HStack(alignment: .top, spacing: 10) {
+            if let tick {
+                Button(action: tick.run) {
+                    Image(systemName: item["completed"].bool ? "checkmark.circle.fill" : "circle")
+                        .font(.title3).foregroundColor(item["completed"].bool ? .green : .secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item["completed"].bool ? "Mark open" : "Tick done")
+                .accessibilityIdentifier(tick.id)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: item["title"].string)
+                    .strikethrough(item["completed"].bool)
+                    .foregroundColor(item["completed"].bool ? .secondary : .primary)
+                let chips = keys.filter { k in
+                    let v = item[k["key"].string]
+                    let shown = PlayFormat.value(k["kind"].string, v, item: item)
+                    return !shown.isEmpty && shown != "0" && !(k["key"].string == "quantity" && shown == "1")
+                }
+                if !chips.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(Array(chips.enumerated()), id: \.offset) { _, k in
+                            Text(verbatim: PlayFormat.value(k["kind"].string, item[k["key"].string], item: item))
+                                .font(.caption2)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                                .foregroundColor(k["kind"].string == "due"
+                                                 ? (PlayFormat.due(item[k["key"].string].string) ?? .secondary) : .secondary)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 4)
+            if all.contains(where: { !PlayCards.tickKeys.contains($0.key) }) {
+                Button { options = item } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.bold)).frame(width: 36, height: 30)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("More for \(item["title"].string)")
+                .accessibilityIdentifier("pg-card-more")
+            }
+        }
+        .padding(.vertical, 6)
+        .id("item-\(item["id"].string)")
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     /// the question asked first; a delete names the item (plain text, never markup)
@@ -1015,7 +1516,7 @@ struct PlayCards: View {
         }
         if c.action == "counter.reset" {
             return "Discard all \(c.count) press\(c.count == 1 ? "" : "es") of \u{201C}\(c.title)\u{201D}? "
-                + "No payment is logged; Mark all as paid keeps a record."
+                + "No payment is logged; Cash out keeps a record."
         }
         return c.action == "counter.cashout" ? "Mark everything owed on this counter as paid?"
             : "Take these events off the calendar?"
@@ -1027,7 +1528,7 @@ struct PlayCards: View {
         if c.action == "counter.reset" { return "Discard" }
         if c.action == "device.revoke" { return "Revoke" }
         if c.action == "course.clear_completed" || c.action == "todo.clear_completed" { return "Delete them" }
-        return c.action == "counter.cashout" ? "Mark as paid" : "Remove"
+        return c.action == "counter.cashout" ? "Cash out" : "Remove"
     }
 
     /// spec.CONFIRM_ACTIONS: asked first (they take something off the calendar, settle money, or delete)

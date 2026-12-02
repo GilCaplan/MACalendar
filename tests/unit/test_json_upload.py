@@ -63,7 +63,7 @@ def test_a_file_as_an_upload_field_works_too(client):
     (dict(EVENT, date="03/12/2026"), "date"),
     (dict(EVENT, start_time="25:00"), "start_time"),
     (dict(EVENT, end_time="12:00"), "end_time"),
-    (dict(EVENT, colour="#fff"), "unknown field"),
+    (dict(EVENT, colour="#fff"), "color"),                    # read as color, and #fff is not #RRGGBB
     (dict(EVENT, reminder_minutes=True), "reminder_minutes"),
     (dict(EVENT, recurrence="fortnightly"), "recurrence"),
     (dict(EVENT, recur_days=["sunday"]), "recur_days"),
@@ -84,9 +84,7 @@ def test_an_error_never_echoes_what_the_item_held(client):
 
 
 @pytest.mark.parametrize("doc, code", [
-    ([EVENT], 400),                                           # not an object
     ({"version": 2, "events": [EVENT]}, 400),
-    ({"events": [EVENT], "extra": 1}, 400),
     ({"events": EVENT}, 400),                                 # not a list
     ({"todos": [TODO] * (schema.MAX_ITEMS + 1)}, 400),
 ])
@@ -165,3 +163,12 @@ def test_the_phone_reloads_its_calendar_after_an_upload_that_added_something():
     body = body[:body.index("\n    }\n")]
     assert "if created > 0 { requestRefresh() }" in body
     assert '"instances"' in body
+
+
+def test_a_plain_list_and_an_extra_key_are_taken_and_named_back(client):
+    """2026-12-03: these were refused as a whole; now a list is read as items
+    and an extra key is left out and named in the answer."""
+    got = _up(client, [dict(EVENT, title="From a list")]).get_json()
+    assert got["created"] == 1
+    got = _up(client, {"events": [dict(EVENT, title="With extra")], "extra": 1}).get_json()
+    assert got["created"] == 1 and got["ignored_fields"] == ["extra"]

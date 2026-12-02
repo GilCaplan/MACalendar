@@ -61,6 +61,11 @@ class Ctx:
     #: `ask_any(action, values, row_id, record_set=...)`: the panel's own door,
     #: for a block that also changes ANOTHER set (a grid editing its rows)
     ask_any: Callable[..., dict | None] | None = None
+    #: `reading_plan(block_id, body=None)`: a reading's plan read (no body) or
+    #: saved, through its one fixed route (TabPanel.reading_plan); raises TabError
+    reading_plan: Callable[..., dict] | None = None
+    #: `library_search(words)`: books in the hub's library (GET /library), for a plan's Add a book
+    library_search: Callable[[str], list] | None = None
 
     def __post_init__(self):
         fields = (self.tab.get("sets") or {}).get(self.record_set, []) if self.record_set \
@@ -77,7 +82,8 @@ class Ctx:
         def ask_in_set(a, v=None, r=None, **kw):
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
-                   ask_any=self.ask_any or ask,
+                   ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
+                   library_search=self.library_search,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
 
@@ -222,9 +228,105 @@ class ColourInput(QWidget):
         self.custom.setStyleSheet(f"border-left: 14px solid {self._value};" if custom else "")
 
 
+class ChipsInput(QWidget):
+    """Choices as a row of toggle chips: one picked (`many` False) or several.
+    Its value is the picked value, or the picked values joined by commas."""
+
+    def __init__(self, choices: list, labels: dict | None = None, many: bool = False, extra: bool = False):
+        super().__init__()
+        from PyQt6.QtWidgets import QHBoxLayout as _H
+        from PyQt6.QtWidgets import QVBoxLayout as _V
+        self.many = many
+        outer = _V(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = _H()
+        row.setSpacing(4)
+        self.chips: dict[str, QPushButton] = {}
+        for c in choices:
+            b = QPushButton(str((labels or {}).get(c, c)))
+            b.setObjectName(f"pg_chip_{c}")
+            b.setCheckable(True)
+            b.setStyleSheet("QPushButton { border-radius: 10px; padding: 3px 10px; }"
+                            f"QPushButton:checked {{ background: {_styles.BLUE}; color: white; }}")
+            b.clicked.connect(lambda on=False, c=c: self._tap(c, on))
+            self.chips[str(c)] = b
+            row.addWidget(b)
+        row.addStretch(1)
+        outer.addLayout(row)
+        self.new = None
+        if extra:                                      # a new tag, typed
+            self.new = QLineEdit()
+            self.new.setObjectName("pg_chip_new")
+            self.new.setPlaceholderText("A new tag")
+            outer.addWidget(self.new)
+
+    def _tap(self, c: str, on: bool):
+        if not self.many:
+            for k, b in self.chips.items():
+                b.setChecked(k == c and on)
+
+    def value(self) -> str:
+        picked = [k for k, b in self.chips.items() if b.isChecked()]
+        if self.new is not None and self.new.text().strip():
+            picked.append(self.new.text().strip())
+        return ",".join(picked) if self.many else (picked[0] if picked else "")
+
+    def set_value(self, value) -> None:
+        want = {v.strip() for v in str(value or "").split(",")} if self.many else {str(value or "")}
+        for k, b in self.chips.items():
+            b.setChecked(k in want)
+
+
+class DueInput(QWidget):
+    """When a task is due: quick picks (Today, Tomorrow, This weekend, Next
+    week), or Pick a day... with a date. Its value is the pick or YYYY-MM-DD."""
+
+    def __init__(self, choices: list, labels: dict):
+        super().__init__()
+        from PyQt6.QtCore import QDate
+        from PyQt6.QtWidgets import QDateEdit
+        from PyQt6.QtWidgets import QHBoxLayout as _H
+        lay = _H(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.chips = ChipsInput([*choices, "date"], {**labels, "date": "Pick a day…"})
+        lay.addWidget(self.chips, 1)
+        self.date = QDateEdit(QDate.currentDate())
+        self.date.setObjectName("pg_due_date")
+        self.date.setCalendarPopup(True)
+        self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date.setVisible(False)
+        lay.addWidget(self.date)
+        self.chips.chips["date"].toggled.connect(self.date.setVisible)
+        self.chips.set_value("none" if "none" in choices else "")
+
+    def value(self) -> str:
+        v = self.chips.value()
+        if v == "date":
+            return self.date.date().toString("yyyy-MM-dd")
+        return "" if v == "none" else v
+
+    def set_value(self, value) -> None:
+        v = str(value or "")
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+            from PyQt6.QtCore import QDate
+            self.chips.set_value("date")
+            self.date.setDate(QDate.fromString(v, "yyyy-MM-dd"))
+            self.date.setVisible(True)
+        else:
+            self.chips.set_value(v or "none")
+
+
 def field_input(f: dict) -> QWidget:
     """One input for a field of the tab, by its type."""
     t = f.get("type", "text")
+    if t == "due":
+        return DueInput([str(c) for c in f.get("choices") or []], f.get("choice_labels") or {})
+    if t == "tags":
+        return ChipsInput([str(o) for o in f.get("options") or []], many=True, extra=True)
+    if t == "choice" and f.get("choice_labels") and len(f.get("choices") or []) <= 5:
+        box = ChipsInput([str(c) for c in f["choices"]], f["choice_labels"])     # a few: tap one
+        box.set_value(str(f["choices"][0]))
+        return box
     if t == "colour":
         return ColourInput(f.get("presets") or None)
     if t == "bool":
@@ -264,6 +366,8 @@ def field_input(f: dict) -> QWidget:
 
 
 def input_value(w: QWidget):
+    if isinstance(w, (ChipsInput, DueInput)):
+        return w.value()
     if isinstance(w, ColourInput):
         return w.value()
     if isinstance(w, QCheckBox):
@@ -274,7 +378,9 @@ def input_value(w: QWidget):
 
 
 def set_input(w: QWidget, value) -> None:
-    if isinstance(w, ColourInput):
+    if isinstance(w, (ChipsInput, DueInput)):
+        w.set_value(value)
+    elif isinstance(w, ColourInput):
         w.set_value(value)
     elif isinstance(w, QCheckBox):
         w.setChecked(bool(value))
@@ -388,6 +494,21 @@ class Create(BlockView):
         self.dialog = dlg                       # tests reach the open dialog through this
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.ctx.act(option["action"], dlg.values())
+
+
+@block("segments")
+class Segments(BlockView):
+    """A switch between groups of blocks. The tab panel draws the working one
+    (`TabPanel._switch_row`, which shows and hides the blocks); this draws its
+    options, for a preview with no panel around it."""
+
+    def build(self):
+        row = QHBoxLayout()
+        for o in self.spec.get("options") or []:
+            b = QPushButton(str(o.get("label") or ""))
+            b.setEnabled(False)
+            row.addWidget(b, 1)
+        self.lay.addLayout(row)
 
 
 @block("button")
@@ -507,25 +628,26 @@ class List(BlockView):
             self.ctx.act("rows.update", dlg.values(), item.get("id"))
 
 
-#: how big a reading's text can be made (Aa > Larger / Smaller), as a scale of the app's size
-READING_SCALES = (0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.4)
+#: a reading's zoom, continuous (the magnifier's slider), as a share of the app's size
+ZOOM_MIN, ZOOM_MAX = 0.7, 3.0
 #: the language name shown for a code in a reading's menu
 LANG_NAMES = {"en": "English", "he": "Hebrew", "ar": "Arabic", "fr": "French", "es": "Spanish", "de": "German"}
 
 
 def reading_prefs() -> dict:
-    """This computer's choice for every reading: size step, which side(s), layout."""
+    """This computer's choice for every reading: zoom, which side(s) it
+    applies to, which side(s) are shown, and the layout."""
     from PyQt6.QtCore import QSettings
     q = QSettings("MACalendar", "reading")
     try:
-        step = int(q.value("step", 1))
+        zoom = float(q.value("zoom", 1.0))
     except (TypeError, ValueError):
-        step = 1
-    show = str(q.value("show", "both"))
-    layout = str(q.value("layout", "auto"))
-    return {"step": max(0, min(step, len(READING_SCALES) - 1)),
-            "show": show if show in ("both", "left", "right") else "both",
-            "layout": layout if layout in ("auto", "side", "stack") else "auto"}
+        zoom = 1.0
+    pick = {k: str(q.value(k, d)) for k, d in (("zoom_on", "both"), ("show", "both"), ("layout", "auto"))}
+    return {"zoom": max(ZOOM_MIN, min(zoom, ZOOM_MAX)),
+            "zoom_on": pick["zoom_on"] if pick["zoom_on"] in ("both", "left", "right") else "both",
+            "show": pick["show"] if pick["show"] in ("both", "left", "right") else "both",
+            "layout": pick["layout"] if pick["layout"] in ("auto", "side", "stack") else "auto"}
 
 
 def save_reading_prefs(prefs: dict) -> None:
@@ -537,14 +659,14 @@ def save_reading_prefs(prefs: dict) -> None:
 
 @block("text_pair")
 class TextPair(BlockView):
-    """Today's section, each passage's two texts. Aa (top right) makes the
-    text larger or smaller, shows both languages or one, and lays them side
+    """Today's section, each passage's two texts. The magnifier (top right)
+    zooms the text on a continuous scale, on both languages or one, shows both languages or one, and lays them side
     by side or one above the other; Auto goes one above the other once the
     text is large or the window narrow. The texts wrap to the window's width,
     so they never run into each other. The choice is this computer's."""
 
     def build(self):
-        from PyQt6.QtWidgets import QMenu, QToolButton
+        from PyQt6.QtWidgets import QMenu, QSlider, QToolButton, QWidgetAction
         items = self.data.get("items") or []
         total, first = self.data.get("total", 0), self.data.get("index", 0)
         where = self.data.get("heading") or (
@@ -557,27 +679,46 @@ class TextPair(BlockView):
         top.addWidget(head, 1)
         self.size_btn = QToolButton()
         self.size_btn.setObjectName("pg_pair_size")
-        self.size_btn.setText("Aa")
-        self.size_btn.setToolTip("Text size, which language, and layout")
+        from assistant.calendar_ui import icons
+        self.size_btn.setIcon(icons.icon("search", self.ctx.muted, 18))   # a magnifier, drawn
+        self.size_btn.setText("Zoom")
+        self.size_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.size_btn.setToolTip("Text size, which language it applies to, and layout")
         self.size_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.size_btn)
         left, right = self.spec.get("left"), self.spec.get("right")
-        self._acts = {}
-        for name, slot in (("Larger", lambda: self._step(1)), ("Smaller", lambda: self._step(-1)),
-                           ("Normal size", lambda: self._set(step=1))):
-            self._acts[name] = menu.addAction(name, slot)
-        menu.addSeparator()
-        for name, show in ((f"{LANG_NAMES.get(left, left)} and {LANG_NAMES.get(right, right)}", "both"),
-                           (f"{LANG_NAMES.get(left, left)} only", "left"),
-                           (f"{LANG_NAMES.get(right, right)} only", "right")):
-            self._acts["show:" + show] = menu.addAction(name, lambda s=show: self._set(show=s))
-        menu.addSeparator()
-        for name, lay in (("Layout: automatic", "auto"), ("Side by side", "side"), ("One above the other", "stack")):
+        ln, rn = LANG_NAMES.get(left, left), LANG_NAMES.get(right, right)
+        menu.addSection("Text size")
+        self.zoom = QSlider(Qt.Orientation.Horizontal)
+        self.zoom.setObjectName("pg_pair_zoom")
+        self.zoom.setRange(int(ZOOM_MIN * 100), int(ZOOM_MAX * 100))
+        self.zoom.setValue(int(reading_prefs()["zoom"] * 100))
+        self.zoom.setMinimumWidth(200)
+        self.zoom.valueChanged.connect(lambda v: self._set(zoom=v / 100))
+        holder = QWidgetAction(menu)
+        holder.setDefaultWidget(self.zoom)
+        menu.addAction(holder)
+        self._acts = {"normal": menu.addAction("Normal size", lambda: self.zoom.setValue(100))}
+        menu.addSection("Size applies to")
+        for name, on in (("Both", "both"), (ln, "left"), (rn, "right")):
+            self._acts["zoom_on:" + on] = menu.addAction(name, lambda v=on: self._set(zoom_on=v))
+        menu.addSection("Show")
+        for name, show in ((f"{ln} and {rn}", "both"), (f"{ln} only", "left"), (f"{rn} only", "right")):
+            self._acts["show:" + show] = menu.addAction(name, lambda v=show: self._set(show=v))
+        menu.addSection("Layout")
+        for name, lay in (("Automatic", "auto"), ("Side by side", "side"), ("One above the other", "stack")):
             self._acts["layout:" + lay] = menu.addAction(name, lambda v=lay: self._set(layout=v))
         for k, act in self._acts.items():
             if ":" in k:
                 act.setCheckable(True)
         self.size_btn.setMenu(menu)
+        if self.spec.get("source") == "corpus" and self.ctx.reading_plan is not None:
+            plan = QToolButton()
+            plan.setObjectName("pg_pair_plan")
+            plan.setText("Plan")
+            plan.setToolTip("Which books, in what order, from which chapter, from when")
+            plan.clicked.connect(lambda _=False: self.edit_plan())
+            top.addWidget(plan)
         top.addWidget(self.size_btn)
         self.lay.addLayout(top)
         self.body = QWidget()
@@ -587,23 +728,50 @@ class TextPair(BlockView):
         self._items = items
         self._draw_texts()
 
-    def _step(self, d: int):
-        self._set(step=reading_prefs()["step"] + d)
+    def edit_plan(self):
+        """The plan of this reading, changed in its dialog and saved on the hub."""
+        from PyQt6.QtWidgets import QMessageBox
+
+        from assistant.playground.client import TabError
+        bid = str(self.spec.get("id") or "")
+        try:
+            plan = self.ctx.reading_plan(bid)
+        except TabError as e:
+            QMessageBox.information(self, "Reading plan", str(e))
+            return
+
+        dlg = ReadingPlanDialog(plan, self._library, self)
+        self.dialog = dlg                       # tests reach the open dialog through this
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.body()["works"]:
+            try:
+                self.ctx.reading_plan(bid, dlg.body())
+            except TabError as e:
+                QMessageBox.information(self, "Reading plan", str(e))
+
+    def _library(self, q: str) -> list:
+        """Books in the hub's library matching `q` (its fixed search route)."""
+        from assistant.playground.client import TabError
+        if not q or self.ctx.library_search is None:
+            return []
+        try:
+            return self.ctx.library_search(q)
+        except TabError:
+            return []
 
     def _set(self, **change):
         prefs = {**reading_prefs(), **change}
-        prefs["step"] = max(0, min(int(prefs["step"]), len(READING_SCALES) - 1))
+        prefs["zoom"] = max(ZOOM_MIN, min(float(prefs["zoom"]), ZOOM_MAX))
         save_reading_prefs(prefs)
         self._draw_texts()
 
     def stacked(self, prefs: dict | None = None) -> bool:
         prefs = prefs or reading_prefs()
-        if prefs["show"] != "both" or prefs["layout"] == "stack":
-            return prefs["show"] == "both"
-        if prefs["layout"] == "side":
+        if prefs["show"] != "both":
             return False
+        if prefs["layout"] != "auto":
+            return prefs["layout"] == "stack"
         # automatic: one above the other once the text is large or the window narrow
-        return READING_SCALES[prefs["step"]] >= 1.5 or 0 < self.width() < 520
+        return prefs["zoom"] >= 1.5 or 0 < self.width() < 520
 
     def _draw_texts(self):
         while self.body_lay.count():
@@ -616,10 +784,12 @@ class TextPair(BlockView):
             if ":" in k:
                 kind, v = k.split(":", 1)
                 act.setChecked(prefs[kind] == v)
-        self._acts["Larger"].setEnabled(prefs["step"] < len(READING_SCALES) - 1)
-        self._acts["Smaller"].setEnabled(prefs["step"] > 0)
-        size = round(self.font().pointSizeF() * READING_SCALES[prefs["step"]], 1)
+        base = self.font().pointSizeF()
         left, right = self.spec.get("left"), self.spec.get("right")
+
+        def size_of(key):                            # zoomed, or normal on the side it does not apply to
+            on = prefs["zoom_on"] == "both" or (prefs["zoom_on"] == "left") == (key == left)
+            return round(base * (prefs["zoom"] if on else 1.0), 1)
         keys = [left, right] if prefs["show"] == "both" else [left] if prefs["show"] == "left" else [right]
         stacked = self.stacked(prefs)
         self._stacked_now = stacked
@@ -634,7 +804,7 @@ class TextPair(BlockView):
                 lab.setObjectName("pg_pair_text")
                 lab.setAlignment(Qt.AlignmentFlag.AlignTop | (Qt.AlignmentFlag.AlignRight if _rtl(text)
                                                               else Qt.AlignmentFlag.AlignLeft))
-                lab.setStyleSheet(f"font-size: {size}pt;")
+                lab.setStyleSheet(f"font-size: {size_of(key)}pt;")
                 row.addWidget(lab, 1)
             self.body_lay.addWidget(box)
 
@@ -644,6 +814,112 @@ class TextPair(BlockView):
         if getattr(self, "_items", None) and reading_prefs()["layout"] == "auto" \
                 and self.stacked() != getattr(self, "_stacked_now", None):
             self._draw_texts()
+
+
+class ReadingPlanDialog(QDialog):
+    """A reading's plan: the books in order (the first read now; up, down,
+    remove; a new one found in the library), the chapter to carry on from, and
+    the day it starts."""
+
+    def __init__(self, plan: dict, search: Callable[[str], list], parent=None) -> None:
+        super().__init__(parent)
+        from PyQt6.QtCore import QDate
+        from PyQt6.QtWidgets import QDateEdit, QListWidget
+        self.setWindowTitle("Reading plan")
+        self._search = search
+        lay = QVBoxLayout(self)
+        lay.addWidget(plain("Books, in order: the first is read now; each next one starts when it ends."))
+        self.works = QListWidget()
+        self.works.setObjectName("pg_plan_works")
+        for w in plan.get("works") or []:
+            self._add(w)
+        lay.addWidget(self.works)
+        row = QHBoxLayout()
+        for text, name, do in (("Up", "pg_plan_up", lambda: self._move(-1)), ("Down", "pg_plan_down", lambda: self._move(1)),
+                               ("Remove", "pg_plan_remove", self._remove)):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.clicked.connect(lambda _=False, do=do: do())
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        find = QHBoxLayout()
+        self.query = QLineEdit()
+        self.query.setObjectName("pg_plan_query")
+        self.query.setPlaceholderText("Add a book: search, e.g. Shekalim or שקלים")
+        self.query.returnPressed.connect(self._find)
+        find.addWidget(self.query)
+        go = QPushButton("Search")
+        go.clicked.connect(lambda _=False: self._find())
+        find.addWidget(go)
+        lay.addLayout(find)
+        self.found = QListWidget()
+        self.found.setObjectName("pg_plan_found")
+        self.found.setMaximumHeight(140)
+        self.found.itemDoubleClicked.connect(lambda it: (self._add(it.data(Qt.ItemDataRole.UserRole)), self.found.clear()))
+        lay.addWidget(self.found)
+        form = QFormLayout()
+        self.begin = QComboBox()
+        self.begin.setObjectName("pg_plan_begin")
+        self.begin.addItem("The first chapter", "")
+        for c in plan.get("chapters") or []:
+            self.begin.addItem(f"Chapter {c}", str(c))
+        self.begin.setCurrentIndex(max(self.begin.findData(str(plan.get("begin") or "")), 0))
+        form.addRow("Carry on from", self.begin)
+        self.when = QComboBox()
+        self.when.setObjectName("pg_plan_when")
+        for text, v in ((f"As set ({plan.get('start') or 'none'})", "keep"), ("Today", "today"),
+                        ("Tomorrow", "tomorrow"), ("On a day...", "date")):
+            self.when.addItem(text, v)
+        self.day = QDateEdit(QDate.currentDate())
+        self.day.setCalendarPopup(True)
+        self.day.setEnabled(False)
+        self.when.currentIndexChanged.connect(lambda _i: self.day.setEnabled(self.when.currentData() == "date"))
+        form.addRow("Starting", self.when)
+        form.addRow("", self.day)
+        lay.addLayout(form)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def _add(self, w: dict):
+        from PyQt6.QtWidgets import QListWidgetItem
+        it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
+        it.setData(Qt.ItemDataRole.UserRole, {"name": w.get("name"), "he": w.get("he", "")})
+        self.works.addItem(it)
+
+    def _move(self, d: int):
+        i = self.works.currentRow()
+        if 0 <= i + d < self.works.count() and i >= 0:
+            it = self.works.takeItem(i)
+            self.works.insertItem(i + d, it)
+            self.works.setCurrentRow(i + d)
+
+    def _remove(self):
+        if self.works.currentRow() >= 0:
+            self.works.takeItem(self.works.currentRow())
+
+    def _find(self):
+        from PyQt6.QtWidgets import QListWidgetItem
+        self.found.clear()
+        for w in self._search(self.query.text().strip())[:15]:
+            it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
+            it.setData(Qt.ItemDataRole.UserRole, w)
+            self.found.addItem(it)
+
+    def body(self) -> dict:
+        import datetime
+        works = [self.works.item(i).data(Qt.ItemDataRole.UserRole)["name"] for i in range(self.works.count())]
+        out = {"works": works, "begin": self.begin.currentData() or ""}
+        when, today = self.when.currentData(), datetime.date.today()
+        if when == "today":
+            out["start"] = today.isoformat()
+        elif when == "tomorrow":
+            out["start"] = (today + datetime.timedelta(days=1)).isoformat()
+        elif when == "date":
+            out["start"] = self.day.date().toString("yyyy-MM-dd")
+        return out
 
 
 def _rtl(text: str) -> bool:
@@ -718,9 +994,11 @@ class DayMarks(BlockView):
             b.setToolTip(day.strftime("%A %d %B") + (" - done" if d.get("done") else ""))
             ring = f"border: 2px solid {accent};" if d["date"] == self.data.get("today") else "border: none;"
             colour = "color: white;" if d.get("done") else ""
-            b.setStyleSheet(f"background: {accent if d.get('done') else empty}; border-radius: 5px; "
-                            f"font-size: 11px; {colour} {ring}")
-            b.clicked.connect(lambda _=False, d=d: self._toggle(d))
+            fill = (LATE if d.get("late") else accent) if d.get("done") else empty   # caught up later: amber
+            b.setStyleSheet(f"background: {fill}; border-radius: 5px; font-size: 11px; {colour} {ring}")
+            if d.get("late"):
+                b.setToolTip(b.toolTip() + " (read late)")
+            b.clicked.connect(lambda _=False, d=d: self._open(d) if self.data.get("reads") else self._toggle(d))
             grid.addWidget(b, 1 + k // 7, k % 7)
         row = QHBoxLayout()
         row.addWidget(self.grid_box)
@@ -736,6 +1014,45 @@ class DayMarks(BlockView):
             self.ctx.act("rows.delete", None, d["row"])
         else:
             self.ctx.act("rows.add", {self.spec.get("field"): d["date"]})
+
+    def _open(self, d: dict):
+        """A day of a reading: its section to read, then Mark as read (or Unmark)."""
+        import datetime
+
+        from PyQt6.QtWidgets import QScrollArea
+        got = self.ctx.ask("block.query", {"date": d["date"]}, str(self.data.get("reads"))) if self.ctx.ask else None
+        dlg = QDialog(self)
+        dlg.setWindowTitle(datetime.date.fromisoformat(d["date"]).strftime("%A %d %B"))
+        lay = QVBoxLayout(dlg)
+        head = plain(str((got or {}).get("heading") or ""))
+        head.setStyleSheet(f"color: {self.ctx.muted};")
+        lay.addWidget(head)
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        for item in (got or {}).get("items") or []:
+            for text in (item.get("data") or {}).values():
+                lab = plain(str(text or ""))
+                lab.setObjectName("pg_day_text")
+                lab.setAlignment(Qt.AlignmentFlag.AlignRight if _rtl(str(text or "")) else Qt.AlignmentFlag.AlignLeft)
+                bl.addWidget(lab)
+        scroll = QScrollArea()
+        scroll.setWidget(body)
+        scroll.setWidgetResizable(True)
+        scroll.setMinimumSize(520, 360)
+        lay.addWidget(scroll)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        mark = bb.addButton("Unmark" if d.get("done") else "Mark as read", QDialogButtonBox.ButtonRole.AcceptRole)
+        mark.setObjectName("pg_mark_read")
+        bb.rejected.connect(dlg.reject)
+        bb.accepted.connect(dlg.accept)
+        lay.addWidget(bb)
+        self.dialog = dlg                       # tests reach the open dialog through this
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._toggle(d)
+
+
+#: a day marked after it had passed (a missed reading caught up)
+LATE = "#e0a030"
 
 
 @block("table")
@@ -805,7 +1122,7 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
 
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
-               "assignment.toggle": "Done", "counter.cashout": "Mark all as paid", "ranker.open": "Open",
+               "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
                "todo.toggle": "Done", "subtask.toggle": "Done", "device.revoke": "Revoke", "attachment.open": "Open", "todo.to_event": "To calendar", "counter.reset": "Reset count to zero",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
@@ -850,7 +1167,7 @@ def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
     if action == "counter.reset":
         n = int(count or 0)
         return (f"Discard all {n} press{'' if n == 1 else 'es'} of \u201c{title}\u201d? "
-                "No payment is logged; Mark all as paid keeps a record.")
+                "No payment is logged; Cash out keeps a record.")
     if action.endswith(".delete"):
         return f"Delete \u201c{title}\u201d? {note}".strip()
     if action == "device.revoke":
@@ -987,6 +1304,15 @@ class Cards(BlockView):
             self.lay.addWidget(empty)
             return
         sorts = [str(k) for k in self.spec.get("sorts") or []]
+        fkey = str(self.spec.get("filter") or "")
+        if self.spec.get("compact") and (sorts or fkey):
+            self.lay.addLayout(self._sort_filter_menu(sorts, fkey, keys))
+            if sorts:
+                from assistant.playground.spec import SORTS
+                items = sort_items(items, self.order, SORTS.get(str(self.spec.get("source")), {}).get(self.order, ""))
+            if fkey:
+                items = filter_items(items, fkey, self.picked)
+            sorts, fkey = [], ""
         if sorts:
             bar = QHBoxLayout()
             bar.addWidget(plain("Order:", wrap=False))
@@ -1002,7 +1328,6 @@ class Cards(BlockView):
             self.lay.addLayout(bar)
             from assistant.playground.spec import SORTS
             items = sort_items(items, self.order, SORTS.get(str(self.spec.get("source")), {}).get(self.order, ""))
-        fkey = str(self.spec.get("filter") or "")
         if fkey:
             bar = QHBoxLayout()
             values = filter_values(self.data.get("items") or [], fkey)
@@ -1058,22 +1383,14 @@ class Cards(BlockView):
                 if k.get("kind") == "duration" and item.get("running"):
                     self._live.append((val, k.get("key"), item))
             row = QHBoxLayout()
-            buttons: list[tuple[str, str, Callable]] = []         # (text, object name, what it does)
-            for a in actions:
-                state = STATE_KEY.get(a)
-                text = STATE_TEXT[a][bool(item.get(state))] if state else action_text(a)
-                values = {state: bool(item.get(state))} if state else None
-                rid, name, n = item.get("id"), str(item.get("title") or ""), item.get(COUNT_KEY.get(a, ""))
-                buttons.append((text, f"pg_card_{a}",
-                                lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n)))
-            if self.data.get("edit"):
-                buttons.append(("Edit", "pg_card_edit", lambda _=False, it=item: self._edit(it)))
-            for d in self.data.get("details") or []:
-                name = str(d.get("name") or "")
-                buttons.append((str(d.get("label") or ""), f"pg_card_detail_{name}",
-                                lambda _=False, it=item, n=name: self._detail(it, n)))
+            buttons = self._buttons(item, actions)
+            if self.spec.get("compact"):
+                self._compact_row(card, v, title, item, keys, buttons)
+                grid.addWidget(card, place, 0, 1, 2)
+                place += 2
+                continue
             shown, more = overflow(buttons, len(actions))
-            for text, obj, do in shown:
+            for text, obj, do, _key in shown:
                 b = QPushButton(text)
                 b.setObjectName(obj)
                 b.clicked.connect(do)
@@ -1082,18 +1399,7 @@ class Cards(BlockView):
                     b.setStyleSheet("font-size: 18px; font-weight: 700;")
                 row.addWidget(b)
             if more:
-                from PyQt6.QtWidgets import QMenu, QToolButton
-                tb = QToolButton()
-                tb.setText("More")
-                tb.setObjectName("pg_card_more")
-                tb.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-                menu = QMenu(tb)
-                for text, obj, do in more:
-                    act = menu.addAction(text)
-                    act.setObjectName(obj)
-                    act.triggered.connect(do)
-                tb.setMenu(menu)
-                row.addWidget(tb)
+                row.addWidget(self._more_button("More", more))
             row.addStretch(1)
             v.addLayout(row)
             grid.addWidget(card, place // 2, place % 2)
@@ -1105,11 +1411,139 @@ class Cards(BlockView):
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
 
+    def _buttons(self, item: dict, actions: list) -> list:
+        """The item's options in order: (text, object name, what it does, help key)."""
+        out = []
+        for a in actions:
+            state = STATE_KEY.get(a)
+            text = STATE_TEXT[a][bool(item.get(state))] if state else action_text(a)
+            values = {state: bool(item.get(state))} if state else None
+            rid, name, n = item.get("id"), str(item.get("title") or ""), item.get(COUNT_KEY.get(a, ""))
+            out.append((text, f"pg_card_{a}",
+                        lambda _=False, a=a, r=rid, vals=values, t=name, n=n: self._do(a, vals, r, t, n), a))
+        if self.data.get("edit"):
+            out.append(("Edit", "pg_card_edit", lambda _=False, it=item: self._edit(it), "edit"))
+        for d in self.data.get("details") or []:
+            name = str(d.get("name") or "")
+            out.append((str(d.get("label") or ""), f"pg_card_detail_{name}",
+                        lambda _=False, it=item, n=name: self._detail(it, n), "detail:" + name))
+        return out
+
+    def _more_button(self, text: str, options: list):
+        """A More: its options sorted into groups (Money, History, Manage ...),
+        each saying what it does when the pointer rests on it."""
+        from PyQt6.QtWidgets import QMenu, QToolButton
+        tb = QToolButton()
+        tb.setText(text)
+        tb.setObjectName("pg_card_more")
+        tb.setMinimumSize(64, 34)
+        tb.setStyleSheet("QToolButton { font-weight: 600; padding: 4px 12px; }")
+        tb.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(tb)
+        menu.setToolTipsVisible(True)
+        help_ = self.data.get("help") or {}
+        order = list(self.data.get("groups") or []) + ["More"]
+        grouped: dict[str, list] = {}
+        for opt in options:
+            g = str((help_.get(opt[3]) or {}).get("group") or "More")
+            grouped.setdefault(g, []).append(opt)
+        for g in sorted(grouped, key=lambda x: order.index(x) if x in order else len(order)):
+            menu.addSection(g)
+            for text, obj, do, key in grouped[g]:
+                act = menu.addAction(text)
+                act.setObjectName(obj)
+                act.setToolTip(str((help_.get(key) or {}).get("help") or ""))
+                act.triggered.connect(do)
+        tb.setMenu(menu)
+        return tb
+
+    def _compact_row(self, card, v, title, item: dict, keys: list, buttons: list):
+        """One line: a tick, the title, a chip per value it has, and ⋯ for the rest."""
+        from PyQt6.QtWidgets import QToolButton
+
+        from assistant.playground.spec import TICK_ACTIONS
+        v.removeWidget(title)
+        while v.count():                               # the key lines drawn for a full card
+            it = v.takeAt(0)
+            if it.layout() is not None:
+                _drop(it.layout())
+        line = QHBoxLayout()
+        tick = next((b for b in buttons if b[3] in TICK_ACTIONS), None)
+        if tick is not None:
+            t = QToolButton()
+            t.setObjectName(tick[1])
+            done = bool(item.get("completed"))
+            t.setText("✓" if done else "○")
+            t.setToolTip("Mark open" if done else "Tick done")
+            t.setStyleSheet("QToolButton { border: none; font-size: 18px; }")
+            t.clicked.connect(tick[2])
+            line.addWidget(t)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        text.addWidget(title)
+        title.setStyleSheet("font-weight: 500;")
+        chips = QHBoxLayout()
+        chips.setSpacing(4)
+        for k in keys:
+            raw = item.get(k.get("key"))
+            if raw in (None, "", [], 0, "0") or (k.get("key") == "quantity" and str(raw) in ("1", "")):
+                continue
+            chip = plain(fmt_value(k.get("kind", "text"), raw, item), wrap=False)
+            chip.setObjectName(f"pg_card_{k.get('key')}")
+            tone = due_tone(raw) if k.get("kind") == "due" else ""
+            chip.setStyleSheet(f"background: rgba(128,128,128,0.15); border-radius: 8px; padding: 1px 8px; "
+                               f"font-size: 11px; color: {tone or self.ctx.muted};")
+            chips.addWidget(chip)
+        chips.addStretch(1)
+        text.addLayout(chips)
+        line.addLayout(text, 1)
+        rest = [b for b in buttons if b is not tick]
+        if rest:
+            line.addWidget(self._more_button("⋯", rest))
+        v.addLayout(line)
+
     #: the key the cards are ordered by on screen ("" = as listed), kept across redraws
     order = ""
 
     #: the filter value picked on screen ("" = all, NONE = items with none)
     picked = ""
+
+    def _sort_filter_menu(self, sorts: list, fkey: str, keys: list):
+        """A compact list's order and filter, in one small menu instead of two rows of chips."""
+        from PyQt6.QtWidgets import QMenu, QToolButton
+        bar = QHBoxLayout()
+        bar.addStretch(1)
+        tb = QToolButton()
+        tb.setObjectName("pg_cards_sort_filter")
+        bits = []
+        if self.order:
+            bits.append(next((str(k.get("label")) for k in keys if k.get("key") == self.order), self.order))
+        if self.picked:
+            bits.append("None" if self.picked == NONE else self.picked)
+        tb.setText("Sort & filter" + (f" ({', '.join(bits)})" if bits else ""))
+        tb.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(tb)
+        if sorts:
+            menu.addSection("Order")
+            for key in ("", *sorts):
+                label = next((str(k.get("label") or key) for k in keys if k.get("key") == key), "As listed")
+                act = menu.addAction(label)
+                act.setObjectName(f"pg_cards_sort_{key or 'listed'}")
+                act.setCheckable(True)
+                act.setChecked(key == self.order)
+                act.triggered.connect(lambda _=False, k=key: self._order(k))
+        if fkey:
+            menu.addSection("Show")
+            values = filter_values(self.data.get("items") or [], fkey)
+            for val, label in (("", "All"), *((x, x) for x in values), (NONE, "None")):
+                act = menu.addAction(label)
+                act.setObjectName("pg_cards_filter")
+                act.setCheckable(True)
+                act.setChecked(val == self.picked)
+                act.triggered.connect(lambda _=False, x=val: self._pick(x))
+        tb.setMenu(menu)
+        bar.addWidget(tb)
+        return bar
 
     def _pick(self, value: str):
         self.picked = value

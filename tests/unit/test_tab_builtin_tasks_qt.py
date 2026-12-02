@@ -50,13 +50,13 @@ def test_up_and_a_counted_clear_all(qapp, fresh_calendar):
     today = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")
     titles = lambda c: [w.text() for w in c.findChildren(QLabel) if w.text() in ("First", "Second", "Third")]  # noqa: E731
     assert titles(today) == ["First", "Second", "Third"]
-    click(today.findChildren(QPushButton, "pg_card_todo.up")[1])
+    _act(today, "pg_card_todo.up", 1)                                   # under its ⋯ now (compact rows)
     today = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")
     assert titles(today) == ["Second", "First", "Third"]
 
     for _ in range(2):
         today = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")
-        click(today.findChildren(QPushButton, "pg_card_todo.toggle")[0])
+        click(today.findChildren(QToolButton, "pg_card_todo.toggle")[0])      # the row's tick
     done = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "done")
     clear = done.findChild(QPushButton, "pg_cards_clear")
     assert clear.text() == "Clear all (2)"
@@ -99,15 +99,17 @@ def test_order_by_due_or_priority_and_clear_synced_asks_first(qapp, fresh_calend
     titles = lambda: [w.text() for w in open_().findChildren(QLabel)  # noqa: E731
                       if w.text() in ("Later", "Undated", "Soon") and w.parent() is not None]
     assert titles() == ["Later", "Undated", "Soon"]
-    click(open_().findChild(QPushButton, "pg_cards_sort_due_date"))
+    _act(open_(), "pg_cards_sort_due_date")                             # Sort & filter, one small menu
     QApplication.processEvents()
     assert titles() == ["Soon", "Later", "Undated"]
-    click(open_().findChild(QPushButton, "pg_cards_sort_priority"))
+    _act(open_(), "pg_cards_sort_priority")
     QApplication.processEvents()
     assert titles() == ["Undated", "Later", "Soon"]
 
     asked = []
     monkeypatch.setattr(blocks, "confirm", lambda _parent, text: asked.append(text) or False)
+    click(p.findChild(QToolButton, "pg_fold_settings_head"))           # Settings is folded away
+    QApplication.processEvents()
     clear = [b for b in p.findChildren(QPushButton, "pg_button") if b.text() == "Clear synced tasks"][0]
     click(clear)
     assert asked and asked[0].startswith("Remove the tasks the calendar sync added?")
@@ -133,17 +135,17 @@ def test_filter_by_one_tag_or_none(qapp, fresh_calendar):
     open_ = lambda: next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")  # noqa: E731
     titles = lambda: sorted(w.text() for w in open_().findChildren(QLabel)  # noqa: E731
                             if w.text() in ("Tent", "Boots", "Stamps"))
-    chip = lambda text: next(b for b in open_().findChildren(QPushButton, "pg_cards_filter")  # noqa: E731
-                             if b.text() == text)
-    assert [b.text() for b in open_().findChildren(QPushButton, "pg_cards_filter")] == [
-        "All", "Outdoors", "Road trip", "None"]
-    click(chip("Road trip"))
+    from PyQt6.QtGui import QAction
+    chips = lambda: [a for a in open_().findChildren(QAction, "pg_cards_filter")]  # noqa: E731
+    assert [a.text() for a in chips()] == ["All", "Outdoors", "Road trip", "None"]
+    pick = lambda text: next(a for a in chips() if a.text() == text).trigger()  # noqa: E731
+    pick("Road trip")
     assert titles() == ["Tent"]
-    click(chip("Outdoors"))
+    pick("Outdoors")
     assert titles() == ["Boots", "Tent"]
-    click(chip("None"))
+    pick("None")
     assert titles() == ["Stamps"]
-    click(chip("All"))
+    pick("All")
     assert titles() == ["Boots", "Stamps", "Tent"]
 
 
@@ -152,6 +154,14 @@ def test_sections_head_each_persons_tasks_only_when_there_is_more_than_one():
     assert [(g, [i["title"] for i in m]) for g, m in blocks.sections_of(items, "whose")] == [
         ("Mine", ["a", "c"]), ("Dana", ["b"])]
     assert blocks.sections_of(items, "") == [("", items)]
+
+
+def _act(cards, name, i=0):
+    """One of a compact card's options under its ⋯ (or a Sort & filter entry)."""
+    from PyQt6.QtGui import QAction
+    QApplication.processEvents()
+    cards.findChildren(QAction, name)[i].trigger()
+    QApplication.processEvents()
 
 
 def _detail(cards, name):

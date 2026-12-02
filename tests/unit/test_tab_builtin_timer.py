@@ -244,6 +244,8 @@ def test_today_line_folds_timers_and_counters_and_keeps_owed_apart(api, tabs):
     api.patch(f"/timers/{tid}", json={"hourly_rate": 20, "currency": "EUR"})
     api.patch(f"/counters/{cid}", json={"price_per_unit": 5, "currency": "EUR", "direction": "i_owe"})
     now = dt.datetime.now().astimezone().replace(microsecond=0)
+    if now.hour == 0 and now.minute < 31:      # the session would have begun yesterday: not today's
+        pytest.skip("the half hour after midnight puts the session in yesterday")
     _session(api, tid, now - dt.timedelta(minutes=30), 0.25)
     for _ in range(2):
         api.post(f"/counters/{cid}/press", json={"delta": 1})

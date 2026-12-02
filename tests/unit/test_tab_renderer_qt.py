@@ -267,9 +267,24 @@ def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs
     w._stack.resize(600, 800)
     w._stack.show()
     assert not p.findChild(QPushButton, "pg_edit_tab").isHidden()        # opens read only, to duplicate
-    QTest.keyClicks(p.findChild(QLineEdit, "pg_input_title"), "Return the library book")
-    click(p.findChild(QPushButton, "pg_submit"))
-    click(p.findChild(QPushButton, "pg_card_todo.toggle"))                # the open tasks are cards now
+    from PyQt6.QtWidgets import QDialog, QToolButton
+
+    from assistant.calendar_ui.playground import blocks as _b
+    add = next(x for x in p.findChildren(_b.Create))                     # Add task, then its form
+    orig = _b.CreateDialog.exec
+
+    def fill(dlg):
+        QTest.keyClicks(dlg.inputs["title"], "Return the library book")
+        return QDialog.DialogCode.Accepted
+    _b.CreateDialog.exec = fill
+    try:
+        add.open(add.data["options"][0])
+    finally:
+        _b.CreateDialog.exec = orig
+    qapp.processEvents()
+    tick = next(b for b in p.findChildren(QToolButton, "pg_card_todo.toggle") if not b.isHidden())
+    assert tick.text() == "○"                                            # a compact row's tick
+    click(tick)
     done = api.get("/todos?list=all&include_completed=true").get_json()
     assert [(t["title"], bool(t["completed"])) for t in done] == [("Return the library book", True)]
 
@@ -305,43 +320,48 @@ def test_a_reading_tab_ends_with_back_to_top(qapp, api, tabs):
     assert p._scroll.verticalScrollBar().value() == 0
 
 
-def test_a_readings_aa_sizes_the_text_picks_the_languages_and_stacks_them(qapp, api, tabs, monkeypatch):
-    """Gil, 2026-12-02: make the reading's text larger, show English, Hebrew or
-    both, and lay them out so they never run into each other, following the
-    window's width. The choice is kept in memory here, never in real settings."""
-    from PyQt6.QtWidgets import QToolButton
+def test_a_readings_zoom_is_continuous_on_one_language_or_both_and_stacks_them(qapp, api, tabs, monkeypatch):
+    """Gil, 2026-12-02/03: zoom on a continuous scale like a magnifier, on one
+    language or both with both still shown, laid out so they never run into
+    each other. The choice is kept in memory here, never in real settings."""
+    from PyQt6.QtWidgets import QSlider, QToolButton
 
     from assistant.calendar_ui.playground import blocks
-    from tests.unit.test_tab_blocks_reading import PHRASES
-    kept = {"step": 1, "show": "both", "layout": "auto"}
+    from tests.unit.test_tab_blocks_reading import PHRASES, TODAY
+    kept = {"zoom": 1.0, "zoom_on": "both", "show": "both", "layout": "auto"}
     monkeypatch.setattr(blocks, "reading_prefs", lambda: dict(kept))
     monkeypatch.setattr(blocks, "save_reading_prefs", lambda p: kept.update(p))
-    from tests.unit.test_tab_blocks_reading import TODAY
     today_first = {**PHRASES, "blocks": [{**PHRASES["blocks"][0], "start": TODAY.isoformat(), "per_day": 1}]}
     api.put("/tabs/phrasebook", json=today_first)
     api.post("/tabs/phrasebook/rows", json={"data": {"here": "good morning", "there": "בוקר טוב"}})
     p = panel_for(today_first, api, tabs)
     p.resize(900, 600)
     p.show()
-    qapp.processEvents()                       # a widget added to a shown window shows on the next pass
-    pair = next(x for x in p.findChildren(blocks.TextPair) if not x.isHidden())   # a redraw retires the old one
+    qapp.processEvents()
+    pair = next(x for x in p.findChildren(blocks.TextPair) if not x.isHidden())
+
     def texts():
         qapp.processEvents()
         return [lab for lab in pair.findChildren(QLabel, "pg_pair_text")
                 if not lab.isHidden() and not lab.parentWidget().isHidden()]
+
+    def size(lab):
+        return float(lab.styleSheet().split("font-size:")[1].split("pt")[0])
     assert [t.text() for t in texts()] == ["good morning", "בוקר טוב"]
-    assert p.findChild(QToolButton, "pg_pair_size").text() == "Aa"
-    before = texts()[0].styleSheet()
-    pair._acts["Larger"].trigger()
-    assert kept["step"] == 2 and texts()[0].styleSheet() != before
-    assert texts()[1].alignment() & Qt.AlignmentFlag.AlignRight           # Hebrew sits on the right
+    assert p.findChild(QToolButton, "pg_pair_size").text() == "Zoom"
+    slider = pair.findChild(QSlider, "pg_pair_zoom")
+    slider.setValue(137)                                                    # any point on the scale
+    assert kept["zoom"] == 1.37 and size(texts()[0]) == size(texts()[1]) > 0
+    pair._acts["zoom_on:right"].trigger()                                   # Hebrew only grows; both stay
+    en, he = texts()
+    assert size(he) > size(en) and len(texts()) == 2
+    assert he.alignment() & Qt.AlignmentFlag.AlignRight
     pair._acts["show:left"].trigger()
     assert [t.text() for t in texts()] == ["good morning"]
     pair._acts["show:both"].trigger()
-    assert not pair.stacked()                                               # wide window, normal-ish size
-    for _ in range(3):
-        pair._acts["Larger"].trigger()
-    assert kept["step"] == 5 and pair.stacked()                             # large: one above the other
+    assert not pair.stacked()                                               # wide window, modest zoom
+    slider.setValue(180)
+    assert pair.stacked()                                                   # large: one above the other
     pair._acts["layout:side"].trigger()
     assert not pair.stacked()
 
@@ -356,3 +376,72 @@ def test_a_tab_reads_itself_the_first_time_it_is_shown(qapp, api, tabs):
     assert p._view is None
     p.show()                                   # nobody called reload: showing it reads it
     assert p._view is not None and p._view["tab"]["name"] == "walks"
+
+
+def test_a_reading_day_opens_its_section_and_the_plan_is_changed_in_its_dialog(qapp, fresh_calendar, tmp_path, monkeypatch):
+    """Gil, 2026-12-03: a missed day is opened from the marks, read and marked
+    (late, amber); the plan (books, chapter, start) is changed in the app."""
+    import datetime
+
+    from PyQt6.QtWidgets import QDialog, QToolButton
+
+    from assistant.api.server import create_app
+    from assistant.calendar_ui.playground import blocks
+    from assistant.calendar_ui.playground.panel import TabPanel
+    from assistant.playground import reading
+    root = tmp_path / "texts"
+    for lang, words in (("en", ("one", "two")), ("xx", ("uno", "dos"))):
+        d = root / lang / "G"
+        d.mkdir(parents=True)
+        (d / "Sample Book.md").write_text(f"[Sample Book 1:1] {words[0]}\n[Sample Book 2:1] {words[1]}\n")
+        (d / "Next Book.md").write_text("[Next Book 1:1] next\n")
+    monkeypatch.setattr(reading, "corpus_root", lambda config=None: root)
+    api = create_app().test_client()
+    today = reading.reading_day(datetime.datetime.now(), 6)
+    start = today - datetime.timedelta(days=1)
+    tab = {"name": "daily", "label": "Daily", "fields": [{"key": "day", "type": "date"}], "blocks": [
+        {"type": "day_marks", "id": "done", "field": "day", "reads": "read", "open": True},
+        {"type": "text_pair", "id": "read", "source": "corpus", "work": "Sample Book", "left": "en", "right": "xx",
+         "start": start.isoformat(), "marks": "day"}]}
+    assert api.put("/tabs/daily", json=tab).status_code == 200
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    p = TabPanel("daily", "Daily", TabClient(transport=go), sync=True)
+    p.resize(900, 700)
+    p.show()
+    p.reload()
+    qapp.processEvents()
+    marks = next(x for x in p.findChildren(blocks.DayMarks) if not x.isHidden())
+    seen = {}
+
+    def read_it(dlg):
+        seen["texts"] = [lab.text() for lab in dlg.findChildren(QLabel, "pg_day_text")]
+        return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(QDialog, "exec", lambda self: read_it(self))
+    marks._open(next(d for d in marks.data["days"] if d["date"] == start.isoformat()))
+    assert seen["texts"] == ["one", "uno"]
+    days = {d["date"]: d for d in api.get("/tabs/daily/view").get_json()["data"]["done"]["days"]}
+    assert days[start.isoformat()]["done"] and days[start.isoformat()]["late"]
+    qapp.processEvents()
+    marks = next(x for x in p.findChildren(blocks.DayMarks) if not x.isHidden())
+    late = marks.findChild(QPushButton, f"pg_day_{start.isoformat()}")
+    assert blocks.LATE in late.styleSheet()
+
+    pair = next(x for x in p.findChildren(blocks.TextPair) if not x.isHidden())
+    assert pair.findChild(QToolButton, "pg_pair_plan") is not None
+
+    def plan_it(dlg):
+        dlg.query.setText("next")
+        dlg._find()
+        dlg._add(dlg.found.item(0).data(Qt.ItemDataRole.UserRole))
+        dlg.works.setCurrentRow(1)
+        dlg._move(-1)                                          # Next Book first
+        dlg.when.setCurrentIndex(dlg.when.findData("tomorrow"))
+        return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(blocks.ReadingPlanDialog, "exec", lambda self: plan_it(self))
+    pair.edit_plan()
+    plan = api.get("/tabs/daily/reading/read").get_json()
+    assert [w["name"] for w in plan["works"]] == ["Next Book", "Sample Book"]
+    assert plan["start"] == (datetime.date.today() + datetime.timedelta(days=1)).isoformat()

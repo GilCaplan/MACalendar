@@ -6,23 +6,226 @@
   "order": 10,
   "fields": [],
   "blocks": [
-    {"type": "form", "id": "new", "action": "todo.create", "submit": "Add task"},
-    {"type": "stat", "id": "left", "label": "Open tasks", "source": "todos", "measure": "count"},
-    {"type": "heading", "id": "today_head", "text": "Today"},
-    {"type": "button", "id": "sync_today", "label": "Sync today's events", "action": "todo.sync", "values": {"list": "today"}},
-    {"type": "cards", "id": "open", "source": "todos", "show": ["due_date", "priority", "quantity", "tags", "linked", "steps", "files"], "actions": ["todo.toggle", "todo.up", "todo.down", "todo.to_event", "todo.unlink", "todo.delete"], "edit": true, "limit": 200, "match": {"list": "today"}, "sorts": ["due_date", "priority"], "filter": "tags", "sections": "whose", "details": ["subtasks", "files", "link"]},
-    {"type": "heading", "id": "general_head", "text": "General"},
-    {"type": "button", "id": "sync_week", "label": "Sync the coming week", "action": "todo.sync", "values": {"list": "general"}},
-    {"type": "button", "id": "clear_synced", "label": "Clear synced tasks", "action": "todo.clear_synced"},
-    {"type": "button", "id": "files_everywhere", "label": "Keep task files on every device", "action": "todo.attachment_copies", "values": {"mode": "every_device"}},
-    {"type": "button", "id": "files_on_open", "label": "Fetch task files when opened", "action": "todo.attachment_copies", "values": {"mode": "on_demand"}},
-    {"type": "cards", "id": "general", "source": "todos", "show": ["due_date", "priority", "quantity", "tags", "linked", "steps", "files"], "actions": ["todo.toggle", "todo.up", "todo.down", "todo.to_event", "todo.unlink", "todo.delete"], "edit": true, "limit": 200, "match": {"list": "general"}, "sorts": ["due_date", "priority"], "filter": "tags", "sections": "whose", "details": ["subtasks", "files", "link"]},
-    {"type": "heading", "id": "tags_head", "text": "Tags"},
-    {"type": "form", "id": "new_tag", "action": "tag.create", "submit": "New tag"},
-    {"type": "cards", "id": "tags", "source": "tags", "show": ["open", "mode"], "actions": ["tag.mode", "tag.delete"], "limit": 100},
-    {"type": "heading", "id": "suggested_head", "text": "Suggested tags"},
-    {"type": "cards", "id": "suggested", "source": "tag_suggestions", "show": ["status", "when"], "actions": ["tag_suggestion.accept", "tag_suggestion.reject", "tag_suggestion.hide"], "limit": 100},
-    {"type": "heading", "id": "done_head", "text": "Done"},
-    {"type": "cards", "id": "done", "source": "todos", "show": ["list", "tags"], "actions": ["todo.toggle", "todo.delete"], "limit": 100, "completed": true, "clear": true}
+    {
+      "type": "create",
+      "id": "new",
+      "options": [
+        "todo.create"
+      ],
+      "submit": "Add task"
+    },
+    {
+      "type": "segments",
+      "id": "lists",
+      "options": [
+        {
+          "label": "Today",
+          "show": [
+            "open"
+          ]
+        },
+        {
+          "label": "General",
+          "show": [
+            "general"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "cards",
+      "id": "open",
+      "source": "todos",
+      "show": [
+        "due_date",
+        "priority",
+        "quantity",
+        "tags",
+        "linked",
+        "steps",
+        "files"
+      ],
+      "actions": [
+        "todo.toggle",
+        "todo.up",
+        "todo.down",
+        "todo.to_event",
+        "todo.unlink",
+        "todo.delete"
+      ],
+      "edit": true,
+      "limit": 200,
+      "sections": "whose",
+      "details": [
+        "subtasks",
+        "files",
+        "link"
+      ],
+      "compact": true,
+      "match": {
+        "list": "today"
+      },
+      "sorts": [
+        "due_date",
+        "priority"
+      ],
+      "filter": "tags"
+    },
+    {
+      "type": "cards",
+      "id": "general",
+      "source": "todos",
+      "show": [
+        "due_date",
+        "priority",
+        "quantity",
+        "tags",
+        "linked",
+        "steps",
+        "files"
+      ],
+      "actions": [
+        "todo.toggle",
+        "todo.up",
+        "todo.down",
+        "todo.to_event",
+        "todo.unlink",
+        "todo.delete"
+      ],
+      "edit": true,
+      "limit": 200,
+      "sections": "whose",
+      "details": [
+        "subtasks",
+        "files",
+        "link"
+      ],
+      "compact": true,
+      "match": {
+        "list": "general"
+      },
+      "sorts": [
+        "due_date",
+        "priority"
+      ],
+      "filter": "tags"
+    },
+    {
+      "type": "heading",
+      "id": "done_head",
+      "text": "Done",
+      "fold": "closed"
+    },
+    {
+      "type": "cards",
+      "id": "done",
+      "source": "todos",
+      "show": [
+        "list",
+        "tags"
+      ],
+      "actions": [
+        "todo.toggle",
+        "todo.delete"
+      ],
+      "limit": 100,
+      "completed": true,
+      "clear": true,
+      "compact": true
+    },
+    {
+      "type": "heading",
+      "id": "tags_head",
+      "text": "Tags",
+      "fold": "closed"
+    },
+    {
+      "type": "form",
+      "id": "new_tag",
+      "action": "tag.create",
+      "submit": "New tag"
+    },
+    {
+      "type": "cards",
+      "id": "tags",
+      "source": "tags",
+      "show": [
+        "open",
+        "mode"
+      ],
+      "actions": [
+        "tag.mode",
+        "tag.delete"
+      ],
+      "limit": 100
+    },
+    {
+      "type": "text",
+      "id": "suggested_note",
+      "text": "Suggested tags: yes or no teaches the tagger."
+    },
+    {
+      "type": "cards",
+      "id": "suggested",
+      "source": "tag_suggestions",
+      "show": [
+        "status",
+        "when"
+      ],
+      "actions": [
+        "tag_suggestion.accept",
+        "tag_suggestion.reject",
+        "tag_suggestion.hide"
+      ],
+      "limit": 100
+    },
+    {
+      "type": "heading",
+      "id": "settings_head",
+      "text": "Settings",
+      "fold": "closed"
+    },
+    {
+      "type": "button",
+      "id": "sync_today",
+      "label": "Sync today's events into Today",
+      "action": "todo.sync",
+      "values": {
+        "list": "today"
+      }
+    },
+    {
+      "type": "button",
+      "id": "sync_week",
+      "label": "Sync the coming week into General",
+      "action": "todo.sync",
+      "values": {
+        "list": "general"
+      }
+    },
+    {
+      "type": "button",
+      "id": "clear_synced",
+      "label": "Clear synced tasks",
+      "action": "todo.clear_synced"
+    },
+    {
+      "type": "button",
+      "id": "files_everywhere",
+      "label": "Keep task files on every device",
+      "action": "todo.attachment_copies",
+      "values": {
+        "mode": "every_device"
+      }
+    },
+    {
+      "type": "button",
+      "id": "files_on_open",
+      "label": "Fetch task files when opened",
+      "action": "todo.attachment_copies",
+      "values": {
+        "mode": "on_demand"
+      }
+    }
   ]
 }

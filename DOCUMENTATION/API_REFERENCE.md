@@ -255,6 +255,8 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/tabs/<name>` |  |
 | `PUT` | `/tabs/<name>` |  |
 | `POST` | `/tabs/<name>/blocks/<block_id>/query` |  |
+| `GET` | `/tabs/<name>/reading/<block_id>` | A daily reading's plan, for the screen that changes it: the books in |
+| `POST` | `/tabs/<name>/reading/<block_id>` | Change a daily reading's plan from the screen: the books in order |
 | `GET` | `/tabs/<name>/rows` |  |
 | `POST` | `/tabs/<name>/rows` |  |
 | `DELETE` | `/tabs/<name>/rows/<row_id>` |  |

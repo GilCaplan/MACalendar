@@ -6,6 +6,18 @@ import SwiftUI
 struct PlaygroundTabView: View {
     /// a folding heading's id -> shown (this view's; starts as its description says)
     @State private var folds: [String: Bool] = [:]
+    /// a switch's id -> the option shown (Today / General)
+    @State private var switches: [String: Int] = [:]
+
+    /// The switch (and its option) a block belongs to, if any.
+    static func switched(_ key: String, in blocks: [PlayValue]) -> (String, Int)? {
+        for (i, b) in blocks.enumerated() where b["type"].string == "segments" {
+            for (n, o) in b["options"].array.enumerated() where o["show"].array.contains(where: { $0.string == key }) {
+                return (b["id"].string.isEmpty ? String(i) : b["id"].string, n)
+            }
+        }
+        return nil
+    }
 
     private func isOpen(_ key: String, _ heading: PlayValue) -> Bool {
         folds[key] ?? (heading["fold"].string == "open")
@@ -56,7 +68,19 @@ struct PlaygroundTabView: View {
                     ForEach(Array(tab["blocks"].array.enumerated()), id: \.offset) { i, block in
                         let key = block["id"].string.isEmpty ? String(i) : block["id"].string
                         let fold = Self.section(of: i, in: tab["blocks"].array)
-                        if ["open", "closed"].contains(block["fold"].string) {
+                        if block["type"].string == "segments" {
+                            // Today / General: one option's blocks shown at a time, each with its count
+                            Picker("", selection: Binding(get: { switches[key] ?? 0 }, set: { switches[key] = $0 })) {
+                                ForEach(Array(block["options"].array.enumerated()), id: \.offset) { n, o in
+                                    let count = o["show"].array.reduce(0) { $0 + data[$1.string]["items"].array.count }
+                                    Text(verbatim: "\(o["label"].string) · \(count)").tag(n)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("pg-switch-\(key)")
+                        } else if let sw = Self.switched(key, in: tab["blocks"].array), (switches[sw.0] ?? 0) != sw.1 {
+                            EmptyView()                        // in the option not shown
+                        } else if ["open", "closed"].contains(block["fold"].string) {
                             // a folding heading: a tap shows or hides the blocks under it
                             Button {
                                 withAnimation { folds[key] = !isOpen(key, block) }
@@ -89,7 +113,8 @@ struct PlaygroundTabView: View {
                                 await store.ask(tab: name, action: action, values: values, rowId: rowId,
                                                 recordSet: other, reload: false, api: api)
                             },
-                            fieldsOf: { other in other.isEmpty ? fields : tab["sets"][other].array }))
+                            fieldsOf: { other in other.isEmpty ? fields : tab["sets"][other].array },
+                            tab: name))
                         }
                     }
                     // A long tab (a day's reading) ends with the way back up
@@ -113,6 +138,10 @@ struct PlaygroundTabView: View {
             .onReceive(TaskFocus.shared.$todoId) { id in
                 guard name == "tasks", let id else { return }
                 TaskFocus.shared.todoId = nil
+                // the task's list shown first (Today / General)
+                for (k, v) in data.object where v["items"].array.contains(where: { $0["id"].string == String(id) }) {
+                    if let sw = Self.switched(k, in: tab["blocks"].array) { switches[sw.0] = sw.1 }
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     withAnimation { proxy.scrollTo("item-\(id)", anchor: .center) }
                 }

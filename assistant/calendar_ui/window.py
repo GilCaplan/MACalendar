@@ -750,6 +750,16 @@ class CalendarWindow(QMainWindow):
 
         layout.addSpacing(2)
 
+        # The three ways in — type, upload, speak — inside one frame (Gil,
+        # 2026-12-02), with the mic's meter and its discard while it listens.
+        self._input_group = QFrame()
+        self._input_group.setObjectName("input_group")
+        group = QHBoxLayout(self._input_group)
+        group.setContentsMargins(4, 2, 4, 2)
+        group.setSpacing(4)
+        self._style_input_group()
+        outer_layout, layout = layout, group
+
         # Type a command instead of saying it (Gil, 2026-10-01) — one small
         # button beside the mic and ⌘K; the box pops under it, Enter sends.
         self._type_btn = QPushButton("")
@@ -807,8 +817,15 @@ class CalendarWindow(QMainWindow):
         if self._pipeline is not None:
             self._discard_btn.clicked.connect(self._pipeline.cancel_recording)
         layout.addWidget(self._discard_btn, alignment=v_center)
+        outer_layout.addWidget(self._input_group, alignment=v_center)
 
         return bar
+
+    def _style_input_group(self) -> None:
+        """The frame around type, upload and the mic, in the theme's border."""
+        border = _styles.D_GRAY_BORDER if getattr(self, "_dark", False) else _styles.GRAY_BORDER
+        self._input_group.setStyleSheet(
+            f"QFrame#input_group {{ border: 1px solid {border}; border-radius: 10px; }}")
 
     def _style_seg_btn(self, btn: QPushButton, active: bool) -> None:
         # Always set a complete inline stylesheet for both states rather than
@@ -1744,6 +1761,11 @@ class CalendarWindow(QMainWindow):
         self._apply_theme(self._dark, show_toast=True)
 
     def _apply_theme(self, dark: bool, show_toast: bool = False) -> None:
+        self._apply_theme_inner(dark, show_toast)
+        if vars(self).get("_input_group") is not None:
+            self._style_input_group()
+
+    def _apply_theme_inner(self, dark: bool, show_toast: bool = False) -> None:
         accent = self._config.ui.accent_color if self._config else None
         self.setStyleSheet(get_app_style(dark, accent))
         self._month_view.apply_theme(dark)

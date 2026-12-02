@@ -245,7 +245,10 @@ NEW_COLOURS = {"blue": "#1a6fc4", "green": "#2e7d32", "orange": "#ef6c00", "red"
 #: the currencies a new timer or counter may count in (the first is the default)
 NEW_CURRENCIES = ("ILS", "USD", "EUR", "GBP")
 ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
-    "todo.create": (("title", "text", "Title"),),
+    # Add task (Gil, 2026-12-02): the title typed, the rest one tap each
+    "todo.create": (("title", "text", "Title"), ("list_name", "choice:today|general", "List"),
+                    ("due", "due", "Due"), ("priority", "choice:none|low|medium|high", "Priority"),
+                    ("tags", "tags", "Tags"), ("quantity", "number", "How many (optional)")),
     # a new timer or counter with its settings at once, as the old Timer tab
     # asked (Gil, 2026-12-02): kinds are text, number, or choice:<a>|<b>
     # (labels in CHOICE_LABELS; a colour is named, its hex in NEW_COLOURS)
@@ -459,7 +462,11 @@ class Form(_Block):
 #: what a choice's values read as on screen
 CHOICE_LABELS = {"work": "Work", "personal": "Personal", "owed_to_me": "They pay me", "i_owe": "I pay them",
                  "ILS": "₪ shekel", "USD": "$ dollar", "EUR": "€ euro", "GBP": "£ pound",
+                 "today": "Today", "general": "General", "none": "None", "low": "Low", "medium": "Medium",
+                 "high": "High", "tomorrow": "Tomorrow", "weekend": "This weekend", "next_week": "Next week",
                  **{k: k.capitalize() for k in NEW_COLOURS}}
+#: the quick picks of a "due" input (any other day is picked as YYYY-MM-DD)
+DUE_CHOICES = ("none", "today", "tomorrow", "weekend", "next_week")
 #: what a create block calls each kind of new thing
 CREATE_LABELS = {"timer.create": "Timer", "counter.create": "Counter", "todo.create": "To-do"}
 
@@ -641,6 +648,9 @@ class DayMarks(_Block):
     info: str = ""
     #: drawn open; by default it is one line (the run) that opens to the grid
     open: bool = False
+    #: the reading it marks (a text_pair's id): a tap on a day opens that day's
+    #: section to read and mark, and a day marked after it was due shows as late
+    reads: str = ""
 
     @field_validator("days")
     @classmethod
@@ -678,6 +688,63 @@ class Table(_Block):
             _needs(types, self.sum, ("number",), "a table's sum")
 
 
+#: what a card's options are for, by group, with a sentence each (Gil,
+#: 2026-12-02: "mark as paid and the by-day views don't go together", and an
+#: i to say what each does). A detail list (DETAILS) is History unless named.
+ACTION_HELP: dict[str, tuple[str, str]] = {
+    "counter.cashout": ("Money", "Record a payment for everything owed so far and start counting what is "
+                                 "owed from zero. The presses stay in History."),
+    "counter.reset": ("Manage", "Throw away every press and start the count at zero. No payment is recorded."),
+    "counter.delete": ("Manage", "Delete this counter with its presses and payments."),
+    "timer.delete": ("Manage", "Delete this timer with its sessions."),
+    "todo.up": ("Order", "Move this task one place up its list."),
+    "todo.down": ("Order", "Move this task one place down its list."),
+    "todo.to_event": ("Calendar", "Put this task on the calendar as an event at its due day."),
+    "todo.unlink": ("Calendar", "Stop linking this task to its calendar event (both stay)."),
+    "todo.link": ("Calendar", "Link this task to an event on the calendar."),
+    "todo.delete": ("Manage", "Delete this task, with its steps and files."),
+    "todo.toggle": ("Do", "Tick this task done, or back to open."),
+    "edit": ("Manage", "Change this item's settings: its name, amounts, colour and the rest."),
+}
+#: a detail list's sentence (source, detail) -> (group, sentence)
+DETAIL_HELP: dict[tuple[str, str], tuple[str, str]] = {
+    ("counters", "presses"): ("History", "Every press, with when it happened; add, change or remove one."),
+    ("counters", "day"): ("History", "How many presses, and what they were worth, each day."),
+    ("counters", "week"): ("History", "How many presses, and what they were worth, each week."),
+    ("counters", "month"): ("History", "How many presses, and what they were worth, each month."),
+    ("counters", "payouts"): ("History", "Every cash out: when, and how much."),
+    ("timers", "sessions"): ("History", "Every session: when it started and stopped, and its notes."),
+    ("todos", "subtasks"): ("Details", "The task's steps, each ticked on its own."),
+    ("todos", "files"): ("Details", "Files kept with the task."),
+    ("todos", "link"): ("Calendar", "Pick a calendar event to link this task to."),
+}
+#: the order the groups are shown in
+HELP_GROUPS = ("Do", "Money", "History", "Details", "Calendar", "Order", "Manage")
+#: actions a compact card draws as its tick, at the start of the row
+TICK_ACTIONS = ("todo.toggle", "assignment.toggle", "subtask.toggle")
+
+
+class Segments(_Block):
+    """A switch between groups of blocks (Today / General): one group shown at
+    a time, each option naming the block ids it shows; a count beside each
+    label is its blocks' items."""
+    type: Literal["segments"]
+    options: list[dict[str, str | list[str]]]
+
+    @field_validator("options")
+    @classmethod
+    def _o(cls, v):
+        if not 2 <= len(v) <= 5:
+            raise ValueError("a switch has two to five options")
+        out = []
+        for o in v:
+            label, show = o.get("label"), o.get("show")
+            if not isinstance(label, str) or not isinstance(show, list) or not all(isinstance(x, str) for x in show):
+                raise ValueError("each option is {label, show: [block ids]}")
+            out.append({"label": _line(label, 30), "show": show[:10]})
+        return out
+
+
 class Cards(_Block):
     """The items of one of the app's sources as cards: each item's title, the
     keys `show` names (each drawn as its kind: a duration ticks while the item
@@ -706,6 +773,9 @@ class Cards(_Block):
     filter: str = ""
     #: a key the cards are grouped by, a heading per value, when more than one value shows
     sections: str = ""
+    #: one line per item: a tick (its TICK_ACTIONS action) at the start, the
+    #: title and small chips for `show`, every other option behind its More
+    compact: bool = False
 
     @field_validator("source")
     @classmethod
@@ -997,13 +1067,13 @@ class SessionTotals(_Block):
 TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Month", 30), "all": ("All time", 0)}
 
 
-Block = Annotated[Heading | Text | ListBlock | Form | Create | Button | Stat | TextPair | DayMarks | Table | Cards
+Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
                   | SessionTotals,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
-                    for m in (Heading, Text, ListBlock, Form, Create, Button, Stat, TextPair, DayMarks, Table, Cards,
+                    for m in (Heading, Text, ListBlock, Form, Create, Segments, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
                               SessionTotals))
 

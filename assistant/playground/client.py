@@ -143,6 +143,49 @@ def attachment_row(row_id) -> tuple[str, str]:
     return m.group(1), m.group(2)
 
 
+def due_date(choice: str, today: datetime.date | None = None) -> str:
+    """A due pick as a day: today, tomorrow, this weekend (the coming Friday, the
+    start of the weekend here), next week (the coming Sunday, its first day),
+    or a day given as YYYY-MM-DD; "" for none or anything else."""
+    today = today or datetime.date.today()
+    choice = str(choice or "").strip()
+    if choice == "today":
+        return today.isoformat()
+    if choice == "tomorrow":
+        return (today + datetime.timedelta(days=1)).isoformat()
+    if choice == "weekend":
+        return (today + datetime.timedelta(days=(4 - today.weekday()) % 7)).isoformat()
+    if choice == "next_week":
+        return (today + datetime.timedelta(days=(6 - today.weekday()) % 7 or 7)).isoformat()
+    try:
+        return datetime.date.fromisoformat(choice).isoformat()
+    except ValueError:
+        return ""
+
+
+def todo_details(values: dict) -> dict:
+    """An Add task form's choices, each checked; anything else is left out."""
+    out: dict = {}
+    if values.get("list_name") in ("today", "general"):
+        out["list_name"] = values["list_name"]
+    if values.get("priority") in ("none", "low", "medium", "high"):
+        out["priority"] = values["priority"]
+    if day := due_date(values.get("due") or ""):
+        out["due_date"] = day
+    raw = values.get("tags") or []
+    tags = raw.split(",") if isinstance(raw, str) else raw if isinstance(raw, list) else []
+    tags = [t.strip().lstrip("#")[:40] for t in tags if isinstance(t, str) and t.strip()]
+    if tags:
+        out["tags"] = list(dict.fromkeys(tags))[:10]
+    try:
+        q = int(values.get("quantity") or 0)
+    except (TypeError, ValueError):
+        q = 0
+    if 1 < q <= 999:
+        out["quantity"] = q
+    return out
+
+
 def request_for(tab: str, action: str, values: dict | None = None,
                 row_id: str | int | None = None, record_set: str = "") -> tuple[str, str, dict | None]:
     """(method, path, body) for a named action. ValueError for anything else.
@@ -203,7 +246,9 @@ def request_for(tab: str, action: str, values: dict | None = None,
         title = str(values.get("title") or "").strip()
         if not title:
             raise ValueError("A to-do needs a title.")
-        return "POST", "/todos", {"title": title, "source": "mac", "client_token": uuid.uuid4().hex}
+        body = {"title": title[:200], "source": "mac", "client_token": uuid.uuid4().hex}
+        body.update(todo_details(values))
+        return "POST", "/todos", body
     if action == "todo.toggle" and rid:
         return "PATCH", f"/todos/{rid}/toggle", {}
     if action in ("timer.create", "counter.create"):
@@ -364,6 +409,8 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {
             "period": str(values.get("period") or "")[:10],
             "timers": [int(i) for i in picked[:500] if str(i).isdigit()]}
+    if action == "block.query" and rid and "date" in values:          # another day's reading
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"date": str(values.get("date") or "")[:10]}
     if action == "block.query" and rid and "period" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"period": str(values.get("period") or "")[:7]}
     if action == "block.query" and rid:
