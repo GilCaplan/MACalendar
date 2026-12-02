@@ -46,7 +46,12 @@ struct PlaygroundTabView: View {
                             ask: { action, values, rowId, reload in
                                 await store.ask(tab: name, action: action, values: values, rowId: rowId,
                                                 recordSet: set, reload: reload, api: api)
-                            }))
+                            },
+                            askIn: { other, action, values, rowId in
+                                await store.ask(tab: name, action: action, values: values, rowId: rowId,
+                                                recordSet: other, reload: false, api: api)
+                            },
+                            fieldsOf: { other in other.isEmpty ? fields : tab["sets"][other].array }))
                     }
                     // A long tab (a day's reading) ends with the way back up
                     if Self.isLong(tab) {

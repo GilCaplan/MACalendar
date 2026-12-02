@@ -859,6 +859,9 @@ class PeriodGrid(_Block):
     #: two of its columns, [budget, actual]: per row a pair of bars, the actual
     #: green when at most the budget and red above it ([] = no bars)
     bars: list[str] = []
+    #: an Edit switch at the grid's top: the rows themselves (rows_set) changed
+    #: in place, a label renamed, a row's other fields, a row removed or added
+    editable: bool = False
 
 
 class TimeChart(_Block):

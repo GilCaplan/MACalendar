@@ -58,6 +58,9 @@ class Ctx:
 
     #: the record set this block reads and writes ("" = the tab's `fields`)
     record_set: str = ""
+    #: `ask_any(action, values, row_id, record_set=...)`: the panel's own door,
+    #: for a block that also changes ANOTHER set (a grid editing its rows)
+    ask_any: Callable[..., dict | None] | None = None
 
     def __post_init__(self):
         fields = (self.tab.get("sets") or {}).get(self.record_set, []) if self.record_set \
@@ -74,6 +77,7 @@ class Ctx:
         def ask_in_set(a, v=None, r=None, **kw):
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
+                   ask_any=self.ask_any or ask,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
 
@@ -1416,9 +1420,29 @@ class PeriodGrid(BlockView):
         for w in (self.prev, self.month, self.next, self.currency):
             bar.addWidget(w)
         bar.addStretch(1)
+        self.editing = False
+        self.edit_btn = QPushButton("Edit")
+        self.edit_btn.setObjectName("pg_grid_edit")
+        self.edit_btn.setCheckable(True)
+        self.edit_btn.setToolTip("Rename, add or remove rows, here in the table")
+        self.edit_btn.toggled.connect(self._set_editing)
+        self.edit_btn.setVisible(bool((self.data or {}).get("editable")))
+        bar.addWidget(self.edit_btn)
         self.lay.addLayout(bar)
         self.grid = QGridLayout()
         self.lay.addLayout(self.grid)
+        self.add_row = QHBoxLayout()
+        self.add_name = QLineEdit()
+        self.add_name.setObjectName("pg_grid_add_name")
+        self.add_name.setPlaceholderText("A new row's name")
+        self.add_btn = QPushButton("Add row")
+        self.add_btn.setObjectName("pg_grid_add")
+        self.add_btn.clicked.connect(lambda _=False: self.add())
+        self.add_name.returnPressed.connect(self.add)
+        self.add_row.addWidget(self.add_name)
+        self.add_row.addWidget(self.add_btn)
+        self.add_row.addStretch(1)
+        self.lay.addLayout(self.add_row)
         self.bar_grid = QGridLayout()
         self.lay.addLayout(self.bar_grid)
         self._draw(self.data)
@@ -1443,7 +1467,13 @@ class PeriodGrid(BlockView):
         self.cells: dict[tuple, QLineEdit] = {}
         rows = [r for r in (self.data.get("rows") or []) if isinstance(r, dict)]
         for i, row in enumerate(rows, start=1):
-            self.grid.addWidget(plain(str(row.get("label") or ""), wrap=False), i, 0)
+            if self.editing:
+                name = QLineEdit(str(row.get("label") or ""))
+                name.setObjectName("pg_grid_name")
+                name.editingFinished.connect(lambda r=row, e=name: self.rename(r, e.text()))
+                self.grid.addWidget(name, i, 0)
+            else:
+                self.grid.addWidget(plain(str(row.get("label") or ""), wrap=False), i, 0)
             for c, col in enumerate(cols, start=1):
                 v = (row.get("values") or {}).get(col["key"])
                 if col.get("computed"):
@@ -1472,6 +1502,29 @@ class PeriodGrid(BlockView):
                 edit.setObjectName("pg_grid_note")
                 edit.editingFinished.connect(lambda r=row, e=edit, k=note: self.save_note(r, k, e.text()))
                 self.grid.addWidget(edit, i, len(cols) + 1)
+        off = [r for r in (self.data.get("inactive") or []) if isinstance(r, dict)] if self.editing else []
+        if self.editing:                       # per row: its other fields, and removing it
+            last = len(cols) + (2 if note else 1)
+            base = len(rows) + 2                    # below the totals row
+            for j, row in enumerate(off):
+                lab = plain(f"{row.get('label') or ''} (off)", wrap=False)
+                lab.setObjectName("pg_grid_inactive")
+                lab.setStyleSheet(f"color: {self.ctx.muted};")
+                lab.setToolTip("Switched off: not in the table. Its … switches it back on.")
+                self.grid.addWidget(lab, base + j, 0)
+            for i, row in [*enumerate(rows, start=1), *((base + j, r) for j, r in enumerate(off))]:
+                more = QPushButton("…")
+                more.setObjectName("pg_grid_more")
+                more.setToolTip("This row's other fields")
+                more.setFixedWidth(30)
+                more.clicked.connect(lambda _=False, r=row: self.edit_row(r))
+                drop = QPushButton("✕")
+                drop.setObjectName("pg_grid_remove")
+                drop.setToolTip("Remove this row")
+                drop.setFixedWidth(30)
+                drop.clicked.connect(lambda _=False, r=row: self.remove(r))
+                self.grid.addWidget(more, i, last)
+                self.grid.addWidget(drop, i, last + 1)
         totals = self.data.get("totals")
         if totals and rows:
             n = len(rows) + 1
@@ -1489,7 +1542,58 @@ class PeriodGrid(BlockView):
                 self.grid.addWidget(t, n, c)
         if not rows:
             self.grid.addWidget(plain("Nothing here yet."), 1, 0)
+        self.edit_btn.setVisible(bool(self.data.get("editable")))
+        for w in (self.add_name, self.add_btn):
+            w.setVisible(self.editing)
         self._draw_bars(rows)
+
+    # ------------------------------------------------------------ the rows, edited in place
+    def _set_editing(self, on: bool):
+        self.editing = on
+        self.edit_btn.setText("Done" if on else "Edit")
+        self._draw(self.data)
+
+    def _in_rows(self, action: str, values=None, row_id=None):
+        """An action on the ROWS' record set (categories), not the month's."""
+        door = self.ctx.ask_any or self.ctx.ask
+        if door is None:
+            return None
+        return door(action, values, row_id, record_set=str(self.data.get("rows_set") or ""))
+
+    def rename(self, row: dict, text: str):
+        text = text.strip()
+        if not text or text == str(row.get("label") or ""):
+            return
+        if self._in_rows("rows.update", {self.data.get("label_field"): text}, row.get("id")) is not None:
+            self.load(str(self.data.get("period")))
+
+    def edit_row(self, row: dict):
+        fields = (self.ctx.tab.get("sets") or {}).get(self.data.get("rows_set")) if self.data.get("rows_set") \
+            else self.ctx.tab.get("fields")
+        dlg = EditDialog(self.ctx, row.get("data") or {}, self, fields={f["key"]: f for f in fields or []})
+        self.dialog = dlg                       # tests reach the open dialog through this
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            if self._in_rows("rows.update", dlg.values(), row.get("id")) is not None:
+                self.load(str(self.data.get("period")))
+
+    def remove(self, row: dict):
+        from PyQt6.QtWidgets import QMessageBox
+        name = str(row.get("label") or "this row")
+        sure = QMessageBox.question(self, "Remove a row",
+                                    f"Remove {name}? Its past months still count in the year totals.")
+        if sure == QMessageBox.StandardButton.Yes and self._in_rows("rows.delete", None, row.get("id")) is not None:
+            self.load(str(self.data.get("period")))
+
+    def add(self):
+        name = self.add_name.text().strip()
+        if not name:
+            return
+        values = {self.data.get("label_field"): name}
+        if self.data.get("active_field"):
+            values[self.data["active_field"]] = True
+        if self._in_rows("rows.add", values) is not None:
+            self.add_name.clear()
+            self.load(str(self.data.get("period")))
 
     def _draw_bars(self, rows: list[dict]):
         """Per row its budget against its actual, as two bars on one scale."""

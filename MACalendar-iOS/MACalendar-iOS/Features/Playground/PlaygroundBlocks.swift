@@ -23,6 +23,14 @@ struct PlayBlockContext {
         _, _, _, _ in nil
     }
 
+    /// The same door for ANOTHER record set of the tab (a grid editing its
+    /// rows): the set, then as `ask`. Nil answer when refused or not wired.
+    var askIn: (_ set: String, _ action: String, _ values: [String: Any], _ rowId: String?) async -> PlayValue? = {
+        _, _, _, _ in nil
+    }
+    /// A record set's fields ("" = the tab's own).
+    var fieldsOf: (_ set: String) -> [PlayValue] = { _ in [] }
+
     func field(_ key: String) -> PlayValue? { fields.first { $0["key"].string == key } }
 }
 
@@ -1378,6 +1386,36 @@ struct PlayPeriodGrid: View {
     let ctx: PlayBlockContext
     @State private var shown: PlayValue?
     @State private var typed: [String: String] = [:]
+    /// Edit (the switch at the top): the rows themselves, changed in place
+    @State private var editing = false
+    @State private var names: [String: String] = [:]
+    @State private var newRow = ""
+    @State private var editingRow: PlayValue?
+    @State private var removing: PlayValue?
+
+    private var rowsSet: String { data["rows_set"].string }
+
+    /// An action on the rows' record set (the categories), then the month again.
+    private func inRows(_ action: String, _ values: [String: Any], _ rowId: String?) {
+        Task {
+            if await ctx.askIn(rowsSet, action, values, rowId) != nil { load(data["period"].string) }
+        }
+    }
+
+    private func rename(_ row: PlayValue) {
+        let text = (names[row["id"].string] ?? "").trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, text != row["label"].string else { return }
+        inRows("rows.update", [data["label_field"].string: text], row["id"].string)
+    }
+
+    private func addRow() {
+        let name = newRow.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        var values: [String: Any] = [data["label_field"].string: name]
+        if !data["active_field"].string.isEmpty { values[data["active_field"].string] = true }
+        newRow = ""
+        inRows("rows.add", values, nil)
+    }
 
     private var data: PlayValue { shown ?? ctx.data }
 
@@ -1444,6 +1482,11 @@ struct PlayPeriodGrid: View {
                 if !data["currency"].string.isEmpty {
                     Text(verbatim: "Amounts in " + data["currency"].string).font(.caption).foregroundColor(.secondary)
                 }
+                Spacer()
+                if data["editable"].bool {
+                    Button(editing ? "Done" : "Edit") { withAnimation { editing.toggle(); names = [:] } }
+                        .accessibilityIdentifier("pg-grid-edit")
+                }
             }
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
@@ -1455,7 +1498,17 @@ struct PlayPeriodGrid: View {
                     }
                     ForEach(Array(data["rows"].array.enumerated()), id: \.offset) { _, row in
                         GridRow {
-                            Text(verbatim: row["label"].string)
+                            if editing {
+                                TextField("Name", text: Binding(
+                                    get: { names[row["id"].string] ?? row["label"].string },
+                                    set: { names[row["id"].string] = $0 }))
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(minWidth: 110)
+                                    .onSubmit { rename(row) }
+                                    .accessibilityIdentifier("pg-grid-name")
+                            } else {
+                                Text(verbatim: row["label"].string)
+                            }
                             ForEach(Array(cols.enumerated()), id: \.offset) { _, c in
                                 let key = c["key"].string
                                 let v = row["values"][key]
@@ -1483,6 +1536,16 @@ struct PlayPeriodGrid: View {
                                     .onSubmit { saveNote(row) }
                                     .accessibilityIdentifier("pg-grid-note")
                             }
+                            if editing {
+                                Button { editingRow = row } label: { Image(systemName: "ellipsis.circle") }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("This row's other fields")
+                                Button { removing = row } label: {
+                                    Image(systemName: "minus.circle.fill").foregroundColor(.red)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Remove this row")
+                            }
                         }
                     }
                     if !data["totals"].isNull {
@@ -1498,7 +1561,45 @@ struct PlayPeriodGrid: View {
                     }
                 }
             }
+            if editing {
+                // switched-off rows: shown only here, to switch one back on (…)
+                ForEach(Array(data["inactive"].array.enumerated()), id: \.offset) { _, row in
+                    HStack {
+                        Text(verbatim: row["label"].string + " (off)").foregroundColor(.secondary)
+                        Spacer()
+                        Button { editingRow = row } label: { Image(systemName: "ellipsis.circle") }
+                            .buttonStyle(.borderless)
+                        Button { removing = row } label: {
+                            Image(systemName: "minus.circle.fill").foregroundColor(.red)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .font(.subheadline)
+                }
+                HStack {
+                    TextField("A new row's name", text: $newRow)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addRow)
+                        .accessibilityIdentifier("pg-grid-add-name")
+                    Button("Add row", action: addRow).disabled(newRow.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
             if data["bars"].array.count == 2 { bars }
+        }
+        .sheet(item: Binding(get: { editingRow.map { PlayEditing(item: $0) } }, set: { editingRow = $0?.item })) { e in
+            PlayEditSheet(ctx: PlayBlockContext(
+                block: ctx.block, data: .null, fields: ctx.fieldsOf(rowsSet),
+                act: { action, values, rowId in inRows(action, values, rowId) }), item: e.item)
+        }
+        .confirmationDialog("Remove \(removing?["label"].string ?? "this row")?",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                if let r = removing { inRows("rows.delete", [:], r["id"].string) }
+                removing = nil
+            }
+        } message: {
+            Text("Its past months still count in the year totals.")
         }
     }
 
