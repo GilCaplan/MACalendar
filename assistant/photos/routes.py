@@ -8,14 +8,18 @@
 | `PATCH /photos/settings` | `{k?, session_length?, min_examples?, text_ranking?, paused?}` |
 | `DELETE /photos/index` | `{confirm: true, forget_sources?: bool}` delete the whole index (sources stay unless asked; indexing pauses) |
 | `DELETE /photos/people/<id>` | forget a person: their name, tags, examples and model entry |
+| `POST /photos/index` | `{source_id?}` start indexing the granted folders in the background |
+| `GET /photos/index` | the run's progress (done, total, skipped) and the skip reasons |
+| `POST /photos/phone/items` | `{device, items: [{asset_id, taken_at?, date_source?, lat?, lon?, width?, height?, thumb?}]}` photos a phone read within its OS permission; thumbnails, never originals |
+| `GET /photos/thumb/<id>` | one thumbnail (JPEG) |
 
 Error messages are fixed text and never echo what was sent.
 """
 from __future__ import annotations
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 
-from assistant.photos import consent
+from assistant.photos import consent, gazetteer, indexer
 from assistant.photos.store import PhotoStore
 
 blueprint = Blueprint("photos", __name__)
@@ -99,6 +103,46 @@ def forget_person(person_id: str):
     if not PhotoStore().forget_person(person_id):
         return _bad("No such person.", 404)
     return jsonify({"forgotten": True})
+
+
+@blueprint.post("/photos/index")
+def start_index():
+    store = PhotoStore()
+    if consent.paused(store):
+        return _bad("Indexing is paused.", 409)
+    sid = _body().get("source_id")
+    started = indexer.run_in_background(store, sid if isinstance(sid, str) else None)
+    return jsonify({"started": started, **indexer.state()}), 202
+
+
+@blueprint.get("/photos/index")
+def index_state():
+    store = PhotoStore()
+    return jsonify({**indexer.state(), "paused": consent.paused(store),
+                    "counts": store.counts(), "skip_reasons": store.skipped_by_reason(),
+                    "places": gazetteer.available(), "attribution": gazetteer.ATTRIBUTION})
+
+
+@blueprint.post("/photos/phone/items")
+def phone_items():
+    body = _body()
+    store = PhotoStore()
+    device = body.get("device")
+    source = consent.phone_source(store, device) if isinstance(device, str) else None
+    if source is None:
+        return _bad("This phone has not granted access to its photos.", 403)
+    items = body.get("items")
+    if not isinstance(items, list):
+        return _bad("items must be a list.")
+    return jsonify(indexer.add_phone_items(store, source, items))
+
+
+@blueprint.get("/photos/thumb/<photo_id>")
+def thumb(photo_id: str):
+    path = PhotoStore().thumb_path(photo_id) if photo_id.isalnum() else None
+    if not path:
+        return _bad("No such photo.", 404)
+    return send_file(path, mimetype="image/jpeg", max_age=0)
 
 
 def register(app) -> None:

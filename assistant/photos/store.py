@@ -130,6 +130,25 @@ _COUNT_SKIPPED = "SELECT COUNT(*) FROM skipped"
 _PERSON = "SELECT id, name, created_at FROM people WHERE id = ?"
 _FORGET_FACES = "DELETE FROM faces WHERE person_id = ?"
 _FORGET_PERSON = "DELETE FROM people WHERE id = ?"
+_SEEN = "SELECT id, size, mtime FROM photos WHERE source_id = ? AND rel_path = ?"
+_SEEN_ASSET = "SELECT id FROM photos WHERE source_id = ? AND asset_id = ?"
+_UPSERT_PHOTO = (
+    "INSERT INTO photos (id, source_id, rel_path, asset_id, sha, size, mtime, width, height, "
+    "orientation, taken_at, date_source, lat, lon, place, region, country, thumb, indexed_at) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+    "ON CONFLICT(id) DO UPDATE SET sha = excluded.sha, size = excluded.size, "
+    "mtime = excluded.mtime, width = excluded.width, height = excluded.height, "
+    "orientation = excluded.orientation, taken_at = excluded.taken_at, "
+    "date_source = excluded.date_source, lat = excluded.lat, lon = excluded.lon, "
+    "place = excluded.place, region = excluded.region, country = excluded.country, "
+    "thumb = excluded.thumb, faces_done = 0, indexed_at = excluded.indexed_at")
+_CLEAR_SKIP = "DELETE FROM skipped WHERE source_id = ? AND rel_path = ?"
+_ADD_SKIP = ("INSERT INTO skipped (source_id, rel_path, reason, at) VALUES (?, ?, ?, ?) "
+             "ON CONFLICT(source_id, rel_path) DO UPDATE SET reason = excluded.reason, at = excluded.at")
+_SKIPPED_BY_REASON = "SELECT reason, COUNT(*) AS n FROM skipped GROUP BY reason ORDER BY reason"
+_PHOTO = "SELECT * FROM photos WHERE id = ?"
+_GONE_PATHS = "SELECT id, rel_path, thumb FROM photos WHERE source_id = ?"
+_DELETE_PHOTO = "DELETE FROM photos WHERE id = ?"
 
 
 def store_path() -> str:
@@ -246,6 +265,66 @@ class PhotoStore:
     def source_count(self, source_id: str) -> int:
         with self.conn() as c:
             return c.execute(_COUNT_SOURCE_PHOTOS, (source_id,)).fetchone()[0]
+
+    # ------------------------------------------------------------ photos
+
+    def seen(self, source_id: str, rel_path: str) -> dict | None:
+        with self.conn() as c:
+            row = c.execute(_SEEN, (source_id, rel_path)).fetchone()
+        return dict(row) if row else None
+
+    def seen_asset(self, source_id: str, asset_id: str) -> str | None:
+        with self.conn() as c:
+            row = c.execute(_SEEN_ASSET, (source_id, asset_id)).fetchone()
+        return row[0] if row else None
+
+    def put_photo(self, row: dict, thumb: bytes | None) -> None:
+        """Insert or refresh one photo's metadata and write its thumbnail (0600)."""
+        name = None
+        if thumb:
+            name = row["id"] + ".jpg"
+            path = os.path.join(self.thumbs_dir(), name)
+            fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(thumb)
+        with self.conn() as c:
+            c.execute(_UPSERT_PHOTO, (
+                row["id"], row["source_id"], row.get("rel_path", ""), row.get("asset_id", ""),
+                row.get("sha", ""), row.get("size"), row.get("mtime"), row.get("width"),
+                row.get("height"), row.get("orientation"), row.get("taken_at"),
+                row.get("date_source", "unknown"), row.get("lat"), row.get("lon"),
+                row.get("place"), row.get("region"), row.get("country"), name, time.time()))
+            c.execute(_CLEAR_SKIP, (row["source_id"], row.get("rel_path") or row.get("asset_id", "")))
+
+    def skip(self, source_id: str, rel_path: str, reason: str) -> None:
+        with self.conn() as c:
+            c.execute(_ADD_SKIP, (source_id, rel_path, reason, time.time()))
+
+    def skipped_by_reason(self) -> dict:
+        with self.conn() as c:
+            return {r["reason"]: r["n"] for r in c.execute(_SKIPPED_BY_REASON)}
+
+    def photo(self, photo_id: str) -> dict | None:
+        with self.conn() as c:
+            row = c.execute(_PHOTO, (photo_id,)).fetchone()
+        return dict(row) if row else None
+
+    def thumb_path(self, photo_id: str) -> str | None:
+        p = self.photo(photo_id)
+        if not p or not p["thumb"]:
+            return None
+        path = os.path.join(self.thumbs, p["thumb"])
+        return path if os.path.isfile(path) else None
+
+    def prune(self, source_id: str, keep: set[str]) -> int:
+        """Drop rows of a folder source whose file is no longer there."""
+        with self.conn() as c:
+            gone = [r for r in c.execute(_GONE_PATHS, (source_id,)) if r["rel_path"] not in keep]
+            for r in gone:
+                c.execute(_DELETE_PHOTO, (r["id"],))
+        for r in gone:
+            self._unlink_thumb(r["thumb"])
+        return len(gone)
 
     # ------------------------------------------------------------ people
 
