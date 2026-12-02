@@ -19,7 +19,8 @@ _SELECT_TAB = "SELECT spec FROM custom_tabs WHERE name = ?"
 _UPSERT_TAB = ("INSERT INTO custom_tabs (name, spec, updated_at) VALUES (?, ?, ?)"
                " ON CONFLICT(name) DO UPDATE SET spec = excluded.spec, updated_at = excluded.updated_at")
 _DELETE_TAB = "DELETE FROM custom_tabs WHERE name = ?"
-_DELETE_TAB_ROWS = "DELETE FROM tab_rows WHERE tab = ?"
+#: a tab's records, every record set: "<tab>" and "<tab>:<set>" (`set_key`)
+_DELETE_TAB_ROWS = "DELETE FROM tab_rows WHERE tab = ? OR substr(tab, 1, ?) = ?"
 _SELECT_ROWS = "SELECT * FROM tab_rows WHERE tab = ? ORDER BY position, created_at, id LIMIT ?"
 _SELECT_ROW = "SELECT * FROM tab_rows WHERE tab = ? AND id = ?"
 _MAX_POSITION = "SELECT COALESCE(MAX(position), 0) FROM tab_rows WHERE tab = ?"
@@ -27,6 +28,13 @@ _INSERT_ROW = ("INSERT INTO tab_rows (id, tab, data, position, created_at, updat
                " VALUES (?, ?, ?, ?, ?, ?)")
 _UPDATE_ROW = "UPDATE tab_rows SET data = ?, updated_at = ? WHERE tab = ? AND id = ?"
 _DELETE_ROW = "DELETE FROM tab_rows WHERE tab = ? AND id = ?"
+
+
+def set_key(tab: str, record_set: str = "") -> str:
+    """Where a record set's rows live: the tab's own name for its first set,
+    "<tab>:<set>" for another. Both are slugs, so the two never collide, and
+    no new column (or migration, or replication change) is needed."""
+    return f"{tab}:{record_set}" if record_set else tab
 
 
 def _row(r) -> dict:
@@ -75,7 +83,7 @@ class PlaygroundMixin:
         """The tab and every record it kept."""
         with self._conn() as conn:
             gone = conn.execute(_DELETE_TAB, (name,)).rowcount
-            conn.execute(_DELETE_TAB_ROWS, (name,))
+            conn.execute(_DELETE_TAB_ROWS, (name, len(name) + 1, name + ":"))
         return bool(gone)
 
     def tab_rows(self, tab: str, limit: int = 500) -> list[dict]:

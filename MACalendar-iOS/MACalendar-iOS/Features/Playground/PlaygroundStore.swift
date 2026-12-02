@@ -143,11 +143,12 @@ final class PlaygroundStore: ObservableObject {
 
     /// One of the five named actions. Shown here at once, then sent; queued
     /// while the Mac is away; a refusal is said and the view read again.
-    func act(tab: String, action: String, values: [String: Any] = [:], rowId: String? = nil,
+    func act(tab: String, action: String, values: [String: Any] = [:], rowId: String? = nil, recordSet: String = "",
              api: APIClient) async {
-        guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId) else { return }
+        guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
+                                           recordSet: recordSet) else { return }
         refusal = nil
-        applyLocally(tab: tab, action: action, values: values, rowId: rowId)
+        applyLocally(tab: tab, action: action, values: values, rowId: rowId, recordSet: recordSet)
         do {
             _ = try await api.mutate(req.path, method: req.method, body: req.body)
         } catch {
@@ -174,7 +175,8 @@ final class PlaygroundStore: ObservableObject {
 
     /// The change, on the cached view: a record added, changed or removed in
     /// every list of this tab's own records, a to-do ticked.
-    private func applyLocally(tab: String, action: String, values: [String: Any], rowId: String?) {
+    private func applyLocally(tab: String, action: String, values: [String: Any], rowId: String?,
+                              recordSet: String = "") {
         guard var view = views[tab] else { return }
         var data = view["data"].object
         let blocks = view["tab"]["blocks"].array
@@ -203,7 +205,7 @@ final class PlaygroundStore: ObservableObject {
             })
             data[key] = .obj(block)
         }
-        for (i, b) in blocks.enumerated() where b["type"].string == "list" {
+        for (i, b) in blocks.enumerated() where b["type"].string == "list" && b["set"].string == recordSet {
             let key = b["id"].string.isEmpty ? String(i) : b["id"].string
             var items = data[key]?["items"].array ?? []
             let source = b["source"].string.isEmpty ? "rows" : b["source"].string

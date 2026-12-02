@@ -124,3 +124,10 @@ def test_the_phone_knows_every_source_that_applies_edits_or_confirms():
         assert f'"{action}"' in src.split("static let confirmFirst")[1].split("\n")[0]
     assert "DatePicker(" in src and "confirmationDialog(" in src
     assert "func ask(" in _src("PlaygroundStore.swift")
+
+
+def test_a_block_of_another_record_set_reads_and_writes_that_set():
+    view = _src("PlaygroundTabView.swift")
+    assert 'tab["sets"][set].array' in view and "recordSet: set" in view
+    assert 'req.path + "?set=" + rs' in _src("PlaygroundModels.swift")
+    assert 'b["set"].string == recordSet' in _src("PlaygroundStore.swift")

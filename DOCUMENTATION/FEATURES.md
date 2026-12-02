@@ -368,8 +368,9 @@ tab's own records, to-dos, today's events, counters, timers, saved plans and the
 and actions (add / change / delete a record, add / tick a to-do, make a timer
 or a counter, start / stop a timer, press a counter up or down, preview /
 apply / save a saved plan, take an application back after a Yes), from fixed
-lists. With these, the saved-plans screen can be a tab of the user's own. The
-user's tabs are rows in their calendar file and never enter the repository;
+lists. With these, the saved-plans screen can be a tab of the user's own. A tab may keep more than one RECORD SET (`sets` beside `fields`, a block's
+`set` naming which it reads and writes; rows of a set live under
+"<tab>:<set>", `/tabs/<name>/rows?set=`). The user's tabs are rows in their calendar file and never enter the repository;
 built-in tabs will ship as description files (`playground/builtin/`) and
 retire their hand-built screens one by one. The first is Tasks
 (`playground/builtin/tasks.json`: add a task, the open tasks with a tick, a

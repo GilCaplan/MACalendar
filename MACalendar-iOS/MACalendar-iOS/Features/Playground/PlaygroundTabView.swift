@@ -26,11 +26,14 @@ struct PlaygroundTabView: View {
                     }
                     ForEach(Array(tab["blocks"].array.enumerated()), id: \.offset) { i, block in
                         let key = block["id"].string.isEmpty ? String(i) : block["id"].string
+                        // a block of another record set reads that set's fields and writes to it
+                        let set = block["set"].string
                         PlayBlocks.view(PlayBlockContext(
-                            block: block, data: data[key], fields: fields,
+                            block: block, data: data[key],
+                            fields: set.isEmpty ? fields : tab["sets"][set].array,
                             act: { action, values, rowId in
                                 Task { await store.act(tab: name, action: action, values: values,
-                                                       rowId: rowId, api: api) }
+                                                       rowId: rowId, recordSet: set, api: api) }
                             },
                             ask: { action, values, rowId, reload in
                                 await store.ask(tab: name, action: action, values: values, rowId: rowId,

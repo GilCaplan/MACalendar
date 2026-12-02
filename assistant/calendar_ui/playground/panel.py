@@ -95,11 +95,11 @@ class TabPanel(FeaturePanel):
         self._note.setText(sentence)
         self._note.setVisible(bool(sentence))
 
-    def act(self, action: str, values: dict | None = None, row_id=None) -> bool:
+    def act(self, action: str, values: dict | None = None, row_id=None, record_set: str = "") -> bool:
         """The one door a block acts through. False (and the reason shown)
         when the server refused or is away."""
         try:
-            self._client.act(self.feature_name, action, values, row_id)
+            self._client.act(self.feature_name, action, values, row_id, record_set)
         except TabError as e:
             self._say(str(e))
             return False
