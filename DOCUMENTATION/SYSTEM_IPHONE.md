@@ -368,7 +368,6 @@ MACalendar-iOS/                 (the app target)
                             EventDetailView, EventStacking, GuestsSection
     Tasks/                  TasksView (Whose filter, a section per person), TaskRowView
     Workout/                WorkoutView + store, models, templates, live session, stats
-    Timer/                  TimerView
     Jude/                   JudeView, JudeClient, JudeModels, chat list, composer,
                             source card, trace panel  (an INTEGRATION — someone
                             else's program, see assistant/integrations/CONVENTION.md)

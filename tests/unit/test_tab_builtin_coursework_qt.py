@@ -131,7 +131,8 @@ def test_the_mac_and_the_phone_draw_coursework_from_its_description(qapp):
     ios = root / "MACalendar-iOS/MACalendar-iOS"
     assert not (ios / "Features/Coursework").exists()
     assert 'AnyView(PlaygroundTabView(name: "coursework"))' in (ios / "Features/FeatureRegistry.swift").read_text()
-    assert '"coursework"]' in (ios / "Features/Playground/PlaygroundStore.swift").read_text()
+    assert '"coursework"' in (ios / "Features/Playground/PlaygroundStore.swift").read_text().split(
+        "static let retired")[1].split("\n")[0]
 
 
 def test_no_described_twin_for_a_retired_builtin(qapp):
@@ -155,5 +156,5 @@ def test_no_described_twin_for_a_retired_builtin(qapp):
     w = Window()
     host = CustomTabs(w, TabClient(transport=lambda *a: (200, {"tabs": []})), sync=True)
     host._apply([{"name": "coursework", "label": "Coursework", "builtin": True},
-                  {"name": "timer", "label": "Timer", "builtin": True}])
-    assert [n for n, _ in [(k, v) for k, v in host._tabs.items()]] == ["timer~described"]
+                  {"name": "tasks", "label": "Tasks", "builtin": True}])
+    assert [n for n, _ in [(k, v) for k, v in host._tabs.items()]] == ["tasks~described"]
