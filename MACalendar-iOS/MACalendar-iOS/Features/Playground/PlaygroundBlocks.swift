@@ -3073,7 +3073,7 @@ struct PlayPhotoSearch: View {
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit(search)
+                    .onSubmit { search() }
                     .accessibilityIdentifier("pg-photo-words")
                 PhotosPicker(selection: $item, matching: .images) {
                     Image(systemName: picture == nil ? "photo.badge.plus" : "photo.fill")
@@ -3081,7 +3081,7 @@ struct PlayPhotoSearch: View {
                 }
                 .accessibilityLabel("Add a picture")
                 .accessibilityIdentifier("pg-photo-attach")
-                Button(busy ? "…" : "Search", action: search)
+                Button(busy ? "…" : "Search") { search() }
                     .buttonStyle(.borderedProminent)
                     .disabled(busy || !ready)
                     .accessibilityIdentifier("pg-photo-search")
