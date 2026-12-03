@@ -104,7 +104,8 @@ struct ContentView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 0) {
                                 ForEach(contentTabs) { feature in
-                                    tabBarButton(feature)
+                                    // room between labels, so "Daily reading" and the next never run together
+                                    tabBarButton(feature).padding(.horizontal, 5)
                                 }
                             }
                         }

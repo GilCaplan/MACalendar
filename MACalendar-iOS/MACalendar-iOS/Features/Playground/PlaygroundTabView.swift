@@ -8,6 +8,10 @@ struct PlaygroundTabView: View {
     @State private var folds: [String: Bool] = [:]
     /// a switch's id -> the option shown (Today / General)
     @State private var switches: [String: Int] = [:]
+    /// the drawn page's height and the screen's, so Back to top shows only
+    /// when there is somewhere to come back from
+    @State private var contentHeight: CGFloat = 0
+    @State private var viewportHeight: CGFloat = 0
 
     /// The switch (and its option) a block belongs to, if any.
     static func switched(_ key: String, in blocks: [PlayValue]) -> (String, Int)? {
@@ -87,13 +91,15 @@ struct PlaygroundTabView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: isOpen(key, block) ? "chevron.down" : "chevron.right")
-                                        .font(.subheadline.weight(.semibold))
-                                    Text(verbatim: block["text"].string).font(.title3.bold())
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundColor(.secondary)
+                                    Text(verbatim: block["text"].string).font(.headline)
                                     Spacer()
                                 }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .padding(.vertical, 2)
                             .accessibilityIdentifier("pg-fold-\(key)")
                         } else if fold == nil || isOpen(fold!.key, fold!.block) {
                         // a block of another record set reads that set's fields and writes to it
@@ -118,7 +124,7 @@ struct PlaygroundTabView: View {
                         }
                     }
                     // A long tab (a day's reading) ends with the way back up
-                    if Self.isLong(tab) {
+                    if Self.isLong(tab) && contentHeight > viewportHeight * 1.3 {
                         Button {
                             withAnimation { proxy.scrollTo("pg-top", anchor: .top) }
                         } label: {
@@ -132,7 +138,15 @@ struct PlaygroundTabView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: PlayHeightKey.self, value: g.size.height)
+                })
             }
+            .onPreferenceChange(PlayHeightKey.self) { contentHeight = $0 }
+            .background(GeometryReader { g in
+                Color.clear.onAppear { viewportHeight = g.size.height }
+                    .onChange(of: g.size.height) { viewportHeight = $0 }
+            })
             // An event's "Show in Tasks" (TASKS 70): scroll to the to-do's card.
             // A done one or a filter that hides it leaves the tab where it is.
             .onReceive(TaskFocus.shared.$todoId) { id in
@@ -164,7 +178,15 @@ struct PlaygroundTabView: View {
                 }
             }
             .navigationTitle(Text(verbatim: tab["label"].string.isEmpty ? name : tab["label"].string))
+            // inline: the large title's empty band sat between the title and the first block
+            .navigationBarTitleDisplayMode(.inline)
         }
         .task { await store.refreshView(name, api: api) }
     }
+}
+
+/// The drawn height of a playground tab's page (for Back to top).
+private struct PlayHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
