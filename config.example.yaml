@@ -173,6 +173,7 @@ photos:
   text_ranking: true       # optional local image-text ranking, when installed
   max_file_mb: 80          # bigger files are skipped
   max_pixels: 90000000     # decompression-bomb limit
+  refresh_minutes: 60      # read new photos and look inside them on its own (0 = only when photos arrive)
 
 history:
   # Account > History keeps what was done by hand or by upload this many days

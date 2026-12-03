@@ -508,6 +508,10 @@ def create_app() -> Flask:
     # only; lives in assistant/photos/.
     from assistant.photos import routes as _photo_routes
     _photo_routes.register(app)
+    if not _no_bg and not _is_reload_watcher:
+        # and keeps itself up to date behind the scenes (assistant/photos/autorun.py)
+        from assistant.photos import autorun as _photo_autorun
+        _photo_autorun.start_background()
 
     # Pairing (DEVQA Q69): the QR code's one-time code and enrolment by it.
     # HTTP only; lives in assistant/pairing/.

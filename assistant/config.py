@@ -686,6 +686,9 @@ class PhotosConfig(BaseModel):
     max_file_mb: int = 80
     #: and images with more pixels than this (decompression-bomb limit)
     max_pixels: int = 90_000_000
+    #: how often the PC reads new photos in the granted folders and looks
+    #: inside them on its own (minutes; 0 = only when photos arrive)
+    refresh_minutes: int = 60
 
     @field_validator("k", "session_length")
     @classmethod

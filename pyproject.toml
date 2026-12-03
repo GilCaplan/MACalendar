@@ -54,6 +54,8 @@ dependencies = [
     "opencv-python-headless>=4.8",
     # HEIC / HEIF, the format an iPhone shoots in (assistant/photos/imaging.py)
     "pillow-heif>=0.18",
+    # the object vectors as a nearest-neighbour index (assistant/photos/vector_index.py)
+    "faiss-cpu>=1.8",
 ]
 
 [project.optional-dependencies]

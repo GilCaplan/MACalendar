@@ -301,7 +301,8 @@ def test_the_phone_adds_its_own_photos_as_a_source():
 
 def test_new_photos_go_on_their_own_only_when_switched_on_on_wifi_and_battery_allowing():
     src = _src("PhonePhotos.swift")
-    assert 'forKey: "photos.autoSend")' in src and "UserDefaults.standard.bool(forKey: \"photos.autoSend\")" in src
+    assert 'forKey: "photos.autoSend") as? Bool ?? true' in src, "on unless switched off, behind the scenes"
+    assert "didBecomeActiveNotification" in src and "batteryStateDidChangeNotification" in src
     assert "usesInterfaceType(.wifi)" in src and "!p.isExpensive" in src
     assert "minBattery: Float = 0.70" in src and ".charging" in src
     assert 'forKey: "photos.wifiOnly") as? Bool ?? true' in src, "Wi-Fi only unless switched off"
@@ -309,7 +310,8 @@ def test_new_photos_go_on_their_own_only_when_switched_on_on_wifi_and_battery_al
     plist = (IOS / "Info.plist").read_text()
     assert "com.macalendar.app.photo-send" in plist and "<string>processing</string>" in plist
     assert 'static let taskID = "com.macalendar.app.photo-send"' in src
-    assert "await phone.autoSync(api: api)" in _src("PlaygroundBlocks.swift"), "opening the tab sends nothing unless switched on"
+    assert "await phone.autoSync(api: api)" in _src("PlaygroundBlocks.swift")
+    assert 'Button(phone.running ? "Sending' not in _src("PlaygroundBlocks.swift"), "no sync button in the tab"
 
 
 def test_settings_has_the_photo_sending_controls():

@@ -2676,14 +2676,8 @@ struct PlayPhotoSources: View {
             }
             // this phone's photos: added from here, all of them or the ones chosen
             if let mine, mine["access"].string != "denied" {
-                HStack {
-                    Button(phone.running ? "Sending…" : "Send new photos") {
-                        Task { await phone.sync(api: api); await PlaygroundStore.shared.refreshView(ctx.tab, api: api) }
-                    }
-                    .buttonStyle(.bordered).disabled(phone.running)
-                    if mine["access"].string == "limited" {
-                        Button("Choose more photos") { phone.chooseMore(api: api) }.buttonStyle(.bordered)
-                    }
+                if mine["access"].string == "limited" {
+                    Button("Choose more photos") { phone.chooseMore(api: api) }.buttonStyle(.bordered)
                 }
             } else {
                 Button {

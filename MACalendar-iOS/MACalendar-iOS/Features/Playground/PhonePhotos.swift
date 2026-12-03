@@ -36,8 +36,9 @@ final class PhonePhotos: ObservableObject {
 
     // MARK: when new photos may go on their own (Gil, 2026-12-03)
 
-    /// Off until switched on: nothing is sent without it but a tap on Send new photos.
-    @Published var autoSend = UserDefaults.standard.bool(forKey: "photos.autoSend") {
+    /// On unless switched off (Gil: "done behind the scenes"); the rules below say when.
+    /// Nothing is read until iOS's photo permission is given in the Photos tab.
+    @Published var autoSend = UserDefaults.standard.object(forKey: "photos.autoSend") as? Bool ?? true {
         didSet { UserDefaults.standard.set(autoSend, forKey: "photos.autoSend") }
     }
     /// the battery a send needs when not charging, by default
@@ -80,7 +81,19 @@ final class PhonePhotos: ObservableObject {
         }
         path.start(queue: DispatchQueue(label: "photos.path"))
         UIDevice.current.isBatteryMonitoringEnabled = true
+        // each time the app comes to the front, and when the phone starts charging
+        for name in [UIApplication.didBecomeActiveNotification, UIDevice.batteryStateDidChangeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Task { @MainActor in
+                    guard let api = PhonePhotos.shared.client else { return }
+                    await PhonePhotos.shared.autoSync(api: api)
+                }
+            }
+        }
     }
+
+    /// the app's client, for sends nobody started (set at launch)
+    private(set) var client: APIClient?
 
     /// Why sending on its own must wait now, or nil when it may go: Wi-Fi, and
     /// the battery above 70% or charging.
@@ -104,13 +117,15 @@ final class PhonePhotos: ObservableObject {
 
     /// Send on its own if switched on and allowed now (the tab opening, the background task).
     func autoSync(api: APIClient) async {
-        guard autoSend else { return }
+        guard autoSend, status == .authorized || status == .limited, !running else { return }
         if let why = waitReason { note = "New photos: \(why)."; return }
         await sync(api: api, auto: true)
     }
 
     /// Register the background task; must run before launch finishes (MACalendarApp.init).
     static func registerBackground(api: APIClient) {
+        shared.client = api
+        scheduleBackground()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
             Task { @MainActor in
                 scheduleBackground()
@@ -125,7 +140,7 @@ final class PhonePhotos: ObservableObject {
     /// Ask iOS for a later run with a network; it weighs power itself, and
     /// the run checks Wi-Fi and the battery again before sending anything.
     static func scheduleBackground() {
-        guard UserDefaults.standard.bool(forKey: "photos.autoSend") else {
+        guard UserDefaults.standard.object(forKey: "photos.autoSend") as? Bool ?? true else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
             return
         }
@@ -296,8 +311,8 @@ struct PhotoSendSettingsView: View {
                 }))
                 .accessibilityIdentifier("settings-photo-autosend")
             } footer: {
-                Text("Off: nothing leaves this phone unless you tap Send now (or Send new photos in the Photos tab). "
-                     + "Reduced copies go to your own PC; originals stay here.")
+                Text("On: new photos go to your PC behind the scenes, when the rules below allow. "
+                     + "Off: only when you tap Send now. Reduced copies go to your own PC; originals stay here.")
             }
             Section("When") {
                 Toggle("Only on Wi-Fi", isOn: $phone.wifiOnly)
