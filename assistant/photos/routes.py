@@ -20,12 +20,13 @@
 | `GET /photos/face/<id>` | one face crop (JPEG) |
 | `POST /photos/search` | `{request}` or `{filter}`, `k?`: the best K with why each matched, and the filter used (to correct it); a name not among the people you named comes back as `ask`, never guessed |
 | `POST /photos/search/object` | a picture (`image`, multipart), `request?` (words that narrow it: a time, a place, a person), `points?` (JSON list of [x, y], 0..1: the line circled round the object; none = the whole picture), `sources?`, `period?`/`since?`/`until?`, `k?`: the photos with that object, best first, each "same object" (RANSAC agrees) or "similar"; the picture is never stored |
-| `POST /photos/search/face` | a picture (`image`, multipart), `request?` (words that narrow it) and `sources?` (ids, commas), `period?` (week, month, year, all) or `since?`/`until?`, `k?` (10): the photos with that face, best first, each "same person" or "possibly"; the picture is never stored |
+| `POST /photos/search/face` | a picture (`image`, multipart), `request?` (words that narrow it), `points?` (a line drawn round the person: which face) and `sources?` (ids, commas), `period?` (week, month, year, all) or `since?`/`until?`, `k?` (10): the photos with that face, best first, each "same person" or "possibly"; the picture is never stored |
 
 Error messages are fixed text and never echo what was sent.
 """
 from __future__ import annotations
 
+import json
 import os
 
 from flask import Blueprint, jsonify, request, send_file
@@ -189,7 +190,12 @@ def search_face():
     try:
         first, last = face_search.span(str(request.form.get("period") or ""), str(request.form.get("since") or ""),
                                        str(request.form.get("until") or ""))
-        vec = face_search.query_face(data)
+        raw_points = str(request.form.get("points") or "")
+        try:
+            points = json.loads(raw_points) if raw_points else None
+        except ValueError:
+            return _bad("points must be a list of [x, y].")
+        vec = face_search.query_face(data, points if isinstance(points, list) else None)
         got = face_search.search(store, vec, sources=picked, first=first, last=last,
                                  k=int(k) if str(k).isdigit() else 0, allowed=allowed,
                                  exclude_hash=face_search.query_hash(data))

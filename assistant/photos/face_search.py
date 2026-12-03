@@ -52,7 +52,7 @@ def query_hash(image: bytes) -> int | None:
         return None
 
 
-def query_face(image: bytes) -> np.ndarray:
+def query_face(image: bytes, points: list | None = None) -> np.ndarray:
     """The face searched for: the largest face in the picture, embedded as it
     is and mirrored (a front-camera selfie is often stored mirrored), as a 2 x
     128 array; a picture whose face is on its side is turned until one is
@@ -64,21 +64,42 @@ def query_face(image: bytes) -> np.ndarray:
         rgb = imaging.load_rgb(image, max_bytes=max_bytes, max_pixels=max_pixels)
     except imaging.Skip:
         raise FaceSearchError("That picture could not be read.") from None
-    found = []
-    for turn in (0, 1, 3, 2):                 # as sent, then a quarter turn either way, then upside down
+    # Every way up: a picture that lost its orientation flag still has its face
+    # found upright in one of them, and the detector is surest there (sideways,
+    # it found a tilted face and matched 14 of 40; upside down, 1 of 40).
+    # a line drawn round the person picks which face (a group photo); 0..1 points
+    from assistant.photos.objects import mask_from
+    mask = mask_from(points, rgb.shape[1], rgb.shape[0]) if points else None
+    if points and mask is None:
+        raise FaceSearchError("Draw a line all the way round the person.")
+    best = None
+    for turn in (0, 1, 3, 2):
         found = faces.faces_in(np.ascontiguousarray(np.rot90(rgb, turn)) if turn else rgb)
-        if found:
-            break
-    if not found:
-        raise FaceSearchError("No face was found in that picture.")
-    # the box is [x, y, width, height]: the largest face is the widest times the tallest
-    # (it was read as corners and could pick a small face in the background)
-    biggest = max(found, key=lambda f: f["box"][2] * f["box"][3])
+        if mask is not None:
+            m = np.rot90(mask, turn) if turn else mask
+            found = [f for f in found if _inside(m, f["box"])]
+        if not found:
+            continue
+        # the box is [x, y, width, height]: the largest face is the widest times the tallest
+        # (it was read as corners and could pick a small face in the background)
+        face = max(found, key=lambda f: f["box"][2] * f["box"][3])
+        if best is None or face["score"] > best["score"] + 0.02:
+            best = face
+    if best is None:
+        raise FaceSearchError("No face was found inside the line." if mask is not None
+                              else "No face was found in that picture.")
+    biggest = best
     v = np.asarray(biggest["embedding"], dtype=np.float32)
     from assistant import model_protocol
     with model_protocol.hold(model_protocol.BACKGROUND):
         flipped = faces.embed(np.ascontiguousarray(biggest["crop"][:, ::-1]))
     return np.stack([v, np.asarray(flipped, dtype=np.float32)])
+
+
+def _inside(mask: np.ndarray, box) -> bool:
+    """Whether a face's middle is inside the drawn line."""
+    x, y = int(box[0] + box[2] / 2), int(box[1] + box[3] / 2)
+    return 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and bool(mask[y, x])
 
 
 def span(period: str = "", since: str = "", until: str = "", today: _dt.date | None = None):

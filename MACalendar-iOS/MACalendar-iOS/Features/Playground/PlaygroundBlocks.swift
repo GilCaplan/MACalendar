@@ -2885,15 +2885,17 @@ struct PlayCircleSheet: View {
                         Text("A person").tag(false)
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: object) { _ in line = [] }
                 }
-                Text(object && objects ? "Draw around the object with your finger." : "The largest face in the picture is looked for.")
+                Text(object && objects ? "Draw around the object or the part of the picture to find."
+                                       : "Draw around the person to pick them (or search for the largest face).")
                     .font(.footnote).foregroundColor(.secondary)
                 GeometryReader { geo in
                     let fit = Self.fitted(picture.image.size, in: geo.size)
                     ZStack(alignment: .topLeading) {
                         Image(uiImage: picture.image).resizable().scaledToFit()
                             .frame(width: fit.width, height: fit.height)
-                        if object && objects && line.count > 1 {
+                        if line.count > 1 {
                             Path { p in
                                 p.addLines(line.map { CGPoint(x: $0.x * fit.width, y: $0.y * fit.height) })
                                 if line.count > 2 { p.closeSubpath() }
@@ -2908,7 +2910,6 @@ struct PlayCircleSheet: View {
                     .frame(width: fit.width, height: fit.height)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                        guard object && objects else { return }
                         if g.translation == .zero { line = [] }
                         let p = CGPoint(x: min(max(g.location.x / fit.width, 0), 1),
                                         y: min(max(g.location.y / fit.height, 0), 1))
@@ -2917,18 +2918,20 @@ struct PlayCircleSheet: View {
                     })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                if object && objects {
-                    HStack {
-                        Button("Clear") { line = [] }.buttonStyle(.bordered).disabled(line.isEmpty)
+                let drawn = line.count >= 3 ? line.map { [Double($0.x), Double($0.y)] } : nil
+                HStack {
+                    Button("Clear") { line = [] }.buttonStyle(.bordered).disabled(line.isEmpty)
+                    Spacer()
+                    if object && objects {
                         Button("Whole picture") { go(true, nil) }.buttonStyle(.bordered)
-                        Spacer()
-                        Button("Search the circle") { go(true, line.map { [Double($0.x), Double($0.y)] }) }
-                            .buttonStyle(.borderedProminent).disabled(line.count < 3)
+                        Button("Search the line") { go(true, drawn) }
+                            .buttonStyle(.borderedProminent).disabled(drawn == nil)
                             .accessibilityIdentifier("pg-circle-search")
+                    } else {
+                        Button(drawn == nil ? "Search the largest face" : "Search this person") { go(false, drawn) }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("pg-person-search")
                     }
-                } else {
-                    Button("Search for this person") { go(false, nil) }
-                        .buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
                 }
             }
             .padding()
@@ -3090,8 +3093,9 @@ struct PlayPhotoSearch: View {
                         .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 6))
                         .onTapGesture { chosen = PlayPicture(image: picture.image, original: picture.data) }
                     Text(picture.object ? (picture.points == nil ? "Looking for what is in this picture"
-                                                                 : "Looking for the circled object")
-                                        : "Looking for this person")
+                                                                 : "Looking for what you drew around")
+                                        : (picture.points == nil ? "Looking for this person"
+                                                                 : "Looking for the person you drew around"))
                         .font(.footnote).foregroundColor(.secondary)
                     Spacer()
                     Button { self.picture = nil } label: { Image(systemName: "xmark.circle.fill") }

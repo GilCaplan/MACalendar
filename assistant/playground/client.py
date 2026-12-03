@@ -628,7 +628,7 @@ class TabClient:
                  "sources": (None, ",".join(sources)), "period": (None, period), "k": (None, str(k))}
         if request.strip():                                   # words that narrow the picture search
             files["request"] = (None, " ".join(request.split())[:300])
-        if object and points:
+        if points:                                            # the line round the object or the person
             files["points"] = (None, json.dumps([[round(float(x), 4), round(float(y), 4)] for x, y in points[:2000]]))
         route = "/photos/search/object" if object else "/photos/search/face"
         status, body = self._bytes("POST", route, files)
