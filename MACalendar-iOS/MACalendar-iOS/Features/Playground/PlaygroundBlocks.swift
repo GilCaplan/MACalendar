@@ -578,7 +578,7 @@ struct PlayTextPair: View {
     @State private var adjusting = false
     /// the magnifier (top right): how big, on which language(s), which shown,
     /// and how laid out — this phone's choice
-    @AppStorage("readingZoom") private var zoom = 1.0                   // 0.7 ... 3.0, continuous
+    @AppStorage("readingZoom") private var zoom = 1.0                   // 0.7 ... 4.0, continuous
     @AppStorage("readingZoomOn") private var zoomOn = "both"            // both | left | right
     @AppStorage("readingShow") private var show = "both"                // both | left | right
     @AppStorage("readingLayout") private var layout = "auto"            // auto | side | stack
@@ -590,7 +590,9 @@ struct PlayTextPair: View {
     private func scale(for key: String) -> CGFloat {
         let l = ctx.block["left"].string
         let on = zoomOn == "both" || (zoomOn == "left" && key == l) || (zoomOn == "right" && key != l)
-        return on ? CGFloat(min(max(zoom, 0.7), 3.0)) : 1.0
+        // a regular-width screen (an iPad, a phone on its side) reads from further away: 1.3x
+        let room: CGFloat = widthClass == .regular ? 1.3 : 1.0
+        return (on ? CGFloat(min(max(zoom, 0.7), 4.0)) : 1.0) * room
     }
     /// One above the other: asked for, or (automatic) once the text is large on a narrow screen
     private var stacked: Bool {
@@ -626,10 +628,13 @@ struct PlayTextPair: View {
                 Section("Text size") {
                     HStack {
                         Image(systemName: "textformat.size.smaller")
-                        Slider(value: $zoom, in: 0.7...3.0)
+                        Slider(value: $zoom, in: 0.7...4.0)
                         Image(systemName: "textformat.size.larger")
                     }
-                    Text(verbatim: "\(Int((zoom * 100).rounded()))%").monospacedDigit().foregroundColor(.secondary)
+                    let pt = UIFont.preferredFont(forTextStyle: .body).pointSize * CGFloat(zoom)
+                        * (widthClass == .regular ? 1.3 : 1.0)
+                    Text(verbatim: "\(Int((zoom * 100).rounded()))% · \(Int(pt.rounded())) pt")
+                        .monospacedDigit().foregroundColor(.secondary)
                     Picker("Applies to", selection: $zoomOn) {
                         Text("Both").tag("both")
                         Text(verbatim: name(l)).tag("left")

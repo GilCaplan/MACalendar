@@ -1208,7 +1208,7 @@ class List(BlockView):
 
 
 #: a reading's zoom, continuous (the magnifier's slider), as a share of the app's size
-ZOOM_MIN, ZOOM_MAX = 0.7, 3.0
+ZOOM_MIN, ZOOM_MAX = 0.7, 4.0
 #: the language name shown for a code in a reading's menu
 LANG_NAMES = {"en": "English", "he": "Hebrew", "ar": "Arabic", "fr": "French", "es": "Spanish", "de": "German"}
 
@@ -1363,12 +1363,12 @@ class TextPair(BlockView):
             if ":" in k:
                 kind, v = k.split(":", 1)
                 act.setChecked(prefs[kind] == v)
-        base = self.font().pointSizeF()
+        base = self.base_px()
         left, right = self.spec.get("left"), self.spec.get("right")
 
         def size_of(key):                            # zoomed, or normal on the side it does not apply to
             on = prefs["zoom_on"] == "both" or (prefs["zoom_on"] == "left") == (key == left)
-            return round(base * (prefs["zoom"] if on else 1.0), 1)
+            return round(base * (prefs["zoom"] if on else 1.0))
         keys = [left, right] if prefs["show"] == "both" else [left] if prefs["show"] == "left" else [right]
         stacked = self.stacked(prefs)
         self._stacked_now = stacked
@@ -1383,16 +1383,32 @@ class TextPair(BlockView):
                 lab.setObjectName("pg_pair_text")
                 lab.setAlignment(Qt.AlignmentFlag.AlignTop | (Qt.AlignmentFlag.AlignRight if _rtl(text)
                                                               else Qt.AlignmentFlag.AlignLeft))
-                lab.setStyleSheet(f"font-size: {size_of(key)}pt;")
+                lab.setStyleSheet(f"font-size: {size_of(key)}px;")
                 row.addWidget(lab, 1)
             self.body_lay.addWidget(box)
 
+    #: a wide window on a big screen reads from further away: the normal size
+    #: grows with the width, up to WIDE_MAX times, from WIDE_FROM pixels
+    WIDE_FROM, WIDE_MAX = 900, 1.6
+
+    def base_px(self, width: int | None = None) -> float:
+        """The normal text size in pixels for this width (the app's own size,
+        larger in a wide window); the zoom multiplies it (up to ZOOM_MAX)."""
+        from PyQt6.QtGui import QFontInfo
+        px = QFontInfo(self.font()).pixelSize() or 14
+        w = self.width() if width is None else width
+        return px * max(1.0, min(self.WIDE_MAX, w / self.WIDE_FROM)) if w > 0 else px
+
     def resizeEvent(self, event):                      # noqa: N802 - Qt's name
         super().resizeEvent(event)
-        # automatic layout follows the window: redrawn when crossing the narrow width
-        if getattr(self, "_items", None) and reading_prefs()["layout"] == "auto" \
-                and self.stacked() != getattr(self, "_stacked_now", None):
+        if not getattr(self, "_items", None):
+            return
+        # the layout follows the window (narrow: stacked), and so does the size on a wide one
+        base = round(self.base_px())
+        if (reading_prefs()["layout"] == "auto" and self.stacked() != getattr(self, "_stacked_now", None)) \
+                or base != getattr(self, "_base_now", base):
             self._draw_texts()
+        self._base_now = base
 
 
 class ReadingPlanDialog(QDialog):

@@ -346,7 +346,7 @@ def test_a_readings_zoom_is_continuous_on_one_language_or_both_and_stacks_them(q
                 if not lab.isHidden() and not lab.parentWidget().isHidden()]
 
     def size(lab):
-        return float(lab.styleSheet().split("font-size:")[1].split("pt")[0])
+        return float(lab.styleSheet().split("font-size:")[1].split("px")[0])
     assert [t.text() for t in texts()] == ["good morning", "בוקר טוב"]
     assert p.findChild(QToolButton, "pg_pair_size").text() == "Zoom"
     slider = pair.findChild(QSlider, "pg_pair_zoom")
@@ -445,3 +445,13 @@ def test_a_reading_day_opens_its_section_and_the_plan_is_changed_in_its_dialog(q
     plan = api.get("/tabs/daily/reading/read").get_json()
     assert [w["name"] for w in plan["works"]] == ["Next Book", "Sample Book"]
     assert plan["start"] == (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+
+
+def test_reading_text_goes_to_four_times_and_grows_on_a_wide_window(qapp):
+    """Gil: 'the text doesn't go big enough, especially on bigger screens'."""
+    from assistant.calendar_ui.playground import blocks
+    assert blocks.ZOOM_MAX == 4.0
+    ctx = blocks.Ctx(tab={}, act=lambda *a, **k: None)
+    pair = blocks.TextPair({"type": "text_pair", "id": "r", "left": "en", "right": "he"}, {"items": []}, ctx)
+    narrow, wide = pair.base_px(800), pair.base_px(1600)
+    assert wide > narrow and wide <= narrow * blocks.TextPair.WIDE_MAX
