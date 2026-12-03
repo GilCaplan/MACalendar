@@ -399,6 +399,11 @@ installing `wamerican` (`vocab._english()` reads `/usr/share/dict/words`, and
 a MISSING list turns the "never rewrite a real English word" guard off
 *silently*), and copying `config.example.yaml` to the gitignored `config.yaml`.
 
+**A Swift change is launched, not only built**: `scripts/ios_launch_check.sh`
+on the Mac opens the app twice in the simulator and fails on a crash. A build
+proves it compiles; a BGTask submitted before it was registered built fine and
+aborted every launch on the phone (2026-12-03).
+
 Integration tests must skip when Ollama is not running — copy the `pytestmark`
 guard from `tests/integration/test_ollama_intent.py`. CI has no Ollama, so a
 test that fails instead of skipping turns the build red. With Ollama up they
