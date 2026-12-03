@@ -569,7 +569,7 @@ class PhotoSources(BlockView):
         bar = QHBoxLayout()
         for text, name, do in (("Add folder...", "pg_photo_add", self._add),
                                ("Read new photos", "pg_photo_index", lambda: self.ctx.act("photo.index")),
-                               ("Find faces", "pg_photo_faces", lambda: self.ctx.act("photo.faces"))):
+                               ("Look inside", "pg_photo_faces", lambda: self.ctx.act("photo.faces"))):
             b = QPushButton(text)
             b.setObjectName(name)
             b.clicked.connect(lambda _=False, do=do: do())
@@ -791,7 +791,7 @@ class WhoIsThis(BlockView):
         from PyQt6.QtWidgets import QLineEdit
         _drop(self.body)
         if self.at >= len(self.cards):
-            done = plain("No faces waiting. Find faces in Folders looks for more." if not self.cards
+            done = plain("No faces waiting. Look inside, under Folders, finds more." if not self.cards
                          else "That's the session. Open the tab again for more.")
             done.setObjectName("pg_who_done")
             done.setStyleSheet(f"color: {self.ctx.muted};")

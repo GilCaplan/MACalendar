@@ -2698,7 +2698,7 @@ struct PlayPhotoSources: View {
             if let note = phone.note { Text(verbatim: note).font(.caption).foregroundColor(.secondary) }
             HStack {
                 Button("Read new photos") { ctx.act("photo.index", [:], nil) }.buttonStyle(.bordered)
-                Button("Find faces") { ctx.act("photo.faces", [:], nil) }.buttonStyle(.bordered)
+                Button("Look inside") { ctx.act("photo.faces", [:], nil) }.buttonStyle(.bordered)
                     .disabled(!ctx.data["face_models"].bool)
             }
             let runs = [run("Reading", ctx.data["index"]), run("Faces", ctx.data["faces"])].compactMap { $0 }
@@ -2938,7 +2938,7 @@ struct PlayWhoIsThis: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if at >= cards.count {
-                Text(cards.isEmpty ? "No faces waiting. Find faces in Folders looks for more."
+                Text(cards.isEmpty ? "No faces waiting. Look inside, under Folders, finds more."
                                    : "That's the session. Open the tab again for more.")
                     .font(.footnote).foregroundColor(.secondary)
             } else {
