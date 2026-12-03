@@ -2433,8 +2433,13 @@ extension APIClient {
         req.httpBody = body
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-            throw APIError.offline(msg ?? "\(Hub.the) couldn't search those photos.")
+            // a refusal the hub explained ("No face was found in that picture.") is shown as said:
+            // .serverError carries it to `serverSentence`; .offline used to swallow it
+            if let raw = String(data: data, encoding: .utf8),
+               (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] is String {
+                throw APIError.serverError(raw)
+            }
+            throw APIError.offline("\(Hub.the) couldn't search those photos.")
         }
         return data
     }
