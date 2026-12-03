@@ -209,14 +209,15 @@ def test_the_mac_default_is_this_mac_and_the_phone(monkeypatch, capsys):
     assert calls == ["mac", ("iphone", True)]
 
 
-def _run_job(tmp_path, fake_xcodebuild: str, fake_xcrun: str = "exit 0", device: str = "D"):
-    """The iPhone job for real, with fake xcodebuild / xcrun on PATH."""
+def _run_job(tmp_path, fake_xcodebuild: str, fake_xcrun: str = "exit 0", device: str = "D",
+             fake_git: str = 'if [ "$1" = rev-parse ]; then echo abc1234; fi; exit 0'):
+    """The iPhone job for real, with fake xcodebuild / xcrun / git on PATH."""
     import os
     import stat
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     (tmp_path / "MACalendar-iOS").mkdir()
-    for name, body in (("xcodebuild", fake_xcodebuild), ("xcrun", fake_xcrun)):
+    for name, body in (("xcodebuild", fake_xcodebuild), ("xcrun", fake_xcrun), ("git", fake_git)):
         f = bin_ / name
         f.write_text("#!/bin/bash\n" + body + "\n")
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
@@ -339,3 +340,16 @@ def test_a_phone_away_needs_you_with_what_to_do():
     device, status, note = r.results[-1]
     assert (device, status) == ("iPhone", ua.NEEDS_YOU)
     assert "Unlock" in note and "--only iphone" in note
+
+
+def test_the_iphone_is_built_from_main_as_it_is_now():
+    """--only iphone once built the Mac's stale checkout and reinstalled a crash already fixed on main."""
+    from assistant.host import update_all
+    job = update_all.iphone_job("/x/MACalendar", "build-id", "device-id")
+    assert job.index("git merge --ff-only -q origin/main") < job.index("xcodebuild")
+    assert "CODE_BEHIND" in job and "BUILDING_AT" in job
+
+
+def test_a_mac_checkout_that_cannot_reach_main_builds_nothing(tmp_path):
+    got = _run_job(tmp_path, "echo SHOULD_NOT_BUILD", fake_git='[ "$1" = merge ] && exit 1; exit 0')
+    assert "CODE_BEHIND" in got.stdout and "SHOULD_NOT_BUILD" not in got.stdout and got.returncode == 7
