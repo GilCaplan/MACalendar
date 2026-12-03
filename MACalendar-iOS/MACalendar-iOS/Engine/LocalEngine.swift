@@ -1054,6 +1054,25 @@ enum DateParse {
             setDate(iso(cal.date(byAdding: unit, value: n, to: today)!, cal), m)
         }
 
+        // A CALENDAR DAY before any weekday (2026-12-03: "Wednesday, January 13,
+        // 2027" was read as the coming Wednesday, with ", January 13, 2027" left
+        // in the title). A weekday said in front of it and a year after it are
+        // taken with it; a year said is honoured, never rolled.
+        let monthAlt = "(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
+        let wdFront = #"(?:(?:on\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues?|wed|thur?s?|fri|sat)\s*,?\s+)?"#
+        let yearTail = #"(?:\s*,?\s*(\d{4})\b)?"#
+        for m in all(#"\b"# + wdFront + monthAlt + #"\.?\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b"# + yearTail) {
+            if let mo = LocalEngine.group(m, 1, in: low), let d = Int(LocalEngine.group(m, 2, in: low) ?? "") {
+                let y = Int(LocalEngine.group(m, 3, in: low) ?? "")
+                if let s = dayOf(month: mo, day: d, year: y, today: today, cal: cal) { setDate(s, m) }
+            }
+        }
+        for m in all(#"\b"# + wdFront + #"(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?"# + monthAlt + #"\b"# + yearTail) {
+            if let mo = LocalEngine.group(m, 2, in: low), let d = Int(LocalEngine.group(m, 1, in: low) ?? "") {
+                let y = Int(LocalEngine.group(m, 3, in: low) ?? "")
+                if let s = dayOf(month: mo, day: d, year: y, today: today, cal: cal) { setDate(s, m) }
+            }
+        }
         // weekday: "friday", "on friday", "this friday", "next friday", "this coming friday", "fri"
         let wdP = #"\b(?:on\s+)?(this coming|this|next|coming|the coming|last)?\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues?|wed|thur?s?|fri|sat)\b(?:\s+(?:morning|afternoon|evening|night))?"#
         for m in all(wdP) {
@@ -1109,18 +1128,7 @@ enum DateParse {
             c.month! += 1; c.day = 1
             setDate(iso(cal.date(from: c)!, cal), m)
         }
-        // "march 5th", "5th of march", "the 5th", "on the 12th", "3/14", "14.3"
-        let monthAlt = "(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
-        for m in all(#"\b"# + monthAlt + #"\s+(\d{1,2})(?:st|nd|rd|th)?\b"#) {
-            if let mo = LocalEngine.group(m, 1, in: low), let d = Int(LocalEngine.group(m, 2, in: low) ?? "") {
-                if let s = dayOf(month: mo, day: d, today: today, cal: cal) { setDate(s, m) }
-            }
-        }
-        for m in all(#"\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?"# + monthAlt + #"\b"#) {
-            if let mo = LocalEngine.group(m, 2, in: low), let d = Int(LocalEngine.group(m, 1, in: low) ?? "") {
-                if let s = dayOf(month: mo, day: d, today: today, cal: cal) { setDate(s, m) }
-            }
-        }
+        // "the 5th", "on the 12th" (a month-named day was read before the weekdays)
         for m in all(#"\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b"#) {
             if let d = Int(LocalEngine.group(m, 1, in: low) ?? ""), (1...31).contains(d) {
                 var c = cal.dateComponents([.year, .month], from: today)
@@ -1164,8 +1172,13 @@ enum DateParse {
         return span
     }
 
-    static func dayOf(month: String, day: Int, today: Date, cal: Calendar) -> String? {
+    static func dayOf(month: String, day: Int, year: Int? = nil, today: Date, cal: Calendar) -> String? {
         guard let mi = months.firstIndex(where: { $0.hasPrefix(month.prefix(3)) }) else { return nil }
+        if let year, (1901...2199).contains(year) {        // a year said: that day, exactly, or none
+            var c = DateComponents(); c.year = year; c.month = mi + 1; c.day = day
+            guard let dt = cal.date(from: c), cal.component(.day, from: dt) == day else { return nil }
+            return iso(dt, cal)
+        }
         return dayOf(monthIndex: mi + 1, day: day, today: today, cal: cal)
     }
 
