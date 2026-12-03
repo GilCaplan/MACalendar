@@ -1,3 +1,5 @@
+import BackgroundTasks
+import Network
 import Photos
 import SwiftUI
 import UIKit
@@ -31,6 +33,74 @@ final class PhonePhotos: ObservableObject {
     }
 
     var status: PHAuthorizationStatus { PHPhotoLibrary.authorizationStatus(for: .readWrite) }
+
+    // MARK: when new photos may go on their own (Gil, 2026-12-03)
+
+    /// Off until switched on: nothing is sent without it but a tap on Send new photos.
+    @Published var autoSend = UserDefaults.standard.bool(forKey: "photos.autoSend") {
+        didSet { UserDefaults.standard.set(autoSend, forKey: "photos.autoSend") }
+    }
+    /// the battery a send needs when not charging
+    static let minBattery: Float = 0.70
+    static let taskID = "com.macalendar.app.photo-send"
+
+    private let path = NWPathMonitor()
+    @Published private(set) var onWiFi = false
+
+    private init() {
+        path.pathUpdateHandler = { p in
+            let wifi = p.status == .satisfied && p.usesInterfaceType(.wifi) && !p.isExpensive
+            Task { @MainActor in PhonePhotos.shared.onWiFi = wifi }
+        }
+        path.start(queue: DispatchQueue(label: "photos.path"))
+        UIDevice.current.isBatteryMonitoringEnabled = true
+    }
+
+    /// Why sending on its own must wait now, or nil when it may go: Wi-Fi, and
+    /// the battery above 70% or charging.
+    var waitReason: String? {
+        if !onWiFi { return "waiting for Wi-Fi" }
+        let d = UIDevice.current
+        let charging = d.batteryState == .charging || d.batteryState == .full
+        if !charging && d.batteryLevel >= 0 && d.batteryLevel < Self.minBattery {
+            return "waiting for the battery to be above 70% or charging"
+        }
+        return nil
+    }
+
+    /// Send on its own if switched on and allowed now (the tab opening, the background task).
+    func autoSync(api: APIClient) async {
+        guard autoSend else { return }
+        if let why = waitReason { note = "New photos: \(why)."; return }
+        await sync(api: api, auto: true)
+    }
+
+    /// Register the background task; must run before launch finishes (MACalendarApp.init).
+    static func registerBackground(api: APIClient) {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
+            Task { @MainActor in
+                scheduleBackground()
+                let work = Task { await PhonePhotos.shared.autoSync(api: api) }
+                task.expirationHandler = { work.cancel() }
+                await work.value
+                task.setTaskCompleted(success: true)
+            }
+        }
+    }
+
+    /// Ask iOS for a later run with a network; it weighs power itself, and
+    /// the run checks Wi-Fi and the battery again before sending anything.
+    static func scheduleBackground() {
+        guard UserDefaults.standard.bool(forKey: "photos.autoSend") else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
+            return
+        }
+        let req = BGProcessingTaskRequest(identifier: taskID)
+        req.requiresNetworkConnectivity = true
+        req.requiresExternalPower = false
+        req.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        try? BGTaskScheduler.shared.submit(req)
+    }
 
     // MARK: what was sent
 
@@ -97,7 +167,7 @@ final class PhonePhotos: ObservableObject {
     // MARK: sending
 
     /// Send every allowed photo not sent before, newest first, in small batches.
-    func sync(api: APIClient) async {
+    func sync(api: APIClient, auto: Bool = false) async {
         guard !running, status == .authorized || status == .limited else { return }
         running = true
         defer { running = false }
@@ -113,6 +183,13 @@ final class PhonePhotos: ObservableObject {
         }
         var done = 0
         for start in stride(from: 0, to: todo.count, by: Self.batch) {
+            // on its own, it stops the moment Wi-Fi or the battery says so (it carries on next time)
+            if auto, let why = waitReason {
+                saveSent(sent)
+                note = "Paused at \(done) of \(todo.count): \(why)."
+                return
+            }
+            if Task.isCancelled { saveSent(sent); return }
             let chunk = Array(todo[start..<min(start + Self.batch, todo.count)])
             var items: [[String: Any]] = []
             for a in chunk {
