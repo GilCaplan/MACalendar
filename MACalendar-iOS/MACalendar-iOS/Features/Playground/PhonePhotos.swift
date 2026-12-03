@@ -21,7 +21,7 @@ final class PhonePhotos: ObservableObject {
 
     /// the longest side of the copy sent (the hub keeps a 1280 working copy)
     static let side: CGFloat = 1280
-    /// photos per request (the hub takes up to 200)
+    /// photos per request, by default (Settings > Photo Finder; the hub takes up to 200)
     static let batch = 12
 
     static func access(_ s: PHAuthorizationStatus) -> String {
@@ -36,13 +36,40 @@ final class PhonePhotos: ObservableObject {
 
     // MARK: when new photos may go on their own (Gil, 2026-12-03)
 
-    /// Off until switched on: nothing is sent without it but a tap on Send new photos.
-    @Published var autoSend = UserDefaults.standard.bool(forKey: "photos.autoSend") {
+    /// On unless switched off (Gil: "done behind the scenes"); the rules below say when.
+    /// Nothing is read until iOS's photo permission is given in the Photos tab.
+    @Published var autoSend = UserDefaults.standard.object(forKey: "photos.autoSend") as? Bool ?? true {
         didSet { UserDefaults.standard.set(autoSend, forKey: "photos.autoSend") }
     }
-    /// the battery a send needs when not charging
+    /// the battery a send needs when not charging, by default
     static let minBattery: Float = 0.70
     static let taskID = "com.macalendar.app.photo-send"
+
+    /// Settings > Photo Finder: the rules for sending on its own, each kept on this phone.
+    @Published var wifiOnly = UserDefaults.standard.object(forKey: "photos.wifiOnly") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(wifiOnly, forKey: "photos.wifiOnly") }
+    }
+    @Published var chargingOnly = UserDefaults.standard.bool(forKey: "photos.chargingOnly") {
+        didSet { UserDefaults.standard.set(chargingOnly, forKey: "photos.chargingOnly") }
+    }
+    /// percent; charging always counts
+    @Published var batteryPercent = UserDefaults.standard.object(forKey: "photos.batteryPercent") as? Int
+        ?? Int(PhonePhotos.minBattery * 100) {
+        didSet { UserDefaults.standard.set(batteryPercent, forKey: "photos.batteryPercent") }
+    }
+    @Published var batchSize = UserDefaults.standard.object(forKey: "photos.batch") as? Int ?? PhonePhotos.batch {
+        didSet { UserDefaults.standard.set(batchSize, forKey: "photos.batch") }
+    }
+    /// how long iOS is asked to wait between background sends, in minutes
+    @Published var everyMinutes = UserDefaults.standard.object(forKey: "photos.everyMinutes") as? Int ?? 60 {
+        didSet { UserDefaults.standard.set(everyMinutes, forKey: "photos.everyMinutes") }
+    }
+    @Published private(set) var lastSent: Date? = UserDefaults.standard.object(forKey: "photos.lastSent") as? Date
+
+    static let batchChoices = [6, 12, 24, 48]
+    static let batteryChoices = [30, 50, 70, 80, 90]
+    static let everyChoices = [(30, "Every 30 minutes"), (60, "Every hour"), (180, "Every 3 hours"),
+                               (360, "Every 6 hours"), (1440, "Once a day")]
 
     private let path = NWPathMonitor()
     @Published private(set) var onWiFi = false
@@ -54,29 +81,51 @@ final class PhonePhotos: ObservableObject {
         }
         path.start(queue: DispatchQueue(label: "photos.path"))
         UIDevice.current.isBatteryMonitoringEnabled = true
+        // each time the app comes to the front, and when the phone starts charging
+        for name in [UIApplication.didBecomeActiveNotification, UIDevice.batteryStateDidChangeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Task { @MainActor in
+                    guard let api = PhonePhotos.shared.client else { return }
+                    await PhonePhotos.shared.autoSync(api: api)
+                }
+            }
+        }
     }
+
+    /// the app's client, for sends nobody started (set at launch)
+    private(set) var client: APIClient?
 
     /// Why sending on its own must wait now, or nil when it may go: Wi-Fi, and
     /// the battery above 70% or charging.
     var waitReason: String? {
-        if !onWiFi { return "waiting for Wi-Fi" }
+        if wifiOnly && !onWiFi { return "waiting for Wi-Fi" }
         let d = UIDevice.current
         let charging = d.batteryState == .charging || d.batteryState == .full
-        if !charging && d.batteryLevel >= 0 && d.batteryLevel < Self.minBattery {
-            return "waiting for the battery to be above 70% or charging"
+        if chargingOnly && !charging { return "waiting for the phone to charge" }
+        if !charging && d.batteryLevel >= 0 && d.batteryLevel < Float(batteryPercent) / 100 {
+            return "waiting for the battery to be above \(batteryPercent)% or charging"
         }
         return nil
     }
 
+    /// The rules in a line, for Settings and the tab.
+    var rulesLine: String {
+        var bits: [String] = [wifiOnly ? "on Wi-Fi" : "on any network"]
+        bits.append(chargingOnly ? "only while charging" : "battery above \(batteryPercent)% or charging")
+        return bits.joined(separator: ", ")
+    }
+
     /// Send on its own if switched on and allowed now (the tab opening, the background task).
     func autoSync(api: APIClient) async {
-        guard autoSend else { return }
+        guard autoSend, status == .authorized || status == .limited, !running else { return }
         if let why = waitReason { note = "New photos: \(why)."; return }
         await sync(api: api, auto: true)
     }
 
     /// Register the background task; must run before launch finishes (MACalendarApp.init).
     static func registerBackground(api: APIClient) {
+        shared.client = api
+        scheduleBackground()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
             Task { @MainActor in
                 scheduleBackground()
@@ -91,14 +140,15 @@ final class PhonePhotos: ObservableObject {
     /// Ask iOS for a later run with a network; it weighs power itself, and
     /// the run checks Wi-Fi and the battery again before sending anything.
     static func scheduleBackground() {
-        guard UserDefaults.standard.bool(forKey: "photos.autoSend") else {
+        guard UserDefaults.standard.object(forKey: "photos.autoSend") as? Bool ?? true else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
             return
         }
         let req = BGProcessingTaskRequest(identifier: taskID)
         req.requiresNetworkConnectivity = true
         req.requiresExternalPower = false
-        req.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        let every = UserDefaults.standard.object(forKey: "photos.everyMinutes") as? Int ?? 60
+        req.earliestBeginDate = Date(timeIntervalSinceNow: TimeInterval(max(15, every) * 60))
         try? BGTaskScheduler.shared.submit(req)
     }
 
@@ -178,11 +228,12 @@ final class PhonePhotos: ObservableObject {
         var todo: [PHAsset] = []
         all.enumerateObjects { a, _, _ in if !sent.contains(a.localIdentifier) { todo.append(a) } }
         guard !todo.isEmpty else {
-            note = "\(all.count) photos on the PC from this phone."
+            note = "Nothing new to send (\(all.count) photos already sent)."
             return
         }
         var done = 0
-        for start in stride(from: 0, to: todo.count, by: Self.batch) {
+        let size = max(1, min(batchSize, 200))
+        for start in stride(from: 0, to: todo.count, by: size) {
             // on its own, it stops the moment Wi-Fi or the battery says so (it carries on next time)
             if auto, let why = waitReason {
                 saveSent(sent)
@@ -190,7 +241,7 @@ final class PhonePhotos: ObservableObject {
                 return
             }
             if Task.isCancelled { saveSent(sent); return }
-            let chunk = Array(todo[start..<min(start + Self.batch, todo.count)])
+            let chunk = Array(todo[start..<min(start + size, todo.count)])
             var items: [[String: Any]] = []
             for a in chunk {
                 guard let jpeg = await Self.copy(of: a) else { continue }
@@ -221,7 +272,9 @@ final class PhonePhotos: ObservableObject {
             if done % 120 == 0 { saveSent(sent) }
         }
         saveSent(sent)
-        note = "\(done) photos sent to the PC. Find faces there looks through them."
+        lastSent = Date()
+        UserDefaults.standard.set(lastSent, forKey: "photos.lastSent")
+        note = "\(done) photos sent to the PC. Look inside there finds what is in them."
     }
 
     /// A reduced JPEG of one photo (iCloud ones are fetched), or nil.
@@ -241,5 +294,64 @@ final class PhonePhotos: ObservableObject {
                 cont.resume(returning: img?.jpegData(compressionQuality: 0.8))
             }
         }
+    }
+}
+
+/// Settings > Photo Finder: whether new photos go to the PC on their own, and when.
+struct PhotoSendSettingsView: View {
+    @EnvironmentObject var api: APIClient
+    @ObservedObject private var phone = PhonePhotos.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Send new photos on their own", isOn: Binding(get: { phone.autoSend }, set: {
+                    phone.autoSend = $0
+                    PhonePhotos.scheduleBackground()
+                }))
+                .accessibilityIdentifier("settings-photo-autosend")
+            } footer: {
+                Text("On: new photos go to your PC behind the scenes, when the rules below allow. "
+                     + "Off: only when you tap Send now. Reduced copies go to your own PC; originals stay here.")
+            }
+            Section("When") {
+                Toggle("Only on Wi-Fi", isOn: $phone.wifiOnly)
+                Toggle("Only while charging", isOn: $phone.chargingOnly)
+                if !phone.chargingOnly {
+                    Picker("Battery at least", selection: $phone.batteryPercent) {
+                        ForEach(PhonePhotos.batteryChoices, id: \.self) { Text("\($0)%").tag($0) }
+                    }
+                }
+                Picker("How often", selection: Binding(get: { phone.everyMinutes }, set: {
+                    phone.everyMinutes = $0
+                    PhonePhotos.scheduleBackground()
+                })) {
+                    ForEach(PhonePhotos.everyChoices, id: \.0) { Text($0.1).tag($0.0) }
+                }
+            }
+            .disabled(!phone.autoSend)
+            Section {
+                Picker("Photos per batch", selection: $phone.batchSize) {
+                    ForEach(PhonePhotos.batchChoices, id: \.self) { Text("\($0)").tag($0) }
+                }
+            } footer: {
+                Text("Smaller batches lose less if the connection drops; larger ones finish sooner.")
+            }
+            Section {
+                Button(phone.running ? "Sending…" : "Send now") { Task { await phone.sync(api: api) } }
+                    .disabled(phone.running || !(phone.status == .authorized || phone.status == .limited))
+                if let note = phone.note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
+                if let when = phone.lastSent {
+                    Text("Last sent \(when.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.footnote).foregroundColor(.secondary)
+                }
+                if phone.autoSend, let why = phone.waitReason {
+                    Text(verbatim: "Right now: \(why).").font(.footnote).foregroundColor(.secondary)
+                }
+            } footer: {
+                Text("iOS decides the exact moment of a background send; How often is the shortest gap it is asked for.")
+            }
+        }
+        .navigationTitle("Photo Finder")
     }
 }

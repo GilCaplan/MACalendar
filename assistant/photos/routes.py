@@ -84,6 +84,9 @@ def add_source():
                               label=str(body.get("label") or ""))
     else:
         return _bad("A source is a folder or a phone.")
+    if kind == consent.FOLDER:
+        from assistant.photos import autorun
+        autorun.kick()                         # read it and look inside, behind the scenes
     return jsonify(_public_source(s, store)), 201
 
 
@@ -146,7 +149,11 @@ def phone_items():
     items = body.get("items")
     if not isinstance(items, list):
         return _bad("items must be a list.")
-    return jsonify(indexer.add_phone_items(store, source, items))
+    got = indexer.add_phone_items(store, source, items)
+    if got["new"]:
+        from assistant.photos import autorun
+        autorun.kick()                         # look inside them now, behind the scenes
+    return jsonify(got)
 
 
 @blueprint.get("/photos/thumb/<photo_id>")

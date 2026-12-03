@@ -390,6 +390,8 @@ class PhotoStore:
                 with contextlib.suppress(OSError):
                     os.unlink(self.path + suffix)
             shutil.rmtree(self.thumbs, ignore_errors=True)
+            with contextlib.suppress(OSError):          # the object index beside it (vector_index)
+                os.unlink(os.path.join(self.base, "objects.faiss"))
             _private_file(self.path)
             with self.conn() as c:
                 c.executescript(_SCHEMA)
