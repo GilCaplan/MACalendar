@@ -294,6 +294,67 @@ RULES = (agree_with_words, agree_on_counts, date_floor,
          until_needs_recurrence, every_phrase_honoured, observance)
 
 
+#: an explicit calendar day in words: a month name next to a day number, or a numeric date
+_CALENDAR_DAY = re.compile(
+    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b"
+    r"|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b", re.IGNORECASE)
+
+
+def lone_item_words(item, transcript, anchor, fixes):
+    """ONE item: the whole sentence speaks for it, so what the model left out
+    of the item's time is read from the sentence (2026-12-03: "duty is on
+    Wednesday, January 13, 2027, from 11:45 to 13:00" came back as Wednesday
+    the 9th at 9:00: the model kept only "Wednesday", and nothing read the rest).
+
+    Only what the words NAME outright: a calendar day (a month name with a
+    day, or a numeric date) where the item holds another day, and a from-to
+    range where the item has no time or a time the sentence never says. With
+    two or more items this never runs: a sentence's date or hours may belong
+    to the other item (the rule `_words` keeps).
+    """
+    t = transcript or ""
+    if not t.strip():
+        return
+    whole = R.resolve(t, anchor, t, action=item.get("text") or "")
+    if whole.get("date") and not whole.get("date_floored") and not item.get("recurrence") \
+            and str(item.get("date")) != str(whole["date"]) \
+            and (not item.get("date") or _CALENDAR_DAY.search(t)):
+        # no day at all from the model, or the sentence names a calendar day outright
+        fixes.append(Fix("lone_item_words", "date", item.get("date"), whole["date"],
+                         "the sentence names the day"))
+        item["date"] = whole["date"]
+    if not item.get("start_time") and whole.get("start_time"):
+        # no time from the model, and the sentence names one ("at 4pm", "around lunchtime")
+        for field in ("start_time", "end_time"):
+            if whole.get(field) and str(item.get(field)) != str(whole[field]):
+                fixes.append(Fix("lone_item_words", field, item.get(field), whole[field],
+                                 "the sentence names the hours"))
+                item[field] = whole[field]
+    rng = R.resolve_range(t, t)
+    if rng and (not item.get("start_time") or str(item.get("start_time")) not in (rng[0],)
+                and not _says_clock(t, item.get("start_time"))):
+        for field, want in zip(("start_time", "end_time"), rng):
+            if str(item.get(field)) != str(want):
+                fixes.append(Fix("lone_item_words", field, item.get(field), want,
+                                 "the sentence names the hours"))
+                item[field] = want
+
+
+def _says_clock(text: str, hhmm) -> bool:
+    """Whether the sentence itself names this time (09:00 as 9, 9am, 9:00, 09:00)."""
+    if not hhmm:
+        return False
+    h, m = str(hhmm).split(":")[:2]
+    hour = int(h)
+    forms = {f"{hour}:{m}", f"{int(h):02d}:{m}"}
+    if m == "00":
+        forms |= {f"{hour % 12 or 12}am", f"{hour % 12 or 12} am", f"{hour % 12 or 12}pm",
+                  f"{hour % 12 or 12} pm", f"{hour} o'clock"}
+    low = text.lower()
+    return any(re.search(rf"(?<![\d:]){re.escape(f)}(?![\d])", low) for f in forms)
+
+
 def run(items: list, transcript: str, anchor: dt.date):
     """The stage's validate half. Returns (items, fixes, flags).
 
@@ -310,6 +371,9 @@ def run(items: list, transcript: str, anchor: dt.date):
         mine, theirs = [], []
         for rule in RULES:
             rule(fresh, said, transcript, anchor, mine, theirs)
+            if rule is agree_with_words and len(items) == 1:
+                # before the floor and the cross-field checks, so they see the sentence's values
+                lone_item_words(fresh, transcript, anchor, mine)
         fixes.extend(mine)
         flags.extend(theirs)
         out.append(fresh)

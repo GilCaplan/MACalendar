@@ -483,3 +483,28 @@ Q51, 2026-09-25); the cycles that built it quoted it in commit messages only.
 The weak roles on train are an item with its own clock inside a sequence
 (`clocked` 84.2%, n=442) and the rare untimed part the chain cannot anchor
 (`untimed` 39.7%, n=78). Test is aggregate only.
+
+## 2026-12-03 · one item takes the sentence's day and hours the model dropped
+
+**Why.** Gil's "duty is on Wednesday, January 13, 2027, from 11:45 to 13:00"
+became Wednesday 9 December at 9:00: FastRule deferred (missing-slots), the
+rescue's time phrase kept only "Wednesday", and `checks` reads an item's own
+`time`, so nothing read the rest. The resolvers themselves read the sentence
+right (13 Jan 2027, 11:45-13:00).
+
+**Change.** `checks.lone_item_words`, only when there is ONE item (with two, a
+sentence's date or hours may be the other item's): a calendar day the sentence
+names outright (or any day when the model gave none) and the sentence's hours
+when the item has none or a time the words never say. `resolve_date` also reads
+"13 January" and honours a spoken year ("January 13, 2028" was rolled to 2027).
+
+**Measured.**
+
+| board | n | before | after |
+|---|---|---|---|
+| DV gold (`datasets/generated.jsonl`), checks over gold items, date/start/end fields right | 2,884 rows, 7,099 fields | 7,076 right, 23 wrong | 7,076 right, 23 wrong (rule fired 0 times on 2,028 single-item rows) |
+| same rows, single-item, time cut to its weekday or nothing (the model dropping words), all of date/start/end back to gold | 336 rows | 0 (0.0%) | 329 (97.9%) |
+| `resolve_date` over the 3,000 real utterances (`history_3000`), whole text | 3,000 | — | 76 changed: 55 none -> the date said, 21 to another date (spoken years honoured, day-month order read, and whole-sentence reads of two-item commands, which the engine resolves per item), 0 lost |
+
+Probe-level for the drop simulation (generated rows, 336 of them); Board D
+`--product` (the whole chain against the live model) not run in this change.

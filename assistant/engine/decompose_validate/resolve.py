@@ -134,15 +134,27 @@ def resolve_date(said: str, anchor: dt.date) -> str | None:
     if named is not None:
         return named.date.isoformat()
 
-    # "the 20th of November" / "November the 20th" / "November 20"
-    m = (re.search(r"\bthe\s+(\d{1,2})(?:st|nd|rd|th)?\s+of\s+([a-z]+)", t)
-         or re.search(r"\b([a-z]+)\s+the\s+(\d{1,2})(?:st|nd|rd|th)?\b", t)
-         or re.search(r"\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b", t))
-    if m:
-        a, b = m.group(1), m.group(2)
-        day, month = (int(a), _MONTHS.get(b)) if a.isdigit() else (
-            int(b) if b.isdigit() else None, _MONTHS.get(a))
-        if month and day:
+    # "the 20th of November" / "November the 20th" / "November 20" / "13 January",
+    # each tried in turn until one names a real month (2026-12-03: "13 January
+    # 2027" matched nothing, and a month-day pattern that hit a non-month word
+    # used to end the search). A YEAR said right after the day is honoured:
+    # "January 13, 2028" was rolled to the soonest January 13 instead.
+    for pat in (r"\bthe\s+(\d{1,2})(?:st|nd|rd|th)?\s+of\s+([a-z]+)",
+                r"\b([a-z]+)\s+the\s+(\d{1,2})(?:st|nd|rd|th)?\b",
+                r"\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b",
+                r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]+)\b"):
+        for m in re.finditer(pat, t):
+            a, b = m.group(1), m.group(2)
+            day, month = (int(a), _MONTHS.get(b)) if a.isdigit() else (
+                int(b) if b.isdigit() else None, _MONTHS.get(a))
+            if not (month and day):
+                continue
+            y = re.match(r"\s*,?\s*(\d{4})\b", t[m.end():])
+            if y and 1900 < int(y.group(1)) < 2200:
+                try:
+                    return dt.date(int(y.group(1)), month, day).isoformat()
+                except ValueError:
+                    return None              # "February 30, 2027" is no day: never a guess
             got = _roll_to_day(anchor, day, month)
             if got:
                 return got.isoformat()
