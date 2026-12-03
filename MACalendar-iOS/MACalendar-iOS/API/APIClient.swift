@@ -2403,14 +2403,27 @@ extension APIClient {
     /// Photo Finder: the photos with the face in `image`, in the folders and
     /// period picked. The picture goes to the hub once and is never kept.
     func searchFace(image: Data, sources: [String], period: String, k: Int) async throws -> Data {
-        guard !base.isEmpty, let url = URL(string: base + "/photos/search/face") else { throw APIError.badURL }
+        try await searchByPicture(image: image, object: false, points: nil, sources: sources, period: period, k: k)
+    }
+
+    /// A search by picture: a face (the largest in it) or an object, circled
+    /// by `points` (0..1 of the width and height; nil = the whole picture).
+    func searchByPicture(image: Data, object: Bool, points: [[Double]]?, sources: [String],
+                         period: String, k: Int) async throws -> Data {
+        let route = object ? "/photos/search/object" : "/photos/search/face"
+        guard !base.isEmpty, let url = URL(string: base + route) else { throw APIError.badURL }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         authorize(&req)
         let boundary = UUID().uuidString
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         var body = Data()
-        for (name, value) in [("sources", sources.joined(separator: ",")), ("period", period), ("k", String(k))] {
+        var fields = [("sources", sources.joined(separator: ",")), ("period", period), ("k", String(k))]
+        if let points, let json = try? JSONSerialization.data(withJSONObject: points),
+           let text = String(data: json, encoding: .utf8) {
+            fields.append(("points", text))
+        }
+        for (name, value) in fields {
             body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
         }
         body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"picture.jpg\"\r\n".data(using: .utf8)!)

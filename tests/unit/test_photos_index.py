@@ -222,3 +222,25 @@ def test_index_routes(store, folder):
     assert client.get("/photos/thumb/..%2fphotos.db").status_code == 404
     consent.set_paused(store, True)
     assert client.post("/photos/index", json={}).status_code == 409
+
+
+def test_a_phone_photo_keeps_a_working_copy_that_goes_with_its_source(store):
+    """The phone's copy is kept at up to WORK_PX a side for finding faces and
+    objects in, beside the small thumbnail; removing the phone takes both."""
+    from assistant.photos import people
+    client = _client()
+    src = consent.set_phone(store, "full", device="phone-2")
+    big = base64.b64encode(_jpeg(size=(2000, 1500))).decode()
+    r = client.post("/photos/phone/items", json={"device": "phone-2", "items": [{"asset_id": "B-1", "thumb": big}]})
+    assert r.get_json() == {"new": 1, "skipped": 0}
+    with store.conn() as c:
+        pid = c.execute("SELECT id FROM photos WHERE asset_id = 'B-1'").fetchone()[0]
+    work, thumb = store.work_path(pid), store.thumb_path(pid)
+    assert work and thumb
+    assert max(Image.open(work).size) == imaging.WORK_PX
+    assert max(Image.open(thumb).size) == imaging.THUMB_PX
+    assert stat.S_IMODE(os.stat(work).st_mode) == 0o600
+    row = {"id": pid, "kind": consent.PHONE, "path": None, "rel_path": ""}
+    assert max(people._image_for(store, row).shape[:2]) > imaging.THUMB_PX, "faces are looked for in the working copy"
+    assert store.remove_source(src["id"])
+    assert store.work_path(pid) is None and not os.path.exists(work)

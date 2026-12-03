@@ -345,12 +345,17 @@ class Installer:
         ("faces", "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
                   "face_recognition_sface/face_recognition_sface_2021dec.onnx",
          ["face_recognition_sface_2021dec.onnx"]),
+        # Any object (DINOv2 ViT-S/14, Apache 2.0, the ONNX export), pinned by hash.
+        ("objects", "https://huggingface.co/onnx-community/dinov2-small/resolve/main/onnx/model.onnx",
+         ["dinov2_small.onnx"]),
     ]
     PHOTO_SHA256 = {
         "face_detection_yunet_2023mar.onnx":
             "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
         "face_recognition_sface_2021dec.onnx":
             "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+        "dinov2_small.onnx":
+            "f22797eabf810a75e41de68d378541ebea372122b25c4ce3ef25ff618250c20a",
     }
 
     def photo_data(self) -> None:

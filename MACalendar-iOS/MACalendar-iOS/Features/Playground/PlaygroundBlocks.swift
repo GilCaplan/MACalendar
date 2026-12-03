@@ -2634,7 +2634,14 @@ struct PlaySessionTotals: View {
 /// Read new photos and Find faces. A folder is added on the computer that has it.
 struct PlayPhotoSources: View {
     let ctx: PlayBlockContext
+    @EnvironmentObject var api: APIClient
+    @ObservedObject private var phone = PhonePhotos.shared
     @State private var removing: PlayValue?
+
+    /// this phone's own source, if it has added its photos
+    private var mine: PlayValue? {
+        ctx.data["sources"].array.first { $0["kind"].string == "phone" && $0["device"].string == APIClient.deviceID }
+    }
 
     private func run(_ name: String, _ st: PlayValue) -> String? {
         if st["running"].bool {
@@ -2664,12 +2671,34 @@ struct PlayPhotoSources: View {
                 }
             }
             if ctx.data["sources"].array.isEmpty {
-                Text("No folders yet. Add one on the computer that has it (Photos tab, Add folder).")
+                Text("Nothing added yet. Add this phone's photos here; a folder on a computer is added there.")
                     .font(.footnote).foregroundColor(.secondary)
             }
+            // this phone's photos: added from here, all of them or the ones chosen
+            if let mine, mine["access"].string != "denied" {
+                HStack {
+                    Button(phone.running ? "Sending…" : "Send new photos") {
+                        Task { await phone.sync(api: api); await PlaygroundStore.shared.refreshView(ctx.tab, api: api) }
+                    }
+                    .buttonStyle(.bordered).disabled(phone.running)
+                    if mine["access"].string == "limited" {
+                        Button("Choose more photos") { phone.chooseMore(api: api) }.buttonStyle(.bordered)
+                    }
+                }
+            } else {
+                Button {
+                    Task { await phone.connect(api: api); await PlaygroundStore.shared.refreshView(ctx.tab, api: api) }
+                } label: {
+                    Label("Add this phone's photos", systemImage: "iphone").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(phone.running)
+                .accessibilityIdentifier("pg-photo-add-phone")
+            }
+            if let note = phone.note { Text(verbatim: note).font(.caption).foregroundColor(.secondary) }
             HStack {
                 Button("Read new photos") { ctx.act("photo.index", [:], nil) }.buttonStyle(.bordered)
-                Button("Find faces") { ctx.act("photo.faces", [:], nil) }.buttonStyle(.bordered)
+                Button("Look inside") { ctx.act("photo.faces", [:], nil) }.buttonStyle(.bordered)
                     .disabled(!ctx.data["face_models"].bool)
             }
             let runs = [run("Reading", ctx.data["index"]), run("Faces", ctx.data["faces"])].compactMap { $0 }
@@ -2679,15 +2708,26 @@ struct PlayPhotoSources: View {
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
-                if let r = removing { ctx.act("photo.source_remove", [:], r["id"].string) }
+                if let r = removing {
+                    if r["kind"].string == "phone" && r["device"].string == APIClient.deviceID { phone.forgetSent() }
+                    ctx.act("photo.source_remove", [:], r["id"].string)
+                }
                 removing = nil
             }
         } message: { Text("What was read from it is forgotten; the photos stay where they are.") }
+        // new photos since last time go to the PC when the tab opens (and iOS still allows it)
+        .task(id: mine?["id"].string ?? "") {
+            guard let mine, mine["access"].string != "denied" else { return }
+            let st = phone.status
+            if PhonePhotos.access(st) != mine["access"].string { await phone.report(st, api: api) }
+            await phone.sync(api: api)
+        }
     }
 }
 
-/// Find a person by a picture: a picture from this phone, the folders and a
-/// period to look in, and the best photos as thumbnails.
+/// Find by a picture: a picture from this phone, then a person (the face in
+/// it) or an object circled with a finger; the folders and a period to look
+/// in, and the best photos as thumbnails.
 struct PlayFaceSearch: View {
     let ctx: PlayBlockContext
     @EnvironmentObject var api: APIClient
@@ -2698,21 +2738,22 @@ struct PlayFaceSearch: View {
     @State private var note: String?
     @State private var busy = false
     @State private var thumbs: [String: UIImage] = [:]
+    @State private var chosen: PlayPicture?
 
     private static let periods = [("week", "Last week"), ("month", "Last month"), ("year", "Last year"), ("all", "Any time")]
 
-    private func search(_ data: Data) {
+    private func search(_ data: Data, object: Bool, points: [[Double]]?) {
         let sources = Array(picked ?? Set(ctx.data["sources"].array.map { $0["id"].string })).sorted()
         busy = true
         Task {
             defer { busy = false }
             do {
-                let raw = try await api.searchFace(image: data, sources: sources, period: period,
-                                                   k: Int(ctx.data["k"].number ?? 10))
+                let raw = try await api.searchByPicture(image: data, object: object, points: points, sources: sources,
+                                                        period: period, k: Int(ctx.data["k"].number ?? 10))
                 let v = try JSONDecoder().decode(PlayValue.self, from: raw)
                 results = v["photos"].array
                 let left = Int(v["undated_left_out"].number ?? 0)
-                note = results.isEmpty ? "No photos with that face." :
+                note = results.isEmpty ? (object ? "No photos with that object." : "No photos with that face.") :
                     "\(results.count) found" + (left > 0 ? " · \(left) without a date left out" : "")
                 for p in results where thumbs[p["id"].string] == nil {
                     if let d = try? await api.request("/photos/thumb/\(p["id"].string)"), let img = UIImage(data: d) {
@@ -2739,7 +2780,8 @@ struct PlayFaceSearch: View {
                                 if on { set.remove(id) } else { set.insert(id) }
                                 picked = set
                             } label: {
-                                Label(s["label"].string, systemImage: "folder").font(.subheadline)
+                                Label(s["label"].string, systemImage: s["kind"].string == "phone" ? "iphone" : "folder")
+                                    .font(.subheadline)
                                     .padding(.horizontal, 10).padding(.vertical, 6)
                                     .foregroundColor(on ? .white : .primary)
                                     .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
@@ -2754,7 +2796,7 @@ struct PlayFaceSearch: View {
             }
             .pickerStyle(.segmented)
             PhotosPicker(selection: $item, matching: .images) {
-                Label(busy ? "Searching…" : "Choose a picture of the face", systemImage: "person.crop.square")
+                Label(busy ? "Searching…" : "Choose a picture", systemImage: "photo.badge.magnifyingglass")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -2763,9 +2805,15 @@ struct PlayFaceSearch: View {
             .onChange(of: item) { new in
                 guard let new else { return }
                 Task {
-                    if let data = try? await new.loadTransferable(type: Data.self) { search(data) }
+                    if let data = try? await new.loadTransferable(type: Data.self), let img = UIImage(data: data) {
+                        chosen = PlayPicture(image: img)
+                    }
                     item = nil
                 }
+            }
+            if sources.isEmpty {
+                Text("Add photos to look in first: this phone's photos or a folder, under Folders below.")
+                    .font(.footnote).foregroundColor(.secondary)
             }
             if let note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
@@ -2786,6 +2834,98 @@ struct PlayFaceSearch: View {
                 }
             }
         }
+        .sheet(item: $chosen) { pic in
+            PlayCircleSheet(picture: pic, objects: ctx.data["objects"].bool) { object, points in
+                chosen = nil
+                if let data = pic.image.jpegData(compressionQuality: 0.9) { search(data, object: object, points: points) }
+            }
+        }
+    }
+}
+
+/// A picture chosen for a search.
+struct PlayPicture: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+/// What to look for in the chosen picture: the person in it, or an object
+/// circled with a finger (or the whole picture).
+struct PlayCircleSheet: View {
+    let picture: PlayPicture
+    let objects: Bool
+    let go: (_ object: Bool, _ points: [[Double]]?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var object = true
+    @State private var line: [CGPoint] = []          // 0..1 of the picture
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 12) {
+                if objects {
+                    Picker("Look for", selection: $object) {
+                        Text("An object").tag(true)
+                        Text("A person").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Text(object && objects ? "Draw around the object with your finger." : "The largest face in the picture is looked for.")
+                    .font(.footnote).foregroundColor(.secondary)
+                GeometryReader { geo in
+                    let fit = Self.fitted(picture.image.size, in: geo.size)
+                    ZStack(alignment: .topLeading) {
+                        Image(uiImage: picture.image).resizable().scaledToFit()
+                            .frame(width: fit.width, height: fit.height)
+                        if object && objects && line.count > 1 {
+                            Path { p in
+                                p.addLines(line.map { CGPoint(x: $0.x * fit.width, y: $0.y * fit.height) })
+                                if line.count > 2 { p.closeSubpath() }
+                            }
+                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                            .background(Path { p in
+                                p.addLines(line.map { CGPoint(x: $0.x * fit.width, y: $0.y * fit.height) })
+                                p.closeSubpath()
+                            }.fill(Color.accentColor.opacity(0.15)))
+                        }
+                    }
+                    .frame(width: fit.width, height: fit.height)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                        guard object && objects else { return }
+                        if g.translation == .zero { line = [] }
+                        let p = CGPoint(x: min(max(g.location.x / fit.width, 0), 1),
+                                        y: min(max(g.location.y / fit.height, 0), 1))
+                        if let last = line.last, hypot(last.x - p.x, last.y - p.y) < 0.008 { return }
+                        if line.count < 1500 { line.append(p) }
+                    })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                if object && objects {
+                    HStack {
+                        Button("Clear") { line = [] }.buttonStyle(.bordered).disabled(line.isEmpty)
+                        Button("Whole picture") { go(true, nil) }.buttonStyle(.bordered)
+                        Spacer()
+                        Button("Search the circle") { go(true, line.map { [Double($0.x), Double($0.y)] }) }
+                            .buttonStyle(.borderedProminent).disabled(line.count < 3)
+                            .accessibilityIdentifier("pg-circle-search")
+                    }
+                } else {
+                    Button("Search for this person") { go(false, nil) }
+                        .buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+                }
+            }
+            .padding()
+            .navigationTitle("Find by picture")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    /// The picture's size when fitted inside `box`.
+    static func fitted(_ size: CGSize, in box: CGSize) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return box }
+        let f = min(box.width / size.width, box.height / size.height)
+        return CGSize(width: size.width * f, height: size.height * f)
     }
 }
 
@@ -2894,7 +3034,7 @@ struct PlayWhoIsThis: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if at >= cards.count {
-                Text(cards.isEmpty ? "No faces waiting. Find faces in Folders looks for more."
+                Text(cards.isEmpty ? "No faces waiting. Look inside, under Folders, finds more."
                                    : "That's the session. Open the tab again for more.")
                     .font(.footnote).foregroundColor(.secondary)
             } else {

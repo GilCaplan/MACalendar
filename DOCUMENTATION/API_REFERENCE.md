@@ -207,7 +207,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/photos` |  |
 | `GET` | `/photos/face/<face_id>` |  |
 | `GET` | `/photos/faces` |  |
-| `POST` | `/photos/faces` |  |
+| `POST` | `/photos/faces` | Look inside the photos: their faces, and their object vectors (objects.py). |
 | `DELETE` | `/photos/index` |  |
 | `GET` | `/photos/index` |  |
 | `POST` | `/photos/index` |  |
@@ -216,6 +216,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/photos/phone/items` |  |
 | `POST` | `/photos/search` |  |
 | `POST` | `/photos/search/face` | The photos with the face in the picture sent, in the folders and span |
+| `POST` | `/photos/search/object` | The photos with the object circled in the picture sent. Read in memory and dropped. |
 | `PATCH` | `/photos/settings` |  |
 | `POST` | `/photos/sources` |  |
 | `DELETE` | `/photos/sources/<source_id>` |  |

@@ -91,8 +91,14 @@ def _gps(gps: dict) -> tuple[float | None, float | None]:
     return round(lat, 6), round(lon, 6)
 
 
-def read(data: bytes, *, max_bytes: int, max_pixels: int) -> dict:
-    """Metadata and a JPEG thumbnail of one image's bytes, or `Skip`."""
+#: the side of a phone photo's working copy: what faces and objects are looked for in
+WORK_PX = 1280
+
+
+def read(data: bytes, *, max_bytes: int, max_pixels: int, work: bool = False) -> dict:
+    """Metadata and a JPEG thumbnail of one image's bytes, or `Skip`. With
+    `work`, also a working copy up to WORK_PX a side (`work`), for a photo
+    whose original stays on a phone."""
     if len(data) > max_bytes:
         raise Skip(TOO_BIG)
     Image, ImageOps = _pil()
@@ -111,9 +117,17 @@ def read(data: bytes, *, max_bytes: int, max_pixels: int) -> dict:
             taken = _exif_date(sub.get(_DATETIME_ORIGINAL), sub.get(_OFFSET_ORIGINAL)) \
                 or _exif_date(exif.get(_DATETIME) if exif else None)
             lat, lon = _gps(gps) if gps else (None, None)
-            img.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
+            side = WORK_PX if work else THUMB_PX * 2
+            img.draft("RGB", (side, side))
             img = ImageOps.exif_transpose(img)
             img = img.convert("RGB")
+            work_copy = None
+            if work:
+                big = img.copy()
+                big.thumbnail((WORK_PX, WORK_PX))
+                buf = io.BytesIO()
+                big.save(buf, "JPEG", quality=85)
+                work_copy = buf.getvalue()
             img.thumbnail((THUMB_PX, THUMB_PX))
             out = io.BytesIO()
             img.save(out, "JPEG", quality=80)
@@ -125,7 +139,7 @@ def read(data: bytes, *, max_bytes: int, max_pixels: int) -> dict:
             raise Skip(UNREADABLE) from e
     return {"width": w, "height": h,
             "orientation": orientation if isinstance(orientation, int) and 1 <= orientation <= 8 else None,
-            "taken_at": taken, "lat": lat, "lon": lon, "thumb": out.getvalue()}
+            "taken_at": taken, "lat": lat, "lon": lon, "thumb": out.getvalue(), "work": work_copy}
 
 
 def load_rgb(data: bytes, *, max_bytes: int, max_pixels: int, max_side: int = 1600):

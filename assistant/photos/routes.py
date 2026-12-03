@@ -12,12 +12,13 @@
 | `GET /photos/index` | the run's progress (done, total, skipped) and the skip reasons |
 | `POST /photos/phone/items` | `{device, items: [{asset_id, taken_at?, date_source?, lat?, lon?, width?, height?, thumb?}]}` photos a phone read within its OS permission; thumbnails, never originals |
 | `GET /photos/thumb/<id>` | one thumbnail (JPEG) |
-| `POST /photos/faces` `GET /photos/faces` | find faces in photos not yet looked at (background, model gate) / its progress |
+| `POST /photos/faces` `GET /photos/faces` | find faces, and give photos their object vectors, in photos not yet looked at (background, model gate) / its progress |
 | `GET /photos/people` | the people you named, their example counts, the auto-tag threshold and the last local evaluation |
 | `GET /photos/who?n=` | the next "Who is this?" cards, most informative first |
 | `POST /photos/who` | `{face_id, action: name/confirm/reject/not_person/skip/never, name?, person_id?}` |
 | `GET /photos/face/<id>` | one face crop (JPEG) |
 | `POST /photos/search` | `{request}` or `{filter}`, `k?`: the best K with why each matched, and the filter used (to correct it); a name not among the people you named comes back as `ask`, never guessed |
+| `POST /photos/search/object` | a picture (`image`, multipart), `points?` (JSON list of [x, y], 0..1: the line circled round the object; none = the whole picture), `sources?`, `period?`/`since?`/`until?`, `k?`: the photos with that object, best first, each "same object" (RANSAC agrees) or "similar"; the picture is never stored |
 | `POST /photos/search/face` | a picture (`image`, multipart) and `sources?` (ids, commas), `period?` (week, month, year, all) or `since?`/`until?`, `k?` (10): the photos with that face, best first, each "same person" or "possibly"; the picture is never stored |
 
 Error messages are fixed text and never echo what was sent.
@@ -241,17 +242,57 @@ def _lenient(raw: dict):
 
 @blueprint.post("/photos/faces")
 def start_faces():
+    """Look inside the photos: their faces, and their object vectors (objects.py)."""
+    from assistant.photos import objects
     store = PhotoStore()
     if consent.paused(store):
         return _bad("Indexing is paused.", 409)
-    if not faces.available():
-        return _bad("The face model is not installed on this machine.", 409)
-    return jsonify({"started": people.run_in_background(store), **people.state()}), 202
+    if not faces.available() and not objects.available():
+        return _bad("The face and object models are not installed on this machine.", 409)
+    started = people.run_in_background(store) if faces.available() else False
+    looking = objects.run_in_background(store)
+    return jsonify({"started": started or looking, **people.state(), "objects": objects.state()}), 202
 
 
 @blueprint.get("/photos/faces")
 def faces_state():
-    return jsonify(people.state())
+    from assistant.photos import objects
+    return jsonify({**people.state(), "objects": objects.state()})
+
+
+@blueprint.post("/photos/search/object")
+def search_object():
+    """The photos with the object circled in the picture sent. Read in memory and dropped."""
+    import json as _json
+
+    from assistant.photos import face_search, objects
+    f = request.files.get("image")
+    if f is None:
+        return _bad("Send a picture of the object.")
+    data = f.read(64 * 1024 * 1024 + 1)
+    store = PhotoStore()
+    known = {s["id"] for s in store.sources()}
+    picked = [x for x in str(request.form.get("sources") or "").split(",") if x]
+    if any(x not in known for x in picked):
+        return _bad("No such source.")
+    raw = str(request.form.get("points") or "")
+    try:
+        points = _json.loads(raw) if raw else None
+    except ValueError:
+        return _bad("points must be a list of [x, y].")
+    if points is not None and not isinstance(points, list):
+        return _bad("points must be a list of [x, y].")
+    k = request.form.get("k", "10")
+    try:
+        first, last = face_search.span(str(request.form.get("period") or ""), str(request.form.get("since") or ""),
+                                       str(request.form.get("until") or ""))
+        got = objects.search(store, data, points, sources=picked, first=first, last=last,
+                             k=int(k) if str(k).isdigit() else 0)
+    except (face_search.FaceSearchError, objects.ObjectSearchError) as e:
+        return _bad(str(e))
+    for p in got["photos"]:
+        p["thumb"] = f"/photos/thumb/{p['id']}"
+    return jsonify(got)
 
 
 @blueprint.get("/photos/people")

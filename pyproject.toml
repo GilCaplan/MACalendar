@@ -50,6 +50,8 @@ dependencies = [
     # Photo Finder's face models (YuNet, SFace) run on it; MIT. faster-whisper
     # already pulls it in, named here because Photo Finder uses it directly.
     "onnxruntime>=1.17",
+    # SIFT keypoints + RANSAC for "the same object" (assistant/photos/objects.py)
+    "opencv-python-headless>=4.8",
 ]
 
 [project.optional-dependencies]

@@ -72,6 +72,8 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Sundown is computed for wherever you are, so repeating events skip Shabbat and festivals at the right hour when you travel. Your position stays on your own devices.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photo Finder looks through the photos you allow, so you can search them by a face, an object or words. Reduced copies go to your own PC; nothing leaves your devices.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>MACalendar uses the microphone to let you add and manage calendar events with your voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

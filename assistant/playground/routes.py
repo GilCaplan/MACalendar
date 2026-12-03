@@ -347,25 +347,29 @@ def _inputs(db, spec, action: str) -> list[dict]:
 
 def _photo_sources(db, spec, b) -> dict:
     """The folders Photo Finder reads, what it holds, and how its runs are going."""
-    from assistant.photos import consent, faces, indexer, people
+    from assistant.photos import consent, faces, indexer, objects, people
     from assistant.photos.routes import _public_source
     from assistant.photos.store import PhotoStore
     store = PhotoStore()
     return {"sources": [_public_source(s, store) for s in store.sources()], "counts": store.counts(),
             "paused": consent.paused(store), "index": indexer.state(), "faces": people.state(),
-            "face_models": faces.available(),
-            "info": ("Photo Finder reads only the folders you add here, and keeps everything on your own "
-                     "computers. Read new photos looks through them for photos and their dates; Find "
-                     "faces then finds the faces in them, which a search by picture needs. A folder "
-                     "synced from Google Drive is added like any other.")}
+            "objects": objects.state(), "face_models": faces.available() or objects.available(),
+            "info": ("Photo Finder reads only what you add here, and keeps everything on your own "
+                     "machines. A folder is added on the computer that has it; a phone adds its own "
+                     "photos (all of them, or the ones you choose) and sends reduced copies to the PC, "
+                     "while the originals stay on the phone. Read new photos looks through folders for "
+                     "photos and their dates; Look inside then finds the faces and objects in them, which "
+                     "a search by picture needs.")}
 
 
 def _face_search(db, spec, b) -> dict:
-    """What a search by picture may pick from: the folders, the periods, how many."""
+    """What a search by picture may pick from: the sources, the periods, how
+    many, and whether an object (not only a face) can be looked for."""
+    from assistant.photos import objects
     from assistant.photos.store import PhotoStore
     return {"sources": [{"id": s["id"], "label": s.get("label") or s.get("path") or s["id"]}
-                        for s in PhotoStore().sources() if s.get("kind") == "folder"],
-            "periods": ["week", "month", "year", "all"], "k": b.k}
+                        for s in PhotoStore().sources() if s.get("kind") in ("folder", "phone")],
+            "periods": ["week", "month", "year", "all"], "k": b.k, "objects": objects.available()}
 
 
 def _photo_search(db, spec, b) -> dict:

@@ -375,7 +375,7 @@ def state() -> dict:
 
 def _image_for(store: PhotoStore, row: dict):
     """The pixels to look for faces in: the original for a granted folder
-    (consent re-checked), the thumbnail for a phone (it sent nothing else)."""
+    (consent re-checked), the working copy a phone sent (else its thumbnail)."""
     max_bytes, max_pixels = consent._config().max_file_mb * 1024 * 1024, consent._config().max_pixels
     if row["kind"] == consent.FOLDER:
         import os
@@ -385,7 +385,7 @@ def _image_for(store: PhotoStore, row: dict):
         with open(path, "rb") as f:
             data = f.read(max_bytes + 1)
     else:
-        tp = store.thumb_path(row["id"])
+        tp = store.work_path(row["id"]) or store.thumb_path(row["id"])
         if not tp or consent.paused(store):
             return None
         with open(tp, "rb") as f:

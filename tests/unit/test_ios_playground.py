@@ -286,3 +286,14 @@ def test_the_phone_links_a_task_and_heads_each_persons_section():
     assert "static func sections(" in blocks and 'accessibilityIdentifier("pg-cards-section")' in blocks
     assert 'case "todo.link": return "Link"' in blocks
     assert '("PUT", "/todos/\\(todo)/link", ["event_id": event])' in _src("PlaygroundModels.swift")
+
+
+def test_the_phone_adds_its_own_photos_as_a_source():
+    src = _src("PhonePhotos.swift")
+    assert 'requestAuthorization(for: .readWrite)' in src and '"/photos/sources"' in src
+    assert '"/photos/phone/items"' in src and "presentLimitedLibraryPicker" in src
+    assert "isNetworkAccessAllowed = true" in src, "an iCloud photo is fetched, not skipped"
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "Add this phone's photos" in blocks and "Choose more photos" in blocks
+    plist = (IOS / "Info.plist").read_text()
+    assert "NSPhotoLibraryUsageDescription" in plist
