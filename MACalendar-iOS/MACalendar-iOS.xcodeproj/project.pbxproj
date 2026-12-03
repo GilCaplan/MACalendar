@@ -166,6 +166,7 @@
 		36178510A7EB86F9B0BA6471 /* ReadingDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */; };
 		D8C57076B67A141340939C3D /* PlayFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */; };
 		1D85D3275040F60E8A236CF3 /* JudeInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BA048A6C2177D8D2280784A /* JudeInbox.swift */; };
+		E7241D4D6DC69F2F622A7D26 /* PhonePhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF813BDA6E0DFBEBF660F0D /* PhonePhotos.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -334,6 +335,7 @@
 		4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingDay.swift; sourceTree = "<group>"; };
 		2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayFiles.swift; sourceTree = "<group>"; };
 		5BA048A6C2177D8D2280784A /* JudeInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JudeInbox.swift; sourceTree = "<group>"; };
+		FCF813BDA6E0DFBEBF660F0D /* PhonePhotos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePhotos.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -713,6 +715,7 @@
 				416B31E227597BF4923C7BA3 /* LibraryView.swift */,
 				4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */,
 				2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */,
+				FCF813BDA6E0DFBEBF660F0D /* PhonePhotos.swift */,
 			);
 			path = Playground;
 			sourceTree = "<group>";
@@ -980,6 +983,7 @@
 				36178510A7EB86F9B0BA6471 /* ReadingDay.swift in Sources */,
 				D8C57076B67A141340939C3D /* PlayFiles.swift in Sources */,
 				1D85D3275040F60E8A236CF3 /* JudeInbox.swift in Sources */,
+				E7241D4D6DC69F2F622A7D26 /* PhonePhotos.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

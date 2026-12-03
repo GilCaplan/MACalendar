@@ -158,6 +158,11 @@ _GONE_PATHS = "SELECT id, rel_path, thumb FROM photos WHERE source_id = ?"
 _DELETE_PHOTO = "DELETE FROM photos WHERE id = ?"
 
 
+def work_name(photo_id: str) -> str:
+    """A phone photo's working copy, beside its thumbnail."""
+    return f"work_{photo_id}.jpg"
+
+
 def face_crop_name(face_id: str) -> str:
     return f"face_{face_id}.jpg"
 
@@ -253,6 +258,9 @@ class PhotoStore:
             return
         with contextlib.suppress(OSError):
             os.unlink(os.path.join(self.thumbs, name))
+        if name.endswith(".jpg") and not name.startswith("face_"):       # its working copy, if any
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(self.thumbs, work_name(name[:-4])))
 
     # ------------------------------------------------------------ settings
 
@@ -298,12 +306,15 @@ class PhotoStore:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
 
-    def put_photo(self, row: dict, thumb: bytes | None) -> None:
-        """Insert or refresh one photo's metadata and write its thumbnail (0600)."""
+    def put_photo(self, row: dict, thumb: bytes | None, work: bytes | None = None) -> None:
+        """Insert or refresh one photo's metadata and write its thumbnail (0600),
+        and its working copy when its original stays on a phone."""
         name = None
         if thumb:
             name = row["id"] + ".jpg"
             self.write_private(name, thumb)
+        if work:
+            self.write_private(work_name(row["id"]), work)
         with self.conn() as c:
             c.execute(_UPSERT_PHOTO, (
                 row["id"], row["source_id"], row.get("rel_path", ""), row.get("asset_id", ""),
@@ -325,6 +336,13 @@ class PhotoStore:
         with self.conn() as c:
             row = c.execute(_PHOTO, (photo_id,)).fetchone()
         return dict(row) if row else None
+
+    def work_path(self, photo_id: str) -> str | None:
+        """A phone photo's working copy (WORK_PX a side), if one was sent."""
+        if not photo_id.isalnum():
+            return None
+        path = os.path.join(self.thumbs, work_name(photo_id))
+        return path if os.path.isfile(path) else None
 
     def thumb_path(self, photo_id: str) -> str | None:
         p = self.photo(photo_id)

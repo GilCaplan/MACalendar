@@ -2634,7 +2634,14 @@ struct PlaySessionTotals: View {
 /// Read new photos and Find faces. A folder is added on the computer that has it.
 struct PlayPhotoSources: View {
     let ctx: PlayBlockContext
+    @EnvironmentObject var api: APIClient
+    @ObservedObject private var phone = PhonePhotos.shared
     @State private var removing: PlayValue?
+
+    /// this phone's own source, if it has added its photos
+    private var mine: PlayValue? {
+        ctx.data["sources"].array.first { $0["kind"].string == "phone" && $0["device"].string == APIClient.deviceID }
+    }
 
     private func run(_ name: String, _ st: PlayValue) -> String? {
         if st["running"].bool {
@@ -2664,9 +2671,31 @@ struct PlayPhotoSources: View {
                 }
             }
             if ctx.data["sources"].array.isEmpty {
-                Text("No folders yet. Add one on the computer that has it (Photos tab, Add folder).")
+                Text("Nothing added yet. Add this phone's photos here; a folder on a computer is added there.")
                     .font(.footnote).foregroundColor(.secondary)
             }
+            // this phone's photos: added from here, all of them or the ones chosen
+            if let mine, mine["access"].string != "denied" {
+                HStack {
+                    Button(phone.running ? "Sending…" : "Send new photos") {
+                        Task { await phone.sync(api: api); await PlaygroundStore.shared.refreshView(ctx.tab, api: api) }
+                    }
+                    .buttonStyle(.bordered).disabled(phone.running)
+                    if mine["access"].string == "limited" {
+                        Button("Choose more photos") { phone.chooseMore(api: api) }.buttonStyle(.bordered)
+                    }
+                }
+            } else {
+                Button {
+                    Task { await phone.connect(api: api); await PlaygroundStore.shared.refreshView(ctx.tab, api: api) }
+                } label: {
+                    Label("Add this phone's photos", systemImage: "iphone").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(phone.running)
+                .accessibilityIdentifier("pg-photo-add-phone")
+            }
+            if let note = phone.note { Text(verbatim: note).font(.caption).foregroundColor(.secondary) }
             HStack {
                 Button("Read new photos") { ctx.act("photo.index", [:], nil) }.buttonStyle(.bordered)
                 Button("Find faces") { ctx.act("photo.faces", [:], nil) }.buttonStyle(.bordered)
@@ -2679,10 +2708,20 @@ struct PlayPhotoSources: View {
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
-                if let r = removing { ctx.act("photo.source_remove", [:], r["id"].string) }
+                if let r = removing {
+                    if r["kind"].string == "phone" && r["device"].string == APIClient.deviceID { phone.forgetSent() }
+                    ctx.act("photo.source_remove", [:], r["id"].string)
+                }
                 removing = nil
             }
         } message: { Text("What was read from it is forgotten; the photos stay where they are.") }
+        // new photos since last time go to the PC when the tab opens (and iOS still allows it)
+        .task(id: mine?["id"].string ?? "") {
+            guard let mine, mine["access"].string != "denied" else { return }
+            let st = phone.status
+            if PhonePhotos.access(st) != mine["access"].string { await phone.report(st, api: api) }
+            await phone.sync(api: api)
+        }
     }
 }
 
@@ -2739,7 +2778,8 @@ struct PlayFaceSearch: View {
                                 if on { set.remove(id) } else { set.insert(id) }
                                 picked = set
                             } label: {
-                                Label(s["label"].string, systemImage: "folder").font(.subheadline)
+                                Label(s["label"].string, systemImage: s["kind"].string == "phone" ? "iphone" : "folder")
+                                    .font(.subheadline)
                                     .padding(.horizontal, 10).padding(.vertical, 6)
                                     .foregroundColor(on ? .white : .primary)
                                     .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
@@ -2760,6 +2800,10 @@ struct PlayFaceSearch: View {
             .buttonStyle(.borderedProminent)
             .disabled(busy || sources.isEmpty)
             .accessibilityIdentifier("pg-face-choose")
+            if sources.isEmpty {
+                Text("Add photos to look in first: this phone's photos or a folder, under Folders below.")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
             .onChange(of: item) { new in
                 guard let new else { return }
                 Task {

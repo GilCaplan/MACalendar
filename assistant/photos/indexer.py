@@ -206,7 +206,7 @@ def add_phone_items(store: PhotoStore, source: dict, items: list) -> dict:
         if isinstance(raw, str) and len(raw) <= THUMB_BYTES_CAP * 4 // 3 + 4:
             try:
                 meta = imaging.read(base64.b64decode(raw, validate=True),
-                                    max_bytes=THUMB_BYTES_CAP, max_pixels=4_000_000)
+                                    max_bytes=THUMB_BYTES_CAP, max_pixels=4_000_000, work=True)
                 thumb = meta["thumb"]
             except (imaging.Skip, ValueError):
                 store.skip(source["id"], asset, imaging.UNREADABLE)
@@ -224,6 +224,6 @@ def add_phone_items(store: PhotoStore, source: dict, items: list) -> dict:
                "width": int(_num(item.get("width"), 1, 200_000) or 0) or None,
                "height": int(_num(item.get("height"), 1, 200_000) or 0) or None,
                **_place({"lat": lat, "lon": lon})}
-        store.put_photo(row, thumb)
+        store.put_photo(row, thumb, meta.get("work"))
         counts["new"] += 1
     return counts
