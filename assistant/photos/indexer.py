@@ -63,6 +63,28 @@ def _walk(root: str):
             yield os.path.relpath(os.path.join(dirpath, name), root)
 
 
+_UNPLACED = "SELECT id, lat, lon FROM photos WHERE lat IS NOT NULL AND lon IS NOT NULL AND place IS NULL"
+_SET_PLACE = "UPDATE photos SET place = ?, region = ?, country = ? WHERE id = ?"
+
+
+def fill_places(store: PhotoStore) -> int:
+    """Name the place of photos read before the place names were installed
+    (their GPS was kept, the name was not looked up). Returns how many."""
+    if not gazetteer.available():
+        return 0
+    with store.conn() as c:
+        rows = [dict(r) for r in c.execute(_UNPLACED)]
+    named = []
+    for r in rows:
+        found = gazetteer.place(r["lat"], r["lon"])
+        if found:
+            named.append((found.get("place"), found.get("region"), found.get("country"), r["id"]))
+    if named:
+        with store.conn() as c:
+            c.executemany(_SET_PLACE, named)
+    return len(named)
+
+
 def _place(meta: dict) -> dict:
     found = gazetteer.place(meta.get("lat"), meta.get("lon")) or {}
     return {"place": found.get("place"), "region": found.get("region"),
@@ -149,6 +171,7 @@ def run(store: PhotoStore, source_id: str | None = None, *, progress_every: int 
                     counts["removed"] += store.prune(source["id"], set(rels))
             finally:
                 ck.finish()
+        counts["placed"] = fill_places(store)
         return {"started": True, **counts, "stopped": _state.get("stopped")}
     finally:
         _state["running"] = False
