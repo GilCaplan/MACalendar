@@ -337,6 +337,18 @@ class PhotoStore:
             row = c.execute(_PHOTO, (photo_id,)).fetchone()
         return dict(row) if row else None
 
+    def thumb_hash(self, photo_id: str) -> int | None:
+        """The dhash of a photo's thumbnail (imaging.dhash), or None."""
+        from assistant.photos import imaging
+        tp = self.thumb_path(photo_id)
+        if not tp:
+            return None
+        try:
+            with open(tp, "rb") as f:
+                return imaging.dhash(imaging.load_rgb(f.read(), max_bytes=4 << 20, max_pixels=4_000_000))
+        except (imaging.Skip, OSError):
+            return None
+
     def work_path(self, photo_id: str) -> str | None:
         """A phone photo's working copy (WORK_PX a side), if one was sent."""
         if not photo_id.isalnum():

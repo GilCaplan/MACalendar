@@ -186,3 +186,41 @@ def load_rgb(data: bytes, *, max_bytes: int, max_pixels: int, max_side: int = 16
             raise Skip(TOO_MANY_PIXELS) from e
         except Exception as e:
             raise Skip(UNREADABLE) from e
+
+
+#: the side of the difference hash: 16 gives 256 bits (8 was too coarse: two
+#: different photos on the same background came out 2 bits of 64 apart)
+HASH_SIDE = 16
+
+
+def dhash(rgb) -> int:
+    """A difference hash of an image (grey, HASH_SIDE+1 x HASH_SIDE, each pixel
+    brighter than its right neighbour?): the same picture, re-encoded or
+    resized, is within a few bits; another one is far off."""
+    Image, _ = _pil()
+    import numpy as np
+    n = HASH_SIDE
+    g = np.asarray(Image.fromarray(rgb).convert("L").resize((n + 1, n), Image.BILINEAR), dtype=np.int16)
+    bits = (g[:, 1:] > g[:, :-1]).flatten()
+    return int("".join("1" if b else "0" for b in bits), 2)
+
+
+#: measured 2026-12-03 on 150 of the user's own photos: the same photo sent back
+#: resized and re-encoded was at most 16 bits off its thumbnail; 11,175 pairs of
+#: different photos were 38 or more apart (the closest 1% at 95)
+SAME_BITS = 20
+
+
+def same_picture(a: int, b: int, bits: int = SAME_BITS) -> bool:
+    """Whether two dhashes are the same picture (at most `bits` of 256 differ)."""
+    return bin(a ^ b).count("1") <= bits
+
+
+def viewing_copy(data: bytes, *, max_bytes: int, max_pixels: int, side: int = 2048) -> bytes:
+    """A JPEG of a photo up to `side` a side, upright: what a device shows and shares."""
+    Image, _ = _pil()
+    import io as _io
+    rgb = load_rgb(data, max_bytes=max_bytes, max_pixels=max_pixels, max_side=side)
+    out = _io.BytesIO()
+    Image.fromarray(rgb).save(out, "JPEG", quality=88)
+    return out.getvalue()

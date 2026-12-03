@@ -9,6 +9,7 @@ says `<img src=…>` is read, not rendered.
 """
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -70,6 +71,8 @@ class Ctx:
     photo_thumb: Callable[[str], bytes] | None = None
     #: `face_crop(face_id)`: one found face's crop, for a Who is this? card (TabClient)
     face_crop: Callable[[str], bytes] | None = None
+    #: `photo_full(photo_id)`: a found photo, large, to look at, copy and save (TabClient)
+    photo_full: Callable[[str], bytes] | None = None
     #: `library_search(words)`: books in the hub's library (GET /library), for a plan's Add a book
     library_search: Callable[[str], list] | None = None
 
@@ -90,7 +93,7 @@ class Ctx:
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
                    ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
                    library_search=self.library_search, search_face=self.search_face,
-                   photo_thumb=self.photo_thumb, face_crop=self.face_crop,
+                   photo_thumb=self.photo_thumb, face_crop=self.face_crop, photo_full=self.photo_full,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
 
@@ -802,10 +805,80 @@ class CircleDialog(QDialog):
         self.accept()
 
 
-def _jpeg_label(data: bytes, size: int, name: str) -> QLabel:
-    """A square picture from JPEG bytes; '(no picture)' when it will not load."""
+class PhotoViewer(QDialog):
+    """A found photo, large, with this computer's ways to use it: Copy (to the
+    clipboard), Save as..., and Open (in the system's picture viewer)."""
+
+    def __init__(self, data: bytes, name: str, caption: str = "", parent=None):
+        from PyQt6.QtGui import QPixmap
+        super().__init__(parent)
+        self.setWindowTitle("Photo")
+        self.data, self.name = data, name
+        lay = QVBoxLayout(self)
+        self.pix = QPixmap()
+        self.pix.loadFromData(data)
+        self.picture = QLabel()
+        self.picture.setObjectName("pg_viewer_picture")
+        self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.picture.setPixmap(self.pix.scaled(900, 680, Qt.AspectRatioMode.KeepAspectRatio,
+                                               Qt.TransformationMode.SmoothTransformation))
+        lay.addWidget(self.picture)
+        if caption:
+            lay.addWidget(plain(caption))
+        row = QHBoxLayout()
+        for text, obj, fn in (("Copy", "pg_viewer_copy", self.copy), ("Save as...", "pg_viewer_save", self.save),
+                              ("Open", "pg_viewer_open", self.open_it)):
+            b = QPushButton(text)
+            b.setObjectName(obj)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            row.addWidget(b)
+        row.addStretch(1)
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        lay.addLayout(row)
+
+    def copy(self):
+        from PyQt6.QtWidgets import QApplication
+        QApplication.clipboard().setPixmap(self.pix)
+
+    def save(self, path: str | None = None):
+        from PyQt6.QtWidgets import QFileDialog
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, "Save the photo", self.name, "JPEG (*.jpg)")
+        if path:
+            with open(path, "wb") as f:
+                f.write(self.data)
+        return path
+
+    def open_it(self):
+        import tempfile
+
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QDesktopServices
+        path = os.path.join(tempfile.gettempdir(), self.name)
+        with open(path, "wb") as f:
+            f.write(self.data)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+
+class _Clickable(QLabel):
+    """A thumbnail that opens its photo."""
+
+    def __init__(self, on_click, parent=None):
+        super().__init__(parent)
+        self._on_click = on_click
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, e):
+        self._on_click()
+
+
+def _jpeg_label(data: bytes, size: int, name: str, on_click=None) -> QLabel:
+    """A square picture from JPEG bytes; '(no picture)' when it will not load.
+    With `on_click`, a click on it calls that (a result opens)."""
     from PyQt6.QtGui import QPixmap
-    img = QLabel()
+    img = _Clickable(on_click) if on_click else QLabel()
     img.setObjectName(name)
     img.setFixedSize(size, size)
     img.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -899,6 +972,20 @@ class PhotoSearch(BlockView):
         if got is not None:
             self.show_results(got)
 
+    def open_photo(self, photo_id: str, why: str = ""):
+        """A result, opened large to copy, save or open."""
+        from assistant.playground.client import TabError
+        if self.ctx.photo_full is None:
+            return None
+        try:
+            data = self.ctx.photo_full(photo_id)
+        except TabError as e:
+            self.note.setText(str(e))
+            return None
+        viewer = PhotoViewer(data, f"photo-{photo_id[:8]}.jpg", why, self)
+        viewer.open()
+        return viewer
+
     def show_results(self, got: dict):
         _drop(self.grid)
         ask = (got.get("ask") or {}).get("unknown_people") or []
@@ -914,7 +1001,11 @@ class PhotoSearch(BlockView):
                 data = self.ctx.photo_thumb(str(p["id"])) if self.ctx.photo_thumb else b""
             except Exception:              # noqa: BLE001 - a missing thumbnail, not a failed search
                 data = b""
-            cell.addWidget(_jpeg_label(data, 150, "pg_photo_words_result"))
+            why = photo_why(p.get("why") or {})
+            tile = _jpeg_label(data, 150, "pg_photo_words_result",
+                               on_click=lambda pid=str(p["id"]), w=why: self.open_photo(pid, w))
+            tile.setToolTip("Open, copy or save")
+            cell.addWidget(tile)
             cap = plain(photo_why(p.get("why") or {}))
             cap.setMaximumWidth(150)
             cap.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")

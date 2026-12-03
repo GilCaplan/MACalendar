@@ -208,6 +208,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/photos/face/<face_id>` |  |
 | `GET` | `/photos/faces` |  |
 | `POST` | `/photos/faces` | Look inside the photos: their faces, and their object vectors (objects.py). |
+| `GET` | `/photos/full/<photo_id>` | A photo to look at and share: up to 2048 px a side, upright, as JPEG, |
 | `DELETE` | `/photos/index` |  |
 | `GET` | `/photos/index` |  |
 | `POST` | `/photos/index` |  |

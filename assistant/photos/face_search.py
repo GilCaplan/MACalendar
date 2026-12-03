@@ -36,6 +36,15 @@ class FaceSearchError(ValueError):
     """A refusal said in fixed words."""
 
 
+def query_hash(image: bytes) -> int | None:
+    """The dhash of the picture searched with (to leave the same photo out), or None."""
+    try:
+        max_bytes, max_pixels = indexer._limits()
+        return imaging.dhash(imaging.load_rgb(image, max_bytes=max_bytes, max_pixels=max_pixels, max_side=512))
+    except imaging.Skip:
+        return None
+
+
 def query_face(image: bytes) -> np.ndarray:
     """The embedding of the largest face in the picture, or FaceSearchError."""
     if not faces.available():
@@ -68,7 +77,7 @@ def span(period: str = "", since: str = "", until: str = "", today: _dt.date | N
 
 
 def search(store: PhotoStore, vec: np.ndarray, *, sources: list[str] | None = None, first=None, last=None,
-           k: int = 10, allowed: set[str] | None = None) -> dict:
+           k: int = 10, allowed: set[str] | None = None, exclude_hash: int | None = None) -> dict:
     """The photos whose closest face is nearest the query face, best first."""
     if not 1 <= k <= MAX_K:
         raise FaceSearchError(f"k is a whole number from 1 to {MAX_K}.")
@@ -95,7 +104,18 @@ def search(store: PhotoStore, vec: np.ndarray, *, sources: list[str] | None = No
         if sim > best.get(r["photo_id"], (-2.0,))[0]:
             best[r["photo_id"]] = (sim, day, r["source_id"])
     ranked = sorted(((s, pid, d, src) for pid, (s, d, src) in best.items() if s >= cut - POSSIBLE_MARGIN),
-                    reverse=True)[:k]
+                    reverse=True)[:k + 5]
+    same = 0
+    if exclude_hash is not None:               # the picture searched with is not an answer
+        keep = []
+        for x in ranked:
+            h = store.thumb_hash(x[1])
+            if h is not None and imaging.same_picture(h, exclude_hash):
+                same += 1
+                continue
+            keep.append(x)
+        ranked = keep
+    ranked = ranked[:k]
     return {"photos": [{"id": pid, "similarity": round(s, 3), "taken": d or None, "source": src,
                         "match": "same person" if s >= cut else "possibly"} for s, pid, d, src in ranked],
-            "threshold": round(cut, 3), "undated_left_out": len(undated)}
+            "threshold": round(cut, 3), "undated_left_out": len(undated), "left_out_same": same}

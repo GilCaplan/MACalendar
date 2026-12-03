@@ -145,5 +145,37 @@ def test_words_narrow_a_picture_search(tmp_path, monkeypatch):
     objects.run(store)
     with store.conn() as c:
         ids = {r["rel_path"]: r["id"] for r in c.execute("SELECT id, rel_path FROM photos")}
-    got = objects.search(store, _jpeg(_scene(THING)), None, k=4, allowed={ids["same_b.jpg"]})
+    got = objects.search(store, _jpeg(_scene(THING, bg=(200, 200, 200))), None, k=4, allowed={ids["same_b.jpg"]})
     assert [p["id"] for p in got["photos"]] == [ids["same_b.jpg"]]
+
+
+@pytest.mark.skipif(not objects.available(), reason="object model not installed")
+def test_the_picture_searched_with_is_not_an_answer_and_a_result_can_be_viewed(tmp_path, monkeypatch):
+    """Gil: 'it shouldn't find a duplicate'. The same photo, sent back re-encoded
+    and smaller, is left out (counted); the other photo with the object stays."""
+    from flask import Flask
+
+    from assistant.photos import indexer, routes
+    monkeypatch.setenv("MACALENDAR_PHOTOS", str(tmp_path / "photos.db"))
+    store = PhotoStore()
+    folder = tmp_path / "pics"
+    folder.mkdir()
+    mine = _scene(THING, at=(220, 300), scale=0.7)
+    (folder / "mine.jpg").write_bytes(_jpeg(mine))
+    (folder / "other.jpg").write_bytes(_jpeg(_scene(THING, at=(30, 20), scale=1.4, bg=(120, 90, 160))))
+    consent.add_folder(store, str(folder), consent=True)
+    indexer.run(store)
+    objects.run(store)
+    with store.conn() as c:
+        ids = {r["rel_path"]: r["id"] for r in c.execute("SELECT id, rel_path FROM photos")}
+    sent_back = np.asarray(Image.fromarray(mine).resize((240, 180)))          # what a phone would send
+    got = objects.search(store, _jpeg(sent_back), None, k=5)
+    assert ids["mine.jpg"] not in [p["id"] for p in got["photos"]] and got["left_out_same"] == 1
+    assert got["photos"][0]["id"] == ids["other.jpg"]
+
+    app = Flask(__name__)
+    routes.register(app)
+    r = app.test_client().get(f"/photos/full/{ids['other.jpg']}")
+    assert r.status_code == 200 and r.mimetype == "image/jpeg"
+    assert Image.open(io.BytesIO(r.data)).size == (480, 360)
+    assert app.test_client().get("/photos/full/nosuch").status_code == 404

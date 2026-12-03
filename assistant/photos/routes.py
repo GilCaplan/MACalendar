@@ -12,6 +12,7 @@
 | `GET /photos/index` | the run's progress (done, total, skipped) and the skip reasons |
 | `POST /photos/phone/items` | `{device, items: [{asset_id, taken_at?, date_source?, lat?, lon?, width?, height?, thumb?}]}` photos a phone read within its OS permission; thumbnails, never originals |
 | `GET /photos/thumb/<id>` | one thumbnail (JPEG) |
+| `GET /photos/full/<id>` | the photo to look at and share: up to 2048 px, upright JPEG, from its original or the phone's copy; read on request, never kept |
 | `POST /photos/faces` `GET /photos/faces` | find faces, and give photos their object vectors, in photos not yet looked at (background, model gate) / its progress |
 | `GET /photos/people` | the people you named, their example counts, the auto-tag threshold and the last local evaluation |
 | `GET /photos/who?n=` | the next "Who is this?" cards, most informative first |
@@ -29,7 +30,7 @@ import os
 
 from flask import Blueprint, jsonify, request, send_file
 
-from assistant.photos import consent, faces, gazetteer, indexer, people, query
+from assistant.photos import consent, faces, gazetteer, imaging, indexer, people, query
 from assistant.photos.store import PhotoStore, face_crop_name
 
 blueprint = Blueprint("photos", __name__)
@@ -190,7 +191,8 @@ def search_face():
                                        str(request.form.get("until") or ""))
         vec = face_search.query_face(data)
         got = face_search.search(store, vec, sources=picked, first=first, last=last,
-                                 k=int(k) if str(k).isdigit() else 0, allowed=allowed)
+                                 k=int(k) if str(k).isdigit() else 0, allowed=allowed,
+                                 exclude_hash=face_search.query_hash(data))
     except face_search.FaceSearchError as e:
         return _bad(str(e))
     got["filter"] = read
@@ -355,6 +357,34 @@ def who_answer():
     body = _body()
     return jsonify(people.answer(PhotoStore(), body.get("face_id"), body.get("action"),
                                  name=body.get("name"), person_id=body.get("person_id")))
+
+
+@blueprint.get("/photos/full/<photo_id>")
+def full(photo_id: str):
+    """A photo to look at and share: up to 2048 px a side, upright, as JPEG,
+    from its original (a granted folder; consent re-checked) or the copy a
+    phone sent. Read on request, never kept."""
+    from assistant.photos import objects
+    store = PhotoStore()
+    row = store.photo(photo_id) if photo_id.isalnum() else None
+    if not row:
+        return _bad("No such photo.", 404)
+    src = next((s for s in store.sources() if s["id"] == row["source_id"]), None)
+    if src is None or consent.paused(store):
+        return _bad("No such photo.", 404)
+    try:
+        rgb = objects._image_for(store, {**row, "kind": src["kind"], "path": src["path"]}, side=2048)
+    except (imaging.Skip, OSError):
+        rgb = None
+    if rgb is None:
+        return _bad("That photo can no longer be read.", 410)
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.fromarray(rgb).save(buf, "JPEG", quality=88)
+    buf.seek(0)
+    return send_file(buf, mimetype="image/jpeg", max_age=0, download_name=f"photo-{photo_id[:8]}.jpg")
 
 
 @blueprint.get("/photos/face/<face_id>")

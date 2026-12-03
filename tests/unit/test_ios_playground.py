@@ -360,3 +360,11 @@ def test_one_search_box_and_the_keyboard_goes_down():
     assert ".scrollDismissesKeyboard(.interactively)" in tab and "placement: .keyboard" in tab
     api = (IOS / "API" / "APIClient.swift").read_text()
     assert 'fields.append(("request"' in api
+
+
+def test_a_result_opens_large_with_the_share_sheet_and_thumbs_load_together():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert "struct PlayPhotoViewer: View" in blocks and "ShareLink(item: file" in blocks
+    assert '"/photos/full/' in blocks and "MagnificationGesture()" in blocks
+    assert "withTaskGroup(of: (String, UIImage?).self)" in blocks, "thumbnails load side by side"
+    assert "NSPhotoLibraryAddUsageDescription" in (IOS / "Info.plist").read_text(), "Save Image needs it"

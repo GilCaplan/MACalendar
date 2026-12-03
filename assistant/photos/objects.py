@@ -339,6 +339,12 @@ def search(store: PhotoStore, image: bytes, points: list | None, *, sources=(), 
                 continue
         scored.append((sim, r))
     feats = query_features(crop, cmask)
+    # the picture searched with, if it is in the library, is not an answer (Gil:
+    # "it shouldn't find a duplicate"): its thumbnail hashes the same
+    mine = imaging.dhash(rgb)
+    same = [n for n, (_s, r) in enumerate(scored[:max(VERIFY_TOP, k) + 5])
+            if (h := store.thumb_hash(r["photo_id"])) is not None and imaging.same_picture(h, mine)]
+    scored = [x for n, x in enumerate(scored) if n not in set(same)]
     top = scored[:max(VERIFY_TOP, k)]
 
     def check(item):
@@ -363,5 +369,5 @@ def search(store: PhotoStore, image: bytes, points: list | None, *, sources=(), 
                     "inliers": hits, "score": round(score, 3),
                     "match": "same object" if hits >= SAME_INLIERS else "similar"})
     out.sort(key=lambda p: -p["score"])
-    return {"photos": out[:k], "undated_left_out": left_out, "looked_at": len(near),
+    return {"photos": out[:k], "undated_left_out": left_out, "looked_at": len(near), "left_out_same": len(same),
             "circled": mask is not None}
