@@ -49,7 +49,8 @@ def _click(widget):
 
 def test_words_search_and_who_cards(qapp, fresh_calendar, tmp_path, monkeypatch):
     monkeypatch.setenv("MACALENDAR_PHOTOS", str(tmp_path / "photos.db"))
-    from assistant.photos import people, query
+    from assistant.photos import clip, people, query
+    monkeypatch.setattr(clip, "available", lambda: False)      # the metadata path (CLIP has its own tests)
     answers = []
     monkeypatch.setattr(people, "cards", lambda store, n=None: {"cards": CARDS[: n or 3], "total": 3,
                                                                 "session_length": 3, "people": []})
@@ -81,7 +82,7 @@ def test_words_search_and_who_cards(qapp, fresh_calendar, tmp_path, monkeypatch)
     QTest.keyClicks(box, "beach")
     _click(next(b for b in p.findChildren(QPushButton, "pg_photo_words_go") if not b.isHidden()))
     qapp.processEvents()
-    assert seen and seen[0][1] == 5
+    assert seen and seen[0][1] == 15, "asks for more, so k are left after hiding shirtless ones"
     words = next(x for x in p.findChildren(blocks.PhotoSearch) if not x.isHidden())
     assert words.note.text() == "1 found"
     assert len(words.findChildren(QLabel, "pg_photo_words_result")) == 1
@@ -159,3 +160,49 @@ def test_a_result_opens_large_and_can_be_copied_and_saved(qapp, tmp_path):
     out = viewer.save(str(tmp_path / "kept.jpg"))
     assert open(out, "rb").read() == _jpeg()
     viewer.close()
+
+
+def test_a_picture_dragged_onto_the_search_is_searched_by(qapp, monkeypatch, tmp_path):
+    from PyQt6.QtCore import QMimeData, QPointF, QUrl
+    from PyQt6.QtGui import QDropEvent, QImage
+    from PyQt6.QtWidgets import QApplication, QDialog
+    pic = tmp_path / "dropped.jpg"
+    pic.write_bytes(_jpeg())
+    ctx = blocks.Ctx(tab={}, act=lambda *a, **k: None, ask=lambda *a, **k: None)
+    view = blocks.PhotoSearch({"type": "photo_search", "id": "s"}, {"k": 5, "objects": True}, ctx)
+    view.show()
+
+    class Circled:
+        def __init__(self, image, parent=None):
+            self.object, self.points = False, []
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(blocks, "CircleDialog", Circled)
+
+    def drop(mime):                                      # a drag that enters, then lets go: as a hand does
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtGui import QDragEnterEvent
+        enter = QDragEnterEvent(QPoint(10, 10), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(view, enter)
+        if enter.isAccepted():
+            QApplication.sendEvent(view, QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, mime,
+                                                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    files = QMimeData()
+    files.setUrls([QUrl.fromLocalFile(str(pic))])
+    drop(files)
+    assert view.picture is not None and view.picture[0] == pic.read_bytes() and view.picture[2] is False
+    assert "Picture added" in view.note.text()
+    view.picture = None
+    data = QMimeData()                                   # a picture dragged out of a browser: image data
+    img = QImage(30, 20, QImage.Format.Format_RGB32)
+    img.fill(0x336699)
+    data.setImageData(img)
+    drop(data)
+    assert view.picture is not None and view.picture[1] == "photo-finder-dropped.png"
+    view.picture = None
+    text = QMimeData()
+    text.setUrls([QUrl.fromLocalFile(str(tmp_path / "notes.txt"))])
+    drop(text)
+    assert view.picture is None, "not a picture: nothing happens"

@@ -909,7 +909,9 @@ class PhotoSearch(BlockView):
         row = QHBoxLayout()
         self.box = QLineEdit()
         self.box.setObjectName("pg_photo_words")
-        self.box.setPlaceholderText("Words, a picture, or both: e.g. the beach last summer with Dana")
+        self.box.setPlaceholderText("Words, a picture (or drop one here), or both: e.g. the beach last summer")
+        self.setAcceptDrops(True)                    # drag a picture onto the search to search by it
+        self.box.setAcceptDrops(False)               # (dropped on the words, it is still a picture, not a path)
         self.box.setMaxLength(300)
         self.box.returnPressed.connect(self.search)
         row.addWidget(self.box, 1)
@@ -926,11 +928,11 @@ class PhotoSearch(BlockView):
         self.k_box.setValue(int(self.data.get("k") or 10))
         row.addWidget(self.k_box)
         from PyQt6.QtWidgets import QCheckBox
-        self.hide = QCheckBox("Hide shirtless")            # the hub's setting, for every device
-        self.hide.setObjectName("pg_photo_hide")
-        self.hide.setChecked(bool(self.data.get("hide_shirtless", True)))
-        self.hide.toggled.connect(lambda on: self.ctx.act("photo.settings", {"hide_shirtless": bool(on)}))
-        row.addWidget(self.hide)
+        self.hide_box = QCheckBox("Hide shirtless")            # the hub's setting, for every device
+        self.hide_box.setObjectName("pg_photo_hide")
+        self.hide_box.setChecked(bool(self.data.get("hide_shirtless", True)))
+        self.hide_box.toggled.connect(lambda on: self.ctx.act("photo.settings", {"hide_shirtless": bool(on)}))
+        row.addWidget(self.hide_box)
         self.show_all = False
         go = QPushButton("Search")
         go.setObjectName("pg_photo_words_go")
@@ -949,6 +951,43 @@ class PhotoSearch(BlockView):
         self.grid = QGridLayout()
         self.grid.setSpacing(8)
         self.lay.addLayout(self.grid)
+
+    #: what a dropped file may be (the same as Add picture...)
+    DROP_TYPES = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+
+    def _dropped_path(self, mime) -> str | None:
+        """A picture in what is being dragged: an image file, or picture data
+        (dragged out of a browser or another app), saved to a temporary file."""
+        for url in mime.urls() if mime.hasUrls() else []:
+            if url.isLocalFile() and url.toLocalFile().lower().endswith(self.DROP_TYPES):
+                return url.toLocalFile()
+        if mime.hasImage():
+            import tempfile
+
+            from PyQt6.QtGui import QImage
+            img = mime.imageData()
+            if isinstance(img, QImage) and not img.isNull():
+                path = os.path.join(tempfile.gettempdir(), "photo-finder-dropped.png")
+                if img.save(path, "PNG"):
+                    return path
+        return None
+
+    def dragEnterEvent(self, e):
+        if self._dropped_path(e.mimeData()) or e.mimeData().hasImage():
+            e.acceptProposedAction()
+            self.setStyleSheet("PhotoSearch { border: 2px dashed palette(highlight); border-radius: 8px; }")
+        else:
+            e.ignore()
+
+    def dragLeaveEvent(self, e):
+        self.setStyleSheet("")
+
+    def dropEvent(self, e):
+        self.setStyleSheet("")
+        path = self._dropped_path(e.mimeData())
+        if path:
+            e.acceptProposedAction()
+            self._attach(path)
 
     def _attach(self, path: str | None = None):
         from PyQt6.QtWidgets import QDialog, QFileDialog
