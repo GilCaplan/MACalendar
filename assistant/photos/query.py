@@ -276,6 +276,7 @@ _NAMES_IN = ("SELECT f.photo_id, pe.name FROM faces f JOIN people pe ON pe.id = 
              "WHERE f.photo_id IN ({marks})")
 _TAGS_IN = "SELECT photo_id, tag FROM photo_tags WHERE photo_id IN ({marks})"
 _PEOPLE = "SELECT id, name FROM people ORDER BY name"
+_BY_IDS = _SELECT + " WHERE p.id IN ({marks})"
 
 
 def compile_sql(f: PhotoFilter, person_ids: list[str]) -> tuple[str, list]:
@@ -411,4 +412,50 @@ def search(store: PhotoStore, f: PhotoFilter, *, k: int, person_ids: list[str],
                             "matched_text": r["_hits"],
                             "similar": bool(sims and r["id"] in sims)},
                     "score": round(r["_score"], 3)})
+    return out
+
+
+#: words that say nothing about what is IN a photo (how a request is phrased,
+#: or a time the filter already reads): left out of what CLIP is asked
+_NOT_CONTENT = frozenset("""
+a an the of in on at from with and or to for by about photo photos picture pictures pic pics image
+images shot shots find show search me my our all any some last this next ago year years month
+months week weeks day days today yesterday tonight morning evening night summer winter spring fall
+autumn january february march april may june july august september october november december
+jan feb mar apr jun jul aug sep sept oct nov dec weekend when where who was were is are taken
+""".split())
+
+
+def content_words(f: PhotoFilter, request: str, names: list[str]) -> str:
+    """What the request says about what is IN the photos ("a red car at the
+    beach"), with the phrasing, times, people and places the filter already
+    reads taken out; "" when nothing is left (then no image-text ranking)."""
+    gone = {w.lower() for n in [*names, *f.people, *f.places, *f.tags] for w in str(n).split()}
+    words = re.findall(r"[^\W\d_][\w'-]*", f.text or request or "")
+    keep = [w for w in words if w.lower() not in _NOT_CONTENT and w.lower() not in gone and len(w) > 1]
+    return " ".join(keep)
+
+
+def describe(store: PhotoStore, ranked: list[tuple[str, float]], words: str) -> list[dict]:
+    """Results for photos ranked by how they look (CLIP), in that order, each
+    with why it matched: who, when, where, and what it looks like."""
+    ids = [i for i, _ in ranked]
+    if not ids:
+        return []
+    rows: dict[str, dict] = {}
+    with store.conn() as c:
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            for r in c.execute(_BY_IDS.format(marks=", ".join("?" for _ in chunk)), chunk):
+                rows[r["id"]] = dict(r)
+    names = _by_photo(store, _NAMES_IN, ids)
+    out = []
+    for pid, score in ranked:
+        r = rows.get(pid)
+        if r is None:
+            continue
+        out.append({"id": pid, "thumb": bool(r["thumb"]), "taken_at": r["taken_at"],
+                    "why": {"who": names.get(pid, []), "when": _when(r), "where": _where(r),
+                            "matched_text": [], "looks_like": words, "similar": True},
+                    "score": round(float(score), 3)})
     return out

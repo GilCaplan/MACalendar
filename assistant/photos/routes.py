@@ -196,12 +196,15 @@ def search_face():
         except ValueError:
             return _bad("points must be a list of [x, y].")
         vec = face_search.query_face(data, points if isinstance(points, list) else None)
+        want = int(k) if str(k).isdigit() else 0
         got = face_search.search(store, vec, sources=picked, first=first, last=last,
-                                 k=int(k) if str(k).isdigit() else 0, allowed=allowed,
+                                 k=_more(want) if 1 <= want <= face_search.MAX_K else want, allowed=allowed,
                                  exclude_hash=face_search.query_hash(data))
     except face_search.FaceSearchError as e:
         return _bad(str(e))
     got["filter"] = read
+    got["photos"], got["hidden"] = _hide(store, got["photos"], request.form.get("show_all"))
+    got["photos"] = got["photos"][:want]
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
     return jsonify(got)
@@ -225,9 +228,20 @@ def search():
     out = {"filter": f.model_dump(), "read_by": how, "known_people": sorted(named.values())}
     if unknown:
         return jsonify({**out, "ask": {"unknown_people": unknown}, "results": []})
-    results = query.search(store, f, k=k, person_ids=ids)
+    # what the words say is IN the photos (CLIP), within what the time, place and people allow
+    from assistant.photos import clip
+    looks = query.content_words(f, str(body.get("request") or ""), list(named.values())) \
+        if clip.available() and consent.settings(store).get("text_ranking", True) else ""
+    if looks:
+        ranked = clip.best(store, looks, allowed=query.narrowed(store, f, ids), k=_more(k))
+        results = query.describe(store, ranked, looks)
+        out["looks_like"] = looks
+    else:
+        results = query.search(store, f, k=_more(k), person_ids=ids)
+    results, out["hidden"] = _hide(store, results, body.get("show_all"))
+    results = results[:k]
     _log_search(body.get("request") if how != "given" else None, len(results))
-    if not results and not query.constrained(f, ids):
+    if not results and not looks and not query.constrained(f, ids):
         out["note"] = ("Those words did not name a time, a place, a person or a tag. Try e.g. "
                        "'last summer in Haifa with Dana', or add a picture of what you are looking for.")
     return jsonify({**out, "results": results})
@@ -285,6 +299,23 @@ def faces_state():
     return jsonify({**people.state(), "objects": objects.state()})
 
 
+def _more(k: int) -> int:
+    """How many to fetch so that, after hiding, k are still left."""
+    return min(200, k + max(10, k // 2))
+
+
+def _hide(store: PhotoStore, photos: list, show_all) -> tuple[list, int]:
+    """Results with photos of someone without a shirt left out, unless the
+    setting is off or this search asked to show them; and how many went."""
+    from assistant.photos import clip
+    if show_all in (True, "1", "true") or not consent.settings(store).get("hide_shirtless", True) \
+            or not clip.available():
+        return photos, 0
+    gone = clip.hidden(store)
+    kept = [p for p in photos if p["id"] not in gone]
+    return kept, len(photos) - len(kept)
+
+
 def _words_narrow(store: PhotoStore, text):
     """Words sent WITH a picture ("last summer at the beach with Dana"): the
     photos they allow (None = no narrowing), the filter read, and any names
@@ -332,11 +363,14 @@ def search_object():
     try:
         first, last = face_search.span(str(request.form.get("period") or ""), str(request.form.get("since") or ""),
                                        str(request.form.get("until") or ""))
+        want = int(k) if str(k).isdigit() else 0
         got = objects.search(store, data, points, sources=picked, first=first, last=last,
-                             k=int(k) if str(k).isdigit() else 0, allowed=allowed)
+                             k=_more(want) if 1 <= want <= objects.MAX_K else want, allowed=allowed)
     except (face_search.FaceSearchError, objects.ObjectSearchError) as e:
         return _bad(str(e))
     got["filter"] = read
+    got["photos"], got["hidden"] = _hide(store, got["photos"], request.form.get("show_all"))
+    got["photos"] = got["photos"][:want]
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
     return jsonify(got)
