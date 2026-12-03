@@ -2027,22 +2027,30 @@ struct PlayCreate: View {
     let ctx: PlayBlockContext
     @State private var form: PlayRowForm?
 
+    private func open(_ o: PlayValue) {
+        let action = o["action"].string
+        form = PlayRowForm(title: "New \(o["label"].string.lowercased())",
+                           fields: o["inputs"].array, start: .obj([:])) { values in
+            ctx.act(action, values, nil)
+        }
+    }
+
     var body: some View {
         let options = ctx.data["options"].array
-        Menu {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, o in
-                Button(o["label"].string) {
-                    let action = o["action"].string
-                    form = PlayRowForm(title: "New \(o["label"].string.lowercased())",
-                                       fields: o["inputs"].array, start: .obj([:])) { values in
-                        ctx.act(action, values, nil)
+        let label = Label(ctx.block["submit"].string.isEmpty ? "New" : ctx.block["submit"].string, systemImage: "plus")
+            .font(.headline)
+        Group {
+            if options.count == 1 {
+                // one kind (Add task): straight to its form, no menu to pick from first
+                Button { open(options[0]) } label: { label }
+            } else {
+                Menu {
+                    ForEach(Array(options.enumerated()), id: \.offset) { _, o in
+                        Button(o["label"].string) { open(o) }
+                            .accessibilityIdentifier("pg-create-\(o["action"].string)")
                     }
-                }
-                .accessibilityIdentifier("pg-create-\(o["action"].string)")
+                } label: { label }
             }
-        } label: {
-            Label(ctx.block["submit"].string.isEmpty ? "New" : ctx.block["submit"].string, systemImage: "plus")
-                .font(.headline)
         }
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier("pg-create")

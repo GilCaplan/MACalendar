@@ -482,18 +482,23 @@ class Create(BlockView):
 
     def build(self):
         from PyQt6.QtWidgets import QMenu, QToolButton
+        options = [o for o in self.data.get("options") or [] if isinstance(o, dict) and o.get("action")]
         self.btn = QToolButton()
         self.btn.setObjectName("pg_create")
-        self.btn.setText(f"{self.spec.get('submit') or 'New'}  ▾")
-        self.btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.btn.setStyleSheet("QToolButton { padding: 6px 14px; font-weight: 600; }")
-        menu = QMenu(self.btn)
-        for o in self.data.get("options") or []:
-            if isinstance(o, dict) and o.get("action"):
+        if len(options) == 1:
+            # one kind (Add task): the button opens its form, no menu to pick from first
+            self.btn.setText(str(self.spec.get("submit") or "New"))
+            self.btn.clicked.connect(lambda _=False, o=options[0]: self.open(o))
+        else:
+            self.btn.setText(f"{self.spec.get('submit') or 'New'}  ▾")
+            self.btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            menu = QMenu(self.btn)
+            for o in options:
                 act = menu.addAction(str(o.get("label") or o["action"]))
                 act.setObjectName(f"pg_create_{o['action']}")
                 act.triggered.connect(lambda _=False, o=o: self.open(o))
-        self.btn.setMenu(menu)
+            self.btn.setMenu(menu)
         row = QHBoxLayout()
         row.addWidget(self.btn)
         row.addStretch(1)

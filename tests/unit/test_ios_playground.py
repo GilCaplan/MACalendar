@@ -370,6 +370,10 @@ def test_a_result_opens_large_with_the_share_sheet_and_thumbs_load_together():
     assert "NSPhotoLibraryAddUsageDescription" in (IOS / "Info.plist").read_text(), "Save Image needs it"
 
 
+def test_one_kind_to_create_opens_its_form_straight_away():
+    body = _src("PlaygroundBlocks.swift").split("struct PlayCreate: View {")[1].split("\nstruct ")[0]
+    assert "if options.count == 1" in body and "Button { open(options[0]) }" in body
+
 def test_any_number_of_results_and_shirtless_photos_hidden_with_show_them():
     blocks = _src("PlaygroundBlocks.swift")
     assert '@AppStorage("photos.k")' in blocks and "in: 1...200" in blocks
