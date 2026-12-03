@@ -386,6 +386,21 @@ enum PlayAction {
         case "photo.source_remove" where !r.isEmpty: return ("DELETE", "/photos/sources/\(r)", nil)
         case "photo.index": return ("POST", "/photos/index", [:])
         case "photo.faces": return ("POST", "/photos/faces", [:])
+        case "photo.search":
+            let words = String("\(values["request"] ?? "")".split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ").prefix(300))
+            guard !words.isEmpty else { return nil }
+            let k = values["k"] as? Int ?? 10
+            return ("POST", "/photos/search", ["request": words, "k": (1...50).contains(k) ? k : 10])
+        case "photo.who" where !r.isEmpty:
+            var body: [String: Any] = ["face_id": String(r.prefix(64)),
+                                       "action": String("\(values["answer"] ?? "")".prefix(12))]
+            if let pid = values["person_id"] as? String, !pid.isEmpty {
+                body["person_id"] = String(pid.prefix(64))
+            } else if let name = values["name"] as? String, !name.isEmpty {
+                body["name"] = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
+            }
+            return ("POST", "/photos/who", body)
         case "block.query" where !r.isEmpty && values["date"] != nil:       // another day's reading
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["date": String((values["date"] as? String ?? "").prefix(10))])
         case "block.query" where !r.isEmpty && values["timers"] != nil:     // a session_totals' period and timers

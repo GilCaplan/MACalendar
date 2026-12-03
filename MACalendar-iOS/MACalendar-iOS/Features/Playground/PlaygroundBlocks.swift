@@ -51,6 +51,8 @@ enum PlayBlocks {
         "create": { AnyView(PlayCreate(ctx: $0)) },
         "photo_sources": { AnyView(PlayPhotoSources(ctx: $0)) },
         "face_search": { AnyView(PlayFaceSearch(ctx: $0)) },
+        "photo_search": { AnyView(PlayPhotoSearch(ctx: $0)) },
+        "who_is_this": { AnyView(PlayWhoIsThis(ctx: $0)) },
         "segments": { AnyView(EmptyView().id($0.block["id"].string)) },   // drawn by PlaygroundTabView
         "button": { AnyView(PlayButton(ctx: $0)) },
         "list": { AnyView(PlayList(ctx: $0)) },
@@ -2782,6 +2784,161 @@ struct PlayFaceSearch: View {
                             .font(.caption2).foregroundColor(.secondary).lineLimit(1)
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Why a photo matched, in a line: who, when, where, the words it matched (the Mac's `photo_why`).
+enum PlayPhotoWhy {
+    static func line(_ why: PlayValue) -> String {
+        let bits = [why["who"].array.map(\.string).joined(separator: ", "), why["when"].string,
+                    why["where"].string, why["matched_text"].array.map(\.string).joined(separator: ", ")]
+        let shown = bits.filter { !$0.isEmpty }.joined(separator: " · ")
+        return shown.isEmpty ? "matched" : shown
+    }
+}
+
+/// Find photos by words: the request, then the best photos with why each matched.
+struct PlayPhotoSearch: View {
+    let ctx: PlayBlockContext
+    @EnvironmentObject var api: APIClient
+    @State private var words = ""
+    @State private var results: [PlayValue] = []
+    @State private var note: String?
+    @State private var busy = false
+    @State private var thumbs: [String: UIImage] = [:]
+
+    private func search() {
+        let request = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !request.isEmpty, !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            guard let got = await ctx.ask("photo.search", ["request": request, "k": Int(ctx.data["k"].number ?? 10)],
+                                          nil, false) else { return }
+            let unknown = got["ask"]["unknown_people"].array.map(\.string)
+            if !unknown.isEmpty {
+                results = []
+                note = "Not named yet: \(unknown.joined(separator: ", ")). Name them in Who is this? first."
+                return
+            }
+            results = got["results"].array
+            note = results.isEmpty ? "No photos match that." : "\(results.count) found"
+            for p in results where thumbs[p["id"].string] == nil {
+                if let d = try? await api.request("/photos/thumb/\(p["id"].string)"), let img = UIImage(data: d) {
+                    thumbs[p["id"].string] = img
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                TextField("e.g. the beach last summer with Dana", text: $words)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.search)
+                    .onSubmit(search)
+                    .accessibilityIdentifier("pg-photo-words")
+                Button(busy ? "Searching…" : "Search", action: search)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || words.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+                ForEach(Array(results.enumerated()), id: \.offset) { _, p in
+                    VStack(spacing: 3) {
+                        Group {
+                            if let img = thumbs[p["id"].string] {
+                                Image(uiImage: img).resizable().scaledToFill()
+                            } else {
+                                Rectangle().fill(Color.secondary.opacity(0.15))
+                            }
+                        }
+                        .frame(width: 100, height: 100).clipShape(RoundedRectangle(cornerRadius: 8))
+                        Text(verbatim: PlayPhotoWhy.line(p["why"]))
+                            .font(.caption2).foregroundColor(.secondary).lineLimit(2)
+                            .frame(width: 100)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Name the faces found, one card at a time: suggested names, a typed name,
+/// Not a person, Skip, Never ask. Each answer teaches the people model.
+struct PlayWhoIsThis: View {
+    let ctx: PlayBlockContext
+    @EnvironmentObject var api: APIClient
+    @State private var at = 0
+    @State private var name = ""
+    @State private var faces: [String: UIImage] = [:]
+
+    private var cards: [PlayValue] { ctx.data["cards"].array }
+
+    private func answer(_ how: String, personId: String? = nil) {
+        guard at < cards.count else { return }
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if how == "name" && personId == nil && typed.isEmpty { return }
+        let face = cards[at]["face_id"].string
+        if how == "skip" { at += 1; name = ""; return }
+        var values: [String: Any] = ["answer": how]
+        if let personId { values["person_id"] = personId } else if !typed.isEmpty { values["name"] = typed }
+        Task {
+            if await ctx.ask("photo.who", values, face, false) != nil { at += 1; name = "" }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if at >= cards.count {
+                Text(cards.isEmpty ? "No faces waiting. Find faces in Folders looks for more."
+                                   : "That's the session. Open the tab again for more.")
+                    .font(.footnote).foregroundColor(.secondary)
+            } else {
+                let card = cards[at]
+                let id = card["face_id"].string
+                Text(verbatim: "\(at + 1) of \(cards.count) · \(Int(card["faces"].number ?? 1)) photos of this face")
+                    .font(.footnote).foregroundColor(.secondary)
+                Group {
+                    if let img = faces[id] {
+                        Image(uiImage: img).resizable().scaledToFill()
+                    } else {
+                        Rectangle().fill(Color.secondary.opacity(0.15))
+                    }
+                }
+                .frame(width: 160, height: 160).clipShape(RoundedRectangle(cornerRadius: 12))
+                .task(id: id) {
+                    if faces[id] == nil, let d = try? await api.request("/photos/face/\(id)"), let img = UIImage(data: d) {
+                        faces[id] = img
+                    }
+                }
+                if !card["suggestions"].array.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(Array(card["suggestions"].array.enumerated()), id: \.offset) { _, s in
+                            Button(s["name"].string) { answer("name", personId: s["person_id"].string) }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                HStack {
+                    TextField("Who is this?", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { answer("name") }
+                        .accessibilityIdentifier("pg-who-name")
+                    Button("Save") { answer("name") }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                HStack(spacing: 6) {
+                    Button("Not a person") { answer("not_person") }
+                    Button("Skip") { answer("skip") }
+                    Button("Never ask") { answer("never") }
+                }
+                .buttonStyle(.bordered)
+                .font(.footnote)
             }
         }
     }

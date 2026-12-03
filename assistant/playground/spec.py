@@ -287,7 +287,8 @@ QUEUES: dict[str, dict[str, str]] = {
 #: {"mode": "every_device" | "on_demand"}, features/tasks/attachments.py)
 #: Photo Finder's own (photo_sources): grant a folder picked on this computer,
 #: remove one (asked first), read new photos, find their faces
-PHOTO_ACTIONS = ("photo.source_add", "photo.source_remove", "photo.index", "photo.faces")
+PHOTO_ACTIONS = ("photo.source_add", "photo.source_remove", "photo.index", "photo.faces",
+                 "photo.search", "photo.who")
 BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": ("today", "general")},
                                                         "todo.clear_synced": {},
                                                         "todo.attachment_copies": {
@@ -499,6 +500,34 @@ class PhotoSources(_Block):
     holds, Add folder (picked on this computer: the pick is the consent),
     Remove (asked first), Read new photos and Find faces with their progress."""
     type: Literal["photo_sources"]
+
+
+class PhotoSearch(_Block):
+    """Find photos by words ("the beach last summer with Dana"): the request
+    becomes a checked filter (POST /photos/search) and the best `k` come back
+    as thumbnails, each saying why it matched (who, when, where). A name not
+    among the people named in Who is this? is asked about, never guessed."""
+    type: Literal["photo_search"]
+    k: int = 10
+
+    @field_validator("k")
+    @classmethod
+    def _k(cls, v):
+        return max(1, min(int(v), 50))
+
+
+class WhoIsThis(_Block):
+    """Name the faces Photo Finder found, one card at a time: the clearest
+    face of a group, suggested names, a typed name, Not a person, Skip and
+    Never ask (GET/POST /photos/who). A short session; `n` cards at most
+    (0 = the Photos setting)."""
+    type: Literal["who_is_this"]
+    n: int = 0
+
+    @field_validator("n")
+    @classmethod
+    def _n(cls, v):
+        return max(0, min(int(v), 50))
 
 
 class FaceSearch(_Block):
@@ -1090,13 +1119,13 @@ class SessionTotals(_Block):
 TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Month", 30), "all": ("All time", 0)}
 
 
-Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | PhotoSources | FaceSearch | Button | Stat | TextPair | DayMarks | Table | Cards
+Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | PhotoSources | FaceSearch | PhotoSearch | WhoIsThis | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
                   | SessionTotals,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
-                    for m in (Heading, Text, ListBlock, Form, Create, Segments, PhotoSources, FaceSearch, Button, Stat, TextPair, DayMarks, Table, Cards,
+                    for m in (Heading, Text, ListBlock, Form, Create, Segments, PhotoSources, FaceSearch, PhotoSearch, WhoIsThis, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
                               SessionTotals))
 

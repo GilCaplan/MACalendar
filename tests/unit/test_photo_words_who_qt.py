@@ -1,0 +1,112 @@
+"""Photo Finder's search by words and its Who is this? cards, on the Mac:
+typed, sent through the named actions, drawn with why each photo matched;
+a card answered with a typed name, a suggestion, or skipped. Invented data;
+no face model runs in a test, so the people model's two calls are stood in for."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QColor, QImage  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton  # noqa: E402
+
+from assistant.calendar_ui.playground import blocks  # noqa: E402
+from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
+from assistant.playground.client import TabClient  # noqa: E402
+
+TAB = {"name": "photo_finder", "label": "Photos", "blocks": [
+    {"type": "photo_search", "id": "words", "k": 5},
+    {"type": "who_is_this", "id": "who", "n": 3}]}
+CARDS = [{"cluster": 1, "face_id": "f1", "faces": 4, "suggestions": [{"person_id": "ada", "name": "Ada",
+                                                                      "similarity": 0.5}]},
+         {"cluster": 2, "face_id": "f2", "faces": 2, "suggestions": []},
+         {"cluster": 3, "face_id": "f3", "faces": 1, "suggestions": []}]
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def _jpeg() -> bytes:
+    from PyQt6.QtCore import QBuffer, QIODevice
+    img = QImage(20, 20, QImage.Format.Format_RGB32)
+    img.fill(QColor("#336699"))
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "JPG")
+    return bytes(buf.data())
+
+
+def _click(widget):
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton)
+
+
+def test_words_search_and_who_cards(qapp, fresh_calendar, tmp_path, monkeypatch):
+    monkeypatch.setenv("MACALENDAR_PHOTOS", str(tmp_path / "photos.db"))
+    from assistant.photos import people, query
+    answers = []
+    monkeypatch.setattr(people, "cards", lambda store, n=None: {"cards": CARDS[: n or 3], "total": 3,
+                                                                "session_length": 3, "people": []})
+    monkeypatch.setattr(people, "answer", lambda store, face_id, action, **kw:
+                        answers.append((face_id, action, kw)) or {"ok": True})
+    seen = []
+    monkeypatch.setattr(query, "search", lambda store, f, k, person_ids=None: seen.append((f.text, k)) or [
+        {"id": "p1", "thumb": True, "taken_at": "2025-07-01",
+         "why": {"who": [], "when": "July 2025", "where": "Haifa", "matched_text": ["beach"], "similar": False},
+         "score": 2.0}])
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    assert api.put("/tabs/photo_finder", json=TAB).status_code == 200
+    tabs = TabClient(transport=go)
+    monkeypatch.setattr(TabClient, "photo_thumb", lambda self, pid: _jpeg())
+    monkeypatch.setattr(TabClient, "face_crop", lambda self, fid: _jpeg())
+    p = TabPanel("photo_finder", "Photos", tabs, sync=True)
+    p.resize(900, 900)
+    p.show()
+    p.reload()
+    qapp.processEvents()
+
+    # words: typed, sent, drawn with why it matched
+    box = next(b for b in p.findChildren(QLineEdit, "pg_photo_words") if not b.isHidden())
+    QTest.keyClicks(box, "beach")
+    _click(next(b for b in p.findChildren(QPushButton, "pg_photo_words_go") if not b.isHidden()))
+    qapp.processEvents()
+    assert seen and seen[0][1] == 5
+    words = next(x for x in p.findChildren(blocks.PhotoSearch) if not x.isHidden())
+    assert words.note.text() == "1 found"
+    assert len(words.findChildren(QLabel, "pg_photo_words_result")) == 1
+    assert any("Haifa" in lab.text() and "beach" in lab.text() for lab in words.findChildren(QLabel))
+
+    # who: a suggestion, then a typed name, then skip, then the end of the session
+    who = next(x for x in p.findChildren(blocks.WhoIsThis) if not x.isHidden())
+    qapp.processEvents()
+    _click(next(b for b in who.findChildren(QPushButton, "pg_who_suggest") if not b.isHidden()))
+    qapp.processEvents()
+    assert answers[-1] == ("f1", "name", {"name": None, "person_id": "ada"})
+    name = next(b for b in who.findChildren(QLineEdit, "pg_who_name") if not b.isHidden())
+    QTest.keyClicks(name, "Ben")
+    _click(next(b for b in who.findChildren(QPushButton, "pg_who_save") if not b.isHidden()))
+    qapp.processEvents()
+    assert answers[-1] == ("f2", "name", {"name": "Ben", "person_id": None})
+    _click(next(b for b in who.findChildren(QPushButton, "pg_who_skip") if not b.isHidden()))
+    qapp.processEvents()
+    assert len(answers) == 2, "a skip is not sent"
+    assert any(lab.objectName() == "pg_who_done" for lab in who.findChildren(QLabel) if not lab.isHidden())
+
+
+def test_the_routes_refuse_an_empty_request():
+    from assistant.playground.client import request_for
+    with pytest.raises(ValueError):
+        request_for("photo_finder", "photo.search", {"request": "   "}, None)
+    assert request_for("photo_finder", "photo.who", {"answer": "name", "name": "  Ben  Ray "}, "f9") == (
+        "POST", "/photos/who", {"face_id": "f9", "action": "name", "name": "Ben Ray"})
