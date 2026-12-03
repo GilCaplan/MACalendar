@@ -22,6 +22,9 @@ NON_SQL_EXECUTE: dict[str, str] = {
 }
 
 ALLOWED_SQL_SITES: dict[str, str] = {
+    "assistant/photos/query.py::narrowed": (
+        "the SELECT from compile_sql (the same constant clauses as query.search); only the "
+        "LIMIT parameter is raised; every value a parameter"),
     "assistant/photos/vector_index.py::search": (
         "_BY_ROWID gets only a run of '?' placeholders (one per FAISS hit); the "
         "rowids are bound as parameters, nothing from the request is in the text"),
