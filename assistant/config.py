@@ -682,6 +682,9 @@ class PhotosConfig(BaseModel):
     gpu_index: int = 0
     #: optional local image-text ranking for the free-text part of a search
     text_ranking: bool = True
+    #: leave photos of someone without a shirt out of search results (CLIP;
+    #: each search can still show them)
+    hide_shirtless: bool = True
     #: defensive parsing: files bigger than this are skipped (MB)
     max_file_mb: int = 80
     #: and images with more pixels than this (decompression-bomb limit)

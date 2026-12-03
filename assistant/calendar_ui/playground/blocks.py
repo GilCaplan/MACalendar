@@ -894,7 +894,8 @@ def _jpeg_label(data: bytes, size: int, name: str, on_click=None) -> QLabel:
 
 def photo_why(why: dict) -> str:
     """Why a photo matched, in a line: who, when, where, the words it matched."""
-    bits = [", ".join(why.get("who") or []), str(why.get("when") or ""), str(why.get("where") or ""),
+    looks = f"looks like {why['looks_like']}" if why.get("looks_like") else ""
+    bits = [looks, ", ".join(why.get("who") or []), str(why.get("when") or ""), str(why.get("where") or ""),
             ", ".join(why.get("matched_text") or [])]
     return " · ".join(b for b in bits if b) or "matched"
 
@@ -908,7 +909,9 @@ class PhotoSearch(BlockView):
         row = QHBoxLayout()
         self.box = QLineEdit()
         self.box.setObjectName("pg_photo_words")
-        self.box.setPlaceholderText("Words, a picture, or both: e.g. the beach last summer with Dana")
+        self.box.setPlaceholderText("Words, a picture (or drop one here), or both: e.g. the beach last summer")
+        self.setAcceptDrops(True)                    # drag a picture onto the search to search by it
+        self.box.setAcceptDrops(False)               # (dropped on the words, it is still a picture, not a path)
         self.box.setMaxLength(300)
         self.box.returnPressed.connect(self.search)
         row.addWidget(self.box, 1)
@@ -917,6 +920,20 @@ class PhotoSearch(BlockView):
         attach.setObjectName("pg_photo_attach")
         attach.clicked.connect(lambda _=False: self._attach())
         row.addWidget(attach)
+        from PyQt6.QtWidgets import QSpinBox
+        row.addWidget(plain("Results", wrap=False))
+        self.k_box = QSpinBox()                     # how many photos to bring back, any value 1-200
+        self.k_box.setObjectName("pg_photo_k")
+        self.k_box.setRange(1, 200)
+        self.k_box.setValue(int(self.data.get("k") or 10))
+        row.addWidget(self.k_box)
+        from PyQt6.QtWidgets import QCheckBox
+        self.hide_box = QCheckBox("Hide shirtless")            # the hub's setting, for every device
+        self.hide_box.setObjectName("pg_photo_hide")
+        self.hide_box.setChecked(bool(self.data.get("hide_shirtless", True)))
+        self.hide_box.toggled.connect(lambda on: self.ctx.act("photo.settings", {"hide_shirtless": bool(on)}))
+        row.addWidget(self.hide_box)
+        self.show_all = False
         go = QPushButton("Search")
         go.setObjectName("pg_photo_words_go")
         go.clicked.connect(lambda _=False: self.search())
@@ -926,9 +943,51 @@ class PhotoSearch(BlockView):
         self.note.setObjectName("pg_photo_words_note")
         self.note.setStyleSheet(f"color: {self.ctx.muted};")
         self.lay.addWidget(self.note)
+        self.show_hidden = QPushButton("Show them")
+        self.show_hidden.setObjectName("pg_photo_show_hidden")
+        self.show_hidden.setVisible(False)
+        self.show_hidden.clicked.connect(lambda _=False: self._search_all())
+        self.lay.addWidget(self.show_hidden)
         self.grid = QGridLayout()
         self.grid.setSpacing(8)
         self.lay.addLayout(self.grid)
+
+    #: what a dropped file may be (the same as Add picture...)
+    DROP_TYPES = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+
+    def _dropped_path(self, mime) -> str | None:
+        """A picture in what is being dragged: an image file, or picture data
+        (dragged out of a browser or another app), saved to a temporary file."""
+        for url in mime.urls() if mime.hasUrls() else []:
+            if url.isLocalFile() and url.toLocalFile().lower().endswith(self.DROP_TYPES):
+                return url.toLocalFile()
+        if mime.hasImage():
+            import tempfile
+
+            from PyQt6.QtGui import QImage
+            img = mime.imageData()
+            if isinstance(img, QImage) and not img.isNull():
+                path = os.path.join(tempfile.gettempdir(), "photo-finder-dropped.png")
+                if img.save(path, "PNG"):
+                    return path
+        return None
+
+    def dragEnterEvent(self, e):
+        if self._dropped_path(e.mimeData()) or e.mimeData().hasImage():
+            e.acceptProposedAction()
+            self.setStyleSheet("PhotoSearch { border: 2px dashed palette(highlight); border-radius: 8px; }")
+        else:
+            e.ignore()
+
+    def dragLeaveEvent(self, e):
+        self.setStyleSheet("")
+
+    def dropEvent(self, e):
+        self.setStyleSheet("")
+        path = self._dropped_path(e.mimeData())
+        if path:
+            e.acceptProposedAction()
+            self._attach(path)
 
     def _attach(self, path: str | None = None):
         from PyQt6.QtWidgets import QDialog, QFileDialog
@@ -953,25 +1012,34 @@ class PhotoSearch(BlockView):
     def search(self):
         from assistant.playground.client import TabError
         words = self.box.text().strip()
-        k = int(self.data.get("k") or 10)
+        k = self.k_box.value()
         if self.picture is not None and self.ctx.search_face is not None:
             image, name, obj, points = self.picture
             try:
                 got = self.ctx.search_face(image, name, sources=[], period="all", k=k, object=obj,
-                                           points=points, request=words)
+                                           points=points, request=words, show_all=self.show_all)
             except TabError as e:
                 self.note.setText(str(e))
                 return
             self.show_results({"results": [{**p, "why": {"when": str(p.get("taken") or "")[:10],
                                                           "matched_text": [p.get("match", "")]}}
                                            for p in got.get("photos") or []],
-                               "ask": got.get("ask"), "note": ""})
+                               "ask": got.get("ask"), "note": "", "hidden": got.get("hidden", 0)})
             return
         if not words or self.ctx.ask is None:
             return
-        got = self.ctx.ask("photo.search", {"request": words, "k": k}, None)
+        got = self.ctx.ask("photo.search", {"request": words, "k": k, **({"show_all": True} if self.show_all else {})},
+                           None)
         if got is not None:
             self.show_results(got)
+
+    def _search_all(self):
+        """This one search again, with the hidden photos shown."""
+        self.show_all = True
+        try:
+            self.search()
+        finally:
+            self.show_all = False
 
     def open_photo(self, photo_id: str, why: str = ""):
         """A result, opened large to copy, save or open."""
@@ -994,7 +1062,12 @@ class PhotoSearch(BlockView):
         if ask:
             self.note.setText(f"Not named yet: {', '.join(map(str, ask))}. Name them in Who is this? first.")
             return
-        self.note.setText(f"{len(found)} found" if found else (got.get("note") or "No photos match that."))
+        hidden = int(got.get("hidden") or 0)
+        bits = [f"{len(found)} found" if found else (got.get("note") or "No photos match that.")]
+        if hidden:
+            bits.append(f"{hidden} shirtless hidden")
+        self.note.setText(" · ".join(bits))
+        self.show_hidden.setVisible(bool(hidden))
         for i, p in enumerate(found):
             cell = QVBoxLayout()
             data = b""

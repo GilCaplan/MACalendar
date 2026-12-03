@@ -368,3 +368,11 @@ def test_a_result_opens_large_with_the_share_sheet_and_thumbs_load_together():
     assert '"/photos/full/' in blocks and "MagnificationGesture()" in blocks
     assert "withTaskGroup(of: (String, UIImage?).self)" in blocks, "thumbnails load side by side"
     assert "NSPhotoLibraryAddUsageDescription" in (IOS / "Info.plist").read_text(), "Save Image needs it"
+
+
+def test_any_number_of_results_and_shirtless_photos_hidden_with_show_them():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert '@AppStorage("photos.k")' in blocks and "in: 1...200" in blocks
+    assert '"show_all": showAll' in blocks and 'Button("Show them")' in blocks
+    assert '"Hide shirtless photos"' in _src("PhonePhotos.swift")
+    assert 'case "photo.settings":' in _src("PlaygroundModels.swift")
