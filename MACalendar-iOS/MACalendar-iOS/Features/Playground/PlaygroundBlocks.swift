@@ -1474,7 +1474,9 @@ struct PlayCards: View {
                 let chips = keys.filter { k in
                     let v = item[k["key"].string]
                     let shown = PlayFormat.value(k["kind"].string, v, item: item)
-                    return !shown.isEmpty && shown != "0" && !(k["key"].string == "quantity" && shown == "1")
+                    // an unset priority reads "none": a chip that says nothing is left off
+                    return !shown.isEmpty && shown != "0" && shown.lowercased() != "none"
+                        && !(k["key"].string == "quantity" && shown == "1")
                 }
                 if !chips.isEmpty {
                     HStack(spacing: 4) {

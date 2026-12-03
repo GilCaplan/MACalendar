@@ -1668,7 +1668,8 @@ class Cards(BlockView):
         chips.setSpacing(4)
         for k in keys:
             raw = item.get(k.get("key"))
-            if raw in (None, "", [], 0, "0") or (k.get("key") == "quantity" and str(raw) in ("1", "")):
+            # an unset priority reads "none": a chip that says nothing is left off
+            if raw in (None, "", [], 0, "0", "none") or (k.get("key") == "quantity" and str(raw) in ("1", "")):
                 continue
             chip = plain(fmt_value(k.get("kind", "text"), raw, item), wrap=False)
             chip.setObjectName(f"pg_card_{k.get('key')}")
