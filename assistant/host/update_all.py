@@ -221,7 +221,14 @@ def iphone_job(checkout: str, build_id: str, device_id: str,
     build (seen 2026-11-30: "Unable to find a destination", reported FAILED)."""
     log = "/tmp/mc-update-build.log"
     dev = shlex.quote(device_id)
-    return (f"cd {checkout}/MACalendar-iOS || exit 3\n"
+    # Build what main is NOW, not whatever the checkout last held: --only iphone
+    # skipped the Mac's own update and installed a build from before a fix
+    # (2026-12-03: a launch crash that was already fixed on main, installed again).
+    return (f"cd {checkout} || exit 3\n"
+            "git fetch -q origin main && git merge --ff-only -q origin/main "
+            "|| { echo CODE_BEHIND; exit 7; }\n"
+            "echo BUILDING_AT $(git rev-parse --short HEAD)\n"
+            f"cd {checkout}/MACalendar-iOS || exit 3\n"
             f"if xcrun devicectl list devices 2>/dev/null | grep -F -- {dev} | grep -q unavailable; then\n"
             "  echo PHONE_AWAY; exit 10\n"
             "fi\n"
@@ -265,9 +272,14 @@ def update_iphone(cfg, r: Run, *, local: bool = False) -> None:
         got = _runner_job(cfg, r, iphone_job(cfg.mac_checkout, cfg.iphone_build_id,
                                              cfg.iphone_device_id))
     out = got.stdout or ""
+    at = next((ln.split()[-1] for ln in out.splitlines() if ln.startswith("BUILDING_AT ")), "")
     if "INSTALL_OK" in out or r.dry:
-        return r.done("iPhone", OK, "built and installed")
+        return r.done("iPhone", OK, "built and installed" + (f" (main {at})" if at else ""))
     lines = set(out.splitlines())
+    if "CODE_BEHIND" in lines:
+        return r.done("iPhone", NEEDS_YOU, "the Mac's copy of the code could not be brought up "
+                      "to main (a local change there?), so nothing was built. Run Update with "
+                      "--only mac,iphone, or look at the Mac's checkout.")
     if "PHONE_AWAY" in lines:
         return r.done("iPhone", NEEDS_YOU, "the Mac cannot see the iPhone right now. Unlock it "
                       "and keep it near the Mac on the same Wi-Fi (or plug it into the Mac), "
