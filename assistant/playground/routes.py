@@ -306,8 +306,8 @@ def _item(full: dict, source: str) -> dict:
         out["settings"] = {k: ", ".join(_partners(full.get(k))) if t == "list" else full.get(k)
                            for k, (t, _lab, _ch) in ITEM_FIELDS[source]["fields"].items()}
     for k, (kind, _lab) in SOURCE_KEYS[source].items():
-        if isinstance(out.get(k), list):     # a list shows as its names
-            out[k] = " \u00b7 ".join(str(x) for x in out[k])
+        if isinstance(out.get(k), list):     # a list shows as its names; "none" is no tag
+            out[k] = " \u00b7 ".join(str(x) for x in out[k] if str(x).strip().lower() != "none")
     return out
 
 
