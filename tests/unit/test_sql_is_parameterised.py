@@ -22,6 +22,8 @@ NON_SQL_EXECUTE: dict[str, str] = {
 }
 
 ALLOWED_SQL_SITES: dict[str, str] = {
+    "assistant/photos/query.py::describe": (
+        "_BY_IDS is the module constant _SELECT + WHERE p.id IN ({marks}); {marks} is '?' joined per id"),
     "assistant/photos/query.py::narrowed": (
         "the SELECT from compile_sql (the same constant clauses as query.search); only the "
         "LIMIT parameter is raised; every value a parameter"),

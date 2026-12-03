@@ -232,12 +232,17 @@ def search():
     from assistant.photos import clip
     looks = query.content_words(f, str(body.get("request") or ""), list(named.values())) \
         if clip.available() and consent.settings(store).get("text_ranking", True) else ""
+    results = query.search(store, f, k=_more(k), person_ids=ids)
     if looks:
+        # photos whose own place or tags hold the words first ("Saltport"), then the
+        # ones that look most like them; a photo not yet seen by CLIP still has its metadata
+        named = [r for r in results if r["why"]["matched_text"]]
+        seen = {r["id"] for r in named}
         ranked = clip.best(store, looks, allowed=query.narrowed(store, f, ids), k=_more(k))
-        results = query.describe(store, ranked, looks)
-        out["looks_like"] = looks
-    else:
-        results = query.search(store, f, k=_more(k), person_ids=ids)
+        looked = [r for r in query.describe(store, ranked, looks) if r["id"] not in seen]
+        if named or looked:
+            results = named + looked
+            out["looks_like"] = looks
     results, out["hidden"] = _hide(store, results, body.get("show_all"))
     results = results[:k]
     _log_search(body.get("request") if how != "given" else None, len(results))
