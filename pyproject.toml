@@ -52,6 +52,8 @@ dependencies = [
     "onnxruntime>=1.17",
     # SIFT keypoints + RANSAC for "the same object" (assistant/photos/objects.py)
     "opencv-python-headless>=4.8",
+    # HEIC / HEIF, the format an iPhone shoots in (assistant/photos/imaging.py)
+    "pillow-heif>=0.18",
 ]
 
 [project.optional-dependencies]

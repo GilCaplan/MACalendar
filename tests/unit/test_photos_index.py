@@ -191,7 +191,7 @@ def test_phone_items_need_the_os_permission(store):
     r = client.post("/photos/phone/items", json={"device": "phone-1", "items": [
         item, {"asset_id": "A-2", "lat": 999, "lon": 20.0, "taken_at": "not a date"},
         {"asset_id": "A-3", "thumb": "!!notbase64!!"}, "junk"]})
-    assert r.get_json() == {"new": 2, "skipped": 2}
+    assert r.get_json() == {"new": 2, "skipped": 2, "on_pc": 0}
     with store.conn() as c:
         bad = dict(c.execute("SELECT * FROM photos WHERE asset_id = 'A-2'").fetchone())
     assert bad["lat"] is None and bad["taken_at"] is None and bad["date_source"] == "unknown"
@@ -232,7 +232,7 @@ def test_a_phone_photo_keeps_a_working_copy_that_goes_with_its_source(store):
     src = consent.set_phone(store, "full", device="phone-2")
     big = base64.b64encode(_jpeg(size=(2000, 1500))).decode()
     r = client.post("/photos/phone/items", json={"device": "phone-2", "items": [{"asset_id": "B-1", "thumb": big}]})
-    assert r.get_json() == {"new": 1, "skipped": 0}
+    assert r.get_json() == {"new": 1, "skipped": 0, "on_pc": 0}
     with store.conn() as c:
         pid = c.execute("SELECT id FROM photos WHERE asset_id = 'B-1'").fetchone()[0]
     work, thumb = store.work_path(pid), store.thumb_path(pid)
@@ -244,3 +244,27 @@ def test_a_phone_photo_keeps_a_working_copy_that_goes_with_its_source(store):
     assert max(people._image_for(store, row).shape[:2]) > imaging.THUMB_PX, "faces are looked for in the working copy"
     assert store.remove_source(src["id"])
     assert store.work_path(pid) is None and not os.path.exists(work)
+
+
+def test_an_iphone_heic_is_read_like_a_jpeg():
+    """HEIC is what an iPhone shoots; a library copied off a phone is mostly HEIC."""
+    pytest.importorskip("pillow_heif")
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    buf = io.BytesIO()
+    Image.new("RGB", (800, 600), (10, 120, 200)).save(buf, "HEIF")
+    assert ".heic" in imaging.EXTENSIONS
+    got = imaging.read(buf.getvalue(), max_bytes=10 * MB, max_pixels=10_000_000)
+    assert (got["width"], got["height"]) == (800, 600)
+    assert max(Image.open(io.BytesIO(got["thumb"])).size) == imaging.THUMB_PX
+
+
+def test_a_phone_photo_already_copied_to_a_folder_is_not_kept_twice():
+    from assistant.photos.indexer import already_on_pc
+    shots = {(1714554000, 4032, 3024)}           # 2024-05-01 09:00:00 UTC, as the folder's EXIF said (+03:00)
+    assert already_on_pc(shots, "2024-05-01T09:00:00Z", 3024, 4032)
+    assert already_on_pc(shots, "2024-05-01T09:00:01Z", 4032, 3024), "a second either way"
+    assert not already_on_pc(shots, "2024-05-01T09:00:05Z", 4032, 3024)
+    assert not already_on_pc(shots, "2024-05-01T09:00:00Z", 1000, 750), "another size is another photo"
+    assert not already_on_pc(shots, "2024-05-01T09:00:00", 4032, 3024), "no offset: not compared"
+    assert not already_on_pc(shots, None, 4032, 3024)

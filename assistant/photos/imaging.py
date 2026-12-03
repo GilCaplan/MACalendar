@@ -24,7 +24,8 @@ TOO_MANY_PIXELS = "too_many_pixels"
 UNREADABLE = "unreadable"
 UNSUPPORTED = "unsupported"
 
-EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".gif", ".bmp")
+#: .heic / .heif are what an iPhone shoots; read when pillow-heif is installed
+EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".gif", ".bmp", ".heic", ".heif")
 THUMB_PX = 320
 
 _EXIF_IFD = 0x8769
@@ -48,7 +49,25 @@ def _pil():
         from PIL import Image, ImageOps
     except ImportError as e:                       # the photos extra is not installed
         raise Skip(UNSUPPORTED) from e
+    _heif()
     return Image, ImageOps
+
+
+_heif_done = False
+
+
+def _heif() -> None:
+    """Teach Pillow to open HEIC/HEIF (an iPhone's own format) once, when
+    pillow-heif is installed; without it such a file is skipped as unreadable."""
+    global _heif_done
+    if _heif_done:
+        return
+    _heif_done = True
+    try:
+        from pillow_heif import register_heif_opener
+    except ImportError:
+        return
+    register_heif_opener()
 
 
 def _exif_date(value, offset=None) -> str | None:
