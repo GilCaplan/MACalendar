@@ -368,6 +368,20 @@ def _face_search(db, spec, b) -> dict:
             "periods": ["week", "month", "year", "all"], "k": b.k}
 
 
+def _photo_search(db, spec, b) -> dict:
+    """A search by words: how many to bring back, and the names it can find."""
+    from assistant.photos import query
+    from assistant.photos.store import PhotoStore
+    return {"k": b.k, "people": sorted(query.people(PhotoStore()).values())}
+
+
+def _who_is_this(db, spec, b) -> dict:
+    """The next Who is this? cards, most informative first (people.cards)."""
+    from assistant.photos import people
+    from assistant.photos.store import PhotoStore
+    return people.cards(PhotoStore(), b.n or None)
+
+
 def _create(db, spec, b) -> dict:
     """A create block: per kind it offers, its name and its inputs."""
     from assistant.playground.spec import CREATE_LABELS
@@ -920,7 +934,7 @@ def _flash_queue(size: int) -> dict:
 
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, button).
-RESOLVERS = {"form": _form, "create": _create, "photo_sources": _photo_sources, "face_search": _face_search, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
+RESOLVERS = {"form": _form, "create": _create, "photo_sources": _photo_sources, "face_search": _face_search, "photo_search": _photo_search, "who_is_this": _who_is_this, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
              "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue,

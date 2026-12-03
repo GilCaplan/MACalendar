@@ -421,6 +421,19 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", "/photos/index", {}
     if action == "photo.faces":
         return "POST", "/photos/faces", {}
+    if action == "photo.search":
+        words = " ".join(str(values.get("request") or "").split())[:300]
+        if not words:
+            raise ValueError("Type what to look for.")
+        k = values.get("k")
+        return "POST", "/photos/search", {"request": words, "k": k if isinstance(k, int) and 1 <= k <= 50 else 10}
+    if action == "photo.who" and rid:
+        body = {"face_id": str(rid)[:64], "action": str(values.get("answer") or "")[:12]}
+        if values.get("person_id"):
+            body["person_id"] = str(values["person_id"])[:64]
+        elif values.get("name"):
+            body["name"] = " ".join(str(values["name"]).split())[:60]
+        return "POST", "/photos/who", body
     if action == "block.query" and rid and "date" in values:          # another day's reading
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"date": str(values.get("date") or "")[:10]}
     if action == "block.query" and rid and "period" in values:
@@ -615,6 +628,13 @@ class TabClient:
         if status >= 400:
             raise self._refusal(status, body)
         return json.loads(body or b"{}")
+
+    def face_crop(self, face_id: str) -> bytes:
+        """One found face, cropped (JPEG), for a Who is this? card."""
+        status, body = self._bytes("GET", f"/photos/face/{quote(str(face_id), safe='')}")
+        if status >= 400:
+            raise self._refusal(status, body)
+        return body
 
     def photo_thumb(self, photo_id: str) -> bytes:
         """One indexed photo's small thumbnail (JPEG)."""

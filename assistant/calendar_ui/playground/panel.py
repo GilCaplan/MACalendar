@@ -284,7 +284,8 @@ class TabPanel(FeaturePanel):
         data = view.get("data") or {}
         ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask,
                          reading_plan=self.reading_plan, library_search=self.library_search,
-                         search_face=self._client.search_face, photo_thumb=self._client.photo_thumb)
+                         search_face=self._client.search_face, photo_thumb=self._client.photo_thumb,
+                         face_crop=self._client.face_crop)
         section: list | None = None            # the blocks under a folding heading
         section_key = ""
         self._sections: dict[str, list] = {}

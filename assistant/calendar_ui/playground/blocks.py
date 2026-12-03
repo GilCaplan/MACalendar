@@ -68,6 +68,8 @@ class Ctx:
     #: two fixed routes for a picture sent and a thumbnail read (TabClient); raise TabError
     search_face: Callable[..., dict] | None = None
     photo_thumb: Callable[[str], bytes] | None = None
+    #: `face_crop(face_id)`: one found face's crop, for a Who is this? card (TabClient)
+    face_crop: Callable[[str], bytes] | None = None
     #: `library_search(words)`: books in the hub's library (GET /library), for a plan's Add a book
     library_search: Callable[[str], list] | None = None
 
@@ -88,7 +90,7 @@ class Ctx:
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
                    ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
                    library_search=self.library_search, search_face=self.search_face,
-                   photo_thumb=self.photo_thumb,
+                   photo_thumb=self.photo_thumb, face_crop=self.face_crop,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
 
@@ -691,6 +693,162 @@ class FaceSearch(BlockView):
             cap.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
             cell.addWidget(cap)
             self.grid.addLayout(cell, i // 4, i % 4)
+
+
+def _jpeg_label(data: bytes, size: int, name: str) -> QLabel:
+    """A square picture from JPEG bytes; '(no picture)' when it will not load."""
+    from PyQt6.QtGui import QPixmap
+    img = QLabel()
+    img.setObjectName(name)
+    img.setFixedSize(size, size)
+    img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    pm = QPixmap()
+    if data and pm.loadFromData(data):
+        img.setPixmap(pm.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                                Qt.TransformationMode.SmoothTransformation))
+    else:
+        img.setText("(no picture)")
+    return img
+
+
+def photo_why(why: dict) -> str:
+    """Why a photo matched, in a line: who, when, where, the words it matched."""
+    bits = [", ".join(why.get("who") or []), str(why.get("when") or ""), str(why.get("where") or ""),
+            ", ".join(why.get("matched_text") or [])]
+    return " · ".join(b for b in bits if b) or "matched"
+
+
+@block("photo_search")
+class PhotoSearch(BlockView):
+    """Find photos by words: the request, then the best photos with why each matched."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QGridLayout, QLineEdit
+        row = QHBoxLayout()
+        self.box = QLineEdit()
+        self.box.setObjectName("pg_photo_words")
+        self.box.setPlaceholderText("e.g. the beach last summer with Dana")
+        self.box.setMaxLength(300)
+        self.box.returnPressed.connect(self.search)
+        row.addWidget(self.box, 1)
+        go = QPushButton("Search")
+        go.setObjectName("pg_photo_words_go")
+        go.clicked.connect(lambda _=False: self.search())
+        row.addWidget(go)
+        self.lay.addLayout(row)
+        self.note = plain("")
+        self.note.setObjectName("pg_photo_words_note")
+        self.note.setStyleSheet(f"color: {self.ctx.muted};")
+        self.lay.addWidget(self.note)
+        self.grid = QGridLayout()
+        self.grid.setSpacing(8)
+        self.lay.addLayout(self.grid)
+
+    def search(self):
+        words = self.box.text().strip()
+        if not words or self.ctx.ask is None:
+            return
+        got = self.ctx.ask("photo.search", {"request": words, "k": int(self.data.get("k") or 10)}, None)
+        if got is not None:
+            self.show_results(got)
+
+    def show_results(self, got: dict):
+        _drop(self.grid)
+        ask = (got.get("ask") or {}).get("unknown_people") or []
+        found = got.get("results") or []
+        if ask:
+            self.note.setText(f"Not named yet: {', '.join(map(str, ask))}. Name them in Who is this? first.")
+            return
+        self.note.setText(f"{len(found)} found" if found else "No photos match that.")
+        for i, p in enumerate(found):
+            cell = QVBoxLayout()
+            data = b""
+            try:
+                data = self.ctx.photo_thumb(str(p["id"])) if self.ctx.photo_thumb else b""
+            except Exception:              # noqa: BLE001 - a missing thumbnail, not a failed search
+                data = b""
+            cell.addWidget(_jpeg_label(data, 150, "pg_photo_words_result"))
+            cap = plain(photo_why(p.get("why") or {}))
+            cap.setMaximumWidth(150)
+            cap.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            cell.addWidget(cap)
+            self.grid.addLayout(cell, i // 4, i % 4)
+
+
+@block("who_is_this")
+class WhoIsThis(BlockView):
+    """Name the faces found, one card at a time: suggested names, a typed name,
+    Not a person, Skip, Never ask. Each answer teaches the people model."""
+
+    def build(self):
+        self.cards = list(self.data.get("cards") or [])
+        self.at = 0
+        self.body = QVBoxLayout()
+        self.lay.addLayout(self.body)
+        self.draw()
+
+    def draw(self):
+        from PyQt6.QtWidgets import QLineEdit
+        _drop(self.body)
+        if self.at >= len(self.cards):
+            done = plain("No faces waiting. Find faces in Folders looks for more." if not self.cards
+                         else "That's the session. Open the tab again for more.")
+            done.setObjectName("pg_who_done")
+            done.setStyleSheet(f"color: {self.ctx.muted};")
+            self.body.addWidget(done)
+            return
+        card = self.cards[self.at]
+        count = plain(f"{self.at + 1} of {len(self.cards)} · {card.get('faces', 1)} photos of this face", wrap=False)
+        count.setStyleSheet(f"color: {self.ctx.muted};")
+        self.body.addWidget(count)
+        data = b""
+        try:
+            data = self.ctx.face_crop(str(card["face_id"])) if self.ctx.face_crop else b""
+        except Exception:                  # noqa: BLE001 - shown as no picture
+            data = b""
+        self.body.addWidget(_jpeg_label(data, 160, "pg_who_face"))
+        sugg = QHBoxLayout()
+        for s in card.get("suggestions") or []:
+            b = QPushButton(str(s.get("name") or ""))
+            b.setObjectName("pg_who_suggest")
+            pid = s.get("person_id")
+            b.clicked.connect(lambda _=False, pid=pid: self.answer("name", person_id=pid))
+            sugg.addWidget(b)
+        sugg.addStretch(1)
+        self.body.addLayout(sugg)
+        named = QHBoxLayout()
+        self.name = QLineEdit()
+        self.name.setObjectName("pg_who_name")
+        self.name.setPlaceholderText("Who is this?")
+        self.name.setMaxLength(60)
+        self.name.returnPressed.connect(lambda: self.answer("name", name=self.name.text()))
+        named.addWidget(self.name, 1)
+        save = QPushButton("Save")
+        save.setObjectName("pg_who_save")
+        save.clicked.connect(lambda _=False: self.answer("name", name=self.name.text()))
+        named.addWidget(save)
+        self.body.addLayout(named)
+        rest = QHBoxLayout()
+        for text, act, tip in (("Not a person", "not_person", "Not a face: never shown again"),
+                               ("Skip", "skip", "Ask again another time"),
+                               ("Never ask", "never", "Leave this face unnamed for good")):
+            b = QPushButton(text)
+            b.setObjectName(f"pg_who_{act}")
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, a=act: self.answer(a))
+            rest.addWidget(b)
+        rest.addStretch(1)
+        self.body.addLayout(rest)
+
+    def answer(self, how: str, *, name: str = "", person_id=None):
+        if how == "name" and not person_id and not name.strip():
+            return
+        card = self.cards[self.at]
+        values = {"answer": how, **({"person_id": person_id} if person_id else {}),
+                  **({"name": name.strip()} if name.strip() and not person_id else {})}
+        if how == "skip" or (self.ctx.ask and self.ctx.ask("photo.who", values, card["face_id"]) is not None):
+            self.at += 1
+            self.draw()
 
 
 @block("button")
