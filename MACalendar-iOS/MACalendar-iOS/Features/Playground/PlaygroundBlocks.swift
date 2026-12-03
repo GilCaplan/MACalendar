@@ -2695,6 +2695,19 @@ struct PlayPhotoSources: View {
                 .disabled(phone.running)
                 .accessibilityIdentifier("pg-photo-add-phone")
             }
+            if let mine, mine["access"].string != "denied" {
+                Toggle(isOn: Binding(get: { phone.autoSend }, set: {
+                    phone.autoSend = $0
+                    PhonePhotos.scheduleBackground()
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Send new photos on their own")
+                        Text("Only on Wi-Fi, with the battery above 70% or charging.")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("pg-photo-autosend")
+            }
             if let note = phone.note { Text(verbatim: note).font(.caption).foregroundColor(.secondary) }
             HStack {
                 Button("Read new photos") { ctx.act("photo.index", [:], nil) }.buttonStyle(.bordered)
@@ -2720,7 +2733,7 @@ struct PlayPhotoSources: View {
             guard let mine, mine["access"].string != "denied" else { return }
             let st = phone.status
             if PhonePhotos.access(st) != mine["access"].string { await phone.report(st, api: api) }
-            await phone.sync(api: api)
+            await phone.autoSync(api: api)          // only when switched on, on Wi-Fi, battery allowing
         }
     }
 }

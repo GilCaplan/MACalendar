@@ -297,3 +297,15 @@ def test_the_phone_adds_its_own_photos_as_a_source():
     assert "Add this phone's photos" in blocks and "Choose more photos" in blocks
     plist = (IOS / "Info.plist").read_text()
     assert "NSPhotoLibraryUsageDescription" in plist
+
+
+def test_new_photos_go_on_their_own_only_when_switched_on_on_wifi_and_battery_allowing():
+    src = _src("PhonePhotos.swift")
+    assert 'forKey: "photos.autoSend")' in src and "UserDefaults.standard.bool(forKey: \"photos.autoSend\")" in src
+    assert "usesInterfaceType(.wifi)" in src and "!p.isExpensive" in src
+    assert "minBattery: Float = 0.70" in src and ".charging" in src
+    assert "if auto, let why = waitReason" in src, "it stops mid-way when Wi-Fi or the battery says so"
+    plist = (IOS / "Info.plist").read_text()
+    assert "com.macalendar.app.photo-send" in plist and "<string>processing</string>" in plist
+    assert 'static let taskID = "com.macalendar.app.photo-send"' in src
+    assert "await phone.autoSync(api: api)" in _src("PlaygroundBlocks.swift"), "opening the tab sends nothing unless switched on"
