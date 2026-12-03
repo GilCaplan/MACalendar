@@ -348,3 +348,15 @@ def test_a_refused_picture_search_says_the_hubs_reason():
     body = api.split("func searchByPicture(")[1].split("\n    }\n")[0]
     assert "throw APIError.serverError(raw)" in body
     assert "pick An object" in _src("PlaygroundBlocks.swift")
+
+
+def test_one_search_box_and_the_keyboard_goes_down():
+    blocks = _src("PlaygroundBlocks.swift")
+    body = blocks.split("struct PlayPhotoSearch: View {")[1].split("\nstruct PlayQuery")[0]
+    assert "PhotosPicker(selection: $item" in body and "request: request" in body, "a picture and words, one search"
+    assert "typing = false" in body, "Search puts the keyboard down"
+    assert "beginBackgroundTask" in body and "retryOnReturn" in body, "leaving the app does not lose the search"
+    tab = _src("PlaygroundTabView.swift")
+    assert ".scrollDismissesKeyboard(.interactively)" in tab and "placement: .keyboard" in tab
+    api = (IOS / "API" / "APIClient.swift").read_text()
+    assert 'fields.append(("request"' in api

@@ -503,7 +503,10 @@ class PhotoSources(_Block):
 
 
 class PhotoSearch(_Block):
-    """Find photos by words ("the beach last summer with Dana"): the request
+    """The one search box: words, a picture, or both. Words alone ("the beach
+    last summer with Dana") narrow by time, place and person; a picture adds
+    what to look for (an object circled, or a person) and the words narrow it
+    (POST /photos/search/object or /face with `request`). Words alone: the request
     becomes a checked filter (POST /photos/search) and the best `k` come back
     as thumbnails, each saying why it matched (who, when, where). A name not
     among the people named in Who is this? is asked about, never guessed."""

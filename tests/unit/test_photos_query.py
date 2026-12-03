@@ -166,3 +166,25 @@ def test_the_model_call_goes_through_the_gate_at_background(store, monkeypatch):
     raw, how = query.parse("with Ada", ["Ada Example"], today=TODAY)
     assert how == "model" and seen["priority"] == model_protocol.BACKGROUND
     assert seen["format"] is query.SCHEMA and "rm" not in raw
+
+
+def test_words_that_narrow_nothing_match_nothing(tmp_path, monkeypatch):
+    """'find person in image' brought back ten arbitrary photos: words with no
+    date, person, place or tag must match something, or nothing comes back."""
+    from assistant.photos import query
+    from assistant.photos.store import PhotoStore
+    monkeypatch.setenv("MACALENDAR_PHOTOS", str(tmp_path / "q" / "photos.db"))
+    store = PhotoStore()
+    from assistant.photos import consent
+    (tmp_path / "f").mkdir()
+    src = consent.add_folder(store, str(tmp_path / "f"), consent=True)["id"]
+    store.put_photo({"id": "p1", "source_id": src, "rel_path": "a.jpg", "taken_at": "2025-07-01T10:00:00",
+                     "date_source": "exif", "place": "Saltport", "indexed_at": 0}, None)
+    f = query.validate({"text": "find person in image"})
+    assert query.search(store, f, k=10, person_ids=[]) == []
+    assert not query.constrained(f, [])
+    f = query.validate({"text": "saltport"})
+    assert [r["id"] for r in query.search(store, f, k=10, person_ids=[])] == ["p1"]
+    f = query.validate({"date_from": "2025-01-01", "date_to": "2025-12-31"})
+    assert query.narrowed(store, f, []) == {"p1"}
+    assert query.narrowed(store, query.validate({"text": "x"}), []) is None

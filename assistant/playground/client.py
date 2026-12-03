@@ -621,11 +621,13 @@ class TabClient:
         return TabError(str(msg or f"The assistant answered {status}."))
 
     def search_face(self, image: bytes, name: str, *, sources: list[str], period: str, k: int,
-                    object: bool = False, points: list | None = None) -> dict:
+                    object: bool = False, points: list | None = None, request: str = "") -> dict:
         """Photos with the face in `image` (a picture chosen on this computer), or with
         the object circled by `points` (0..1; None = the whole picture); sent once, never kept."""
         files = {"image": (name or "picture.jpg", image, "application/octet-stream"),
                  "sources": (None, ",".join(sources)), "period": (None, period), "k": (None, str(k))}
+        if request.strip():                                   # words that narrow the picture search
+            files["request"] = (None, " ".join(request.split())[:300])
         if object and points:
             files["points"] = (None, json.dumps([[round(float(x), 4), round(float(y), 4)] for x, y in points[:2000]]))
         route = "/photos/search/object" if object else "/photos/search/face"

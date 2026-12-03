@@ -2951,32 +2951,74 @@ enum PlayPhotoWhy {
     }
 }
 
-/// Find photos by words: the request, then the best photos with why each matched.
+/// The one search box (Gil, 2026-12-03: "search with one prompt, image and
+/// text"): words, a picture, or both. Words alone read as a time, a place, a
+/// person; a picture adds what to look for (an object circled, or a person),
+/// and words with it narrow where to look. The best photos, each saying why.
 struct PlayPhotoSearch: View {
     let ctx: PlayBlockContext
     @EnvironmentObject var api: APIClient
+    @Environment(\.scenePhase) private var phase
     @State private var words = ""
     @State private var results: [PlayValue] = []
     @State private var note: String?
     @State private var busy = false
     @State private var thumbs: [String: UIImage] = [:]
+    @State private var item: PhotosPickerItem?
+    @State private var chosen: PlayPicture?          // the circle sheet
+    @State private var picture: PlayQuery?           // what the search will look for
+    @State private var retryOnReturn = false
+    @FocusState private var typing: Bool
+
+    private var ready: Bool { picture != nil || !words.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private func search() {
-        let request = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !request.isEmpty, !busy else { return }
+        guard ready, !busy else { return }
+        typing = false                                   // the keyboard goes down on Search
         busy = true
+        let request = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let k = Int(ctx.data["k"].number ?? 10)
         Task {
-            defer { busy = false }
-            guard let got = await ctx.ask("photo.search", ["request": request, "k": Int(ctx.data["k"].number ?? 10)],
-                                          nil, false) else { return }
-            let unknown = got["ask"]["unknown_people"].array.map(\.string)
-            if !unknown.isEmpty {
-                results = []
-                note = "Not named yet: \(unknown.joined(separator: ", ")). Name them in Who is this? first."
-                return
+            // keeps running for a while if the app is left mid-search (iOS allows ~30 s)
+            let bg = UIApplication.shared.beginBackgroundTask(withName: "photo-search")
+            defer { busy = false; if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) } }
+            do {
+                let got: PlayValue
+                if let picture {
+                    let raw = try await api.searchByPicture(image: picture.data, object: picture.object,
+                                                            points: picture.points, sources: [], period: "all",
+                                                            k: k, request: request)
+                    got = try JSONDecoder().decode(PlayValue.self, from: raw)
+                } else {
+                    guard let answer = await ctx.ask("photo.search", ["request": request, "k": k], nil, false) else {
+                        throw URLError(.cannotConnectToHost)
+                    }
+                    got = answer
+                }
+                show(got, picture: picture != nil)
+            } catch {
+                let away = UIApplication.shared.applicationState != .active
+                if away || (error as? URLError)?.code == .networkConnectionLost || (error as? URLError)?.code == .cancelled {
+                    retryOnReturn = true                 // cut off by leaving the app: run it again on return
+                    note = "The search stopped when the app was left; it runs again when you come back."
+                } else {
+                    note = (error as? APIError)?.serverSentence ?? "\(Hub.the) couldn't search right now."
+                }
             }
-            results = got["results"].array
-            note = results.isEmpty ? "No photos match that." : "\(results.count) found"
+        }
+    }
+
+    private func show(_ got: PlayValue, picture: Bool) {
+        let unknown = got["ask"]["unknown_people"].array.map(\.string)
+        if !unknown.isEmpty {
+            results = []
+            note = "Not named yet: \(unknown.joined(separator: ", ")). Name them in Who is this? first."
+            return
+        }
+        results = picture ? got["photos"].array : got["results"].array
+        note = results.isEmpty ? (got["note"].string.isEmpty ? "No photos match that." : got["note"].string)
+            : "\(results.count) found"
+        Task {
             for p in results where thumbs[p["id"].string] == nil {
                 if let d = try? await api.request("/photos/thumb/\(p["id"].string)"), let img = UIImage(data: d) {
                     thumbs[p["id"].string] = img
@@ -2985,17 +3027,57 @@ struct PlayPhotoSearch: View {
         }
     }
 
+    private func why(_ p: PlayValue) -> String {
+        if !p["match"].string.isEmpty {
+            let day = p["taken"].string.isEmpty ? "no date" : String(p["taken"].string.prefix(10))
+            return "\(day) · \(p["match"].string)"
+        }
+        return PlayPhotoWhy.line(p["why"])
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                TextField("e.g. the beach last summer with Dana", text: $words)
+            HStack(spacing: 8) {
+                TextField("Words, a picture, or both", text: $words)
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.search)
+                    .focused($typing)
                     .onSubmit(search)
                     .accessibilityIdentifier("pg-photo-words")
-                Button(busy ? "Searching…" : "Search", action: search)
+                PhotosPicker(selection: $item, matching: .images) {
+                    Image(systemName: picture == nil ? "photo.badge.plus" : "photo.fill")
+                        .font(.title3).frame(width: 36, height: 34)
+                }
+                .accessibilityLabel("Add a picture")
+                .accessibilityIdentifier("pg-photo-attach")
+                Button(busy ? "…" : "Search", action: search)
                     .buttonStyle(.borderedProminent)
-                    .disabled(busy || words.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(busy || !ready)
+                    .accessibilityIdentifier("pg-photo-search")
+            }
+            .onChange(of: item) { new in
+                guard let new else { return }
+                Task {
+                    if let data = try? await new.loadTransferable(type: Data.self), let img = UIImage(data: data) {
+                        chosen = PlayPicture(image: img)
+                    }
+                    item = nil
+                }
+            }
+            if let picture {
+                HStack(spacing: 8) {
+                    Image(uiImage: picture.image).resizable().scaledToFill()
+                        .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 6))
+                        .onTapGesture { chosen = PlayPicture(image: picture.image) }
+                    Text(picture.object ? (picture.points == nil ? "Looking for what is in this picture"
+                                                                 : "Looking for the circled object")
+                                        : "Looking for this person")
+                        .font(.footnote).foregroundColor(.secondary)
+                    Spacer()
+                    Button { self.picture = nil } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless).foregroundColor(.secondary)
+                        .accessibilityLabel("Remove the picture")
+                }
             }
             if let note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
@@ -3009,14 +3091,33 @@ struct PlayPhotoSearch: View {
                             }
                         }
                         .frame(width: 100, height: 100).clipShape(RoundedRectangle(cornerRadius: 8))
-                        Text(verbatim: PlayPhotoWhy.line(p["why"]))
+                        Text(verbatim: why(p))
                             .font(.caption2).foregroundColor(.secondary).lineLimit(2)
                             .frame(width: 100)
                     }
                 }
             }
         }
+        .sheet(item: $chosen) { pic in
+            PlayCircleSheet(picture: pic, objects: ctx.data["objects"].bool) { object, points in
+                chosen = nil
+                if let data = pic.image.jpegData(compressionQuality: 0.9) {
+                    picture = PlayQuery(image: pic.image, data: data, object: object, points: points)
+                }
+            }
+        }
+        .onChange(of: phase) { now in
+            if now == .active && retryOnReturn { retryOnReturn = false; search() }
+        }
     }
+}
+
+/// A picture to search by, and what to look for in it.
+struct PlayQuery {
+    let image: UIImage
+    let data: Data
+    let object: Bool
+    let points: [[Double]]?
 }
 
 /// Name the faces found, one card at a time: suggested names, a typed name,

@@ -127,3 +127,23 @@ def test_the_route_takes_a_picture_and_a_circle(tmp_path, monkeypatch):
                  content_type="multipart/form-data")
     assert bad.status_code == 400
     assert c.post("/photos/search/object", data={}).status_code == 400
+
+
+@pytest.mark.skipif(not objects.available(), reason="object model not installed")
+def test_words_narrow_a_picture_search(tmp_path, monkeypatch):
+    """One prompt, a picture and words: only the photos the words allow come back."""
+    monkeypatch.setenv("MACALENDAR_PHOTOS", str(tmp_path / "photos.db"))
+    store = PhotoStore()
+    folder = tmp_path / "pics"
+    folder.mkdir()
+    for name, rgb in {"same_a.jpg": _scene(THING, at=(220, 300), scale=0.7),
+                      "same_b.jpg": _scene(THING, at=(30, 20), scale=1.4)}.items():
+        (folder / name).write_bytes(_jpeg(rgb))
+    consent.add_folder(store, str(folder), consent=True)
+    from assistant.photos import indexer
+    indexer.run(store)
+    objects.run(store)
+    with store.conn() as c:
+        ids = {r["rel_path"]: r["id"] for r in c.execute("SELECT id, rel_path FROM photos")}
+    got = objects.search(store, _jpeg(_scene(THING)), None, k=4, allowed={ids["same_b.jpg"]})
+    assert [p["id"] for p in got["photos"]] == [ids["same_b.jpg"]]

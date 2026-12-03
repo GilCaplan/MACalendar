@@ -314,6 +314,26 @@ def compile_sql(f: PhotoFilter, person_ids: list[str]) -> tuple[str, list]:
     return sql, params
 
 
+#: how many photos a filter may narrow a picture search to (the whole library, practically)
+NARROW_LIMIT = 200_000
+
+
+def constrained(f: PhotoFilter, person_ids: list[str]) -> bool:
+    """Whether the words narrow anything down: a date, a person, a place, a tag."""
+    return bool(f.date_from or f.date_to or f.undated or f.unplaced or person_ids or f.places or f.tags)
+
+
+def narrowed(store: PhotoStore, f: PhotoFilter, person_ids: list[str]) -> set[str] | None:
+    """The photos the words allow, for a search by picture; None when the words
+    narrow nothing (then the picture alone decides)."""
+    if not constrained(f, person_ids):
+        return None
+    sql, params = compile_sql(f, person_ids)
+    params[-1] = NARROW_LIMIT
+    with store.conn() as c:
+        return {r["id"] for r in c.execute(sql, params)}
+
+
 def people(store: PhotoStore) -> dict[str, str]:
     with store.conn() as c:
         return {r["id"]: r["name"] for r in c.execute(_PEOPLE)}
@@ -361,6 +381,7 @@ def search(store: PhotoStore, f: PhotoFilter, *, k: int, person_ids: list[str],
     tags = _by_photo(store, _TAGS_IN, ids)
     terms = [t.lower() for t in re.findall(r"[A-Za-z0-9\-]{3,}", f.text)]
     sims = similarity(f.text, ids) if (similarity and f.text) else None
+    loose = bool(f.text.strip()) and not constrained(f, person_ids) and not sims
     for r in rows:
         hay = " ".join(x for x in (r["place"], r["region"], r["country"], *tags.get(r["id"], []))
                        if x).lower()
@@ -370,6 +391,13 @@ def search(store: PhotoStore, f: PhotoFilter, *, k: int, person_ids: list[str],
             score += 2.0 * float(sims[r["id"]])
         r["_score"] = score
         r["_hits"] = hits
+    if loose:
+        # Words that narrow nothing (no date, person, place or tag) must at least
+        # match something; otherwise every photo 'matched' ("find person in image"
+        # brought back ten arbitrary photos, 2026-12-03).
+        rows = [r for r in rows if r["_hits"]]
+        if not rows:
+            return []
     if f.sort == "newest":
         rows.sort(key=lambda r: r["taken_at"] or "", reverse=True)
     elif f.sort == "oldest":
