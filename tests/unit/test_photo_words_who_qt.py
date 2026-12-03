@@ -138,3 +138,24 @@ def test_one_box_sends_a_picture_and_words_together(qapp, monkeypatch, tmp_path)
     assert sent["request"] == "last summer" and sent["object"] is True and len(sent["points"]) == 3
     assert sent["image"] == pic.read_bytes() and sent["k"] == 5
     assert view.note.text() == "1 found"
+
+
+def test_a_result_opens_large_and_can_be_copied_and_saved(qapp, tmp_path):
+    from PyQt6.QtWidgets import QApplication, QLabel
+    opened = []
+    ctx = blocks.Ctx(tab={}, act=lambda *a, **k: None, ask=lambda *a, **k: None,
+                     photo_thumb=lambda pid: _jpeg(), photo_full=lambda pid: opened.append(pid) or _jpeg())
+    view = blocks.PhotoSearch({"type": "photo_search", "id": "s"}, {"k": 5}, ctx)
+    view.show()
+    view.show_results({"results": [{"id": "p1", "why": {"when": "July 2025"}}]})
+    qapp.processEvents()
+    tile = next(x for x in view.findChildren(QLabel, "pg_photo_words_result") if not x.isHidden())
+    QTest.mouseClick(tile, Qt.MouseButton.LeftButton)
+    qapp.processEvents()
+    assert opened == ["p1"]
+    viewer = next(w for w in QApplication.topLevelWidgets() if isinstance(w, blocks.PhotoViewer) and w.isVisible())
+    QTest.mouseClick(viewer.findChild(QPushButton, "pg_viewer_copy"), Qt.MouseButton.LeftButton)
+    assert not QApplication.clipboard().pixmap().isNull()
+    out = viewer.save(str(tmp_path / "kept.jpg"))
+    assert open(out, "rb").read() == _jpeg()
+    viewer.close()

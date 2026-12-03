@@ -2968,6 +2968,8 @@ struct PlayPhotoSearch: View {
     @State private var chosen: PlayPicture?          // the circle sheet
     @State private var picture: PlayQuery?           // what the search will look for
     @State private var retryOnReturn = false
+    @State private var failed: Set<String> = []
+    @State private var viewing: PlayValue?
     @FocusState private var typing: Bool
 
     private var ready: Bool { picture != nil || !words.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -3018,10 +3020,23 @@ struct PlayPhotoSearch: View {
         results = picture ? got["photos"].array : got["results"].array
         note = results.isEmpty ? (got["note"].string.isEmpty ? "No photos match that." : got["note"].string)
             : "\(results.count) found"
+        loadThumbs()
+    }
+
+    /// The results' thumbnails, side by side (one at a time over mobile data left tiles grey).
+    private func loadThumbs() {
+        let ids = results.map { $0["id"].string }.filter { thumbs[$0] == nil }
+        let client = api
         Task {
-            for p in results where thumbs[p["id"].string] == nil {
-                if let d = try? await api.request("/photos/thumb/\(p["id"].string)"), let img = UIImage(data: d) {
-                    thumbs[p["id"].string] = img
+            await withTaskGroup(of: (String, UIImage?).self) { group in
+                for id in ids {
+                    group.addTask {
+                        let d = try? await client.request("/photos/thumb/\(id)", timeout: 20)
+                        return (id, d.flatMap(UIImage.init(data:)))
+                    }
+                }
+                for await (id, img) in group {
+                    if let img { thumbs[id] = img } else { failed.insert(id) }
                 }
             }
         }
@@ -3082,21 +3097,31 @@ struct PlayPhotoSearch: View {
             if let note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
                 ForEach(Array(results.enumerated()), id: \.offset) { _, p in
+                    let id = p["id"].string
                     VStack(spacing: 3) {
-                        Group {
-                            if let img = thumbs[p["id"].string] {
+                        ZStack {
+                            Rectangle().fill(Color.secondary.opacity(0.15))
+                            if let img = thumbs[id] {
                                 Image(uiImage: img).resizable().scaledToFill()
+                            } else if failed.contains(id) {
+                                Image(systemName: "exclamationmark.triangle").foregroundColor(.secondary)
                             } else {
-                                Rectangle().fill(Color.secondary.opacity(0.15))
+                                ProgressView()
                             }
                         }
                         .frame(width: 100, height: 100).clipShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                        .onTapGesture { viewing = p }                    // open, zoom, share
+                        .accessibilityAddTraits(.isButton)
                         Text(verbatim: why(p))
                             .font(.caption2).foregroundColor(.secondary).lineLimit(2)
                             .frame(width: 100)
                     }
                 }
             }
+        }
+        .sheet(item: Binding(get: { viewing.map { PlayPhotoRef(item: $0) } }, set: { viewing = $0?.item })) { ref in
+            PlayPhotoViewer(item: ref.item, caption: why(ref.item))
         }
         .sheet(item: $chosen) { pic in
             PlayCircleSheet(picture: pic, objects: ctx.data["objects"].bool) { object, points in
@@ -3108,6 +3133,73 @@ struct PlayPhotoSearch: View {
         }
         .onChange(of: phase) { now in
             if now == .active && retryOnReturn { retryOnReturn = false; search() }
+        }
+    }
+}
+
+/// A result to open.
+struct PlayPhotoRef: Identifiable {
+    let item: PlayValue
+    var id: String { item["id"].string }
+}
+
+/// One photo, large (pinch to zoom), with this device's own ways to use it:
+/// the share sheet (Copy, Save Image, AirDrop, Messages, Save to Files, other apps).
+struct PlayPhotoViewer: View {
+    let item: PlayValue
+    let caption: String
+    @EnvironmentObject var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var file: URL?
+    @State private var problem: String?
+    @State private var zoom: CGFloat = 1
+    @State private var pinch: CGFloat = 1
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 12) {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .scaleEffect(zoom * pinch)
+                        .gesture(MagnificationGesture()
+                            .onChanged { pinch = $0 }
+                            .onEnded { zoom = min(max(zoom * $0, 1), 6); pinch = 1 })
+                        .onTapGesture(count: 2) { withAnimation { zoom = zoom > 1 ? 1 : 2.5 } }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                } else if let problem {
+                    Text(verbatim: problem).foregroundColor(.secondary).frame(maxHeight: .infinity)
+                } else {
+                    ProgressView().frame(maxHeight: .infinity)
+                }
+                Text(verbatim: caption).font(.footnote).foregroundColor(.secondary)
+                if let file, let image {
+                    ShareLink(item: file, preview: SharePreview("Photo", image: Image(uiImage: image))) {
+                        Label("Share, copy or save", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("pg-photo-share")
+                }
+            }
+            .padding()
+            .navigationTitle("Photo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .task {
+            do {
+                let id = item["id"].string
+                let data = try await api.request("/photos/full/\(id)", timeout: 60)
+                guard let img = UIImage(data: data) else { problem = "That photo could not be shown."; return }
+                // a file to share: Save to Files and other apps take a file; Photos and Copy take it too
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("photo-\(id.prefix(8)).jpg")
+                try data.write(to: url, options: .atomic)
+                image = img
+                file = url
+            } catch {
+                problem = (error as? APIError)?.serverSentence ?? "\(Hub.the) couldn't send that photo."
+            }
         }
     }
 }

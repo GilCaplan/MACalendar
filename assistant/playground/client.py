@@ -643,6 +643,13 @@ class TabClient:
             raise self._refusal(status, body)
         return body
 
+    def photo_full(self, photo_id: str) -> bytes:
+        """One photo to look at and share (up to 2048 px, JPEG), read from the hub on request."""
+        status, body = self._bytes("GET", f"/photos/full/{quote(str(photo_id), safe='')}")
+        if status >= 400:
+            raise self._refusal(status, body)
+        return body
+
     def photo_thumb(self, photo_id: str) -> bytes:
         """One indexed photo's small thumbnail (JPEG)."""
         status, body = self._bytes("GET", f"/photos/thumb/{quote(str(photo_id), safe='')}")
