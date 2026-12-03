@@ -106,6 +106,15 @@ def test_an_object_is_circled_with_the_mouse_and_sent_with_its_line(qapp, monkey
     QTest.mouseClick(person.go, Qt.MouseButton.LeftButton)
     assert person.object is False and person.points == []
 
+    picked = blocks.CircleDialog(_jpeg())                       # a line round one person in a group
+    picked.show()
+    QTest.mouseClick(picked.as_person, Qt.MouseButton.LeftButton)
+    QTest.mousePress(picked.canvas, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
+    for x, y in ((12, 3), (12, 12), (3, 12)):
+        QTest.mouseMove(picked.canvas, QPoint(x, y))
+    QTest.mouseClick(picked.go, Qt.MouseButton.LeftButton)
+    assert picked.object is False and len(picked.points) >= 3
+
     sent = {}
     ctx = blocks.Ctx(tab={}, act=lambda *a, **k: None, search_face=lambda image, name, **kw: sent.update(kw) or {"photos": []})
     view = blocks.FaceSearch({"type": "face_search", "id": "f"}, {"sources": [], "periods": ["all"], "objects": True}, ctx)

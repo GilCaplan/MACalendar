@@ -768,7 +768,7 @@ class CircleDialog(QDialog):
         row.addWidget(self.as_person)
         row.addStretch(1)
         lay.addLayout(row)
-        self.hint = plain("Draw around the object with the mouse.")
+        self.hint = plain("Draw around the object or the part of the picture to find.")
         lay.addWidget(self.hint)
         self.canvas = CircleDrawing(image, self)
         lay.addWidget(self.canvas)
@@ -791,17 +791,18 @@ class CircleDialog(QDialog):
         self.object, self.points = True, []
 
     def _mode(self, person: bool):
-        self.canvas.drawing = not person
+        self.canvas.points = []
         self.canvas.redraw()
-        self.hint.setText("The largest face in the picture is looked for." if person
-                          else "Draw around the object with the mouse.")
+        self.hint.setText("Draw around the person to pick them, or Search for the largest face." if person
+                          else "Draw around the object or the part of the picture to find.")
 
     def _go(self, whole_picture: bool = False):
         self.object = self.as_object.isChecked()
-        if self.object and not whole_picture and len(self.canvas.points) < 3:
+        drawn = len(self.canvas.points) >= 3
+        if self.object and not whole_picture and not drawn:
             self.hint.setText("Draw around the object first, or use the whole picture.")
             return
-        self.points = [] if (whole_picture or not self.object) else list(self.canvas.points)
+        self.points = list(self.canvas.points) if drawn and not whole_picture else []
         self.accept()
 
 
