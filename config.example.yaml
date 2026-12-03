@@ -171,6 +171,7 @@ photos:
   face_device: cpu         # cpu, or cuda on the machine with the GPU
   gpu_index: 0             # the only GPU face work may use
   text_ranking: true       # optional local image-text ranking, when installed
+  hide_shirtless: true     # leave photos of someone without a shirt out of results (each search can show them)
   max_file_mb: 80          # bigger files are skipped
   max_pixels: 90000000     # decompression-bomb limit
   refresh_minutes: 60      # read new photos and look inside them on its own (0 = only when photos arrive)

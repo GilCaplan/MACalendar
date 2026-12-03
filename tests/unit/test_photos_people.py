@@ -130,8 +130,8 @@ def test_installer_pins_the_same_hashes():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     installer = next(v for v in vars(mod).values() if isinstance(v, type) and hasattr(v, "PHOTO_SHA256"))
-    from assistant.photos import objects
-    assert installer.PHOTO_SHA256 == {**faces.SHA256, **objects.SHA256}
+    from assistant.photos import clip, objects
+    assert installer.PHOTO_SHA256 == {**faces.SHA256, **objects.SHA256, **clip.SHA256}
 
 
 # ---------------------------------------------------------------- clusters and cards

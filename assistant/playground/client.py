@@ -426,7 +426,14 @@ def request_for(tab: str, action: str, values: dict | None = None,
         if not words:
             raise ValueError("Type what to look for.")
         k = values.get("k")
-        return "POST", "/photos/search", {"request": words, "k": k if isinstance(k, int) and 1 <= k <= 50 else 10}
+        body = {"request": words, "k": k if isinstance(k, int) and 1 <= k <= 200 else 10}
+        if values.get("show_all") is True:
+            body["show_all"] = True
+        return "POST", "/photos/search", body
+    if action == "photo.settings":
+        if not isinstance(values.get("hide_shirtless"), bool):
+            raise ValueError("Say whether to hide shirtless photos.")
+        return "PATCH", "/photos/settings", {"hide_shirtless": values["hide_shirtless"]}
     if action == "photo.who" and rid:
         body = {"face_id": str(rid)[:64], "action": str(values.get("answer") or "")[:12]}
         if values.get("person_id"):
@@ -621,11 +628,14 @@ class TabClient:
         return TabError(str(msg or f"The assistant answered {status}."))
 
     def search_face(self, image: bytes, name: str, *, sources: list[str], period: str, k: int,
-                    object: bool = False, points: list | None = None, request: str = "") -> dict:
+                    object: bool = False, points: list | None = None, request: str = "",
+                    show_all: bool = False) -> dict:
         """Photos with the face in `image` (a picture chosen on this computer), or with
         the object circled by `points` (0..1; None = the whole picture); sent once, never kept."""
         files = {"image": (name or "picture.jpg", image, "application/octet-stream"),
                  "sources": (None, ",".join(sources)), "period": (None, period), "k": (None, str(k))}
+        if show_all:
+            files["show_all"] = (None, "1")
         if request.strip():                                   # words that narrow the picture search
             files["request"] = (None, " ".join(request.split())[:300])
         if points:                                            # the line round the object or the person

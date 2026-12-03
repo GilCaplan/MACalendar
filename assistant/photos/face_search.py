@@ -36,7 +36,7 @@ SAME_PERSON = 0.48
 POSSIBLY = 0.40
 #: periods a search may name, as days back from today
 PERIODS = {"week": 7, "month": 31, "year": 366}
-MAX_K = 100
+MAX_K = 200
 
 
 class FaceSearchError(ValueError):

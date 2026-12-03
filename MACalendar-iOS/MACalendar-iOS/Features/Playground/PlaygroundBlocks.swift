@@ -2960,7 +2960,8 @@ struct PlayCircleSheet: View {
 /// Why a photo matched, in a line: who, when, where, the words it matched (the Mac's `photo_why`).
 enum PlayPhotoWhy {
     static func line(_ why: PlayValue) -> String {
-        let bits = [why["who"].array.map(\.string).joined(separator: ", "), why["when"].string,
+        let looks = why["looks_like"].string.isEmpty ? "" : "looks like \(why["looks_like"].string)"
+        let bits = [looks, why["who"].array.map(\.string).joined(separator: ", "), why["when"].string,
                     why["where"].string, why["matched_text"].array.map(\.string).joined(separator: ", ")]
         let shown = bits.filter { !$0.isEmpty }.joined(separator: " · ")
         return shown.isEmpty ? "matched" : shown
@@ -2987,15 +2988,20 @@ struct PlayPhotoSearch: View {
     @State private var failed: Set<String> = []
     @State private var viewing: PlayValue?
     @FocusState private var typing: Bool
+    /// how many photos to bring back (Gil: "choose any value for k"), kept on this phone
+    @AppStorage("photos.k") private var chosenK = 0
 
     private var ready: Bool { picture != nil || !words.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var k: Int { chosenK > 0 ? min(chosenK, 200) : Int(ctx.data["k"].number ?? 10) }
 
-    private func search() {
+    @State private var hiddenCount = 0
+
+    private func search(showAll: Bool = false) {
         guard ready, !busy else { return }
         typing = false                                   // the keyboard goes down on Search
         busy = true
         let request = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        let k = Int(ctx.data["k"].number ?? 10)
+        let k = self.k
         Task {
             // keeps running for a while if the app is left mid-search (iOS allows ~30 s)
             let bg = UIApplication.shared.beginBackgroundTask(withName: "photo-search")
@@ -3005,10 +3011,11 @@ struct PlayPhotoSearch: View {
                 if let picture {
                     let raw = try await api.searchByPicture(image: picture.data, object: picture.object,
                                                             points: picture.points, sources: [], period: "all",
-                                                            k: k, request: request)
+                                                            k: k, request: request, showAll: showAll)
                     got = try JSONDecoder().decode(PlayValue.self, from: raw)
                 } else {
-                    guard let answer = await ctx.ask("photo.search", ["request": request, "k": k], nil, false) else {
+                    guard let answer = await ctx.ask("photo.search", ["request": request, "k": k, "show_all": showAll],
+                                                     nil, false) else {
                         throw URLError(.cannotConnectToHost)
                     }
                     got = answer
@@ -3034,6 +3041,7 @@ struct PlayPhotoSearch: View {
             return
         }
         results = picture ? got["photos"].array : got["results"].array
+        hiddenCount = Int(got["hidden"].number ?? 0)
         note = results.isEmpty ? (got["note"].string.isEmpty ? "No photos match that." : got["note"].string)
             : "\(results.count) found"
         loadThumbs()
@@ -3073,7 +3081,7 @@ struct PlayPhotoSearch: View {
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit(search)
+                    .onSubmit { search() }
                     .accessibilityIdentifier("pg-photo-words")
                 PhotosPicker(selection: $item, matching: .images) {
                     Image(systemName: picture == nil ? "photo.badge.plus" : "photo.fill")
@@ -3081,7 +3089,7 @@ struct PlayPhotoSearch: View {
                 }
                 .accessibilityLabel("Add a picture")
                 .accessibilityIdentifier("pg-photo-attach")
-                Button(busy ? "…" : "Search", action: search)
+                Button(busy ? "…" : "Search") { search() }
                     .buttonStyle(.borderedProminent)
                     .disabled(busy || !ready)
                     .accessibilityIdentifier("pg-photo-search")
@@ -3094,6 +3102,17 @@ struct PlayPhotoSearch: View {
                     }
                     item = nil
                 }
+            }
+            HStack(spacing: 6) {
+                Text("Results").font(.footnote).foregroundColor(.secondary)
+                TextField("", value: Binding(get: { k }, set: { chosenK = min(max($0, 1), 200) }), format: .number)
+                    .keyboardType(.numberPad)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 64)
+                    .accessibilityIdentifier("pg-photo-k")
+                Stepper("", value: Binding(get: { k }, set: { chosenK = min(max($0, 1), 200) }), in: 1...200, step: 10)
+                    .labelsHidden()
+                Spacer()
             }
             if let picture {
                 HStack(spacing: 8) {
@@ -3112,6 +3131,14 @@ struct PlayPhotoSearch: View {
                 }
             }
             if let note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
+            if hiddenCount > 0 {
+                HStack(spacing: 6) {
+                    Text(verbatim: "\(hiddenCount) shirtless photo\(hiddenCount == 1 ? "" : "s") hidden")
+                        .font(.footnote).foregroundColor(.secondary)
+                    Button("Show them") { search(showAll: true) }.font(.footnote)
+                        .accessibilityIdentifier("pg-photo-show-hidden")
+                }
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
                 ForEach(Array(results.enumerated()), id: \.offset) { _, p in
                     let id = p["id"].string

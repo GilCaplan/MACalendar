@@ -375,9 +375,11 @@ def _face_search(db, spec, b) -> dict:
 def _photo_search(db, spec, b) -> dict:
     """The one search box: how many to bring back, the names it can find, and
     whether a picture may look for an object (not only a face)."""
-    from assistant.photos import objects, query
+    from assistant.photos import consent, objects, query
     from assistant.photos.store import PhotoStore
-    return {"k": b.k, "people": sorted(query.people(PhotoStore()).values()), "objects": objects.available()}
+    store = PhotoStore()
+    return {"k": b.k, "people": sorted(query.people(store).values()), "objects": objects.available(),
+            "hide_shirtless": bool(consent.settings(store).get("hide_shirtless", True))}
 
 
 def _who_is_this(db, spec, b) -> dict:
