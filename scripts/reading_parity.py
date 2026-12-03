@@ -109,6 +109,9 @@ def normal(v):
 
 
 MAIN = r'''import Foundation
+// PlaygroundModels.swift names PlayFiles (a task's files), which needs the app's
+// network client; the reading never calls it, so a stand-in lets it compile alone.
+enum PlayFiles { static func row(_ rowId: String) -> (todo: String, file: String)? { nil } }
 // Reads cases.json, answers each with ReadingDay.today in UTC (the hub's
 // datetimes are naive), prints the answers as a JSON list.
 let dir = CommandLine.arguments[1]
