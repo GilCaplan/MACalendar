@@ -268,3 +268,15 @@ def test_a_phone_photo_already_copied_to_a_folder_is_not_kept_twice():
     assert not already_on_pc(shots, "2024-05-01T09:00:00Z", 1000, 750), "another size is another photo"
     assert not already_on_pc(shots, "2024-05-01T09:00:00", 4032, 3024), "no offset: not compared"
     assert not already_on_pc(shots, None, 4032, 3024)
+
+
+def test_photos_read_before_the_place_names_get_them_on_the_next_run(store, folder, tmp_path):
+    _grant(store, folder)
+    indexer.run(store)
+    with store.conn() as c:
+        assert c.execute("SELECT place FROM photos WHERE lat IS NOT NULL").fetchone()[0] is None
+    _synthetic_gazetteer(tmp_path)
+    gazetteer.reset()
+    assert indexer.run(store)["placed"] == 1
+    with store.conn() as c:
+        assert c.execute("SELECT place FROM photos WHERE lat IS NOT NULL").fetchone()[0] == "Saltport"
