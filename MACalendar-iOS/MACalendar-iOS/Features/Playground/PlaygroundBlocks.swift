@@ -2676,14 +2676,8 @@ struct PlayPhotoSources: View {
             }
             // this phone's photos: added from here, all of them or the ones chosen
             if let mine, mine["access"].string != "denied" {
-                HStack {
-                    Button(phone.running ? "Sending…" : "Send new photos") {
-                        Task { await phone.sync(api: api); await PlaygroundStore.shared.refreshView(ctx.tab, api: api) }
-                    }
-                    .buttonStyle(.bordered).disabled(phone.running)
-                    if mine["access"].string == "limited" {
-                        Button("Choose more photos") { phone.chooseMore(api: api) }.buttonStyle(.bordered)
-                    }
+                if mine["access"].string == "limited" {
+                    Button("Choose more photos") { phone.chooseMore(api: api) }.buttonStyle(.bordered)
                 }
             } else {
                 Button {
@@ -2694,6 +2688,19 @@ struct PlayPhotoSources: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(phone.running)
                 .accessibilityIdentifier("pg-photo-add-phone")
+            }
+            if let mine, mine["access"].string != "denied" {
+                Toggle(isOn: Binding(get: { phone.autoSend }, set: {
+                    phone.autoSend = $0
+                    PhonePhotos.scheduleBackground()
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Send new photos on their own")
+                        Text(verbatim: "\(phone.rulesLine.prefix(1).uppercased())\(phone.rulesLine.dropFirst()). Change it in Settings > Photo Finder.")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("pg-photo-autosend")
             }
             if let note = phone.note { Text(verbatim: note).font(.caption).foregroundColor(.secondary) }
             HStack {
@@ -2720,7 +2727,7 @@ struct PlayPhotoSources: View {
             guard let mine, mine["access"].string != "denied" else { return }
             let st = phone.status
             if PhonePhotos.access(st) != mine["access"].string { await phone.report(st, api: api) }
-            await phone.sync(api: api)
+            await phone.autoSync(api: api)          // only when switched on, on Wi-Fi, battery allowing
         }
     }
 }

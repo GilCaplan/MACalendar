@@ -29,7 +29,7 @@ import threading
 
 import numpy as np
 
-from assistant.photos import consent, imaging
+from assistant.photos import consent, imaging, vector_index
 from assistant.photos.store import PhotoStore
 
 MODEL = "dinov2_small.onnx"
@@ -59,8 +59,6 @@ _PENDING = ("SELECT p.id, p.source_id, p.rel_path, p.thumb, s.kind, s.path FROM 
             "JOIN sources s ON s.id = p.source_id "
             "WHERE p.id NOT IN (SELECT photo_id FROM object_vecs)")
 _ADD = "INSERT OR REPLACE INTO object_vecs (photo_id, vecs) VALUES (?, ?)"
-_ALL = ("SELECT o.photo_id, o.vecs, p.source_id, p.taken_at, p.rel_path, s.kind, s.path "
-        "FROM object_vecs o JOIN photos p ON p.id = o.photo_id JOIN sources s ON s.id = p.source_id")
 
 
 class ObjectSearchError(ValueError):
@@ -277,8 +275,10 @@ def run(store: PhotoStore) -> dict:
                 except (imaging.Skip, OSError):
                     rgb = None
                 if rgb is not None:
+                    vecs = photo_vectors(rgb)
                     with store.conn() as c:
-                        c.execute(_ADD, (row["id"], photo_vectors(rgb).tobytes()))
+                        rowid = c.execute(_ADD, (row["id"], vecs.tobytes())).lastrowid
+                    vector_index.add(store, rowid, vecs.astype(np.float32))    # searchable at once
                 ck.record(row["id"], 1 if rgb is not None else 0)
                 _state["done"] = i + 1
         finally:
@@ -320,9 +320,11 @@ def search(store: PhotoStore, image: bytes, points: list | None, *, sources=(), 
     ensure_table(store)
     picked = set(sources or ())
     scored, left_out = [], 0
-    with store.conn() as c:
-        rows = [dict(r) for r in c.execute(_ALL)]
-    for r in rows:
+    # nearest windows from the FAISS index (vector_index), then the filters in code
+    near = vector_index.search(store, q, DIM)
+    for sim, r in near:
+        if sim < FLOOR:
+            break
         if picked and r["source_id"] not in picked:
             continue
         if first or last:
@@ -332,11 +334,7 @@ def search(store: PhotoStore, image: bytes, points: list | None, *, sources=(), 
                 continue
             if (first and day < first.isoformat()) or (last and day > last.isoformat()):
                 continue
-        vecs = np.frombuffer(r["vecs"], dtype=np.float16).reshape(-1, DIM).astype(np.float32)
-        sim = float((vecs @ q).max())
-        if sim >= FLOOR:
-            scored.append((sim, r))
-    scored.sort(key=lambda x: -x[0])
+        scored.append((sim, r))
     feats = query_features(crop, cmask)
     out = []
     for n, (sim, r) in enumerate(scored[:max(VERIFY_TOP, k)]):
@@ -352,5 +350,5 @@ def search(store: PhotoStore, image: bytes, points: list | None, *, sources=(), 
                     "inliers": hits, "score": round(score, 3),
                     "match": "same object" if hits >= SAME_INLIERS else "similar"})
     out.sort(key=lambda p: -p["score"])
-    return {"photos": out[:k], "undated_left_out": left_out, "looked_at": len(rows),
+    return {"photos": out[:k], "undated_left_out": left_out, "looked_at": len(near),
             "circled": mask is not None}

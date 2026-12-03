@@ -87,13 +87,18 @@
 		     the app around 06:00 to put the lock-screen agenda card back after
 		     it has been cleared. -->
 		<string>com.macalendar.app.agenda-refresh</string>
+		<!-- PhonePhotos.taskID: new photos sent to the PC, only when switched
+		     on, on Wi-Fi, with the battery above 70% or charging. -->
+		<string>com.macalendar.app.photo-send</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
-		<!-- `fetch` only. No audio, no location, no remote notifications: the
-		     app stays local-only and this buys exactly one thing, a few seconds
-		     in the morning to start the card. -->
+		<!-- `fetch` and `processing` only. No audio, no location, no remote
+		     notifications: `fetch` buys a few seconds in the morning to start
+		     the card; `processing` lets new photos go to the PC, only when the
+		     user switched it on, on Wi-Fi, with the battery above 70% or charging. -->
 		<string>fetch</string>
+		<string>processing</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

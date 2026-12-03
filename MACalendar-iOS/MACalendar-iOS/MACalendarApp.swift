@@ -29,6 +29,8 @@ struct MACalendarApp: App {
         // registered any later. This is what brings the lock-screen agenda card
         // back at 06:00 after it has been cleared.
         LiveActivityManager.registerBackgroundRefresh()
+        // New photos to the PC, only when switched on, on Wi-Fi, battery allowing.
+        PhonePhotos.registerBackground(api: APIClient(settings: s))
         LiveActivityManager.scheduleBackgroundRefresh()
         // A to-do ticked on the lock-screen card (`UpNextCompleteTodoIntent`,
         // run in THIS process). Marked done the Tasks tab's way — optimistic

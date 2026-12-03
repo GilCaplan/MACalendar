@@ -22,6 +22,9 @@ NON_SQL_EXECUTE: dict[str, str] = {
 }
 
 ALLOWED_SQL_SITES: dict[str, str] = {
+    "assistant/photos/vector_index.py::search": (
+        "_BY_ROWID gets only a run of '?' placeholders (one per FAISS hit); the "
+        "rowids are bound as parameters, nothing from the request is in the text"),
     "assistant/photos/query.py::search": (
         "the SELECT from compile_sql: joined only from the module-level _W_* clause constants "
         "after validation; IN lists are '?' marks counted from validated lists; every value a parameter"),
