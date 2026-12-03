@@ -60,16 +60,33 @@ final class PhonePhotos: ObservableObject {
     @Published var batchSize = UserDefaults.standard.object(forKey: "photos.batch") as? Int ?? PhonePhotos.batch {
         didSet { UserDefaults.standard.set(batchSize, forKey: "photos.batch") }
     }
-    /// how long iOS is asked to wait between background sends, in minutes
-    @Published var everyMinutes = UserDefaults.standard.object(forKey: "photos.everyMinutes") as? Int ?? 60 {
-        didSet { UserDefaults.standard.set(everyMinutes, forKey: "photos.everyMinutes") }
+    /// How often: every hour, day, week or month, counted from `anchor` (a date and hour of day).
+    @Published var cadence = PhotoSchedule.Cadence(rawValue: UserDefaults.standard.string(forKey: "photos.cadence") ?? "")
+        ?? .daily {
+        didSet { UserDefaults.standard.set(cadence.rawValue, forKey: "photos.cadence"); replan() }
+    }
+    @Published var anchor = UserDefaults.standard.object(forKey: "photos.anchor") as? Date ?? PhotoSchedule.defaultAnchor() {
+        didSet { UserDefaults.standard.set(anchor, forKey: "photos.anchor"); replan() }
+    }
+    /// The next time a send is due; when a due send finds the rules unmet it
+    /// is retried every hour (`retrying`) until they are, then the schedule goes on.
+    @Published private(set) var nextDue = UserDefaults.standard.object(forKey: "photos.nextDue") as? Date ?? Date() {
+        didSet { UserDefaults.standard.set(nextDue, forKey: "photos.nextDue") }
+    }
+    @Published private(set) var retrying = UserDefaults.standard.bool(forKey: "photos.retrying") {
+        didSet { UserDefaults.standard.set(retrying, forKey: "photos.retrying") }
+    }
+
+    /// The schedule changed: the next send is its next time from now.
+    private func replan() {
+        nextDue = PhotoSchedule.next(after: Date(), anchor: anchor, cadence: cadence)
+        retrying = false
+        PhonePhotos.scheduleBackground()
     }
     @Published private(set) var lastSent: Date? = UserDefaults.standard.object(forKey: "photos.lastSent") as? Date
 
     static let batchChoices = [6, 12, 24, 48]
     static let batteryChoices = [30, 50, 70, 80, 90]
-    static let everyChoices = [(30, "Every 30 minutes"), (60, "Every hour"), (180, "Every 3 hours"),
-                               (360, "Every 6 hours"), (1440, "Once a day")]
 
     private let path = NWPathMonitor()
     @Published private(set) var onWiFi = false
@@ -118,14 +135,31 @@ final class PhonePhotos: ObservableObject {
     /// Send on its own if switched on and allowed now (the tab opening, the background task).
     func autoSync(api: APIClient) async {
         guard autoSend, status == .authorized || status == .limited, !running else { return }
-        if let why = waitReason { note = "New photos: \(why)."; return }
-        await sync(api: api, auto: true)
+        let now = Date()
+        guard now >= nextDue else { return }                     // not due yet (or the hourly retry)
+        if let why = waitReason {
+            // due, but Wi-Fi or the battery says no: try again in an hour, until they allow it
+            retrying = true
+            nextDue = now.addingTimeInterval(PhotoSchedule.retry)
+            note = "Due, \(why); trying again every hour."
+            Self.scheduleBackground()
+            return
+        }
+        if await sync(api: api, auto: true) {
+            retrying = false
+            nextDue = PhotoSchedule.next(after: Date(), anchor: anchor, cadence: cadence)
+        } else {                                                 // stopped part-way: carry on in an hour
+            retrying = true
+            nextDue = Date().addingTimeInterval(PhotoSchedule.retry)
+        }
+        Self.scheduleBackground()
     }
 
     /// Register the background task; must run before launch finishes (MACalendarApp.init).
     static func registerBackground(api: APIClient) {
         shared.client = api
-        scheduleBackground()
+        // Register FIRST: submitting a request for a task iOS has no handler for
+        // yet is an assertion that kills the app at launch (it did, 2026-12-03).
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
             Task { @MainActor in
                 scheduleBackground()
@@ -135,11 +169,17 @@ final class PhonePhotos: ObservableObject {
                 task.setTaskCompleted(success: true)
             }
         }
+        registered = true
+        scheduleBackground()
     }
+
+    /// Set once the handler is registered; nothing is submitted before it.
+    private static var registered = false
 
     /// Ask iOS for a later run with a network; it weighs power itself, and
     /// the run checks Wi-Fi and the battery again before sending anything.
     static func scheduleBackground() {
+        guard registered else { return }
         guard UserDefaults.standard.object(forKey: "photos.autoSend") as? Bool ?? true else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
             return
@@ -147,8 +187,9 @@ final class PhonePhotos: ObservableObject {
         let req = BGProcessingTaskRequest(identifier: taskID)
         req.requiresNetworkConnectivity = true
         req.requiresExternalPower = false
-        let every = UserDefaults.standard.object(forKey: "photos.everyMinutes") as? Int ?? 60
-        req.earliestBeginDate = Date(timeIntervalSinceNow: TimeInterval(max(15, every) * 60))
+        // the next due time (or the hourly retry); iOS may run it a little later, never sooner
+        let due = UserDefaults.standard.object(forKey: "photos.nextDue") as? Date ?? Date()
+        req.earliestBeginDate = max(due, Date(timeIntervalSinceNow: 60))
         try? BGTaskScheduler.shared.submit(req)
     }
 
@@ -217,8 +258,10 @@ final class PhonePhotos: ObservableObject {
     // MARK: sending
 
     /// Send every allowed photo not sent before, newest first, in small batches.
-    func sync(api: APIClient, auto: Bool = false) async {
-        guard !running, status == .authorized || status == .limited else { return }
+    /// Send what is new. True when everything new was sent (or nothing was new).
+    @discardableResult
+    func sync(api: APIClient, auto: Bool = false) async -> Bool {
+        guard !running, status == .authorized || status == .limited else { return false }
         running = true
         defer { running = false }
         var sent = loadSent()
@@ -229,7 +272,7 @@ final class PhonePhotos: ObservableObject {
         all.enumerateObjects { a, _, _ in if !sent.contains(a.localIdentifier) { todo.append(a) } }
         guard !todo.isEmpty else {
             note = "Nothing new to send (\(all.count) photos already sent)."
-            return
+            return true
         }
         var done = 0
         let size = max(1, min(batchSize, 200))
@@ -238,9 +281,9 @@ final class PhonePhotos: ObservableObject {
             if auto, let why = waitReason {
                 saveSent(sent)
                 note = "Paused at \(done) of \(todo.count): \(why)."
-                return
+                return false
             }
-            if Task.isCancelled { saveSent(sent); return }
+            if Task.isCancelled { saveSent(sent); return false }
             let chunk = Array(todo[start..<min(start + size, todo.count)])
             var items: [[String: Any]] = []
             for a in chunk {
@@ -264,7 +307,7 @@ final class PhonePhotos: ObservableObject {
             } catch {
                 note = (error as? APIError)?.serverSentence ?? "Sending stopped; it carries on next time."
                 saveSent(sent)
-                return
+                return false
             }
             for a in chunk { sent.insert(a.localIdentifier) }
             done += chunk.count
@@ -275,6 +318,7 @@ final class PhonePhotos: ObservableObject {
         lastSent = Date()
         UserDefaults.standard.set(lastSent, forKey: "photos.lastSent")
         note = "\(done) photos sent to the PC. Look inside there finds what is in them."
+        return true
     }
 
     /// A reduced JPEG of one photo (iCloud ones are fetched), or nil.
@@ -322,12 +366,14 @@ struct PhotoSendSettingsView: View {
                         ForEach(PhonePhotos.batteryChoices, id: \.self) { Text("\($0)%").tag($0) }
                     }
                 }
-                Picker("How often", selection: Binding(get: { phone.everyMinutes }, set: {
-                    phone.everyMinutes = $0
-                    PhonePhotos.scheduleBackground()
-                })) {
-                    ForEach(PhonePhotos.everyChoices, id: \.0) { Text($0.1).tag($0.0) }
+                Picker("How often", selection: $phone.cadence) {
+                    ForEach(PhotoSchedule.Cadence.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+                DatePicker("Starting", selection: $phone.anchor, displayedComponents: [.date, .hourAndMinute])
+                Text(verbatim: phone.retrying
+                     ? "Waiting for the rules; trying every hour (next \(phone.nextDue.formatted(date: .omitted, time: .shortened)))."
+                     : "Next: \(phone.nextDue.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.footnote).foregroundColor(.secondary)
             }
             .disabled(!phone.autoSend)
             Section {
@@ -349,9 +395,57 @@ struct PhotoSendSettingsView: View {
                     Text(verbatim: "Right now: \(why).").font(.footnote).foregroundColor(.secondary)
                 }
             } footer: {
-                Text("iOS decides the exact moment of a background send; How often is the shortest gap it is asked for.")
+                Text("At each time it sends if the rules allow; if not, it tries every hour until they do, then keeps "
+                     + "to the schedule. iOS may run a background send a little after the time, never before.")
             }
         }
         .navigationTitle("Photo Finder")
+    }
+}
+
+/// When the phone's photos are due to go to the PC (Settings > Photo Finder).
+enum PhotoSchedule {
+    enum Cadence: String, CaseIterable {
+        case hourly, daily, weekly, monthly
+        var label: String {
+            switch self {
+            case .hourly: return "Every hour"
+            case .daily: return "Every day"
+            case .weekly: return "Every week"
+            case .monthly: return "Every month"
+            }
+        }
+    }
+
+    /// how long a due send that the rules held back waits before trying again
+    static let retry: TimeInterval = 3600
+
+    /// Today at 02:00, the default start (a phone usually charges on Wi-Fi at night).
+    static func defaultAnchor(_ cal: Calendar = .current) -> Date {
+        cal.date(bySettingHour: 2, minute: 0, second: 0, of: Date()) ?? Date()
+    }
+
+    /// The first time on the schedule (anchor, then every step) after `now`.
+    /// A month counts from the anchor's day (the 31st falls on the month's last day).
+    static func next(after now: Date, anchor: Date, cadence: Cadence, _ cal: Calendar = .current) -> Date {
+        if anchor > now { return anchor }
+        var n = 1
+        if cadence != .monthly {               // jump close first, then step: a far anchor stays cheap
+            let secs: Double = cadence == .hourly ? 3600 : cadence == .daily ? 86_400 : 604_800
+            n = max(1, Int(now.timeIntervalSince(anchor) / secs) - 1)
+        } else {
+            n = max(1, (cal.dateComponents([.month], from: anchor, to: now).month ?? 0) - 1)
+        }
+        while true {
+            var step = DateComponents()
+            switch cadence {
+            case .hourly: step.hour = n
+            case .daily: step.day = n
+            case .weekly: step.day = 7 * n
+            case .monthly: step.month = n
+            }
+            if let d = cal.date(byAdding: step, to: anchor), d > now { return d }
+            n += 1
+        }
     }
 }
