@@ -332,3 +332,11 @@ def test_photos_go_on_a_schedule_from_a_start_and_retry_hourly_until_the_rules_a
     assert "static let retry: TimeInterval = 3600" in src and "retrying = true" in src
     assert "nextDue = PhotoSchedule.next(after: Date(), anchor: anchor, cadence: cadence)" in src, \
         "after a send that finished, back to the schedule"
+
+
+def test_the_photo_task_is_registered_before_anything_is_submitted():
+    """Submitting a BGTask request before its handler is registered aborts the app at launch."""
+    src = _src("PhonePhotos.swift")
+    body = src.split("static func registerBackground(api: APIClient) {")[1].split("\n    }\n")[0]
+    assert body.index("BGTaskScheduler.shared.register(") < body.index("scheduleBackground()")
+    assert "guard registered else { return }" in src

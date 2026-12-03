@@ -158,7 +158,8 @@ final class PhonePhotos: ObservableObject {
     /// Register the background task; must run before launch finishes (MACalendarApp.init).
     static func registerBackground(api: APIClient) {
         shared.client = api
-        scheduleBackground()
+        // Register FIRST: submitting a request for a task iOS has no handler for
+        // yet is an assertion that kills the app at launch (it did, 2026-12-03).
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
             Task { @MainActor in
                 scheduleBackground()
@@ -168,11 +169,17 @@ final class PhonePhotos: ObservableObject {
                 task.setTaskCompleted(success: true)
             }
         }
+        registered = true
+        scheduleBackground()
     }
+
+    /// Set once the handler is registered; nothing is submitted before it.
+    private static var registered = false
 
     /// Ask iOS for a later run with a network; it weighs power itself, and
     /// the run checks Wi-Fi and the battery again before sending anything.
     static func scheduleBackground() {
+        guard registered else { return }
         guard UserDefaults.standard.object(forKey: "photos.autoSend") as? Bool ?? true else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
             return
