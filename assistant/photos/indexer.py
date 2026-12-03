@@ -186,12 +186,50 @@ def _iso(v) -> str | None:
     return v
 
 
+#: the capture time and size of every photo in a granted folder (to know a phone's copy of it)
+_FOLDER_SHOTS = ("SELECT p.taken_at, p.width, p.height FROM photos p JOIN sources s ON s.id = p.source_id "
+                 "WHERE s.kind = 'folder' AND p.taken_at IS NOT NULL")
+
+
+def _instant(v) -> int | None:
+    """A capture time as whole UTC seconds, when it says its offset; else None."""
+    try:
+        when = _dt.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return int(when.timestamp()) if when.tzinfo else None
+
+
+def _on_pc(store: PhotoStore) -> set:
+    """(instant, long side, short side) of each folder photo with a full capture time."""
+    out = set()
+    with store.conn() as c:
+        for r in c.execute(_FOLDER_SHOTS):
+            t = _instant(r["taken_at"])
+            if t is not None and r["width"] and r["height"]:
+                out.add((t, max(r["width"], r["height"]), min(r["width"], r["height"])))
+    return out
+
+
+def already_on_pc(shots: set, taken, width, height) -> bool:
+    """A phone photo is one a folder already holds (a camera roll copied to the
+    PC) when it was taken the same second and has the same size either way round."""
+    t = _instant(taken)
+    if t is None or not isinstance(width, int) or not isinstance(height, int):
+        return False
+    size = (max(width, height), min(width, height))
+    return any((t + d, *size) in shots for d in (-1, 0, 1))
+
+
 def add_phone_items(store: PhotoStore, source: dict, items: list) -> dict:
     """Photos a phone read itself (thumbnail + metadata), within its OS permission.
 
     The phone sends thumbnails, never originals. Every field is checked and a
-    bad one is dropped (stored unknown), never coerced into something else."""
-    counts = {"new": 0, "skipped": 0}
+    bad one is dropped (stored unknown), never coerced into something else.
+    A photo a granted folder already holds (the same shot copied to the PC) is
+    not kept twice: it is counted in `on_pc` and the folder's copy is used."""
+    counts = {"new": 0, "skipped": 0, "on_pc": 0}
+    shots = _on_pc(store)
     for item in items[:PHONE_ITEM_CAP]:
         if not isinstance(item, dict):
             counts["skipped"] += 1
@@ -199,6 +237,9 @@ def add_phone_items(store: PhotoStore, source: dict, items: list) -> dict:
         asset = item.get("asset_id")
         if not isinstance(asset, str) or not 0 < len(asset) <= 200:
             counts["skipped"] += 1
+            continue
+        if already_on_pc(shots, item.get("taken_at"), item.get("width"), item.get("height")):
+            counts["on_pc"] += 1
             continue
         thumb = None
         raw = item.get("thumb")
