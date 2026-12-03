@@ -2409,7 +2409,7 @@ extension APIClient {
     /// A search by picture: a face (the largest in it) or an object, circled
     /// by `points` (0..1 of the width and height; nil = the whole picture).
     func searchByPicture(image: Data, object: Bool, points: [[Double]]?, sources: [String],
-                         period: String, k: Int) async throws -> Data {
+                         period: String, k: Int, request words: String = "") async throws -> Data {
         let route = object ? "/photos/search/object" : "/photos/search/face"
         guard !base.isEmpty, let url = URL(string: base + route) else { throw APIError.badURL }
         var req = URLRequest(url: url, timeoutInterval: 120)
@@ -2419,6 +2419,7 @@ extension APIClient {
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         var body = Data()
         var fields = [("sources", sources.joined(separator: ",")), ("period", period), ("k", String(k))]
+        if !words.isEmpty { fields.append(("request", String(words.prefix(300)))) }   // words that narrow it
         if let points, let json = try? JSONSerialization.data(withJSONObject: points),
            let text = String(data: json, encoding: .utf8) {
             fields.append(("points", text))

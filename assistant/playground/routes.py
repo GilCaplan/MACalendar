@@ -373,10 +373,11 @@ def _face_search(db, spec, b) -> dict:
 
 
 def _photo_search(db, spec, b) -> dict:
-    """A search by words: how many to bring back, and the names it can find."""
-    from assistant.photos import query
+    """The one search box: how many to bring back, the names it can find, and
+    whether a picture may look for an object (not only a face)."""
+    from assistant.photos import objects, query
     from assistant.photos.store import PhotoStore
-    return {"k": b.k, "people": sorted(query.people(PhotoStore()).values())}
+    return {"k": b.k, "people": sorted(query.people(PhotoStore()).values()), "objects": objects.available()}
 
 
 def _who_is_this(db, spec, b) -> dict:

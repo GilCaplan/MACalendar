@@ -161,6 +161,17 @@ struct PlaygroundTabView: View {
                 }
             }
             }
+            // the keyboard goes down when the page is dragged, and has a Done above it
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                        to: nil, from: nil, for: nil)
+                    }
+                }
+            }
             .refreshable { await store.refreshView(name, api: api) }
             // A fetch that failed while the hub was restarting left the tab stale:
             // reload when it comes back, as the hand-built Tasks screen did.

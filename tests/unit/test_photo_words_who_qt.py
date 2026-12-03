@@ -110,3 +110,31 @@ def test_the_routes_refuse_an_empty_request():
         request_for("photo_finder", "photo.search", {"request": "   "}, None)
     assert request_for("photo_finder", "photo.who", {"answer": "name", "name": "  Ben  Ray "}, "f9") == (
         "POST", "/photos/who", {"face_id": "f9", "action": "name", "name": "Ben Ray"})
+
+
+def test_one_box_sends_a_picture_and_words_together(qapp, monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QDialog
+    pic = tmp_path / "q.jpg"
+    pic.write_bytes(_jpeg())
+    sent = {}
+    ctx = blocks.Ctx(tab={}, act=lambda *a, **k: None, ask=lambda *a, **k: None,
+                     search_face=lambda image, name, **kw: sent.update(kw, image=image) or {
+                         "photos": [{"id": "p1", "taken": "2025-07-01", "match": "same object"}]},
+                     photo_thumb=lambda pid: _jpeg())
+    view = blocks.PhotoSearch({"type": "photo_search", "id": "s"}, {"k": 5, "objects": True}, ctx)
+    view.show()
+
+    class Circled:                                  # the dialog, answered as a person would
+        def __init__(self, image, parent=None):
+            self.object, self.points = True, [(0.1, 0.1), (0.6, 0.1), (0.6, 0.6)]
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(blocks, "CircleDialog", Circled)
+    view._attach(str(pic))
+    QTest.keyClicks(view.box, "last summer")
+    QTest.mouseClick(next(b for b in view.findChildren(QPushButton) if b.text() == "Search"), Qt.MouseButton.LeftButton)
+    qapp.processEvents()
+    assert sent["request"] == "last summer" and sent["object"] is True and len(sent["points"]) == 3
+    assert sent["image"] == pic.read_bytes() and sent["k"] == 5
+    assert view.note.text() == "1 found"

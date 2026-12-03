@@ -41,6 +41,7 @@ MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 #: candidates re-ranked by RANSAC, and what counts as the same object
 VERIFY_TOP = 60
+VERIFY_THREADS = 8
 SAME_INLIERS = 15
 #: under this similarity a photo is not returned at all
 FLOOR = 0.25
@@ -228,7 +229,7 @@ def inliers(q, rgb: np.ndarray) -> int:
 # ---------------------------------------------------------------- the index
 
 
-def _image_for(store: PhotoStore, row: dict):
+def _image_for(store: PhotoStore, row: dict, side: int = 1600):
     """The pixels of a photo: the original of a granted folder (consent
     re-checked), else the working copy a phone sent (else its thumbnail)."""
     max_bytes, max_pixels = consent._config().max_file_mb * 1024 * 1024, consent._config().max_pixels
@@ -244,7 +245,7 @@ def _image_for(store: PhotoStore, row: dict):
             return None
         with open(tp, "rb") as f:
             data = f.read()
-    return imaging.load_rgb(data, max_bytes=max_bytes, max_pixels=max_pixels)
+    return imaging.load_rgb(data, max_bytes=max_bytes, max_pixels=max_pixels, max_side=side)
 
 
 def state() -> dict:
@@ -301,7 +302,7 @@ def run_in_background(store: PhotoStore) -> bool:
 
 
 def search(store: PhotoStore, image: bytes, points: list | None, *, sources=(), first=None, last=None,
-           k: int = 10) -> dict:
+           k: int = 10, allowed: set[str] | None = None) -> dict:
     """The photos with the circled object, best first: each 'same object'
     (RANSAC agrees) or 'similar', with its similarity and inlier count."""
     if not available():
@@ -327,6 +328,8 @@ def search(store: PhotoStore, image: bytes, points: list | None, *, sources=(), 
             break
         if picked and r["source_id"] not in picked:
             continue
+        if allowed is not None and r["photo_id"] not in allowed:      # what the words allow
+            continue
         if first or last:
             day = str(r["taken_at"] or "")[:10]
             if not day:
@@ -336,15 +339,25 @@ def search(store: PhotoStore, image: bytes, points: list | None, *, sources=(), 
                 continue
         scored.append((sim, r))
     feats = query_features(crop, cmask)
+    top = scored[:max(VERIFY_TOP, k)]
+
+    def check(item):
+        n, (sim, r) = item
+        if n >= VERIFY_TOP or feats[1] is None:
+            return 0
+        try:
+            img = _image_for(store, r | {"id": r["photo_id"]}, side=1024)
+            return inliers(feats, img) if img is not None else 0
+        except (imaging.Skip, OSError):
+            return 0
+
+    # the candidates are opened and matched side by side: OpenCV and the image
+    # decoders let go of the GIL, so 60 checks take about a second, not ten
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=VERIFY_THREADS) as pool:
+        found = list(pool.map(check, enumerate(top)))
     out = []
-    for n, (sim, r) in enumerate(scored[:max(VERIFY_TOP, k)]):
-        hits = 0
-        if n < VERIFY_TOP and feats[1] is not None:
-            try:
-                img = _image_for(store, r | {"id": r["photo_id"]})
-                hits = inliers(feats, img) if img is not None else 0
-            except (imaging.Skip, OSError):
-                hits = 0
+    for (sim, r), hits in zip(top, found, strict=True):
         score = sim + 0.5 * min(hits, 60) / 60
         out.append({"id": r["photo_id"], "taken": r["taken_at"] or "", "similarity": round(sim, 3),
                     "inliers": hits, "score": round(score, 3),

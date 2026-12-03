@@ -68,7 +68,7 @@ def span(period: str = "", since: str = "", until: str = "", today: _dt.date | N
 
 
 def search(store: PhotoStore, vec: np.ndarray, *, sources: list[str] | None = None, first=None, last=None,
-           k: int = 10) -> dict:
+           k: int = 10, allowed: set[str] | None = None) -> dict:
     """The photos whose closest face is nearest the query face, best first."""
     if not 1 <= k <= MAX_K:
         raise FaceSearchError(f"k is a whole number from 1 to {MAX_K}.")
@@ -81,6 +81,8 @@ def search(store: PhotoStore, vec: np.ndarray, *, sources: list[str] | None = No
         rows = c.execute(_ALL_FACES).fetchall()
     for r in rows:
         if wanted and r["source_id"] not in wanted:
+            continue
+        if allowed is not None and r["photo_id"] not in allowed:    # what the words allow
             continue
         day = str(r["taken_at"] or "")[:10]
         if first or last:

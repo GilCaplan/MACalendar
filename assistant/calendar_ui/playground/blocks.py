@@ -834,10 +834,15 @@ class PhotoSearch(BlockView):
         row = QHBoxLayout()
         self.box = QLineEdit()
         self.box.setObjectName("pg_photo_words")
-        self.box.setPlaceholderText("e.g. the beach last summer with Dana")
+        self.box.setPlaceholderText("Words, a picture, or both: e.g. the beach last summer with Dana")
         self.box.setMaxLength(300)
         self.box.returnPressed.connect(self.search)
         row.addWidget(self.box, 1)
+        self.picture = None                         # (bytes, name, object, points) when one is added
+        attach = QPushButton("Add picture...")
+        attach.setObjectName("pg_photo_attach")
+        attach.clicked.connect(lambda _=False: self._attach())
+        row.addWidget(attach)
         go = QPushButton("Search")
         go.setObjectName("pg_photo_words_go")
         go.clicked.connect(lambda _=False: self.search())
@@ -851,11 +856,46 @@ class PhotoSearch(BlockView):
         self.grid.setSpacing(8)
         self.lay.addLayout(self.grid)
 
+    def _attach(self, path: str | None = None):
+        from PyQt6.QtWidgets import QDialog, QFileDialog
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "A picture to search by", "",
+                                                  "Pictures (*.jpg *.jpeg *.png *.heic *.webp)")
+        if not path:
+            return
+        with open(path, "rb") as f:
+            image = f.read(64 * 1024 * 1024)
+        name = path.rsplit("/", 1)[-1]
+        if not self.data.get("objects"):
+            self.picture = (image, name, False, None)
+        else:
+            dlg = CircleDialog(image, self)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            self.picture = (image, name, dlg.object, dlg.points or None)
+        what = ("the circled object" if self.picture[3] else "what is in it") if self.picture[2] else "this person"
+        self.note.setText(f"Picture added ({name}): looking for {what}. Add words to narrow it, then Search.")
+
     def search(self):
+        from assistant.playground.client import TabError
         words = self.box.text().strip()
+        k = int(self.data.get("k") or 10)
+        if self.picture is not None and self.ctx.search_face is not None:
+            image, name, obj, points = self.picture
+            try:
+                got = self.ctx.search_face(image, name, sources=[], period="all", k=k, object=obj,
+                                           points=points, request=words)
+            except TabError as e:
+                self.note.setText(str(e))
+                return
+            self.show_results({"results": [{**p, "why": {"when": str(p.get("taken") or "")[:10],
+                                                          "matched_text": [p.get("match", "")]}}
+                                           for p in got.get("photos") or []],
+                               "ask": got.get("ask"), "note": ""})
+            return
         if not words or self.ctx.ask is None:
             return
-        got = self.ctx.ask("photo.search", {"request": words, "k": int(self.data.get("k") or 10)}, None)
+        got = self.ctx.ask("photo.search", {"request": words, "k": k}, None)
         if got is not None:
             self.show_results(got)
 
@@ -866,7 +906,7 @@ class PhotoSearch(BlockView):
         if ask:
             self.note.setText(f"Not named yet: {', '.join(map(str, ask))}. Name them in Who is this? first.")
             return
-        self.note.setText(f"{len(found)} found" if found else "No photos match that.")
+        self.note.setText(f"{len(found)} found" if found else (got.get("note") or "No photos match that."))
         for i, p in enumerate(found):
             cell = QVBoxLayout()
             data = b""

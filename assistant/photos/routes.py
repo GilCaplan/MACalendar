@@ -18,8 +18,8 @@
 | `POST /photos/who` | `{face_id, action: name/confirm/reject/not_person/skip/never, name?, person_id?}` |
 | `GET /photos/face/<id>` | one face crop (JPEG) |
 | `POST /photos/search` | `{request}` or `{filter}`, `k?`: the best K with why each matched, and the filter used (to correct it); a name not among the people you named comes back as `ask`, never guessed |
-| `POST /photos/search/object` | a picture (`image`, multipart), `points?` (JSON list of [x, y], 0..1: the line circled round the object; none = the whole picture), `sources?`, `period?`/`since?`/`until?`, `k?`: the photos with that object, best first, each "same object" (RANSAC agrees) or "similar"; the picture is never stored |
-| `POST /photos/search/face` | a picture (`image`, multipart) and `sources?` (ids, commas), `period?` (week, month, year, all) or `since?`/`until?`, `k?` (10): the photos with that face, best first, each "same person" or "possibly"; the picture is never stored |
+| `POST /photos/search/object` | a picture (`image`, multipart), `request?` (words that narrow it: a time, a place, a person), `points?` (JSON list of [x, y], 0..1: the line circled round the object; none = the whole picture), `sources?`, `period?`/`since?`/`until?`, `k?`: the photos with that object, best first, each "same object" (RANSAC agrees) or "similar"; the picture is never stored |
+| `POST /photos/search/face` | a picture (`image`, multipart), `request?` (words that narrow it) and `sources?` (ids, commas), `period?` (week, month, year, all) or `since?`/`until?`, `k?` (10): the photos with that face, best first, each "same person" or "possibly"; the picture is never stored |
 
 Error messages are fixed text and never echo what was sent.
 """
@@ -180,13 +180,20 @@ def search_face():
         return _bad("No such source.")
     k = request.form.get("k", "10")
     try:
+        allowed, read, unknown = _words_narrow(store, request.form.get("request"))
+    except query.FilterError as e:
+        return _bad(str(e))
+    if unknown:
+        return jsonify({"photos": [], "filter": read, "ask": {"unknown_people": unknown}})
+    try:
         first, last = face_search.span(str(request.form.get("period") or ""), str(request.form.get("since") or ""),
                                        str(request.form.get("until") or ""))
         vec = face_search.query_face(data)
         got = face_search.search(store, vec, sources=picked, first=first, last=last,
-                                 k=int(k) if str(k).isdigit() else 0)
+                                 k=int(k) if str(k).isdigit() else 0, allowed=allowed)
     except face_search.FaceSearchError as e:
         return _bad(str(e))
+    got["filter"] = read
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
     return jsonify(got)
@@ -212,6 +219,9 @@ def search():
         return jsonify({**out, "ask": {"unknown_people": unknown}, "results": []})
     results = query.search(store, f, k=k, person_ids=ids)
     _log_search(body.get("request") if how != "given" else None, len(results))
+    if not results and not query.constrained(f, ids):
+        out["note"] = ("Those words did not name a time, a place, a person or a tag. Try e.g. "
+                       "'last summer in Haifa with Dana', or add a picture of what you are looking for.")
     return jsonify({**out, "results": results})
 
 
@@ -267,6 +277,21 @@ def faces_state():
     return jsonify({**people.state(), "objects": objects.state()})
 
 
+def _words_narrow(store: PhotoStore, text):
+    """Words sent WITH a picture ("last summer at the beach with Dana"): the
+    photos they allow (None = no narrowing), the filter read, and any names
+    not yet given to anyone (asked about, never guessed)."""
+    if not isinstance(text, str) or not text.strip():
+        return None, None, []
+    named = query.people(store)
+    raw, _how = query.parse(text, list(named.values()))
+    f = _lenient(raw)
+    ids, unknown = query.resolve_people(f, named)
+    if unknown:
+        return None, f.model_dump(), unknown
+    return query.narrowed(store, f, ids), f.model_dump(), []
+
+
 @blueprint.post("/photos/search/object")
 def search_object():
     """The photos with the object circled in the picture sent. Read in memory and dropped."""
@@ -291,12 +316,19 @@ def search_object():
         return _bad("points must be a list of [x, y].")
     k = request.form.get("k", "10")
     try:
+        allowed, read, unknown = _words_narrow(store, request.form.get("request"))
+    except query.FilterError as e:
+        return _bad(str(e))
+    if unknown:
+        return jsonify({"photos": [], "filter": read, "ask": {"unknown_people": unknown}})
+    try:
         first, last = face_search.span(str(request.form.get("period") or ""), str(request.form.get("since") or ""),
                                        str(request.form.get("until") or ""))
         got = objects.search(store, data, points, sources=picked, first=first, last=last,
-                             k=int(k) if str(k).isdigit() else 0)
+                             k=int(k) if str(k).isdigit() else 0, allowed=allowed)
     except (face_search.FaceSearchError, objects.ObjectSearchError) as e:
         return _bad(str(e))
+    got["filter"] = read
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
     return jsonify(got)
