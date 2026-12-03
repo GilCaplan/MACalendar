@@ -2702,7 +2702,7 @@ struct PlayPhotoSources: View {
                 })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Send new photos on their own")
-                        Text("Only on Wi-Fi, with the battery above 70% or charging.")
+                        Text(verbatim: "\(phone.rulesLine.prefix(1).uppercased())\(phone.rulesLine.dropFirst()). Change it in Settings > Photo Finder.")
                             .font(.caption).foregroundColor(.secondary)
                     }
                 }

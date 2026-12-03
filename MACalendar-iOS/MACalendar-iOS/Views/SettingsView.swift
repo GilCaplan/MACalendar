@@ -127,6 +127,8 @@ struct SettingsView: View {
                 row("Tabs", "square.grid.2x2", .teal, tabsSummary) { tabsPage }
                 row("Books on this phone", "books.vertical", .brown,
                     LibraryStore.shared.kept.isEmpty ? "None" : "\(LibraryStore.shared.kept.count)") { LibraryView() }
+                row("Photo Finder", "photo.on.rectangle", .purple,
+                    PhonePhotos.shared.autoSend ? "Sends on its own" : "Sends when asked") { PhotoSendSettingsView() }
               }
             } header: { FoldHeader("Notifications & tabs") }
 
@@ -274,6 +276,7 @@ struct SettingsView: View {
         case .notifications: notificationsPage
         case .tabs:          tabsPage
         case .books:         LibraryView()
+        case .photos:        PhotoSendSettingsView()
         case .voice:         voicePage
         case .review:        AssistantReviewView()
         case .vocabulary:    VocabularyView()
@@ -1731,7 +1734,7 @@ private struct ConnectionStatusCard: View {
 /// every page a row opens can be found, and every entry opens a real page.
 enum SettingsSearch {
     enum Page: CaseIterable {
-        case appearance, events, tasks, hebrew, occasions, colours, calendars, notifications, tabs, books
+        case appearance, events, tasks, hebrew, occasions, colours, calendars, notifications, tabs, books, photos
         case voice, review, vocabulary, lexicon, tips, howItRuns, yourMac, servers, egg, account
 
         var name: String {
@@ -1746,6 +1749,7 @@ enum SettingsSearch {
             case .notifications: return "Notifications"
             case .tabs: return "Tabs"
             case .books: return "Books on this phone"
+            case .photos: return "Photo Finder"
             case .voice: return "Voice & recording"
             case .review: return "Review commands"
             case .vocabulary: return "Vocabulary"
@@ -1771,6 +1775,7 @@ enum SettingsSearch {
             case .notifications: return "bell.badge"
             case .tabs: return "square.grid.2x2"
             case .books: return "books.vertical"
+            case .photos: return "photo.on.rectangle"
             case .voice: return "waveform"
             case .review: return "checkmark.bubble"
             case .vocabulary: return "character.book.closed"
@@ -1794,6 +1799,7 @@ enum SettingsSearch {
             case .notifications: return .red
             case .tabs: return .teal
             case .books: return .brown
+            case .photos: return .purple
             case .voice, .review, .vocabulary, .lexicon: return .purple
             case .tips: return .yellow
             case .howItRuns: return .blue
@@ -1850,6 +1856,7 @@ enum SettingsSearch {
 
         ("Tabs", .tabs, "show hide tab bar sections"),
         ("Books on this phone", .books, "library texts download offline reading sefer"),
+        ("Photo Finder", .photos, "photos send sync wifi battery charging batch upload pictures"),
 
         ("Voice & recording", .voice, "microphone mic voice"),
         ("Speak replies aloud", .voice, "tts talk back read out sound"),
