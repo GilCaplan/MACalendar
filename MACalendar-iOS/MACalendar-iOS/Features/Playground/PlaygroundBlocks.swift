@@ -2818,7 +2818,7 @@ struct PlayFaceSearch: View {
                 guard let new else { return }
                 Task {
                     if let data = try? await new.loadTransferable(type: Data.self), let img = UIImage(data: data) {
-                        chosen = PlayPicture(image: img)
+                        chosen = PlayPicture(image: img, original: data)
                     }
                     item = nil
                 }
@@ -2849,16 +2849,21 @@ struct PlayFaceSearch: View {
         .sheet(item: $chosen) { pic in
             PlayCircleSheet(picture: pic, objects: ctx.data["objects"].bool) { object, points in
                 chosen = nil
-                if let data = pic.image.jpegData(compressionQuality: 0.9) { search(data, object: object, points: points) }
+                if let data = pic.original ?? pic.image.jpegData(compressionQuality: 0.9) {
+                    search(data, object: object, points: points)
+                }
             }
         }
     }
 }
 
-/// A picture chosen for a search.
+/// A picture chosen for a search. `original` is the file as chosen: it is what
+/// is sent, so its own orientation (and a HEIC's detail) reaches the PC
+/// untouched; re-encoding a UIImage could leave a face on its side.
 struct PlayPicture: Identifiable {
     let id = UUID()
     let image: UIImage
+    var original: Data?
 }
 
 /// What to look for in the chosen picture: the person in it, or an object
@@ -3074,7 +3079,7 @@ struct PlayPhotoSearch: View {
                 guard let new else { return }
                 Task {
                     if let data = try? await new.loadTransferable(type: Data.self), let img = UIImage(data: data) {
-                        chosen = PlayPicture(image: img)
+                        chosen = PlayPicture(image: img, original: data)
                     }
                     item = nil
                 }
@@ -3083,7 +3088,7 @@ struct PlayPhotoSearch: View {
                 HStack(spacing: 8) {
                     Image(uiImage: picture.image).resizable().scaledToFill()
                         .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 6))
-                        .onTapGesture { chosen = PlayPicture(image: picture.image) }
+                        .onTapGesture { chosen = PlayPicture(image: picture.image, original: picture.data) }
                     Text(picture.object ? (picture.points == nil ? "Looking for what is in this picture"
                                                                  : "Looking for the circled object")
                                         : "Looking for this person")
@@ -3126,7 +3131,7 @@ struct PlayPhotoSearch: View {
         .sheet(item: $chosen) { pic in
             PlayCircleSheet(picture: pic, objects: ctx.data["objects"].bool) { object, points in
                 chosen = nil
-                if let data = pic.image.jpegData(compressionQuality: 0.9) {
+                if let data = pic.original ?? pic.image.jpegData(compressionQuality: 0.9) {
                     picture = PlayQuery(image: pic.image, data: data, object: object, points: points)
                 }
             }
