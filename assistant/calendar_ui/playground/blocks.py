@@ -631,7 +631,7 @@ class FaceSearch(BlockView):
         self.when = when
         self.lay.addWidget(when)
         go = QHBoxLayout()
-        self.choose = QPushButton("Choose a picture of the face...")
+        self.choose = QPushButton("Choose a picture..." if self.data.get("objects") else "Choose a picture of the face...")
         self.choose.setObjectName("pg_face_choose")
         self.choose.clicked.connect(lambda _=False: self._choose())
         go.addWidget(self.choose)
@@ -646,20 +646,28 @@ class FaceSearch(BlockView):
         self.lay.addLayout(self.grid)
 
     def _choose(self):
-        from PyQt6.QtWidgets import QFileDialog
-        path, _ = QFileDialog.getOpenFileName(self, "A picture of the face to find", "",
+        from PyQt6.QtWidgets import QDialog, QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self, "A picture to search by", "",
                                               "Pictures (*.jpg *.jpeg *.png *.heic *.webp)")
-        if path:
-            with open(path, "rb") as f:
-                self.search(f.read(64 * 1024 * 1024), path.rsplit("/", 1)[-1])
+        if not path:
+            return
+        with open(path, "rb") as f:
+            image = f.read(64 * 1024 * 1024)
+        if not self.data.get("objects"):
+            self.search(image, path.rsplit("/", 1)[-1])
+            return
+        dlg = CircleDialog(image, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.search(image, path.rsplit("/", 1)[-1], object=dlg.object, points=dlg.points or None)
 
-    def search(self, image: bytes, name: str = "picture.jpg"):
+    def search(self, image: bytes, name: str = "picture.jpg", *, object: bool = False, points=None):
         from assistant.playground.client import TabError
         if self.ctx.search_face is None:
             return
         try:
+            extra = {"object": True, "points": points} if object else {}
             got = self.ctx.search_face(image, name, sources=sorted(self.picked), period=self.when.value() or "all",
-                                       k=int(self.data.get("k") or 10))
+                                       k=int(self.data.get("k") or 10), **extra)
         except TabError as e:
             self.note.setText(str(e))
             return
@@ -670,7 +678,7 @@ class FaceSearch(BlockView):
         _drop(self.grid)
         photos = got.get("photos") or []
         left_out = int(got.get("undated_left_out") or 0)
-        bits = [f"{len(photos)} found" if photos else "No photos with that face."]
+        bits = [f"{len(photos)} found" if photos else "No photos match that picture."]
         if left_out:
             bits.append(f"{left_out} without a date left out")
         self.note.setText(" · ".join(bits))
@@ -693,6 +701,105 @@ class FaceSearch(BlockView):
             cap.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
             cell.addWidget(cap)
             self.grid.addLayout(cell, i // 4, i % 4)
+
+
+class CircleDrawing(QLabel):
+    """A picture to draw round an object on with the mouse; the line is kept as 0..1 points."""
+
+    def __init__(self, image: bytes, parent=None):
+        from PyQt6.QtGui import QImage, QPixmap
+        super().__init__(parent)
+        self.setObjectName("pg_circle_canvas")
+        img = QImage.fromData(image)
+        self.base = QPixmap.fromImage(img).scaled(640, 480, Qt.AspectRatioMode.KeepAspectRatio,
+                                                  Qt.TransformationMode.SmoothTransformation)
+        self.setFixedSize(self.base.size())
+        self.points: list[tuple[float, float]] = []
+        self.drawing = True
+        self.redraw()
+
+    def redraw(self):
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
+        pm = self.base.copy()
+        if self.drawing and len(self.points) > 1:
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor("#f5a623"), 3))
+            p.setBrush(QColor(245, 166, 35, 40))
+            p.drawPolygon(QPolygonF([QPointF(x * pm.width(), y * pm.height()) for x, y in self.points]))
+            p.end()
+        self.setPixmap(pm)
+
+    def _at(self, e):
+        pos = e.position()
+        return (min(max(pos.x() / max(1, self.width()), 0.0), 1.0), min(max(pos.y() / max(1, self.height()), 0.0), 1.0))
+
+    def mousePressEvent(self, e):
+        if self.drawing:
+            self.points = [self._at(e)]
+            self.redraw()
+
+    def mouseMoveEvent(self, e):
+        if self.drawing and len(self.points) < 1500:
+            self.points.append(self._at(e))
+            self.redraw()
+
+
+class CircleDialog(QDialog):
+    """What to look for in the chosen picture: an object drawn round with the
+    mouse (or the whole picture), or the person (its largest face)."""
+
+    def __init__(self, image: bytes, parent=None):
+        from PyQt6.QtWidgets import QRadioButton
+        super().__init__(parent)
+        self.setWindowTitle("Find by picture")
+        lay = QVBoxLayout(self)
+        row = QHBoxLayout()
+        self.as_object = QRadioButton("An object")
+        self.as_object.setObjectName("pg_circle_object")
+        self.as_person = QRadioButton("A person")
+        self.as_person.setObjectName("pg_circle_person")
+        self.as_object.setChecked(True)
+        row.addWidget(self.as_object)
+        row.addWidget(self.as_person)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.hint = plain("Draw around the object with the mouse.")
+        lay.addWidget(self.hint)
+        self.canvas = CircleDrawing(image, self)
+        lay.addWidget(self.canvas)
+        buttons = QHBoxLayout()
+        clear = QPushButton("Clear")
+        clear.clicked.connect(lambda _=False: (setattr(self.canvas, "points", []), self.canvas.redraw()))
+        whole = QPushButton("Whole picture")
+        whole.setObjectName("pg_circle_whole")
+        whole.clicked.connect(lambda _=False: self._go(whole_picture=True))
+        self.go = QPushButton("Search")
+        self.go.setObjectName("pg_circle_go")
+        self.go.setDefault(True)
+        self.go.clicked.connect(lambda _=False: self._go())
+        for b in (clear, whole):
+            buttons.addWidget(b)
+        buttons.addStretch(1)
+        buttons.addWidget(self.go)
+        lay.addLayout(buttons)
+        self.as_person.toggled.connect(self._mode)
+        self.object, self.points = True, []
+
+    def _mode(self, person: bool):
+        self.canvas.drawing = not person
+        self.canvas.redraw()
+        self.hint.setText("The largest face in the picture is looked for." if person
+                          else "Draw around the object with the mouse.")
+
+    def _go(self, whole_picture: bool = False):
+        self.object = self.as_object.isChecked()
+        if self.object and not whole_picture and len(self.canvas.points) < 3:
+            self.hint.setText("Draw around the object first, or use the whole picture.")
+            return
+        self.points = [] if (whole_picture or not self.object) else list(self.canvas.points)
+        self.accept()
 
 
 def _jpeg_label(data: bytes, size: int, name: str) -> QLabel:

@@ -84,3 +84,31 @@ def test_folders_are_added_listed_removed_and_a_search_is_drawn(qapp, fresh_cale
     QTest.mouseClick(next(b for b in p.findChildren(QPushButton, "pg_photo_remove") if not b.isHidden()),
                      Qt.MouseButton.LeftButton)
     assert asked and "Holiday" in asked[0] and api.get("/photos").get_json()["sources"] == []
+
+
+def test_an_object_is_circled_with_the_mouse_and_sent_with_its_line(qapp, monkeypatch):
+    from PyQt6.QtCore import QPoint
+    dlg = blocks.CircleDialog(_jpeg())
+    dlg.show()
+    qapp.processEvents()
+    canvas = dlg.canvas
+    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
+    for x, y in ((15, 3), (17, 15), (4, 17)):
+        QTest.mouseMove(canvas, QPoint(x, y))
+    QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=QPoint(4, 17))
+    QTest.mouseClick(dlg.go, Qt.MouseButton.LeftButton)
+    assert dlg.result() == dlg.DialogCode.Accepted and dlg.object is True
+    assert len(dlg.points) >= 3 and all(0 <= x <= 1 and 0 <= y <= 1 for x, y in dlg.points)
+
+    person = blocks.CircleDialog(_jpeg())
+    person.show()
+    QTest.mouseClick(person.as_person, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(person.go, Qt.MouseButton.LeftButton)
+    assert person.object is False and person.points == []
+
+    sent = {}
+    ctx = blocks.Ctx(tab={}, act=lambda *a, **k: None, search_face=lambda image, name, **kw: sent.update(kw) or {"photos": []})
+    view = blocks.FaceSearch({"type": "face_search", "id": "f"}, {"sources": [], "periods": ["all"], "objects": True}, ctx)
+    view.search(_jpeg(), "q.jpg", object=True, points=[(0.1, 0.1), (0.5, 0.1), (0.5, 0.5)])
+    assert sent["object"] is True and len(sent["points"]) == 3
+    assert view.note.text() == "No photos match that picture."

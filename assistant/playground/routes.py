@@ -363,11 +363,13 @@ def _photo_sources(db, spec, b) -> dict:
 
 
 def _face_search(db, spec, b) -> dict:
-    """What a search by picture may pick from: the folders, the periods, how many."""
+    """What a search by picture may pick from: the sources, the periods, how
+    many, and whether an object (not only a face) can be looked for."""
+    from assistant.photos import objects
     from assistant.photos.store import PhotoStore
     return {"sources": [{"id": s["id"], "label": s.get("label") or s.get("path") or s["id"]}
                         for s in PhotoStore().sources() if s.get("kind") in ("folder", "phone")],
-            "periods": ["week", "month", "year", "all"], "k": b.k}
+            "periods": ["week", "month", "year", "all"], "k": b.k, "objects": objects.available()}
 
 
 def _photo_search(db, spec, b) -> dict:
