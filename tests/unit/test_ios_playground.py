@@ -340,3 +340,11 @@ def test_the_photo_task_is_registered_before_anything_is_submitted():
     body = src.split("static func registerBackground(api: APIClient) {")[1].split("\n    }\n")[0]
     assert body.index("BGTaskScheduler.shared.register(") < body.index("scheduleBackground()")
     assert "guard registered else { return }" in src
+
+
+def test_a_refused_picture_search_says_the_hubs_reason():
+    """The phone showed 'couldn't search right now' for a 400 the hub explained."""
+    api = (IOS / "API" / "APIClient.swift").read_text()
+    body = api.split("func searchByPicture(")[1].split("\n    }\n")[0]
+    assert "throw APIError.serverError(raw)" in body
+    assert "pick An object" in _src("PlaygroundBlocks.swift")

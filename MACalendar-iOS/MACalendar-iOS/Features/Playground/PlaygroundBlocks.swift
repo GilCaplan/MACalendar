@@ -2768,7 +2768,12 @@ struct PlayFaceSearch: View {
                     }
                 }
             } catch {
-                note = (error as? APIError)?.serverSentence ?? "\(Hub.the) couldn't search right now."
+                let said = (error as? APIError)?.serverSentence
+                if let said, !object, said.lowercased().contains("no face") {
+                    note = said + " To find a thing rather than a person, choose the picture again and pick An object."
+                } else {
+                    note = said ?? "\(Hub.the) couldn't search right now."
+                }
             }
         }
     }
