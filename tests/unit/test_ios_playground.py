@@ -368,3 +368,8 @@ def test_a_result_opens_large_with_the_share_sheet_and_thumbs_load_together():
     assert '"/photos/full/' in blocks and "MagnificationGesture()" in blocks
     assert "withTaskGroup(of: (String, UIImage?).self)" in blocks, "thumbnails load side by side"
     assert "NSPhotoLibraryAddUsageDescription" in (IOS / "Info.plist").read_text(), "Save Image needs it"
+
+
+def test_task_rows_wear_the_theme_colour_on_the_phone():
+    src = _src("PlaygroundBlocks.swift")
+    assert "settings.accentColor.opacity(0.10)" in src and "static let priorityTones" in src

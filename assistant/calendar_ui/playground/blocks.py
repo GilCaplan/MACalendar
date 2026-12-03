@@ -875,6 +875,19 @@ class _Clickable(QLabel):
         self._on_click()
 
 
+#: a task's priority as a colour: high red, medium amber, low blue
+PRIORITY_TONES = {"high": "#e5484d", "medium": "#f5a524", "low": "#3b82f6"}
+
+
+def _soft(hex_colour: str, alpha: float) -> str:
+    """A #rrggbb colour as a see-through rgba() of it."""
+    h = hex_colour.lstrip("#")
+    if len(h) != 6:
+        return "transparent"
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
 def _jpeg_label(data: bytes, size: int, name: str, on_click=None) -> QLabel:
     """A square picture from JPEG bytes; '(no picture)' when it will not load.
     With `on_click`, a click on it calls that (a result opens)."""
@@ -1942,7 +1955,11 @@ class Cards(BlockView):
             card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
             colour = str(item.get("color") or "")            # the item's own colour, checked by the server
             accent = f" border-left: 4px solid {colour};" if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""
-            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent} }}")
+            tint = ""
+            if self.spec.get("compact") and not accent:
+                # a compact list (Tasks) wears the theme's colour softly (Gil: "add some more color")
+                tint = f" background: {_soft(_styles.BLUE, 0.10)}; border-color: {_soft(_styles.BLUE, 0.35)};"
+            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent}{tint} }}")
             v = QVBoxLayout(card)
             title = plain(item.get("title") or "")
             title.setStyleSheet("font-weight: 700;")
@@ -2054,7 +2071,7 @@ class Cards(BlockView):
             done = bool(item.get("completed"))
             t.setText("✓" if done else "○")
             t.setToolTip("Mark open" if done else "Tick done")
-            t.setStyleSheet("QToolButton { border: none; font-size: 18px; }")
+            t.setStyleSheet(f"QToolButton {{ border: none; font-size: 18px; color: {_styles.BLUE}; }}")
             t.clicked.connect(tick[2])
             line.addWidget(t)
         text = QVBoxLayout()
@@ -2070,8 +2087,10 @@ class Cards(BlockView):
                 continue
             chip = plain(fmt_value(k.get("kind", "text"), raw, item), wrap=False)
             chip.setObjectName(f"pg_card_{k.get('key')}")
-            tone = due_tone(raw) if k.get("kind") == "due" else ""
-            chip.setStyleSheet(f"background: rgba(128,128,128,0.15); border-radius: 8px; padding: 1px 8px; "
+            tone = due_tone(raw) if k.get("kind") == "due" else PRIORITY_TONES.get(str(raw)) \
+                if k.get("key") == "priority" else ""
+            back = _soft(tone, 0.16) if tone else "rgba(128,128,128,0.15)"
+            chip.setStyleSheet(f"background: {back}; border-radius: 8px; padding: 1px 8px; "
                                f"font-size: 11px; color: {tone or self.ctx.muted};")
             chips.addWidget(chip)
         chips.addStretch(1)

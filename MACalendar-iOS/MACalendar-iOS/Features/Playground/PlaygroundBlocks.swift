@@ -1116,6 +1116,11 @@ enum PlayFormat {
 /// running duration ticks once a second.
 struct PlayCards: View {
     let ctx: PlayBlockContext
+    @EnvironmentObject var settings: AppSettings
+    /// a task's priority as a colour: high red, medium amber, low blue (the PC's PRIORITY_TONES)
+    static let priorityTones: [String: Color] = ["high": Color(red: 0.90, green: 0.28, blue: 0.30),
+                                                 "medium": Color(red: 0.96, green: 0.65, blue: 0.14),
+                                                 "low": Color(red: 0.23, green: 0.51, blue: 0.96)]
     /// an action that takes something off the calendar, settles money or
     /// deletes, waiting for its Yes
     @State private var confirming: (action: String, id: String, title: String, count: Int)?
@@ -1463,7 +1468,7 @@ struct PlayCards: View {
             if let tick {
                 Button(action: tick.run) {
                     Image(systemName: item["completed"].bool ? "checkmark.circle.fill" : "circle")
-                        .font(.title3).foregroundColor(item["completed"].bool ? .green : .secondary)
+                        .font(.title3).foregroundColor(item["completed"].bool ? .green : settings.accentColor)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item["completed"].bool ? "Mark open" : "Tick done")
@@ -1483,12 +1488,13 @@ struct PlayCards: View {
                 if !chips.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(Array(chips.enumerated()), id: \.offset) { _, k in
+                            let tone: Color? = k["kind"].string == "due" ? PlayFormat.due(item[k["key"].string].string)
+                                : k["key"].string == "priority" ? Self.priorityTones[item["priority"].string] : nil
                             Text(verbatim: PlayFormat.value(k["kind"].string, item[k["key"].string], item: item))
                                 .font(.caption2)
                                 .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(Capsule().fill(Color.secondary.opacity(0.15)))
-                                .foregroundColor(k["kind"].string == "due"
-                                                 ? (PlayFormat.due(item[k["key"].string].string) ?? .secondary) : .secondary)
+                                .background(Capsule().fill((tone ?? .secondary).opacity(tone == nil ? 0.15 : 0.18)))
+                                .foregroundColor(tone ?? .secondary)
                         }
                     }
                 }
@@ -1503,9 +1509,12 @@ struct PlayCards: View {
                 .accessibilityIdentifier("pg-card-more")
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8).padding(.horizontal, 10)
+        // the theme's colour, softly, behind each task (Gil: "add some more color")
+        .background(RoundedRectangle(cornerRadius: 10).fill(settings.accentColor.opacity(0.10)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(settings.accentColor.opacity(0.25), lineWidth: 1))
+        .padding(.vertical, 2)
         .id("item-\(item["id"].string)")
-        .overlay(alignment: .bottom) { Divider() }
     }
 
     /// the question asked first; a delete names the item (plain text, never markup)
