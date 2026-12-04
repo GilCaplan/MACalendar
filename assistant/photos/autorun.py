@@ -49,6 +49,9 @@ def one_pass() -> dict:
                 got["faces"] = people.run(store)
             if objects.available():
                 got["objects"] = objects.run(store)
+            from assistant.photos import clip
+            if clip.available():
+                got["words"] = clip.run(store)
             done[uid] = got
     return done
 

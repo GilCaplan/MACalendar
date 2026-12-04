@@ -391,7 +391,12 @@ enum PlayAction {
                 .joined(separator: " ").prefix(300))
             guard !words.isEmpty else { return nil }
             let k = values["k"] as? Int ?? 10
-            return ("POST", "/photos/search", ["request": words, "k": (1...50).contains(k) ? k : 10])
+            var body: [String: Any] = ["request": words, "k": (1...200).contains(k) ? k : 10]
+            if values["show_all"] as? Bool == true { body["show_all"] = true }
+            return ("POST", "/photos/search", body)
+        case "photo.settings":
+            guard let hide = values["hide_shirtless"] as? Bool else { return nil }
+            return ("PATCH", "/photos/settings", ["hide_shirtless": hide])
         case "photo.who" where !r.isEmpty:
             var body: [String: Any] = ["face_id": String(r.prefix(64)),
                                        "action": String("\(values["answer"] ?? "")".prefix(12))]

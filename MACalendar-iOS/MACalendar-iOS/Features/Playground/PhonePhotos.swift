@@ -83,6 +83,8 @@ final class PhonePhotos: ObservableObject {
         retrying = false
         PhonePhotos.scheduleBackground()
     }
+    /// mirrors the hub's photos setting (on by default); read from GET /photos when Settings opens
+    @Published var hideShirtless = true
     @Published private(set) var lastSent: Date? = UserDefaults.standard.object(forKey: "photos.lastSent") as? Date
 
     static let batchChoices = [6, 12, 24, 48]
@@ -358,6 +360,16 @@ struct PhotoSendSettingsView: View {
                 Text("On: new photos go to your PC behind the scenes, when the rules below allow. "
                      + "Off: only when you tap Send now. Reduced copies go to your own PC; originals stay here.")
             }
+            Section {
+                Toggle("Hide shirtless photos", isOn: Binding(get: { phone.hideShirtless }, set: { on in
+                    phone.hideShirtless = on
+                    Task { _ = try? await api.request("/photos/settings", method: "PATCH", body: ["hide_shirtless": on]) }
+                }))
+                .accessibilityIdentifier("settings-photo-hide-shirtless")
+            } header: { Text("Searching") } footer: {
+                Text("Photos of someone without a shirt are left out of results on every device. "
+                     + "A search that hid some says so, with Show them.")
+            }
             Section("When") {
                 Toggle("Only on Wi-Fi", isOn: $phone.wifiOnly)
                 Toggle("Only while charging", isOn: $phone.chargingOnly)
@@ -400,6 +412,13 @@ struct PhotoSendSettingsView: View {
             }
         }
         .navigationTitle("Photo Finder")
+        .task {
+            if let d = try? await api.request("/photos"),
+               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let st = o["settings"] as? [String: Any], let on = st["hide_shirtless"] as? Bool {
+                phone.hideShirtless = on
+            }
+        }
     }
 }
 
