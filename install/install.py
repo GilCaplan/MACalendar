@@ -348,6 +348,13 @@ class Installer:
         # Any object (DINOv2 ViT-S/14, Apache 2.0, the ONNX export), pinned by hash.
         ("objects", "https://huggingface.co/onnx-community/dinov2-small/resolve/main/onnx/model.onnx",
          ["dinov2_small.onnx"]),
+        # Words for what is in a photo (OpenAI CLIP ViT-B/16, MIT; the ONNX export), pinned by hash.
+        ("clip", "https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/main/onnx/vision_model.onnx",
+         ["vision_model.onnx"]),
+        ("clip", "https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/main/onnx/text_model.onnx",
+         ["text_model.onnx"]),
+        ("clip", "https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/main/tokenizer.json",
+         ["tokenizer.json"]),
     ]
     PHOTO_SHA256 = {
         "face_detection_yunet_2023mar.onnx":
@@ -356,6 +363,12 @@ class Installer:
             "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
         "dinov2_small.onnx":
             "f22797eabf810a75e41de68d378541ebea372122b25c4ce3ef25ff618250c20a",
+        "vision_model.onnx":
+            "b5170b47c0ecc667c9af5b42ed460c341377706d1466d177798c65fe49ea1e6b",
+        "text_model.onnx":
+            "19f40c7988af119fc50dabfe8015da8595c0372000e2c1f1a6289e35930577aa",
+        "tokenizer.json":
+            "72ed5c96db5729294468543e4bc75fce14ca63f58e37300290189ba1c1e52b85",
     }
 
     def photo_data(self) -> None:

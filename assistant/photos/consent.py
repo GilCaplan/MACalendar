@@ -133,7 +133,7 @@ SETTINGS = {
     "session_length": (1, 50),
     "min_examples": (5, 500),
 }
-FLAGS = ("text_ranking",)
+FLAGS = ("text_ranking", "hide_shirtless")
 
 
 def settings(store: PhotoStore) -> dict:

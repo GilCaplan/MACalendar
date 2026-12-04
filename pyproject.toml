@@ -56,6 +56,8 @@ dependencies = [
     "pillow-heif>=0.18",
     # the object vectors as a nearest-neighbour index (assistant/photos/vector_index.py)
     "faiss-cpu>=1.8",
+    # CLIP's text tokenizer, for words about what is in a photo (assistant/photos/clip.py)
+    "tokenizers>=0.15",
 ]
 
 [project.optional-dependencies]

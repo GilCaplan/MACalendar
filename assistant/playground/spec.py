@@ -288,7 +288,7 @@ QUEUES: dict[str, dict[str, str]] = {
 #: Photo Finder's own (photo_sources): grant a folder picked on this computer,
 #: remove one (asked first), read new photos, find their faces
 PHOTO_ACTIONS = ("photo.source_add", "photo.source_remove", "photo.index", "photo.faces",
-                 "photo.search", "photo.who")
+                 "photo.search", "photo.who", "photo.settings")
 BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": ("today", "general")},
                                                         "todo.clear_synced": {},
                                                         "todo.attachment_copies": {
@@ -516,7 +516,7 @@ class PhotoSearch(_Block):
     @field_validator("k")
     @classmethod
     def _k(cls, v):
-        return max(1, min(int(v), 50))
+        return max(1, min(int(v), 200))
 
 
 class WhoIsThis(_Block):

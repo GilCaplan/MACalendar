@@ -45,7 +45,7 @@ VERIFY_THREADS = 8
 SAME_INLIERS = 15
 #: under this similarity a photo is not returned at all
 FLOOR = 0.25
-MAX_K = 100
+MAX_K = 200
 
 _lock = threading.Lock()
 _sessions: dict = {}

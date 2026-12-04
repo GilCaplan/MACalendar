@@ -374,3 +374,14 @@ def test_reading_text_goes_to_four_times_and_more_on_a_big_screen():
     src = _src("PlaygroundBlocks.swift")
     assert "Slider(value: $zoom, in: 0.7...4.0)" in src and "min(max(zoom, 0.7), 4.0)" in src
     assert "widthClass == .regular ? 1.3 : 1.0" in src
+
+def test_one_kind_to_create_opens_its_form_straight_away():
+    body = _src("PlaygroundBlocks.swift").split("struct PlayCreate: View {")[1].split("\nstruct ")[0]
+    assert "if options.count == 1" in body and "Button { open(options[0]) }" in body
+
+def test_any_number_of_results_and_shirtless_photos_hidden_with_show_them():
+    blocks = _src("PlaygroundBlocks.swift")
+    assert '@AppStorage("photos.k")' in blocks and "in: 1...200" in blocks
+    assert '"show_all": showAll' in blocks and 'Button("Show them")' in blocks
+    assert '"Hide shirtless photos"' in _src("PhonePhotos.swift")
+    assert 'case "photo.settings":' in _src("PlaygroundModels.swift")
