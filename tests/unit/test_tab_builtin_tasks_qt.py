@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt, QTimer  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QToolButton  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QFrame, QLabel, QMessageBox, QPushButton, QToolButton  # noqa: E402
 
 from assistant.calendar_ui.playground import blocks  # noqa: E402
 from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
@@ -246,3 +246,28 @@ def test_the_tags_i_explains_and_an_event_brings_its_todo_into_view(qapp, fresh_
     bar.setValue(0)
     assert p.reveal(last) is True and bar.value() > 0
     assert p.reveal(999999) is False
+
+
+def test_tasks_wear_the_theme_colour_and_priority_colours(qapp, fresh_calendar):
+    """Gil: 'on the task tab add some more color like the background color which on the pc is orange'."""
+    from assistant.api.server import create_app
+    from assistant.calendar_ui import styles
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    tabs = TabClient(transport=go)
+    tabs.act("tasks", "todo.create", {"title": "Pay rent", "priority": "high"})
+    tid = api.get("/todos?list=all").get_json()[0]["id"]
+    tabs.act("tasks", "todo.update", {"list": "today"}, tid)
+    p = TabPanel("tasks", "Tasks", tabs, sync=True)
+    p.resize(900, 900)
+    p.show()
+    p.reload()
+    today = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")
+    card = today.findChildren(QFrame, "pg_card")[0]
+    h = styles.BLUE.lstrip("#")
+    assert f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},0.1)" in card.styleSheet()
+    chip = today.findChildren(QLabel, "pg_card_priority")[0]
+    assert blocks.PRIORITY_TONES["high"] in chip.styleSheet()

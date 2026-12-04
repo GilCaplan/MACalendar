@@ -105,3 +105,11 @@ def test_no_emoji_reaches_a_screen():
             if _EMOJI.search(code) and not code.strip().startswith(('"""', "///", "*")):
                 found.append(f"{rel}:{i}: {line.strip()[:90]}")
     assert not found, "emoji on a screen (draw a GraphicsLibrary icon instead):\n" + "\n".join(found)
+
+
+def test_custom_tabs_get_their_own_drawing_not_a_plain_list():
+    from assistant.calendar_ui.playground import host
+    for symbol, drawn in (("book", "reading"), ("chart.bar", "atlas"), ("creditcard", "wallet"),
+                          ("photo.on.rectangle", "photo_search")):
+        assert host.mac_icon(symbol) == drawn and (MAC / f"{drawn}.svg").exists()
+    assert host.mac_icon("no.such.symbol") == "list"

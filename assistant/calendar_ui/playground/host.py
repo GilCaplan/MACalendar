@@ -26,11 +26,18 @@ logger = logging.getLogger(__name__)
 DESCRIBED = "~described"
 
 
+#: phone symbols the Mac has its own drawing for, where the names differ
+#: (a custom tab showed a plain list for each of these)
+ICON_FOR = {"book": "reading", "book.closed": "reading", "text.book.closed": "reading",
+            "chart.bar": "atlas", "map": "atlas", "creditcard": "wallet", "wallet.pass": "wallet",
+            "photo.on.rectangle": "photo_search", "photo": "photo_search", "magnifyingglass": "search"}
+
+
 def mac_icon(name: str) -> str:
     """A description names a symbol the phone knows ("book.closed"); the Mac
     draws its own library's nearest one, else a plain list."""
     from assistant.calendar_ui import icons
-    for guess in (name, name.replace(".", "_"), name.split(".")[0]):
+    for guess in (ICON_FOR.get(name, ""), name, name.replace(".", "_"), name.split(".")[0]):
         if guess and icons.exists(guess):
             return guess
     return "list"

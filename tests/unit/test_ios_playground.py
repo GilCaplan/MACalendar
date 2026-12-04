@@ -370,6 +370,15 @@ def test_a_result_opens_large_with_the_share_sheet_and_thumbs_load_together():
     assert "NSPhotoLibraryAddUsageDescription" in (IOS / "Info.plist").read_text(), "Save Image needs it"
 
 
+def test_task_rows_wear_the_theme_colour_on_the_phone():
+    src = _src("PlaygroundBlocks.swift")
+    assert "settings.accentColor.opacity(0.10)" in src and "static let priorityTones" in src
+
+def test_reading_text_goes_to_four_times_and_more_on_a_big_screen():
+    src = _src("PlaygroundBlocks.swift")
+    assert "Slider(value: $zoom, in: 0.7...4.0)" in src and "min(max(zoom, 0.7), 4.0)" in src
+    assert "widthClass == .regular ? 1.3 : 1.0" in src
+
 def test_one_kind_to_create_opens_its_form_straight_away():
     body = _src("PlaygroundBlocks.swift").split("struct PlayCreate: View {")[1].split("\nstruct ")[0]
     assert "if options.count == 1" in body and "Button { open(options[0]) }" in body
