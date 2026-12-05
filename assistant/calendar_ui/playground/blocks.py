@@ -152,7 +152,11 @@ def make(spec: dict, data: dict, ctx: Ctx) -> QWidget:
 class Heading(BlockView):
     def build(self):
         lab = plain(self.spec.get("text", ""))
-        lab.setStyleSheet("font-size: 18px; font-weight: 700;")
+        if self.spec.get("sub"):               # inside a section: smaller, it does not end the fold
+            lab.setObjectName("pg_subheading")
+            lab.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {self.ctx.muted};")
+        else:
+            lab.setStyleSheet("font-size: 18px; font-weight: 700;")
         self.lay.addWidget(lab)
 
 
@@ -966,6 +970,11 @@ class PhotoSearch(BlockView):
         self.note.setObjectName("pg_photo_words_note")
         self.note.setStyleSheet(f"color: {self.ctx.muted};")
         self.lay.addWidget(self.note)
+        self.steps = plain("")                       # what a picture search did, step by step
+        self.steps.setObjectName("pg_photo_steps")
+        self.steps.setStyleSheet(f"color: {self.ctx.muted}; font-size: 12px;")
+        self.steps.setVisible(False)
+        self.lay.addWidget(self.steps)
         self.show_hidden = QPushButton("Show them")
         self.show_hidden.setObjectName("pg_photo_show_hidden")
         self.show_hidden.setVisible(False)
@@ -1047,7 +1056,8 @@ class PhotoSearch(BlockView):
             self.show_results({"results": [{**p, "why": {"when": str(p.get("taken") or "")[:10],
                                                           "matched_text": [p.get("match", "")]}}
                                            for p in got.get("photos") or []],
-                               "ask": got.get("ask"), "note": "", "hidden": got.get("hidden", 0)})
+                               "ask": got.get("ask"), "note": "", "hidden": got.get("hidden", 0),
+                               "steps": got.get("steps") or []})
             return
         if not words or self.ctx.ask is None:
             return
@@ -1085,6 +1095,9 @@ class PhotoSearch(BlockView):
         if ask:
             self.note.setText(f"Not named yet: {', '.join(map(str, ask))}. Name them in Who is this? first.")
             return
+        steps = [str(x) for x in got.get("steps") or []]
+        self.steps.setText("\n".join(f"{n}. {x}" for n, x in enumerate(steps, 1)))
+        self.steps.setVisible(bool(steps))
         hidden = int(got.get("hidden") or 0)
         bits = [f"{len(found)} found" if found else (got.get("note") or "No photos match that.")]
         if hidden:

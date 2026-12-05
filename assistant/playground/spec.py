@@ -34,7 +34,7 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                     "end_time": ("time", "Ends"), "location": ("text", "Where")},
     "counters": {"title": ("text", "Title"), "count": ("count", "Count"),
                  "today_count": ("count", "Today"), "total_count": ("count", "All time"),
-                 "payout": ("money", "Payout"), "presses": ("count", "Presses")},
+                 "payout": ("money", "Payout"), "paid_out": ("money", "Paid out"), "presses": ("count", "Presses")},
     "timers": {"title": ("text", "Title"), "today_seconds": ("duration", "Today"),
                "total_seconds": ("duration", "Total"), "earnings": ("money", "Earned"),
                "session_count": ("count", "Sessions")},
@@ -399,6 +399,9 @@ class Heading(_Block):
     #: a section that folds: a tap on the heading shows or hides the blocks
     #: after it, up to the next heading. "open" starts shown, "closed" folded.
     fold: Literal["", "open", "closed"] = ""
+    #: a smaller heading INSIDE a section ("Timers" under a folded "Archived"):
+    #: drawn smaller, and it does not end the fold it sits in
+    sub: bool = False
 
     @field_validator("text")
     @classmethod

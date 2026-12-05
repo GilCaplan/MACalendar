@@ -36,6 +36,9 @@ struct EventDetailView: View {
     @State private var scopeAsk: ScopeAsk?
     @State private var chosenSpan: SeriesScopeSheet.Span?
     @State private var seriesFirst: Date?
+    /// a new first day picked for the series (Gil, 2026-12-05: move where it starts, in the app)
+    @State private var startPick: Date?
+    @State private var askMoveStart = false
     @State private var seriesLast: Date?
     /// What may differ between the events of one series: the rest (the date,
     /// the repeat) belongs to each event or to the whole series.
@@ -226,6 +229,28 @@ struct EventDetailView: View {
                         && recurrenceEnd.isEmpty && !endDefaulted {
                         recurrenceEnd = RepeatHint.monthAfter(date)
                         endDefaulted = true
+                    }
+                }
+                // Where the series STARTS: earlier books the days its rhythm lands
+                // on, later removes the events before (db.move_series_start).
+                if !isNew && !isReadOnly && !event.recurrence.isEmpty, let first = seriesFirst {
+                    Section(header: Text("Series starts"),
+                            footer: Text("Move it earlier to add days on the same rhythm, or later to remove the events before it. The rest of the series stays as it is.")) {
+                        DatePicker("Starts", selection: Binding(get: { startPick ?? first }, set: { startPick = $0 }),
+                                   displayedComponents: .date)
+                            .accessibilityIdentifier("series-start-picker")
+                        if let pick = startPick, !Calendar.current.isDate(pick, inSameDayAs: first) {
+                            Button(pick < first ? "Start the series on this day" : "Remove the events before this day") {
+                                if pick < first { moveStart(pick) } else { askMoveStart = true }
+                            }
+                            .disabled(seriesBusy)
+                            .accessibilityIdentifier("series-start-move")
+                        }
+                    }
+                    .confirmationDialog("Remove the events of this series before that day?",
+                                        isPresented: $askMoveStart, titleVisibility: .visible) {
+                        Button("Remove them", role: .destructive) { if let pick = startPick { moveStart(pick) } }
+                        Button("Cancel", role: .cancel) {}
                     }
                 }
                 // The event body. This is where a planned session keeps the
@@ -511,6 +536,24 @@ struct EventDetailView: View {
                 let days = s.instances.compactMap { ISO8601DateFormatter.yyyyMMdd.date(from: $0.date) }
                 seriesFirst = days.min()
                 seriesLast = days.max()
+            }
+        }
+    }
+
+    /// Move where the series starts (PATCH /events/<id>/series, series_start).
+    private func moveStart(_ day: Date) {
+        seriesBusy = true
+        Task {
+            defer { seriesBusy = false }
+            do {
+                _ = try await api.updateSeries(id: event.id,
+                                               fields: ["series_start": ISO8601DateFormatter.yyyyMMdd.string(from: day)])
+                dismiss()
+                onDismiss?()
+            } catch APIError.offline, APIError.badURL {
+                errorMessage = "Moving where a series starts needs the server reachable; nothing was changed."
+            } catch {
+                errorMessage = (error as? APIError)?.serverSentence ?? "The series start couldn't be moved."
             }
         }
     }

@@ -43,7 +43,7 @@ _MERGED_READS: dict[str, Any] = {
 #: Methods whose FIRST argument is a row id: the row's owner answers them.
 _BY_ID_READ = {"get_event", "get_todo", "get_series_events", "linked_todo",
                "linked_todos", "linked_event"}
-_BY_ID_WRITE = {"update_event", "delete_event", "promote_to_series", "update_series",
+_BY_ID_WRITE = {"update_event", "delete_event", "promote_to_series", "update_series", "move_series_start",
                 "delete_series", "delete_series_from", "update_series_range",
                 "delete_series_range", "create_linked_todo",
                 "update_todo", "delete_todo", "toggle_todo_complete", "link_todo",
@@ -63,6 +63,7 @@ _BY_HAND = {
     "move_event": ("event", "changed", "arg"),
     "delete_event": ("event", "deleted", "arg"),
     "update_series": ("event", "changed", "arg"),
+    "move_series_start": ("event", "changed", "arg"),
     "update_series_range": ("event", "changed", "arg"),
     "delete_series": ("event", "deleted", "arg"),
     "delete_series_range": ("event", "deleted", "arg"),
@@ -167,7 +168,7 @@ class MergedCalendar:
                 action = "reopened" if before.get("completed") else "completed"
             row = before if action == "deleted" else (self._row(record_type, target) or before)
         words = activity.describe(record_type, row)
-        if name in ("update_series", "delete_series"):
+        if name in ("update_series", "delete_series", "move_series_start"):
             words += " (the whole series)"
         elif name in ("update_series_range", "delete_series_range") and len(args) >= 3:
             words += f" (from {activity.plain(args[1])} to {activity.plain(args[2])})"

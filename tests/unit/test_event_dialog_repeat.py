@@ -214,3 +214,34 @@ def test_badge_wording():
     assert series_badge({"series_id": 3, "recurrence": "weekly",
                          "recurrence_end": "2026-10-30"}, today=today) \
         == "Part of a weekly series · ends Fri 30 Oct"
+
+
+def test_a_series_start_moves_from_the_dialog(app, db):
+    """Gil, 2026-12-05: a series that starts in January, moved to start sooner,
+    in the app. The dialog shows where the series starts; a new date there is
+    sent as `series_start` and the database books the days before."""
+    sid = db.create_event_from_dict({
+        "title": "Work", "date": "2027-01-03", "start_time": "09:00", "end_time": "17:00",
+        "recurrence": "weekly", "recurrence_end": "2027-01-31"})
+    later = next(r for r in db.get_series_events(sid) if r["date"] == "2027-01-17")
+    dlg = EventDialog(event=db.get_event(later["id"]), db=db)
+    dlg.show()
+    starts = dlg.findChild(QDateEdit, "series_start")
+    assert starts is not None and starts.date() == QDate(2027, 1, 3)
+    assert "series_start" not in _save(dlg), "an untouched start is not sent"
+    dlg = EventDialog(event=db.get_event(later["id"]), db=db)
+    dlg.show()
+    starts = dlg.findChild(QDateEdit, "series_start")
+    starts.setFocus()
+    starts.setDate(QDate(2026, 12, 6))
+    data = _save(dlg)
+    assert data["series_start"] == "2026-12-06"
+    db.move_series_start(sid, data["series_start"])
+    assert db.get_series_events(sid)[0]["date"] == "2026-12-06"
+
+
+def test_a_one_off_has_no_series_start(app, db):
+    eid = db.create_event_from_dict({"title": "Once", "date": "2027-01-03",
+                                     "start_time": "09:00", "end_time": "10:00"})
+    dlg = EventDialog(event=db.get_event(eid), db=db)
+    assert dlg.findChild(QDateEdit, "series_start") is None

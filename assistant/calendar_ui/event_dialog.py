@@ -374,6 +374,27 @@ class EventDialog(QDialog):
         self._ends_label = QLabel("End repeat")
         form.addRow(self._ends_label, ends_row)
 
+        # Where the series STARTS (Gil, 2026-12-05: "work hours start in
+        # January, I want them from tomorrow on"). Only for a series that
+        # exists: earlier books the days its rhythm lands on, later removes
+        # the events before the date; everything else in it stays as it is.
+        self._series_first = ""
+        self._starts = None
+        sid = (self._event or {}).get("series_id")
+        if sid and (self._event or {}).get("recurrence") and self._db is not None:
+            rows = self._db.get_series_events(sid)
+            self._series_first = rows[0]["date"] if rows else ""
+        if self._series_first:
+            self._starts = QDateEdit()
+            self._starts.setObjectName("series_start")
+            self._starts.setCalendarPopup(True)
+            self._starts.setMinimumWidth(220)
+            self._starts.setDisplayFormat("dddd, MMMM d, yyyy")
+            self._starts.setDate(QDate.fromString(self._series_first, "yyyy-MM-dd"))
+            self._starts.setToolTip("Move it earlier to add days on the same rhythm, or later to "
+                                    "remove the events before it. The rest of the series stays as it is.")
+            form.addRow("Series starts", self._starts)
+
         # The hint says in words what the two controls will do, including the
         # two things nobody could guess: that the end date itself is booked,
         # and that the series skips Shabbat and yom tov.
@@ -696,5 +717,9 @@ class EventDialog(QDialog):
             self.event_data["id"] = self._event["id"]
             if self._event.get("series_id"):
                 self.event_data["series_id"] = self._event["series_id"]
+        if self._starts is not None:
+            start = self._starts.date().toString("yyyy-MM-dd")
+            if start != self._series_first:
+                self.event_data["series_start"] = start
 
         self.accept()

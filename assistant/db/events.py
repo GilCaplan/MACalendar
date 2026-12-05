@@ -13,7 +13,7 @@ from assistant.db.common import _memory_feedback, _utcnow_iso
 from assistant.db.like import LIKE_ESCAPE, like_pattern
 from assistant.db.observance import _skip_for_observance, _skip_user_day
 from assistant.db.schema import TWO_WAY_SOURCES
-from assistant.db.series import _next_date, _SeriesSeed
+from assistant.db.series import _next_date, _SeriesSeed, dates_before
 
 logger = logging.getLogger(__name__)
 
@@ -726,6 +726,64 @@ class EventsMixin:
                         # pointing at an instance that was just rebuilt away
                         conn.execute("UPDATE todos SET linked_event_id = NULL WHERE id = ?",
                                      (todo_id,))
+
+    def move_series_start(self, series_id: int, new_start: str) -> dict:
+        """Move where a series STARTS, keeping the rest of it (Gil, 2026-12-05:
+        "work hours start in January, I want them from tomorrow on", done in
+        the app, for any series).
+
+        Later: the events before `new_start` go. Earlier: the days from
+        `new_start` up to the first event that the series' rhythm lands on are
+        added, as copies of its first event, skipping Shabbat and yom tov the
+        way the series itself was built. Every event already in the series
+        stays as it is, edited or moved ones included: nothing is rebuilt.
+        Returns {"series_id", "added", "removed"}; a later start can re-root
+        the series, so its id may change. ValueError for a date that is not
+        one, a one-off, or a start after the series' last event."""
+        try:
+            start = datetime.date.fromisoformat(str(new_start))
+        except ValueError as err:
+            raise ValueError("the start must be a date, YYYY-MM-DD") from err
+        rows = self.get_series_events(series_id)
+        if not rows or not rows[0].get("recurrence"):
+            raise ValueError("this event does not repeat")
+        first = rows[0]
+        first_day = datetime.date.fromisoformat(first["date"])
+        if start.isoformat() > rows[-1]["date"]:
+            raise ValueError("the start is after the series' last event")
+        added = removed = 0
+        with self._conn() as conn:
+            if start > first_day:
+                gone = [r["id"] for r in rows if r["date"] < start.isoformat()]
+                conn.executemany("DELETE FROM events WHERE id = ?", [(i,) for i in gone])
+                removed = len(gone)
+                if series_id in gone:          # the root went: the earliest left is the root now
+                    root = next(r["id"] for r in rows if r["id"] not in set(gone))
+                    conn.execute("UPDATE events SET series_id = ? WHERE series_id = ? OR id = ?",
+                                 (root, series_id, root))
+                    series_id = root
+            else:
+                seed = _SeriesSeed(first)
+                anchored = _skip_for_observance(first_day, seed.start_time, seed.title,
+                                                seed.description, user_days=False)
+                now, stamp = datetime.datetime.now().isoformat(), _utcnow_iso()
+                for day in dates_before(first_day, start, first["recurrence"], seed.recur_days):
+                    if (_skip_for_observance(day, seed.start_time, seed.title, seed.description)
+                            if not anchored else _skip_user_day(day)):
+                        continue
+                    conn.execute(
+                        "INSERT INTO events (title, date, start_time, end_time, attendees, location,"
+                        " description, color, created_at, updated_at, series_id, recurrence,"
+                        " recurrence_end, recur_days, category, reminder_minutes)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (first["title"], day.isoformat(), first["start_time"], first["end_time"],
+                         first.get("attendees") or "", first.get("location") or "",
+                         first.get("description") or "", first.get("color") or "", now, stamp,
+                         series_id, first["recurrence"], first.get("recurrence_end") or "",
+                         first.get("recur_days") or "", first.get("category") or "",
+                         first.get("reminder_minutes")))
+                    added += 1
+        return {"series_id": series_id, "added": added, "removed": removed}
 
     # ------------------------------------------------------------------
     # Delete
