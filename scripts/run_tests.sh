@@ -4,6 +4,7 @@
 #
 #   scripts/run_tests.sh -v          # extra args go to every pytest call
 #   PYTHON=./.venv/bin/python scripts/run_tests.sh
+#   SHARD=2/4 scripts/run_tests.sh   # one quarter of it: CI runs 4 at once
 #
 # Why the Qt files are split out (2026-10-06, TASKS 53 recurring): CI
 # segfaulted intermittently — runs 105-158, about one main run in twelve —
@@ -20,14 +21,27 @@ set -u
 cd "$(dirname "$0")/.."
 PY="${PYTHON:-python}"
 
-QT_FILES=()
-while IFS= read -r f; do QT_FILES+=("$f"); done < <(grep -l "PyQt6" tests/unit/test_*.py | sort)
+ALL_QT=()
+while IFS= read -r f; do ALL_QT+=("$f"); done < <(grep -l "PyQt6" tests/unit/test_*.py | sort)
 
 ignores=()
-for f in "${QT_FILES[@]}"; do ignores+=("--ignore=$f"); done
+for f in "${ALL_QT[@]}"; do ignores+=("--ignore=$f"); done
+
+# SHARD=i/N: the one-process part takes every N-th test (tests/conftest.py,
+# MACALENDAR_SHARD) and the Qt files are dealt out one by one, so N machines
+# together run every test exactly once.
+SHARD="${SHARD:-}"
+QT_FILES=("${ALL_QT[@]}")
+if [ -n "$SHARD" ]; then
+    i="${SHARD%/*}"; n="${SHARD#*/}"
+    QT_FILES=()
+    for k in "${!ALL_QT[@]}"; do
+        if [ $((k % n)) -eq $((i - 1)) ]; then QT_FILES+=("${ALL_QT[$k]}"); fi
+    done
+fi
 
 status=0
-"$PY" -m pytest tests/ "${ignores[@]}" "$@" || status=$?
+MACALENDAR_SHARD="$SHARD" "$PY" -m pytest tests/ "${ignores[@]}" "$@" || status=$?
 
 failed=()
 for f in "${QT_FILES[@]}"; do

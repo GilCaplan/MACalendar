@@ -698,3 +698,31 @@ def fresh_calendar(tmp_path, monkeypatch):
     monkeypatch.setattr(db_module, "_db_instance", db)
     monkeypatch.setattr(users, "current", lambda: None)
     return db
+
+
+def _shard() -> tuple[int, int] | None:
+    """`MACALENDAR_SHARD=i/N`: this process runs every N-th test, starting at
+    the i-th (1-based). CI splits the suite over N machines this way
+    (scripts/run_tests.sh); unset, everything runs."""
+    # popped, not read: a test that runs pytest in a subprocess must get all of it
+    raw = _os.environ.pop("MACALENDAR_SHARD", "").strip()
+    if not raw:
+        return None
+    i, n = (int(x) for x in raw.split("/"))
+    if not 1 <= i <= n:
+        raise ValueError(f"MACALENDAR_SHARD={raw!r}: want i/N with 1 <= i <= N")
+    return i, n
+
+
+def pytest_collection_modifyitems(config, items):
+    # Round-robin over the collected order, not whole files: a slow file's
+    # tests are spread over every machine instead of landing on one.
+    shard = _shard()
+    if shard is None:
+        return
+    i, n = shard
+    keep = [it for k, it in enumerate(items) if k % n == i - 1]
+    drop = [it for k, it in enumerate(items) if k % n != i - 1]
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+    items[:] = keep
