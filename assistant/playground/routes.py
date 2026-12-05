@@ -57,6 +57,13 @@ from assistant.playground.spec import (
     check_row,
 )
 
+#: what a task's steps are, said by an "i" beside them on every device
+STEPS_INFO = ("Steps break a task into smaller parts. Tick each one as you finish it; the task "
+              "shows how many are done, like \"2/3 done\". Add a step by typing it at the bottom "
+              "and pressing Enter (Return on the phone). Rename one with its pencil, remove it "
+              "with its x. Steps stay with the task when it moves between lists or goes on the "
+              "calendar, and are deleted with it.")
+
 
 def _err(msg: str, code: int = 400):
     return jsonify({"error": msg, "code": code}), code
@@ -581,7 +588,10 @@ def _detail(db, source: str, item_id, name: str) -> dict:
         rows = [{"id": f"{item_id}.{x['id']}", "title": str(x.get("title") or ""),
                  "done": "Done" if x.get("completed") else "", "settings": {"title": str(x.get("title") or "")}}
                 for x in db.get_subtasks(item_id)]
+        # drawn as a checklist, with what steps are for (Gil, 2026-12-05: "looks awkward")
         return {"label": label, "rows": rows[:500], "currency": "", **_row_meta(source, name),
+                "checklist": True, "info": STEPS_INFO,
+                "done_count": sum(1 for r in rows if r["done"]),
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "todos":                    # the events it may link to, soonest first
         today = datetime.date.today()

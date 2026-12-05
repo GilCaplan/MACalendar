@@ -45,6 +45,15 @@ def described(name: str, label: str) -> type:
     return Described
 
 
+def _gone(widget) -> bool:
+    """A widget whose C++ side was deleted (a redraw retired it)."""
+    from PyQt6 import sip
+    try:
+        return sip.isdeleted(widget)
+    except TypeError:
+        return True
+
+
 class TabPanel(FeaturePanel):
     _loaded = pyqtSignal(object, str)          # (view or None, error sentence)
 
@@ -187,10 +196,20 @@ class TabPanel(FeaturePanel):
         """Today / General: a button per option with how many items its blocks
         hold; one option's blocks shown at a time (kept across redraws)."""
         from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+
+        from assistant.calendar_ui import styles
         row = QWidget()
+        row.setObjectName("pg_switch")
+        # one control, the picked side filled (Gil, 2026-12-05: "looks awkward")
+        row.setStyleSheet(
+            "QWidget#pg_switch { background: rgba(128,128,128,0.14); border-radius: 10px; }"
+            " QWidget#pg_switch QPushButton { border: none; background: transparent; border-radius: 8px;"
+            " padding: 4px 10px; font-weight: 600; color: palette(mid); }"
+            f" QWidget#pg_switch QPushButton:checked {{ background: {styles.BLUE};"
+            f" color: {styles.on_color(styles.BLUE)}; }}")
         lay = QHBoxLayout(row)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
+        lay.setContentsMargins(3, 3, 3, 3)
+        lay.setSpacing(3)
         self._switch_pick.setdefault(key, 0)
         buttons = []
         for n, o in enumerate(spec.get("options") or []):
@@ -340,6 +359,10 @@ class TabPanel(FeaturePanel):
         if is_long(tab):                       # a day's reading ends with the way back up
             top = QPushButton("Back to top")
             top.setObjectName("pg_back_to_top")
-            top.clicked.connect(lambda _=False: self._scroll.verticalScrollBar().setValue(0))
+            bar = self._scroll.verticalScrollBar()
+            top.clicked.connect(lambda _=False: bar.setValue(0))
             self._lay.addWidget(top)
+            # ...only when there is a way down to come back from (Tasks drew it under three rows)
+            top.setVisible(bar.maximum() > 0)
+            bar.rangeChanged.connect(lambda _lo, hi, b=top: b.setVisible(hi > 0) if not _gone(b) else None)
         self._lay.addStretch(1)

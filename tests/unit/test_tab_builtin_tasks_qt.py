@@ -208,8 +208,11 @@ def test_a_tasks_steps_and_files_by_clicking(qapp, fresh_calendar, tmp_path, mon
     assert "0/1 done" in [w.text() for w in cards.findChildren(QLabel)]
 
     dlg = _detail(cards, "pg_card_detail_subtasks")
-    click([w for w in dlg.findChildren(QPushButton, "pg_detail_subtask.toggle") if w.isVisibleTo(dlg)][0])
-    assert [w.text() for w in dlg.findChildren(QLabel, "pg_detail_done") if w.isVisibleTo(dlg)] == ["Done"]
+    # steps are a checklist now (2026-12-05): the tick, then "1 of 1 done" and the step crossed out
+    from PyQt6.QtWidgets import QToolButton
+    click([w for w in dlg.findChildren(QToolButton, "pg_step_tick") if w.isVisibleTo(dlg)][0])
+    assert dlg.findChild(QLabel, "pg_steps_count").text() == "1 of 1 done"
+    assert [w.font().strikeOut() for w in dlg.findChildren(QLabel, "pg_step_title") if w.isVisibleTo(dlg)] == [True]
     dlg.close()
 
     cards = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")
