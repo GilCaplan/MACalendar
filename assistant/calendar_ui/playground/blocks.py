@@ -68,6 +68,8 @@ class Ctx:
     #: `search_face(image, name, sources=, period=, k=)` and `photo_thumb(id)`: Photo Finder's
     #: two fixed routes for a picture sent and a thumbnail read (TabClient); raise TabError
     search_face: Callable[..., dict] | None = None
+    #: `search_job(id)`: a picture search started with job=True, its steps so far (TabClient)
+    search_job: Callable[[str], dict] | None = None
     photo_thumb: Callable[[str], bytes] | None = None
     #: `face_crop(face_id)`: one found face's crop, for a Who is this? card (TabClient)
     face_crop: Callable[[str], bytes] | None = None
@@ -93,7 +95,7 @@ class Ctx:
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
                    ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
                    library_search=self.library_search, search_face=self.search_face,
-                   photo_thumb=self.photo_thumb, face_crop=self.face_crop, photo_full=self.photo_full,
+                   search_job=self.search_job, photo_thumb=self.photo_thumb, face_crop=self.face_crop, photo_full=self.photo_full,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
 
@@ -1038,17 +1040,18 @@ class PhotoSearch(BlockView):
         k = self.k_box.value()
         if self.picture is not None and self.ctx.search_face is not None:
             image, name, obj, points = self.picture
+            live = self.ctx.search_job is not None
             try:
                 got = self.ctx.search_face(image, name, sources=[], period="all", k=k, object=obj,
-                                           points=points, request=words, show_all=self.show_all)
+                                           points=points, request=words, show_all=self.show_all,
+                                           **({"job": True} if live else {}))
             except TabError as e:
                 self.note.setText(str(e))
                 return
-            self.show_results({"results": [{**p, "why": {"when": str(p.get("taken") or "")[:10],
-                                                          "matched_text": [p.get("match", "")]}}
-                                           for p in got.get("photos") or []],
-                               "ask": got.get("ask"), "note": "", "hidden": got.get("hidden", 0),
-                               "steps": got.get("steps") or []})
+            if live and got.get("job"):
+                self._follow(str(got["job"]))           # its steps shown as they happen
+                return
+            self._picture_results(got)
             return
         if not words or self.ctx.ask is None:
             return
@@ -1056,6 +1059,51 @@ class PhotoSearch(BlockView):
                            None)
         if got is not None:
             self.show_results(got)
+
+    #: how often a running search is asked how far it got
+    POLL_MS = 300
+
+    def _follow(self, job: str):
+        """A search running on the hub: its steps drawn as they happen (Gil,
+        2026-12-05: "show progress of search at each step"), the photos at the end."""
+        from PyQt6.QtCore import QTimer
+        _drop(self.grid)
+        self.note.setText("Searching...")
+        self.steps.setText("")
+        self.steps.setVisible(True)
+        old = getattr(self, "_poll", None)
+        if old is not None:
+            old.stop()
+        self._poll = QTimer(self)
+        self._poll.setInterval(self.POLL_MS)
+        self._poll.timeout.connect(lambda j=job: self._poll_once(j))
+        self._poll.start()
+
+    def _poll_once(self, job: str):
+        from assistant.playground.client import TabError
+        try:
+            got = self.ctx.search_job(job)
+        except TabError as e:
+            self._poll.stop()
+            self.note.setText(str(e))
+            return
+        steps = [str(x) for x in got.get("steps") or []]
+        self.steps.setText("\n".join(steps))
+        if not got.get("done"):
+            return
+        self._poll.stop()
+        result = got.get("result") or {}
+        if int(got.get("status") or 200) >= 400:
+            self.note.setText(str(result.get("error") or "The search could not finish."))
+            return
+        self._picture_results(result)
+
+    def _picture_results(self, got: dict):
+        self.show_results({"results": [{**p, "why": {"when": str(p.get("taken") or "")[:10],
+                                                      "matched_text": [p.get("match", "")]}}
+                                       for p in got.get("photos") or []],
+                           "ask": got.get("ask"), "note": "", "hidden": got.get("hidden", 0),
+                           "steps": got.get("steps") or []})
 
     def _search_all(self):
         """This one search again, with the hidden photos shown."""

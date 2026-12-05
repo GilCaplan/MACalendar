@@ -21,6 +21,7 @@
 | `POST /photos/search` | `{request}` or `{filter}`, `k?`: the best K with why each matched, and the filter used (to correct it); a name not among the people you named comes back as `ask`, never guessed |
 | `POST /photos/search/object` | a picture (`image`, multipart), `request?` (words that narrow it: a time, a place, a person), `points?` (JSON list of [x, y], 0..1: the line circled round the object; none = the whole picture), `sources?`, `period?`/`since?`/`until?`, `k?`: the photos with that object, best first, each "same object" (RANSAC agrees) or "similar"; the picture is never stored |
 | `POST /photos/search/face` | a picture (`image`, multipart), `request?` (words that narrow it), `points?` (a line drawn round the person: which face) and `sources?` (ids, commas), `period?` (week, month, year, all) or `since?`/`until?`, `k?` (10): the photos with that face, best first, each "same person" or "possibly"; the picture is never stored |
+| `GET /photos/search/jobs/<id>` | a picture search sent with `job=1`: its steps so far, and when done its `status` and `result` (the asker's own only) |
 
 Error messages are fixed text and never echo what was sent.
 """
@@ -169,46 +170,81 @@ def thumb(photo_id: str):
 @blueprint.post("/photos/search/face")
 def search_face():
     """The photos with the face in the picture sent, in the folders and span
-    picked. The picture is read in memory and dropped."""
-    from assistant.photos import face_search
+    picked. The picture is read in memory and dropped. `job=1`: answered at
+    once with a job whose steps are read while it runs (`jobs.py`)."""
     f = request.files.get("image")
     if f is None:
         return _bad("Send a picture with a face in it.")
-    data = f.read(64 * 1024 * 1024 + 1)
+    data, form = f.read(64 * 1024 * 1024 + 1), dict(request.form)
+    return _run(lambda emit: _face_work(data, form, emit), form)
+
+
+def _run(work, form: dict):
+    """The work now (its answer), or as a job (its id) when the form asks."""
+    from assistant.photos import jobs
+    if str(form.get("job") or "") in ("1", "true"):
+        return jsonify({"job": jobs.start(work)}), 202
+    status, payload = work(lambda _text: None)
+    return jsonify(payload), status
+
+
+@blueprint.get("/photos/search/jobs/<job_id>")
+def search_job(job_id: str):
+    """A picture search's steps so far, and at the end its answer (`result`, `status`)."""
+    from assistant.photos import jobs
+    got = jobs.get(job_id[:64])
+    if got is None:
+        return _bad("No such search.", 404)
+    return jsonify(got)
+
+
+def _fail(msg: str, code: int = 400):
+    return code, {"error": msg, "code": code}
+
+
+def _face_work(data: bytes, form: dict, emit):
+    from assistant.photos import face_search
     store = PhotoStore()
     known = {s["id"] for s in store.sources()}
-    picked = [x for x in str(request.form.get("sources") or "").split(",") if x]
+    picked = [x for x in str(form.get("sources") or "").split(",") if x]
     if any(x not in known for x in picked):
-        return _bad("No such source.")
-    k = request.form.get("k", "10")
+        return _fail("No such source.")
+    k = form.get("k", "10")
+    if str(form.get("request") or "").strip():
+        emit("Reading your words...")
     try:
-        allowed, read, unknown, note = _words_narrow(store, request.form.get("request"))
+        allowed, read, unknown, note = _words_narrow(store, form.get("request"))
     except query.FilterError as e:
-        return _bad(str(e))
+        return _fail(str(e))
     if unknown:
-        return jsonify({"photos": [], "filter": read, "ask": {"unknown_people": unknown}})
+        return 200, {"photos": [], "filter": read, "ask": {"unknown_people": unknown}}
+    if read:
+        emit(_read_words(read, allowed, matched_none=bool(note)))
     try:
-        first, last = face_search.span(str(request.form.get("period") or ""), str(request.form.get("since") or ""),
-                                       str(request.form.get("until") or ""))
-        raw_points = str(request.form.get("points") or "")
+        first, last = face_search.span(str(form.get("period") or ""), str(form.get("since") or ""),
+                                       str(form.get("until") or ""))
+        raw_points = str(form.get("points") or "")
         try:
             points = json.loads(raw_points) if raw_points else None
         except ValueError:
-            return _bad("points must be a list of [x, y].")
+            return _fail("points must be a list of [x, y].")
+        emit("Finding the face in your picture...")
         vec = face_search.query_face(data, points if isinstance(points, list) else None)
+        emit("Found it. Comparing it with every face in your photos...")
         want = int(k) if str(k).isdigit() else 0
         got = face_search.search(store, vec, sources=picked, first=first, last=last,
                                  k=_more(want) if 1 <= want <= face_search.MAX_K else want, allowed=allowed,
                                  exclude_hash=face_search.query_hash(data))
     except face_search.FaceSearchError as e:
-        return _bad(str(e))
+        return _fail(str(e))
+    emit(f"Compared it with {got.get('faces_compared', 0):,} faces. Putting the best first...")
     got["filter"] = read
-    got["photos"], got["hidden"] = _hide(store, got["photos"], request.form.get("show_all"))
+    got["photos"], got["hidden"] = _hide(store, got["photos"], form.get("show_all"))
     got["photos"] = got["photos"][:want]
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
     got["steps"] = _steps(got, read, allowed, note, "face")
-    return jsonify(got)
+    return 200, got
 
 
 @blueprint.post("/photos/search")
@@ -395,48 +431,57 @@ def _steps(got: dict, read, allowed, note: str, what: str) -> list[str]:
 
 @blueprint.post("/photos/search/object")
 def search_object():
-    """The photos with the object circled in the picture sent. Read in memory and dropped."""
-    import json as _json
-
-    from assistant.photos import face_search, objects
+    """The photos with the object circled in the picture sent. Read in memory and
+    dropped. `job=1`: answered at once with a job whose steps are read while it runs."""
     f = request.files.get("image")
     if f is None:
         return _bad("Send a picture of the object.")
-    data = f.read(64 * 1024 * 1024 + 1)
+    data, form = f.read(64 * 1024 * 1024 + 1), dict(request.form)
+    return _run(lambda emit: _object_work(data, form, emit), form)
+
+
+def _object_work(data: bytes, form: dict, emit):
+    from assistant.photos import face_search, objects
     store = PhotoStore()
     known = {s["id"] for s in store.sources()}
-    picked = [x for x in str(request.form.get("sources") or "").split(",") if x]
+    picked = [x for x in str(form.get("sources") or "").split(",") if x]
     if any(x not in known for x in picked):
-        return _bad("No such source.")
-    raw = str(request.form.get("points") or "")
+        return _fail("No such source.")
+    raw = str(form.get("points") or "")
     try:
-        points = _json.loads(raw) if raw else None
+        points = json.loads(raw) if raw else None
     except ValueError:
-        return _bad("points must be a list of [x, y].")
+        return _fail("points must be a list of [x, y].")
     if points is not None and not isinstance(points, list):
-        return _bad("points must be a list of [x, y].")
-    k = request.form.get("k", "10")
+        return _fail("points must be a list of [x, y].")
+    k = form.get("k", "10")
+    if str(form.get("request") or "").strip():
+        emit("Reading your words...")
     try:
-        allowed, read, unknown, note = _words_narrow(store, request.form.get("request"))
+        allowed, read, unknown, note = _words_narrow(store, form.get("request"))
     except query.FilterError as e:
-        return _bad(str(e))
+        return _fail(str(e))
     if unknown:
-        return jsonify({"photos": [], "filter": read, "ask": {"unknown_people": unknown}})
+        return 200, {"photos": [], "filter": read, "ask": {"unknown_people": unknown}}
+    if read:
+        emit(_read_words(read, allowed, matched_none=bool(note)))
     try:
-        first, last = face_search.span(str(request.form.get("period") or ""), str(request.form.get("since") or ""),
-                                       str(request.form.get("until") or ""))
+        first, last = face_search.span(str(form.get("period") or ""), str(form.get("since") or ""),
+                                       str(form.get("until") or ""))
         want = int(k) if str(k).isdigit() else 0
+        emit("Looking for " + ("what you circled" if points else "what is in your picture")
+             + " in your photos, then checking the closest ones point by point...")
         got = objects.search(store, data, points, sources=picked, first=first, last=last,
                              k=_more(want) if 1 <= want <= objects.MAX_K else want, allowed=allowed)
     except (face_search.FaceSearchError, objects.ObjectSearchError) as e:
-        return _bad(str(e))
+        return _fail(str(e))
     got["filter"] = read
-    got["photos"], got["hidden"] = _hide(store, got["photos"], request.form.get("show_all"))
+    got["photos"], got["hidden"] = _hide(store, got["photos"], form.get("show_all"))
     got["photos"] = got["photos"][:want]
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
     got["steps"] = _steps(got, read, allowed, note, "object")
-    return jsonify(got)
+    return 200, got
 
 
 @blueprint.get("/photos/people")

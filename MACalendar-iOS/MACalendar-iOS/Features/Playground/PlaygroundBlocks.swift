@@ -3044,8 +3044,10 @@ struct PlayPhotoSearch: View {
                 if let picture {
                     let raw = try await api.searchByPicture(image: picture.data, object: picture.object,
                                                             points: picture.points, sources: [], period: "all",
-                                                            k: k, request: request, showAll: showAll)
-                    got = try JSONDecoder().decode(PlayValue.self, from: raw)
+                                                            k: k, request: request, showAll: showAll, job: true)
+                    let started = try JSONDecoder().decode(PlayValue.self, from: raw)
+                    // the hub runs it as a job: its steps are shown as they happen (Gil, 2026-12-05)
+                    got = started["job"].string.isEmpty ? started : try await follow(started["job"].string)
                 } else {
                     guard let answer = await ctx.ask("photo.search", ["request": request, "k": k, "show_all": showAll],
                                                      nil, false) else {
@@ -3064,6 +3066,27 @@ struct PlayPhotoSearch: View {
                 }
             }
         }
+    }
+
+    /// A picture search running on the hub: its steps drawn as they come, the answer at the end.
+    private func follow(_ job: String) async throws -> PlayValue {
+        steps = []
+        results = []
+        note = "Searching..."
+        let path = "/photos/search/jobs/" + (job.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? job)
+        for _ in 0..<600 {                                 // three minutes at most
+            let got = try JSONDecoder().decode(PlayValue.self, from: try await api.request(path, timeout: 20))
+            steps = got["steps"].array.map(\.string)
+            if got["done"].bool {
+                if Int(got["status"].number ?? 200) >= 400 {
+                    throw APIError.serverError(String(data: (try? JSONEncoder().encode(got["result"])) ?? Data(),
+                                                      encoding: .utf8) ?? "")
+                }
+                return got["result"]
+            }
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+        throw URLError(.timedOut)
     }
 
     private func show(_ got: PlayValue, picture: Bool) {

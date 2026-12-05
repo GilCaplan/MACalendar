@@ -2410,7 +2410,7 @@ extension APIClient {
     /// by `points` (0..1 of the width and height; nil = the whole picture).
     func searchByPicture(image: Data, object: Bool, points: [[Double]]?, sources: [String],
                          period: String, k: Int, request words: String = "",
-                         showAll: Bool = false) async throws -> Data {
+                         showAll: Bool = false, job: Bool = false) async throws -> Data {
         let route = object ? "/photos/search/object" : "/photos/search/face"
         guard !base.isEmpty, let url = URL(string: base + route) else { throw APIError.badURL }
         var req = URLRequest(url: url, timeoutInterval: 120)
@@ -2422,6 +2422,7 @@ extension APIClient {
         var fields = [("sources", sources.joined(separator: ",")), ("period", period), ("k", String(k))]
         if !words.isEmpty { fields.append(("request", String(words.prefix(300)))) }   // words that narrow it
         if showAll { fields.append(("show_all", "1")) }                                // hidden ones too, this once
+        if job { fields.append(("job", "1")) }               // answered at once; its steps read while it runs
         if let points, let json = try? JSONSerialization.data(withJSONObject: points),
            let text = String(data: json, encoding: .utf8) {
             fields.append(("points", text))
