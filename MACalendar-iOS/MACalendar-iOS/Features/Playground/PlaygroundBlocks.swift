@@ -1084,6 +1084,28 @@ enum PlayFormat {
         return left < 0 ? .red : left == 0 ? .orange : left <= 7 ? .blue : nil
     }
 
+    /// a due day as people say it (the Mac's `due_words`): Today, Tomorrow,
+    /// Yesterday, a weekday this week, else "Mon 14 Dec" (+ year if not this one)
+    static func dueWords(_ day: String, now: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: String(day.prefix(10))) else { return day }
+        let cal = Calendar.current
+        let left = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 99
+        switch left {
+        case -1: return "Yesterday"
+        case 0: return "Today"
+        case 1: return "Tomorrow"
+        case 2..<7:
+            f.dateFormat = "EEEE"
+            return f.string(from: d)
+        default:
+            f.dateFormat = cal.component(.year, from: d) == cal.component(.year, from: now) ? "EEE d MMM" : "EEE d MMM yyyy"
+            return f.string(from: d)
+        }
+    }
+
     /// an item's colour, #rrggbb only (anything else draws no colour)
     static func colour(_ hex: String) -> Color? {
         hex.range(of: #"^#[0-9a-fA-F]{6}$"#, options: .regularExpression) == nil ? nil : Color(hex: hex)
@@ -1110,6 +1132,8 @@ enum PlayFormat {
         case "time":
             let t = v.string
             return t.count >= 16 ? String(t.dropFirst(11).prefix(5)) : t
+        case "due":
+            return dueWords(v.string, now: now)
         default:
             return v.string
         }
@@ -1610,8 +1634,69 @@ struct PlayDetailSheet: View {
     @State private var changed = false
     @State private var pickingFile = false
     @State private var preview: URL?
+    /// the next step typed at the bottom of a checklist
+    @State private var newStep = ""
 
     private var shown: PlayValue { data ?? detail.data }
+
+    /// A task's steps as a checklist (Gil, 2026-12-05: "looks awkward"): how many
+    /// are done with an "i", a tick and the step per row (swipe to rename or
+    /// remove), and a line to type the next one (the Mac's DetailDialog._fill_checklist).
+    @ViewBuilder
+    private func checklist(_ rows: [PlayValue], _ acts: [String]) -> some View {
+        let toggle = acts.first { $0.hasSuffix(".toggle") } ?? ""
+        let delete = acts.first { $0.hasSuffix(".delete") } ?? ""
+        let done = Int(shown["done_count"].number ?? 0)
+        HStack {
+            Text(verbatim: rows.isEmpty ? "No steps yet" : "\(done) of \(rows.count) done")
+                .font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
+                .accessibilityIdentifier("pg-steps-count")
+            Spacer()
+            if !shown["info"].string.isEmpty { InfoTip(shown["info"].string).accessibilityIdentifier("pg-steps-info") }
+        }
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+            let ticked = !r["done"].string.isEmpty
+            HStack(spacing: 10) {
+                if !toggle.isEmpty {
+                    Button { run(toggle, [:], r["id"].string) } label: {
+                        Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
+                            .font(.title3).foregroundColor(ticked ? .green : .accentColor)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(ticked ? "Mark not done" : "Tick done")
+                    .accessibilityIdentifier("pg-step-tick")
+                }
+                Text(verbatim: r["title"].string)
+                    .strikethrough(ticked)
+                    .foregroundColor(ticked ? .secondary : .primary)
+            }
+            .swipeActions {
+                if !delete.isEmpty {
+                    Button("Remove", role: .destructive) { deleting = r }
+                }
+                if !shown["edit"].isNull {
+                    Button("Rename") {
+                        form = PlayRowForm(title: "Rename", fields: shown["edit"]["fields"].array,
+                                           start: r["settings"]) { v in
+                            run(shown["edit"]["save"].string, v, r["id"].string)
+                        }
+                    }
+                }
+            }
+        }
+        if !shown["add"].isNull {
+            let key = shown["add"]["inputs"].array.first?["key"].string ?? "title"
+            TextField("Add a step", text: $newStep)
+                .submitLabel(.done)
+                .onSubmit {
+                    let text = newStep.trimmingCharacters(in: .whitespaces)
+                    guard !text.isEmpty else { return }
+                    run(shown["add"]["action"].string, [key: text], detail.item)
+                    newStep = ""
+                }
+                .accessibilityIdentifier("pg-step-new")
+        }
+    }
 
     private func run(_ action: String, _ values: [String: Any], _ rowId: String) {
         guard let ctx else { return }
@@ -1647,6 +1732,9 @@ struct PlayDetailSheet: View {
         let acts = shown["row_actions"].array.map(\.string)
         StackNavigation {
             List {
+                if shown["checklist"].bool {
+                    checklist(rows, acts)
+                } else {
                 if !shown["add"].isNull && takesFile {
                     Button("Add a file") { pickingFile = true }
                         .accessibilityIdentifier("pg-detail-add")
@@ -1697,6 +1785,7 @@ struct PlayDetailSheet: View {
                             .font(.caption)
                         }
                     }
+                }
                 }
             }
             .navigationTitle(detail.title + ": " + shown["label"].string)

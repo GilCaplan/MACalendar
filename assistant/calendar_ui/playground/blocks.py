@@ -485,10 +485,15 @@ class Create(BlockView):
         options = [o for o in self.data.get("options") or [] if isinstance(o, dict) and o.get("action")]
         self.btn = QToolButton()
         self.btn.setObjectName("pg_create")
-        self.btn.setStyleSheet("QToolButton { padding: 6px 14px; font-weight: 600; }")
+        # the screen's one main action, in the theme's colour (as the phone's Add task)
+        self.btn.setStyleSheet(f"QToolButton {{ padding: 7px 16px; font-weight: 700; border: none; "
+                               f"border-radius: 16px; background: {_styles.BLUE}; "
+                               f"color: {_styles.on_color(_styles.BLUE)}; }}"
+                               f" QToolButton:hover {{ background: {_styles.BLUE_HOVER}; }}"
+                               " QToolButton::menu-indicator { image: none; width: 0px; }")
         if len(options) == 1:
             # one kind (Add task): the button opens its form, no menu to pick from first
-            self.btn.setText(str(self.spec.get("submit") or "New"))
+            self.btn.setText("+  " + str(self.spec.get("submit") or "New"))
             self.btn.clicked.connect(lambda _=False, o=options[0]: self.open(o))
         else:
             self.btn.setText(f"{self.spec.get('submit') or 'New'}  ▾")
@@ -1803,7 +1808,27 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
         return str(int(n)) if n.is_integer() else str(n)
     if kind == "time":
         return str(v or "")[11:16]
+    if kind == "due":
+        return due_words(str(v or ""))
     return "" if v is None else str(v)
+
+
+def due_words(day: str, today=None) -> str:
+    """A due day as people say it: Today, Tomorrow, Yesterday, a weekday this
+    week, else "Mon 14 Dec" (the year only when it is not this one). The chip
+    read "2026-12-07" (Gil, 2026-12-05)."""
+    import datetime as _dt
+    try:
+        d = _dt.date.fromisoformat(day[:10])
+    except ValueError:
+        return day
+    today = today or _dt.date.today()
+    left = (d - today).days
+    if left in (-1, 0, 1):
+        return {-1: "Yesterday", 0: "Today", 1: "Tomorrow"}[left]
+    if 1 < left < 7:
+        return d.strftime("%A")
+    return f"{d:%a} {d.day} {d:%b}" + ("" if d.year == today.year else f" {d.year}")
 
 
 #: a card's button text per item action (a running timer's says Stop)
@@ -2053,7 +2078,9 @@ class Cards(BlockView):
             if self.spec.get("compact") and not accent:
                 # a compact list (Tasks) wears the theme's colour softly (Gil: "add some more color")
                 tint = f" background: {_soft(_styles.BLUE, 0.10)}; border-color: {_soft(_styles.BLUE, 0.35)};"
-            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent}{tint} }}")
+            # a label inside a card wears the card's colour, not the app's dark box (Gil, 2026-12-05)
+            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent}{tint} }}"
+                               " QFrame#pg_card QLabel { background: transparent; }")
             v = QVBoxLayout(card)
             title = plain(item.get("title") or "")
             title.setStyleSheet("font-weight: 700;")
@@ -2165,7 +2192,8 @@ class Cards(BlockView):
             done = bool(item.get("completed"))
             t.setText("✓" if done else "○")
             t.setToolTip("Mark open" if done else "Tick done")
-            t.setStyleSheet(f"QToolButton {{ border: none; font-size: 18px; color: {_styles.BLUE}; }}")
+            t.setStyleSheet(f"QToolButton {{ border: none; background: transparent; font-size: 20px; "
+                            f"color: {_styles.BLUE}; padding: 0 4px; }}")
             t.clicked.connect(tick[2])
             line.addWidget(t)
         text = QVBoxLayout()
@@ -2192,7 +2220,14 @@ class Cards(BlockView):
         line.addLayout(text, 1)
         rest = [b for b in buttons if b is not tick]
         if rest:
-            line.addWidget(self._more_button("⋯", rest))
+            more = self._more_button("⋯", rest)
+            more.setMinimumSize(36, 30)
+            more.setToolTip("More: steps, files, move, put on the calendar, delete")
+            more.setStyleSheet(f"QToolButton {{ border: none; background: transparent; font-size: 18px; "
+                               f"font-weight: 700; color: {self.ctx.muted}; padding: 0 6px; }}"
+                               f" QToolButton:hover {{ color: {_styles.BLUE}; }}"
+                               " QToolButton::menu-indicator { image: none; width: 0px; }")
+            line.addWidget(more)
         v.addLayout(line)
 
     #: the key the cards are ordered by on screen ("" = as listed), kept across redraws
@@ -2213,8 +2248,12 @@ class Cards(BlockView):
             bits.append(next((str(k.get("label")) for k in keys if k.get("key") == self.order), self.order))
         if self.picked:
             bits.append("None" if self.picked == NONE else self.picked)
-        tb.setText("Sort & filter" + (f" ({', '.join(bits)})" if bits else ""))
+        # "&&": a single & is Qt's shortcut mark, which drew "Sort _filter" (Gil, 2026-12-05)
+        tb.setText("Sort && filter" + (f" ({', '.join(bits)})".replace("&", "&&") if bits else ""))
         tb.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        tb.setStyleSheet(f"QToolButton {{ border: none; background: transparent; color: {_styles.BLUE}; "
+                         "font-weight: 600; padding: 2px 4px; }"
+                         " QToolButton::menu-indicator { image: none; width: 0px; }")
         menu = QMenu(tb)
         if sorts:
             menu.addSection("Order")
@@ -2328,6 +2367,10 @@ class DetailDialog(QDialog):
         self.grid_host = QWidget()
         grid = self.grid = QGridLayout(self.grid_host)
         self.outer.insertWidget(0, self.grid_host)
+        if got.get("checklist"):
+            self._fill_checklist(got)
+            self.grid_host.show()
+            return
         row0 = 0
         if isinstance(got.get("add"), dict):
             add = QPushButton("Add")
@@ -2374,6 +2417,101 @@ class DetailDialog(QDialog):
             note.setStyleSheet(f"color: {self.ctx.muted};")
             grid.addWidget(note, len(rows) + row0 + 2, 0, 1, max(1, len(keys)))
         self.grid_host.show()                            # filled first: a dialog already open shows it all now
+
+    def _fill_checklist(self, got: dict) -> None:
+        """A task's steps as a checklist (Gil, 2026-12-05: the grid of Add / Edit /
+        Done / Delete "looks awkward"): how many are done with an "i", a tick, the
+        step and a small pencil and x per row, and a line to type the next one."""
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QHBoxLayout, QLineEdit, QToolButton
+        grid = self.grid
+        grid.setVerticalSpacing(4)
+        rows = [r for r in got.get("rows") or [] if isinstance(r, dict)]
+        acts = [a for a in got.get("row_actions") or [] if isinstance(a, str)]
+        toggle = next((a for a in acts if a.endswith(".toggle")), "")
+        delete = next((a for a in acts if a.endswith(".delete")), "")
+        head = QHBoxLayout()
+        done = int(got.get("done_count") or 0)
+        count = plain(f"{done} of {len(rows)} done" if rows else "No steps yet", wrap=False)
+        count.setObjectName("pg_steps_count")
+        count.setStyleSheet(f"color: {self.ctx.muted}; font-weight: 600;")
+        head.addWidget(count)
+        head.addStretch(1)
+        if got.get("info"):
+            i = QToolButton()
+            i.setObjectName("pg_steps_info")
+            i.setText("i")
+            i.setToolTip(str(got["info"]))
+            i.setStyleSheet(f"QToolButton {{ border: 1px solid {self.ctx.muted}; border-radius: 9px; "
+                            f"min-width: 16px; min-height: 16px; font-weight: 700; color: {self.ctx.muted}; }}")
+            i.clicked.connect(lambda _=False, t=str(got["info"]): self._say(t))
+            head.addWidget(i)
+        grid.addLayout(head, 0, 0, 1, 4)
+        flat = ("QToolButton { border: none; background: transparent; font-size: 16px; padding: 0 4px; }")
+        for n, r in enumerate(rows, start=1):
+            ticked = bool(r.get("done"))
+            if toggle and r.get("id") is not None:
+                t = QToolButton()
+                t.setObjectName("pg_step_tick")
+                t.setText("✓" if ticked else "○")
+                t.setToolTip("Mark not done" if ticked else "Tick done")
+                t.setStyleSheet(flat + f" QToolButton {{ color: {_styles.BLUE}; font-size: 18px; }}")
+                t.clicked.connect(lambda _=False, rr=r: self._row_action(toggle, rr))
+                grid.addWidget(t, n, 0)
+            name = plain(str(r.get("title") or ""))
+            name.setObjectName("pg_step_title")
+            f = name.font()
+            f.setStrikeOut(ticked)
+            name.setFont(f)
+            if ticked:
+                name.setStyleSheet(f"color: {self.ctx.muted};")
+            grid.addWidget(name, n, 1)
+            if r.get("id") is None:
+                continue
+            if isinstance(got.get("edit"), dict):
+                e = QToolButton()
+                e.setObjectName("pg_step_edit")
+                e.setText("✎")
+                e.setToolTip("Rename")
+                e.setStyleSheet(flat + f" QToolButton {{ color: {self.ctx.muted}; }}")
+                e.clicked.connect(lambda _=False, rr=r: self._edit(rr))
+                grid.addWidget(e, n, 2)
+            if delete:
+                x = QToolButton()
+                x.setObjectName("pg_step_delete")
+                x.setText("×")
+                x.setToolTip("Remove this step")
+                x.setStyleSheet(flat + f" QToolButton {{ color: {self.ctx.muted}; font-size: 18px; }}")
+                x.clicked.connect(lambda _=False, rr=r: self._row_action(delete, rr))
+                grid.addWidget(x, n, 3)
+        grid.setColumnStretch(1, 1)
+        add = got.get("add") if isinstance(got.get("add"), dict) else None
+        if add:
+            line = QLineEdit()
+            line.setObjectName("pg_step_new")
+            line.setPlaceholderText("Add a step, then Enter")
+            key = next(iter(self._fields(add)), "title")
+            line.returnPressed.connect(lambda: self._add_step(line, add, key))
+            grid.addWidget(line, len(rows) + 1, 0, 1, 4)
+            line.setFocus(Qt.FocusReason.OtherFocusReason)
+        grid.setRowStretch(len(rows) + 2, 1)            # the rows stay together at the top
+        self.setMinimumWidth(420)
+
+    def _add_step(self, line, add: dict, key: str) -> None:
+        text = line.text().strip()
+        if text and self.ctx.ask(str(add.get("action") or ""), {key: text}, self.item.get("id")) is not None:
+            self._again()
+
+    def _say(self, text: str) -> None:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(self)
+        box.setObjectName("pg_steps_info_box")
+        box.setWindowTitle("Steps")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text)
+        self.info_box = box                              # held: a test reads it
+        box.open()
 
     def _again(self) -> None:
         self.changed = True

@@ -38,7 +38,7 @@ def test_one_kind_opens_its_form_and_several_ask_which(qapp, monkeypatch):
     one = blocks.Create({"type": "create", "id": "new", "submit": "Add task"},
                         {"options": [{"action": "todo.create", "label": "To-do", "inputs": []}]}, ctx)
     one.show()
-    assert one.btn.menu() is None and one.btn.text() == "Add task"
+    assert one.btn.menu() is None and one.btn.text() == "+  Add task"
     QTest.mouseClick(one.btn, Qt.MouseButton.LeftButton)
     assert opened == ["To-do"] and acted == [("todo.create", {"title": "Buy milk"})]
     two = blocks.Create({"type": "create", "id": "new", "submit": "New"},
