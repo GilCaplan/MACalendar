@@ -217,7 +217,8 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/photos/phone/items` |  |
 | `POST` | `/photos/search` |  |
 | `POST` | `/photos/search/face` | The photos with the face in the picture sent, in the folders and span |
-| `POST` | `/photos/search/object` | The photos with the object circled in the picture sent. Read in memory and dropped. |
+| `GET` | `/photos/search/jobs/<job_id>` | A picture search's steps so far, and at the end its answer (`result`, `status`). |
+| `POST` | `/photos/search/object` | The photos with the object circled in the picture sent. Read in memory and |
 | `PATCH` | `/photos/settings` |  |
 | `POST` | `/photos/sources` |  |
 | `DELETE` | `/photos/sources/<source_id>` |  |
