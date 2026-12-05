@@ -817,10 +817,9 @@ struct PlayReadingPlanSheet: View {
 
     private func save() {
         var body: [String: Any] = ["parts": parts.map { ["work": $0.work, "first": $0.first, "last": $0.last] }]
-        let today = Calendar.current.startOfDay(for: Date())
         switch startChoice {
-        case "today": body["start"] = Self.iso.string(from: today)
-        case "tomorrow": body["start"] = Self.iso.string(from: today.addingTimeInterval(86_400))
+        // the hub reads these as the READING's day, which turns over at its hour, not midnight
+        case "today", "tomorrow": body["start"] = startChoice
         case "date": body["start"] = Self.iso.string(from: startDay)
         default: break
         }

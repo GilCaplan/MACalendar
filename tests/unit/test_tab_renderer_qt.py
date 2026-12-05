@@ -444,7 +444,9 @@ def test_a_reading_day_opens_its_section_and_the_plan_is_changed_in_its_dialog(q
     pair.edit_plan()
     plan = api.get("/tabs/daily/reading/read").get_json()
     assert [w["name"] for w in plan["works"]] == ["Next Book", "Sample Book"]
-    assert plan["start"] == (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+    from assistant.playground import reading as _reading
+    tomorrow = _reading.reading_day(datetime.datetime.now(), 6) + datetime.timedelta(days=1)
+    assert plan["start"] == tomorrow.isoformat()          # the READING's tomorrow (turnover 06:00)
 
 
 def test_reading_text_goes_to_four_times_and_grows_on_a_wide_window(qapp):
