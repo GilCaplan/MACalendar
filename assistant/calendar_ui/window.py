@@ -1219,6 +1219,28 @@ class CalendarWindow(QMainWindow):
                 "location", "description", "color", "recurrence", "recurrence_end")
         return {k: event.get(k, "") for k in keys}
 
+    def _move_series_start(self, series_id: int, start: str) -> bool:
+        """Move where a series starts; asked first when it removes events.
+        False when it was not moved (No, or refused)."""
+        gone = [r for r in self._db.get_series_events(series_id) if r["date"] < start]
+        if gone:
+            from PyQt6.QtWidgets import QMessageBox
+            ask = QMessageBox.question(
+                self, "Series start",
+                f"Remove the {len(gone)} event{'s' if len(gone) != 1 else ''} of this series "
+                f"before {start}?")
+            if ask != QMessageBox.StandardButton.Yes:
+                return False
+        try:
+            moved = self._db.move_series_start(series_id, start)
+        except ValueError as e:
+            self.show_toast(f"Series not changed: {e}")
+            return False
+        self.refresh_calendar()
+        what = (f"added {moved['added']}" if moved["added"] else f"removed {moved['removed']}")
+        self.show_toast(f"The series now starts {start}: {what} events")
+        return True
+
     def _create_event_and_refresh(self, dialog: EventDialog) -> None:
         data = dict(dialog.event_data)
         title = data.get("title", "event")
@@ -1325,6 +1347,18 @@ class CalendarWindow(QMainWindow):
             elif dialog.event_data:
                 ev_id = dialog.event_data.pop("id", None)
                 series_id = dialog.event_data.pop("series_id", None)
+                start = dialog.event_data.pop("series_start", None)
+                if start and series_id:
+                    # Where the series starts moved (2026-12-05). Applied first, on
+                    # its own; anything else changed on the form follows as usual.
+                    if not self._move_series_start(series_id, start):
+                        return
+                    if (self._db.get_event(ev_id) is None
+                            or self._event_content_fields(dialog.event_data)
+                            == self._event_content_fields(event)):
+                        return                   # nothing else changed, or this day went
+                    # a later start can re-root the series: carry on under its id now
+                    series_id = self._db.get_event(ev_id).get("series_id") or series_id
 
                 if ev_id:
                     if series_id and repeat_rule_changed(event, dialog.event_data):
