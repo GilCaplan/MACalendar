@@ -252,6 +252,10 @@ def test_archived_folds_and_the_counter_buttons_are_big(qapp, api, tabs):
     assert fold is not None and not fold.isChecked()                    # starts folded
     archived = p._sections["archived_head"]
     assert archived and all(w.isHidden() for w in archived)
+    # its Timers and Counters sub headings are inside the fold, not the end of it (2026-12-05)
+    subs = [w for w in archived if w.findChild(QLabel, "pg_subheading") is not None]
+    assert [w.findChild(QLabel, "pg_subheading").text() for w in subs] == ["Timers", "Counters"]
+    assert len(archived) == 4
     click(fold)
     qapp.processEvents()
     assert not any(w.isHidden() for w in archived)

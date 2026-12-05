@@ -412,3 +412,10 @@ def test_a_task_added_by_hand_is_whole_before_the_view_is_read_again():
     blocks = _src("PlaygroundBlocks.swift")
     assert '"pg-card-pending"' in blocks and '"pg-card-pending-note"' in blocks
     assert "is reachable" in blocks[blocks.index("static func pendingText("):]
+
+
+def test_a_sub_heading_stays_inside_its_fold_on_the_phone():
+    view, blocks = _src("PlaygroundTabView.swift"), _src("PlaygroundBlocks.swift")
+    assert 'if b["type"].string == "heading" && !b["sub"].bool' in view
+    heading = blocks[blocks.index("struct PlayHeading"):blocks.index("struct PlayText")]
+    assert 'ctx.block["sub"].bool' in heading and ".font(.headline)" in heading

@@ -293,6 +293,8 @@ def _counter_out(db, c: dict) -> dict:
     out["cycle_started_at"] = cycle
     price = float(c.get("price_per_unit") or 0)
     out["payout"] = round(sum(counter_press_amount(p, price) for p in in_cycle), 2)
+    # every cash-out made, all time: what "Payout" (owed since the last one) never showed
+    out["paid_out"] = round(sum(float(x.get("amount") or 0) for x in db.get_counter_payouts(c["id"])), 2)
     return out
 
 
