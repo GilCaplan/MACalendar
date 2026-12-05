@@ -26,7 +26,7 @@ import re
 import threading
 import unicodedata
 
-from assistant.playground import reading
+from assistant.playground import library_order, reading
 
 _lock = threading.Lock()
 _titles: dict = {}
@@ -132,6 +132,8 @@ def browse(root, path: str) -> dict | None:
     by_lang = {lang: reading._works(root, lang) for lang in langs}
     return {"path": "/".join(parts),
             "he_path": " / ".join(he_folders.get(p, p) for p in parts),
-            "folders": [{"name": n, "he": he_folders.get(n, ""), "works": c} for n, c in sorted(folders.items())],
-            "works": [_entry(root, n, by_lang, langs, he_works) for n in sorted(names)
+            # in Sefaria's order, not A to Z (library_order)
+            "folders": [{"name": n, "he": he_folders.get(n, ""), "works": c}
+                        for n, c in sorted(folders.items(), key=lambda x: library_order.key(x[0]))],
+            "works": [_entry(root, n, by_lang, langs, he_works) for n in sorted(names, key=library_order.key)
                       if any(n in by_lang[lang] for lang in langs)]}

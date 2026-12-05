@@ -68,6 +68,8 @@ class Ctx:
     #: `search_face(image, name, sources=, period=, k=)` and `photo_thumb(id)`: Photo Finder's
     #: two fixed routes for a picture sent and a thumbnail read (TabClient); raise TabError
     search_face: Callable[..., dict] | None = None
+    #: `search_job(id)`: a picture search started with job=True, its steps so far (TabClient)
+    search_job: Callable[[str], dict] | None = None
     photo_thumb: Callable[[str], bytes] | None = None
     #: `face_crop(face_id)`: one found face's crop, for a Who is this? card (TabClient)
     face_crop: Callable[[str], bytes] | None = None
@@ -75,6 +77,8 @@ class Ctx:
     photo_full: Callable[[str], bytes] | None = None
     #: `library_search(words)`: books in the hub's library (GET /library), for a plan's Add a book
     library_search: Callable[[str], list] | None = None
+    #: `library_browse(path)`: one level of it, in Sefaria's order (GET /library/browse)
+    library_browse: Callable[[str], dict] | None = None
 
     def __post_init__(self):
         fields = (self.tab.get("sets") or {}).get(self.record_set, []) if self.record_set \
@@ -92,7 +96,8 @@ class Ctx:
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
                    ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
-                   library_search=self.library_search, search_face=self.search_face,
+                   library_search=self.library_search, library_browse=self.library_browse,
+                   search_face=self.search_face, search_job=self.search_job,
                    photo_thumb=self.photo_thumb, face_crop=self.face_crop, photo_full=self.photo_full,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
@@ -1047,17 +1052,18 @@ class PhotoSearch(BlockView):
         k = self.k_box.value()
         if self.picture is not None and self.ctx.search_face is not None:
             image, name, obj, points = self.picture
+            live = self.ctx.search_job is not None
             try:
                 got = self.ctx.search_face(image, name, sources=[], period="all", k=k, object=obj,
-                                           points=points, request=words, show_all=self.show_all)
+                                           points=points, request=words, show_all=self.show_all,
+                                           **({"job": True} if live else {}))
             except TabError as e:
                 self.note.setText(str(e))
                 return
-            self.show_results({"results": [{**p, "why": {"when": str(p.get("taken") or "")[:10],
-                                                          "matched_text": [p.get("match", "")]}}
-                                           for p in got.get("photos") or []],
-                               "ask": got.get("ask"), "note": "", "hidden": got.get("hidden", 0),
-                               "steps": got.get("steps") or []})
+            if live and got.get("job"):
+                self._follow(str(got["job"]))           # its steps shown as they happen
+                return
+            self._picture_results(got)
             return
         if not words or self.ctx.ask is None:
             return
@@ -1065,6 +1071,51 @@ class PhotoSearch(BlockView):
                            None)
         if got is not None:
             self.show_results(got)
+
+    #: how often a running search is asked how far it got
+    POLL_MS = 300
+
+    def _follow(self, job: str):
+        """A search running on the hub: its steps drawn as they happen (Gil,
+        2026-12-05: "show progress of search at each step"), the photos at the end."""
+        from PyQt6.QtCore import QTimer
+        _drop(self.grid)
+        self.note.setText("Searching...")
+        self.steps.setText("")
+        self.steps.setVisible(True)
+        old = getattr(self, "_poll", None)
+        if old is not None:
+            old.stop()
+        self._poll = QTimer(self)
+        self._poll.setInterval(self.POLL_MS)
+        self._poll.timeout.connect(lambda j=job: self._poll_once(j))
+        self._poll.start()
+
+    def _poll_once(self, job: str):
+        from assistant.playground.client import TabError
+        try:
+            got = self.ctx.search_job(job)
+        except TabError as e:
+            self._poll.stop()
+            self.note.setText(str(e))
+            return
+        steps = [str(x) for x in got.get("steps") or []]
+        self.steps.setText("\n".join(steps))
+        if not got.get("done"):
+            return
+        self._poll.stop()
+        result = got.get("result") or {}
+        if int(got.get("status") or 200) >= 400:
+            self.note.setText(str(result.get("error") or "The search could not finish."))
+            return
+        self._picture_results(result)
+
+    def _picture_results(self, got: dict):
+        self.show_results({"results": [{**p, "why": {"when": str(p.get("taken") or "")[:10],
+                                                      "matched_text": [p.get("match", "")]}}
+                                       for p in got.get("photos") or []],
+                           "ask": got.get("ask"), "note": "", "hidden": got.get("hidden", 0),
+                           "steps": got.get("steps") or []})
 
     def _search_all(self):
         """This one search again, with the hidden photos shown."""
@@ -1428,13 +1479,23 @@ class TextPair(BlockView):
             QMessageBox.information(self, "Reading plan", str(e))
             return
 
-        dlg = ReadingPlanDialog(plan, self._library, self)
+        dlg = ReadingPlanDialog(plan, self._library, self, browse=self._browse)
         self.dialog = dlg                       # tests reach the open dialog through this
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.body()["works"]:
             try:
                 self.ctx.reading_plan(bid, dlg.body())
             except TabError as e:
                 QMessageBox.information(self, "Reading plan", str(e))
+
+    def _browse(self, path: str) -> dict:
+        """One level of the hub's library (its fixed browse route); {} when unreachable."""
+        from assistant.playground.client import TabError
+        if self.ctx.library_browse is None:
+            return {}
+        try:
+            return self.ctx.library_browse(path)
+        except TabError:
+            return {}
 
     def _library(self, q: str) -> list:
         """Books in the hub's library matching `q` (its fixed search route)."""
@@ -1482,7 +1543,8 @@ class TextPair(BlockView):
         stacked = self.stacked(prefs)
         self._stacked_now = stacked
         for item in self._items:
-            box = QWidget()
+            box = _Passage(lambda it=item: self.ask_about(it))     # held, or right-clicked: Ask Jude
+            box.setObjectName("pg_pair_passage")
             row = QVBoxLayout(box) if stacked else QHBoxLayout(box)
             row.setContentsMargins(0, 2, 0, 6)
             data = item.get("data") or {}
@@ -1495,6 +1557,17 @@ class TextPair(BlockView):
                 lab.setStyleSheet(f"font-size: {size_of(key)}px;")
                 row.addWidget(lab, 1)
             self.body_lay.addWidget(box)
+
+    def ask_about(self, item: dict):
+        """A passage held down or right-clicked: highlight part of it and ask
+        Jude, as on the phone (Gil, 2026-12-05: "holding to ask Jude works on
+        phone, not on pc")."""
+        data = item.get("data") or {}
+        texts = [str(data.get(k) or "") for k in (self.spec.get("left"), self.spec.get("right"))]
+        dlg = AskJudeDialog(passage_ref(item, self.spec), [t for t in texts if t], self)
+        self.ask_dialog = dlg                       # held: a test fills and sends it
+        dlg.open()
+        return dlg
 
     #: a wide window on a big screen reads from further away: the normal size
     #: grows with the width, up to WIDE_MAX times, from WIDE_FROM pixels
@@ -1520,17 +1593,140 @@ class TextPair(BlockView):
         self._base_now = base
 
 
+class _Passage(QWidget):
+    """One passage of a reading: right-click, or hold the mouse down, to ask
+    Jude about it (the phone's hold)."""
+
+    HOLD_MS = 600
+
+    def __init__(self, on_ask, parent=None):
+        from PyQt6.QtCore import QTimer
+        super().__init__(parent)
+        self._on_ask = on_ask
+        self._hold = QTimer(self)
+        self._hold.setSingleShot(True)
+        self._hold.setInterval(self.HOLD_MS)
+        self._hold.timeout.connect(self._ask)
+        self.setToolTip("Right-click, or hold, to ask Jude about this passage")
+
+    def _ask(self):
+        self._on_ask()
+
+    def contextMenuEvent(self, e):                    # noqa: N802 - Qt's name
+        from PyQt6.QtWidgets import QMenu
+        menu = QMenu(self)
+        act = menu.addAction("Ask Jude about this")
+        act.setObjectName("pg_pair_ask_jude")
+        act.triggered.connect(self._ask)
+        self.menu = menu                              # held: a test triggers it
+        menu.popup(e.globalPos())
+
+    def mousePressEvent(self, e):                     # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._hold.start()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):                   # noqa: N802
+        self._hold.stop()                             # let go before the hold: a plain click
+        super().mouseReleaseEvent(e)
+
+
+def passage_ref(item: dict, spec: dict) -> str:
+    """Where a passage is from: "Mishneh Torah, Sheqel Dues 1:3" (the phone's ref)."""
+    pid = str(item.get("id") or "")
+    if "|" in pid:
+        work, where = pid.split("|", 1)
+        return f"{work} {where}"
+    work = str(spec.get("work") or "")
+    return f"{work} {pid}".strip()
+
+
+def jude_question(prompt: str, passage: str, ref: str) -> str:
+    """The words sent: the question, then the passage and where it is from, so
+    Jude's retrieval is grounded on the text itself (the phone's JudeInbox.question)."""
+    q = prompt.strip() or "Explain this passage."
+    return f"{q}\n\nOn {ref}: \u201c{passage.strip()}\u201d"
+
+
+def open_jude(question: str) -> None:
+    """The Jude window, asking `question` (its own process, as More > Ask Jude)."""
+    import os
+    import subprocess
+    import sys
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    subprocess.Popen([sys.executable, "-m", "assistant.jude.app", "--ask", question],
+                     cwd=repo, start_new_session=True)
+
+
+class AskJudeDialog(QDialog):
+    """A passage to highlight in (all of it counts when nothing is) and a
+    question; Ask opens Jude with both (the phone's AskJudeSheet)."""
+
+    def __init__(self, ref: str, texts: list, parent=None) -> None:
+        from PyQt6.QtWidgets import QTextEdit
+        super().__init__(parent)
+        self.setWindowTitle("Ask Jude")
+        self.ref = ref
+        lay = QVBoxLayout(self)
+        head = plain(ref)
+        head.setStyleSheet("font-weight: 700;")
+        lay.addWidget(head)
+        self.texts = []
+        for t in texts:
+            box = QTextEdit()
+            box.setObjectName("pg_ask_text")
+            box.setReadOnly(True)
+            box.setPlainText(t)
+            if _rtl(t):
+                box.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            box.setMinimumHeight(90)
+            lay.addWidget(box)
+            self.texts.append(box)
+        hint = plain("Highlight the words you mean, or leave it and Jude reads the whole passage.")
+        hint.setStyleSheet("font-size: 11px;")
+        lay.addWidget(hint)
+        self.prompt = QLineEdit()
+        self.prompt.setObjectName("pg_ask_prompt")
+        self.prompt.setPlaceholderText("What does this mean?")
+        self.prompt.returnPressed.connect(self.send)
+        lay.addWidget(self.prompt)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        ask = bb.addButton("Ask", QDialogButtonBox.ButtonRole.AcceptRole)
+        ask.setObjectName("pg_ask_send")
+        bb.accepted.connect(self.send)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.resize(560, 420)
+
+    def question(self) -> str:
+        picked = [b.textCursor().selectedText().replace("\u2029", "\n") for b in self.texts]
+        picked = [p for p in picked if p.strip()]
+        passage = "\n".join(picked) if picked else "\n".join(b.toPlainText() for b in self.texts)
+        return jude_question(self.prompt.text(), passage, self.ref)
+
+    def send(self):
+        from PyQt6.QtWidgets import QMessageBox
+        try:
+            open_jude(self.question())
+        except Exception as e:                        # noqa: BLE001 - say it, do not crash the reading
+            QMessageBox.information(self, "Ask Jude", f"Jude could not be opened: {e}")
+            return
+        self.accept()
+
+
 class ReadingPlanDialog(QDialog):
     """A reading's plan: the books in order (the first read now; up, down,
     remove; a new one found in the library), the chapter to carry on from, and
     the day it starts."""
 
-    def __init__(self, plan: dict, search: Callable[[str], list], parent=None) -> None:
+    def __init__(self, plan: dict, search: Callable[[str], list], parent=None,
+                 browse: Callable[[str], dict] | None = None) -> None:
         super().__init__(parent)
         from PyQt6.QtCore import QDate
         from PyQt6.QtWidgets import QDateEdit, QListWidget
         self.setWindowTitle("Reading plan")
         self._search = search
+        self._browse = browse
         lay = QVBoxLayout(self)
         lay.addWidget(plain("Books, in order: the first is read now; each next one starts when it ends."))
         self.works = QListWidget()
@@ -1560,8 +1756,22 @@ class ReadingPlanDialog(QDialog):
         self.found = QListWidget()
         self.found.setObjectName("pg_plan_found")
         self.found.setMaximumHeight(140)
+        self.found.setToolTip("Double-click a book to add it")
         self.found.itemDoubleClicked.connect(lambda it: (self._add(it.data(Qt.ItemDataRole.UserRole)), self.found.clear()))
         lay.addWidget(self.found)
+        if browse is not None:
+            # the whole library by section, in Sefaria's order (Gil, 2026-12-05)
+            from PyQt6.QtWidgets import QTreeWidget
+            lay.addWidget(plain("Or browse the whole library by section, in Sefaria's order "
+                                "(double-click a book to add it):"))
+            self.tree = QTreeWidget()
+            self.tree.setObjectName("pg_plan_tree")
+            self.tree.setHeaderHidden(True)
+            self.tree.setMinimumHeight(180)
+            self.tree.itemExpanded.connect(self._expand)
+            self.tree.itemDoubleClicked.connect(self._tree_pick)
+            self._fill_tree(None, "")
+            lay.addWidget(self.tree)
         form = QFormLayout()
         self.begin = QComboBox()
         self.begin.setObjectName("pg_plan_begin")
@@ -1587,6 +1797,31 @@ class ReadingPlanDialog(QDialog):
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
 
+    def _fill_tree(self, parent, path: str):
+        """One level under `parent` (the top when None): folders that open, and books."""
+        from PyQt6.QtWidgets import QTreeWidgetItem
+        got = self._browse(path) if self._browse else {}
+        for f in got.get("folders") or []:
+            it = QTreeWidgetItem([f"{f.get('name')}" + (f"   {f['he']}" if f.get("he") else "")
+                                  + f"   ({f.get('works', 0)})"])
+            it.setData(0, Qt.ItemDataRole.UserRole, {"folder": "/".join(x for x in (path, f.get("name")) if x)})
+            it.setChildIndicatorPolicy(QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator)
+            (self.tree.addTopLevelItem(it) if parent is None else parent.addChild(it))
+        for w in got.get("works") or []:
+            it = QTreeWidgetItem([str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else "")])
+            it.setData(0, Qt.ItemDataRole.UserRole, w)
+            (self.tree.addTopLevelItem(it) if parent is None else parent.addChild(it))
+
+    def _expand(self, item):
+        data = item.data(0, Qt.ItemDataRole.UserRole) or {}
+        if "folder" in data and item.childCount() == 0:       # read the first time it opens
+            self._fill_tree(item, data["folder"])
+
+    def _tree_pick(self, item, _col=0):
+        data = item.data(0, Qt.ItemDataRole.UserRole) or {}
+        if "folder" not in data and data.get("name"):
+            self._add(data)
+
     def _add(self, w: dict):
         from PyQt6.QtWidgets import QListWidgetItem
         it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
@@ -1608,7 +1843,9 @@ class ReadingPlanDialog(QDialog):
         from PyQt6.QtWidgets import QListWidgetItem
         self.found.clear()
         for w in self._search(self.query.text().strip())[:15]:
-            it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
+            # where it sits, so four works called "Shekalim" read as four different books
+            where = f"   ({w['where']})" if w.get("where") else ""
+            it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else "") + where)
             it.setData(Qt.ItemDataRole.UserRole, w)
             self.found.addItem(it)
 

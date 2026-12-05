@@ -192,6 +192,11 @@ class TabPanel(FeaturePanel):
         from urllib.parse import quote
         return list(self._client.call("GET", f"/library?q={quote(words[:200], safe='')}").get("works") or [])
 
+    def library_browse(self, path: str) -> dict:
+        """One level of the hub's library, in Sefaria's order (GET /library/browse)."""
+        from urllib.parse import quote
+        return dict(self._client.call("GET", f"/library/browse?path={quote(path[:500], safe='')}") or {})
+
     def _switch_row(self, key: str, spec: dict, data: dict):
         """Today / General: a button per option with how many items its blocks
         hold; one option's blocks shown at a time (kept across redraws)."""
@@ -312,7 +317,9 @@ class TabPanel(FeaturePanel):
         data = view.get("data") or {}
         ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask,
                          reading_plan=self.reading_plan, library_search=self.library_search,
-                         search_face=self._client.search_face, photo_thumb=self._client.photo_thumb,
+                         library_browse=self.library_browse,
+                         search_face=self._client.search_face, search_job=self._client.search_job,
+                         photo_thumb=self._client.photo_thumb,
                          face_crop=self._client.face_crop, photo_full=self._client.photo_full)
         section: list | None = None            # the blocks under a folding heading
         section_key = ""

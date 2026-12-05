@@ -629,13 +629,15 @@ class TabClient:
 
     def search_face(self, image: bytes, name: str, *, sources: list[str], period: str, k: int,
                     object: bool = False, points: list | None = None, request: str = "",
-                    show_all: bool = False) -> dict:
+                    show_all: bool = False, job: bool = False) -> dict:
         """Photos with the face in `image` (a picture chosen on this computer), or with
         the object circled by `points` (0..1; None = the whole picture); sent once, never kept."""
         files = {"image": (name or "picture.jpg", image, "application/octet-stream"),
                  "sources": (None, ",".join(sources)), "period": (None, period), "k": (None, str(k))}
         if show_all:
             files["show_all"] = (None, "1")
+        if job:                                               # answered at once: {"job": id}, steps read after
+            files["job"] = (None, "1")
         if request.strip():                                   # words that narrow the picture search
             files["request"] = (None, " ".join(request.split())[:300])
         if points:                                            # the line round the object or the person
@@ -645,6 +647,11 @@ class TabClient:
         if status >= 400:
             raise self._refusal(status, body)
         return json.loads(body or b"{}")
+
+    def search_job(self, job_id: str) -> dict:
+        """A picture search started as a job: its steps so far, and its answer when done."""
+        got = self.call("GET", f"/photos/search/jobs/{quote(str(job_id), safe='')}")
+        return dict(got or {})
 
     def face_crop(self, face_id: str) -> bytes:
         """One found face, cropped (JPEG), for a Who is this? card."""
