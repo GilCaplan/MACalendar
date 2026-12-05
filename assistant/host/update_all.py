@@ -59,6 +59,12 @@ class Run:
         self.results.append((device, status, note))
 
 
+#: what xcodebuild says when the phone, not the code, is the problem
+XCODE_PHONE_AWAY = ("Timed out waiting for all destinations",
+                    "developer disk image could not be mounted",
+                    "is not connected", "is locked")
+
+
 def say(title: str) -> None:
     print(f"\n▸ {title}", flush=True)
 
@@ -288,6 +294,11 @@ def update_iphone(cfg, r: Run, *, local: bool = False) -> None:
         return r.done("iPhone", NEEDS_YOU, "Xcode stalled twice on the Mac before building "
                       "anything. Open Xcode on the Mac once (it may be showing a question), "
                       "then run Update again with --only iphone.")
+    # Xcode waiting on a phone it cannot reach ends in BUILD_FAILED too, but
+    # nothing failed to build: the phone was locked or off the Mac's Wi-Fi.
+    if "BUILD_FAILED" in out and any(m in out for m in XCODE_PHONE_AWAY):
+        return r.done("iPhone", NEEDS_YOU, "the phone could not be reached. Unlock it, keep it "
+                      "near the Mac on the same Wi-Fi, then run Update again with --only iphone.")
     if "BUILD_FAILED" in out:
         return r.done("iPhone", FAILED, "the app did not build:\n" + out[-1200:])
     if "INSTALL_FAILED" in out:
