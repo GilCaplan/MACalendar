@@ -419,3 +419,9 @@ def test_a_sub_heading_stays_inside_its_fold_on_the_phone():
     assert 'if b["type"].string == "heading" && !b["sub"].bool' in view
     heading = blocks[blocks.index("struct PlayHeading"):blocks.index("struct PlayText")]
     assert 'ctx.block["sub"].bool' in heading and ".font(.headline)" in heading
+
+def test_a_picture_search_shows_its_steps_on_the_phone():
+    blocks = _src("PlaygroundBlocks.swift")
+    search = blocks[blocks.index("struct PlayPhotoSearch"):]
+    assert 'steps = got["steps"].array.map(\\.string)' in search
+    assert '"pg-photo-steps"' in search and 'Text(verbatim: "\\(n + 1). \\(step)")' in search

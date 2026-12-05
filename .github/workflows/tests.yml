@@ -27,7 +27,15 @@ on:
 
 jobs:
   pytest:
+    # The suite is split over 4 machines that run at once (2026-12-05): on one
+    # it took 12 of a run's 13-15 minutes. Every test still runs, exactly once
+    # (scripts/run_tests.sh SHARD=i/N); the one-off checks run on shard 1.
+    name: pytest (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -59,12 +67,14 @@ jobs:
         run: cp config.example.yaml config.yaml
 
       - name: Lint
+        if: matrix.shard == 1
         # ruff.toml holds the rules and why each ignore is there.
         run: ruff check .
 
       - name: Run test suite
         env:
           QT_QPA_PLATFORM: offscreen
+          SHARD: ${{ matrix.shard }}/4
         # Integration tests skip without Ollama, which CI has none of.
         # Each Qt UI test file runs in a process of its own — an intermittent
         # segfault in a widget-tree walk otherwise (TASKS 53); the script says why.
@@ -81,6 +91,7 @@ jobs:
       # Regenerate and diff: if the committed doc differs from what the code
       # produces, whoever added the endpoint forgot to run the generator.
       - name: Generated docs are not stale
+        if: matrix.shard == 1
         env:
           QT_QPA_PLATFORM: offscreen
           MACALENDAR_NO_WARMUP: "1"
@@ -106,6 +117,7 @@ jobs:
       # the honest answer. Asserting green would mean weakening the harness
       # until it agreed with an empty machine.
       - name: CLI — the layers that do not need a running stack
+        if: matrix.shard == 1
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -118,6 +130,7 @@ jobs:
           # `assistant-cli`. Running the wrong one here would launch Qt.
 
       - name: CLI — doctor runs without raising (red layers are expected)
+        if: matrix.shard == 1
         env:
           QT_QPA_PLATFORM: offscreen
         run: |

@@ -188,3 +188,66 @@ def test_words_that_narrow_nothing_match_nothing(tmp_path, monkeypatch):
     f = query.validate({"date_from": "2025-01-01", "date_to": "2025-12-31"})
     assert query.narrowed(store, f, []) == {"p1"}
     assert query.narrowed(store, query.validate({"text": "x"}), []) is None
+
+
+# ------------------------------------------- the model's reading, grounded (2026-12-05)
+
+@pytest.mark.parametrize("said, model, kept", [
+    # what the local model answered for Gil's own words, and what survives
+    ("photos of me", {"people": ["Bo Sample"]}, {"people": []}),
+    ("Ada", {"people": ["Ada Example"], "date_from": "2026-12-01", "date_to": "2026-12-31"},
+     {"people": ["Ada Example"], "date_from": None, "date_to": None}),
+    ("where am I", {"places": ["I"]}, {"places": []}),
+    ("with Ada in 2024", {"people": ["Ada Example"], "date_from": "2024-01-01", "date_to": "2024-12-31"},
+     {"people": ["Ada Example"], "date_from": "2024-01-01"}),
+    ("at Saltport", {"places": ["Saltport", "Hilltown"]}, {"places": ["Saltport"]}),
+    ("me", {"people": ["me"]}, {"people": []}),
+])
+def test_a_model_reading_keeps_only_what_the_words_said(said, model, kept):
+    names = ["Ada Example", "Bo Sample"]
+    got = query.grounded(model, query.rules(said, names, TODAY), said)
+    for key, want in kept.items():
+        assert got[key] == want, (said, key, got[key])
+
+
+def _app():
+    app = Flask(__name__)
+    routes.register(app)
+    return app
+
+
+def test_words_for_whoever_is_in_the_picture_narrow_nothing(store, monkeypatch):
+    """Gil searched his own face with words and got 0: "me" was a name to ask
+    about, and the model had read other words as five people in December."""
+    for said in ("me", "find me", "my face", "find this person", "photos of me"):
+        allowed, read, unknown, note = routes._words_narrow(store, said)
+        assert (allowed, unknown, note) == (None, [], ""), said
+
+
+def test_words_that_leave_no_photo_are_set_aside_and_said(store):
+    allowed, read, unknown, note = routes._words_narrow(store, "with Ada in 2023")
+    assert allowed is None and unknown == [] and "searched on its own" in note
+    assert "No photo matched" in routes._read_words(read, allowed, matched_none=True)
+    allowed, read, _, note = routes._words_narrow(store, "with Ada")
+    assert allowed == {"p1", "p2"} and note == ""
+    assert routes._read_words(read, allowed) == "Your words: with Ada (2 photos)."
+
+
+def test_a_picture_search_says_what_it_did_step_by_step(store, monkeypatch):
+    import io
+
+    import numpy as np
+
+    from assistant.photos import face_search
+    monkeypatch.setattr(face_search, "query_face", lambda data, points=None: np.ones((1, 4), np.float32))
+    monkeypatch.setattr(face_search, "query_hash", lambda data: None)
+    with store.conn() as c:
+        for fid in ("f1", "f2", "f3", "f4"):
+            c.execute("UPDATE faces SET embedding=? WHERE id=?", (np.ones(4, np.float32).tobytes(), fid))
+    r = _app().test_client().post("/photos/search/face", content_type="multipart/form-data",
+                                  data={"image": (io.BytesIO(b"x"), "q.jpg"), "request": "find me", "k": "10"})
+    got = r.get_json()
+    assert r.status_code == 200 and len(got["photos"]) == 3, got
+    assert got["steps"][0].startswith("Your words: nothing to narrow by")
+    assert "Compared it with 4 faces in 3 photos." in got["steps"]
+    assert "3 the same person, 0 possibly." in got["steps"]
