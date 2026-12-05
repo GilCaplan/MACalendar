@@ -990,6 +990,20 @@ def view(db, spec: TabSpec) -> dict:
 _QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair")
 
 
+def _start_day(said: str, b, now=None) -> str:
+    """A plan's start as sent: a date, or "today" / "tomorrow" read as the
+    READING's day, which turns over at its `turnover` hour, not at midnight.
+    Gil chose Today at 00:02 and the phone sent the calendar date, a day
+    ahead of the reading, so it said "Starts Sunday" (2026-12-06)."""
+    import datetime
+
+    from assistant.playground import reading
+    if said in ("today", "tomorrow"):
+        day = reading.reading_day(now or datetime.datetime.now(), b.turnover)
+        return (day + datetime.timedelta(days=1 if said == "tomorrow" else 0)).isoformat()
+    return said
+
+
 def _sections_of(root, b, work: str) -> list[str]:
     """A book's sections as the reading names them (chapters, or amudim as 2a, 2b)."""
     from assistant.playground import reading
@@ -1092,7 +1106,7 @@ def register(app) -> None:
                 blk["work"], blk["then"] = clean[0]["work"], [p["work"] for p in clean[1:]]
                 blk["begin"] = clean[0]["first"]
                 if body.get("start"):
-                    blk["start"] = str(body["start"])
+                    blk["start"] = _start_day(str(body["start"]), b)
         try:
             new = TabSpec.model_validate(raw)
         except ValidationError as e:

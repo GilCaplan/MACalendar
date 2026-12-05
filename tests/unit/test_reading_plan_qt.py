@@ -165,3 +165,29 @@ def test_the_phone_builds_the_same_plan():
     assert 'path + "/sections?work="' in sheet, "an added book's sections are fetched for its From and To"
     assert '["parts": parts.map { ["work": $0.work, "first": $0.first, "last": $0.last] }]' in sheet
     assert "LibraryFolderView(path: \"\", title: \"Library\") { w in add(w) }" in sheet
+
+
+@pytest.mark.parametrize("clock, said, start", [
+    ("2026-12-06T00:02", "today", "2026-12-05"),       # Gil's case: after midnight, before the 06:00 turnover
+    ("2026-12-06T00:02", "tomorrow", "2026-12-06"),
+    ("2026-12-06T07:00", "today", "2026-12-06"),
+    ("2026-12-06T07:00", "tomorrow", "2026-12-07"),
+    ("2026-12-06T07:00", "2026-12-20", "2026-12-20"),
+])
+def test_today_is_the_readings_day_not_the_calendars(clock, said, start):
+    """Gil, 2026-12-06 00:02: chose Today, and the reading said 'Starts Sunday':
+    the phone sent the calendar date, a day ahead of the reading's day."""
+    import types
+
+    from assistant.playground import routes
+    b = types.SimpleNamespace(turnover=6)
+    assert routes._start_day(said, b, now=datetime.datetime.fromisoformat(clock)) == start
+
+
+def test_the_apps_send_today_as_a_word():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    swift = (root / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text(encoding="utf-8")
+    assert 'case "today", "tomorrow": body["start"] = startChoice' in swift
+    py = (root / "assistant/calendar_ui/playground/blocks.py").read_text(encoding="utf-8")
+    assert 'out["start"] = when' in py

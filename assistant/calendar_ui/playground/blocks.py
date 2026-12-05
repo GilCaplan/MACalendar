@@ -1955,14 +1955,11 @@ class ReadingPlanDialog(QDialog):
         self.found.show()
 
     def body(self) -> dict:
-        import datetime
         parts = [{k: v for k, v in self.part(i).items() if k != "he"} for i in range(self.parts.topLevelItemCount())]
         out = {"parts": parts}
-        when, today = self.when.currentData(), datetime.date.today()
-        if when == "today":
-            out["start"] = today.isoformat()
-        elif when == "tomorrow":
-            out["start"] = (today + datetime.timedelta(days=1)).isoformat()
+        when = self.when.currentData()
+        if when in ("today", "tomorrow"):
+            out["start"] = when                   # the hub reads it as the reading's day (its turnover hour)
         elif when == "date":
             out["start"] = self.day.date().toString("yyyy-MM-dd")
         return out
