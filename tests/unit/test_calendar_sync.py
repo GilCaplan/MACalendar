@@ -198,8 +198,16 @@ def test_the_loop_starts_with_the_brain(monkeypatch):
     for name in ("warm_up_components", "start_pending_retry_loop"):
         monkeypatch.setattr(server, name, lambda *a, **k: None)
     monkeypatch.setattr("assistant.notifier.start_notifier_loop", lambda *a, **k: None)
+    # every other loop create_app starts without the flag, stood in for too: the
+    # photo loop started here once ran for the rest of the process and, woken
+    # by a later test adding a folder, held the indexer that test was calling
+    # (CI shard 1, 2026-12-05: indexer.run -> "already running")
+    monkeypatch.setattr("assistant.photos.autorun.start_background", lambda *a, **k: False)
+    monkeypatch.setattr("assistant.sync.replica.start_background", lambda *a, **k: False)
+    before = {t.name for t in threading.enumerate()}
     server.create_app()
     assert started == [1]
+    assert {t.name for t in threading.enumerate()} - before == set(), "a real loop started"
 
 
 # ---------------------------------------------------------------------------
