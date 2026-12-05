@@ -320,9 +320,14 @@ struct SettingsView: View {
         settings.hebrewDisplayMode == "english" ? (settings.showHolidays ? "Holidays" : "Off")
             : settings.hebrewDisplayMode.capitalized
     }
+    /// Every tab the Tabs page has a switch for: the app's own and the person's
+    /// (Daily reading, Spending ...), counted from what is there, not the app's list alone
+    /// (Gil, 2026-12-05: "2 of 8" left out every tab of his own).
     private var tabsSummary: String {
-        let shown = FeatureRegistry.togglable.filter { visibility.isVisible($0) }.count
-        return "\(shown) of \(FeatureRegistry.togglable.count) optional"
+        let builtIn = FeatureRegistry.togglable
+        let own = playground.ownTabs
+        let shown = builtIn.filter { visibility.isVisible($0) }.count + own.filter(\.visible).count
+        return "\(shown) of \(builtIn.count + own.count) shown"
     }
     private var voiceSummary: String { settings.speakReplies ? "Speaks replies" : "Silent" }
     private var connectionSummary: String {
