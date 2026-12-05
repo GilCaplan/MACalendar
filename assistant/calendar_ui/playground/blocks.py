@@ -1464,7 +1464,8 @@ class TextPair(BlockView):
         stacked = self.stacked(prefs)
         self._stacked_now = stacked
         for item in self._items:
-            box = QWidget()
+            box = _Passage(lambda it=item: self.ask_about(it))     # held, or right-clicked: Ask Jude
+            box.setObjectName("pg_pair_passage")
             row = QVBoxLayout(box) if stacked else QHBoxLayout(box)
             row.setContentsMargins(0, 2, 0, 6)
             data = item.get("data") or {}
@@ -1477,6 +1478,17 @@ class TextPair(BlockView):
                 lab.setStyleSheet(f"font-size: {size_of(key)}px;")
                 row.addWidget(lab, 1)
             self.body_lay.addWidget(box)
+
+    def ask_about(self, item: dict):
+        """A passage held down or right-clicked: highlight part of it and ask
+        Jude, as on the phone (Gil, 2026-12-05: "holding to ask Jude works on
+        phone, not on pc")."""
+        data = item.get("data") or {}
+        texts = [str(data.get(k) or "") for k in (self.spec.get("left"), self.spec.get("right"))]
+        dlg = AskJudeDialog(passage_ref(item, self.spec), [t for t in texts if t], self)
+        self.ask_dialog = dlg                       # held: a test fills and sends it
+        dlg.open()
+        return dlg
 
     #: a wide window on a big screen reads from further away: the normal size
     #: grows with the width, up to WIDE_MAX times, from WIDE_FROM pixels
@@ -1500,6 +1512,127 @@ class TextPair(BlockView):
                 or base != getattr(self, "_base_now", base):
             self._draw_texts()
         self._base_now = base
+
+
+class _Passage(QWidget):
+    """One passage of a reading: right-click, or hold the mouse down, to ask
+    Jude about it (the phone's hold)."""
+
+    HOLD_MS = 600
+
+    def __init__(self, on_ask, parent=None):
+        from PyQt6.QtCore import QTimer
+        super().__init__(parent)
+        self._on_ask = on_ask
+        self._hold = QTimer(self)
+        self._hold.setSingleShot(True)
+        self._hold.setInterval(self.HOLD_MS)
+        self._hold.timeout.connect(self._ask)
+        self.setToolTip("Right-click, or hold, to ask Jude about this passage")
+
+    def _ask(self):
+        self._on_ask()
+
+    def contextMenuEvent(self, e):                    # noqa: N802 - Qt's name
+        from PyQt6.QtWidgets import QMenu
+        menu = QMenu(self)
+        act = menu.addAction("Ask Jude about this")
+        act.setObjectName("pg_pair_ask_jude")
+        act.triggered.connect(self._ask)
+        self.menu = menu                              # held: a test triggers it
+        menu.popup(e.globalPos())
+
+    def mousePressEvent(self, e):                     # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._hold.start()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):                   # noqa: N802
+        self._hold.stop()                             # let go before the hold: a plain click
+        super().mouseReleaseEvent(e)
+
+
+def passage_ref(item: dict, spec: dict) -> str:
+    """Where a passage is from: "Mishneh Torah, Sheqel Dues 1:3" (the phone's ref)."""
+    pid = str(item.get("id") or "")
+    if "|" in pid:
+        work, where = pid.split("|", 1)
+        return f"{work} {where}"
+    work = str(spec.get("work") or "")
+    return f"{work} {pid}".strip()
+
+
+def jude_question(prompt: str, passage: str, ref: str) -> str:
+    """The words sent: the question, then the passage and where it is from, so
+    Jude's retrieval is grounded on the text itself (the phone's JudeInbox.question)."""
+    q = prompt.strip() or "Explain this passage."
+    return f"{q}\n\nOn {ref}: \u201c{passage.strip()}\u201d"
+
+
+def open_jude(question: str) -> None:
+    """The Jude window, asking `question` (its own process, as More > Ask Jude)."""
+    import os
+    import subprocess
+    import sys
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    subprocess.Popen([sys.executable, "-m", "assistant.jude.app", "--ask", question],
+                     cwd=repo, start_new_session=True)
+
+
+class AskJudeDialog(QDialog):
+    """A passage to highlight in (all of it counts when nothing is) and a
+    question; Ask opens Jude with both (the phone's AskJudeSheet)."""
+
+    def __init__(self, ref: str, texts: list, parent=None) -> None:
+        from PyQt6.QtWidgets import QTextEdit
+        super().__init__(parent)
+        self.setWindowTitle("Ask Jude")
+        self.ref = ref
+        lay = QVBoxLayout(self)
+        head = plain(ref)
+        head.setStyleSheet("font-weight: 700;")
+        lay.addWidget(head)
+        self.texts = []
+        for t in texts:
+            box = QTextEdit()
+            box.setObjectName("pg_ask_text")
+            box.setReadOnly(True)
+            box.setPlainText(t)
+            if _rtl(t):
+                box.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            box.setMinimumHeight(90)
+            lay.addWidget(box)
+            self.texts.append(box)
+        hint = plain("Highlight the words you mean, or leave it and Jude reads the whole passage.")
+        hint.setStyleSheet("font-size: 11px;")
+        lay.addWidget(hint)
+        self.prompt = QLineEdit()
+        self.prompt.setObjectName("pg_ask_prompt")
+        self.prompt.setPlaceholderText("What does this mean?")
+        self.prompt.returnPressed.connect(self.send)
+        lay.addWidget(self.prompt)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        ask = bb.addButton("Ask", QDialogButtonBox.ButtonRole.AcceptRole)
+        ask.setObjectName("pg_ask_send")
+        bb.accepted.connect(self.send)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.resize(560, 420)
+
+    def question(self) -> str:
+        picked = [b.textCursor().selectedText().replace("\u2029", "\n") for b in self.texts]
+        picked = [p for p in picked if p.strip()]
+        passage = "\n".join(picked) if picked else "\n".join(b.toPlainText() for b in self.texts)
+        return jude_question(self.prompt.text(), passage, self.ref)
+
+    def send(self):
+        from PyQt6.QtWidgets import QMessageBox
+        try:
+            open_jude(self.question())
+        except Exception as e:                        # noqa: BLE001 - say it, do not crash the reading
+            QMessageBox.information(self, "Ask Jude", f"Jude could not be opened: {e}")
+            return
+        self.accept()
 
 
 class ReadingPlanDialog(QDialog):
