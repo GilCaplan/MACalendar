@@ -610,6 +610,28 @@ def _work_name(v) -> str:
     return v
 
 
+class ReadingPart(BaseModel):
+    """One step of a reading's plan: a book, and the sections of it to read,
+    `first` to `last` as a reader names them ("" = its first / its last)."""
+    work: str
+    first: str = ""
+    last: str = ""
+    model_config = {"extra": "forbid"}
+
+    @field_validator("work")
+    @classmethod
+    def _w(cls, v):
+        v = str(v or "").strip()
+        if not v:
+            raise ValueError("a part of a plan names a book")
+        return v[:120]
+
+    @field_validator("first", "last")
+    @classmethod
+    def _sec(cls, v):
+        return str(v or "").strip()[:20]
+
+
 class TextPair(_Block):
     """Two texts side by side, one section a day, the pointer moving by the
     date so it needs no state of its own.
@@ -641,6 +663,10 @@ class TextPair(_Block):
     #: how a corpus work's sections are named: "chapter" (their numbers), or
     #: "daf" for a Talmud tractate, whose sections are amudim (3 is 2a)
     numbering: Literal["chapter", "daf"] = "chapter"
+    #: the plan as the reader builds it (Gil, 2026-12-05): books in any order,
+    #: each from a section to a section, a book more than once if wanted; when
+    #: set it is the reading, and `work` / `then` / `begin` only mirror it
+    parts: list[ReadingPart] = Field(default_factory=list, max_length=60)
 
     @field_validator("start")
     @classmethod

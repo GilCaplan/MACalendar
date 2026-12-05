@@ -436,7 +436,7 @@ def test_a_reading_day_opens_its_section_and_the_plan_is_changed_in_its_dialog(q
         dlg.query.setText("next")
         dlg._find()
         dlg._add(dlg.found.item(0).data(Qt.ItemDataRole.UserRole))
-        dlg.works.setCurrentRow(1)
+        dlg.parts.setCurrentItem(dlg.parts.topLevelItem(1))
         dlg._move(-1)                                          # Next Book first
         dlg.when.setCurrentIndex(dlg.when.findData("tomorrow"))
         return QDialog.DialogCode.Accepted

@@ -76,7 +76,7 @@ def test_the_pc_plan_dialog_browses_by_section_and_adds_a_book(root):
     app.processEvents()
     assert [torah.child(i).text(0) for i in range(torah.childCount())][:2] == ["Genesis", "Exodus"]
     dlg.tree.itemDoubleClicked.emit(torah.child(0), 0)
-    assert [dlg.works.item(i).text() for i in range(dlg.works.count())] == ["Genesis"]
+    assert [dlg.part(i)["work"] for i in range(dlg.parts.topLevelItemCount())] == ["Genesis"]
 
 
 def test_the_phone_plan_shows_where_and_browses_to_pick():

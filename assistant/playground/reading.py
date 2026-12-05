@@ -111,6 +111,31 @@ def sections(path: pathlib.Path) -> list[tuple[str, list[tuple[str, str]]]]:
     return out
 
 
+def plan_parts(b) -> list[tuple[str, str, str]]:
+    """The reading's plan as (work, first, last): its `parts` when the reader
+    built one, else the older shape (`work` from `begin`, then each of `then`
+    whole)."""
+    parts = getattr(b, "parts", None) or []
+    if parts:
+        return [(p.work, p.first, p.last) for p in parts]
+    return [(b.work, str(getattr(b, "begin", "") or "").strip(), ""),
+            *((w, "", "") for w in getattr(b, "then", []) or [])]
+
+
+def span(secs: list, first: str, last: str, numbering: str = "chapter") -> tuple[int, int, str]:
+    """(from, to) indexes of `first`..`last` in a work's sections, as a reader
+    names them; the third is the name that is not there ("" when both are)."""
+    def at(name):
+        return next((i for i, (sec, _) in enumerate(secs) if name in (sec, label(sec, numbering))), -1)
+    lo = at(first) if first else 0
+    if lo < 0:
+        return 0, -1, first
+    hi = at(last) if last else len(secs) - 1
+    if hi < 0:
+        return 0, -1, last
+    return lo, max(lo, hi), ""
+
+
 def reading_day(now: datetime.datetime, turnover: int) -> datetime.date:
     """The day a reading belongs to: it turns over at `turnover` o'clock, not midnight."""
     return (now - datetime.timedelta(hours=turnover)).date()
@@ -125,25 +150,22 @@ def today(root: pathlib.Path | None, b, days_done: int, now: datetime.datetime |
     if root is None:
         return {"items": [], "total": 0, "index": 0, "finished": False,
                 "heading": "No texts folder is set on this computer."}
-    # one reading across the work and those after it, in order: (work, section, passages)
+    # one reading across the plan's parts, in order: (work, section, passages)
+    numbering = getattr(b, "numbering", "chapter")
     ls, rs = [], {}
-    for work in [b.work, *getattr(b, "then", [])]:
+    for work, first, last in plan_parts(b):
         left, right = find(root, b.left, work), find(root, b.right, work)
         if left is None or right is None:
             return {"items": [], "total": 0, "index": 0, "finished": False,
                     "heading": f"{work} is not in the texts folder in both languages."}
-        ls += [(work, sec, passages) for sec, passages in sections(left)]
+        secs = sections(left)
+        lo, hi, bad = span(secs, first, last, numbering)
+        if bad:
+            return {"items": [], "total": 0, "index": 0, "finished": False,
+                    "heading": f"{bad} is not a {'daf' if numbering == 'daf' else 'chapter'} of {work}."}
+        ls += [(work, sec, passages) for sec, passages in secs[lo:hi + 1]]
         rs[work] = dict(sections(right))
-    numbering = getattr(b, "numbering", "chapter")
-    # where the reading begins: a chapter (or daf) of the first work, as a reader names it
     offset = 0
-    begin = str(getattr(b, "begin", "") or "").strip()
-    if begin:
-        offset = next((i for i, (w, sec, _) in enumerate(ls)
-                       if w == b.work and begin in (sec, label(sec, numbering))), -1)
-        if offset < 0:
-            return {"items": [], "total": len(ls), "index": 0, "finished": False,
-                    "heading": f"{begin} is not a {'daf' if numbering == 'daf' else 'chapter'} of {b.work}."}
     now = now or datetime.datetime.now()
     # `on`: another day's reading (a day missed, read later from the marks)
     the_day = on or reading_day(now, b.turnover)

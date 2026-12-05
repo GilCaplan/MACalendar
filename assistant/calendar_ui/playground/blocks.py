@@ -65,6 +65,8 @@ class Ctx:
     #: `reading_plan(block_id, body=None)`: a reading's plan read (no body) or
     #: saved, through its one fixed route (TabPanel.reading_plan); raises TabError
     reading_plan: Callable[..., dict] | None = None
+    #: `reading_sections(block_id, work)`: a book's sections as that reading names them
+    reading_sections: Callable[[str, str], list] | None = None
     #: `search_face(image, name, sources=, period=, k=)` and `photo_thumb(id)`: Photo Finder's
     #: two fixed routes for a picture sent and a thumbnail read (TabClient); raise TabError
     search_face: Callable[..., dict] | None = None
@@ -96,6 +98,7 @@ class Ctx:
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
                    ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
+                   reading_sections=self.reading_sections,
                    library_search=self.library_search, library_browse=self.library_browse,
                    search_face=self.search_face, search_job=self.search_job,
                    photo_thumb=self.photo_thumb, face_crop=self.face_crop, photo_full=self.photo_full,
@@ -1479,9 +1482,12 @@ class TextPair(BlockView):
             QMessageBox.information(self, "Reading plan", str(e))
             return
 
-        dlg = ReadingPlanDialog(plan, self._library, self, browse=self._browse)
+        sections = None
+        if self.ctx.reading_sections is not None:
+            sections = lambda work: self.ctx.reading_sections(bid, work)      # noqa: E731
+        dlg = ReadingPlanDialog(plan, self._library, self, browse=self._browse, sections=sections)
         self.dialog = dlg                       # tests reach the open dialog through this
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.body()["works"]:
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.body()["parts"]:
             try:
                 self.ctx.reading_plan(bid, dlg.body())
             except TabError as e:
@@ -1715,25 +1721,34 @@ class AskJudeDialog(QDialog):
 
 
 class ReadingPlanDialog(QDialog):
-    """A reading's plan: the books in order (the first read now; up, down,
-    remove; a new one found in the library), the chapter to carry on from, and
-    the day it starts."""
+    """A reading's plan, built the way the reader wants it (Gil, 2026-12-05):
+    books in any order, each opening to the sections it is read from and to,
+    a book more than once if wanted; Up, Down, Remove; a book added by search
+    or from the library's sections; and the day it starts."""
 
     def __init__(self, plan: dict, search: Callable[[str], list], parent=None,
-                 browse: Callable[[str], dict] | None = None) -> None:
+                 browse: Callable[[str], dict] | None = None,
+                 sections: Callable[[str], list] | None = None) -> None:
         super().__init__(parent)
         from PyQt6.QtCore import QDate
-        from PyQt6.QtWidgets import QDateEdit, QListWidget
+        from PyQt6.QtWidgets import QDateEdit, QListWidget, QTreeWidget
         self.setWindowTitle("Reading plan")
-        self._search = search
-        self._browse = browse
+        self._search, self._browse, self._sections = search, browse, sections
+        self._known: dict[str, list] = {}                 # a book's sections, read once
         lay = QVBoxLayout(self)
-        lay.addWidget(plain("Books, in order: the first is read now; each next one starts when it ends."))
-        self.works = QListWidget()
-        self.works.setObjectName("pg_plan_works")
-        for w in plan.get("works") or []:
-            self._add(w)
-        lay.addWidget(self.works)
+        lay.addWidget(plain("Your plan, in order: the first book is read now, and each next one starts "
+                            "when the one before it ends. Open a book to choose the sections it is read "
+                            "from and to. A book can come more than once."))
+        self.parts = QTreeWidget()
+        self.parts.setObjectName("pg_plan_parts")
+        self.parts.setHeaderHidden(True)
+        self.parts.setMinimumHeight(200)
+        lay.addWidget(self.parts)
+        for p in plan.get("parts") or [{"work": w.get("name"), "he": w.get("he", ""),
+                                        "first": plan.get("begin", "") if i == 0 else "", "last": "",
+                                        "sections": plan.get("chapters") if i == 0 else None}
+                                       for i, w in enumerate(plan.get("works") or [])]:
+            self._add(p)
         row = QHBoxLayout()
         for text, name, do in (("Up", "pg_plan_up", lambda: self._move(-1)), ("Down", "pg_plan_down", lambda: self._move(1)),
                                ("Remove", "pg_plan_remove", self._remove)):
@@ -1743,10 +1758,11 @@ class ReadingPlanDialog(QDialog):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
+        lay.addWidget(plain("Add a book:"))
         find = QHBoxLayout()
         self.query = QLineEdit()
         self.query.setObjectName("pg_plan_query")
-        self.query.setPlaceholderText("Add a book: search, e.g. Shekalim or שקלים")
+        self.query.setPlaceholderText("Search, e.g. Shekalim or שקלים")
         self.query.returnPressed.connect(self._find)
         find.addWidget(self.query)
         go = QPushButton("Search")
@@ -1755,40 +1771,34 @@ class ReadingPlanDialog(QDialog):
         lay.addLayout(find)
         self.found = QListWidget()
         self.found.setObjectName("pg_plan_found")
-        self.found.setMaximumHeight(140)
-        self.found.setToolTip("Double-click a book to add it")
-        self.found.itemDoubleClicked.connect(lambda it: (self._add(it.data(Qt.ItemDataRole.UserRole)), self.found.clear()))
+        self.found.setMaximumHeight(120)
+        self.found.setToolTip("Double-click a book to add it to the end of the plan")
+        self.found.itemDoubleClicked.connect(lambda it: (self._add(it.data(Qt.ItemDataRole.UserRole)),
+                                                         self.found.clear(), self.found.hide()))
+        self.found.hide()                                # shown once there is something to pick
         lay.addWidget(self.found)
         if browse is not None:
-            # the whole library by section, in Sefaria's order (Gil, 2026-12-05)
-            from PyQt6.QtWidgets import QTreeWidget
-            lay.addWidget(plain("Or browse the whole library by section, in Sefaria's order "
-                                "(double-click a book to add it):"))
             self.tree = QTreeWidget()
             self.tree.setObjectName("pg_plan_tree")
             self.tree.setHeaderHidden(True)
-            self.tree.setMinimumHeight(180)
+            self.tree.setMinimumHeight(160)
+            self.tree.setToolTip("The whole library by section, in Sefaria's order; double-click a book to add it")
             self.tree.itemExpanded.connect(self._expand)
             self.tree.itemDoubleClicked.connect(self._tree_pick)
             self._fill_tree(None, "")
+            lay.addWidget(plain("...or browse the library by section:"))
             lay.addWidget(self.tree)
         form = QFormLayout()
-        self.begin = QComboBox()
-        self.begin.setObjectName("pg_plan_begin")
-        self.begin.addItem("The first chapter", "")
-        for c in plan.get("chapters") or []:
-            self.begin.addItem(f"Chapter {c}", str(c))
-        self.begin.setCurrentIndex(max(self.begin.findData(str(plan.get("begin") or "")), 0))
-        form.addRow("Carry on from", self.begin)
         self.when = QComboBox()
         self.when.setObjectName("pg_plan_when")
         for text, v in ((f"As set ({plan.get('start') or 'none'})", "keep"), ("Today", "today"),
                         ("Tomorrow", "tomorrow"), ("On a day...", "date")):
             self.when.addItem(text, v)
         self.day = QDateEdit(QDate.currentDate())
+        self.day.setObjectName("pg_plan_day")
         self.day.setCalendarPopup(True)
-        self.day.setEnabled(False)
-        self.when.currentIndexChanged.connect(lambda _i: self.day.setEnabled(self.when.currentData() == "date"))
+        self.day.setVisible(False)                       # only when a day is to be picked
+        self.when.currentIndexChanged.connect(lambda _i: self.day.setVisible(self.when.currentData() == "date"))
         form.addRow("Starting", self.when)
         form.addRow("", self.day)
         lay.addLayout(form)
@@ -1796,9 +1806,118 @@ class ReadingPlanDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+        self.resize(620, 700)
 
+    # ---- the plan's books, each opening to its From and To
+    def _sections_for(self, work: str, given=None) -> list:
+        if given is not None:
+            self._known[work] = list(given)
+        if work not in self._known:
+            try:
+                self._known[work] = list(self._sections(work)) if self._sections else []
+            except Exception:                            # noqa: BLE001 - unreachable: whole book
+                self._known[work] = []
+        return self._known[work]
+
+    def _add(self, p: dict):
+        """A book at the end of the plan, read whole unless its From / To say otherwise."""
+        from PyQt6.QtWidgets import QTreeWidgetItem
+        if not isinstance(p, dict):                       # "Nothing by that name" picked
+            return
+        work = str(p.get("work") or p.get("name") or "")
+        if not work:
+            return
+        top = QTreeWidgetItem()
+        top.setData(0, Qt.ItemDataRole.UserRole, {"work": work, "he": p.get("he", "")})
+        self.parts.addTopLevelItem(top)
+        child = QTreeWidgetItem(top)
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(4, 2, 4, 2)
+        secs = self._sections_for(work, p.get("sections"))
+        first, last = QComboBox(), QComboBox()
+        first.setObjectName("pg_plan_first")
+        last.setObjectName("pg_plan_last")
+        first.addItem("the start", "")
+        last.addItem("the end", "")
+        for sec in secs:
+            first.addItem(str(sec), str(sec))
+            last.addItem(str(sec), str(sec))
+        first.setCurrentIndex(max(first.findData(str(p.get("first") or "")), 0))
+        last.setCurrentIndex(max(last.findData(str(p.get("last") or "")), 0))
+        row.addWidget(plain("From", wrap=False))
+        row.addWidget(first)
+        row.addWidget(plain("to", wrap=False))
+        row.addWidget(last)
+        row.addStretch(1)
+        self.parts.setItemWidget(child, 0, holder)
+        top.setData(0, Qt.ItemDataRole.UserRole + 1, (first, last))
+        first.currentIndexChanged.connect(lambda _i, t=top: self._label(t))
+        last.currentIndexChanged.connect(lambda _i, t=top: self._label(t))
+        self._label(top)
+
+    def _label(self, top):
+        d = top.data(0, Qt.ItemDataRole.UserRole)
+        first, last = top.data(0, Qt.ItemDataRole.UserRole + 1)
+        n = self.parts.indexOfTopLevelItem(top) + 1
+        f, t = first.currentData() or "", last.currentData() or ""
+        span = "all of it" if not f and not t else f"{f or 'start'} to {t or 'end'}"
+        top.setText(0, f"{n}. {d['work']}" + (f"   {d['he']}" if d.get("he") else "") + f"   ({span})")
+
+    def _relabel(self):
+        for i in range(self.parts.topLevelItemCount()):
+            self._label(self.parts.topLevelItem(i))
+
+    def _current(self) -> int:
+        it = self.parts.currentItem()
+        if it is None:
+            return -1
+        top = it.parent() or it
+        return self.parts.indexOfTopLevelItem(top)
+
+    def _all(self) -> list:
+        return [self.part(i) for i in range(self.parts.topLevelItemCount())]
+
+    def _redraw(self, parts: list, opened: set, select: int):
+        """The plan drawn again in a new order (Qt drops an item's From / To
+        widgets when the item is taken out, so it is rebuilt, not shuffled)."""
+        self.parts.clear()
+        for p in parts:
+            self._add({**p, "sections": self._known.get(p["work"])})
+        for i in opened:
+            if 0 <= i < self.parts.topLevelItemCount():
+                self.parts.topLevelItem(i).setExpanded(True)
+        if 0 <= select < self.parts.topLevelItemCount():
+            self.parts.setCurrentItem(self.parts.topLevelItem(select))
+
+    def _opened(self) -> set:
+        return {i for i in range(self.parts.topLevelItemCount()) if self.parts.topLevelItem(i).isExpanded()}
+
+    def _move(self, d: int):
+        i = self._current()
+        if i < 0 or not 0 <= i + d < self.parts.topLevelItemCount():
+            return
+        parts, opened = self._all(), self._opened()
+        parts[i], parts[i + d] = parts[i + d], parts[i]
+        swap = {i: i + d, i + d: i}
+        self._redraw(parts, {swap.get(x, x) for x in opened}, i + d)
+
+    def _remove(self):
+        i = self._current()
+        if i < 0:
+            return
+        parts, opened = self._all(), self._opened()
+        del parts[i]
+        self._redraw(parts, {x - (x > i) for x in opened if x != i}, min(i, len(parts) - 1))
+
+    def part(self, i: int) -> dict:
+        top = self.parts.topLevelItem(i)
+        first, last = top.data(0, Qt.ItemDataRole.UserRole + 1)
+        return {"work": top.data(0, Qt.ItemDataRole.UserRole)["work"], "he": top.data(0, Qt.ItemDataRole.UserRole).get("he", ""),
+                "first": first.currentData() or "", "last": last.currentData() or ""}
+
+    # ---- finding a book
     def _fill_tree(self, parent, path: str):
-        """One level under `parent` (the top when None): folders that open, and books."""
         from PyQt6.QtWidgets import QTreeWidgetItem
         got = self._browse(path) if self._browse else {}
         for f in got.get("folders") or []:
@@ -1814,45 +1933,31 @@ class ReadingPlanDialog(QDialog):
 
     def _expand(self, item):
         data = item.data(0, Qt.ItemDataRole.UserRole) or {}
-        if "folder" in data and item.childCount() == 0:       # read the first time it opens
+        if "folder" in data and item.childCount() == 0:
             self._fill_tree(item, data["folder"])
 
     def _tree_pick(self, item, _col=0):
         data = item.data(0, Qt.ItemDataRole.UserRole) or {}
         if "folder" not in data and data.get("name"):
-            self._add(data)
-
-    def _add(self, w: dict):
-        from PyQt6.QtWidgets import QListWidgetItem
-        it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
-        it.setData(Qt.ItemDataRole.UserRole, {"name": w.get("name"), "he": w.get("he", "")})
-        self.works.addItem(it)
-
-    def _move(self, d: int):
-        i = self.works.currentRow()
-        if 0 <= i + d < self.works.count() and i >= 0:
-            it = self.works.takeItem(i)
-            self.works.insertItem(i + d, it)
-            self.works.setCurrentRow(i + d)
-
-    def _remove(self):
-        if self.works.currentRow() >= 0:
-            self.works.takeItem(self.works.currentRow())
+            self._add({"work": data["name"], "he": data.get("he", "")})
 
     def _find(self):
         from PyQt6.QtWidgets import QListWidgetItem
         self.found.clear()
         for w in self._search(self.query.text().strip())[:15]:
-            # where it sits, so four works called "Shekalim" read as four different books
+            # where it sits, so books with one name read as different books
             where = f"   ({w['where']})" if w.get("where") else ""
             it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else "") + where)
-            it.setData(Qt.ItemDataRole.UserRole, w)
+            it.setData(Qt.ItemDataRole.UserRole, {"work": w.get("name"), "he": w.get("he", "")})
             self.found.addItem(it)
+        if not self.found.count():
+            self.found.addItem("Nothing in the library by that name.")
+        self.found.show()
 
     def body(self) -> dict:
         import datetime
-        works = [self.works.item(i).data(Qt.ItemDataRole.UserRole)["name"] for i in range(self.works.count())]
-        out = {"works": works, "begin": self.begin.currentData() or ""}
+        parts = [{k: v for k, v in self.part(i).items() if k != "he"} for i in range(self.parts.topLevelItemCount())]
+        out = {"parts": parts}
         when, today = self.when.currentData(), datetime.date.today()
         if when == "today":
             out["start"] = today.isoformat()

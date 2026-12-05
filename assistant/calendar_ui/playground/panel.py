@@ -187,6 +187,13 @@ class TabPanel(FeaturePanel):
             self.reload()
         return got
 
+    def reading_sections(self, block_id: str, work: str) -> list:
+        """One book's sections, as this tab's reading names them."""
+        from urllib.parse import quote
+        path = (f"/tabs/{quote(self.feature_name, safe='')}/reading/{quote(block_id, safe='')}/sections"
+                f"?work={quote(work[:120], safe='')}")
+        return list(self._client.call("GET", path).get("sections") or [])
+
     def library_search(self, words: str) -> list:
         """Books in the hub's library whose names hold the words."""
         from urllib.parse import quote
@@ -316,7 +323,8 @@ class TabPanel(FeaturePanel):
         tab = view.get("tab") or {}
         data = view.get("data") or {}
         ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask,
-                         reading_plan=self.reading_plan, library_search=self.library_search,
+                         reading_plan=self.reading_plan, reading_sections=self.reading_sections,
+                         library_search=self.library_search,
                          library_browse=self.library_browse,
                          search_face=self._client.search_face, search_job=self._client.search_job,
                          photo_thumb=self._client.photo_thumb,

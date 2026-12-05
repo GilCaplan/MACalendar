@@ -137,8 +137,8 @@ def test_begin_starts_mid_work_and_daf_numbering_names_amudim(tmp_path):
     _write(tmp_path, "Tractate", ["3:1", "4:1", "5:1", "6:1"])
     b = _block(work="Tractate", numbering="daf", begin="2b")
     day = lambda d: reading.today(tmp_path, b, 0, now=datetime.datetime(2030, 1, d, 9))  # noqa: E731
-    assert day(1)["heading"] == "2b of 4" and day(1)["items"][0]["data"]["en"] == "en 4:1"
-    assert day(2)["heading"] == "3a of 4"
+    assert day(1)["heading"] == "2b of 3" and day(1)["items"][0]["data"]["en"] == "en 4:1"
+    assert day(2)["heading"] == "3a of 3"           # counts what the plan reads (2026-12-05)
     assert day(4)["finished"]
     assert reading.today(tmp_path, _block(work="Tractate", begin="5"), 0,
                          now=datetime.datetime(2030, 1, 1, 9))["items"][0]["data"]["en"] == "en 5:1"
