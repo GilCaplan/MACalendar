@@ -3026,6 +3026,8 @@ struct PlayPhotoSearch: View {
     private var k: Int { chosenK > 0 ? min(chosenK, 200) : Int(ctx.data["k"].number ?? 10) }
 
     @State private var hiddenCount = 0
+    /// what a picture search did, step by step (the hub's `steps`)
+    @State private var steps: [String] = []
 
     private func search(showAll: Bool = false) {
         guard ready, !busy else { return }
@@ -3072,6 +3074,7 @@ struct PlayPhotoSearch: View {
             return
         }
         results = picture ? got["photos"].array : got["results"].array
+        steps = got["steps"].array.map(\.string).filter { !$0.isEmpty }
         hiddenCount = Int(got["hidden"].number ?? 0)
         note = results.isEmpty ? (got["note"].string.isEmpty ? "No photos match that." : got["note"].string)
             : "\(results.count) found"
@@ -3162,6 +3165,14 @@ struct PlayPhotoSearch: View {
                 }
             }
             if let note { Text(verbatim: note).font(.footnote).foregroundColor(.secondary) }
+            if !steps.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { n, step in
+                        Text(verbatim: "\(n + 1). \(step)").font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("pg-photo-steps")
+            }
             if hiddenCount > 0 {
                 HStack(spacing: 6) {
                     Text(verbatim: "\(hiddenCount) shirtless photo\(hiddenCount == 1 ? "" : "s") hidden")

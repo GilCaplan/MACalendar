@@ -120,7 +120,8 @@ def test_one_box_sends_a_picture_and_words_together(qapp, monkeypatch, tmp_path)
     sent = {}
     ctx = blocks.Ctx(tab={}, act=lambda *a, **k: None, ask=lambda *a, **k: None,
                      search_face=lambda image, name, **kw: sent.update(kw, image=image) or {
-                         "photos": [{"id": "p1", "taken": "2025-07-01", "match": "same object"}]},
+                         "photos": [{"id": "p1", "taken": "2025-07-01", "match": "same object"}],
+                         "steps": ["Your words: from 2026-06-01 to 2026-08-31 (3 photos).", "1 photos with something like it."]},
                      photo_thumb=lambda pid: _jpeg())
     view = blocks.PhotoSearch({"type": "photo_search", "id": "s"}, {"k": 5, "objects": True}, ctx)
     view.show()
@@ -139,6 +140,8 @@ def test_one_box_sends_a_picture_and_words_together(qapp, monkeypatch, tmp_path)
     assert sent["request"] == "last summer" and sent["object"] is True and len(sent["points"]) == 3
     assert sent["image"] == pic.read_bytes() and sent["k"] == 5
     assert view.note.text() == "1 found"
+    # what the search did, step by step (2026-12-05: "show progress of search at each step")
+    assert not view.steps.isHidden() and view.steps.text().startswith("1. Your words: from 2026-06-01")
 
 
 def test_a_result_opens_large_and_can_be_copied_and_saved(qapp, tmp_path):

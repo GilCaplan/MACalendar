@@ -127,6 +127,7 @@ def search(store: PhotoStore, vec: np.ndarray, *, sources: list[str] | None = No
     cut = SAME_PERSON
     best: dict[str, tuple[float, str, str]] = {}
     undated: set[str] = set()
+    compared = 0
     wanted = set(sources or [])
     with store.conn() as c:
         rows = c.execute(_ALL_FACES).fetchall()
@@ -143,6 +144,7 @@ def search(store: PhotoStore, vec: np.ndarray, *, sources: list[str] | None = No
             if (first and day < first.isoformat()) or (last and day > last.isoformat()):
                 continue
         e = np.frombuffer(r["embedding"], dtype=np.float32)
+        compared += 1
         sim = float((vecs @ (e / (float(np.linalg.norm(e)) or 1.0))).max())     # as sent or mirrored
         if sim > best.get(r["photo_id"], (-2.0,))[0]:
             best[r["photo_id"]] = (sim, day, r["source_id"])
@@ -161,4 +163,5 @@ def search(store: PhotoStore, vec: np.ndarray, *, sources: list[str] | None = No
     ranked = ranked[:k]
     return {"photos": [{"id": pid, "similarity": round(s, 3), "taken": d or None, "source": src,
                         "match": "same person" if s >= cut else "possibly"} for s, pid, d, src in ranked],
-            "threshold": round(cut, 3), "undated_left_out": len(undated), "left_out_same": same}
+            "threshold": round(cut, 3), "undated_left_out": len(undated), "left_out_same": same,
+            "faces_compared": compared, "photos_compared": len(best)}
