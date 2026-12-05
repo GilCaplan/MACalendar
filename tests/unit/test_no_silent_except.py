@@ -23,7 +23,7 @@ MODULES = {
                                         "(ImportError, OSError)": 1, "(TypeError, ValueError)": 2,
                                         "(ValueError, AttributeError)": 3,
                                         "(ValueError, TypeError)": 1},
-    "assistant/calendar_ui/window.py": {"ValueError": 5, "OSError": 3, "queue.Empty": 2,
+    "assistant/calendar_ui/window.py": {"ValueError": 6, "OSError": 3, "queue.Empty": 2,
                                         "Exception": 8},
     "assistant/db/base.py": {"sqlite3.IntegrityError": 1, "sqlite3.OperationalError": 9},
     "assistant/llm_bus.py": {"Exception": 4, "OSError": 4},
