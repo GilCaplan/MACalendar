@@ -242,8 +242,14 @@ def setup_label_env():
         sys.path.insert(0, str(REPO))
     scratch = Path(tempfile.mkdtemp(prefix="fastrule_gen_"))
     os.environ["MACALENDAR_CATEGORIES"] = str(CATEGORIES_FIXTURE)
-    os.environ.setdefault("MACALENDAR_VOCAB", str(scratch / "vocab.json"))
-    os.environ.setdefault("MACALENDAR_DB", str(scratch / "calendar.db"))
+    # FORCED, not defaulted (2026-12-05): categories are rows in the calendar
+    # (DEVQA Q99) and the fixture is taken INTO whichever calendar this
+    # process opens. Defaulted, a run under the test suite inherited the
+    # suite's scratch calendar and replaced its categories with the fixture's
+    # (no Prayer) — every later classify() in that suite read the wrong list.
+    # The vocabulary keeps its rows beside the calendar, so it goes with it.
+    os.environ["MACALENDAR_VOCAB"] = str(scratch / "vocab.json")
+    os.environ["MACALENDAR_DB"] = str(scratch / "calendar.db")
     os.environ.setdefault("MACALENDAR_MEMORY_DB", str(scratch / "memory.db"))
     os.environ.setdefault("MACALENDAR_TRACE_BUS", str(scratch / "trace_bus.jsonl"))
     # 2026-10-01: the USERS registry too, and FORCED. Once ~/.assistant_tools
