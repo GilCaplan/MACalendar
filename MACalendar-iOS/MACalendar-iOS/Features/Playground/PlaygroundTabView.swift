@@ -32,7 +32,7 @@ struct PlaygroundTabView: View {
         var j = i - 1
         while j >= 0 {
             let b = blocks[j]
-            if b["type"].string == "heading" {
+            if b["type"].string == "heading" && !b["sub"].bool {    // a sub heading stays inside the fold
                 guard ["open", "closed"].contains(b["fold"].string) else { return nil }
                 return (b["id"].string.isEmpty ? String(j) : b["id"].string, b)
             }

@@ -50,7 +50,8 @@
       "show": [
         "count",
         "today_count",
-        "payout"
+        "payout",
+        "paid_out"
       ],
       "actions": [
         "counter.add",
@@ -85,6 +86,12 @@
       "fold": "closed"
     },
     {
+      "type": "heading",
+      "id": "archived_timers_head",
+      "text": "Timers",
+      "sub": true
+    },
+    {
       "type": "cards",
       "id": "archived_timers",
       "source": "timers",
@@ -102,12 +109,19 @@
       ]
     },
     {
+      "type": "heading",
+      "id": "archived_counters_head",
+      "text": "Counters",
+      "sub": true
+    },
+    {
       "type": "cards",
       "id": "archived_counters",
       "source": "counters",
       "show": [
         "total_count",
-        "payout"
+        "payout",
+        "paid_out"
       ],
       "actions": [
         "counter.delete"
