@@ -48,6 +48,8 @@ def _load_config(path: str):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Jude — Judaic study assistant")
     parser.add_argument("--config", default="config.yaml")
+    # a question to ask on opening: a reading's passage, held on the PC (2026-12-05)
+    parser.add_argument("--ask", default="")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO,
@@ -74,6 +76,9 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
     window.raise_()
     window.activateWindow()
+    if args.ask.strip():
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: window.ask(args.ask.strip()[:4000]))
     logger.info("Jude window up, talking to %s/jude", client.api_base(config))
     return app.exec()
 
