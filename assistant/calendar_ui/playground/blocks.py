@@ -152,7 +152,11 @@ def make(spec: dict, data: dict, ctx: Ctx) -> QWidget:
 class Heading(BlockView):
     def build(self):
         lab = plain(self.spec.get("text", ""))
-        lab.setStyleSheet("font-size: 18px; font-weight: 700;")
+        if self.spec.get("sub"):               # inside a section: smaller, it does not end the fold
+            lab.setObjectName("pg_subheading")
+            lab.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {self.ctx.muted};")
+        else:
+            lab.setStyleSheet("font-size: 18px; font-weight: 700;")
         self.lay.addWidget(lab)
 
 

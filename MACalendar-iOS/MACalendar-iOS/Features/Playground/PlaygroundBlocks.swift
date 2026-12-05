@@ -86,7 +86,11 @@ enum PlayBlocks {
 struct PlayHeading: View {
     let ctx: PlayBlockContext
     var body: some View {
-        Text(verbatim: ctx.block["text"].string).font(.title2.bold())
+        if ctx.block["sub"].bool {        // inside a section: smaller, it does not end the fold
+            Text(verbatim: ctx.block["text"].string).font(.headline).foregroundColor(.secondary)
+        } else {
+            Text(verbatim: ctx.block["text"].string).font(.title2.bold())
+        }
     }
 }
 

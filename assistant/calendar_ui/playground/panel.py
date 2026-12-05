@@ -311,7 +311,7 @@ class TabPanel(FeaturePanel):
             if not isinstance(spec, dict):
                 continue
             key = spec.get("id") or str(i)
-            if spec.get("type") == "heading":
+            if spec.get("type") == "heading" and not spec.get("sub"):
                 section, section_key = None, ""
                 if spec.get("fold") in ("open", "closed"):
                     if key not in self._folds:                  # its first draw: as described

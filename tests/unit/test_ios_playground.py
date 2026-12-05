@@ -414,6 +414,12 @@ def test_a_task_added_by_hand_is_whole_before_the_view_is_read_again():
     assert "is reachable" in blocks[blocks.index("static func pendingText("):]
 
 
+def test_a_sub_heading_stays_inside_its_fold_on_the_phone():
+    view, blocks = _src("PlaygroundTabView.swift"), _src("PlaygroundBlocks.swift")
+    assert 'if b["type"].string == "heading" && !b["sub"].bool' in view
+    heading = blocks[blocks.index("struct PlayHeading"):blocks.index("struct PlayText")]
+    assert 'ctx.block["sub"].bool' in heading and ".font(.headline)" in heading
+
 def test_a_picture_search_shows_its_steps_on_the_phone():
     blocks = _src("PlaygroundBlocks.swift")
     search = blocks[blocks.index("struct PlayPhotoSearch"):]

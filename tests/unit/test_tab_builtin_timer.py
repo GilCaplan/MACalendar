@@ -182,7 +182,9 @@ def test_edit_cash_out_and_the_detail_lists(api, tabs):
     day = tabs.act("timer", "block.query", {"item": counter["id"], "detail": "day"}, "counters")
     assert [(r["presses"], r["amount"]) for r in day["rows"]] == [(3, 30)] and day["label"] == "History by day"
     tabs.act("timer", "counter.cashout", None, counter["id"])
-    assert tabs.view("timer")["data"]["counters"]["items"][0]["payout"] == 0
+    after = tabs.view("timer")["data"]["counters"]["items"][0]
+    # owed since the last cash-out goes to 0; what was paid out, all time, is shown too (2026-12-05)
+    assert (after["payout"], after["paid_out"]) == (0, 30)
     paid = tabs.act("timer", "block.query", {"item": counter["id"], "detail": "payouts"}, "counters")
     assert [r["amount"] for r in paid["rows"]] == [30] and paid["currency"]
     sessions = tabs.act("timer", "block.query", {"item": timer["id"], "detail": "sessions"}, "timers")
@@ -254,3 +256,15 @@ def test_today_line_folds_timers_and_counters_and_keeps_owed_apart(api, tabs):
     assert t["earned"] == [{"currency": "EUR", "amount": 5.0}] and t["owed"] == [{"currency": "EUR", "amount": 10.0}]
     counter = tabs.view("timer")["data"]["counters"]["items"][0]
     assert counter["direction"] == "i_owe"
+
+
+def test_archived_splits_into_timers_and_counters_and_counters_show_paid_out():
+    """Gil, 2026-12-05: the archive did not show what a counter paid out, and
+    timers and counters sat in one run under Archived."""
+    order = [(b.type, getattr(b, "text", "") or getattr(b, "id", ""), getattr(b, "sub", False))
+             for b in _spec().blocks]
+    at = order.index(("heading", "Archived", False))
+    assert order[at + 1:at + 5] == [("heading", "Timers", True), ("cards", "archived_timers", False),
+                                    ("heading", "Counters", True), ("cards", "archived_counters", False)]
+    assert "paid_out" in next(b for b in _spec().blocks if b.id == "archived_counters").show
+    assert "paid_out" in _cards("counters").show
