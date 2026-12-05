@@ -84,6 +84,22 @@ def test_a_phone_out_of_reach_needs_you_not_a_failure():
     assert r.results[-1][:2] == ("iPhone", ua.NEEDS_YOU) and "Unlock" in r.results[-1][2]
 
 
+def test_xcode_waiting_on_an_unreachable_phone_is_not_a_build_failure():
+    # 2026-12-05, the exact words: the code built everywhere else; the phone was away
+    said = ("BUILDING_AT bca680e8\nxcodebuild: error: Timed out waiting for all destinations matching "
+            "the provided destination specifier to become available\n\t\t{ platform:iOS, "
+            "error:The developer disk image could not be mounted on this device. }\nBUILD_FAILED\n")
+    r = Fake([("devicectl", 65, said)])
+    ua.update_iphone(_cfg(), r)
+    assert r.results[-1][:2] == ("iPhone", ua.NEEDS_YOU) and "Unlock" in r.results[-1][2]
+
+
+def test_a_real_compile_error_is_still_a_failure():
+    r = Fake([("devicectl", 65, "error: cannot find 'x' in scope\nBUILD_FAILED\n")])
+    ua.update_iphone(_cfg(), r)
+    assert r.results[-1][:2] == ("iPhone", ua.FAILED)
+
+
 def test_a_device_not_configured_is_skipped():
     r = Fake([])
     ua.update_mac(_cfg(mac_host=""), r)
