@@ -744,9 +744,21 @@ struct PlayReadingPlanSheet: View {
     let block: String
     @EnvironmentObject var api: APIClient
     @Environment(\.dismiss) private var dismiss
-    @State private var works: [PlayValue] = []
-    @State private var chapters: [String] = []
-    @State private var begin = ""
+
+    /// One book of the plan, read from a section to a section ("" = its start / its end).
+    struct Part: Identifiable {
+        let id = UUID()
+        var work: String
+        var he: String
+        var first = ""
+        var last = ""
+        var sections: [String] = []
+    }
+
+    /// the plan as the reader builds it (Gil, 2026-12-05): books in any order, each
+    /// opening to its From and To, a book more than once if wanted
+    @State private var parts: [Part] = []
+    @State private var open: Set<UUID> = []
     @State private var startChoice = "keep"          // keep | today | tomorrow | date
     @State private var startDay = Date()
     @State private var start = ""
@@ -766,10 +778,30 @@ struct PlayReadingPlanSheet: View {
     private func load() async {
         guard let data = try? await api.request(path), let v = try? JSONDecoder().decode(PlayValue.self, from: data)
         else { note = "\(Hub.the) isn't reachable, so the plan can't be read right now."; return }
-        works = v["works"].array
-        chapters = v["chapters"].array.map(\.string)
-        begin = v["begin"].string
+        parts = v["parts"].array.map {
+            Part(work: $0["work"].string, he: $0["he"].string, first: $0["first"].string,
+                 last: $0["last"].string, sections: $0["sections"].array.map(\.string))
+        }
         start = v["start"].string
+    }
+
+    /// A book at the end of the plan, read whole; its sections fetched for its From and To.
+    private func add(_ w: PlayValue) {
+        let name = w["name"].string
+        guard !name.isEmpty else { return }
+        var part = Part(work: name, he: w["he"].string)
+        part.sections = parts.first { $0.work == name }?.sections ?? []
+        parts.append(part)
+        found = []; query = ""
+        guard part.sections.isEmpty else { return }
+        let id = part.id
+        Task {
+            let q = path + "/sections?work=" + (name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name)
+            if let data = try? await api.request(q), let v = try? JSONDecoder().decode(PlayValue.self, from: data),
+               let i = parts.firstIndex(where: { $0.id == id }) {
+                parts[i].sections = v["sections"].array.map(\.string)
+            }
+        }
     }
 
     private func search() {
@@ -784,7 +816,7 @@ struct PlayReadingPlanSheet: View {
     }
 
     private func save() {
-        var body: [String: Any] = ["works": works.map { $0["name"].string }, "begin": begin]
+        var body: [String: Any] = ["parts": parts.map { ["work": $0.work, "first": $0.first, "last": $0.last] }]
         let today = Calendar.current.startOfDay(for: Date())
         switch startChoice {
         case "today": body["start"] = Self.iso.string(from: today)
@@ -803,34 +835,53 @@ struct PlayReadingPlanSheet: View {
         }
     }
 
+    /// "all of it", or "2 to 4"
+    static func span(_ p: Part) -> String {
+        p.first.isEmpty && p.last.isEmpty ? "all of it"
+            : "\(p.first.isEmpty ? "start" : p.first) to \(p.last.isEmpty ? "end" : p.last)"
+    }
+
     var body: some View {
         StackNavigation {
             Form {
                 if let note { Text(verbatim: note).foregroundColor(.orange) }
                 Section {
-                    ForEach(Array(works.enumerated()), id: \.offset) { i, w in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: w["name"].string).fontWeight(i == 0 ? .semibold : .regular)
-                            if !w["he"].string.isEmpty { Text(verbatim: w["he"].string).font(.subheadline) }
-                            if i == 0 { Text("Reading now").font(.caption).foregroundColor(.secondary) }
+                    ForEach(Array(parts.enumerated()), id: \.element.id) { i, p in
+                        DisclosureGroup(isExpanded: Binding(get: { open.contains(p.id) },
+                                                            set: { if $0 { open.insert(p.id) } else { open.remove(p.id) } })) {
+                            Picker("From", selection: $parts[i].first) {
+                                Text("The start").tag("")
+                                ForEach(p.sections, id: \.self) { Text(verbatim: $0).tag($0) }
+                            }
+                            .accessibilityIdentifier("plan-first-\(i)")
+                            Picker("To", selection: $parts[i].last) {
+                                Text("The end").tag("")
+                                ForEach(p.sections, id: \.self) { Text(verbatim: $0).tag($0) }
+                            }
+                            .accessibilityIdentifier("plan-last-\(i)")
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: "\(i + 1). \(p.work)").fontWeight(i == 0 ? .semibold : .regular)
+                                if !p.he.isEmpty { Text(verbatim: p.he).font(.subheadline) }
+                                Text(verbatim: Self.span(p) + (i == 0 ? " · reading now" : ""))
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
                         }
+                        .accessibilityIdentifier("plan-part-\(i)")
                     }
-                    .onDelete { works.remove(atOffsets: $0); begin = "" }
-                    .onMove { works.move(fromOffsets: $0, toOffset: $1); begin = "" }
-                } header: { Text("Books, in order") } footer: {
-                    Text("Swipe to remove one, drag to reorder. The first is read now; each next one starts when it ends.")
+                    .onDelete { parts.remove(atOffsets: $0) }
+                    .onMove { parts.move(fromOffsets: $0, toOffset: $1) }
+                } header: { Text("Your plan, in order") } footer: {
+                    Text("Tap a book to choose the sections it is read from and to. Swipe to remove one, Edit to drag them into any order; a book can come more than once. The first is read now, and each next one starts when the one before it ends.")
                 }
                 Section("Add a book") {
                     TextField("Search, e.g. Shekalim or שקלים", text: $query).onSubmit(search).submitLabel(.search)
                     ForEach(Array(found.enumerated()), id: \.offset) { _, w in
-                        Button {
-                            works.append(.obj(["name": w["name"], "he": w["he"]]))
-                            found = []; query = ""
-                        } label: {
+                        Button { add(w) } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: w["name"].string)
                                 if !w["he"].string.isEmpty { Text(verbatim: w["he"].string).font(.subheadline) }
-                                // where it sits: four works called "Shekalim" are four different books
+                                // where it sits: books with one name are different books
                                 if !w["where"].string.isEmpty {
                                     Text(verbatim: w["where"].string).font(.caption).foregroundColor(.secondary)
                                 }
@@ -838,19 +889,13 @@ struct PlayReadingPlanSheet: View {
                         }
                     }
                     NavigationLink {
-                        LibraryFolderView(path: "", title: "Library") { w in
-                            works.append(.obj(["name": w["name"], "he": w["he"]]))
-                        }
+                        LibraryFolderView(path: "", title: "Library") { w in add(w) }
                     } label: {
                         Label("Browse the library by section", systemImage: "books.vertical")
                     }
                     .accessibilityIdentifier("plan-browse-library")
                 }
                 Section {
-                    Picker("Carry on from", selection: $begin) {
-                        Text("The first chapter").tag("")
-                        ForEach(chapters, id: \.self) { Text("Chapter \($0)").tag($0) }
-                    }
                     Picker("Starting", selection: $startChoice) {
                         Text(start.isEmpty ? "As set" : "As set (\(start))").tag("keep")
                         Text("Today").tag("today")
@@ -858,15 +903,15 @@ struct PlayReadingPlanSheet: View {
                         Text("On a day…").tag("date")
                     }
                     if startChoice == "date" { DatePicker("Day", selection: $startDay, displayedComponents: .date) }
-                } header: { Text("Where you are") } footer: {
-                    Text("The chosen chapter is read on the start day; each day after, the next one.")
+                } header: { Text("When") } footer: {
+                    Text("The plan's first section is read on the start day; each day after, the next one.")
                 }
             }
             .navigationTitle("Reading plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(works.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(parts.isEmpty) }
                 ToolbarItem(placement: .navigationBarLeading) { EditButton() }
             }
         }

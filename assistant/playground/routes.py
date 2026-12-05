@@ -990,6 +990,15 @@ def view(db, spec: TabSpec) -> dict:
 _QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair")
 
 
+def _sections_of(root, b, work: str) -> list[str]:
+    """A book's sections as the reading names them (chapters, or amudim as 2a, 2b)."""
+    from assistant.playground import reading
+    if root is None:
+        return []
+    f = reading.find(root, b.left, work)
+    return [reading.label(sec, b.numbering) for sec, _ in reading.sections(f)] if f is not None else []
+
+
 def register(app) -> None:
     @app.get("/library")
     def library_search():
@@ -1017,48 +1026,83 @@ def register(app) -> None:
 
     @app.get("/tabs/<name>/reading/<block_id>")
     def tabs_reading_plan(name: str, block_id: str):
-        """A daily reading's plan, for the screen that changes it: the books in
-        order (each with its Hebrew name), the chapter it begins at, the day it
-        starts, and the first book's chapters to pick from."""
+        """A daily reading's plan, for the screen that builds it: its parts in
+        order, each a book (with its Hebrew name) read from a section to a
+        section, with the book's sections to pick from; and the day it starts.
+        `works` and `begin` are the same plan in the older shape."""
         from assistant.playground import library, reading
         spec, b = _reading_block(name, block_id)
         if b is None:
             return _err("no such reading", 404)
         root = reading.corpus_root()
         he = library.titles(root)[0] if root else {}
-        chapters = []
-        if root is not None and (f := reading.find(root, b.left, b.work)) is not None:
-            chapters = [reading.label(sec, b.numbering) for sec, _ in reading.sections(f)]
-        return jsonify({"works": [{"name": w, "he": he.get(w, "")} for w in [b.work, *b.then]],
-                        "begin": b.begin, "start": b.start, "numbering": b.numbering, "chapters": chapters,
-                        "languages": [b.left, b.right]})
+        parts = [{"work": w, "he": he.get(w, ""), "first": f, "last": t,
+                  "sections": _sections_of(root, b, w)} for w, f, t in reading.plan_parts(b)]
+        return jsonify({"parts": parts, "works": [{"name": p["work"], "he": p["he"]} for p in parts],
+                        "begin": parts[0]["first"] if parts else "", "start": b.start, "numbering": b.numbering,
+                        "chapters": parts[0]["sections"] if parts else [], "languages": [b.left, b.right]})
+
+    @app.get("/tabs/<name>/reading/<block_id>/sections")
+    def tabs_reading_sections(name: str, block_id: str):
+        """One book's sections as this reading names them, for a part's From and To."""
+        from assistant.playground import reading
+        spec, b = _reading_block(name, block_id)
+        if b is None:
+            return _err("no such reading", 404)
+        work = str(request.args.get("work") or "")[:120]
+        root = reading.corpus_root()
+        if root is None or reading.find(root, b.left, work) is None:
+            return _err("That book is not in the texts folder.", 404)
+        return jsonify({"work": work, "sections": _sections_of(root, b, work)})
 
     @app.post("/tabs/<name>/reading/<block_id>")
     def tabs_reading_plan_save(name: str, block_id: str):
-        """Change a daily reading's plan from the screen: the books in order
-        (the first is read now, the rest after it), the chapter to begin at,
-        and the day it starts. Only a person's own tab; checked as any
-        description is."""
+        """Save a daily reading's plan from the screen: `parts`, the books in
+        order, each from a section to a section (a book may come more than
+        once), and the day it starts. The older shape (`works`, the first read
+        from `begin`) is still taken. Only a person's own tab; checked as any
+        description is, and every book must be in the texts folder."""
+        from assistant.playground import reading
         spec, b = _reading_block(name, block_id)
         if b is None:
             return _err("no such reading", 404)
         if spec.name in catalog_builtin_names():
             return _err("a built-in tab's reading is not changed here")
         body = _body()
-        works = body.get("works")
-        if not isinstance(works, list) or not works or not all(isinstance(w, str) and w.strip() for w in works):
-            return _err("works is a list of book names, the first read now")
+        parts = body.get("parts")
+        if parts is None and isinstance(body.get("works"), list):
+            works = body["works"]
+            parts = [{"work": w, "first": str(body.get("begin") or "") if i == 0 else "", "last": ""}
+                     for i, w in enumerate(works)]
+        if not isinstance(parts, list) or not parts or not all(
+                isinstance(p, dict) and isinstance(p.get("work"), str) and p["work"].strip() for p in parts):
+            return _err("parts is a list of books, each {work, first, last}, the first read now")
+        clean = [{"work": str(p["work"]).strip(), "first": str(p.get("first") or "").strip(),
+                  "last": str(p.get("last") or "").strip()} for p in parts]
+        root = reading.corpus_root()
+        if root is not None:
+            missing = [p["work"] for p in clean if reading.find(root, b.left, p["work"]) is None]
+            if missing:
+                return _err(f"Not in the texts folder: {missing[0][:120]}")
         raw = spec.model_dump()
         for blk in raw["blocks"]:
             if blk.get("id") == block_id:
-                blk["work"], blk["then"] = works[0].strip(), [w.strip() for w in works[1:]]
-                blk["begin"] = str(body.get("begin") or "").strip()
+                blk["parts"] = clean
+                # the older fields mirror the plan, for anything that still reads them
+                blk["work"], blk["then"] = clean[0]["work"], [p["work"] for p in clean[1:]]
+                blk["begin"] = clean[0]["first"]
                 if body.get("start"):
                     blk["start"] = str(body["start"])
         try:
             new = TabSpec.model_validate(raw)
         except ValidationError as e:
             return _err(_why(e))
+        nb = next(x for x in new.blocks if getattr(x, "id", "") == block_id)
+        if root is not None:
+            got = reading.today(root, nb, 0)
+            if not got["items"] and any(x in str(got.get("heading") or "")
+                                        for x in ("is not a ", "not in the texts folder")):
+                return _err(str(got["heading"]))        # a From or To the book does not have
         get_db().save_custom_tab(new)
         return jsonify({"saved": True})
 

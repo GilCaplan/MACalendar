@@ -45,30 +45,42 @@ enum ReadingDay {
     /// `text(work, language)` gives a work's file, nil when this phone does
     /// not keep it (then nil: the hub's copy is drawn instead). Nil too for
     /// a reading that waits on days marked done (the marks live on the hub).
+    /// The reading's plan as (work, first, last): its `parts` when the reader
+    /// built one, else `work` from `begin` and each of `then` whole (the hub's plan_parts).
+    static func planParts(_ b: PlayValue) -> [(String, String, String)] {
+        let parts = b["parts"].array
+        if !parts.isEmpty {
+            return parts.map { ($0["work"].string, $0["first"].string.trimmingCharacters(in: .whitespaces),
+                                $0["last"].string.trimmingCharacters(in: .whitespaces)) }
+        }
+        return [(b["work"].string, b["begin"].string.trimmingCharacters(in: .whitespaces), "")]
+            + b["then"].array.map { ($0.string, "", "") }
+    }
+
     static func today(block b: PlayValue, now: Date, calendar cal: Calendar,
                       text: (String, String) -> String?) -> PlayValue? {
         guard b["source"].string == "corpus", b["on_missed"].string != "wait" else { return nil }
         let left = b["left"].string, right = b["right"].string
-        let works = [b["work"].string] + b["then"].array.map(\.string)
         let numbering = b["numbering"].string.isEmpty ? "chapter" : b["numbering"].string
         var ls: [(String, String, [(String, String)])] = []
         var rs: [String: [String: [(String, String)]]] = [:]
-        for w in works {
+        // the plan's parts, each a book from a section to a section (the hub's reading.plan_parts)
+        for (w, first, last) in planParts(b) {
             guard let l = text(w, left), let r = text(w, right) else { return nil }
-            ls += sections(l).map { (w, $0.0, $0.1) }
+            let secs = sections(l)
+            func at(_ name: String) -> Int? { secs.firstIndex { name == $0.0 || name == label($0.0, numbering) } }
+            let lo = first.isEmpty ? 0 : at(first)
+            let hi = last.isEmpty ? secs.count - 1 : at(last)
+            guard let lo, let hi else {
+                let bad = (!first.isEmpty && at(first) == nil) ? first : last
+                return .obj(["items": .arr([]), "total": .num(0), "index": .num(0),
+                             "finished": .boolean(false),
+                             "heading": .str("\(bad) is not a \(numbering == "daf" ? "daf" : "chapter") of \(w).")])
+            }
+            if !secs.isEmpty { ls += secs[lo...max(lo, hi)].map { (w, $0.0, $0.1) } }
             rs[w] = Dictionary(sections(r), uniquingKeysWith: { _, last in last })
         }
-        var offset = 0
-        let begin = b["begin"].string.trimmingCharacters(in: .whitespaces)
-        if !begin.isEmpty {
-            guard let i = ls.firstIndex(where: { $0.0 == works[0] && (begin == $0.1 || begin == label($0.1, numbering)) })
-            else {
-                return .obj(["items": .arr([]), "total": .num(Double(ls.count)), "index": .num(0),
-                             "finished": .boolean(false),
-                             "heading": .str("\(begin) is not a \(numbering == "daf" ? "daf" : "chapter") of \(works[0]).")])
-            }
-            offset = i
-        }
+        let offset = 0
         let turnover = Int(b["turnover"].number ?? 6)
         let readingDay = cal.startOfDay(for: now.addingTimeInterval(-Double(turnover) * 3600))
         var start = readingDay
@@ -89,7 +101,7 @@ enum ReadingDay {
         }
         let perDay = max(1, Int(b["per_day"].number ?? 1))
         let first = offset + day * perDay
-        let several = works.count > 1
+        let several = rs.count > 1                        // distinct books (the hub: len(rs) > 1)
         if first >= ls.count {
             return .obj(["items": .arr([]), "total": .num(Double(ls.count)), "index": .num(Double(ls.count)),
                          "finished": .boolean(true), "heading": .str("Finished: all \(ls.count) read.")])

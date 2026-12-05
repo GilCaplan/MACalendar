@@ -75,6 +75,14 @@ BLOCKS = [
     {"work": "Tractate", "start": "2030-01-01", "numbering": "daf", "begin": "2b"},
     {"work": "Tractate", "start": "2030-01-01", "numbering": "daf", "begin": "3", "per_day": 2},
     {"work": "Code, Laws B", "start": "2030-02-27", "then": ["Flat Book"]},
+    # a plan the reader built (2026-12-05): books in any order, each from a section to a section
+    {"work": "x", "start": "2030-01-01", "parts": [{"work": "Code, Laws B", "first": "", "last": ""},
+                                                  {"work": "Code, Laws A", "first": "2", "last": "3"}]},
+    {"work": "x", "start": "2030-01-01", "parts": [{"work": "Code, Laws A", "first": "3", "last": ""},
+                                                  {"work": "Code, Laws A", "first": "", "last": "1"}]},
+    {"work": "x", "start": "2030-01-01", "numbering": "daf",
+     "parts": [{"work": "Tractate", "first": "2b", "last": "3a"}]},
+    {"work": "x", "start": "2030-01-01", "parts": [{"work": "Code, Laws A", "first": "1", "last": "9"}]},
 ]
 NOWS = ["2029-12-31T12:00", "2030-01-01T05:59", "2030-01-01T06:00", "2030-01-01T23:30", "2030-01-02T00:30",
         "2030-01-02T07:00", "2030-01-03T07:00", "2030-01-05T07:00", "2030-01-30T07:00", "2030-02-28T07:00",
