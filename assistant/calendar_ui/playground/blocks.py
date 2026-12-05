@@ -75,6 +75,8 @@ class Ctx:
     photo_full: Callable[[str], bytes] | None = None
     #: `library_search(words)`: books in the hub's library (GET /library), for a plan's Add a book
     library_search: Callable[[str], list] | None = None
+    #: `library_browse(path)`: one level of it, in Sefaria's order (GET /library/browse)
+    library_browse: Callable[[str], dict] | None = None
 
     def __post_init__(self):
         fields = (self.tab.get("sets") or {}).get(self.record_set, []) if self.record_set \
@@ -92,7 +94,8 @@ class Ctx:
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
                    ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
-                   library_search=self.library_search, search_face=self.search_face,
+                   library_search=self.library_search, library_browse=self.library_browse,
+                   search_face=self.search_face,
                    photo_thumb=self.photo_thumb, face_crop=self.face_crop, photo_full=self.photo_full,
                    act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
                    if a.startswith("rows.") else act(a, v, r))
@@ -1428,13 +1431,23 @@ class TextPair(BlockView):
             QMessageBox.information(self, "Reading plan", str(e))
             return
 
-        dlg = ReadingPlanDialog(plan, self._library, self)
+        dlg = ReadingPlanDialog(plan, self._library, self, browse=self._browse)
         self.dialog = dlg                       # tests reach the open dialog through this
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.body()["works"]:
             try:
                 self.ctx.reading_plan(bid, dlg.body())
             except TabError as e:
                 QMessageBox.information(self, "Reading plan", str(e))
+
+    def _browse(self, path: str) -> dict:
+        """One level of the hub's library (its fixed browse route); {} when unreachable."""
+        from assistant.playground.client import TabError
+        if self.ctx.library_browse is None:
+            return {}
+        try:
+            return self.ctx.library_browse(path)
+        except TabError:
+            return {}
 
     def _library(self, q: str) -> list:
         """Books in the hub's library matching `q` (its fixed search route)."""
@@ -1658,12 +1671,14 @@ class ReadingPlanDialog(QDialog):
     remove; a new one found in the library), the chapter to carry on from, and
     the day it starts."""
 
-    def __init__(self, plan: dict, search: Callable[[str], list], parent=None) -> None:
+    def __init__(self, plan: dict, search: Callable[[str], list], parent=None,
+                 browse: Callable[[str], dict] | None = None) -> None:
         super().__init__(parent)
         from PyQt6.QtCore import QDate
         from PyQt6.QtWidgets import QDateEdit, QListWidget
         self.setWindowTitle("Reading plan")
         self._search = search
+        self._browse = browse
         lay = QVBoxLayout(self)
         lay.addWidget(plain("Books, in order: the first is read now; each next one starts when it ends."))
         self.works = QListWidget()
@@ -1693,8 +1708,22 @@ class ReadingPlanDialog(QDialog):
         self.found = QListWidget()
         self.found.setObjectName("pg_plan_found")
         self.found.setMaximumHeight(140)
+        self.found.setToolTip("Double-click a book to add it")
         self.found.itemDoubleClicked.connect(lambda it: (self._add(it.data(Qt.ItemDataRole.UserRole)), self.found.clear()))
         lay.addWidget(self.found)
+        if browse is not None:
+            # the whole library by section, in Sefaria's order (Gil, 2026-12-05)
+            from PyQt6.QtWidgets import QTreeWidget
+            lay.addWidget(plain("Or browse the whole library by section, in Sefaria's order "
+                                "(double-click a book to add it):"))
+            self.tree = QTreeWidget()
+            self.tree.setObjectName("pg_plan_tree")
+            self.tree.setHeaderHidden(True)
+            self.tree.setMinimumHeight(180)
+            self.tree.itemExpanded.connect(self._expand)
+            self.tree.itemDoubleClicked.connect(self._tree_pick)
+            self._fill_tree(None, "")
+            lay.addWidget(self.tree)
         form = QFormLayout()
         self.begin = QComboBox()
         self.begin.setObjectName("pg_plan_begin")
@@ -1720,6 +1749,31 @@ class ReadingPlanDialog(QDialog):
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
 
+    def _fill_tree(self, parent, path: str):
+        """One level under `parent` (the top when None): folders that open, and books."""
+        from PyQt6.QtWidgets import QTreeWidgetItem
+        got = self._browse(path) if self._browse else {}
+        for f in got.get("folders") or []:
+            it = QTreeWidgetItem([f"{f.get('name')}" + (f"   {f['he']}" if f.get("he") else "")
+                                  + f"   ({f.get('works', 0)})"])
+            it.setData(0, Qt.ItemDataRole.UserRole, {"folder": "/".join(x for x in (path, f.get("name")) if x)})
+            it.setChildIndicatorPolicy(QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator)
+            (self.tree.addTopLevelItem(it) if parent is None else parent.addChild(it))
+        for w in got.get("works") or []:
+            it = QTreeWidgetItem([str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else "")])
+            it.setData(0, Qt.ItemDataRole.UserRole, w)
+            (self.tree.addTopLevelItem(it) if parent is None else parent.addChild(it))
+
+    def _expand(self, item):
+        data = item.data(0, Qt.ItemDataRole.UserRole) or {}
+        if "folder" in data and item.childCount() == 0:       # read the first time it opens
+            self._fill_tree(item, data["folder"])
+
+    def _tree_pick(self, item, _col=0):
+        data = item.data(0, Qt.ItemDataRole.UserRole) or {}
+        if "folder" not in data and data.get("name"):
+            self._add(data)
+
     def _add(self, w: dict):
         from PyQt6.QtWidgets import QListWidgetItem
         it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
@@ -1741,7 +1795,9 @@ class ReadingPlanDialog(QDialog):
         from PyQt6.QtWidgets import QListWidgetItem
         self.found.clear()
         for w in self._search(self.query.text().strip())[:15]:
-            it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else ""))
+            # where it sits, so four works called "Shekalim" read as four different books
+            where = f"   ({w['where']})" if w.get("where") else ""
+            it = QListWidgetItem(str(w.get("name") or "") + (f"   {w['he']}" if w.get("he") else "") + where)
             it.setData(Qt.ItemDataRole.UserRole, w)
             self.found.addItem(it)
 
