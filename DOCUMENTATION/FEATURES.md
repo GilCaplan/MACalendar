@@ -233,6 +233,14 @@ under its title: *"Part of a weekly series · ends Fri 30 Oct"*.
   reach the rows in between.
 - Tests: `tests/unit/test_series_end_date.py` (db + routes, scratch DB),
   `tests/unit/test_event_dialog_repeat.py` (the Mac dialog, typed/clicked).
+- **Series starts** (Gil, 2026-12-05: *"work hours start in January, I want
+  them from tomorrow on ... in app"*): both editors show where a series
+  starts. Earlier books the days its rhythm lands on between the new date and
+  its first event (same weekdays, same time, Shabbat and yom tov skipped);
+  later removes the events before it, asked first. Nothing else in the series
+  is rebuilt, so a day edited on its own keeps its edit. `db.move_series_start`,
+  `PATCH /events/<id>/series` with `series_start`;
+  `tests/unit/test_series_move_start.py`.
 
 **One deliberate limitation.** Series edits are NOT queued offline, unlike
 every other write on the phone. Growing or trimming a series deletes and

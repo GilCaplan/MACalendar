@@ -86,3 +86,41 @@ def _next_date(d: datetime.date, recurrence: str, anchor_day: int | None = None,
         max_day = calendar.monthrange(year, month)[1]
         return datetime.date(year, month, min(day, max_day))
     raise ValueError(f"Unknown recurrence: {recurrence!r}")
+
+
+def dates_before(first: datetime.date, start: datetime.date, recurrence: str,
+                 recur_days: list[str] | None = None) -> list[datetime.date]:
+    """The days in [start, first) a series' rhythm lands on, oldest first: what
+    moving its start EARLIER adds (Gil, 2026-12-05: "work hours start in
+    January, I want them from tomorrow on").
+
+    Same rhythm as `_next_date`, read backwards from the series' first event:
+    a weekly series on its named weekdays (or its first event's weekday), a
+    monthly or yearly one on the first event's day of the month, clamped in a
+    short month."""
+    if start >= first:
+        return []
+    if recurrence in ("daily", "weekly"):
+        wanted = None
+        if recurrence == "weekly":
+            wanted = {_WEEKDAY_NUM[x] for x in (recur_days or []) if x in _WEEKDAY_NUM} or {first.weekday()}
+        out, d = [], start
+        while d < first:
+            if wanted is None or d.weekday() in wanted:
+                out.append(d)
+            d += datetime.timedelta(days=1)
+        return out
+    if recurrence not in ("monthly", "yearly"):
+        raise ValueError(f"Unknown recurrence: {recurrence!r}")
+    out, n = [], 1
+    while True:
+        if recurrence == "monthly":
+            y, m = divmod(first.year * 12 + first.month - 1 - n, 12)
+            m += 1
+        else:
+            y, m = first.year - n, first.month
+        d = datetime.date(y, m, min(first.day, calendar.monthrange(y, m)[1]))
+        if d < start:
+            return sorted(out)
+        out.append(d)
+        n += 1

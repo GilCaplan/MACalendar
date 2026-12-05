@@ -46,3 +46,15 @@ def test_delete_sends_the_span():
     src = ios_source("APIClient.swift")
     assert "func deleteSeries(id: Int, span: SeriesScopeSheet.Span)" in src
     assert 'var q = "?scope=\\(span.scope)"' in src
+
+
+def test_the_phone_moves_where_a_series_starts():
+    """Gil, 2026-12-05: a series that starts in January, moved to tomorrow in
+    the app. Earlier is sent at once; later (which removes events) asks first."""
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[2]
+           / "MACalendar-iOS/MACalendar-iOS/Features/Calendar/EventDetailView.swift").read_text(encoding="utf-8")
+    assert 'Section(header: Text("Series starts")' in src and '"series-start-picker"' in src
+    assert 'fields: ["series_start": ISO8601DateFormatter.yyyyMMdd.string(from: day)]' in src
+    assert "if pick < first { moveStart(pick) } else { askMoveStart = true }" in src
+    assert 'Button("Remove them", role: .destructive)' in src

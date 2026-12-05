@@ -401,6 +401,10 @@ def series_update(event_id: int):
 
     A one-off is PROMOTED when the body names a recurrence, so "make this
     repeat weekly" is the same request as "change the cadence".
+
+    `series_start` (ISO date) moves where the series starts: earlier adds the
+    days its rhythm lands on, later removes the events before it; the rest is
+    kept as it is (`db.move_series_start`).
     """
     data = request.get_json(silent=True) or {}
     db, rid = sharing.for_request(event_id, edit=True)
@@ -436,6 +440,22 @@ def series_update(event_id: int):
         instances = sharing.present(db.get_series_events(series_id))
         return jsonify({"series_id": sharing.public_id(series_id), "count": len(instances),
                         "instances": instances})
+
+    if "series_start" in data:
+        # Where the series starts, moved earlier or later (2026-12-05); alone,
+        # because it adds or removes whole days rather than editing them.
+        series_id = _series_id_of(event)
+        if series_id is None:
+            return jsonify({"error": "This event does not repeat", "code": 400}), 400
+        try:
+            moved = db.move_series_start(series_id, str(data.pop("series_start") or ""))
+        except ValueError:
+            return jsonify({"error": "the start must be a date (YYYY-MM-DD) on or before the "
+                                     "series' last event", "code": 400}), 400
+        series_id = moved["series_id"]
+        instances = sharing.present(db.get_series_events(series_id))
+        return jsonify({"series_id": sharing.public_id(series_id), "count": len(instances),
+                        "added": moved["added"], "removed": moved["removed"], "instances": instances})
 
     cadence = str(data.get("recurrence", event.get("recurrence") or "")).strip()
     if cadence and cadence not in ("daily", "weekly", "monthly", "yearly"):
