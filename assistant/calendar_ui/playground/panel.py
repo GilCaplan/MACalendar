@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from assistant.calendar_ui.feature_panel import FeaturePanel
@@ -270,6 +270,15 @@ class TabPanel(FeaturePanel):
         # Off the screen and out of the tree NOW (a redraw can come from a
         # click inside the very block being replaced), deleted by Qt later;
         # held until the next redraw so Python does not free one mid-signal.
+        # The focus goes to the panel BEFORE the old blocks are hidden: hiding the
+        # widget that has it makes Qt hand it to the next one in the tab order,
+        # the toolbar's search box, so a click on a Timer card "opened the search
+        # bar" (Gil, 2026-12-05).
+        from PyQt6.QtWidgets import QApplication
+        had = QApplication.focusWidget()
+        if had is not None and self.isAncestorOf(had):
+            self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+            self.setFocus(Qt.FocusReason.OtherFocusReason)
         retired = []
         while self._lay.count():
             item = self._lay.takeAt(0)
