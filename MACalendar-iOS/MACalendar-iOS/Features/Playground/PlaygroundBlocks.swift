@@ -1380,7 +1380,9 @@ struct PlayCards: View {
                             }
                         }
                         // an item made offline has no id until the Mac answers
-                        if !item["id"].string.isEmpty {
+                        if item["id"].string.isEmpty {
+                            Text(verbatim: Self.pendingText(item)).font(.caption).foregroundColor(.secondary)
+                        } else {
                             let split = Self.overflow(buttons(item, actions), actions.count)
                             HStack {
                                 ForEach(split.0) { b in
@@ -1448,6 +1450,12 @@ struct PlayCards: View {
         }
     }
 
+    /// what an item with no id yet says: queued while the hub is away, else on its way
+    static func pendingText(_ item: PlayValue) -> String {
+        item["queued"].bool ? "Not sent yet. It is added when \(Hub.the) is reachable."
+                            : "Adding\u{2026}"
+    }
+
     /// actions a compact row draws as its tick (spec.TICK_ACTIONS)
     static let tickKeys: Set<String> = ["todo.toggle", "assignment.toggle", "subtask.toggle"]
 
@@ -1478,11 +1486,20 @@ struct PlayCards: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(item["completed"].bool ? "Mark open" : "Tick done")
                 .accessibilityIdentifier(tick.id)
+            } else if item["id"].string.isEmpty && !actions.filter(PlayCards.tickKeys.contains).isEmpty {
+                // not made yet: a clock where its tick will be, so it does not look broken
+                Image(systemName: "clock").font(.title3).foregroundColor(.secondary)
+                    .accessibilityIdentifier("pg-card-pending")
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: item["title"].string)
                     .strikethrough(item["completed"].bool)
                     .foregroundColor(item["completed"].bool ? .secondary : .primary)
+                if item["id"].string.isEmpty {
+                    Text(verbatim: Self.pendingText(item))
+                        .font(.caption).foregroundColor(.secondary)
+                        .accessibilityIdentifier("pg-card-pending-note")
+                }
                 let chips = keys.filter { k in
                     let v = item[k["key"].string]
                     let shown = PlayFormat.value(k["kind"].string, v, item: item)

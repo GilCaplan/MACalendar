@@ -175,13 +175,65 @@ final class PlaygroundStore: ObservableObject {
         guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
                                            recordSet: recordSet) else { return }
         refusal = nil
-        applyLocally(tab: tab, action: action, values: values, rowId: rowId, recordSet: recordSet)
+        // a new item is drawn at once under a local name, so the answer can find it again
+        let local = Self.madeBy[action] == nil ? "" : UUID().uuidString
+        applyLocally(tab: tab, action: action, values: values, rowId: rowId, recordSet: recordSet, local: local)
         do {
-            _ = try await api.mutate(req.path, method: req.method, body: req.body)
+            let answer = try await api.mutate(req.path, method: req.method, body: req.body)
+            if !local.isEmpty {
+                // answered: the item takes its id, so its tick and menu work before the
+                // view is read again (which cannot happen while the Mac stands in for the
+                // hub: the tabs are the hub's). Queued: it says it is waiting.
+                let id = answer.flatMap { try? JSONDecoder().decode(PlayValue.self, from: $0) }?["id"].string ?? ""
+                settle(tab: tab, local: local, id: id, queued: answer == nil)
+            }
         } catch {
             refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+            // refused (or cancelled): nothing will make it, so it is not left looking made
+            if !local.isEmpty { settle(tab: tab, local: local, id: nil, queued: false) }
         }
         await refreshView(tab, api: api)
+    }
+
+    /// A new item's answer, on the cached view: its id from the server (`id`),
+    /// "waiting to send" (`queued`), or gone (`id` nil: refused).
+    func settle(tab: String, local: String, id: String?, queued: Bool) {
+        guard var view = views[tab] else { return }
+        var data = view["data"].object
+        for (key, block) in data {
+            guard block["items"].array.contains(where: { $0["local"].string == local }) else { continue }
+            var b = block.object
+            b["items"] = .arr(block["items"].array.compactMap { it in
+                guard it["local"].string == local else { return it }
+                guard let id else { return nil }
+                var o = it.object
+                if !id.isEmpty { o["id"] = .str(id); o["local"] = nil; o["queued"] = nil }
+                else if queued { o["queued"] = .boolean(true) }
+                return .obj(o)
+            })
+            data[key] = .obj(b)
+        }
+        var o = view.object
+        o["data"] = .obj(data)
+        view = .obj(o)
+        views[tab] = view
+    }
+
+    /// A new to-do as its cards show it, from the Add task form's own choices
+    /// (the same checks `PlayAction.request` sends): its tags, priority, due
+    /// day and count, so the row reads right before the server's copy arrives.
+    static func madeItem(_ action: String, title: String, values: [String: Any], local: String) -> PlayValue {
+        var o: [String: PlayValue] = ["id": .str(""), "title": .str(title), "local": .str(local), "whose": .str("Mine")]
+        guard action == "todo.create",
+              let body = PlayAction.request(tab: "", action: action, values: values, rowId: nil)?.body else {
+            return .obj(o)
+        }
+        o["list"] = .str(body["list_name"] as? String ?? "today")
+        o["priority"] = .str(body["priority"] as? String ?? "none")
+        o["due_date"] = .str(body["due_date"] as? String ?? "")
+        o["quantity"] = .num(Double(body["quantity"] as? Int ?? 1))
+        o["tags"] = .str((body["tags"] as? [String] ?? []).joined(separator: PlayCards.join))
+        return .obj(o)
     }
 
     /// an app item's create, and the source whose cards show it at once
@@ -241,7 +293,7 @@ final class PlaygroundStore: ObservableObject {
     /// The change, on the cached view: a record added, changed or removed in
     /// every list of this tab's own records, a to-do ticked.
     private func applyLocally(tab: String, action: String, values: [String: Any], rowId: String?,
-                              recordSet: String = "") {
+                              recordSet: String = "", local: String = "") {
         guard var view = views[tab] else { return }
         var data = view["data"].object
         let blocks = view["tab"]["blocks"].array
@@ -251,8 +303,11 @@ final class PlaygroundStore: ObservableObject {
             // made away from the Mac: shown at once, with no id (so no buttons) until it answers
             if let source = Self.madeBy[action], b["source"].string == source, !b["archived"].bool {
                 let title = "\(values["title"] ?? "")".trimmingCharacters(in: .whitespaces)
-                if !title.isEmpty {
-                    block["items"] = .arr([.obj(["id": .str(""), "title": .str(title)])] + (block["items"]?.array ?? []))
+                let made = Self.madeItem(action, title: title, values: values, local: local)
+                // only on the list it was added to (Today or General), not every list of to-dos
+                let list = b["match"]["list"].string
+                if !title.isEmpty && (list.isEmpty || made["list"].isNull || made["list"].string == list) {
+                    block["items"] = .arr([made] + (block["items"]?.array ?? []))
                     data[key] = .obj(block)
                 }
                 continue

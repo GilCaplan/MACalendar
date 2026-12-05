@@ -246,7 +246,8 @@ def test_an_app_item_made_or_ticked_offline_shows_at_once():
     store = _src("PlaygroundStore.swift")
     assert '"course.create": "courses"' in store and '"assignment.create": "assignments"' in store
     assert 'static let goneWhenTicked: Set<String> = ["assignment.toggle", "todo.toggle"]' in store
-    assert 'block["items"] = .arr([.obj(["id": .str(""), "title": .str(title)])]' in store
+    assert 'block["items"] = .arr([made] + (block["items"]?.array ?? []))' in store
+    assert '["id": .str(""), "title": .str(title), "local": .str(local)' in store, "shown at once, no id yet"
 
 
 def test_tasks_lists_done_and_clear_on_the_phone():
@@ -389,3 +390,25 @@ def test_any_number_of_results_and_shirtless_photos_hidden_with_show_them():
     assert '"show_all": showAll' in blocks and 'Button("Show them")' in blocks
     assert '"Hide shirtless photos"' in _src("PhonePhotos.swift")
     assert 'case "photo.settings":' in _src("PlaygroundModels.swift")
+
+
+def test_a_task_added_by_hand_is_whole_before_the_view_is_read_again():
+    """2026-12-05: a task added on the phone stayed a bare title with no tick,
+    menu or tag. The create was answered by the Mac standing in for the hub
+    (Q96) or queued, and only a re-read of the tab gave it an id, which neither
+    can serve (`/tabs` is the hub's). The answer's id now fills it in; a queued
+    one says it is waiting; a refused one goes."""
+    store = _src("PlaygroundStore.swift")
+    act = store[store.index("func act(tab:"):store.index("func settle(")]
+    assert "let answer = try await api.mutate" in act, "the create's answer is read, not dropped"
+    assert 'settle(tab: tab, local: local, id: id, queued: answer == nil)' in act
+    assert "settle(tab: tab, local: local, id: nil, queued: false)" in act, "a refused one is removed"
+    made = store[store.index("static func madeItem("):store.index("private func applyLocally(")]
+    for key in ('o["tags"]', 'o["priority"]', 'o["due_date"]', 'o["quantity"]', 'o["list"]', '"whose"'):
+        assert key in made, f"the form's {key} is drawn at once"
+    assert "PlayAction.request(" in made, "the same checks the request makes"
+    apply = store[store.index("private func applyLocally("):]
+    assert 'b["match"]["list"].string' in apply, "only on the list it was added to, not Today and General both"
+    blocks = _src("PlaygroundBlocks.swift")
+    assert '"pg-card-pending"' in blocks and '"pg-card-pending-note"' in blocks
+    assert "is reachable" in blocks[blocks.index("static func pendingText("):]
