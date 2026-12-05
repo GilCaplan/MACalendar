@@ -425,3 +425,13 @@ def test_a_picture_search_shows_its_steps_on_the_phone():
     search = blocks[blocks.index("struct PlayPhotoSearch"):]
     assert 'steps = got["steps"].array.map(\\.string)' in search
     assert '"pg-photo-steps"' in search and 'Text(verbatim: "\\(n + 1). \\(step)")' in search
+
+
+def test_settings_counts_every_tab_it_has_a_switch_for():
+    """Gil, 2026-12-05: Settings said '2 of 8 optional' while the Tabs page had
+    a switch for each of his own tabs too; the count left them out."""
+    src = (IOS / "Views/SettingsView.swift").read_text(encoding="utf-8")
+    summary = src[src.index("private var tabsSummary: String {"):]
+    summary = summary[:summary.index("\n    }\n")]
+    assert "playground.ownTabs" in summary and "builtIn.count + own.count" in summary
+    assert "ForEach(playground.ownTabs)" in src, "the same tabs the page lists"
