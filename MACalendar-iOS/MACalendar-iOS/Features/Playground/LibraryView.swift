@@ -148,6 +148,8 @@ struct LibraryWorkRow: View {
 struct LibraryFolderView: View {
     let path: String
     let title: String
+    /// a book tapped is handed here instead of offering Get (a reading plan's Add a book)
+    var onPick: ((PlayValue) -> Void)? = nil
     @EnvironmentObject var api: APIClient
     @State private var level: PlayValue = .null
     @State private var note: String?
@@ -164,7 +166,7 @@ struct LibraryFolderView: View {
                     ForEach(Array(folders.enumerated()), id: \.offset) { _, f in
                         NavigationLink {
                             LibraryFolderView(path: path.isEmpty ? f["name"].string : "\(path)/\(f["name"].string)",
-                                              title: f["name"].string)
+                                              title: f["name"].string, onPick: onPick)
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -182,7 +184,19 @@ struct LibraryFolderView: View {
             let works = level["works"].array
             if !works.isEmpty {
                 Section("Books") {
-                    ForEach(Array(works.enumerated()), id: \.offset) { _, w in LibraryWorkRow(work: w) }
+                    ForEach(Array(works.enumerated()), id: \.offset) { _, w in
+                        if let onPick {
+                            Button { onPick(w) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: w["name"].string)
+                                    if !w["he"].string.isEmpty { Text(verbatim: w["he"].string).font(.subheadline) }
+                                }
+                            }
+                            .accessibilityIdentifier("library-pick-\(w["name"].string)")
+                        } else {
+                            LibraryWorkRow(work: w)
+                        }
+                    }
                 }
             }
         }

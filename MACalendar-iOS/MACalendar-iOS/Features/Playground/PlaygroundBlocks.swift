@@ -826,9 +826,21 @@ struct PlayReadingPlanSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: w["name"].string)
                                 if !w["he"].string.isEmpty { Text(verbatim: w["he"].string).font(.subheadline) }
+                                // where it sits: four works called "Shekalim" are four different books
+                                if !w["where"].string.isEmpty {
+                                    Text(verbatim: w["where"].string).font(.caption).foregroundColor(.secondary)
+                                }
                             }
                         }
                     }
+                    NavigationLink {
+                        LibraryFolderView(path: "", title: "Library") { w in
+                            works.append(.obj(["name": w["name"], "he": w["he"]]))
+                        }
+                    } label: {
+                        Label("Browse the library by section", systemImage: "books.vertical")
+                    }
+                    .accessibilityIdentifier("plan-browse-library")
                 }
                 Section {
                     Picker("Carry on from", selection: $begin) {
