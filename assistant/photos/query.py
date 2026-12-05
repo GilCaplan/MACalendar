@@ -206,10 +206,45 @@ def parse(request: str, people: list[str], *, today: _dt.date | None = None,
     today = today or _dt.date.today()
     if use_model:
         try:
-            return _ask_model(request, people, today), "model"
+            return grounded(_ask_model(request, people, today), rules(request, people, today),
+                            request), "model"
         except Exception:                 # noqa: BLE001 — no model: the rules answer
             pass
     return rules(request, people, today), "rules"
+
+
+#: words a speaker uses for themselves or for whoever is in the picture: never a name
+SELF_WORDS = {"me", "myself", "i", "my", "mine", "us", "we", "our", "him", "her", "them",
+              "this person", "that person", "the person", "this guy", "this girl", "this man",
+              "this woman", "this face", "my face", "the face", "this", "that", "he", "she", "you"}
+
+
+def _said(word: str, request: str) -> bool:
+    """`word` is in the request as a whole word (or words), any case."""
+    w = word.strip().lower()
+    return bool(w) and w not in SELF_WORDS and re.search(
+        r"(?<![\w])" + re.escape(w) + r"(?![\w])", request.lower()) is not None
+
+
+def grounded(model: dict, rule: dict, request: str) -> dict:
+    """The model's reading, kept only where the words said it (2026-12-05).
+
+    The local model invented what was not there: "photos of me" came back as a
+    person called Noa, "Gil" as Gil in December 2026, "where am I" as the place
+    "I", and a face search with them found 0 photos. So: a name only if it (or
+    its first name) is in the words; a place or tag only if it is; a date span
+    only if the deterministic reading found a date too; the rest as the rules
+    read it."""
+    out = dict(model)
+    out["people"] = [n for n in model.get("people") or []
+                     if isinstance(n, str) and (_said(n, request) or _said(n.split()[0] if n.split() else "", request))]
+    for key in ("places", "tags"):
+        out[key] = [x for x in model.get(key) or [] if isinstance(x, str) and len(x.strip()) > 1 and _said(x, request)]
+    if not (rule.get("date_from") or rule.get("date_to")):
+        out["date_from"] = out["date_to"] = None
+    for key in ("undated", "unplaced", "text"):
+        out[key] = rule.get(key, "" if key == "text" else False)
+    return out
 
 
 def _ask_model(request: str, people: list[str], today: _dt.date) -> dict:
