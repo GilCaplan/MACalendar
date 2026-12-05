@@ -182,7 +182,7 @@ def search_face():
         return _bad("No such source.")
     k = request.form.get("k", "10")
     try:
-        allowed, read, unknown = _words_narrow(store, request.form.get("request"))
+        allowed, read, unknown, note = _words_narrow(store, request.form.get("request"))
     except query.FilterError as e:
         return _bad(str(e))
     if unknown:
@@ -207,6 +207,7 @@ def search_face():
     got["photos"] = got["photos"][:want]
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
+    got["steps"] = _steps(got, read, allowed, note, "face")
     return jsonify(got)
 
 
@@ -323,17 +324,73 @@ def _hide(store: PhotoStore, photos: list, show_all) -> tuple[list, int]:
 
 def _words_narrow(store: PhotoStore, text):
     """Words sent WITH a picture ("last summer at the beach with Dana"): the
-    photos they allow (None = no narrowing), the filter read, and any names
-    not yet given to anyone (asked about, never guessed)."""
+    photos they allow (None = no narrowing), the filter read, any names not
+    yet given to anyone (asked about, never guessed), and a note.
+
+    The picture says WHO or WHAT; the words only narrow when, where and with
+    whom. So "me", "this person" and "my face" are the picture, not a name to
+    ask about, and leftover words ("face", "find") narrow nothing. Words that
+    would leave no photo at all are set aside and said so: a face search used
+    to answer 0 because "find photos with this person" had been read as five
+    people in December (2026-12-05)."""
     if not isinstance(text, str) or not text.strip():
-        return None, None, []
+        return None, None, [], ""
     named = query.people(store)
     raw, _how = query.parse(text, list(named.values()))
+    raw["people"] = [n for n in raw.get("people") or [] if str(n).strip().lower() not in query.SELF_WORDS]
+    raw["text"] = ""
     f = _lenient(raw)
     ids, unknown = query.resolve_people(f, named)
     if unknown:
-        return None, f.model_dump(), unknown
-    return query.narrowed(store, f, ids), f.model_dump(), []
+        return None, f.model_dump(), unknown, ""
+    allowed = query.narrowed(store, f, ids)
+    if allowed is not None and not allowed:
+        return None, f.model_dump(), [], ("No photo matched your words, so the picture was "
+                                          "searched on its own.")
+    return allowed, f.model_dump(), [], ""
+
+
+def _read_words(read: dict | None, allowed, matched_none: bool = False) -> str:
+    """One line: what the words narrowed the search to."""
+    if not read or (allowed is None and not matched_none):
+        return "Your words: nothing to narrow by, so all your photos were searched."
+    bits = []
+    if read.get("people"):
+        bits.append("with " + ", ".join(read["people"]))
+    if read.get("date_from") or read.get("date_to"):
+        bits.append(f"from {read.get('date_from') or 'the start'} to {read.get('date_to') or 'now'}")
+    if read.get("places"):
+        bits.append("in " + ", ".join(read["places"]))
+    if read.get("tags"):
+        bits.append("tagged " + ", ".join(read["tags"]))
+    if matched_none:
+        return (f"Your words: {'; '.join(bits) or 'narrowed'}. No photo matched them, so the "
+                "picture was searched on its own.")
+    return f"Your words: {'; '.join(bits) or 'narrowed'} ({len(allowed)} photos)."
+
+
+def _steps(got: dict, read, allowed, note: str, what: str) -> list[str]:
+    """What the search did, step by step, for the clients to show."""
+    out = [_read_words(read, allowed, matched_none=bool(note))]
+    if what == "face":
+        out.append("Found the face in your picture.")
+        if "faces_compared" in got:
+            out.append(f"Compared it with {got['faces_compared']:,} faces in "
+                       f"{got['photos_compared']:,} photos.")
+        same = sum(p.get("match") == "same person" for p in got["photos"])
+        out.append(f"{same} the same person, {len(got['photos']) - same} possibly.")
+    else:
+        out.append(f"{len(got['photos'])} photos with something like it.")
+    left = []
+    if got.get("left_out_same"):
+        left.append(f"your own picture ({got['left_out_same']})")
+    if got.get("undated_left_out"):
+        left.append(f"{got['undated_left_out']} with no date")
+    if got.get("hidden"):
+        left.append(f"{got['hidden']} hidden")
+    if left:
+        out.append("Left out: " + ", ".join(left) + ".")
+    return out
 
 
 @blueprint.post("/photos/search/object")
@@ -360,7 +417,7 @@ def search_object():
         return _bad("points must be a list of [x, y].")
     k = request.form.get("k", "10")
     try:
-        allowed, read, unknown = _words_narrow(store, request.form.get("request"))
+        allowed, read, unknown, note = _words_narrow(store, request.form.get("request"))
     except query.FilterError as e:
         return _bad(str(e))
     if unknown:
@@ -378,6 +435,7 @@ def search_object():
     got["photos"] = got["photos"][:want]
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
+    got["steps"] = _steps(got, read, allowed, note, "object")
     return jsonify(got)
 
 

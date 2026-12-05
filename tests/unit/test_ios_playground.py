@@ -412,3 +412,10 @@ def test_a_task_added_by_hand_is_whole_before_the_view_is_read_again():
     blocks = _src("PlaygroundBlocks.swift")
     assert '"pg-card-pending"' in blocks and '"pg-card-pending-note"' in blocks
     assert "is reachable" in blocks[blocks.index("static func pendingText("):]
+
+
+def test_a_picture_search_shows_its_steps_on_the_phone():
+    blocks = _src("PlaygroundBlocks.swift")
+    search = blocks[blocks.index("struct PlayPhotoSearch"):]
+    assert 'steps = got["steps"].array.map(\\.string)' in search
+    assert '"pg-photo-steps"' in search and 'Text(verbatim: "\\(n + 1). \\(step)")' in search
