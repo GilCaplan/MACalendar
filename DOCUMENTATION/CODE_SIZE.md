@@ -1,16 +1,16 @@
 # Code size, by category
 
-<!-- code-stats: {"total_files": 1183, "total_lines": 289432} -->
+<!-- code-stats: {"total_files": 1183, "total_lines": 289540} -->
 **Generated — do not edit by hand.** It describes `main` only: `.github/workflows/code-size.yml` refreshes it once a day when `main` has changed, adding a History row whenever the numbers moved; branches leave it alone so pull requests never conflict on it. By hand: `python -m scripts.code_stats --write`; `--check` says whether it is current.
 
-**289,432 lines of source across 1183 files.** Of that, **169,106 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
+**289,540 lines of source across 1183 files.** Of that, **169,162 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
 
 | category | files | lines |
 |---|---:|---:|
-| Test code | 424 | 71,078 |
-| iOS application | 171 | 53,429 |
+| Test code | 424 | 71,130 |
+| iOS application | 171 | 53,443 |
 | Actions, storage & domain (DB, config, observance, .ics) | 255 | 47,035 |
-| Mac application (calendar GUI) | 58 | 29,422 |
+| Mac application (calendar GUI) | 58 | 29,464 |
 | Engine experiments & boards (not in the answer path) | 74 | 24,774 |
 | Engine (the brain, shipped path) | 63 | 22,338 |
 | Dataset & measurement tooling | 69 | 16,856 |
@@ -20,21 +20,21 @@
 | Model / Ollama code | 12 | 3,265 |
 | API server (the front door) | 7 | 2,499 |
 | Launch scripts | 7 | 1,440 |
-| **TOTAL** | **1183** | **289,432** |
+| **TOTAL** | **1183** | **289,540** |
 
 ### By language
 
 | | files | lines |
 |---|---:|---:|
-| Python | 988 | 230,686 |
-| Swift | 179 | 57,108 |
+| Python | 988 | 230,780 |
+| Swift | 179 | 57,122 |
 | shell | 14 | 1,439 |
 | launch script | 2 | 199 |
 
 Not counted above, and deliberately so:
 
 - **Data** — the utterance corpus, fitted weights and fixtures: 346,541 lines across 412 files. Bigger than the code, and not written by hand.
-- **Prose** — markdown and the published HTML explainers: 55,626 lines across 134 files.
+- **Prose** — markdown and the published HTML explainers: 55,627 lines across 134 files.
 
 ### How the categories are drawn
 
@@ -55,3 +55,4 @@ One row per daily refresh that moved the numbers, newest last (`git log -- DOCUM
 | 2026-12-01 | `9e47aa5` | 1109 | 275,728 | first row |
 | 2026-12-02 | `8faf01e` | 1169 | 284,716 | +8,988 lines, +60 files since 2026-12-01 |
 | 2026-12-04 | `72ef33a` | 1183 | 289,432 | +4,716 lines, +14 files since 2026-12-02 |
+| 2026-12-05 | `b4130b7` | 1183 | 289,540 | +108 lines, +0 files since 2026-12-04 |
