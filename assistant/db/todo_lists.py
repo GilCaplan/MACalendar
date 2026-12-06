@@ -22,8 +22,11 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import logging
 import re
 from dataclasses import dataclass
+
+logger = logging.getLogger(__name__)
 
 #: a list's name as stored on a to-do: lower-case letters, digits and _
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
@@ -107,6 +110,19 @@ class CustomList(TaskList):
 BUILTINS: dict[str, TaskList] = {lst.name: lst for lst in (Today(), General(), Ideas())}
 #: where a deleted list's to-dos go, and an unknown list's
 FALLBACK = "general"
+
+
+def known_labels() -> list[tuple[str, str]]:
+    """(name, label) of the bound person's lists, for the engine reading a
+    command (DEVQA Q101); the built-ins when their calendar cannot be read,
+    so a parse never fails for want of it."""
+    try:
+        from assistant.db import get_db
+        lists = get_db().todo_lists()
+    except Exception:                                  # noqa: BLE001 - no store: the built-ins
+        logger.debug("the to-do lists could not be read; using the built-ins", exc_info=True)
+        lists = list(BUILTINS.values())
+    return [(lst.name, lst.label) for lst in lists]
 
 
 def name_for(label: str) -> str:

@@ -507,13 +507,8 @@ def known_lists() -> list[tuple[str, str]]:
     """(name, label) of the person's to-do lists — Today, General, Ideas and
     their own (`assistant/db/todo_lists.py`). The built-ins alone when the
     calendar cannot be read, so a parse never fails for want of it."""
-    try:
-        from assistant.db import get_db
-        lists = get_db().todo_lists()
-    except Exception:                                  # noqa: BLE001 - no store: the built-ins
-        from assistant.db.todo_lists import BUILTINS
-        lists = list(BUILTINS.values())
-    return [(lst.name, lst.label) for lst in lists]
+    from assistant.db.todo_lists import known_labels
+    return known_labels()
 
 
 def _list_word_patterns(name: str, label: str) -> list[re.Pattern]:
