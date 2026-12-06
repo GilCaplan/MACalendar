@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt, QTimer  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QMessageBox, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from assistant.calendar_ui.playground import blocks  # noqa: E402
 from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
@@ -61,8 +61,10 @@ def test_delete_asks_first_and_no_keeps_it(qapp, api, tabs):
     p.resize(700, 900)
     p.show()
     p.reload()
-    dels = p.findChildren(QPushButton, "pg_card_timer.delete")
-    assert len(dels) == 2 and all(b.text() == "Delete" for b in dels)
+    # a trash icon since 2026-12-06 (the timer card's option B), named for what it does
+    from PyQt6.QtWidgets import QToolButton
+    dels = p.findChildren(QToolButton, "pg_card_timer.delete")
+    assert len(dels) == 2 and all(b.accessibleName() == "Delete" and b.toolTip() == "Delete" for b in dels)
 
     seen: list[str] = []
     answer(p.findChildren(blocks.Cards), QMessageBox.StandardButton.No, seen)
@@ -73,7 +75,7 @@ def test_delete_asks_first_and_no_keeps_it(qapp, api, tabs):
     first = seen[0].split("“")[1].split("”")[0]
     seen.clear()
     answer(p.findChildren(blocks.Cards), QMessageBox.StandardButton.Yes, seen)
-    click(p.findChildren(QPushButton, "pg_card_timer.delete")[0])
+    click(p.findChildren(QToolButton, "pg_card_timer.delete")[0])
     left = [t["title"] for t in api.get("/timers").get_json()["timers"]]
     assert len(left) == 1 and first not in left
 

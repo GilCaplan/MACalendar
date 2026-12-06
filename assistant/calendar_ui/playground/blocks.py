@@ -2264,6 +2264,10 @@ def confirm(parent, text: str) -> bool:
 CARD_BUTTONS = 4
 #: card buttons drawn large (Gil, 2026-12-02: the counter's + and - were too small)
 BIG_BUTTONS = ("pg_card_counter.add", "pg_card_counter.subtract")
+#: an action drawn as a card's one big button, the rest as icons (a timer's Start / Stop)
+PRIMARY_ACTIONS = ("timer.toggle",)
+#: the icon a card's secondary option is drawn with (by its help key)
+ICON_FOR = {"edit": "pencil", "detail": "list"}
 
 
 def overflow(buttons: list, n_actions: int) -> tuple[list, list]:
@@ -2460,6 +2464,12 @@ class Cards(BlockView):
                 grid.addWidget(card, place, 0, 1, 2)
                 place += 2
                 continue
+            if any(k in PRIMARY_ACTIONS for _t, _o, _d, k in buttons):
+                self._primary_row(row, item, buttons)
+                v.addLayout(row)
+                grid.addWidget(card, place // 2, place % 2)
+                place += 1
+                continue
             shown, more = overflow(buttons, len(actions))
             for text, obj, do, _key in shown:
                 b = QPushButton(text)
@@ -2484,6 +2494,51 @@ class Cards(BlockView):
             self._tick.setInterval(1000)
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
+
+    def _primary_row(self, row, item: dict, buttons: list) -> None:
+        """A timer's row (Gil, 2026-12-06, option B): Start / Stop as the one
+        big button, red while running, and the rest as same-size icons at the
+        right, on one centre line, each saying what it does on hover."""
+        from PyQt6.QtCore import QSize
+        from PyQt6.QtWidgets import QToolButton
+
+        from assistant.calendar_ui import icons as _icons
+        for text, obj, do, key in buttons:
+            if key in PRIMARY_ACTIONS:
+                b = QPushButton(text)
+                b.setObjectName(obj)
+                b.clicked.connect(do)
+                b.setFixedHeight(34)
+                b.setMinimumWidth(84)
+                running = bool(item.get(STATE_KEY.get(key, "")))
+                fill = "#e5484d" if running else _styles.BLUE
+                ink = "#ffffff" if running else _styles.ON_ACCENT
+                b.setStyleSheet(f"QPushButton {{ background: {fill}; color: {ink}; border: none; "
+                                f"border-radius: 7px; font-weight: 700; font-size: 14px; padding: 0 16px; }}")
+                row.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addStretch(1)
+        # edit, then the details, then delete at the far end, away from Stop
+        rest = sorted((b for b in buttons if b[3] not in PRIMARY_ACTIONS),
+                      key=lambda b: 2 if b[3].endswith(".delete") else 0 if b[3] == "edit" else 1)
+        for text, obj, do, key in rest:
+            t = QToolButton()
+            t.setObjectName(obj)
+            name = ICON_FOR.get(key) or ICON_FOR.get(key.split(":")[0]) or \
+                ("trash" if key.endswith(".delete") else "")
+            if name:
+                t.setIcon(_icons.icon(name, self.ctx.muted, 18))
+                t.setIconSize(QSize(18, 18))
+            else:
+                t.setText(text)
+            t.setToolTip(text)
+            t.setAccessibleName(text)
+            t.setFixedSize(34, 34)
+            t.setCursor(Qt.CursorShape.PointingHandCursor)
+            t.setStyleSheet("QToolButton { border: 1px solid rgba(128,128,128,0.35); border-radius: 7px; "
+                            "background: transparent; padding: 0; }"
+                            "QToolButton:hover { background: rgba(128,128,128,0.18); }")
+            t.clicked.connect(do)
+            row.addWidget(t, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def _buttons(self, item: dict, actions: list) -> list:
         """The item's options in order: (text, object name, what it does, help key)."""

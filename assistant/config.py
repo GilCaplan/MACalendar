@@ -174,6 +174,10 @@ class UIConfig(BaseModel):
     # a sunburst or dancing dots around it. Edited in Settings ▸ Voice; the
     # phone keeps its own choice.
     mic_visual: Literal["bars", "rings", "sunburst", "dots"] = "bars"
+    # How overlapping events are drawn in Day and Week (calendar_ui/stack_layout.py,
+    # Gil 2026-12-06): a small even indent, the binder stack, side-by-side lanes,
+    # or a long event as a band beside the short ones. Settings ▸ Appearance.
+    overlap_layout: Literal["indent", "stack", "lanes", "band"] = "indent"
     # The hours Week and Day fit to the window, first to last (24 = midnight);
     # the rest stay a scroll away (calendar_ui/visible_hours.py).
     hours_from: int = 0

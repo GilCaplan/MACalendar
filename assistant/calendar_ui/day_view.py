@@ -92,6 +92,28 @@ class EventBlock(QLabel):
     #: visible width when buried in a stack (0 = whole card); the text wraps
     #: inside it, so the strip that shows is readable (stack_layout)
     _strip = 0
+    #: where the text starts, below a card drawn over this one's start (indent layout)
+    _label_top = 0
+    #: drawn as a narrow band with its name up the side (band layout)
+    _band = False
+
+    def set_layout_marks(self, label_top: int, band: bool) -> None:
+        self._label_top, self._band = max(0, int(label_top)), bool(band)
+        self._apply_block_style()
+        self._fit()
+
+    def paintEvent(self, event):                               # noqa: N802 - Qt's name
+        if not self._band:
+            super().paintEvent(event)
+            return
+        from PyQt6.QtWidgets import QStyle, QStyleOption
+        opt = QStyleOption()
+        opt.initFrom(self)
+        p = QPainter(self)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, opt, p, self)
+        p.end()
+        from assistant.calendar_ui.stack_layout import paint_band
+        paint_band(self, self._title_text, self._when, _styles.on_color(self._color))
 
     def _fit(self) -> None:
         """Title, time and place when they fit; title and time; else one
@@ -105,7 +127,10 @@ class EventBlock(QLabel):
         f.setPixelSize(self._font_size)
         f.setBold(True)
         fm = QFontMetrics(f)
-        room = self.height() - 5 - 4 - 1                      # the padding and the bottom border
+        if self._band:
+            self.setText("")                                   # written up the side instead
+            return
+        room = self.height() - 5 - self._label_top - 4 - 1    # the padding and the bottom border
         width = (min(self.width(), self._strip) if self._strip else self.width()) - 10 - 8 - 6
         two = fm.height() * 2 + 2
         if room >= two and fm.horizontalAdvance(self._title_text) <= max(width, 10) * max(1, (room - fm.height()) // fm.height()):
@@ -147,7 +172,7 @@ class EventBlock(QLabel):
                 color: {_styles.on_color(self._color)};
                 border-radius: 6px;
                 font-size: {fs}px;
-                padding: 5px {right}px 4px 10px;
+                padding: {5 + self._label_top}px {right}px 4px {4 if self._band else 10}px;
                 border-left: {6 if self.event.get("shared") else 5}px solid {self._edge_color()};
                 border-bottom: 1px solid rgba(0,0,0,0.20);
             }}
@@ -424,7 +449,9 @@ class DayTimeline(QWidget):
 
         from assistant.calendar_ui.stack_layout import stacked_layout
         self._placed = stacked_layout(events, avail_w, self.hour_height, 30, _LEFT_PAD, _RIGHT_PAD,
-                                      _STACK_STEP, self._to_min, read_step=_READ_STEP)
+                                      _STACK_STEP, self._to_min, read_step=_READ_STEP,
+                                      mode=getattr(self._ui_config, "overlap_layout", "indent")
+                                      if self._ui_config else "indent")
         return [(pl.event, pl.x, pl.w, pl.top, pl.height) for pl in self._placed]
 
     # ------------------------------------------------------------------
@@ -451,9 +478,11 @@ class DayTimeline(QWidget):
             block._stack = (pl.depth, pl.stack_size, pl.full_x, pl.full_w)
             block._stack_strip = pl.strip
             block.set_strip(pl.strip)
+            block._marks = (pl.label_top, pl.band)
             block.clicked.connect(self._on_block_clicked)
             block.resized.connect(self.event_rescheduled)
             block.setGeometry(x, top, w, h)
+            block.set_layout_marks(*block._marks)
             shadow = QGraphicsDropShadowEffect()
             shadow.setBlurRadius(8)
             shadow.setOffset(0, 2)
@@ -476,6 +505,7 @@ class DayTimeline(QWidget):
         self._unpop()
         block._popped_geom = block.geometry()
         block.set_strip(0)
+        block.set_layout_marks(0, False)          # popped out: a whole card, its name at the top
         block.setGeometry(full_x, block.y(), full_w, block.height())
         block.raise_()
         eff = block.graphicsEffect()
@@ -491,6 +521,7 @@ class DayTimeline(QWidget):
         try:
             block.setGeometry(block._popped_geom)
             block.set_strip(getattr(block, "_stack_strip", 0))
+            block.set_layout_marks(*getattr(block, "_marks", (0, False)))
             eff = block.graphicsEffect()
             if eff is not None:
                 eff.setBlurRadius(8); eff.setOffset(0, 2); eff.setColor(QColor(0, 0, 0, 55))
@@ -910,6 +941,10 @@ class DayView(QWidget):
                 item.widget().deleteLater()
 
         self._timeline = DayTimeline(self._date)
+        # a rebuilt timeline (a new day) keeps the settings: it started with
+        # none, so the Day font size and the overlap layout were lost on
+        # navigating (found 2026-12-06 rendering the overlap layouts)
+        self._timeline._ui_config = self._ui_config
         if self._hour_height != self._timeline.hour_height:
             self._timeline.set_hour_height(self._hour_height)
         self._timeline.slot_double_clicked.connect(self.datetime_double_clicked)
