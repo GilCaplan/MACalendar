@@ -2124,6 +2124,20 @@ class DayMarks(BlockView):
             self._toggle(d)
 
 
+def round_tick(t, done: bool, size: int) -> None:
+    """A task's tick drawn as a real circle, not a "○" character (a glyph
+    scaled up sits off-centre and looks thin; Gil, 2026-12-06): a ring in the
+    accent when open, filled green with a white check when done, as the phone
+    draws it."""
+    t.setText("✓" if done else "")
+    t.setAccessibleName("Done" if done else "Not done")
+    t.setFixedSize(size, size)
+    ring = "#34c759" if done else _styles.BLUE
+    fill = ring if done else "transparent"
+    t.setStyleSheet(f"QToolButton {{ border: 2px solid {ring}; border-radius: {size // 2}px; background: {fill}; "
+                    f"color: white; font-size: {size // 2 + 2}px; font-weight: 700; padding: 0; }}")
+
+
 #: a day marked after it had passed (a missed reading caught up)
 LATE = "#e0a030"
 
@@ -2572,11 +2586,8 @@ class Cards(BlockView):
             t = QToolButton()
             t.setObjectName(tick[1])
             done = bool(item.get("completed"))
-            t.setText("✓" if done else "○")
+            round_tick(t, done, 26)
             t.setToolTip("Mark open" if done else "Tick done")
-            # big enough to hit at a glance (Gil, 2026-12-06: "make the circles bigger")
-            t.setStyleSheet(f"QToolButton {{ border: none; background: transparent; font-size: 30px; "
-                            f"color: {_styles.BLUE}; padding: 0 4px; }}")
             t.clicked.connect(tick[2])
             line.addWidget(t)
         text = QVBoxLayout()
@@ -2836,9 +2847,8 @@ class DetailDialog(QDialog):
             if toggle and r.get("id") is not None:
                 t = QToolButton()
                 t.setObjectName("pg_step_tick")
-                t.setText("✓" if ticked else "○")
+                round_tick(t, ticked, 22)
                 t.setToolTip("Mark not done" if ticked else "Tick done")
-                t.setStyleSheet(flat + f" QToolButton {{ color: {_styles.BLUE}; font-size: 24px; }}")
                 t.clicked.connect(lambda _=False, rr=r: self._row_action(toggle, rr))
                 grid.addWidget(t, n, 0)
             name = plain(str(r.get("title") or ""))
