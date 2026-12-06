@@ -66,15 +66,15 @@ class EventBlock(QLabel):
         ink = _styles.on_color(color)
         art = "".join(_icons.html(n, ink, self._font_size) + "&nbsp;"
                       for n in _vp.title_icons(event.get("title", "")))
-        title_line = f"<b>{art}{_html.escape(owner_prefix(event) + done_prefix(event) + event['title'])}</b>"
-        time_line = (f"<span style='opacity:0.85;font-size:{self._font_size - 1}px'>"
-                     f"{_vp.fmt_hhmm(start, compact=True)}–{_vp.fmt_hhmm(end, compact=True)}</span>")
-        html = title_line + "<br>" + time_line
-        if location:
-            html += f"<br><span style='opacity:0.8;font-size:{self._font_size - 1}px'>{_icons.html('pin', ink, self._font_size - 1)}&nbsp;{_html.escape(location)}</span>"
-        self.setText(html)
+        # the lines, chosen to fit the block's height when it is laid out
+        # (_fit): an hour-long event cut its time line in half
+        self._art = art
+        self._title_text = owner_prefix(event) + done_prefix(event) + event["title"]
+        self._when = f"{_vp.fmt_hhmm(start, compact=True)}–{_vp.fmt_hhmm(end, compact=True)}"
+        self._where = (f"<br><span style='opacity:0.8;font-size:{self._font_size - 1}px'>"
+                       f"{_icons.html('pin', ink, self._font_size - 1)}&nbsp;{_html.escape(location)}</span>"
+                       if location else "")
         self.setTextFormat(Qt.TextFormat.RichText)
-        self.setWordWrap(True)
         self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self._color = color
         self._apply_block_style()
@@ -93,9 +93,40 @@ class EventBlock(QLabel):
     #: inside it, so the strip that shows is readable (stack_layout)
     _strip = 0
 
+    def _fit(self) -> None:
+        """Title, time and place when they fit; title and time; else one
+        line, "Title · 9a–10a", shortened with "…" to the visible width."""
+        import html as _html
+
+        from PyQt6.QtGui import QFont, QFontMetrics
+        if self.width() <= 0 or self.height() <= 0:
+            return
+        f = QFont(self.font())
+        f.setPixelSize(self._font_size)
+        f.setBold(True)
+        fm = QFontMetrics(f)
+        room = self.height() - 5 - 4 - 1                      # the padding and the bottom border
+        width = (min(self.width(), self._strip) if self._strip else self.width()) - 10 - 8 - 6
+        two = fm.height() * 2 + 2
+        if room >= two and fm.horizontalAdvance(self._title_text) <= max(width, 10) * max(1, (room - fm.height()) // fm.height()):
+            self.setWordWrap(True)
+            where = self._where if room >= fm.height() * 3 + 4 else ""
+            self.setText(f"<b>{self._art}{_html.escape(self._title_text)}</b><br>"
+                         f"<span style='opacity:0.85;font-size:{self._font_size - 1}px'>"
+                         f"{_html.escape(self._when)}</span>" + where)
+            return
+        self.setWordWrap(False)
+        line = fm.elidedText(f"{self._title_text} · {self._when}", Qt.TextElideMode.ElideRight, max(width, 10))
+        self.setText(f"<b>{self._art}{_html.escape(line)}</b>")
+
+    def resizeEvent(self, event):                              # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self._fit()
+
     def set_strip(self, strip: int) -> None:
         self._strip = max(0, int(strip))
         self._apply_block_style()
+        self._fit()
 
     def _edge_color(self) -> str:
         """Another person's event shows WHOSE it is as its left edge, in their

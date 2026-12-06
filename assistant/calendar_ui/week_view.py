@@ -160,6 +160,8 @@ class EventBlock(QLabel):
                 background-color: {self._color};
                 color: {_styles.on_color(self._color)};
                 border-radius: 4px;
+                font-size: {self._font_size}px;
+                font-weight: 700;
                 padding: {top}px {right}px {bottom}px {left}px;
                 border-left: {5 if self.event.get("shared") else 4}px solid {self._edge_color()};
                 border-bottom: 1px solid rgba(0,0,0,0.20);
@@ -198,8 +200,20 @@ class EventBlock(QLabel):
             self.setWordWrap(True)
             self.setTextFormat(Qt.TextFormat.RichText)
             self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            # the title wraps onto the lines above the time when it fits them;
+            # else one line shortened with "…" ("Team standu" was cut mid-word)
+            pad = self._PAD_ROOMY
+            vis_w = min(w, self._strip) if self._strip else w
+            avail_w = max(vis_w - pad[1] - pad[3] - 4 - (self._font_size + 3) * len(self._icons), 10)
+            lines = max(1, (content_h(pad) - 2 - sub_fm.height()) // title_fm.height())
+            words = self._title_raw.split()
+            fits = all(title_fm.horizontalAdvance(x) <= avail_w for x in words) and \
+                title_fm.boundingRect(0, 0, avail_w, 10_000, Qt.TextFlag.TextWordWrap,
+                                      self._title_raw).height() <= lines * title_fm.height()
+            title = self._title_raw if fits else \
+                title_fm.elidedText(self._title_raw, Qt.TextElideMode.ElideRight, avail_w)
             self.setText(
-                f"<b style='font-size:{self._font_size}px'>{self._icon_html()}{self._title_html}</b>"
+                f"<b style='font-size:{self._font_size}px'>{self._icon_html()}{_html.escape(title)}</b>"
                 f"<br><span style='font-size:{sub_size}px;"
                 f"opacity:0.82'>{_vp.fmt_hhmm(self._start, compact=True)}–{_vp.fmt_hhmm(self._end, compact=True)}</span>"
             )
@@ -927,6 +941,9 @@ class WeekView(QWidget):
                 pill = _TodoPill(todo, font_size=pill_fs)
                 pill.setFixedHeight(pill_h)
                 cell_layout.addWidget(pill)
+            # pinned to the top: a day with one chip sat centred while its
+            # neighbours' first chips were higher, so the row read ragged
+            cell_layout.addStretch(1)
 
         if max_items > 0:
             self._allday_row.setFixedHeight(max_items * (pill_h + 1) + 6)

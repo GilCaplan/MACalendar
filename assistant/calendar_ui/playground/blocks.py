@@ -2470,7 +2470,10 @@ class Cards(BlockView):
                     b.setStyleSheet("font-size: 18px; font-weight: 700;")
                 row.addWidget(b)
             if more:
-                row.addWidget(self._more_button("More", more))
+                tb = self._more_button("More", more)
+                if any(obj in BIG_BUTTONS for _t, obj, _d, _k in shown):
+                    tb.setMinimumHeight(40)          # level with the + and - beside it
+                row.addWidget(tb)
             row.addStretch(1)
             v.addLayout(row)
             grid.addWidget(card, place // 2, place % 2)
@@ -2505,10 +2508,11 @@ class Cards(BlockView):
         each saying what it does when the pointer rests on it."""
         from PyQt6.QtWidgets import QMenu, QToolButton
         tb = QToolButton()
-        tb.setText(text)
+        tb.setText(text + "  ▾")                # the arrow is text: Qt's own sat in the corner
         tb.setObjectName("pg_card_more")
         tb.setMinimumSize(64, 34)
-        tb.setStyleSheet("QToolButton { font-weight: 600; padding: 4px 12px; }")
+        tb.setStyleSheet("QToolButton { font-weight: 600; padding: 4px 12px; }"
+                         " QToolButton::menu-indicator { image: none; width: 0px; }")
         tb.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(tb)
         menu.setToolTipsVisible(True)
