@@ -602,8 +602,11 @@ class UserChip(QToolButton):
     changed = pyqtSignal()         # sharing or visibility changed
     signed_out = pyqtSignal()      # signed out and nobody signed back in
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, in_menu: bool = False) -> None:
         super().__init__(parent)
+        #: the toolbar's More shows only the menu, as a submenu named for the
+        #: user (Gil, 2026-12-06); the chip itself is never drawn then
+        self.in_menu = in_menu
         self.setObjectName("user_chip")
         self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -631,6 +634,11 @@ class UserChip(QToolButton):
                            f"QToolButton#user_chip:hover {{ background: {c}22; }}"
                            "QToolButton#user_chip::menu-indicator { image: none; width: 0px; }")
         self.setToolTip(f"Signed in as {u.get('display_name', '?')}")
+        if self.in_menu:
+            self.menu_.setTitle(f"Account: {u.get('display_name', '')}")
+            self.menu_.menuAction().setVisible(bool(u))
+            self.setVisible(False)
+            return
         self.setVisible(bool(u))
 
     def open_account(self) -> None:
