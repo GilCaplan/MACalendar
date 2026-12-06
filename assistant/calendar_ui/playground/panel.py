@@ -270,6 +270,33 @@ class TabPanel(FeaturePanel):
         self._note.setText(sentence)
         self._note.setVisible(bool(sentence))
 
+    def _mark_read_button(self, tab: dict, data: dict):
+        """Mark as read for the day's section at the foot of a reading (Gil,
+        2026-12-06), the same mark its day squares make: None when the tab has
+        no marks for a reading, or nothing to read today."""
+        for spec in tab.get("blocks") or []:
+            if not (isinstance(spec, dict) and spec.get("type") == "day_marks" and spec.get("reads")):
+                continue
+            text = data.get(spec["reads"]) or {}
+            marks = data.get(spec.get("id") or "") or {}
+            day = str(text.get("day") or marks.get("today") or "")
+            if not text.get("items") or not day:
+                return None
+            got = next((d for d in marks.get("days") or [] if d.get("date") == day), {})
+            b = QPushButton("Unmark" if got.get("done") else "Mark as read")
+            b.setObjectName("pg_foot_mark_read")
+            b.setToolTip(f"Marks {day}'s reading as read (the same as its square in the marks)")
+            rs, row, field = str(spec.get("set") or ""), got.get("row") if got.get("done") else None, spec.get("field")
+
+            def mark(_=False, row=row, rs=rs, field=field, day=day):
+                if row:
+                    self.act("rows.delete", None, row, rs)
+                else:
+                    self.act("rows.add", {field: day}, None, rs)
+            b.clicked.connect(mark)
+            return b
+        return None
+
     def act(self, action: str, values: dict | None = None, row_id=None, record_set: str = "") -> bool:
         """The one door a block acts through. False (and the reason shown)
         when the server refused or is away."""
@@ -376,8 +403,16 @@ class TabPanel(FeaturePanel):
             top.setObjectName("pg_back_to_top")
             bar = self._scroll.verticalScrollBar()
             top.clicked.connect(lambda _=False: bar.setValue(0))
-            self._lay.addWidget(top)
+            foot = QWidget()
+            foot.setObjectName("pg_page_foot")
+            fl = QHBoxLayout(foot)
+            fl.setContentsMargins(0, 0, 0, 0)
+            fl.addWidget(top, 1)
+            mark = self._mark_read_button(tab, data)
+            if mark is not None:               # ...and, beside it, the day's reading marked read
+                fl.addWidget(mark, 1)
+            self._lay.addWidget(foot)
             # ...only when there is a way down to come back from (Tasks drew it under three rows)
-            top.setVisible(bar.maximum() > 0)
-            bar.rangeChanged.connect(lambda _lo, hi, b=top: b.setVisible(hi > 0) if not _gone(b) else None)
+            foot.setVisible(bar.maximum() > 0)
+            bar.rangeChanged.connect(lambda _lo, hi, b=foot: b.setVisible(hi > 0) if not _gone(b) else None)
         self._lay.addStretch(1)
