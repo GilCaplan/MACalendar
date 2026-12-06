@@ -1232,8 +1232,10 @@ user, with no sign-in sent. Held by `tests/unit/test_backup_server.py`.
 for it, pre-filled with the price; the phone's press history shows it;
 `POST /counters/<id>/press {"amount": 5}`), so one ride that cost 5 on a 7.5
 counter is logged as 5. The payout is the sum of each press's worth —
-`assistant.db.counter_press_amount` — not `count × price`; a press with no
-amount still follows the counter's current price.
+`assistant.db.counter_press_amount` — not `count × price`. A new price is
+for presses from then on (2026-12-06): changing it first writes the old price
+onto every earlier press that had no amount (`CalendarDB.update_counter`), so
+the payout so far does not move.
 
 **Cash out** pays what is owed and starts a new cycle. Each press records the
 cash-out that paid it (`counter_presses.payout_id`); a press none has paid is
