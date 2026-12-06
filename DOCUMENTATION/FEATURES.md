@@ -634,6 +634,11 @@ never copied at import (`set_accent` rebinds the names, so a by-value import
 kept the old colour in the mini calendar, Month's today and Agenda's Today
 until a restart; `test_accent_applies_everywhere_qt.py` changes it and finds
 no surface left in the old one).
+The toolbar (2026-12-06, less crowded): the account (a submenu named for the
+user, opened on hover: Account & Sharing, Switch user, Sign out) and the
+light / dark switch are in More; the four views each show their whole word;
+type, upload and the mic sit in one pill the height of the views, the mic a
+circle (`test_toolbar_tidy_qt.py`).
 **Where:** `calendar_ui/styles.py` (`set_accent`, palettes),
 `calendar_ui/icons.py` (rasterised per name/colour/size), settings popup in
 `window.py`; iOS `Theme.swift` + `AppSettings.swift`.
