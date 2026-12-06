@@ -1288,6 +1288,9 @@ struct PlayCards: View {
         case "todo.link": return "Link"
         case "todo.up": return "Up"
         case "todo.down": return "Down"
+        case "todo.today": return "Do it today"
+        case "todo_list.up": return "Move left"
+        case "todo_list.down": return "Move right"
         case _ where action.hasSuffix(".delete"): return "Delete"
         default: return action
         }
@@ -1688,6 +1691,7 @@ struct PlayCards: View {
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "photo.source_remove", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
                                             "course.clear_completed", "todo.clear_completed", "todo.clear_synced", "tag.delete",
+                                            "todo_list.delete",
                                             "counter_payout.delete", "subtask.delete", "attachment.delete", "device.revoke",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",

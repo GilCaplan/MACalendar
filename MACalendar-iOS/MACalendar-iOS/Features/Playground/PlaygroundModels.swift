@@ -103,7 +103,15 @@ enum PlayAction {
         "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
         "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
         "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
+        "todo_list.delete": "/todos/lists",
     ]
+
+    /// A to-do list's name as stored (the Mac's `client.is_list_name`): which
+    /// lists there are — Today, General, Ideas, a person's own — the hub says.
+    static func isListName(_ v: Any?) -> Bool {
+        guard let s = v as? String else { return false }
+        return s.range(of: #"^[a-z][a-z0-9_]{0,31}$"#, options: .regularExpression) != nil
+    }
 
     /// "YYYY-MM-DD HH:MM" as typed, as an ISO instant in this phone's zone (the Mac's `client.instant`)
     static func instant(_ text: Any?) -> String? {
@@ -227,6 +235,22 @@ enum PlayAction {
             let name = (values["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else { return nil }
             return ("POST", "/tags", ["name": String(name.prefix(60))])
+        case "todo_list.create":
+            // a person's own to-do list (the Mac's request_for)
+            let label = String((values["title"] as? String ?? "").split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ").prefix(30))
+            guard !label.isEmpty else { return nil }
+            return ("POST", "/todos/lists", ["label": label, "dated": values["dated"] as? Bool ?? true,
+                                             "surprise": values["surprise"] as? Bool ?? false])
+        case "todo_list.update" where !r.isEmpty:
+            guard var body = PlayItemSettings.check(values) else { return nil }
+            if let title = body.removeValue(forKey: "title") { body["label"] = title }
+            return ("PATCH", "/todos/lists/\(r)", body)
+        case "todo_list.up" where !r.isEmpty, "todo_list.down" where !r.isEmpty:
+            return ("POST", "/todos/lists/\(r)/move", ["by": action == "todo_list.up" ? -1 : 1])
+        case "todo.surprise":
+            guard let list = values["list"] as? String, Self.isListName(list) else { return nil }
+            return ("POST", "/todos/lists/\(list)/surprise", [:])
         case "tag.mode" where !r.isEmpty:
             // tag mode on (every new task gets this tag) or, when it is on, off (the Mac's request_for)
             let on = values["on"] as? Bool ?? false
@@ -244,7 +268,7 @@ enum PlayAction {
             var body: [String: Any] = ["title": String(title.prefix(200)), "source": "ios",
                                        "client_token": UUID().uuidString]
             // an Add task form's choices, each checked (the Mac's client.todo_details)
-            if let l = values["list_name"] as? String, ["today", "general"].contains(l) { body["list_name"] = l }
+            if let l = values["list_name"] as? String, Self.isListName(l) { body["list_name"] = l }
             if let p = values["priority"] as? String, ["none", "low", "medium", "high"].contains(p) { body["priority"] = p }
             if let d = values["due"] as? String, let day = PlayDue.date(d) { body["due_date"] = day }
             let rawTags = (values["tags"] as? String)?.split(separator: ",").map(String.init) ?? (values["tags"] as? [String] ?? [])
@@ -361,6 +385,7 @@ enum PlayAction {
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/todos/\(r)", body)
         case "todo.to_event" where !r.isEmpty: return ("POST", "/todos/\(r)/event", [:])
+        case "todo.today" where !r.isEmpty: return ("PATCH", "/todos/\(r)", ["list_name": "today"])
         case "todo.unlink" where !r.isEmpty: return ("DELETE", "/todos/\(r)/link", nil)
         case "todo.up" where !r.isEmpty, "todo.down" where !r.isEmpty:
             return ("POST", "/todos/\(r)/move", ["by": action == "todo.up" ? -1 : 1])
@@ -427,15 +452,20 @@ enum PlayAction {
 enum PlayItemSettings {
     static let choices: [String: Set<String>] = ["timer_type": ["work", "personal"],
                                                   "direction": ["owed_to_me", "i_owe"],
-                                                  "priority": ["none", "low", "medium", "high"],
-                                                  "list": ["today", "general"]]
+                                                  "priority": ["none", "low", "medium", "high"]]
+    static let bools: Set<String> = ["archived", "dated", "surprise"]
     static let numbers: Set<String> = ["hourly_rate", "max_session_minutes", "price_per_unit"]
     static let texts: Set<String> = ["title", "name", "currency", "color", "number"]
 
     static func check(_ values: [String: Any]) -> [String: Any]? {
         var out: [String: Any] = [:]
         for (k, v) in values {
-            if k == "archived" { out[k] = v as? Bool ?? false; continue }
+            if bools.contains(k) { out[k] = v as? Bool ?? false; continue }
+            if k == "list" {             // a to-do list's name; which lists there are, the hub checks
+                guard PlayAction.isListName(v) else { return nil }
+                out[k] = v
+                continue
+            }
             if k == "quantity" {
                 guard let n = Double("\(v)"), n >= 1 else { return nil }
                 out[k] = Int(n)

@@ -96,7 +96,7 @@ PARITY = {
         __import__("pathlib").Path(catalog.__file__).parents[1] / "calendar_ui/playground/panel.py").read_text(),
     "sync today's events into Today, the coming week into General, clear synced ones": lambda: {
         (b.action, str(b.values.get("list", ""))) for b in catalog.builtin("tasks").blocks
-        if b.type == "button" and b.action != "todo.attachment_copies"}
+        if b.type == "button" and b.action not in ("todo.attachment_copies", "todo.surprise")}
     == {("todo.sync", "today"), ("todo.sync", "general"), ("todo.clear_synced", "")},
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
@@ -115,7 +115,8 @@ def test_settings_are_checked():
     assert item_settings("todos", {"priority": "high", "due_date": "2030-05-01", "notes": "line 1\nline 2",
                                    "list": "general"}) == {
         "priority": "high", "due_date": "2030-05-01", "notes": "line 1\nline 2", "list": "general"}
-    for bad in ({"priority": "urgent"}, {"due_date": "soon"}, {"list": "someday"}):
+    # which lists there are is the server's to say (a person adds their own); the shape is checked here
+    for bad in ({"priority": "urgent"}, {"due_date": "soon"}, {"list": "Some day!"}):
         with pytest.raises(ValueError):
             item_settings("todos", bad)
     assert request_for("tasks", "todo.to_event", None, 3)[:2] == ("POST", "/todos/3/event")

@@ -107,6 +107,12 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
                 | {"attachments": attachments.listed(t)}
                 | {"completed": bool(t.get("completed"))}
                 for t in got[:limit]]
+    if source == "todo_lists":
+        return [_item({"id": lst.name, "title": lst.label, "open": len(db.get_todos(list_name=lst.name)),
+                       "kind": "Comes with the app" if lst.builtin else "Yours",
+                       "dates": "Yes" if lst.dated else "No", "pick": "On" if lst.surprise else "Off",
+                       "dated": lst.dated, "surprise": lst.surprise}, "todo_lists")
+                for lst in db.todo_lists()[:limit]]
     if source == "events_today":
         return [{"id": e["id"], "title": e["title"], "start_time": e.get("start_time") or "",
                  "end_time": e.get("end_time") or ""}
@@ -340,6 +346,8 @@ def _inputs(db, spec, action: str) -> list[dict]:
             from assistant.playground.spec import CHOICE_LABELS, DUE_CHOICES
             one["choices"] = list(DUE_CHOICES)
             one["choice_labels"] = {c: CHOICE_LABELS.get(c, c) for c in DUE_CHOICES}
+        elif kind == "todo_list":                      # the lists there are, by name (Today, General, Ideas, ...)
+            one.update(_list_choices(db))
         elif kind == "tags":                           # the person's tags to tap, or a new one typed
             one["options"] = [str(t["name"]) for t in db.get_tags()][:60]
         elif kind == "colour":                         # classic swatches, or any shade as #rrggbb
@@ -350,6 +358,13 @@ def _inputs(db, spec, action: str) -> list[dict]:
             one["choice_labels"] = {c: CHOICE_LABELS.get(c, c) for c in one["choices"]}
         inputs.append(one)
     return inputs
+
+
+def _list_choices(db) -> dict:
+    """A to-do list picked by its label: a choice input, whatever lists there are."""
+    lists = db.todo_lists()
+    return {"type": "choice", "choices": [lst.name for lst in lists],
+            "choice_labels": {lst.name: lst.label for lst in lists}}
 
 
 def _photo_sources(db, spec, b) -> dict:
@@ -547,7 +562,8 @@ def _cards(db, spec, b) -> dict:
         ed = ITEM_FIELDS[b.source]
         from assistant.playground.spec import NEW_COLOURS
         out["edit"] = {"save": ed["save"], "fields": [
-            {"key": k, "type": t, "label": lab, "choices": list(ch), **({"presets": NEW_COLOURS} if t == "colour" else {})}
+            {"key": k, "type": t, "label": lab, "choices": list(ch), **({"presets": NEW_COLOURS} if t == "colour" else {}),
+             **(_list_choices(db) if t == "todo_list" else {})}
             for k, (t, lab, ch) in ed["fields"].items()]}
     if b.source == "todos":                  # how devices keep a task's files (every one, or when opened)
         out["copies"] = attachments.mode()
@@ -981,8 +997,18 @@ def _reading_block(name: str, block_id: str):
     return (spec, b) if b is not None else (None, None)
 
 
+def built(db, spec: TabSpec) -> TabSpec:
+    """A description with its `each` switches built from what there is now
+    (Tasks: one option per to-do list, `features/tasks/tab_lists.py`)."""
+    if any(getattr(b, "each", "") == "todo_lists" for b in spec.blocks):
+        from assistant.features.tasks.tab_lists import expand
+        return expand(db, spec)
+    return spec
+
+
 def view(db, spec: TabSpec) -> dict:
     """The description, and per block what it reads (`RESOLVERS`)."""
+    spec = built(db, spec)
     data = {}
     for i, b in enumerate(spec.blocks):
         resolve = RESOLVERS.get(b.type)
@@ -1211,6 +1237,7 @@ def register(app) -> None:
         # block's own dimensions; the queries themselves are fixed.
         from assistant.playground import catalog
         spec = catalog.find(get_db(), name)
+        spec = built(get_db(), spec) if spec else spec
         b = next((x for x in (spec.blocks if spec else [])
                   if x.type in _QUERYABLE and x.id == block_id), None)
         if b is None:
