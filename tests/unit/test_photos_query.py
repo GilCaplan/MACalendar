@@ -251,3 +251,69 @@ def test_a_picture_search_says_what_it_did_step_by_step(store, monkeypatch):
     assert got["steps"][0].startswith("Your words: nothing to narrow by")
     assert "Compared it with 4 faces in 3 photos." in got["steps"]
     assert "3 the same person, 0 possibly." in got["steps"]
+
+
+# --- More options (Gil, 2026-12-06): a date range and the rest, none by default ---
+
+def _second_source(store):
+    with store.conn() as c:
+        c.execute("INSERT INTO sources (id, kind, path, access, granted_at) VALUES ('t','folder','/y','granted',0)")
+        c.execute("INSERT INTO photos (id, source_id, rel_path, taken_at, date_source, thumb, indexed_at)"
+                  " VALUES ('p5','t','p5.jpg','2025-07-20T10:00:00','exif','p5.jpg',0)")
+
+
+def test_options_alone_search_without_words(store):
+    _second_source(store)
+    post = lambda body: _client().post("/photos/search", json=body).get_json()  # noqa: E731
+    got = post({"request": "", "k": 20, "options": {"date_from": "2025-07-01", "date_to": "2025-07-31"}})
+    assert {r["id"] for r in got["results"]} == {"p1", "p5"}
+    got = post({"k": 20, "options": {"date_from": "2025-07-01", "date_to": "2025-07-31", "sources": ["t"]}})
+    assert [r["id"] for r in got["results"]] == ["p5"] and got["filter"]["sources"] == ["t"]
+    got = post({"k": 20, "options": {"people": ["Ada Example", "Bo Sample"], "people_mode": "any",
+                                     "sort": "oldest"}})
+    assert [r["id"] for r in got["results"]] == ["p4", "p1", "p2"]
+    got = post({"k": 20, "options": {"places": ["Hilltown"]}})
+    assert [r["id"] for r in got["results"]] == ["p4"]
+
+
+def test_an_option_takes_the_place_of_what_the_words_said(store):
+    f = query.validate(query.rules("with Ada in 2024", ["Ada Example", "Bo Sample"], TODAY))
+    f = query.apply_options(f, {"date_from": "2025-01-01", "date_to": "2025-12-31"}, {"s"})
+    assert (f.date_from, f.date_to, f.people) == ("2025-01-01", "2025-12-31", ["Ada"])
+    assert query.apply_options(f, {}, {"s"}) == f and query.apply_options(f, None, {"s"}) == f
+    got = _client().post("/photos/search", json={"request": "with Ada in 2024", "k": 20,
+                                                 "options": {"date_from": "2025-01-01"}}).get_json()
+    assert {r["id"] for r in got["results"]} == {"p1", "p2"}
+
+
+@pytest.mark.parametrize("options,why", [
+    ({"date_from": "2025-12-31", "date_to": "2025-01-01"}, "The From date is after the To date."),
+    ({"sources": ["nope"]}, "No such folder."),
+    ({"date_from": "soon"}, "Those search options are not valid."),
+    ({"sort": "random"}, "Those search options are not valid."),
+    ({"drop": "table"}, "Those search options are not valid."),
+    ("all", "Those search options are not valid."),
+])
+def test_a_bad_option_is_refused_in_fixed_words(store, options, why):
+    r = _client().post("/photos/search", json={"request": "beach", "options": options})
+    assert r.status_code == 400 and r.get_json()["error"] == why
+
+
+def test_options_narrow_a_picture_search_and_hold_when_nothing_matches(store):
+    allowed, read, unknown, note = routes._words_narrow(store, "", {"people": ["Bo Sample"]})
+    assert allowed == {"p1", "p4"} and unknown == [] and note == ""
+    assert routes._read_words(read, allowed) == "Your words: with Bo Sample (2 photos)."
+    allowed, _, _, note = routes._words_narrow(store, "", {"date_from": "2030-01-01"})
+    assert allowed == set() and note == "", "an option picked holds: nothing there, nothing found"
+    assert routes._words_narrow(store, "", None) == (None, None, [], "")
+
+
+def test_the_client_sends_only_the_options_set():
+    from assistant.playground.client import photo_options, request_for
+    assert photo_options({"date_from": "", "people": [], "sort": "relevance", "people_mode": "any"}) == {}
+    assert photo_options({"date_to": "2025-02-01", "people": ["Ada"], "people_mode": "any", "sources": "s"}) == {
+        "date_to": "2025-02-01", "people": ["Ada"], "people_mode": "any", "sources": ["s"]}
+    assert request_for("photos", "photo.search", {"options": {"sort": "newest"}})[2] == {
+        "request": "", "k": 10, "options": {"sort": "newest"}}
+    with pytest.raises(ValueError):
+        request_for("photos", "photo.search", {"request": "", "options": {}})

@@ -43,6 +43,8 @@ class PhotoFilter(BaseModel):
     undated: bool = False
     unplaced: bool = False
     sort: str = "relevance"
+    #: only these folders / phones (source ids); set by the search's options, never by the words
+    sources: list[str] = Field(default_factory=list, max_length=50)
 
     model_config = {"extra": "forbid"}
 
@@ -63,6 +65,17 @@ class PhotoFilter(BaseModel):
                 raise ValueError("bad item")
             if x.strip() not in out:
                 out.append(x.strip())
+        return out
+
+    @field_validator("sources")
+    @classmethod
+    def _sources(cls, v):
+        out = []
+        for x in v:
+            if not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", x):
+                raise ValueError("bad source")
+            if x not in out:
+                out.append(x)
         return out
 
     @field_validator("people_mode")
@@ -109,6 +122,37 @@ _SYSTEM = (
 
 class FilterError(ValueError):
     """A filter that does not validate. Fixed message; never echoes the input."""
+
+
+#: what a search's OPTIONS may set (Gil, 2026-12-06: "more configurations in
+#: search like ... date range default none"): each, when given, takes the place
+#: of what the words said about it; left out, the words decide (default: none)
+OPTION_KEYS = ("date_from", "date_to", "people", "people_mode", "places", "sources", "sort")
+
+
+def apply_options(f: PhotoFilter, options, known_sources: set[str]) -> PhotoFilter:
+    """`f` (read from the words) with the options chosen on screen laid over
+    it. FilterError, in fixed words, for an option that is not valid."""
+    if options in (None, {}):
+        return f
+    if not isinstance(options, dict) or set(options) - set(OPTION_KEYS):
+        raise FilterError("Those search options are not valid.")
+    chosen = {k: v for k, v in options.items() if v not in (None, "", [])}
+    if isinstance(chosen.get("places"), str):
+        chosen["places"] = [chosen["places"]]
+    if "date_from" in chosen or "date_to" in chosen:      # a range picked replaces the words' range whole
+        chosen = {"date_from": None, "date_to": None, **chosen}
+    if any(x not in known_sources for x in chosen.get("sources") or []):
+        raise FilterError("No such folder.")
+    try:
+        out = PhotoFilter(**{**f.model_dump(), **chosen})
+    except (ValidationError, TypeError, ValueError) as e:
+        raise FilterError("Those search options are not valid.") from e
+    if ("date_from" in chosen or "date_to" in chosen) and out.undated:
+        out.undated = False                    # a range picked: the words' "no date" gives way
+    if out.date_from and out.date_to and out.date_from > out.date_to:
+        raise FilterError("The From date is after the To date.")
+    return out
 
 
 def validate(raw) -> PhotoFilter:
@@ -306,6 +350,7 @@ _W_ANY_PERSON = "p.id IN (SELECT photo_id FROM faces WHERE person_id IN ({marks}
 _W_PLACE = ("(p.place LIKE ? " + LIKE_ESCAPE + " OR p.region LIKE ? " + LIKE_ESCAPE
             + " OR p.country LIKE ? " + LIKE_ESCAPE + ")")
 _W_TAG = "p.id IN (SELECT photo_id FROM photo_tags WHERE tag = ? COLLATE NOCASE)"
+_W_SOURCES = "p.source_id IN ({marks})"
 _ORDER = " ORDER BY p.taken_at IS NULL, p.taken_at DESC LIMIT ?"
 _NAMES_IN = ("SELECT f.photo_id, pe.name FROM faces f JOIN people pe ON pe.id = f.person_id "
              "WHERE f.photo_id IN ({marks})")
@@ -345,6 +390,9 @@ def compile_sql(f: PhotoFilter, person_ids: list[str]) -> tuple[str, list]:
     for tag in f.tags:
         where.append(_W_TAG)
         params.append(tag)
+    if f.sources:
+        where.append(_W_SOURCES.format(marks=", ".join("?" for _ in f.sources)))
+        params.extend(f.sources)
     sql = _SELECT + (" WHERE " + " AND ".join(where) if where else "") + _ORDER
     params.append(CANDIDATES)
     return sql, params
@@ -356,7 +404,8 @@ NARROW_LIMIT = 200_000
 
 def constrained(f: PhotoFilter, person_ids: list[str]) -> bool:
     """Whether the words narrow anything down: a date, a person, a place, a tag."""
-    return bool(f.date_from or f.date_to or f.undated or f.unplaced or person_ids or f.places or f.tags)
+    return bool(f.date_from or f.date_to or f.undated or f.unplaced or person_ids or f.places or f.tags
+                or f.sources)
 
 
 def narrowed(store: PhotoStore, f: PhotoFilter, person_ids: list[str]) -> set[str] | None:

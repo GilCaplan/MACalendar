@@ -386,7 +386,10 @@ def _photo_search(db, spec, b) -> dict:
     from assistant.photos.store import PhotoStore
     store = PhotoStore()
     return {"k": b.k, "people": sorted(query.people(store).values()), "objects": objects.available(),
-            "hide_shirtless": bool(consent.settings(store).get("hide_shirtless", True))}
+            "hide_shirtless": bool(consent.settings(store).get("hide_shirtless", True)),
+            # what More options may narrow to (none picked by default): the folders and phones
+            "sources": [{"id": s["id"], "label": s.get("label") or s.get("path") or s["id"]}
+                        for s in store.sources()]}
 
 
 def _who_is_this(db, spec, b) -> dict:

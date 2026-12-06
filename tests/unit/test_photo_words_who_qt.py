@@ -209,3 +209,51 @@ def test_a_picture_dragged_onto_the_search_is_searched_by(qapp, monkeypatch, tmp
     text.setUrls([QUrl.fromLocalFile(str(tmp_path / "notes.txt"))])
     drop(text)
     assert view.picture is None, "not a picture: nothing happens"
+
+
+def test_more_options_start_empty_and_narrow_a_search_with_no_words(qapp, fresh_calendar, tmp_path, monkeypatch):
+    """Gil, 2026-12-06: a date range (none by default) and the other settings
+    a search can take, picked by clicks; a search may be options alone."""
+    monkeypatch.setenv("MACALENDAR_PHOTOS", str(tmp_path / "photos.db"))
+    from assistant.photos import clip, query
+    from assistant.photos.store import PhotoStore
+    monkeypatch.setattr(clip, "available", lambda: False)
+    with PhotoStore().conn() as c:
+        c.execute("INSERT INTO sources (id, kind, path, label, access, granted_at)"
+                  " VALUES ('s1','folder','/x','Camera','granted',0)")
+        c.execute("INSERT INTO people (id, name, created_at) VALUES ('a','Ada',0), ('b','Bo',0)")
+    seen = []
+    monkeypatch.setattr(query, "search", lambda store, f, k, person_ids=None: seen.append((f, person_ids)) or [])
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    assert api.put("/tabs/photo_finder", json=TAB).status_code == 200
+    p = TabPanel("photo_finder", "Photos", TabClient(transport=go), sync=True)
+    p.resize(900, 900)
+    p.show()
+    p.reload()
+    qapp.processEvents()
+    words = next(x for x in p.findChildren(blocks.PhotoSearch) if not x.isHidden())
+    assert words.options() == {} and not words.opts.isVisible(), "nothing set, folded"
+    _click(words.more)
+    qapp.processEvents()
+    assert words.opts.isVisible()
+    _click(words.from_on)
+    words.from_day.setDate(__import__("PyQt6.QtCore", fromlist=["QDate"]).QDate(2025, 7, 1))
+    _click(words.people.chips["Ada"])
+    _click(words.people.chips["Bo"])
+    words.people_mode.setCurrentIndex(1)
+    _click(words.folders.chips["s1"])
+    words.sort.setCurrentIndex(1)
+    qapp.processEvents()
+    assert words.opts_line.text() == "2025-07-01 to now · with any of Ada, Bo · 1 folder · newest first"
+    _click(next(b for b in p.findChildren(QPushButton, "pg_photo_words_go") if not b.isHidden()))
+    qapp.processEvents()
+    f, ids = seen[-1]
+    assert (f.date_from, f.date_to, f.people_mode, f.sources, f.sort) == ("2025-07-01", None, "any", ["s1"], "newest")
+    assert sorted(ids) == ["a", "b"]
+    _click(next(b for b in p.findChildren(QPushButton, "pg_photo_opts_clear") if not b.isHidden()))
+    assert words.options() == {} and words.opts_line.text() == ""

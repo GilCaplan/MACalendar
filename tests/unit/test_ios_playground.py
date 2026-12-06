@@ -435,3 +435,17 @@ def test_settings_counts_every_tab_it_has_a_switch_for():
     summary = summary[:summary.index("\n    }\n")]
     assert "playground.ownTabs" in summary and "builtIn.count + own.count" in summary
     assert "ForEach(playground.ownTabs)" in src, "the same tabs the page lists"
+
+
+def test_the_phone_has_more_options_for_a_photo_search():
+    """Gil, 2026-12-06: a date range, none by default, and the other settings;
+    sent with a word search and with a picture search alike."""
+    blocks = _src("PlaygroundBlocks.swift")
+    for ident in ("pg-photo-more", "pg-photo-from-on", "pg-photo-to-on", "pg-photo-place", "pg-photo-sort",
+                  "pg-photo-opts-clear"):
+        assert f'"{ident}"' in blocks, ident
+    assert "@State private var useFrom = false" in blocks and "@State private var useTo = false" in blocks
+    assert '"options": options' in blocks and "options: options)" in blocks
+    models = _src("PlaygroundModels.swift")
+    assert "static func photoOptions(" in models and 'body["options"] = options' in models
+    assert 'fields.append(("options", text))' in (IOS / "API" / "APIClient.swift").read_text()

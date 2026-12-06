@@ -213,7 +213,7 @@ def _face_work(data: bytes, form: dict, emit):
     if str(form.get("request") or "").strip():
         emit("Reading your words...")
     try:
-        allowed, read, unknown, note = _words_narrow(store, form.get("request"))
+        allowed, read, unknown, note = _words_narrow(store, form.get("request"), _form_options(form))
     except query.FilterError as e:
         return _fail(str(e))
     if unknown:
@@ -258,9 +258,15 @@ def search():
     named = query.people(store)
     if isinstance(body.get("filter"), dict):
         raw, how = body["filter"], "given"
+    elif not str(body.get("request") or "").strip() and body.get("options"):
+        raw, how = {}, "options"               # More options alone, no words
     else:
         raw, how = query.parse(body.get("request"), list(named.values()))
     f = query.validate(raw) if how == "given" else _lenient(raw)
+    try:                                       # the options picked on screen, over what the words said
+        f = query.apply_options(f, body.get("options"), {s["id"] for s in store.sources()})
+    except query.FilterError as e:
+        return _bad(str(e))
     ids, unknown = query.resolve_people(f, named)
     out = {"filter": f.model_dump(), "read_by": how, "known_people": sorted(named.values())}
     if unknown:
@@ -358,7 +364,18 @@ def _hide(store: PhotoStore, photos: list, show_all) -> tuple[list, int]:
     return kept, len(photos) - len(kept)
 
 
-def _words_narrow(store: PhotoStore, text):
+def _form_options(form: dict):
+    """A picture search's options, sent as JSON in the form (None for none)."""
+    raw = str(form.get("options") or "").strip()
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise query.FilterError("Those search options are not valid.") from None
+
+
+def _words_narrow(store: PhotoStore, text, options=None):
     """Words sent WITH a picture ("last summer at the beach with Dana"): the
     photos they allow (None = no narrowing), the filter read, any names not
     yet given to anyone (asked about, never guessed), and a note.
@@ -369,18 +386,21 @@ def _words_narrow(store: PhotoStore, text):
     would leave no photo at all are set aside and said so: a face search used
     to answer 0 because "find photos with this person" had been read as five
     people in December (2026-12-05)."""
-    if not isinstance(text, str) or not text.strip():
+    words = isinstance(text, str) and bool(text.strip())
+    if not words and not options:
         return None, None, [], ""
     named = query.people(store)
-    raw, _how = query.parse(text, list(named.values()))
+    raw, _how = query.parse(text, list(named.values())) if words else ({}, "")
     raw["people"] = [n for n in raw.get("people") or [] if str(n).strip().lower() not in query.SELF_WORDS]
     raw["text"] = ""
-    f = _lenient(raw)
+    f = query.apply_options(_lenient(raw), options, {s["id"] for s in store.sources()})
     ids, unknown = query.resolve_people(f, named)
     if unknown:
         return None, f.model_dump(), unknown, ""
     allowed = query.narrowed(store, f, ids)
     if allowed is not None and not allowed:
+        if options:                            # options picked on screen hold: nothing there, nothing found
+            return set(), f.model_dump(), [], ""
         return None, f.model_dump(), [], ("No photo matched your words, so the picture was "
                                           "searched on its own.")
     return allowed, f.model_dump(), [], ""
@@ -399,6 +419,9 @@ def _read_words(read: dict | None, allowed, matched_none: bool = False) -> str:
         bits.append("in " + ", ".join(read["places"]))
     if read.get("tags"):
         bits.append("tagged " + ", ".join(read["tags"]))
+    if read.get("sources"):
+        n = len(read["sources"])
+        bits.append(f"in {n} folder{'s' if n != 1 else ''}")
     if matched_none:
         return (f"Your words: {'; '.join(bits) or 'narrowed'}. No photo matched them, so the "
                 "picture was searched on its own.")
@@ -458,7 +481,7 @@ def _object_work(data: bytes, form: dict, emit):
     if str(form.get("request") or "").strip():
         emit("Reading your words...")
     try:
-        allowed, read, unknown, note = _words_narrow(store, form.get("request"))
+        allowed, read, unknown, note = _words_narrow(store, form.get("request"), _form_options(form))
     except query.FilterError as e:
         return _fail(str(e))
     if unknown:

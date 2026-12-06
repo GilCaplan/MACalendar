@@ -976,6 +976,7 @@ class PhotoSearch(BlockView):
         go.clicked.connect(lambda _=False: self.search())
         row.addWidget(go)
         self.lay.addLayout(row)
+        self._build_options()
         self.note = plain("")
         self.note.setObjectName("pg_photo_words_note")
         self.note.setStyleSheet(f"color: {self.ctx.muted};")
@@ -993,6 +994,139 @@ class PhotoSearch(BlockView):
         self.grid = QGridLayout()
         self.grid.setSpacing(8)
         self.lay.addLayout(self.grid)
+
+    #: how the results may be ordered (a word search; a picture search is by likeness)
+    SORTS = (("relevance", "Best match"), ("newest", "Newest first"), ("oldest", "Oldest first"))
+
+    def _build_options(self):
+        """More options (Gil, 2026-12-06), folded, NOTHING set by default: a
+        date range, people (all or any of them), a place, which folders, and
+        the order. Each one set takes the place of what the words say about it."""
+        from PyQt6.QtCore import QDate
+        from PyQt6.QtWidgets import QCheckBox, QComboBox, QDateEdit, QFormLayout, QLineEdit, QWidget
+        head = QHBoxLayout()
+        self.more = QPushButton("More options ▸")
+        self.more.setObjectName("pg_photo_more")
+        self.more.setFlat(True)
+        self.more.clicked.connect(lambda _=False: self._fold_options(not self.opts.isVisible()))
+        head.addWidget(self.more)
+        self.opts_line = plain("")                   # what is set, one line, while folded too
+        self.opts_line.setObjectName("pg_photo_opts_line")
+        self.opts_line.setStyleSheet(f"color: {self.ctx.muted};")
+        head.addWidget(self.opts_line, 1)
+        self.lay.addLayout(head)
+        self.opts = QWidget()
+        self.opts.setObjectName("pg_photo_opts")
+        form = QFormLayout(self.opts)
+
+        def day(name):
+            on = QCheckBox()
+            on.setObjectName(f"pg_photo_{name}_on")
+            d = QDateEdit(QDate.currentDate())
+            d.setObjectName(f"pg_photo_{name}")
+            d.setCalendarPopup(True)
+            d.setDisplayFormat("yyyy-MM-dd")
+            d.setEnabled(False)
+            on.toggled.connect(d.setEnabled)
+            on.toggled.connect(lambda _=False: self._say_options())
+            d.dateChanged.connect(lambda _=None: self._say_options())
+            box = QHBoxLayout()
+            box.addWidget(on)
+            box.addWidget(d)
+            box.addStretch(1)
+            return on, d, box
+        self.from_on, self.from_day, b = day("from")
+        form.addRow(plain("From", wrap=False), b)
+        self.to_on, self.to_day, b = day("to")
+        form.addRow(plain("To", wrap=False), b)
+        people = [str(x) for x in self.data.get("people") or []]
+        self.people = ChipsInput(people, many=True)
+        self.people.setObjectName("pg_photo_people")
+        for chip in self.people.chips.values():
+            chip.toggled.connect(lambda _=False: self._say_options())
+        self.people_mode = QComboBox()
+        self.people_mode.setObjectName("pg_photo_people_mode")
+        self.people_mode.addItem("All of them in the photo", "all")
+        self.people_mode.addItem("Any of them", "any")
+        who = QVBoxLayout()
+        who.addWidget(self.people if people else plain("No one named yet: name faces in Who is this?"))
+        who.addWidget(self.people_mode)
+        form.addRow(plain("People", wrap=False), who)
+        self.place = QLineEdit()
+        self.place.setObjectName("pg_photo_place")
+        self.place.setPlaceholderText("A town, a region or a country")
+        self.place.setMaxLength(60)
+        self.place.textChanged.connect(lambda _=None: self._say_options())
+        form.addRow(plain("Place", wrap=False), self.place)
+        srcs = [s for s in self.data.get("sources") or [] if isinstance(s, dict)]
+        self.folders = ChipsInput([str(s["id"]) for s in srcs], {str(s["id"]): str(s.get("label") or s["id"])
+                                                               for s in srcs}, many=True)
+        self.folders.setObjectName("pg_photo_folders")
+        for chip in self.folders.chips.values():
+            chip.toggled.connect(lambda _=False: self._say_options())
+        form.addRow(plain("Folders", wrap=False), self.folders if srcs else plain("Every folder"))
+        self.sort = QComboBox()
+        self.sort.setObjectName("pg_photo_sort")
+        for value, label in self.SORTS:
+            self.sort.addItem(label, value)
+        self.sort.currentIndexChanged.connect(lambda _=0: self._say_options())
+        form.addRow(plain("Order", wrap=False), self.sort)
+        clear = QPushButton("Clear options")
+        clear.setObjectName("pg_photo_opts_clear")
+        clear.clicked.connect(lambda _=False: self.clear_options())
+        form.addRow(clear)
+        self.opts.setVisible(False)
+        self.lay.addWidget(self.opts)
+
+    def _fold_options(self, open_: bool):
+        self.opts.setVisible(open_)
+        self.more.setText("More options ▾" if open_ else "More options ▸")
+
+    def options(self) -> dict:
+        """The options set (nothing set: {})."""
+        out: dict = {}
+        if self.from_on.isChecked():
+            out["date_from"] = self.from_day.date().toString("yyyy-MM-dd")
+        if self.to_on.isChecked():
+            out["date_to"] = self.to_day.date().toString("yyyy-MM-dd")
+        people = [x for x in self.people.value().split(",") if x]
+        if people:
+            out["people"] = people
+            if len(people) > 1:
+                out["people_mode"] = self.people_mode.currentData()
+        if self.place.text().strip():
+            out["places"] = [self.place.text().strip()]
+        folders = [x for x in self.folders.value().split(",") if x]
+        if folders:
+            out["sources"] = folders
+        if self.sort.currentData() != "relevance":
+            out["sort"] = self.sort.currentData()
+        return out
+
+    def _say_options(self):
+        o = self.options()
+        bits = []
+        if "date_from" in o or "date_to" in o:
+            bits.append(f"{o.get('date_from', 'any time')} to {o.get('date_to', 'now')}")
+        if o.get("people"):
+            bits.append(("with any of " if o.get("people_mode") == "any" else "with ") + ", ".join(o["people"]))
+        if o.get("places"):
+            bits.append("in " + o["places"][0])
+        if o.get("sources"):
+            bits.append(f"{len(o['sources'])} folder{'s' if len(o['sources']) != 1 else ''}")
+        if o.get("sort"):
+            bits.append(dict(self.SORTS)[o["sort"]].lower())
+        self.opts_line.setText(" · ".join(bits))
+
+    def clear_options(self):
+        self.from_on.setChecked(False)
+        self.to_on.setChecked(False)
+        self.people.set_value("")
+        self.people_mode.setCurrentIndex(0)
+        self.place.clear()
+        self.folders.set_value("")
+        self.sort.setCurrentIndex(0)
+        self._say_options()
 
     #: what a dropped file may be (the same as Add picture...)
     DROP_TYPES = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif", ".tiff")
@@ -1055,13 +1189,17 @@ class PhotoSearch(BlockView):
         from assistant.playground.client import TabError
         words = self.box.text().strip()
         k = self.k_box.value()
+        opts = self.options()
+        if opts.get("date_from") and opts.get("date_to") and opts["date_from"] > opts["date_to"]:
+            self.note.setText("The From date is after the To date.")
+            return
         if self.picture is not None and self.ctx.search_face is not None:
             image, name, obj, points = self.picture
             live = self.ctx.search_job is not None
             try:
-                got = self.ctx.search_face(image, name, sources=[], period="all", k=k, object=obj,
-                                           points=points, request=words, show_all=self.show_all,
-                                           **({"job": True} if live else {}))
+                got = self.ctx.search_face(image, name, sources=opts.get("sources", []), period="all", k=k,
+                                           object=obj, points=points, request=words, show_all=self.show_all,
+                                           options=opts, **({"job": True} if live else {}))
             except TabError as e:
                 self.note.setText(str(e))
                 return
@@ -1070,10 +1208,10 @@ class PhotoSearch(BlockView):
                 return
             self._picture_results(got)
             return
-        if not words or self.ctx.ask is None:
+        if (not words and not opts) or self.ctx.ask is None:
             return
-        got = self.ctx.ask("photo.search", {"request": words, "k": k, **({"show_all": True} if self.show_all else {})},
-                           None)
+        got = self.ctx.ask("photo.search", {"request": words, "k": k, "options": opts,
+                                            **({"show_all": True} if self.show_all else {})}, None)
         if got is not None:
             self.show_results(got)
 

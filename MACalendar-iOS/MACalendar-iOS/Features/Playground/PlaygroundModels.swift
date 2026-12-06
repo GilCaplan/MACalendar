@@ -105,6 +105,27 @@ enum PlayAction {
         "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
     ]
 
+    /// A photo search's More options, the ones set, each of its shape (the Mac's
+    /// `client.photo_options`; the hub checks them again).
+    static func photoOptions(_ raw: Any?) -> [String: Any] {
+        guard let o = raw as? [String: Any] else { return [:] }
+        var out: [String: Any] = [:]
+        for key in ["date_from", "date_to"] {
+            if let d = o[key] as? String, d.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+                out[key] = d
+            }
+        }
+        for (key, cap) in [("people", 5), ("sources", 50), ("places", 3)] {
+            let list = (o[key] as? [String]) ?? ((o[key] as? String).map { [$0] } ?? [])
+            let clean = list.map { String($0.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60)) }
+                .filter { !$0.isEmpty }.prefix(cap)
+            if !clean.isEmpty { out[key] = Array(clean) }
+        }
+        if let m = o["people_mode"] as? String, ["all", "any"].contains(m), out["people"] != nil { out["people_mode"] = m }
+        if let s = o["sort"] as? String, ["newest", "oldest"].contains(s) { out["sort"] = s }
+        return out
+    }
+
     /// "YYYY-MM-DD HH:MM" as typed, as an ISO instant in this phone's zone (the Mac's `client.instant`)
     static func instant(_ text: Any?) -> String? {
         let t = "\(text ?? "")".trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "T", with: " ")
@@ -389,9 +410,11 @@ enum PlayAction {
         case "photo.search":
             let words = String("\(values["request"] ?? "")".split(whereSeparator: \.isWhitespace)
                 .joined(separator: " ").prefix(300))
-            guard !words.isEmpty else { return nil }
+            let options = Self.photoOptions(values["options"])
+            guard !words.isEmpty || !options.isEmpty else { return nil }
             let k = values["k"] as? Int ?? 10
             var body: [String: Any] = ["request": words, "k": (1...200).contains(k) ? k : 10]
+            if !options.isEmpty { body["options"] = options }
             if values["show_all"] as? Bool == true { body["show_all"] = true }
             return ("POST", "/photos/search", body)
         case "photo.settings":
