@@ -663,7 +663,7 @@ class DayColumn(QWidget):
         if self._holy_windows:
             holy_times.paint_tint(painter, self.date, self._holy_windows,
                                   self.hour_height, self.width(), dark)
-        painter.setPen(QPen(QColor(border_color)))
+        painter.setPen(QPen(QColor(*_styles.D_GRID_LINE) if dark else QColor(border_color)))
         # Hour lines
         for h in range(25):
             y = h * self.hour_height

@@ -636,7 +636,7 @@ class DayTimeline(QWidget):
                                   self.hour_height, self.width(), dark)
 
         # Hour grid lines
-        painter.setPen(QPen(QColor(border_color)))
+        painter.setPen(QPen(QColor(*_styles.D_GRID_LINE) if dark else QColor(border_color)))
         for h in range(25):
             y = h * self.hour_height
             painter.drawLine(0, y, self.width(), y)
