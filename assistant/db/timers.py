@@ -280,6 +280,15 @@ class TimersMixin:
             return
         sets = ", ".join(f"{k} = ?" for k in fields)
         with self._conn() as conn:
+            if "price_per_unit" in fields:
+                # a new price is for presses from now on (Gil, 2026-12-06): every
+                # earlier press keeps what it was worth, so the payout so far stays
+                old = conn.execute("SELECT price_per_unit FROM counters WHERE id = ?", (counter_id,)).fetchone()
+                if old is not None and float(old[0] or 0) != float(fields["price_per_unit"] or 0):
+                    conn.execute(
+                        "UPDATE counter_presses SET amount = ABS(delta) * ? WHERE counter_id = ? AND amount IS NULL",
+                        (float(old[0] or 0), counter_id),
+                    )
             conn.execute(
                 f"UPDATE counters SET {sets} WHERE id = ?",
                 (*fields.values(), counter_id),
