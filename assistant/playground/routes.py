@@ -449,7 +449,11 @@ def _text_pair(db, spec, b, on: datetime.date | None = None) -> dict:
         done = len({str((r.get("data") or {}).get(b.marks) or "")[:10]
                     for r in db.tab_rows(set_key(spec.name, b.set), 5000)} - {""}) if b.marks else 0
         got = reading.today(reading.corpus_root(), b, done, on=on)
-        return {**got, "on": on.isoformat()} if on else got
+        if on:
+            return {**got, "on": on.isoformat()}
+        # the day this section is for (it turns over at `turnover`, not midnight):
+        # what the Mark as read at the foot of the page marks
+        return {**got, "day": reading.reading_day(datetime.datetime.now(), b.turnover).isoformat()}
     rows = db.tab_rows(set_key(spec.name, b.set), 5000)
     day = 0
     if b.start:

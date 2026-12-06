@@ -453,6 +453,7 @@ struct PlayList: View {
                     if source == "todos" && actions.contains("todo.toggle") {
                         Button { ctx.act("todo.toggle", [:], rid) } label: {
                             Image(systemName: item["completed"].bool ? "checkmark.circle.fill" : "circle")
+                                .font(.title2)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("pg-toggle")
@@ -925,6 +926,19 @@ struct PlayDayReadingSheet: View {
     let day: PlayValue
     @Environment(\.dismiss) private var dismiss
     @State private var section: PlayValue = .null
+    /// the reading's own zoom (this phone's choice), here too
+    @AppStorage("readingZoom") private var zoom = 1.0
+    @AppStorage("readingZoomOn") private var zoomOn = "both"
+    @State private var zooming = false
+
+    /// a side's text size: zoomed, or normal on the side the zoom does not apply to
+    private func size(for key: String) -> CGFloat {
+        let pair = PlaygroundStore.shared.view(ctx.tab)["tab"]["blocks"].array
+            .first { $0["type"].string == "text_pair" && $0["id"].string == ctx.data["reads"].string }
+        let l = pair?["left"].string ?? ""
+        let on = zoomOn == "both" || l.isEmpty || (zoomOn == "left") == (key == l)
+        return UIFont.preferredFont(forTextStyle: .body).pointSize * (on ? CGFloat(min(max(zoom, 0.7), 4.0)) : 1.0)
+    }
 
     private var title: String {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
@@ -937,6 +951,14 @@ struct PlayDayReadingSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(verbatim: section["heading"].string).font(.footnote).foregroundColor(.secondary)
+                    if zooming {
+                        HStack {
+                            Image(systemName: "textformat.size.smaller")
+                            Slider(value: $zoom, in: 0.7...4.0).accessibilityIdentifier("pg-day-zoom")
+                            Image(systemName: "textformat.size.larger")
+                            Button("Normal") { zoom = 1.0 }.font(.footnote)
+                        }
+                    }
                     ForEach(Array(section["items"].array.enumerated()), id: \.offset) { _, item in
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(item["data"].object.keys.sorted(), id: \.self) { k in
@@ -944,6 +966,7 @@ struct PlayDayReadingSheet: View {
                                 let rtl = text.unicodeScalars.first { $0.properties.isAlphabetic }
                                     .map { (0x0590...0x08FF).contains($0.value) } ?? false
                                 Text(verbatim: text)
+                                    .font(.system(size: size(for: k)))
                                     .multilineTextAlignment(rtl ? .trailing : .leading)
                                     .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
                             }
@@ -957,6 +980,13 @@ struct PlayDayReadingSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .principal) {
+                    Button { withAnimation { zooming.toggle() } } label: {
+                        Image(systemName: "plus.magnifyingglass")
+                    }
+                    .accessibilityLabel("Text size")
+                    .accessibilityIdentifier("pg-day-zoom-button")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if day["done"].bool {
                         Button("Unmark") {
@@ -1565,7 +1595,7 @@ struct PlayCards: View {
             if let tick {
                 Button(action: tick.run) {
                     Image(systemName: item["completed"].bool ? "checkmark.circle.fill" : "circle")
-                        .font(.title3).foregroundColor(item["completed"].bool ? .green : settings.accentColor)
+                        .font(.title).foregroundColor(item["completed"].bool ? .green : settings.accentColor)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item["completed"].bool ? "Mark open" : "Tick done")
@@ -1720,7 +1750,7 @@ struct PlayDetailSheet: View {
                 if !toggle.isEmpty {
                     Button { run(toggle, [:], r["id"].string) } label: {
                         Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
-                            .font(.title3).foregroundColor(ticked ? .green : .accentColor)
+                            .font(.title2).foregroundColor(ticked ? .green : .accentColor)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(ticked ? "Mark not done" : "Tick done")
