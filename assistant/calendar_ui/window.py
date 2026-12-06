@@ -125,7 +125,10 @@ class ElidingLabel(QLabel):
         if not self._full_text:
             return
         fm = self.fontMetrics()
-        elided = fm.elidedText(self._full_text, Qt.TextElideMode.ElideRight, self.width())
+        # the drawn width (inside any padding), a little short of the edge, so
+        # the "…" shows instead of being cut with the last letters
+        elided = fm.elidedText(self._full_text, Qt.TextElideMode.ElideRight,
+                               max(self.contentsRect().width() - 4, 0))
         super().setText(elided)
 
 
@@ -649,9 +652,13 @@ class CalendarWindow(QMainWindow):
         font.setPointSize(15)
         font.setWeight(QFont.Weight.DemiBold)
         self._title_label.setFont(font)
-        layout.addWidget(self._title_label, alignment=v_center)
-
-        layout.addStretch()
+        # the title takes the spare width and is the first to give it back
+        # (shortened with "…"); the views, More and the inputs never shrink.
+        # At 900 px the view switch was squeezed until "Month" ran into "Week"
+        # while the title kept its room (found rendering the window, 2026-12-06)
+        self._title_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._title_label.setMinimumWidth(60)
+        layout.addWidget(self._title_label, 1, alignment=v_center)
 
         # ── Group 2: the calendar's four views ─────────────────────────
         # Only the calendar's own modes live here (2026-09-28, Gil: the Mac app
@@ -670,6 +677,12 @@ class CalendarWindow(QMainWindow):
             btn.setObjectName("seg_btn")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFixedHeight(26)
+            # its whole word, bold when picked, never clipped ("Agenda" lost
+            # its last letters: Gil, 2026-12-06)
+            bold = btn.font()
+            bold.setBold(True)
+            from PyQt6.QtGui import QFontMetrics
+            btn.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(label) + 26)
             btn.clicked.connect(lambda _, m=mode: self._set_view(m))
             feature = _features.get(mode)
             if feature is not None and not feature.pinned:
@@ -678,6 +691,7 @@ class CalendarWindow(QMainWindow):
             setattr(self, f"_view_btn_{mode}", btn)
             # Styled by _apply_theme(), always called right after _build_ui()
             # in __init__ — no need to style twice here.
+        self._seg_group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout.addWidget(self._seg_group, alignment=v_center)
 
         # ── Separator ────────────────────────────────────────────────
@@ -697,7 +711,7 @@ class CalendarWindow(QMainWindow):
         self._more_btn = QToolButton()
         self._more_btn.setObjectName("more_btn")
         self._more_btn.setText("More ▾")
-        self._more_btn.setFixedHeight(30)
+        self._more_btn.setFixedHeight(32)
         self._more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more = QMenu(self._more_btn)
@@ -718,18 +732,22 @@ class CalendarWindow(QMainWindow):
         if getattr(getattr(self._config, "jude", None), "enabled", False):
             more.addSeparator()
             more.addAction("Ask Jude…", self._on_jude)
+        # The account and the light / dark switch live here too (Gil,
+        # 2026-12-06: the bar "feels a bit crowded"): the account is a submenu,
+        # which opens on hover.
+        more.addSeparator()
+        self._theme_act = more.addAction("Dark mode", self._on_toggle_theme)
+        from assistant.calendar_ui.users_dialogs import UserChip
+        self._user_chip = UserChip(bar, in_menu=True)    # its menu, not its chip
+        self._user_chip.switched.connect(lambda: self._on_user_switched())
+        self._user_chip.changed.connect(lambda: self.refresh_calendar())
+        self._user_chip.signed_out.connect(lambda: self.close())
+        more.addMenu(self._user_chip.menu_)
+        self._user_chip.refresh()
         self._more_menu = more
         self._more_btn.setMenu(more)
         layout.addWidget(self._more_btn, alignment=v_center)
         layout.addSpacing(4)
-
-        # Who is signed in (hidden before the users migration).
-        from assistant.calendar_ui.users_dialogs import UserChip
-        self._user_chip = UserChip()          # the layout parents it
-        self._user_chip.switched.connect(lambda: self._on_user_switched())
-        self._user_chip.changed.connect(lambda: self.refresh_calendar())
-        self._user_chip.signed_out.connect(lambda: self.close())
-        layout.addWidget(self._user_chip, alignment=v_center)
 
         self._settings_btn = QPushButton("")
         self._settings_btn.setObjectName("icon_btn")
@@ -739,13 +757,13 @@ class CalendarWindow(QMainWindow):
         self._settings_btn.clicked.connect(self._on_settings_popup)
         layout.addWidget(self._settings_btn, alignment=v_center)
 
-        self._theme_btn = QPushButton("○")
+        # the switch itself is More's "Dark mode" / "Light mode"; this button
+        # stays, unplaced and hidden, for the code and tests that press it
+        self._theme_btn = QPushButton("○", bar)
         self._theme_btn.setObjectName("icon_btn")
         self._theme_btn.setFixedSize(30, 30)
-        self._theme_btn.setToolTip("Toggle dark / light mode")
-        self._theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._theme_btn.clicked.connect(self._on_toggle_theme)
-        layout.addWidget(self._theme_btn, alignment=v_center)
+        self._theme_btn.hide()
         self._update_theme_btn()
 
         layout.addSpacing(2)
@@ -755,8 +773,8 @@ class CalendarWindow(QMainWindow):
         self._input_group = QFrame()
         self._input_group.setObjectName("input_group")
         group = QHBoxLayout(self._input_group)
-        group.setContentsMargins(4, 2, 4, 2)
-        group.setSpacing(4)
+        group.setContentsMargins(4, 3, 4, 3)          # 24 + 3 + 3 + its border: 32, as the views
+        group.setSpacing(2)
         self._style_input_group()
         outer_layout, layout = layout, group
 
@@ -764,7 +782,7 @@ class CalendarWindow(QMainWindow):
         # button beside the mic and ⌘K; the box pops under it, Enter sends.
         self._type_btn = QPushButton("")
         self._type_btn.setObjectName("icon_btn")
-        self._type_btn.setFixedSize(30, 30)
+        self._type_btn.setFixedSize(24, 24)
         self._type_btn.setToolTip("Type a command instead of saying it (⌘K)")
         self._type_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._type_btn.clicked.connect(self._open_type_box)
@@ -774,7 +792,7 @@ class CalendarWindow(QMainWindow):
         # the voice controls, as on the phone.
         self._upload_btn = QPushButton("")
         self._upload_btn.setObjectName("icon_btn")
-        self._upload_btn.setFixedSize(30, 30)
+        self._upload_btn.setFixedSize(24, 24)
         self._upload_btn.setIcon(icons.icon("upload", None, 15))
         self._upload_btn.setToolTip("Upload events and to-dos from a JSON file")
         self._upload_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -793,8 +811,8 @@ class CalendarWindow(QMainWindow):
 
         from assistant.calendar_ui.toolbar_icons import mic_icon as _mic_icon
         self._mic_btn.setIcon(_mic_icon(_styles.ON_ACCENT))
-        self._mic_btn.setIconSize(_QSize(18, 18))
-        self._mic_btn.setFixedSize(30, 30)
+        self._mic_btn.setIconSize(_QSize(16, 16))
+        self._mic_btn.setFixedSize(24, 24)
         self._mic_btn.setToolTip("Click or press Ctrl+J to toggle the microphone")
         self._mic_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         if self._pipeline is not None:
@@ -810,13 +828,14 @@ class CalendarWindow(QMainWindow):
         self._discard_btn = QPushButton()
         self._discard_btn.setIcon(icons.icon("trash", None, 15))
         self._discard_btn.setObjectName("icon_btn")
-        self._discard_btn.setFixedSize(30, 30)
+        self._discard_btn.setFixedSize(24, 24)
         self._discard_btn.setToolTip("Discard this recording — nothing is transcribed or run")
         self._discard_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._discard_btn.hide()
         if self._pipeline is not None:
             self._discard_btn.clicked.connect(self._pipeline.cancel_recording)
         layout.addWidget(self._discard_btn, alignment=v_center)
+        self._input_group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         outer_layout.addWidget(self._input_group, alignment=v_center)
 
         return bar
@@ -825,7 +844,10 @@ class CalendarWindow(QMainWindow):
         """The frame around type, upload and the mic, in the theme's border."""
         border = _styles.D_GRAY_BORDER if getattr(self, "_dark", False) else _styles.GRAY_BORDER
         self._input_group.setStyleSheet(
-            f"QFrame#input_group {{ border: 1px solid {border}; border-radius: 10px; }}")
+            f"QFrame#input_group {{ border: 1px solid {border}; border-radius: 15px; }}"
+            # the mic a circle inside the pill, whatever state it is in
+            "QFrame#input_group QPushButton#mic_idle, QFrame#input_group QPushButton#mic_listening,"
+            " QFrame#input_group QPushButton#mic_processing { border-radius: 12px; padding: 0; }")
 
     def _style_seg_btn(self, btn: QPushButton, active: bool) -> None:
         # Always set a complete inline stylesheet for both states rather than
@@ -960,12 +982,16 @@ class CalendarWindow(QMainWindow):
         typer = vars(self).get("_type_btn")
         if typer is not None:
             from assistant.calendar_ui.toolbar_icons import keyboard_icon
-            typer.setIcon(keyboard_icon(ink, 18))
-            typer.setIconSize(QSize(18, 18))
+            typer.setIcon(keyboard_icon(ink, 16))
+            typer.setIconSize(QSize(16, 16))
         if mic is not None and not mic.text():
             mic.setIcon(mic_icon(_styles.ON_ACCENT))
-            mic.setIconSize(QSize(18, 18))
+            mic.setIconSize(QSize(16, 16))
         self._theme_btn.setToolTip("Switch to light mode" if self._dark else "Switch to dark mode")
+        act = vars(self).get("_theme_act")
+        if act is not None:
+            act.setText("Light mode" if self._dark else "Dark mode")
+            act.setIcon(icons.icon("sun" if self._dark else "moon", ink, 16))
 
     # ------------------------------------------------------------------
     # Navigation

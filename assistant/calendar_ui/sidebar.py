@@ -88,6 +88,11 @@ class MiniCalendar(QWidget):
         self._table = self._cal.findChild(QTableView)
         if self._table:
             self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            # ...down to the sidebar's width: Qt's own 36 px floor per column made
+            # seven columns 251 px in a 216 px view, so Saturday was cut off
+            # (found rendering the window, 2026-12-06)
+            self._table.horizontalHeader().setMinimumSectionSize(20)
+            self._table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             self._table.viewport().installEventFilter(self)
 
         # Fade the grid on month change instead of an instant swap

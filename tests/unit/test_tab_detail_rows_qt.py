@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt, QTimer  # noqa: E402
 from PyQt6.QtGui import QAction  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QToolButton  # noqa: E402
 
 from assistant.calendar_ui.playground import blocks  # noqa: E402
 from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
@@ -91,7 +91,7 @@ def test_sessions_added_edited_split_and_deleted_by_clicking(qapp, api, tabs):
     p.resize(700, 900)
     p.show()
     p.reload()
-    click(p.findChild(QPushButton, "pg_card_detail_sessions"))
+    click(p.findChild(QToolButton, "pg_card_detail_sessions"))
     cards = next(c for c in p.findChildren(blocks.Cards) if getattr(c, "detail_dialog", None))
     dlg = cards.detail_dialog
 

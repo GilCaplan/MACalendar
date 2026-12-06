@@ -167,6 +167,18 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     ("MACALENDAR_PHOTOS", "photos.db")):
     _os.environ.setdefault(_var, _os.path.join(_SCRATCH, _name))
 
+# Qt's own per-computer settings (QSettings("MACalendar", ...)): a reading's
+# zoom, the task circle size. Their default home is the user's real
+# ~/.config/MACalendar, so a suite moving a slider would change the app Gil has
+# open (2026-12-06, the task circle size slider). Pointed at the scratch folder
+# before any test builds a widget.
+try:
+    from PyQt6.QtCore import QSettings as _QSettings
+    for _fmt in (_QSettings.Format.NativeFormat, _QSettings.Format.IniFormat):
+        _QSettings.setPath(_fmt, _QSettings.Scope.UserScope, _os.path.join(_SCRATCH, "qsettings"))
+except ImportError:                   # no Qt here (a server-only run): nothing to redirect
+    pass
+
 # config.yaml is WRITTEN, not just read: `PATCH /features/<name>` persists tab
 # visibility there (assistant/features/settings.py). A suite toggling a feature
 # would otherwise rewrite the file the running assistant boots from — and it
