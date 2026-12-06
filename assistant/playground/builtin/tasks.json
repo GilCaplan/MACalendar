@@ -29,8 +29,18 @@
           "show": [
             "general"
           ]
+        },
+        {
+          "label": "Ideas",
+          "show": [
+            "about_ideas",
+            "surprise_ideas",
+            "ideas"
+          ]
         }
-      ]
+      ],
+      "each": "todo_lists",
+      "template": "open"
     },
     {
       "type": "cards",
@@ -86,6 +96,7 @@
       ],
       "actions": [
         "todo.toggle",
+        "todo.today",
         "todo.up",
         "todo.down",
         "todo.to_event",
@@ -106,6 +117,58 @@
       },
       "sorts": [
         "due_date",
+        "priority"
+      ],
+      "filter": "tags"
+    },
+    {
+      "type": "text",
+      "id": "about_ideas",
+      "text": "Things to do some time, with no date. Not sure what to do? Surprise me picks one."
+    },
+    {
+      "type": "button",
+      "id": "surprise_ideas",
+      "label": "Surprise me",
+      "action": "todo.surprise",
+      "values": {
+        "list": "ideas"
+      }
+    },
+    {
+      "type": "cards",
+      "id": "ideas",
+      "source": "todos",
+      "show": [
+        "priority",
+        "quantity",
+        "tags",
+        "linked",
+        "steps",
+        "files"
+      ],
+      "actions": [
+        "todo.toggle",
+        "todo.today",
+        "todo.up",
+        "todo.down",
+        "todo.to_event",
+        "todo.unlink",
+        "todo.delete"
+      ],
+      "edit": true,
+      "limit": 200,
+      "sections": "whose",
+      "details": [
+        "subtasks",
+        "files",
+        "link"
+      ],
+      "compact": true,
+      "match": {
+        "list": "ideas"
+      },
+      "sorts": [
         "priority"
       ],
       "filter": "tags"
@@ -178,6 +241,41 @@
         "tag_suggestion.hide"
       ],
       "limit": 100
+    },
+    {
+      "type": "heading",
+      "id": "lists_head",
+      "text": "Lists",
+      "fold": "closed"
+    },
+    {
+      "type": "text",
+      "id": "lists_note",
+      "text": "Today, General and Ideas come with the app. Add your own list here; each one gets its own place on the switch above. Edit renames a list or turns Surprise me on or off."
+    },
+    {
+      "type": "form",
+      "id": "new_list",
+      "action": "todo_list.create",
+      "submit": "New list"
+    },
+    {
+      "type": "cards",
+      "id": "lists",
+      "source": "todo_lists",
+      "show": [
+        "open",
+        "kind",
+        "dates",
+        "pick"
+      ],
+      "actions": [
+        "todo_list.up",
+        "todo_list.down",
+        "todo_list.delete"
+      ],
+      "edit": true,
+      "limit": 20
     },
     {
       "type": "heading",

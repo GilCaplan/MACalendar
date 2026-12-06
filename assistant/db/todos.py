@@ -119,6 +119,8 @@ class TodosMixin:
             existing = self.get_todo_by_client_token(token)
             if existing is not None:
                 return int(existing["id"])
+        if not self.todo_list_or_fallback(list_name).dated:
+            due_date = ""                # an undated list (Ideas) keeps no due date
         if tags is None:
             tags = self._infer_tags(title)
         tags_json = self._encode_tags(tags or [])
@@ -298,6 +300,11 @@ class TodosMixin:
             # a repeating to-do (Q61) moves to its next date instead
             updates.pop("completed")
             updates.pop("completed_at", None)
+        if "list" in updates or updates.get("due_date"):
+            # an undated list (Ideas) keeps no due date, however the to-do got there
+            target = updates.get("list") or (self.get_todo(todo_id) or {}).get("list")
+            if not self.todo_list_or_fallback(target).dated:
+                updates["due_date"] = ""
         if not updates:
             return
         with self._conn() as conn:

@@ -274,3 +274,27 @@ def test_tasks_wear_the_theme_colour_and_priority_colours(qapp, fresh_calendar):
     assert f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},0.1)" in card.styleSheet()
     chip = today.findChildren(QLabel, "pg_card_priority")[0]
     assert blocks.PRIORITY_TONES["high"] in chip.styleSheet()
+
+
+def test_ideas_is_a_third_switch_option_and_surprise_me_shows_its_pick(qapp, fresh_calendar):
+    """Gil, 2026-12-06: a list for when there is time, and something to pick one."""
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    tabs = TabClient(transport=go)
+    tabs.act("tasks", "todo.create", {"title": "Try pottery", "list_name": "ideas"})
+    tabs.act("tasks", "todo_list.create", {"title": "Movies", "dated": True, "surprise": False})
+    p = TabPanel("tasks", "Tasks", tabs, sync=True)
+    p.resize(1600, 1000)
+    p.show()
+    p.reload()
+    switch = [b.text() for b in p.findChildren(QPushButton) if b.objectName().startswith("pg_switch_lists_")]
+    assert switch == ["Today · 0", "General · 0", "Ideas · 1", "Movies · 0"]
+    click(p.findChild(QPushButton, "pg_switch_lists_2"))
+    surprise = next(b for b in p.findChildren(QPushButton) if b.text() == "Surprise me")
+    assert surprise.isVisible()
+    click(surprise)
+    assert any(w.text() == "How about: Try pottery?" for w in p.findChildren(QLabel) if w.isVisible())

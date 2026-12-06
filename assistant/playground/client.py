@@ -41,6 +41,7 @@ DELETE_ROUTES = {
     "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
     "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
     "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
+    "todo_list.delete": "/todos/lists",
 }
 
 
@@ -163,10 +164,16 @@ def due_date(choice: str, today: datetime.date | None = None) -> str:
         return ""
 
 
+def is_list_name(v) -> bool:
+    """A to-do list's name as stored (Today, General, Ideas, or one a person made)."""
+    from assistant.db.todo_lists import NAME_RE
+    return isinstance(v, str) and bool(NAME_RE.match(v))
+
+
 def todo_details(values: dict) -> dict:
     """An Add task form's choices, each checked; anything else is left out."""
     out: dict = {}
-    if values.get("list_name") in ("today", "general"):
+    if is_list_name(values.get("list_name")):     # which lists there are, the server checks
         out["list_name"] = values["list_name"]
     if values.get("priority") in ("none", "low", "medium", "high"):
         out["priority"] = values["priority"]
@@ -233,6 +240,24 @@ def request_for(tab: str, action: str, values: dict | None = None,
         if not name:
             raise ValueError("A tag needs a name.")
         return "POST", "/tags", {"name": name}
+    if action == "todo_list.create":
+        label = " ".join(str(values.get("title") or "").split())[:30]
+        if not label:
+            raise ValueError("A list needs a name.")
+        return "POST", "/todos/lists", {"label": label, "dated": bool(values.get("dated", True)),
+                                        "surprise": bool(values.get("surprise", False))}
+    if action == "todo_list.update" and rid:
+        out = item_settings("todo_lists", values)
+        if "title" in out:
+            out["label"] = out.pop("title")
+        return "PATCH", f"/todos/lists/{rid}", out
+    if action in ("todo_list.up", "todo_list.down") and rid:
+        return "POST", f"/todos/lists/{rid}/move", {"by": -1 if action == "todo_list.up" else 1}
+    if action == "todo.surprise":
+        lst = values.get("list")
+        if not is_list_name(lst):
+            raise ValueError("Surprise me names a list.")
+        return "POST", f"/todos/lists/{lst}/surprise", {}
     if action == "tag.mode" and rid:
         # tag mode on (every new task gets this tag) or, when it is on, off
         name = "" if values.get("on") else str(row_id)[:60]
@@ -344,13 +369,16 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PATCH", f"/{source}/{rid}", item_settings(source, values)
     if action == "todo.update" and rid:
         return "PATCH", f"/todos/{rid}", item_settings("todos", values)
+    if action == "todo.today" and rid:
+        return "PATCH", f"/todos/{rid}", {"list_name": "today"}
     if action == "todo.unlink" and rid:
         return "DELETE", f"/todos/{rid}/link", None
     if action in ("todo.up", "todo.down") and rid:
         return "POST", f"/todos/{rid}/move", {"by": -1 if action == "todo.up" else 1}
     if action == "todo.sync":
+        from assistant.playground.spec import BUTTON_ACTIONS
         lst = str(values.get("list") or "")
-        if lst not in ("today", "general"):
+        if lst not in BUTTON_ACTIONS["todo.sync"]["list"]:
             raise ValueError("a sync names a list: today or general")
         return "POST", "/todos/sync", {"list_name": lst}
     if action == "todo.clear_synced":
@@ -468,6 +496,10 @@ def item_settings(source: str, values: dict) -> dict:
                 out[key] = max(0.0, float(v))
             except (TypeError, ValueError):
                 raise ValueError(f"{label} is a number.") from None
+        elif kind == "todo_list":               # a list's name; which lists there are, the server checks
+            if not is_list_name(v):
+                raise ValueError(f"{label} is one of your lists.")
+            out[key] = str(v)
         elif kind == "choice":
             if str(v) not in choices:
                 raise ValueError(f"{label} is one of: {', '.join(choices)}.")

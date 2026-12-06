@@ -64,6 +64,7 @@ from assistant.db.schema import (
     SCHEMA_VERSION,
 )
 from assistant.db.timers import link_presses_to_payouts
+from assistant.db.todo_lists import _CREATE_TODO_LISTS_TABLE
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +125,7 @@ and the client-token lookups every area's creates share."""
             self._migrate_links(conn)
             conn.execute(_CREATE_TAGS_TABLE)
             self._seed_default_tags(conn)
+            conn.execute(_CREATE_TODO_LISTS_TABLE)
             conn.execute(_CREATE_SUBTASKS_TABLE)
             conn.execute(_CREATE_TIMERS_TABLE)
             self._migrate_timers(conn)

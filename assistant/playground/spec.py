@@ -9,13 +9,19 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
+from assistant.db.todo_lists import BUILTINS as _BUILTIN_LISTS
+
 #: The schema this code reads. A description with a higher version was written
 #: by a newer app; it is skipped with that reason rather than half-drawn.
 VERSION = 1
-MAX_BLOCKS = 40
+#: 60: Tasks builds up to four blocks per list it has (features/tasks/tab_lists.py)
+MAX_BLOCKS = 60
 MAX_FIELDS = 20
 MAX_CHOICES = 30
 MAX_SETS = 6
+#: a switch's options at most (Today, General, Ideas and a person's own lists:
+#: `todo_lists.MAX_LISTS`); past four the phone draws it as a menu
+MAX_SEGMENTS = 8
 _SLUG = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 
 #: The app's own sources a block may read, each item's keys, and how each key
@@ -63,6 +69,9 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "jude_status": {"title": ("text", "Jude"), "state": ("text", "State"), "reason": ("text", "Why")},
     "jude_chats": {"title": ("text", "Conversation"), "mode": ("text", "Mode"), "when": ("text", "Last")},
     "tags": {"title": ("text", "Tag"), "open": ("count", "Open tasks"), "mode": ("text", "Tag mode")},
+    # the to-do lists themselves (assistant/db/todo_lists.py): built-in or a person's own
+    "todo_lists": {"title": ("text", "List"), "open": ("count", "Open tasks"), "kind": ("text", "Kind"),
+                   "dates": ("text", "Due dates"), "pick": ("text", "Surprise me")},
     "tag_suggestions": {"title": ("text", "Suggested tag"), "status": ("text", "Answer"),
                         "when": ("text", "When")},
 }
@@ -87,6 +96,7 @@ DELETE_ACTIONS: dict[str, tuple[str, str]] = {
     "flashcard_sets": ("flashcard_set.delete", "Its cards and their progress go with it."),
     "jude_chats": ("jude_chat.delete", ""),
     "tags": ("tag.delete", "Tasks that carry it lose only this tag."),
+    "todo_lists": ("todo_list.delete", "Its tasks move to General."),
 }
 #: What an item of an app source may DO, per source (a card's buttons). Each
 #: is one fixed route (`client.request_for`); a delete is DELETE_ACTIONS'.
@@ -96,10 +106,13 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "plan_applications": ("plan.unapply",),
     "assignments": ("assignment.toggle", "assignment.to_event"),
     "courses": ("course.up", "course.down", "course.clear_completed"),
-    "todos": ("todo.toggle", "todo.to_event", "todo.unlink", "todo.up", "todo.down"),
+    # todo.today: onto Today from any other list ("Do it today")
+    "todos": ("todo.toggle", "todo.today", "todo.to_event", "todo.unlink", "todo.up", "todo.down"),
     "ranker_searches": ("ranker.open",),
     # tag mode: every new task gets this tag (config todo.auto_tag), on or off
     "tags": ("tag.mode",),
+    # a list's place on the Tasks switch
+    "todo_lists": ("todo_list.up", "todo_list.down"),
     # a device that should not speak for you any more (it keeps an isolated stream of its own)
     "devices": ("device.revoke",),
     # a past suggestion's answer changed (taken back out of the tags when un-accepted), or folded away
@@ -128,7 +141,7 @@ WHO_PAYS = ("owed_to_me", "i_owe")
 ITEM_FIELDS: dict[str, dict] = {
     "todos": {"save": "todo.update", "fields": {
         "title": ("text", "Title", ()), "priority": ("choice", "Priority", ("none", "low", "medium", "high")),
-        "due_date": ("date", "Due", ()), "list": ("choice", "List", ("today", "general")),
+        "due_date": ("date", "Due", ()), "list": ("todo_list", "List", ()),
         "notes": ("text", "Notes", ()), "quantity": ("number", "How many", ()),
         "tags": ("list", "Tags (commas between)", ())}},
     "timers": {"save": "timer.update", "fields": {
@@ -151,6 +164,10 @@ ITEM_FIELDS: dict[str, dict] = {
     "devices": {"save": "device.rename", "fields": {"title": ("text", "Name", ())}},
     "flashcard_sets": {"save": "flashcard_set.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
+    # a built-in list keeps its own nature: Today and General stay dated, Ideas undated
+    "todo_lists": {"save": "todo_list.update", "fields": {
+        "title": ("text", "Name", ()), "surprise": ("bool", "Offer Surprise me", ()),
+        "dated": ("bool", "Tasks can have due dates (your own lists)", ())}},
 }
 #: an item's DETAIL lists a card may open (read only), per source: name ->
 #: (label, each row's keys as (kind, label)). Read by fixed code (routes._detail).
@@ -246,7 +263,7 @@ NEW_COLOURS = {"blue": "#1a6fc4", "green": "#2e7d32", "orange": "#ef6c00", "red"
 NEW_CURRENCIES = ("ILS", "USD", "EUR", "GBP")
 ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     # Add task (Gil, 2026-12-02): the title typed, the rest one tap each
-    "todo.create": (("title", "text", "Title"), ("list_name", "choice:today|general", "List"),
+    "todo.create": (("title", "text", "Title"), ("list_name", "todo_list", "List"),
                     ("due", "due", "Due"), ("priority", "choice:none|low|medium|high", "Priority"),
                     ("tags", "tags", "Tags"), ("quantity", "number", "How many (optional)")),
     # a new timer or counter with its settings at once, as the old Timer tab
@@ -262,6 +279,9 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
                        ("direction", "choice:owed_to_me|i_owe", "Who pays"),
                        ("color", "colour", "Colour")),
     "tag.create": (("title", "text", "Tag"),),
+    # a person's own to-do list (Gil, 2026-12-06: "allow user to add lists")
+    "todo_list.create": (("title", "text", "Name"), ("dated", "bool", "Tasks can have due dates"),
+                         ("surprise", "bool", "Offer Surprise me")),
     "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
                           ("due_date", "date", "Due")),
@@ -279,6 +299,8 @@ QUEUES: dict[str, dict[str, str]] = {
     # the four grades; text cards only (pictures and ordering stay native)
     "flashcards_due": {"kind": "flashcards", "pick": "flashcard.review", "again": ""},
 }
+#: the lists the calendar sync may fill (Today and General: `TaskList.calendar_sync`)
+_SYNCED_LISTS = tuple(n for n, lst in _BUILTIN_LISTS.items() if lst.calendar_sync)
 #: what a BUTTON may run besides an add: pulling the calendar into a list
 #: (`todo.sync`, values {"list": "today" | "general"}: today's events into
 #: Today, the coming week's into General) and taking the synced ones off again
@@ -289,7 +311,10 @@ QUEUES: dict[str, dict[str, str]] = {
 #: remove one (asked first), read new photos, find their faces
 PHOTO_ACTIONS = ("photo.source_add", "photo.source_remove", "photo.index", "photo.faces",
                  "photo.search", "photo.who", "photo.settings")
-BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": ("today", "general")},
+#: and Surprise me (`todo.surprise`, values {"list": <a list's name>}: an
+#: empty tuple of choices means any list's name, checked by the server)
+BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": _SYNCED_LISTS},
+                                                        "todo.surprise": {"list": ()},
                                                         "todo.clear_synced": {},
                                                         "todo.attachment_copies": {
                                                             "mode": ("every_device", "on_demand")}}
@@ -469,7 +494,7 @@ class Form(_Block):
 #: what a choice's values read as on screen
 CHOICE_LABELS = {"work": "Work", "personal": "Personal", "owed_to_me": "They pay me", "i_owe": "I pay them",
                  "ILS": "₪ shekel", "USD": "$ dollar", "EUR": "€ euro", "GBP": "£ pound",
-                 "today": "Today", "general": "General", "none": "None", "low": "Low", "medium": "Medium",
+                 "today": "Today", "general": "General", "ideas": "Ideas", "none": "None", "low": "Low", "medium": "Medium",
                  "high": "High", "tomorrow": "Tomorrow", "weekend": "This weekend", "next_week": "Next week",
                  **{k: k.capitalize() for k in NEW_COLOURS}}
 #: the quick picks of a "due" input (any other day is picked as YYYY-MM-DD)
@@ -570,9 +595,13 @@ class Button(_Block):
     @model_validator(mode="after")
     def _values_fit(self):
         allowed = BUTTON_ACTIONS.get(self.action)
+        from assistant.db.todo_lists import NAME_RE
+
+        def fits(k, ch):        # () = a to-do list's name, whichever lists there are
+            return NAME_RE.match(str(self.values[k])) if not ch else str(self.values[k]) in ch
         if allowed is not None and (set(self.values) != set(allowed)
-                                    or any(str(self.values[k]) not in ch for k, ch in allowed.items())):
-            want = "; ".join(f"{k}: {' or '.join(ch)}" for k, ch in allowed.items()) or "no values"
+                                    or not all(fits(k, ch) for k, ch in allowed.items())):
+            want = "; ".join(f"{k}: {' or '.join(ch) or 'a list name'}" for k, ch in allowed.items()) or "no values"
             raise ValueError(f"this button's values are {want}")
         return self
 
@@ -783,11 +812,16 @@ ACTION_HELP: dict[str, tuple[str, str]] = {
     "timer.delete": ("Manage", "Delete this timer with its sessions."),
     "todo.up": ("Order", "Move this task one place up its list."),
     "todo.down": ("Order", "Move this task one place down its list."),
+    "todo.today": ("Do", "Move this task onto Today."),
     "todo.to_event": ("Calendar", "Put this task on the calendar as an event at its due day."),
     "todo.unlink": ("Calendar", "Stop linking this task to its calendar event (both stay)."),
     "todo.link": ("Calendar", "Link this task to an event on the calendar."),
     "todo.delete": ("Manage", "Delete this task, with its steps and files."),
     "todo.toggle": ("Do", "Tick this task done, or back to open."),
+    "todo_list.up": ("Order", "Move this list one place left on the Tasks switch."),
+    "todo_list.down": ("Order", "Move this list one place right on the Tasks switch."),
+    "todo_list.delete": ("Manage", "Delete this list; its tasks move to General. Today, General and Ideas "
+                                   "come with the app and stay."),
     "edit": ("Manage", "Change this item's settings: its name, amounts, colour and the rest."),
 }
 #: a detail list's sentence (source, detail) -> (group, sentence)
@@ -814,12 +848,19 @@ class Segments(_Block):
     label is its blocks' items."""
     type: Literal["segments"]
     options: list[dict[str, str | list[str]]]
+    #: one option PER ITEM of a source, built by the server when the tab is
+    #: read (`features/tasks/tab_lists.py` for "todo_lists": one per to-do list,
+    #: with Surprise me where the list offers it); `options` is then what a
+    #: device draws before it has read the tab once
+    each: Literal["", "todo_lists"] = ""
+    #: with `each`: the cards block each option's cards are copied from
+    template: str = ""
 
     @field_validator("options")
     @classmethod
     def _o(cls, v):
-        if not 2 <= len(v) <= 5:
-            raise ValueError("a switch has two to five options")
+        if not 2 <= len(v) <= MAX_SEGMENTS:
+            raise ValueError(f"a switch has two to {MAX_SEGMENTS} options")
         out = []
         for o in v:
             label, show = o.get("label"), o.get("show")
@@ -827,6 +868,12 @@ class Segments(_Block):
                 raise ValueError("each option is {label, show: [block ids]}")
             out.append({"label": _line(label, 30), "show": show[:10]})
         return out
+
+    @model_validator(mode="after")
+    def _each(self):
+        if self.each and not self.template:
+            raise ValueError("a switch with `each` names its template cards block")
+        return self
 
 
 class Cards(_Block):
