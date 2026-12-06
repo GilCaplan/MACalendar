@@ -807,8 +807,12 @@ the phone draw a new list with no code of their own; the options in
 tasks.json are what a device draws before its first read. An undated list
 drops every due date at the database (`create_todo` / `update_todo`), however
 the to-do got there. A create naming a list that no longer exists lands on
-General. Voice still files to Today or General only (DEVQA Q95): the engine
-was not changed.
+General. **By voice** (DEVQA Q101): a list NAMED in the words is where the
+to-do goes ("add pottery to my ideas", "put Dune on my reading list"; also
+"move … to my ideas list" and "what's on my ideas list"), read from the
+person's lists so a new one works at once; otherwise Q95's Today/General
+rule. Only list words name a list ("<label> list", or "my <label>" ending
+the ask), never the bare word. The phone's offline reader does not follow yet.
 
 ### Tasks / to-dos
 **What:** Lists (Today, General, Ideas and a person's own — above) with priorities, due dates, notes,
