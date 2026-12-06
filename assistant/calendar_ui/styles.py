@@ -124,6 +124,10 @@ D_WHITE        = "#0a0a0c"
 D_GRAY_BG      = "#0f1013"
 D_GRAY_LIGHT   = "#141519"
 D_GRAY_BORDER  = "#212227"
+#: Week / Day hour lines in the dark theme (Gil, 2026-12-06: "the outline is too
+#: bright, hard to see, darken it"): a translucent black darkens whatever day
+#: tint is under it, where the grey above read lighter than a teal or gold day
+D_GRID_LINE    = (0, 0, 0, 150)
 D_GRAY_MID     = "#3d3d43"
 D_GRAY_TEXT    = "#87878f"
 D_GRAY_DARK    = "#e9e9ec"

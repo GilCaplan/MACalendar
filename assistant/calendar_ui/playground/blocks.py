@@ -1255,6 +1255,38 @@ class WhoIsThis(BlockView):
             self.draw()
 
 
+@block("tick_size")
+class TickSizeBlock(BlockView):
+    """Task circle size: a slider, drawn live on every task row in the window,
+    kept on this computer (the phone has its own)."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QSlider
+        row = QHBoxLayout()
+        lab = plain(str(self.spec.get("label") or "Task circle size"), wrap=False)
+        row.addWidget(lab)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setObjectName("pg_tick_size")
+        self.slider.setRange(int(TICK_MIN * 100), int(TICK_MAX * 100))
+        self.slider.setValue(int(round(tick_scale() * 100)))
+        self.slider.setMinimumWidth(180)
+        self.slider.valueChanged.connect(self._set)
+        row.addWidget(self.slider, 1)
+        normal = QPushButton("Normal size")
+        normal.setObjectName("pg_tick_normal")
+        normal.clicked.connect(lambda _=False: self.slider.setValue(int(TICK_DEFAULT * 100)))
+        row.addWidget(normal)
+        self.lay.addLayout(row)
+
+    def _set(self, value: int) -> None:
+        from PyQt6.QtCore import QSettings
+        from PyQt6.QtWidgets import QToolButton
+        QSettings("MACalendar", "tasks").setValue("tick_scale", value / 100)
+        for t in (self.window() or self).findChildren(QToolButton):
+            if t.property("tick_base"):
+                round_tick(t, bool(t.property("tick_done")), int(t.property("tick_base")))
+
+
 @block("button")
 class Button(BlockView):
     def build(self):
@@ -2126,11 +2158,28 @@ class DayMarks(BlockView):
             self._toggle(d)
 
 
+#: the task circle size, a share of the drawn default (this device's, like a reading's zoom)
+TICK_MIN, TICK_MAX, TICK_DEFAULT = 0.6, 1.4, 0.8
+
+
+def tick_scale() -> float:
+    """This computer's task circle size (Tasks ▸ Settings ▸ Task circle size)."""
+    from PyQt6.QtCore import QSettings
+    try:
+        v = float(QSettings("MACalendar", "tasks").value("tick_scale", TICK_DEFAULT))
+    except (TypeError, ValueError):
+        v = TICK_DEFAULT
+    return max(TICK_MIN, min(v, TICK_MAX))
+
+
 def round_tick(t, done: bool, size: int) -> None:
     """A task's tick drawn as a real circle, not a "○" character (a glyph
     scaled up sits off-centre and looks thin; Gil, 2026-12-06): a ring in the
     accent when open, filled green with a white check when done, as the phone
     draws it."""
+    t.setProperty("tick_base", size)          # redrawn at a new size by the slider
+    t.setProperty("tick_done", done)
+    size = max(12, round(size * tick_scale()))
     t.setText("✓" if done else "")
     t.setAccessibleName("Done" if done else "Not done")
     t.setFixedSize(size, size)
@@ -2308,6 +2357,10 @@ def confirm(parent, text: str) -> bool:
 CARD_BUTTONS = 4
 #: card buttons drawn large (Gil, 2026-12-02: the counter's + and - were too small)
 BIG_BUTTONS = ("pg_card_counter.add", "pg_card_counter.subtract")
+#: an action drawn as a card's one big button, the rest as icons (a timer's Start / Stop)
+PRIMARY_ACTIONS = ("timer.toggle",)
+#: the icon a card's secondary option is drawn with (by its help key)
+ICON_FOR = {"edit": "pencil", "detail": "list"}
 
 
 def overflow(buttons: list, n_actions: int) -> tuple[list, list]:
@@ -2504,6 +2557,12 @@ class Cards(BlockView):
                 grid.addWidget(card, place, 0, 1, 2)
                 place += 2
                 continue
+            if any(k in PRIMARY_ACTIONS for _t, _o, _d, k in buttons):
+                self._primary_row(row, item, buttons)
+                v.addLayout(row)
+                grid.addWidget(card, place // 2, place % 2)
+                place += 1
+                continue
             shown, more = overflow(buttons, len(actions))
             for text, obj, do, _key in shown:
                 b = QPushButton(text)
@@ -2514,7 +2573,10 @@ class Cards(BlockView):
                     b.setStyleSheet("font-size: 18px; font-weight: 700;")
                 row.addWidget(b)
             if more:
-                row.addWidget(self._more_button("More", more))
+                tb = self._more_button("More", more)
+                if any(obj in BIG_BUTTONS for _t, obj, _d, _k in shown):
+                    tb.setMinimumHeight(40)          # level with the + and - beside it
+                row.addWidget(tb)
             row.addStretch(1)
             v.addLayout(row)
             grid.addWidget(card, place // 2, place % 2)
@@ -2525,6 +2587,51 @@ class Cards(BlockView):
             self._tick.setInterval(1000)
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
+
+    def _primary_row(self, row, item: dict, buttons: list) -> None:
+        """A timer's row (Gil, 2026-12-06, option B): Start / Stop as the one
+        big button, red while running, and the rest as same-size icons at the
+        right, on one centre line, each saying what it does on hover."""
+        from PyQt6.QtCore import QSize
+        from PyQt6.QtWidgets import QToolButton
+
+        from assistant.calendar_ui import icons as _icons
+        for text, obj, do, key in buttons:
+            if key in PRIMARY_ACTIONS:
+                b = QPushButton(text)
+                b.setObjectName(obj)
+                b.clicked.connect(do)
+                b.setFixedHeight(34)
+                b.setMinimumWidth(84)
+                running = bool(item.get(STATE_KEY.get(key, "")))
+                fill = "#e5484d" if running else _styles.BLUE
+                ink = "#ffffff" if running else _styles.ON_ACCENT
+                b.setStyleSheet(f"QPushButton {{ background: {fill}; color: {ink}; border: none; "
+                                f"border-radius: 7px; font-weight: 700; font-size: 14px; padding: 0 16px; }}")
+                row.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addStretch(1)
+        # edit, then the details, then delete at the far end, away from Stop
+        rest = sorted((b for b in buttons if b[3] not in PRIMARY_ACTIONS),
+                      key=lambda b: 2 if b[3].endswith(".delete") else 0 if b[3] == "edit" else 1)
+        for text, obj, do, key in rest:
+            t = QToolButton()
+            t.setObjectName(obj)
+            name = ICON_FOR.get(key) or ICON_FOR.get(key.split(":")[0]) or \
+                ("trash" if key.endswith(".delete") else "")
+            if name:
+                t.setIcon(_icons.icon(name, self.ctx.muted, 18))
+                t.setIconSize(QSize(18, 18))
+            else:
+                t.setText(text)
+            t.setToolTip(text)
+            t.setAccessibleName(text)
+            t.setFixedSize(34, 34)
+            t.setCursor(Qt.CursorShape.PointingHandCursor)
+            t.setStyleSheet("QToolButton { border: 1px solid rgba(128,128,128,0.35); border-radius: 7px; "
+                            "background: transparent; padding: 0; }"
+                            "QToolButton:hover { background: rgba(128,128,128,0.18); }")
+            t.clicked.connect(do)
+            row.addWidget(t, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def _buttons(self, item: dict, actions: list) -> list:
         """The item's options in order: (text, object name, what it does, help key)."""
@@ -2549,10 +2656,13 @@ class Cards(BlockView):
         each saying what it does when the pointer rests on it."""
         from PyQt6.QtWidgets import QMenu, QToolButton
         tb = QToolButton()
-        tb.setText(text)
+        # a worded More gets its arrow as text (Qt's own sat in the corner); a
+        # task row's "⋯" is its own sign and takes none
+        tb.setText(text if text == "⋯" else text + "  ▾")
         tb.setObjectName("pg_card_more")
         tb.setMinimumSize(64, 34)
-        tb.setStyleSheet("QToolButton { font-weight: 600; padding: 4px 12px; }")
+        tb.setStyleSheet("QToolButton { font-weight: 600; padding: 4px 12px; }"
+                         " QToolButton::menu-indicator { image: none; width: 0px; }")
         tb.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(tb)
         menu.setToolTipsVisible(True)

@@ -494,6 +494,49 @@ def open_settings(self) -> None:
     hours_to_combo.setToolTip(hours_from_combo.toolTip())
     appearance_form.addRow("Show hours:", _hours_row)
 
+    # How overlapping events are drawn (Gil, 2026-12-06: "configurable with all
+    # 4 options, like the microphone"): tiles drawn by the real layout, click
+    # one; the hidden combo is the value Save reads (ui.overlap_layout).
+    from assistant.calendar_ui.overlap_tile import OverlapTile as _OverlapTile
+    from assistant.calendar_ui.stack_layout import MODES as _OVERLAP_MODES
+    overlap_combo = QComboBox()
+    overlap_combo.setObjectName("overlap_layout")
+    for _mode, _label in _OVERLAP_MODES:
+        overlap_combo.addItem(_label, _mode)
+    overlap_combo.setCurrentIndex(max(0, overlap_combo.findData(
+        getattr(self._config.ui, "overlap_layout", "indent"))))
+    overlap_combo.setVisible(False)
+    from PyQt6.QtWidgets import QButtonGroup as _OvGroup
+    from PyQt6.QtWidgets import QGridLayout as _OvGrid
+    overlap_tiles = QWidget()
+    _ov_grid = _OvGrid(overlap_tiles)
+    _ov_grid.setContentsMargins(0, 0, 0, 0)
+    _ov_grid.setSpacing(8)
+    _ov_group = _OvGroup(overlap_tiles)
+    _ov_group.setExclusive(True)
+    for _i, (_mode, _label) in enumerate(_OVERLAP_MODES):
+        _btn = QPushButton()
+        _btn.setObjectName(f"overlap_{_mode}")
+        _btn.setCheckable(True)
+        _btn.setChecked(_mode == overlap_combo.currentData())
+        _btn.setAccessibleName(_label)
+        _btn.setFixedSize(170, 132)
+        _btn.setStyleSheet(
+            "QPushButton { border: 1px solid rgba(128,128,128,0.35); border-radius: 12px; }"
+            f"QPushButton:checked {{ border: 2px solid {_styles.get_accent()}; }}")
+        _col = QVBoxLayout(_btn)
+        _col.setContentsMargins(10, 8, 10, 6)
+        _col.addWidget(_OverlapTile(_mode), alignment=Qt.AlignmentFlag.AlignHCenter)
+        _name = QLabel(_label)
+        _name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        _name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        _col.addWidget(_name)
+        _btn.clicked.connect(lambda _c=False, m=_mode: overlap_combo.setCurrentIndex(overlap_combo.findData(m)))
+        _ov_group.addButton(_btn)
+        _ov_grid.addWidget(_btn, _i // 2, _i % 2)
+    _ov_grid.addWidget(overlap_combo, 2, 0)
+    appearance_form.addRow("Overlapping events:", overlap_tiles)
+
     # How the calendar is drawn (calendar_ui/view_prefs.py; Gil, 2026-09-29:
     # "sure can add all those").
     _ui = self._config.ui
@@ -1840,6 +1883,7 @@ def open_settings(self) -> None:
                         "rate": speed_spin.value()},
                 "ui": {"start_view": start_view_combo.currentData(),
                        "mic_visual": mic_visual_combo.currentData(),
+                       "overlap_layout": overlap_combo.currentData(),
                        "hours_from": _checked_hours()[0],
                        "hours_to": _checked_hours()[1],
                        "week_starts": week_starts_combo.currentData(),
@@ -1928,6 +1972,7 @@ def open_settings(self) -> None:
                 self._config.confirmation_level = 0 if auto_cb.isChecked() else 1
                 self._config.ui.start_view = start_view_combo.currentData()
                 self._config.ui.mic_visual = mic_visual_combo.currentData()
+                self._config.ui.overlap_layout = overlap_combo.currentData()
                 self._config.ui.hours_from, self._config.ui.hours_to = _checked_hours()
                 _occ_cfg = getattr(self._config, "occasions", None)
                 for _k, _v in _occasions_values().items():

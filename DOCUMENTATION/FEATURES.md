@@ -641,6 +641,16 @@ user, opened on hover: Account & Sharing, Switch user, Sign out) and the
 light / dark switch are in More; the four views each show their whole word;
 type, upload and the mic sit in one pill the height of the views, the mic a
 circle (`test_toolbar_tidy_qt.py`).
+Overlapping events in Day and Week are drawn the user's way (2026-12-06,
+Settings ▸ Appearance ▸ Overlapping events, tiles drawn by the real layout;
+`ui.overlap_layout`, `calendar_ui/stack_layout.py`): a small even indent with a
+covered event's name moved below what covers its start (the default), the
+binder stack, side-by-side lanes, or a long event (4 h+) with shorter ones on it
+as a narrow band named up its side. A timer card is one big Start / Stop (red
+while running) and same-size icons for Edit, Sessions and Delete, Delete
+furthest from Stop. Month keeps the day number at the Month size and caps a
+chip's text (10 pt) so it stays inside the chip.
+The task circles' size is a slider in Tasks ▸ Settings (the `tick_size` block, 2026-12-06), kept per device like a reading's zoom (QSettings on the computer, AppStorage on the phone), redrawn live on every row; the test suite points Qt's settings at its scratch folder.
 **Where:** `calendar_ui/styles.py` (`set_accent`, palettes),
 `calendar_ui/icons.py` (rasterised per name/colour/size), settings popup in
 `window.py`; iOS `Theme.swift` + `AppSettings.swift`.
