@@ -10,6 +10,8 @@ writes the old price onto every earlier press that had none.
 """
 from __future__ import annotations
 
+import datetime
+
 import pytest
 
 from assistant.db import CalendarDB, counter_press_amount
@@ -84,3 +86,42 @@ def test_a_new_price_keeps_a_multi_press_at_its_old_worth(tmp_path):
     db.update_counter(cid, price_per_unit=4.0)
     worth = [counter_press_amount(p, 4.0) for p in db.get_counter_presses(cid)]
     assert worth == [6.0, -2.0]
+
+
+def test_each_click_saves_its_worth_and_a_minus_takes_back_the_last(tmp_path):
+    """Gil, 2026-12-06: a minus is worth what the click it takes back was."""
+    db = CalendarDB(str(tmp_path / "c.db"))
+    cid = db.create_counter("Rides", price_per_unit=7.5)
+    db.create_counter_press(cid, delta=1)                  # 7.5
+    db.update_counter(cid, price_per_unit=10)
+    db.create_counter_press(cid, delta=1)                  # 10
+    db.create_counter_press(cid, delta=1, amount=5)        # 5, its own
+    db.create_counter_press(cid, delta=-1)                 # takes back the 5
+    db.create_counter_press(cid, delta=-1)                 # then the 10
+    saved = [p["amount"] for p in db.get_counter_presses(cid)]
+    assert saved == [7.5, 10.0, 5.0, 5.0, 10.0]           # every click carries its worth
+    assert sum(counter_press_amount(p, 10) for p in db.get_counter_presses(cid)) == 7.5
+    db.create_counter_press(cid, delta=-2)                 # past every plus: the 7.5, then the price
+    assert db.get_counter_presses(cid)[-1]["amount"] == 17.5
+
+
+def test_a_minus_after_a_cash_out_does_not_take_back_a_paid_click(tmp_path):
+    db = CalendarDB(str(tmp_path / "c.db"))
+    cid = db.create_counter("Rides", price_per_unit=7.5)
+    db.create_counter_press(cid, delta=1, amount=3)
+    db.cash_out_counter(cid, datetime.datetime.now().astimezone().isoformat())
+    db.create_counter_press(cid, delta=-1)
+    assert db.get_counter_presses(cid)[-1]["amount"] == 7.5
+
+
+def test_a_cycle_of_thousands_of_clicks_adds_up_quickly(tmp_path):
+    import time
+    db = CalendarDB(str(tmp_path / "c.db"))
+    cid = db.create_counter("Many", price_per_unit=1.0)
+    with db._conn() as conn:
+        conn.executemany("INSERT INTO counter_presses (counter_id, delta, label, pressed_at, created_at, amount) "
+                         "VALUES (?, 1, '', ?, ?, 1.0)", [(cid, f"2026-01-01T00:00:{i % 60:02d}",
+                                                           "2026-01-01T00:00:00") for i in range(5000)])
+    t = time.perf_counter()
+    total = sum(counter_press_amount(p, 1.0) for p in db.get_counter_presses(cid))
+    assert total == 5000 and time.perf_counter() - t < 0.5
