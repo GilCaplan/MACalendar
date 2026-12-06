@@ -315,9 +315,14 @@ class TimersMixin:
     ) -> int:
         """Log a single +/- tap on a counter. Returns new row id.
 
-        `amount` overrides the counter's price for this one press (None = the
-        usual price)."""
+        `amount` overrides the counter's price for this one press. Without one,
+        the press is worth what it is worth NOW, saved on the press (Gil,
+        2026-12-06: "each click is saved"): a plus at the counter's price, a
+        minus taking back the latest plus still standing at that plus's worth.
+        The payout is then a plain sum, and a later price change moves nothing."""
         now = datetime.datetime.now().astimezone().isoformat()
+        if amount is None:
+            amount = self._click_worth(counter_id, delta)
         with self._conn() as conn:
             cur = conn.execute(
                 "INSERT INTO counter_presses (counter_id, delta, label, pressed_at, created_at, amount) "
@@ -325,6 +330,25 @@ class TimersMixin:
                 (counter_id, delta, label, pressed_at or now, now, amount),
             )
             return cur.lastrowid
+
+    def _click_worth(self, counter_id: int, delta: int) -> float:
+        """What a new press of `delta` is worth: a plus, delta × the price; a
+        minus, the worth of the latest pluses not yet taken back in the open
+        cycle, one unit at a time (the price for any unit past them)."""
+        counter = next((c for c in self.get_counters(include_archived=True) if c["id"] == counter_id), None)
+        price = float((counter or {}).get("price_per_unit") or 0)
+        if delta >= 0:
+            return abs(delta) * price
+        standing: list[float] = []              # the worth of each unit still counted, oldest first
+        for p in open_presses(self.get_counter_presses(counter_id)):
+            d = int(p.get("delta") or 0)
+            each = abs(counter_press_amount(p, price)) / abs(d) if d else 0.0
+            if d > 0:
+                standing += [each] * d
+            else:
+                del standing[max(0, len(standing) + d):]
+        taken = [standing.pop() if standing else price for _ in range(abs(delta))]
+        return round(sum(taken), 2)
 
     def get_counter_presses(self, counter_id: int) -> list[dict]:
         """Return all presses for a counter, oldest first."""
