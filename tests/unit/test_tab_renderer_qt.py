@@ -283,7 +283,7 @@ def test_a_built_ins_description_is_a_second_row_behind_the_flag(qapp, api, tabs
         _b.CreateDialog.exec = orig
     qapp.processEvents()
     tick = next(b for b in p.findChildren(QToolButton, "pg_card_todo.toggle") if not b.isHidden())
-    assert tick.text() == "○"                                            # a compact row's tick
+    assert tick.text() == "" and tick.accessibleName() == "Not done"    # a compact row's tick: a drawn ring
     click(tick)
     done = api.get("/todos?list=all&include_completed=true").get_json()
     assert [(t["title"], bool(t["completed"])) for t in done] == [("Return the library book", True)]

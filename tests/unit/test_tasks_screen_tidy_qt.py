@@ -53,5 +53,5 @@ def test_the_tasks_screen_is_plain(qapp, fresh_calendar):
     card = p.findChild(blocks.QFrame, "pg_card")
     assert "QLabel { background: transparent; }" in card.styleSheet()
     top = p.findChild(QPushButton, "pg_back_to_top")
-    assert top is None or top.isHidden(), "nothing to scroll back from"
+    assert top is None or not top.isVisibleTo(top.window()), "nothing to scroll back from"
     assert p.findChild(QToolButton, "pg_create").text() == "+  Add task"
