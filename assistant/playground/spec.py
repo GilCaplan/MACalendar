@@ -444,6 +444,19 @@ class Text(_Block):
         return str(v or "")[:2000]
 
 
+class TickSize(_Block):
+    """A slider for how big a task's tick circles are drawn, kept on this
+    device like a reading's zoom (Gil, 2026-12-06: "make that configurable,
+    under settings in that tab, zoom out/down similar to daily reading")."""
+    type: Literal["tick_size"]
+    label: str = "Task circle size"
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v):
+        return _line(v, 60)
+
+
 class ListBlock(_Block):
     type: Literal["list"]
     source: str = "rows"
@@ -1200,13 +1213,13 @@ TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Mon
 
 Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | PhotoSources | FaceSearch | PhotoSearch | WhoIsThis | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
-                  | SessionTotals,
+                  | SessionTotals | TickSize,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Create, Segments, PhotoSources, FaceSearch, PhotoSearch, WhoIsThis, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
-                              SessionTotals))
+                              SessionTotals, TickSize))
 
 
 class TabSettings(BaseModel):

@@ -110,7 +110,7 @@ def _rects_overlap(a: QRect, b: QRect) -> bool:
 
 def _assert_no_overlaps(bar):
     widgets = _leaf_widgets(bar.layout())
-    assert len(widgets) > 10  # sanity: this is the real toolbar, not a stub
+    assert len(widgets) >= 8  # sanity: this is the real toolbar, not a stub (the chip and theme moved to More)
     for i, a in enumerate(widgets):
         for b in widgets[i + 1:]:
             assert not _rects_overlap(a.geometry(), b.geometry()), (
@@ -228,7 +228,10 @@ def test_the_signed_in_users_chip_fits_the_toolbar_too(qapp, tmp_path, monkeypat
     users.set_process_default(uid)
     try:
         win, host, bar = _hosted_toolbar(qapp)
-        assert win._user_chip.isVisible()
+        # the account lives in More now (Gil, 2026-12-06), as a submenu
+        assert not win._user_chip.isVisible()
+        assert win._user_chip.menu_.menuAction() in win._more_menu.actions()
+        assert win._user_chip.menu_.menuAction().isVisible()
         if width == "min":
             host.resize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
             qapp.processEvents()

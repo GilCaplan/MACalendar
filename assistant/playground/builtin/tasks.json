@@ -284,6 +284,10 @@
       "fold": "closed"
     },
     {
+      "type": "tick_size",
+      "id": "tick_size"
+    },
+    {
       "type": "button",
       "id": "sync_today",
       "label": "Sync today's events into Today",

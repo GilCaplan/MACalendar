@@ -27,6 +27,8 @@ from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WEEK
 from assistant.hebrew_calendar import enumerate_holidays, hebrew_day_label
 
 DAY_HEADERS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+#: a Month chip's text never grows past this (points), whatever the Month size
+PILL_MAX_PT = 10
 #: weekday() → short name; the header's order comes from view_prefs.
 _WEEKDAY_SHORT = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -321,10 +323,14 @@ class DayCell(QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-        pill_fs = 8 if not self._ui_config else max(6, self._ui_config.font_month - 3)
+        # The day number keeps the Month size; a chip's text is capped (Gil,
+        # 2026-12-06, option A: "I don't want the text going outside the
+        # borders") - at size 19 the chips drew 16 pt text in a 20 px pill.
+        pill_fs = 8 if not self._ui_config else max(6, min(self._ui_config.font_month - 3, PILL_MAX_PT))
         from assistant.calendar_ui import view_prefs as _vp
         dense = _vp.dense(self._ui_config)
         pill_h = self._pill_height(pill_fs, dense)
+        pill_fs = self._fits_in(pill_fs, pill_h)
         sp = 1 if dense else 2
         self._layout.setContentsMargins(*((4, 3, 4, 2) if dense else (5, 5, 5, 3)))
         self._layout.setSpacing(sp)
@@ -365,6 +371,18 @@ class DayCell(QWidget):
             more.setToolTip(tip("\n".join(
                 (i.get("title") or i.get("name") or "") for _t, i in items[shown:])))
             self._event_layout.addWidget(more)
+
+    def _fits_in(self, pill_fs: int, pill_h: int) -> int:
+        """The largest point size, up to `pill_fs`, whose line fits inside a
+        `pill_h` pill with a pixel to spare above and below."""
+        from PyQt6.QtGui import QFont, QFontMetrics
+        f = QFont(self.font())
+        while pill_fs > 6:
+            f.setPointSize(pill_fs)
+            if QFontMetrics(f).height() <= pill_h - 2:
+                break
+            pill_fs -= 1
+        return pill_fs
 
     def _pill_height(self, pill_fs: int, dense: bool) -> int:
         """Normal: the 20px pill this view always drew. Compact: the text's
