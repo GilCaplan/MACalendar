@@ -137,7 +137,29 @@ class EventBlock(QLabel):
         #: visible width when buried in a stack (0 = whole card) — the text
         #: wraps or elides inside it, so the strip that shows is readable
         self._strip = 0
+        #: text starts this far down (indent layout); a band writes up its side
+        self._label_top = 0
+        self._band = False
         self._update_display()
+
+    def set_layout_marks(self, label_top: int, band: bool) -> None:
+        self._label_top, self._band = max(0, int(label_top)), bool(band)
+        self._update_display()
+
+    def paintEvent(self, event):                               # noqa: N802 - Qt's name
+        if not self._band:
+            super().paintEvent(event)
+            return
+        from PyQt6.QtWidgets import QStyle, QStyleOption
+        opt = QStyleOption()
+        opt.initFrom(self)
+        p = QPainter(self)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, opt, p, self)
+        p.end()
+        from assistant.calendar_ui.stack_layout import paint_band
+        paint_band(self, self._title_raw,
+                   f"{_vp.fmt_hhmm(self._start, compact=True)}–{_vp.fmt_hhmm(self._end, compact=True)}",
+                   _styles.on_color(self._color))
 
     def set_strip(self, strip: int) -> None:
         self._strip = max(0, int(strip))
@@ -152,6 +174,7 @@ class EventBlock(QLabel):
 
     def _apply_style(self, pad: tuple[int, int, int, int]) -> None:
         top, right, bottom, left = pad
+        top += self._label_top
         if self._strip and self.width() > self._strip:
             right += self.width() - self._strip
         self.setStyleSheet(
@@ -160,6 +183,8 @@ class EventBlock(QLabel):
                 background-color: {self._color};
                 color: {_styles.on_color(self._color)};
                 border-radius: 4px;
+                font-size: {self._font_size}px;
+                font-weight: 700;
                 padding: {top}px {right}px {bottom}px {left}px;
                 border-left: {5 if self.event.get("shared") else 4}px solid {self._edge_color()};
                 border-bottom: 1px solid rgba(0,0,0,0.20);
@@ -187,8 +212,13 @@ class EventBlock(QLabel):
         sub_font.setPixelSize(sub_size)
         sub_fm = QFontMetrics(sub_font)
 
+        if self._band:                       # written up the side by paintEvent
+            self._apply_style(self._PAD_TIGHT)
+            self.setText("")
+            return
+
         def content_h(pad):
-            return h - pad[0] - pad[2] - 1  # -1 for the border-bottom
+            return h - pad[0] - self._label_top - pad[2] - 1  # -1 for the border-bottom
 
         two_line_h = title_fm.height() + 2 + sub_fm.height()
 
@@ -198,8 +228,20 @@ class EventBlock(QLabel):
             self.setWordWrap(True)
             self.setTextFormat(Qt.TextFormat.RichText)
             self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            # the title wraps onto the lines above the time when it fits them;
+            # else one line shortened with "…" ("Team standu" was cut mid-word)
+            pad = self._PAD_ROOMY
+            vis_w = min(w, self._strip) if self._strip else w
+            avail_w = max(vis_w - pad[1] - pad[3] - 4 - (self._font_size + 3) * len(self._icons), 10)
+            lines = max(1, (content_h(pad) - 2 - sub_fm.height()) // title_fm.height())
+            words = self._title_raw.split()
+            fits = all(title_fm.horizontalAdvance(x) <= avail_w for x in words) and \
+                title_fm.boundingRect(0, 0, avail_w, 10_000, Qt.TextFlag.TextWordWrap,
+                                      self._title_raw).height() <= lines * title_fm.height()
+            title = self._title_raw if fits else \
+                title_fm.elidedText(self._title_raw, Qt.TextElideMode.ElideRight, avail_w)
             self.setText(
-                f"<b style='font-size:{self._font_size}px'>{self._icon_html()}{self._title_html}</b>"
+                f"<b style='font-size:{self._font_size}px'>{self._icon_html()}{_html.escape(title)}</b>"
                 f"<br><span style='font-size:{sub_size}px;"
                 f"opacity:0.82'>{_vp.fmt_hhmm(self._start, compact=True)}–{_vp.fmt_hhmm(self._end, compact=True)}</span>"
             )
@@ -444,7 +486,9 @@ class DayColumn(QWidget):
 
         from assistant.calendar_ui.stack_layout import stacked_layout
         self._placed = stacked_layout(events, avail_w, self.hour_height, min_block_h, _LEFT_PAD, _RIGHT_PAD,
-                                      _STACK_STEP, self._to_min, read_step=_READ_STEP)
+                                      _STACK_STEP, self._to_min, read_step=_READ_STEP,
+                                      mode=getattr(self._ui_config, "overlap_layout", "indent")
+                                      if self._ui_config else "indent")
         return [(pl.event, pl.x, pl.w, pl.top, pl.height) for pl in self._placed]
 
     def load_events(self, events: list[dict]) -> None:
@@ -467,6 +511,8 @@ class DayColumn(QWidget):
             # set_strip refreshes the label, which setGeometry() on a still-
             # hidden widget doesn't reliably do through resizeEvent.
             block.set_strip(pl.strip)
+            block._marks = (pl.label_top, pl.band)
+            block.set_layout_marks(*block._marks)
             shadow = QGraphicsDropShadowEffect()
             shadow.setBlurRadius(6)
             shadow.setOffset(0, 2)
@@ -489,6 +535,7 @@ class DayColumn(QWidget):
         self._unpop()
         block._popped_geom = block.geometry()
         block._strip = 0
+        block._label_top, block._band = 0, False   # popped out: a whole card, its name at the top
         block.setGeometry(full_x, block.y(), full_w, block.height())
         block._update_display()
         block._update_display()
@@ -506,7 +553,7 @@ class DayColumn(QWidget):
         try:
             block.setGeometry(block._popped_geom)
             block.set_strip(getattr(block, "_stack_strip", 0))
-            block._update_display()
+            block.set_layout_marks(*getattr(block, "_marks", (0, False)))
             eff = block.graphicsEffect()
             if eff is not None:
                 eff.setBlurRadius(6); eff.setOffset(0, 2); eff.setColor(QColor(0, 0, 0, 55))
@@ -616,7 +663,7 @@ class DayColumn(QWidget):
         if self._holy_windows:
             holy_times.paint_tint(painter, self.date, self._holy_windows,
                                   self.hour_height, self.width(), dark)
-        painter.setPen(QPen(QColor(border_color)))
+        painter.setPen(QPen(QColor(*_styles.D_GRID_LINE) if dark else QColor(border_color)))
         # Hour lines
         for h in range(25):
             y = h * self.hour_height
@@ -927,6 +974,9 @@ class WeekView(QWidget):
                 pill = _TodoPill(todo, font_size=pill_fs)
                 pill.setFixedHeight(pill_h)
                 cell_layout.addWidget(pill)
+            # pinned to the top: a day with one chip sat centred while its
+            # neighbours' first chips were higher, so the row read ragged
+            cell_layout.addStretch(1)
 
         if max_items > 0:
             self._allday_row.setFixedHeight(max_items * (pill_h + 1) + 6)

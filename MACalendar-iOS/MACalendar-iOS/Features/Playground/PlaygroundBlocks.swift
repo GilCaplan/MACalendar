@@ -68,6 +68,7 @@ enum PlayBlocks {
         "flags": { AnyView(PlayFlags(ctx: $0)) },
         "pick_queue": { AnyView(PlayPickQueue(ctx: $0)) },
         "session_totals": { AnyView(PlaySessionTotals(ctx: $0)) },
+        "tick_size": { AnyView(PlayTickSize(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -453,7 +454,7 @@ struct PlayList: View {
                     if source == "todos" && actions.contains("todo.toggle") {
                         Button { ctx.act("todo.toggle", [:], rid) } label: {
                             Image(systemName: item["completed"].bool ? "checkmark.circle.fill" : "circle")
-                                .font(.title2)
+                                .modifier(TickSized(base: 22))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("pg-toggle")
@@ -1287,6 +1288,9 @@ struct PlayCards: View {
         case "todo.link": return "Link"
         case "todo.up": return "Up"
         case "todo.down": return "Down"
+        case "todo.today": return "Do it today"
+        case "todo_list.up": return "Move left"
+        case "todo_list.down": return "Move right"
         case _ where action.hasSuffix(".delete"): return "Delete"
         default: return action
         }
@@ -1595,7 +1599,7 @@ struct PlayCards: View {
             if let tick {
                 Button(action: tick.run) {
                     Image(systemName: item["completed"].bool ? "checkmark.circle.fill" : "circle")
-                        .font(.title).foregroundColor(item["completed"].bool ? .green : settings.accentColor)
+                        .modifier(TickSized(base: 28)).foregroundColor(item["completed"].bool ? .green : settings.accentColor)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item["completed"].bool ? "Mark open" : "Tick done")
@@ -1687,6 +1691,7 @@ struct PlayCards: View {
     static let confirmFirst: Set<String> = ["plan.unapply", "counter.cashout", "photo.source_remove", "assignment.delete", "counter.delete",
                                             "timer_session.delete", "counter_press.delete", "counter.reset",
                                             "course.clear_completed", "todo.clear_completed", "todo.clear_synced", "tag.delete",
+                                            "todo_list.delete",
                                             "counter_payout.delete", "subtask.delete", "attachment.delete", "device.revoke",
                                             "course.delete", "event.delete", "flashcard_set.delete",
                                             "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
@@ -1750,7 +1755,7 @@ struct PlayDetailSheet: View {
                 if !toggle.isEmpty {
                     Button { run(toggle, [:], r["id"].string) } label: {
                         Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
-                            .font(.title2).foregroundColor(ticked ? .green : .accentColor)
+                            .modifier(TickSized(base: 22)).foregroundColor(ticked ? .green : .accentColor)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(ticked ? "Mark not done" : "Tick done")
@@ -3710,6 +3715,38 @@ struct PlayWhoIsThis: View {
                 .buttonStyle(.bordered)
                 .font(.footnote)
             }
+        }
+    }
+}
+
+
+/// A task's tick drawn at this phone's chosen size (Tasks ▸ Settings ▸ Task
+/// circle size), like a reading's zoom; the computer keeps its own.
+struct TickSized: ViewModifier {
+    let base: CGFloat
+    @AppStorage("taskTickScale") private var scale = PlayTickSize.normal
+    func body(content: Content) -> some View {
+        content.font(.system(size: base * CGFloat(min(max(scale, PlayTickSize.range.lowerBound),
+                                                     PlayTickSize.range.upperBound))))
+    }
+}
+
+/// Task circle size: a slider, applied live to every task row on this phone.
+struct PlayTickSize: View {
+    let ctx: PlayBlockContext
+    static let range: ClosedRange<Double> = 0.6...1.4
+    static let normal = 0.8
+    @AppStorage("taskTickScale") private var scale = PlayTickSize.normal
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: ctx.block["label"].string.isEmpty ? "Task circle size" : ctx.block["label"].string)
+            HStack {
+                Image(systemName: "circle").font(.caption)
+                Slider(value: $scale, in: Self.range).accessibilityIdentifier("pg-tick-size")
+                Image(systemName: "circle").font(.title2)
+            }
+            Button("Normal size") { scale = Self.normal }.font(.footnote)
         }
     }
 }

@@ -125,7 +125,10 @@ class ElidingLabel(QLabel):
         if not self._full_text:
             return
         fm = self.fontMetrics()
-        elided = fm.elidedText(self._full_text, Qt.TextElideMode.ElideRight, self.width())
+        # the drawn width (inside any padding), a little short of the edge, so
+        # the "…" shows instead of being cut with the last letters
+        elided = fm.elidedText(self._full_text, Qt.TextElideMode.ElideRight,
+                               max(self.contentsRect().width() - 4, 0))
         super().setText(elided)
 
 
@@ -649,9 +652,13 @@ class CalendarWindow(QMainWindow):
         font.setPointSize(15)
         font.setWeight(QFont.Weight.DemiBold)
         self._title_label.setFont(font)
-        layout.addWidget(self._title_label, alignment=v_center)
-
-        layout.addStretch()
+        # the title takes the spare width and is the first to give it back
+        # (shortened with "…"); the views, More and the inputs never shrink.
+        # At 900 px the view switch was squeezed until "Month" ran into "Week"
+        # while the title kept its room (found rendering the window, 2026-12-06)
+        self._title_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._title_label.setMinimumWidth(60)
+        layout.addWidget(self._title_label, 1, alignment=v_center)
 
         # ── Group 2: the calendar's four views ─────────────────────────
         # Only the calendar's own modes live here (2026-09-28, Gil: the Mac app
@@ -684,6 +691,7 @@ class CalendarWindow(QMainWindow):
             setattr(self, f"_view_btn_{mode}", btn)
             # Styled by _apply_theme(), always called right after _build_ui()
             # in __init__ — no need to style twice here.
+        self._seg_group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout.addWidget(self._seg_group, alignment=v_center)
 
         # ── Separator ────────────────────────────────────────────────
@@ -827,6 +835,7 @@ class CalendarWindow(QMainWindow):
         if self._pipeline is not None:
             self._discard_btn.clicked.connect(self._pipeline.cancel_recording)
         layout.addWidget(self._discard_btn, alignment=v_center)
+        self._input_group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         outer_layout.addWidget(self._input_group, alignment=v_center)
 
         return bar

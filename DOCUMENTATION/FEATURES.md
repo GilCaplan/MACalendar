@@ -555,7 +555,8 @@ The editor reads the block types and each one's properties off `spec.py`
 | assistant | [Words that name a time](#words-that-name-a-time) | "now", "midnight", "at sunset", "at candle lighting" and your own ("lunch break = 13:30", "mincha = sunset-20") read as clock times — one table | `intent/time_words.py`, Settings ▸ How I say things |
 | UI | [Foldable settings sections](#foldable-settings-sections) | every Settings group folds, on both apps; they start all closed, all open, or as you left them (your choice) | `settings_dialog.py`, `SettingsView.swift` |
 | hybrid | [Calendar views](#calendar-views-month--week--day) | month/week/day/agenda browsing + event CRUD, drag, undo | `calendar_ui/`, iOS views, `db.py` |
-| hybrid | [Tasks](#tasks--to-dos) | Today/General lists, priorities, quantities | `db.py`, `tasks.json` |
+| hybrid | [Tasks](#tasks--to-dos) | Today/General/Ideas and your own lists, priorities, quantities | `db.py`, `tasks.json` |
+| UI | [To-do lists](#to-do-lists--today-general-ideas-and-your-own) | Ideas (no dates, Surprise me), lists you add, the switch built from them | `db/todo_lists.py`, `tab_lists.py` |
 | hybrid | [Linked to-dos and events](#linked-to-dos-and-events) | a to-do and an event as ONE thing — link any pair from either side, or add the other half; "call the plumber" does it by voice | `db.py`, `link_picker.py`, `LinkedTodo.swift`, `/todos/<id>/link` |
 | hybrid | [Tag discovery](#tag-discovery--the-class-set-grows-with-consent) | consent-based new classes + history | `actions/todo/tag_discovery.py` |
 | hybrid | [Share event as .ics](#share-event-as-ics) | one event → RFC 5545 file, both platforms | `ics_export.py`, `event_dialog.py` |
@@ -641,6 +642,16 @@ user, opened on hover: Account & Sharing, Switch user, Sign out) and the
 light / dark switch are in More; the four views each show their whole word;
 type, upload and the mic sit in one pill the height of the views, the mic a
 circle (`test_toolbar_tidy_qt.py`).
+Overlapping events in Day and Week are drawn the user's way (2026-12-06,
+Settings ▸ Appearance ▸ Overlapping events, tiles drawn by the real layout;
+`ui.overlap_layout`, `calendar_ui/stack_layout.py`): a small even indent with a
+covered event's name moved below what covers its start (the default), the
+binder stack, side-by-side lanes, or a long event (4 h+) with shorter ones on it
+as a narrow band named up its side. A timer card is one big Start / Stop (red
+while running) and same-size icons for Edit, Sessions and Delete, Delete
+furthest from Stop. Month keeps the day number at the Month size and caps a
+chip's text (10 pt) so it stays inside the chip.
+The task circles' size is a slider in Tasks ▸ Settings (the `tick_size` block, 2026-12-06), kept per device like a reading's zoom (QSettings on the computer, AppStorage on the phone), redrawn live on every row; the test suite points Qt's settings at its scratch folder.
 **Where:** `calendar_ui/styles.py` (`set_accent`, palettes),
 `calendar_ui/icons.py` (rasterised per name/colour/size), settings popup in
 `window.py`; iOS `Theme.swift` + `AppSettings.swift`.
@@ -788,8 +799,38 @@ the order they are being closed:
 4. **The phone's calendar shows no to-dos.** The Mac draws each dated to-do on
    its day; the phone's Month, Week and Day views draw events only.
 
+### To-do lists — Today, General, Ideas and your own
+**What** (Gil, 2026-12-06): a third built-in list, **Ideas**, for things to do
+some time with no date ("if I'm bored or have time"), with **Surprise me**,
+which picks one of its open to-dos at random; and lists a person **adds
+themselves** (Tasks ▸ Lists: name, whether its tasks can have due dates,
+whether it offers Surprise me), renamed, reordered on the switch, deleted
+(its tasks move to General). Every list but Today offers **Do it today** on
+its cards.
+**Where:** `assistant/db/todo_lists.py` (the model and the `todo_lists`
+table), `assistant/features/tasks/tab_lists.py` (the switch),
+`features/tasks/routes.py` (`/todos/lists*`), `playground/builtin/tasks.json`.
+**How:** one base class, `TaskList`; `Today`, `General` and `Ideas` are
+subclasses that change only their defaults (Ideas: `dated=False`,
+`surprise=True`; Today and General: `calendar_sync=True`), and a person's list
+is a `CustomList`. A built-in with no row is its defaults (nothing seeded, so
+two synced machines never race to seed one); a row holds a person's settings
+and the last Surprise me pick, and `assistant/sync` carries it like any table.
+The Tasks switch is declared once (`segments` with `each: "todo_lists"` and a
+template cards block) and built per list when the tab is read, so the PC and
+the phone draw a new list with no code of their own; the options in
+tasks.json are what a device draws before its first read. An undated list
+drops every due date at the database (`create_todo` / `update_todo`), however
+the to-do got there. A create naming a list that no longer exists lands on
+General. **By voice** (DEVQA Q101): a list NAMED in the words is where the
+to-do goes ("add pottery to my ideas", "put Dune on my reading list"; also
+"move … to my ideas list" and "what's on my ideas list"), read from the
+person's lists so a new one works at once; otherwise Q95's Today/General
+rule. Only list words name a list ("<label> list", or "my <label>" ending
+the ask), never the bare word. The phone's offline reader does not follow yet.
+
 ### Tasks / to-dos
-**What:** Two lists (Today, General) with priorities, due dates, notes,
+**What:** Lists (Today, General, Ideas and a person's own — above) with priorities, due dates, notes,
 attachments, quantities ("pasta ×5") and subtasks.
 **Where:** `assistant/db/todos.py` (`todos`, `subtasks`); Mac tasks pane; iOS
 `playground/builtin/tasks.json` (the hand-built screens retired 2026-12-02); API `/todos*`.

@@ -128,6 +128,7 @@ _REVIEWED = {
     ("week_view.py", "self._font_size"), ("week_view.py", "self._icon_html()"),
     ("week_view.py", "self._title_html"), ("week_view.py", "sub_size"),  # escaped at 129
     ("sources.py", "theme.accent"),
+    ("day_view.py", "self._art"),         # icons drawn by icons.html, no user text
 }
 
 

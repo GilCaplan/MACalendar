@@ -499,6 +499,71 @@ _GENERAL_LIST_RE = re.compile(r"\b(?:general|someday|backlog)\b", re.I)
 _SAYS_TODAY_RE = re.compile(r"\b(?:today(?:'s)?|tonight|this\s+(?:morning|afternoon|evening))\b", re.I)
 
 
+#: where a list is named: "to / on / in / into / onto / under"
+_LIST_PREP = r"(?:to|on|onto|in|into|under)"
+
+
+def known_lists() -> list[tuple[str, str]]:
+    """(name, label) of the person's to-do lists — Today, General, Ideas and
+    their own (`assistant/db/todo_lists.py`). The built-ins alone when the
+    calendar cannot be read, so a parse never fails for want of it."""
+    from assistant.db.todo_lists import known_labels
+    return known_labels()
+
+
+def _list_word_patterns(name: str, label: str) -> list[re.Pattern]:
+    """How a list is NAMED in a sentence (Gil, 2026-12-06): with "list" after
+    it ("to my reading list", "on the ideas list"), or as "my <label>" ending
+    the ask ("to my ideas"). Never the bare word on its own — "go to the
+    movies" with a Movies list is going to the movies."""
+    alts = {re.sub(r"\s+list$", "", x.strip().lower()) for x in (label, name.replace("_", " "))}
+    for a in list(alts):                    # "the grocery list" for a list called Groceries, and back
+        if a.endswith("ies"):
+            alts.add(a[:-3] + "y")
+        elif a.endswith("y"):
+            alts.add(a[:-1] + "ies")
+        elif a.endswith("s"):
+            alts.add(a[:-1])
+        else:
+            alts.add(a + "s")
+    alts = sorted((a for a in alts if len(a) > 1), key=len, reverse=True)
+    words = "|".join(r"\s+".join(map(re.escape, a.split())) for a in alts)
+    end = r"(?=\s*(?:[,.;!?]|$|\s+(?:and|then|also|please)\b))"
+    return [re.compile(rf"\b{_LIST_PREP}\s+(?:(?:my|the|our)\s+)?(?:{words})(?:'s)?\s+(?:to-?do\s+)?(?:list|tab)\b", re.I),
+            re.compile(rf"\b{_LIST_PREP}\s+my\s+(?:{words}){end}", re.I)]
+
+
+def named_list(text: str, lists: list[tuple[str, str]] | None = None) -> tuple[str, str] | None:
+    """(the list's name, the words that named it) when the words NAME one of
+    the person's lists — any list, theirs included, with no code per list —
+    else None. The longest label wins ("reading list" over "reading")."""
+    lists = known_lists() if lists is None else lists
+    for name, label in sorted(lists, key=lambda nl: len(nl[1]), reverse=True):
+        for pat in _list_word_patterns(name, label):
+            m = pat.search(text or "")
+            if m:
+                return name, m.group(0)
+    return None
+
+
+def named_other_list(text: str) -> tuple[str, str] | None:
+    """`named_list`, leaving Today and General to their own rule (DEVQA Q95:
+    a day said or due decides those two) unless the person renamed one."""
+    from assistant.db.todo_lists import BUILTINS
+    lists = [(n, lab) for n, lab in known_lists()
+             if not (n in ("today", "general") and lab == BUILTINS[n].label)]
+    return named_list(text, lists)
+
+
+def strip_list_words(title: str, said: str) -> str:
+    """A title without the words that named its list, when it ends with them
+    ("try pottery to my ideas" -> "try pottery")."""
+    t = (title or "").rstrip(" .,!?")
+    if said and t.lower().endswith(said.lower()) and len(t) > len(said):
+        return t[: -len(said)].rstrip(" ,")
+    return title
+
+
 def todo_list_for(text: str, due_date, today=None) -> str:
     """Which list an assistant-made to-do goes on (Gil, 2026-10-25, DEVQA
     Q95): GENERAL, unless the words say today or it is due today.
@@ -506,7 +571,14 @@ def todo_list_for(text: str, due_date, today=None) -> str:
     Today used to be the default, so "buy a new charger" and "renew the
     passport" filled the day's list with things nobody meant for today. A due
     day decides when there is one — on or before today is Today, later is
-    General — so "read today's paper tomorrow" is not Today."""
+    General — so "read today's paper tomorrow" is not Today.
+
+    A list NAMED in the words comes first (Gil, 2026-12-06): "add pottery to
+    my ideas", "put Dune on my reading list". Which lists there are is read
+    from the person's calendar, so a list they make works by voice at once."""
+    named = named_other_list(text or "")
+    if named:
+        return named[0]
     if _GENERAL_LIST_RE.search(text or ""):
         return "general"
     if due_date:
@@ -3686,15 +3758,21 @@ def _fill_slots(span, action_name: str, temporal: dict, current_view: str) -> di
             if m_due:
                 slots["match_title"] = _clean_title(m_due.group("what"))
                 slots.pop("new_title", None)
-            # "move to general / today list"
-            if re.search(r"\b(general|someday|later|backlog)\b", span_lower):
+            # "move to general / today list", or to any list named ("to my ideas list")
+            moved_to = named_list(span.text)
+            if moved_to:
+                slots["new_list"] = moved_to[0]
+            elif re.search(r"\b(general|someday|later|backlog)\b", span_lower):
                 slots["new_list"] = "general"
             elif re.search(r"\btoday\b", span_lower):
                 slots["new_list"] = "today"
 
     elif action_name == "query_todos":
         span_lower = span.text.lower()
-        if "general" in span_lower:
+        asked = named_list(span.text)
+        if asked:
+            slots["list_name"] = asked[0]
+        elif "general" in span_lower:
             slots["list_name"] = "general"
         elif "all" in span_lower:
             slots["list_name"] = "all"

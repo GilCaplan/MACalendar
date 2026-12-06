@@ -164,7 +164,8 @@ def create_todo_from_body(data: dict) -> tuple[dict, int]:
         quantity = max(1, int(data.get("quantity") or parsed_qty))
     except (TypeError, ValueError):
         quantity = parsed_qty
-    list_name = data.get("list_name", "today")
+    # a list no one has (deleted while a phone's create was queued) lands on General
+    list_name = db.todo_list_or_fallback(data.get("list_name") or "today").name
     cfg = load_config()
     todo_cfg = cfg.todo
     # Second net, for callers that send no token at all. `client_token` is

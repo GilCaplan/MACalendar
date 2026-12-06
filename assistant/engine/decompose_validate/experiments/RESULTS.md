@@ -5,6 +5,35 @@ scored/total, the metric and the incumbent's reading on the same items.
 
 ---
 
+## 2026-12-06: A LIST NAMED BY VOICE (DEVQA Q101). `_rule_todo_list_by_day` reads `named_list` first
+
+**The change.** `rule_parser.named_list` finds a to-do list NAMED in the words
+("<label> list" after to/on/in/into/onto/under, or "my <label>" ending the ask;
+singular/plural tolerant), reading the labels from the person's calendar.
+`todo_list_for` and `_rule_todo_list_by_day` put the to-do there and take the
+list words off the title; with no list named, Q95 is unchanged. Today and
+General keep their own rule unless renamed.
+
+**Prediction.** No board can move: a board's scratch store holds only the
+built-in lists, and among those only Ideas is new.
+
+| check | data | n | result |
+|---|---|---|---|
+| negative surface: matcher fires with Ideas + 8 invented lists (Movies, Reading list, Groceries, Work, Books, Shopping, Travel, Home) | every repo corpus (dataset/inputs minus the sealed TEST 300, FastRule 7,200, segmentation sets) | 13,306 distinct utterances | fires on 219 distinct; all 219 read by hand are a request to add to or read THAT list (shopping/grocery lists); 0 false positives. "go to the movies", "go to work", "go home" never fire. |
+| real usage | the command memory, read-only | 214 distinct | 0 fires (nothing said so far changes reading) |
+| FastRule product-shape board | FastRule 7,200, TRAIN and TEST splits | all rows, both splits | byte-identical before/after on both splits (handle 69.6%, correct-on-handled 83.8% on the TEST 1,457 atomic rows, unchanged) |
+| unit cases | `test_engine_validate.py` | 11 matcher, 4 both-track, 1 reply | pass |
+
+**Not run:** Board D `--product` (no board row names a list, so it cannot move);
+the phone's offline reader is not changed and was not boarded.
+**Found, not fixed (other stages' boards):** with the model off, "put Dune on my
+reading list" routes as an event, "move X to my ideas list" yields nothing,
+"what's on my ideas list" routes as a schedule query, and "buy milk today and
+add X to my ideas list" stays one item. The list logic is right whenever the
+item reaches it as a to-do.
+
+---
+
 ## 2026-09-24: KIND TWO-STAGE. Does the label classifiers' reading help decide event vs to-do?
 
 `kind_two_stage.py`. **This is a measurement only. No engine code, config or

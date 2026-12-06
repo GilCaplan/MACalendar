@@ -90,15 +90,19 @@ struct PlaygroundTabView: View {
                         let key = block["id"].string.isEmpty ? String(i) : block["id"].string
                         let fold = Self.section(of: i, in: tab["blocks"].array)
                         if block["type"].string == "segments" {
-                            // Today / General: one option's blocks shown at a time, each with its count
-                            Picker("", selection: Binding(get: { switches[key] ?? 0 }, set: { switches[key] = $0 })) {
+                            // Today / General / Ideas / a person's own lists: one option's blocks shown
+                            // at a time, each with its count; past four options a menu, not a row
+                            let picker = Picker("", selection: Binding(get: { switches[key] ?? 0 }, set: { switches[key] = $0 })) {
                                 ForEach(Array(block["options"].array.enumerated()), id: \.offset) { n, o in
                                     let count = o["show"].array.reduce(0) { $0 + data[$1.string]["items"].array.count }
                                     Text(verbatim: "\(o["label"].string) · \(count)").tag(n)
                                 }
                             }
-                            .pickerStyle(.segmented)
-                            .accessibilityIdentifier("pg-switch-\(key)")
+                            if block["options"].array.count > 4 {
+                                picker.pickerStyle(.menu).accessibilityIdentifier("pg-switch-\(key)")
+                            } else {
+                                picker.pickerStyle(.segmented).accessibilityIdentifier("pg-switch-\(key)")
+                            }
                         } else if let sw = Self.switched(key, in: tab["blocks"].array), (switches[sw.0] ?? 0) != sw.1 {
                             EmptyView()                        // in the option not shown
                         } else if ["open", "closed"].contains(block["fold"].string) {

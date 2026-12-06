@@ -1,3 +1,21 @@
+- **2026-12-06 — Q101 (A LIST NAMED BY VOICE IS WHERE THE TO-DO GOES;
+  NOTHING ELSE CHANGES Q95)**, Gil, after Ideas and lists of one's own
+  shipped: *"have the voice engine extend to tabs and new tabs, see if there
+  is an automatic way to handle it, or perhaps better it's just on the two
+  general and today default ones"*. Both: when the words NAME a list ("add
+  pottery to my ideas", "put Dune on my reading list", "move X to my ideas
+  list", "what's on my reading list"), that list — any list the person has,
+  read from their calendar, so a new one works at once with no code; when
+  no list is named, Q95 stands (Today when said or due today, else General).
+  A list is named only with list words: "<label> list" after to / on / in /
+  into / onto / under, or "my <label>" ending the ask — never the bare word,
+  so "go to the movies" with a Movies list is still going to the movies.
+  Today and General keep their own rule unless renamed. `rule_parser.
+  named_list` / `todo_list_for`, applied on both tracks by
+  `decompose_validate`'s `_rule_todo_list_by_day`, which also takes the list
+  words off the title. The phone's offline reader does not follow yet (it
+  files to Today or General; the Mac's reading replaces it, Q87).
+
 - **2026-11-29 — Q98 (A SERIES EDIT OR DELETE PICKS ITS OWN RANGE)**, Gil,
   asked whether renaming a series "from this one" should also rename past
   occurrences (it did): *"series should be able to decide regarding all of

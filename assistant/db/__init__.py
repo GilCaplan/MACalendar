@@ -108,12 +108,13 @@ from assistant.db.timers import (
     counter_press_amount,  # noqa: F401
     open_presses,  # noqa: F401
 )
+from assistant.db.todo_lists import TodoListsMixin
 from assistant.db.todos import TodosMixin
 from assistant.db.vocab import VocabMixin
 from assistant.db.workout import WorkoutMixin
 
 
-class CalendarDB(EventsMixin, LinksMixin, TodosMixin, TimersMixin, CourseworkMixin,
+class CalendarDB(EventsMixin, LinksMixin, TodosMixin, TodoListsMixin, TimersMixin, CourseworkMixin,
                  WorkoutMixin, SourcesMixin, ActivityMixin, CategoriesMixin,
                  OccasionsMixin, PlansMixin, VocabMixin, DuplicatesMixin, PlaygroundMixin, StoreBase):
     """Thread-safe SQLite store for the user's calendar.db.

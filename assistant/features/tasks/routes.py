@@ -13,6 +13,8 @@ its name.
 | `GET/POST /todos/<id>/subtasks` `PATCH/DELETE /todos/<id>/subtasks/<sid>` | a task's steps: list, add, rename or tick, delete |
 | `GET/POST /todos/<id>/attachments` `GET/DELETE /todos/<id>/attachments/<fid>` | a task's files, kept on the hub (`attachments.py`) |
 | `POST /todos/sync` `DELETE /todos/synced` `POST /todos/reorder` `DELETE /todos/completed` | the bulk operations |
+| `GET/POST /todos/lists` `PATCH/DELETE /todos/lists/<name>` `POST /todos/lists/<name>/move` | the lists (Today, General, Ideas, a person's own) and their settings |
+| `POST /todos/lists/<name>/surprise` | Surprise me: one of the list's open to-dos at random |
 | `GET/POST /tags` `DELETE /tags/<name>` | the tag palette |
 | `GET /tags/rules` | the classifier AS DATA, so the phone can tag offline |
 | `GET/POST /tags/suggestion*` | mined new-tag proposals and their verdicts |
@@ -53,12 +55,113 @@ def get_db():
 
 
 # ------------------------------------------------------------------
+# The lists themselves (assistant/db/todo_lists.py)
+# ------------------------------------------------------------------
+
+def list_out(lst, db=None) -> dict:
+    """One list as every client reads it."""
+    db = db or get_db()
+    open_ = len(db.get_todos(list_name=lst.name))
+    return {"name": lst.name, "label": lst.label, "position": lst.position, "dated": lst.dated,
+            "surprise": lst.surprise, "calendar_sync": lst.calendar_sync, "builtin": lst.builtin,
+            "blurb": lst.blurb, "open": open_}
+
+
+def _flag(v) -> bool:
+    return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+@blueprint.get("/todos/lists")
+def todo_lists():
+    db = get_db()
+    return jsonify([list_out(lst, db) for lst in db.todo_lists()])
+
+
+@blueprint.post("/todos/lists")
+def todo_list_create():
+    """A person's own list: {label, dated?, surprise?}."""
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    try:
+        lst = db.create_todo_list(str(data.get("label") or ""), dated=_flag(data.get("dated", True)),
+                                  surprise=_flag(data.get("surprise", False)))
+    except ValueError as e:
+        return jsonify({"error": str(e), "code": 400}), 400
+    return jsonify(list_out(lst, db) | {"id": lst.name}), 201
+
+
+@blueprint.patch("/todos/lists/<name>")
+def todo_list_update(name: str):
+    """Rename a list or change its settings (a built-in's own nature stays)."""
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    settings = {k: data[k] for k in ("label", "position", "dated", "surprise", "blurb") if k in data}
+    for k in ("dated", "surprise"):
+        if k in settings:
+            settings[k] = _flag(settings[k])
+    if "position" in settings:
+        try:
+            settings["position"] = max(0, min(int(settings["position"]), 999))
+        except (TypeError, ValueError):
+            return jsonify({"error": "position is a number", "code": 400}), 400
+    if "blurb" in settings:
+        settings["blurb"] = " ".join(str(settings["blurb"] or "").split())[:200]
+    try:
+        lst = db.update_todo_list(name, **settings)
+    except KeyError:
+        return jsonify({"error": "No such list", "code": 404}), 404
+    except ValueError as e:
+        return jsonify({"error": str(e), "code": 400}), 400
+    return jsonify(list_out(lst, db))
+
+
+@blueprint.delete("/todos/lists/<name>")
+def todo_list_delete(name: str):
+    """Delete a person's own list; its to-dos move to General."""
+    try:
+        moved = get_db().delete_todo_list(name)
+    except KeyError:
+        return jsonify({"error": "No such list", "code": 404}), 404
+    except ValueError as e:
+        return jsonify({"error": str(e), "code": 400}), 400
+    return jsonify({"deleted": name, "moved": moved})
+
+
+@blueprint.post("/todos/lists/<name>/move")
+def todo_list_move(name: str):
+    """One place left (`by` -1) or right (1) on the Tasks switch."""
+    by = (request.get_json(silent=True) or {}).get("by")
+    if by not in (-1, 1):
+        return jsonify({"error": "by is -1 or 1", "code": 400}), 400
+    db = get_db()
+    try:
+        order = db.move_todo_list(name, by)
+    except KeyError:
+        return jsonify({"error": "No such list", "code": 404}), 404
+    return jsonify([lst.name for lst in order])
+
+
+@blueprint.post("/todos/lists/<name>/surprise")
+def todo_list_surprise(name: str):
+    """Surprise me: one open to-do of the list at random (remembered, so the
+    Tasks tab shows the same pick on every device until the next press)."""
+    db = get_db()
+    lst = db.todo_list(name)
+    if lst is None:
+        return jsonify({"error": "No such list", "code": 404}), 404
+    pick = db.pick_from_todo_list(name)
+    if pick is None:
+        return jsonify({"todo": None, "message": f"{lst.label} is empty. Add a few first."})
+    return jsonify({"todo": sharing.present(pick), "message": f"How about: {pick['title']}?"})
+
+
+# ------------------------------------------------------------------
 # Todos
 # ------------------------------------------------------------------
 
 @blueprint.get("/todos")
 def todos_list():
-    list_name = request.args.get("list")  # today | general | all | None
+    list_name = request.args.get("list")  # a list's name | all | None
     include_completed = request.args.get("include_completed", "false").lower() == "true"
     tag = request.args.get("tag") or None  # tag name | "__untagged__" | None
 
@@ -320,9 +423,11 @@ def attachment_delete(todo_id: int, file_id: str):
 def todos_sync():
     data = request.get_json(silent=True) or {}
     list_name = data.get("list_name", "today")
-    if list_name not in ("today", "general"):
-        return jsonify({"error": "list_name is today or general", "code": 400}), 400
     db = get_db()
+    lst = db.todo_list(list_name) if isinstance(list_name, str) else None
+    if lst is None or not lst.calendar_sync:
+        names = " or ".join(x.name for x in db.todo_lists() if x.calendar_sync)
+        return jsonify({"error": f"list_name is {names}", "code": 400}), 400
     count = db.sync_calendar_to_todos(list_name=list_name)
     return jsonify({"synced": count, "list": list_name})
 

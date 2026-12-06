@@ -66,15 +66,15 @@ class EventBlock(QLabel):
         ink = _styles.on_color(color)
         art = "".join(_icons.html(n, ink, self._font_size) + "&nbsp;"
                       for n in _vp.title_icons(event.get("title", "")))
-        title_line = f"<b>{art}{_html.escape(owner_prefix(event) + done_prefix(event) + event['title'])}</b>"
-        time_line = (f"<span style='opacity:0.85;font-size:{self._font_size - 1}px'>"
-                     f"{_vp.fmt_hhmm(start, compact=True)}–{_vp.fmt_hhmm(end, compact=True)}</span>")
-        html = title_line + "<br>" + time_line
-        if location:
-            html += f"<br><span style='opacity:0.8;font-size:{self._font_size - 1}px'>{_icons.html('pin', ink, self._font_size - 1)}&nbsp;{_html.escape(location)}</span>"
-        self.setText(html)
+        # the lines, chosen to fit the block's height when it is laid out
+        # (_fit): an hour-long event cut its time line in half
+        self._art = art
+        self._title_text = owner_prefix(event) + done_prefix(event) + event["title"]
+        self._when = f"{_vp.fmt_hhmm(start, compact=True)}–{_vp.fmt_hhmm(end, compact=True)}"
+        self._where = (f"<br><span style='opacity:0.8;font-size:{self._font_size - 1}px'>"
+                       f"{_icons.html('pin', ink, self._font_size - 1)}&nbsp;{_html.escape(location)}</span>"
+                       if location else "")
         self.setTextFormat(Qt.TextFormat.RichText)
-        self.setWordWrap(True)
         self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self._color = color
         self._apply_block_style()
@@ -92,10 +92,66 @@ class EventBlock(QLabel):
     #: visible width when buried in a stack (0 = whole card); the text wraps
     #: inside it, so the strip that shows is readable (stack_layout)
     _strip = 0
+    #: where the text starts, below a card drawn over this one's start (indent layout)
+    _label_top = 0
+    #: drawn as a narrow band with its name up the side (band layout)
+    _band = False
+
+    def set_layout_marks(self, label_top: int, band: bool) -> None:
+        self._label_top, self._band = max(0, int(label_top)), bool(band)
+        self._apply_block_style()
+        self._fit()
+
+    def paintEvent(self, event):                               # noqa: N802 - Qt's name
+        if not self._band:
+            super().paintEvent(event)
+            return
+        from PyQt6.QtWidgets import QStyle, QStyleOption
+        opt = QStyleOption()
+        opt.initFrom(self)
+        p = QPainter(self)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, opt, p, self)
+        p.end()
+        from assistant.calendar_ui.stack_layout import paint_band
+        paint_band(self, self._title_text, self._when, _styles.on_color(self._color))
+
+    def _fit(self) -> None:
+        """Title, time and place when they fit; title and time; else one
+        line, "Title · 9a–10a", shortened with "…" to the visible width."""
+        import html as _html
+
+        from PyQt6.QtGui import QFont, QFontMetrics
+        if self.width() <= 0 or self.height() <= 0:
+            return
+        f = QFont(self.font())
+        f.setPixelSize(self._font_size)
+        f.setBold(True)
+        fm = QFontMetrics(f)
+        if self._band:
+            self.setText("")                                   # written up the side instead
+            return
+        room = self.height() - 5 - self._label_top - 4 - 1    # the padding and the bottom border
+        width = (min(self.width(), self._strip) if self._strip else self.width()) - 10 - 8 - 6
+        two = fm.height() * 2 + 2
+        if room >= two and fm.horizontalAdvance(self._title_text) <= max(width, 10) * max(1, (room - fm.height()) // fm.height()):
+            self.setWordWrap(True)
+            where = self._where if room >= fm.height() * 3 + 4 else ""
+            self.setText(f"<b>{self._art}{_html.escape(self._title_text)}</b><br>"
+                         f"<span style='opacity:0.85;font-size:{self._font_size - 1}px'>"
+                         f"{_html.escape(self._when)}</span>" + where)
+            return
+        self.setWordWrap(False)
+        line = fm.elidedText(f"{self._title_text} · {self._when}", Qt.TextElideMode.ElideRight, max(width, 10))
+        self.setText(f"<b>{self._art}{_html.escape(line)}</b>")
+
+    def resizeEvent(self, event):                              # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self._fit()
 
     def set_strip(self, strip: int) -> None:
         self._strip = max(0, int(strip))
         self._apply_block_style()
+        self._fit()
 
     def _edge_color(self) -> str:
         """Another person's event shows WHOSE it is as its left edge, in their
@@ -116,7 +172,7 @@ class EventBlock(QLabel):
                 color: {_styles.on_color(self._color)};
                 border-radius: 6px;
                 font-size: {fs}px;
-                padding: 5px {right}px 4px 10px;
+                padding: {5 + self._label_top}px {right}px 4px {4 if self._band else 10}px;
                 border-left: {6 if self.event.get("shared") else 5}px solid {self._edge_color()};
                 border-bottom: 1px solid rgba(0,0,0,0.20);
             }}
@@ -393,7 +449,9 @@ class DayTimeline(QWidget):
 
         from assistant.calendar_ui.stack_layout import stacked_layout
         self._placed = stacked_layout(events, avail_w, self.hour_height, 30, _LEFT_PAD, _RIGHT_PAD,
-                                      _STACK_STEP, self._to_min, read_step=_READ_STEP)
+                                      _STACK_STEP, self._to_min, read_step=_READ_STEP,
+                                      mode=getattr(self._ui_config, "overlap_layout", "indent")
+                                      if self._ui_config else "indent")
         return [(pl.event, pl.x, pl.w, pl.top, pl.height) for pl in self._placed]
 
     # ------------------------------------------------------------------
@@ -420,9 +478,11 @@ class DayTimeline(QWidget):
             block._stack = (pl.depth, pl.stack_size, pl.full_x, pl.full_w)
             block._stack_strip = pl.strip
             block.set_strip(pl.strip)
+            block._marks = (pl.label_top, pl.band)
             block.clicked.connect(self._on_block_clicked)
             block.resized.connect(self.event_rescheduled)
             block.setGeometry(x, top, w, h)
+            block.set_layout_marks(*block._marks)
             shadow = QGraphicsDropShadowEffect()
             shadow.setBlurRadius(8)
             shadow.setOffset(0, 2)
@@ -445,6 +505,7 @@ class DayTimeline(QWidget):
         self._unpop()
         block._popped_geom = block.geometry()
         block.set_strip(0)
+        block.set_layout_marks(0, False)          # popped out: a whole card, its name at the top
         block.setGeometry(full_x, block.y(), full_w, block.height())
         block.raise_()
         eff = block.graphicsEffect()
@@ -460,6 +521,7 @@ class DayTimeline(QWidget):
         try:
             block.setGeometry(block._popped_geom)
             block.set_strip(getattr(block, "_stack_strip", 0))
+            block.set_layout_marks(*getattr(block, "_marks", (0, False)))
             eff = block.graphicsEffect()
             if eff is not None:
                 eff.setBlurRadius(8); eff.setOffset(0, 2); eff.setColor(QColor(0, 0, 0, 55))
@@ -574,7 +636,7 @@ class DayTimeline(QWidget):
                                   self.hour_height, self.width(), dark)
 
         # Hour grid lines
-        painter.setPen(QPen(QColor(border_color)))
+        painter.setPen(QPen(QColor(*_styles.D_GRID_LINE) if dark else QColor(border_color)))
         for h in range(25):
             y = h * self.hour_height
             painter.drawLine(0, y, self.width(), y)
@@ -879,6 +941,10 @@ class DayView(QWidget):
                 item.widget().deleteLater()
 
         self._timeline = DayTimeline(self._date)
+        # a rebuilt timeline (a new day) keeps the settings: it started with
+        # none, so the Day font size and the overlap layout were lost on
+        # navigating (found 2026-12-06 rendering the overlap layouts)
+        self._timeline._ui_config = self._ui_config
         if self._hour_height != self._timeline.hour_height:
             self._timeline.set_hour_height(self._hour_height)
         self._timeline.slot_double_clicked.connect(self.datetime_double_clicked)

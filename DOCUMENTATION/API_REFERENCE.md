@@ -470,6 +470,12 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `PATCH` | `/todos/<int:todo_id>/subtasks/<int:subtask_id>` | Rename (`title`) or tick (`completed` true/false; `toggle` true flips it). |
 | `PATCH` | `/todos/<int:todo_id>/toggle` |  |
 | `DELETE` | `/todos/completed` |  |
+| `GET` | `/todos/lists` |  |
+| `POST` | `/todos/lists` | A person's own list: {label, dated?, surprise?}. |
+| `DELETE` | `/todos/lists/<name>` | Delete a person's own list; its to-dos move to General. |
+| `PATCH` | `/todos/lists/<name>` | Rename a list or change its settings (a built-in's own nature stays). |
+| `POST` | `/todos/lists/<name>/move` | One place left (`by` -1) or right (1) on the Tasks switch. |
+| `POST` | `/todos/lists/<name>/surprise` | Surprise me: one open to-do of the list at random (remembered, so the |
 | `POST` | `/todos/reorder` |  |
 | `POST` | `/todos/sync` |  |
 | `DELETE` | `/todos/synced` | Take the to-dos the calendar sync made off every list (the old Tasks |
