@@ -10,6 +10,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtGui import QFontMetrics  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QWidget  # noqa: E402
 
@@ -55,7 +56,7 @@ def test_a_week_title_that_does_not_fit_ends_in_an_ellipsis_inside_the_block(qap
         qapp.processEvents()
         text = b.text()
         assert "…" in text, (height, text)
-        if height == 33:                              # drawn in the block's own font, it fits
+        if b.textFormat() == Qt.TextFormat.PlainText:  # one line, drawn in the block's own font: it fits
             assert QFontMetrics(b.font()).horizontalAdvance(text) <= b.contentsRect().width()
     host.close()
 

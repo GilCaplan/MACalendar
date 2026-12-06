@@ -120,7 +120,7 @@ def test_month_chips_keep_their_text_inside_at_a_large_month_size(qapp):
     v = month_view.MonthView(_DB())
     v.apply_ui_config(UIConfig(font_month=19))
     v.navigate(2026, 12)
-    cell = next(c for c in v.findChildren(month_view.DayCell))
+    cell = v._cells[0]                     # a cell of this month's grid, not an old one awaiting deletion
     cell._events = [{"id": 1, "title": "Parashat Mikeitz and more", "date": "2026-12-12",
                      "start_time": "09:00", "end_time": "10:00"}]
     cell._render_pills()
