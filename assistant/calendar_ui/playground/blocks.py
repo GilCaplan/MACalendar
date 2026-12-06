@@ -1255,6 +1255,38 @@ class WhoIsThis(BlockView):
             self.draw()
 
 
+@block("tick_size")
+class TickSizeBlock(BlockView):
+    """Task circle size: a slider, drawn live on every task row in the window,
+    kept on this computer (the phone has its own)."""
+
+    def build(self):
+        from PyQt6.QtWidgets import QSlider
+        row = QHBoxLayout()
+        lab = plain(str(self.spec.get("label") or "Task circle size"), wrap=False)
+        row.addWidget(lab)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setObjectName("pg_tick_size")
+        self.slider.setRange(int(TICK_MIN * 100), int(TICK_MAX * 100))
+        self.slider.setValue(int(round(tick_scale() * 100)))
+        self.slider.setMinimumWidth(180)
+        self.slider.valueChanged.connect(self._set)
+        row.addWidget(self.slider, 1)
+        normal = QPushButton("Normal size")
+        normal.setObjectName("pg_tick_normal")
+        normal.clicked.connect(lambda _=False: self.slider.setValue(int(TICK_DEFAULT * 100)))
+        row.addWidget(normal)
+        self.lay.addLayout(row)
+
+    def _set(self, value: int) -> None:
+        from PyQt6.QtCore import QSettings
+        from PyQt6.QtWidgets import QToolButton
+        QSettings("MACalendar", "tasks").setValue("tick_scale", value / 100)
+        for t in (self.window() or self).findChildren(QToolButton):
+            if t.property("tick_base"):
+                round_tick(t, bool(t.property("tick_done")), int(t.property("tick_base")))
+
+
 @block("button")
 class Button(BlockView):
     def build(self):
@@ -2126,11 +2158,28 @@ class DayMarks(BlockView):
             self._toggle(d)
 
 
+#: the task circle size, a share of the drawn default (this device's, like a reading's zoom)
+TICK_MIN, TICK_MAX, TICK_DEFAULT = 0.6, 1.4, 0.8
+
+
+def tick_scale() -> float:
+    """This computer's task circle size (Tasks ▸ Settings ▸ Task circle size)."""
+    from PyQt6.QtCore import QSettings
+    try:
+        v = float(QSettings("MACalendar", "tasks").value("tick_scale", TICK_DEFAULT))
+    except (TypeError, ValueError):
+        v = TICK_DEFAULT
+    return max(TICK_MIN, min(v, TICK_MAX))
+
+
 def round_tick(t, done: bool, size: int) -> None:
     """A task's tick drawn as a real circle, not a "○" character (a glyph
     scaled up sits off-centre and looks thin; Gil, 2026-12-06): a ring in the
     accent when open, filled green with a white check when done, as the phone
     draws it."""
+    t.setProperty("tick_base", size)          # redrawn at a new size by the slider
+    t.setProperty("tick_done", done)
+    size = max(12, round(size * tick_scale()))
     t.setText("✓" if done else "")
     t.setAccessibleName("Done" if done else "Not done")
     t.setFixedSize(size, size)
