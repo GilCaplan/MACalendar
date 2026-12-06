@@ -671,6 +671,91 @@ def test_a_todo_is_general_unless_it_is_for_today(text, want):
         assert _todo_lists(text) == want
 
 
+# --- a list NAMED by voice goes there (Gil, 2026-12-06) -----------------------
+
+_MINE = [("today", "Today"), ("general", "General"), ("ideas", "Ideas"), ("movies", "Movies"),
+         ("reading_list", "Reading list"), ("groceries", "Groceries")]
+
+
+@pytest.mark.parametrize("text,want", [
+    ("add try pottery to my ideas", ("ideas", "to my ideas")),
+    ("put pottery on the ideas list", ("ideas", "on the ideas list")),
+    ("put Dune on my reading list", ("reading_list", "on my reading list")),
+    ("add milk to the grocery list", ("groceries", "to the grocery list")),
+    ("add v8 to my groceries, and then call mom", ("groceries", "to my groceries")),
+    ("what's on my movies list", ("movies", "on my movies list")),
+    # the bare word is not the list: going to the movies is not the Movies list
+    ("remind me to go to the movies on friday", None),
+    ("add watch dune to movies", None),
+    ("buy ideas for the party", None),
+    ("add milk to my list", None),
+    ("send my reading list to Dan by email", None),
+])
+def test_a_list_is_named_only_with_list_words(text, want):
+    from assistant.intent.rule_parser import named_list
+    got = named_list(text, _MINE)
+    assert (got if got is None else (got[0], got[1].lower())) == want
+
+
+def test_today_and_general_keep_their_own_rule_unless_renamed():
+    from assistant.intent import rule_parser as RP
+    today = dt.date(2026, 10, 25)
+    orig = RP.known_lists
+    try:
+        RP.known_lists = lambda: _MINE
+        # Q95: a day said still decides these two, so "today's list" for tomorrow is General
+        assert RP.todo_list_for("add read the paper to today's list", "2026-10-26", today) == "general"
+        assert RP.todo_list_for("add try pottery to my ideas", "2026-10-26", today) == "ideas"
+        RP.known_lists = lambda: [("today", "Today"), ("general", "Later")]
+        assert RP.todo_list_for("put taxes on my later list", None, today) == "general"
+    finally:
+        RP.known_lists = orig
+    assert RP.strip_list_words("try pottery to my ideas", "to my ideas") == "try pottery"
+    assert RP.strip_list_words("to my ideas", "to my ideas") == "to my ideas"
+
+
+@pytest.mark.parametrize("text,want", [
+    ("add try pottery to my ideas", [("ideas", ["try pottery"])]),
+    ("add learn guitar to my ideas list", [("ideas", ["learn guitar"])]),
+    ("add milk to the groceries list", [("groceries", ["milk"])]),
+    # no list named: Q95 as before, even with lists of one's own
+    ("remind me to go to the movies on friday", [("general", ["go to the movies"])]),
+])
+def test_a_named_list_is_where_the_todo_goes_on_both_tracks(text, want, fresh_calendar):
+    from freezegun import freeze_time
+
+    from assistant.db import get_db
+    from assistant.intent import rule_parser as RP
+    RP._ensure_nlp(); RP._ensure_dt()
+    for label in ("Movies", "Groceries"):
+        get_db().create_todo_list(label)
+    import assistant.engine as engine
+    from assistant.engine.fastrule import fast_track
+    cfg = engine.load_config()
+    with freeze_time("2026-10-25 10:00:00"):
+        st = EngineState(raw_text=text, text=text)
+        if fast_track.fast_propose(st, cfg):
+            validate.run_objects(st, cfg)
+        else:
+            st = EngineState(raw_text=text, text=text)
+            engine.Engine().parse(st, cfg)
+    got = [(i.intent.list_name, i.intent.titles) for i in st.items
+           if i.intent is not None and i.action == "create_todo"]
+    assert got == want
+
+
+def test_the_reply_names_the_list_it_went_on(fresh_calendar):
+    from assistant.actions.todo.action import CreateTodoAction
+    from assistant.actions.todo.intent import CreateTodoIntent
+    from assistant.db import get_db
+    get_db().create_todo_list("Reading list")
+    said = CreateTodoAction().execute(CreateTodoIntent(titles=["Dune"], list_name="reading_list"), load_config())
+    assert "to Reading list" in said
+    assert get_db().get_todos(list_name="reading_list")[0]["title"] == "Dune"
+    said = CreateTodoAction().execute(CreateTodoIntent(titles=["Kite"], list_name="no_such_list"), load_config())
+    assert "to General" in said
+
+
 def test_the_list_rule_reads_the_due_day_first():
     from assistant.intent.rule_parser import todo_list_for
     today = dt.date(2026, 10, 25)

@@ -242,7 +242,7 @@ class CreateTodoAction(BaseAction):
             # Stored as words; its icons (`label/title_icons`) are drawn by the views.
             todo_id = db.create_todo(
                 title=title,
-                list_name=intent.list_name,
+                list_name=db.todo_list_or_fallback(intent.list_name).name,
                 priority=intent.priority,
                 due_date=intent.due_date or "",
                 tags=tags,
@@ -252,7 +252,8 @@ class CreateTodoAction(BaseAction):
             created.append(f"{title} ×{qty}" if qty > 1 else title)
             applied.append(tags)
 
-        list_label = "Today" if intent.list_name == "today" else "General"
+        # the list's own name as the person sees it (a list they made, Ideas, or a renamed built-in)
+        list_label = db.todo_list_or_fallback(intent.list_name).label
         priority_label = "" if intent.priority == "none" else f" ({intent.priority} priority)"
         # Name the tasks back when there are few: after "buy chicken and rice"
         # the useful confirmation is which two tasks exist, not that there are two.
@@ -635,9 +636,8 @@ class QueryTodoAction(BaseAction):
         list_name = None if intent.list_name == "all" else intent.list_name
         todos = db.get_todos(list_name=list_name, include_completed=intent.include_completed)
 
-        label = {"today": "Today", "general": "General", "all": "your lists"}.get(
-            intent.list_name, "your lists"
-        )
+        asked = db.todo_list(intent.list_name)
+        label = asked.label if asked is not None else "your lists"
 
         pending = [t for t in todos if not t["completed"]]
 

@@ -575,13 +575,36 @@ def _rule_todo_list_by_day(state, item, intent, today) -> None:
     "add milk to my list" came out due today — and therefore on Today — on
     both tracks. A due date of today that no word said is dropped."""
     from assistant.engine.decompose_validate import resolve as _resolve
-    from assistant.intent.rule_parser import _NEW_LIST_RE, _SAYS_TODAY_RE, todo_list_for
+    from assistant.intent.rule_parser import (
+        _NEW_LIST_RE,
+        _SAYS_TODAY_RE,
+        named_other_list,
+        strip_list_words,
+        todo_list_for,
+    )
 
     if _NEW_LIST_RE.match((item.text or "").strip()):
         return
     due = getattr(intent, "due_date", None)
     source = getattr(item, "source", "") or ""
     was = getattr(intent, "list_name", None)
+    # A list NAMED in the words (Gil, 2026-12-06: "add pottery to my ideas"):
+    # that list, whichever it is, and its words come off the title.
+    named = named_other_list(" ".join(p for p in (source, item.text or "") if p))
+    if named is None and state.parse_path == "fast" and not source and was not in (None, "", "today", "general"):
+        return            # the rule parser read a named list off the full span: its list is the evidence
+    if named is not None:
+        titles = list(getattr(intent, "titles", None) or [])
+        cleaned = [strip_list_words(t, named[1]) for t in titles]
+        if cleaned != titles:
+            intent.titles = cleaned
+            state.add_fix("validate", "todo_list_named", titles[0], cleaned[0],
+                          note="the words that named the list are not the task")
+        if was != named[0]:
+            intent.list_name = named[0]
+            state.add_fix("validate", "todo_list_by_day", was or "", named[0],
+                          note="the list was named")
+        return
     if state.parse_path == "fast" and not source:
         # One of several fast items: its text is only its title, so the words
         # it was said with are not here — the rule parser read them off the
