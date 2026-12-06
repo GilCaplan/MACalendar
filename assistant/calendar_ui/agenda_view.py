@@ -17,14 +17,7 @@ from PyQt6.QtWidgets import (
 
 import assistant.calendar_ui.styles as _styles
 from assistant.calendar_ui.plain import plain
-from assistant.calendar_ui.styles import (
-    BLUE,
-    GRAY_BORDER,
-    GRAY_DARK,
-    GRAY_TEXT,
-    MONO_FONT,
-    WHITE,
-)
+from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, MONO_FONT, WHITE
 from assistant.hebrew_calendar import hebrew_day_label
 
 DAYS_AHEAD = 30  # the window of upcoming days the agenda lists
@@ -88,7 +81,7 @@ class _EventRow(QFrame):
         text_main = _styles.D_GRAY_DARK if dark else GRAY_DARK
         text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT
         hover = _styles.D_GRAY_LIGHT if dark else _styles.GRAY_LIGHT
-        color = self.event.get("color") or BLUE
+        color = self.event.get("color") or _styles.BLUE
         fs = self._font_size
         self.setStyleSheet(
             f"QFrame#agenda_row {{ background: transparent;"
@@ -127,7 +120,7 @@ class _DayHeader(QLabel):
         text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT
         border = _styles.D_GRAY_BORDER if dark else GRAY_BORDER
         is_today = self.date == datetime.date.today()
-        color = BLUE if is_today else text2
+        color = _styles.BLUE if is_today else text2
         self.setStyleSheet(
             f"QLabel#agenda_day_header {{ color: {color};"
             f" font-size: {self._font_size}px; font-weight: 700;"

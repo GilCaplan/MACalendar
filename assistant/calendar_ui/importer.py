@@ -25,7 +25,7 @@ import os
 import re
 import sqlite3
 
-from assistant.calendar_ui.styles import BLUE
+from assistant.calendar_ui import styles as _styles  # the accent, read when drawn
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ def _build_event_dict(raw: dict) -> dict | None:
         "location": location,
         "description": description,
         "attendees": "",
-        "color": BLUE,
+        "color": _styles.BLUE,
         "external_id": uid,
     }
 
@@ -262,7 +262,7 @@ def _read_calendar_cache_db(path: str) -> list[dict] | None:
                     "location": str(row["location"] or ""),
                     "description": str(row["description"] or ""),
                     "attendees": "",
-                    "color": BLUE,
+                    "color": _styles.BLUE,
                 })
             except Exception:
                 continue

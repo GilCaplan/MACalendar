@@ -43,7 +43,7 @@ from assistant.calendar_ui.event_dialog import EventDialog, repeat_rule_changed
 from assistant.calendar_ui.importer import import_events, parse_ics, scan_macos_calendar
 from assistant.calendar_ui.month_view import MonthView
 from assistant.calendar_ui.sidebar import Sidebar
-from assistant.calendar_ui.styles import BLUE, GRAY_BG, GRAY_BORDER, GRAY_DARK, GRAY_TEXT, get_app_style
+from assistant.calendar_ui.styles import GRAY_BG, GRAY_BORDER, GRAY_DARK, GRAY_TEXT, get_app_style
 from assistant.calendar_ui.undo import UndoManager
 from assistant.calendar_ui.week_view import WeekView
 from assistant.db import CalendarDB
@@ -170,7 +170,7 @@ class ToastLabel(QLabel):
         self.setStyleSheet(
             f"""
             QLabel {{
-                background-color: {BLUE};
+                background-color: {_styles.BLUE};
                 color: white;
                 border-radius: 6px;
                 padding: 8px 16px;

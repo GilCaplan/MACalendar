@@ -29,16 +29,7 @@ from assistant.calendar_ui import holy_times
 from assistant.calendar_ui import view_prefs as _vp
 from assistant.calendar_ui.month_view import HolidayBanner
 from assistant.calendar_ui.plain import plain, tip
-from assistant.calendar_ui.styles import (
-    BLUE,
-    BLUE_LIGHT,
-    GRAY_BORDER,
-    GRAY_DARK,
-    GRAY_TEXT,
-    TODAY_BG,
-    WEEKEND_BG,
-    WHITE,
-)
+from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WEEKEND_BG, WHITE
 from assistant.hebrew_calendar import enumerate_holidays, hebrew_day_label
 
 HOUR_HEIGHT = 48       # px per hour at full size (also the ceiling when compressing)
@@ -77,7 +68,7 @@ class TimeIndicatorOverlay(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        accent = QColor(BLUE)
+        accent = QColor(_styles.BLUE)
 
         # Soft glow halo behind the dot, for a less jarring, more
         # integrated feel against the event blocks it sits on top of.
@@ -125,7 +116,7 @@ class EventBlock(QLabel):
     def __init__(self, event: dict, font_size: int = 11, hour_height: int = HOUR_HEIGHT, parent=None):
         super().__init__(parent)
         self.event = event
-        self._color = event.get("color", BLUE)
+        self._color = event.get("color", _styles.BLUE)
         from assistant.calendar_ui.merged_db import done_prefix, owner_prefix  # display only
         self._title_raw = owner_prefix(event) + done_prefix(event) + event.get("title", "")
         self._title_html = _html.escape(self._title_raw)
@@ -419,7 +410,7 @@ class DayColumn(QWidget):
     def _apply_bg(self) -> None:
         dark = _styles._dark
         if self.is_today:
-            bg = _styles.D_BLUE_LIGHT if dark else BLUE_LIGHT
+            bg = _styles.D_BLUE_LIGHT if dark else _styles.BLUE_LIGHT
         elif self.is_weekend:
             bg = _styles.D_WEEKEND_BG if dark else WEEKEND_BG
         else:
@@ -633,7 +624,7 @@ class DayColumn(QWidget):
         # Right border
         painter.drawLine(self.width() - 1, 0, self.width() - 1, self.height())
         if self._drag_hover:
-            tint = QColor(BLUE)
+            tint = QColor(_styles.BLUE)
             tint.setAlpha(70)
             painter.fillRect(self.rect(), tint)
 
@@ -1000,7 +991,7 @@ class WeekView(QWidget):
             day_num.setAlignment(Qt.AlignmentFlag.AlignCenter)
             if is_today:
                 day_num.setStyleSheet(
-                    f"font-size: 22px; font-weight: 700; color: {TODAY_BG};"
+                    f"font-size: 22px; font-weight: 700; color: {_styles.TODAY_BG};"
                 )
             else:
                 day_num.setStyleSheet(f"font-size: 22px; font-weight: 300; color: {text_main};")
