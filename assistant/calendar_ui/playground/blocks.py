@@ -2070,14 +2070,44 @@ class DayMarks(BlockView):
         head = plain(str((got or {}).get("heading") or ""))
         head.setStyleSheet(f"color: {self.ctx.muted};")
         lay.addWidget(head)
+        # the same zoom as the reading itself (this computer's choice), here too
+        from PyQt6.QtGui import QFontInfo
+        from PyQt6.QtWidgets import QSlider
+        pair = next((b for b in self.ctx.tab.get("blocks") or [] if isinstance(b, dict)
+                     and b.get("type") == "text_pair" and b.get("id") == self.data.get("reads")), {})
+        base = QFontInfo(self.font()).pixelSize() or 14
+        zrow = QHBoxLayout()
+        zrow.addWidget(plain("Zoom", wrap=False))
+        zoom = QSlider(Qt.Orientation.Horizontal)
+        zoom.setObjectName("pg_day_zoom")
+        zoom.setRange(int(ZOOM_MIN * 100), int(ZOOM_MAX * 100))
+        zoom.setValue(int(reading_prefs()["zoom"] * 100))
+        zrow.addWidget(zoom, 1)
+        normal = QPushButton("Normal size")
+        normal.clicked.connect(lambda _=False: zoom.setValue(100))
+        zrow.addWidget(normal)
+        lay.addLayout(zrow)
         body = QWidget()
         bl = QVBoxLayout(body)
+        texts: list = []                        # (label, its side)
         for item in (got or {}).get("items") or []:
-            for text in (item.get("data") or {}).values():
+            for side, text in (item.get("data") or {}).items():
                 lab = plain(str(text or ""))
                 lab.setObjectName("pg_day_text")
                 lab.setAlignment(Qt.AlignmentFlag.AlignRight if _rtl(str(text or "")) else Qt.AlignmentFlag.AlignLeft)
                 bl.addWidget(lab)
+                texts.append((lab, side))
+
+        def sized(v: int):
+            prefs = {**reading_prefs(), "zoom": v / 100}
+            save_reading_prefs(prefs)
+            for lab, side in texts:          # zoomed, or normal on the side it does not apply to
+                on = prefs["zoom_on"] == "both" or not pair or \
+                    (prefs["zoom_on"] == "left") == (side == pair.get("left"))
+                lab.setStyleSheet(f"font-size: {round(base * (v / 100 if on else 1.0))}px;")
+        zoom.valueChanged.connect(sized)
+        sized(zoom.value())
+        self.day_zoom = zoom                    # tests reach the slider through this
         scroll = QScrollArea()
         scroll.setWidget(body)
         scroll.setWidgetResizable(True)
@@ -2544,7 +2574,8 @@ class Cards(BlockView):
             done = bool(item.get("completed"))
             t.setText("✓" if done else "○")
             t.setToolTip("Mark open" if done else "Tick done")
-            t.setStyleSheet(f"QToolButton {{ border: none; background: transparent; font-size: 20px; "
+            # big enough to hit at a glance (Gil, 2026-12-06: "make the circles bigger")
+            t.setStyleSheet(f"QToolButton {{ border: none; background: transparent; font-size: 30px; "
                             f"color: {_styles.BLUE}; padding: 0 4px; }}")
             t.clicked.connect(tick[2])
             line.addWidget(t)
@@ -2807,7 +2838,7 @@ class DetailDialog(QDialog):
                 t.setObjectName("pg_step_tick")
                 t.setText("✓" if ticked else "○")
                 t.setToolTip("Mark not done" if ticked else "Tick done")
-                t.setStyleSheet(flat + f" QToolButton {{ color: {_styles.BLUE}; font-size: 18px; }}")
+                t.setStyleSheet(flat + f" QToolButton {{ color: {_styles.BLUE}; font-size: 24px; }}")
                 t.clicked.connect(lambda _=False, rr=r: self._row_action(toggle, rr))
                 grid.addWidget(t, n, 0)
             name = plain(str(r.get("title") or ""))
