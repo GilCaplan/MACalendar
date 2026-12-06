@@ -629,7 +629,11 @@ Tasks / Timer / Coursework / Workout — the last three hideable in settings).
 **What:** Light/dark theme (startup setting + one-click toolbar toggle with
 toast), accent colour presets + custom picker applied live app-wide,
 per-view font sizes, compact density, and centered auto-fading toasts;
-theme-aware SVG icon tinting.
+theme-aware SVG icon tinting. The accent is read when a surface is drawn,
+never copied at import (`set_accent` rebinds the names, so a by-value import
+kept the old colour in the mini calendar, Month's today and Agenda's Today
+until a restart; `test_accent_applies_everywhere_qt.py` changes it and finds
+no surface left in the old one).
 **Where:** `calendar_ui/styles.py` (`set_accent`, palettes),
 `calendar_ui/icons.py` (rasterised per name/colour/size), settings popup in
 `window.py`; iOS `Theme.swift` + `AppSettings.swift`.

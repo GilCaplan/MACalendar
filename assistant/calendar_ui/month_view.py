@@ -23,17 +23,7 @@ from assistant.calendar_ui.plain import plain, tip
 
 logger = logging.getLogger(__name__)
 from assistant.calendar_ui import view_prefs as _vp
-from assistant.calendar_ui.styles import (
-    BLUE,
-    GRAY_BORDER,
-    GRAY_DARK,
-    GRAY_TEXT,
-    SELECTED_BG,
-    TODAY_BG,
-    TODAY_TEXT,
-    WEEKEND_BG,
-    WHITE,
-)
+from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WEEKEND_BG, WHITE
 from assistant.hebrew_calendar import enumerate_holidays, hebrew_day_label
 
 DAY_HEADERS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -111,7 +101,7 @@ class EventPill(QLabel):
         self.event = event
         self._font_size = font_size
         self._drag_start = None
-        self._color = event.get("color", BLUE)
+        self._color = event.get("color", _styles.BLUE)
         start = event.get("start_time", "")
         # "Dana · " on a row someone shared (display only — DEVQA Q65)
         from assistant.calendar_ui.merged_db import done_prefix, owner_prefix
@@ -458,7 +448,7 @@ class DayCell(QWidget):
         border_color = _styles.D_GRAY_BORDER if dark else GRAY_BORDER
 
         if self._selected and not self.is_today:
-            bg = _styles.D_BLUE_LIGHT if dark else SELECTED_BG
+            bg = _styles.D_BLUE_LIGHT if dark else _styles.SELECTED_BG
         elif self.date.weekday() in (1, 3, 5, 6):  # Tue, Thu, Sat, Sun → shaded stripe
             bg = _styles.D_WEEKEND_BG if dark else WEEKEND_BG
         else:
@@ -469,7 +459,7 @@ class DayCell(QWidget):
         # The whole day by its kind (TASKS 78), over the stripe, under the pills.
         day_tint.paint(painter, self.rect(), getattr(self, "_day_tint", ""), dark)
         if self._drag_hover:
-            tint = QColor(BLUE)
+            tint = QColor(_styles.BLUE)
             tint.setAlpha(70)
             painter.fillRect(self.rect(), tint)
         painter.setPen(QPen(QColor(border_color)))
@@ -504,8 +494,8 @@ class DayNumberLabel(QLabel):
         if self.is_today:
             self.setStyleSheet(f"""
                 QLabel {{
-                    background-color: {TODAY_BG};
-                    color: {TODAY_TEXT};
+                    background-color: {_styles.TODAY_BG};
+                    color: {_styles.TODAY_TEXT};
                     border-radius: 13px;
                     font-size: {self._font_size}px;
                     font-weight: 700;
@@ -515,8 +505,8 @@ class DayNumberLabel(QLabel):
             self.setStyleSheet(f"""
                 QLabel {{
                     background: transparent;
-                    border: 2px solid {BLUE};
-                    color: {BLUE};
+                    border: 2px solid {_styles.BLUE};
+                    color: {_styles.BLUE};
                     border-radius: 13px;
                     font-size: {self._font_size}px;
                     font-weight: 600;

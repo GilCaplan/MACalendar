@@ -750,8 +750,10 @@ class CircleDrawing(QLabel):
         if self.drawing and len(self.points) > 1:
             p = QPainter(pm)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor("#f5a623"), 3))
-            p.setBrush(QColor(245, 166, 35, 40))
+            ring = QColor(_styles.BLUE)                 # the accent chosen in Settings
+            p.setPen(QPen(ring, 3))
+            ring.setAlpha(40)
+            p.setBrush(ring)
             p.drawPolygon(QPolygonF([QPointF(x * pm.width(), y * pm.height()) for x, y in self.points]))
             p.end()
         self.setPixmap(pm)

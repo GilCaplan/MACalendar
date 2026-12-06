@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
 )
 
 import assistant.calendar_ui.styles as _styles
-from assistant.calendar_ui.styles import BLUE, GRAY_BG, GRAY_BORDER, ON_ACCENT
+from assistant.calendar_ui.styles import GRAY_BG, GRAY_BORDER
 
 
 class MiniCalendar(QWidget):
@@ -204,7 +204,7 @@ class MiniCalendar(QWidget):
         self._cal.setHeaderTextFormat(head)
         for day in (Qt.DayOfWeek.Saturday, Qt.DayOfWeek.Sunday):
             wk = QTextCharFormat()
-            wk.setForeground(_QColor(text2 if day == Qt.DayOfWeek.Sunday else BLUE))
+            wk.setForeground(_QColor(text2 if day == Qt.DayOfWeek.Sunday else _styles.BLUE))
             self._cal.setWeekdayTextFormat(day, wk)
         self._cal.setStyleSheet(f"""
             QCalendarWidget {{
@@ -221,8 +221,8 @@ class MiniCalendar(QWidget):
                 font-size: 11px;
                 background-color: {bg};
                 color: {text};
-                selection-background-color: {BLUE};
-                selection-color: {ON_ACCENT};
+                selection-background-color: {_styles.BLUE};
+                selection-color: {_styles.ON_ACCENT};
             }}
         """)
 

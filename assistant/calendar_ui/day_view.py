@@ -29,13 +29,7 @@ from assistant.calendar_ui import holy_times
 from assistant.calendar_ui import view_prefs as _vp
 from assistant.calendar_ui.month_view import HolidayBanner
 from assistant.calendar_ui.plain import plain, tip
-from assistant.calendar_ui.styles import (
-    BLUE,
-    GRAY_BORDER,
-    GRAY_DARK,
-    GRAY_TEXT,
-    WHITE,
-)
+from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WHITE
 from assistant.hebrew_calendar import enumerate_holidays
 
 HOUR_HEIGHT = 60       # px per hour at full size (also the ceiling when compressing)
@@ -57,7 +51,7 @@ class EventBlock(QLabel):
 
     def __init__(self, event: dict, parent=None):
         super().__init__(parent)
-        color = event.get("color", BLUE)
+        color = event.get("color", _styles.BLUE)
         start = event.get("start_time", "")
         end = event.get("end_time", "")
         location = event.get("location") or ""
@@ -283,7 +277,7 @@ class TimeIndicatorOverlay(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        accent = QColor(BLUE)
+        accent = QColor(_styles.BLUE)
 
         # Soft glow halo behind the dot, for a less jarring, more
         # integrated feel against the event blocks it sits on top of.
@@ -418,7 +412,7 @@ class DayTimeline(QWidget):
             block = EventBlock(ev, self)
             block._font_size = fs
             block._hour_height = self.hour_height
-            block._color = ev.get("color", BLUE)
+            block._color = ev.get("color", _styles.BLUE)
             block._apply_block_style()
             block._col_x = x
             block._col_w = w
@@ -586,7 +580,7 @@ class DayTimeline(QWidget):
             painter.drawLine(0, y, self.width(), y)
 
         if self._drag_hover:
-            tint = QColor(BLUE)
+            tint = QColor(_styles.BLUE)
             tint.setAlpha(70)
             painter.fillRect(self.rect(), tint)
 

@@ -25,7 +25,7 @@ from PyQt6.QtWidgets import (
 import assistant.calendar_ui.styles as _styles
 from assistant.calendar_ui import icons
 from assistant.calendar_ui.dialog_utils import install_enter_confirms
-from assistant.calendar_ui.styles import BLUE, EVENT_COLORS, GRAY_TEXT
+from assistant.calendar_ui.styles import EVENT_COLORS, GRAY_TEXT
 
 # The Repeat combo's rows, in order. The product's four cadences (CLAUDE.md,
 # "Recurring events") — offering a fifth would promise what the db can't keep.
@@ -154,7 +154,7 @@ class EventDialog(QDialog):
         # So the displayed colour and the reported one are separate: `_picked`
         # stays False until the user actually clicks a swatch, and `""` — an
         # auto marker — is what goes to the server until they do.
-        self._selected_color = (event or {}).get("color", BLUE)
+        self._selected_color = (event or {}).get("color", _styles.BLUE)
         self._picked = bool((event or {}).get("color"))
         self._default_time = default_time
         self.event_data: dict | None = None
