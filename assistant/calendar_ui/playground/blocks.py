@@ -2133,7 +2133,7 @@ def round_tick(t, done: bool, size: int) -> None:
     t.setAccessibleName("Done" if done else "Not done")
     t.setFixedSize(size, size)
     ring = "#34c759" if done else _styles.BLUE
-    fill = ring if done else "transparent"
+    fill = ring if done else _soft(_styles.BLUE, 0.22)   # open: a faded accent, like the card behind it
     t.setStyleSheet(f"QToolButton {{ border: 2px solid {ring}; border-radius: {size // 2}px; background: {fill}; "
                     f"color: white; font-size: {size // 2 + 2}px; font-weight: 700; padding: 0; }}")
 
