@@ -2607,7 +2607,9 @@ class Cards(BlockView):
         each saying what it does when the pointer rests on it."""
         from PyQt6.QtWidgets import QMenu, QToolButton
         tb = QToolButton()
-        tb.setText(text + "  ▾")                # the arrow is text: Qt's own sat in the corner
+        # a worded More gets its arrow as text (Qt's own sat in the corner); a
+        # task row's "⋯" is its own sign and takes none
+        tb.setText(text if text == "⋯" else text + "  ▾")
         tb.setObjectName("pg_card_more")
         tb.setMinimumSize(64, 34)
         tb.setStyleSheet("QToolButton { font-weight: 600; padding: 4px 12px; }"
