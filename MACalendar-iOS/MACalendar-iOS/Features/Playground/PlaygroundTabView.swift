@@ -42,6 +42,23 @@ struct PlaygroundTabView: View {
     }
 
     /// A tab long enough to want a way back up: a text to read, or ten blocks or more.
+    /// Mark as read at the foot of a reading: the day its section is for (the
+    /// reading's day, turning over at its hour) and whether it is marked already;
+    /// nil when the tab has no marks for a reading or nothing to read today.
+    /// The panel's `_mark_read_button` says the same on the computer.
+    static func footMark(_ tab: PlayValue, _ data: PlayValue)
+        -> (day: String, field: String, set: String, done: Bool, row: String)? {
+        guard let spec = tab["blocks"].array.first(where: {
+            $0["type"].string == "day_marks" && !$0["reads"].string.isEmpty
+        }) else { return nil }
+        let text = data[spec["reads"].string], marks = data[spec["id"].string]
+        let day = text["day"].string.isEmpty ? marks["today"].string : text["day"].string
+        guard !text["items"].array.isEmpty, !day.isEmpty else { return nil }
+        let got = marks["days"].array.first { $0["date"].string == day }
+        let done = got?["done"].bool ?? false, row = got?["row"].string ?? ""
+        return (day, spec["field"].string, spec["set"].string, done && !row.isEmpty, row)
+    }
+
     static func isLong(_ tab: PlayValue) -> Bool {
         let blocks = tab["blocks"].array
         return blocks.count >= 10 || blocks.contains { $0["type"].string == "text_pair" }
@@ -124,16 +141,38 @@ struct PlaygroundTabView: View {
                         }
                     }
                     // A long tab (a day's reading) ends with the way back up
+                    // and, beside it, the day's reading marked read (Gil, 2026-12-06)
                     if Self.isLong(tab) && contentHeight > viewportHeight * 1.3 {
-                        Button {
-                            withAnimation { proxy.scrollTo("pg-top", anchor: .top) }
-                        } label: {
-                            Label("Back to top", systemImage: "arrow.up.to.line")
-                                .frame(maxWidth: .infinity)
+                        HStack(spacing: 10) {
+                            Button {
+                                withAnimation { proxy.scrollTo("pg-top", anchor: .top) }
+                            } label: {
+                                Label("Back to top", systemImage: "arrow.up.to.line")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("pg-back-to-top")
+                            if let m = Self.footMark(tab, data) {
+                                Button {
+                                    Task {
+                                        if m.done {
+                                            await store.act(tab: name, action: "rows.delete", values: [:],
+                                                            rowId: m.row, recordSet: m.set, api: api)
+                                        } else {
+                                            await store.act(tab: name, action: "rows.add", values: [m.field: m.day],
+                                                            rowId: nil, recordSet: m.set, api: api)
+                                        }
+                                    }
+                                } label: {
+                                    Label(m.done ? "Unmark" : "Mark as read",
+                                          systemImage: m.done ? "arrow.uturn.backward" : "checkmark")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("pg-foot-mark-read")
+                            }
                         }
-                        .buttonStyle(.bordered)
                         .padding(.top, 8)
-                        .accessibilityIdentifier("pg-back-to-top")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
