@@ -463,6 +463,19 @@ class ListBlock(_Block):
     show: list[str] = []                 # which fields a row shows, in order
     actions: list[str] = []              # per-row actions: rows.update, rows.delete, todo.toggle
     limit: int = 100
+    #: a search box over the rows' shown text (every word must appear; the
+    #: closest matches first: `playground/listquery.py`, the phone's copy beside it)
+    search: bool = False
+    #: a choice field of the rows to narrow them by (All, or one of its choices)
+    filter: str = ""
+    #: when above 0, "Show [k]" with k starting here: the top k after search and filter
+    top: int = 0
+
+    def check(self, types: dict[str, str]) -> None:
+        if (self.search or self.filter or self.top) and self.source != "rows":
+            raise ValueError("search, filter and top work on a tab's own rows")
+        if self.filter:
+            _needs(types, self.filter, ("choice",), "a list's filter")
 
     @field_validator("source")
     @classmethod
@@ -484,12 +497,20 @@ class ListBlock(_Block):
     def _l(cls, v):
         return max(1, min(int(v), 500))
 
+    @field_validator("top")
+    @classmethod
+    def _t(cls, v):
+        return max(0, min(int(v), 500))
+
 
 class Form(_Block):
     type: Literal["form"]
     action: str = "rows.add"
     fields: list[str] = []               # keys of the tab's fields; [] = all of them
     submit: str = "Add"
+    #: the id of a daily_line block of this tab: the form's input for that
+    #: block's group starts on the group picked there (and follows it)
+    follow: str = ""
 
     @field_validator("action")
     @classmethod
@@ -1089,8 +1110,15 @@ class DailyLine(_Block):
     group: str = ""
     drafts: str = ""
     about: str = ""
+    #: the hint in Suggest's request box, in the tab's own words ("" = a plain one)
+    hint: str = ""
     #: the hour a new day's line arrives (0 = midnight)
     turnover: int = 0
+
+    @field_validator("hint")
+    @classmethod
+    def _h(cls, v):
+        return _line(v, 80)
 
     @field_validator("about")
     @classmethod
@@ -1389,6 +1417,10 @@ class TabSpec(BaseModel):
         b.check(types)
         if isinstance(b, PeriodGrid):
             self._check_grid(b, types)
+        if isinstance(b, Form) and b.follow:
+            d = next((x for x in self.blocks if isinstance(x, DailyLine) and x.id == b.follow), None)
+            if d is None or not d.group or d.set != b.set:
+                raise ValueError("follow names a daily line of the same records that has a group")
         if isinstance(b, DailyLine) and b.drafts:
             if b.drafts not in self.sets or b.drafts == b.set:
                 raise ValueError("drafts names another record set of this tab")

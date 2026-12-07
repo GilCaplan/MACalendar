@@ -331,7 +331,8 @@ def _form(db, spec, b) -> dict:
     """An app add action's inputs (spec.ADD_INPUTS), each pick with its options
     (id and title) read from its source. A tab's own record form reads nothing."""
     if b.action not in ADD_INPUTS:
-        return {}
+        d = next((x for x in spec.blocks if x.type == "daily_line" and b.follow and x.id == b.follow), None)
+        return {"follow_field": d.group, "follow_block": d.id} if d else {}
     return {"inputs": _inputs(db, spec, b.action)}
 
 

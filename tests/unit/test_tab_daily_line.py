@@ -336,3 +336,37 @@ def test_the_phone_declares_what_its_daily_line_reads():
         assert f"@State private var {name}" in body, name
     assert "@State private var moreOpen" not in swift[swift.index("struct PlayPeriodGrid"):start]
     assert 'accessibilityIdentifier("pg-daily-short")' in body and "pick.isNull" in body
+
+
+def test_follow_ups_are_written_once_a_day_for_the_line_showing(client, monkeypatch):
+    calls = []
+
+    def model(about, line, count):
+        calls.append(line)
+        return ["what got you into it", "Who taught you?", "What would you change about it?", "a fourth"]
+    monkeypatch.setattr(daily_line, "_ask_follow_ups", model)
+    pick = _view(client)["picks"]["food"]
+    code, got = _q(client, {"do": "followups", "id": pick["id"]})
+    assert code == 200 and calls == [pick["text"]]
+    assert got["follow"][pick["id"]] == ["What got you into it?", "Who taught you?", "What would you change about it?"]
+    _q(client, {"do": "followups", "id": pick["id"]})                # the day's are shown again, not rewritten
+    assert len(calls) == 1 and _view(client)["follow"][pick["id"]][1] == "Who taught you?"
+    assert _q(client, {"do": "followups", "id": "r-nope"})[0] == 400
+
+
+def test_the_tab_words_its_own_hint():
+    from assistant.playground.spec import TabSpec
+    t = TabSpec.model_validate({**TAB, "blocks": [{**TAB["blocks"][0], "hint": "Who with, or what for?"}]})
+    assert t.blocks[0].hint == "Who with, or what for?"
+
+
+def test_a_form_follows_a_daily_line_only_of_its_own_records(fresh_calendar):
+    from assistant.playground.spec import TabSpec
+    form = {"type": "form", "id": "add", "action": "rows.add", "fields": ["line", "kind"], "follow": "today"}
+    TabSpec.model_validate({**TAB, "blocks": [*TAB["blocks"], form]})
+    with pytest.raises(ValidationError, match="follow names a daily line"):
+        TabSpec.model_validate({**TAB, "blocks": [*TAB["blocks"], {**form, "follow": "nope"}]})
+    from assistant.api.server import create_app
+    c = create_app().test_client()
+    c.put("/tabs/openers", json={**TAB, "blocks": [*TAB["blocks"], form]})
+    assert c.get("/tabs/openers/view").get_json()["data"]["add"] == {"follow_field": "kind", "follow_block": "today"}

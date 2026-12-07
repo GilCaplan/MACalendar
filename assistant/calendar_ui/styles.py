@@ -472,7 +472,7 @@ QLabel#day_header {{
 QDialog {{
     background-color: {bg};
 }}
-QLineEdit, QTextEdit, QDateEdit, QTimeEdit, QComboBox {{
+QLineEdit, QTextEdit, QDateEdit, QTimeEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background-color: {surface};
     border: 1px solid {border};
     border-radius: {RADIUS_SM}px;
@@ -480,7 +480,11 @@ QLineEdit, QTextEdit, QDateEdit, QTimeEdit, QComboBox {{
     font-size: 13px;
     color: {text};
 }}
-QLineEdit:focus, QTextEdit:focus, QDateEdit:focus, QTimeEdit:focus {{
+/* a number box framed like the others (in dark it had no edge at all); room for its arrows */
+QSpinBox, QDoubleSpinBox {{
+    padding: 4px 4px 4px 8px;
+}}
+QLineEdit:focus, QTextEdit:focus, QDateEdit:focus, QTimeEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
     border: 1px solid {acc};
 }}
 QLineEdit#title_input {{
