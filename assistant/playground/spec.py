@@ -166,7 +166,7 @@ ITEM_FIELDS: dict[str, dict] = {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
     # a built-in list keeps its own nature: Today and General stay dated, Ideas undated
     "todo_lists": {"save": "todo_list.update", "fields": {
-        "title": ("text", "Name", ()), "surprise": ("bool", "Offer Surprise me", ()),
+        "title": ("text", "Name", ()), "surprise": ("bool", "Surprise me button (picks a random task)", ()),
         "dated": ("bool", "Tasks can have due dates (your own lists)", ())}},
 }
 #: an item's DETAIL lists a card may open (read only), per source: name ->
@@ -281,7 +281,7 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "tag.create": (("title", "text", "Tag"),),
     # a person's own to-do list (Gil, 2026-12-06: "allow user to add lists")
     "todo_list.create": (("title", "text", "Name"), ("dated", "bool", "Tasks can have due dates"),
-                         ("surprise", "bool", "Offer Surprise me")),
+                         ("surprise", "bool", "Surprise me button (picks a random task)")),
     "course.create": (("title", "text", "Course"), ("number", "text", "Number")),
     "assignment.create": (("title", "text", "Assignment"), ("course_id", "pick:courses", "Course"),
                           ("due_date", "date", "Due")),

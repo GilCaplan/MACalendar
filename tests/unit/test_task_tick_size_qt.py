@@ -59,11 +59,11 @@ def test_the_slider_redraws_every_circle_and_is_kept(qapp, fresh_calendar):
     slider.setValue(140)
     assert {b.width() for b in ticks()} == {round(26 * 1.4)}              # live, every row
     assert float(QSettings("MACalendar", "tasks").value("tick_scale")) == 1.4
-    slider.setValue(60)
-    assert {b.width() for b in ticks()} == {round(26 * 0.6)}
+    slider.setValue(35)                                                 # the smallest is a lot smaller
+    assert {b.width() for b in ticks()} == {round(26 * 0.35)}
     p.reload()                                                          # a redraw keeps the size
     qapp.processEvents()
-    assert {b.width() for b in ticks()} == {round(26 * 0.6)}
+    assert {b.width() for b in ticks()} == {round(26 * 0.35)}
     QSettings("MACalendar", "tasks").remove("tick_scale")
 
 
@@ -71,3 +71,16 @@ def test_the_phone_scales_its_ticks_too():
     src = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
     assert '"tick_size": { AnyView(PlayTickSize(ctx: $0)) }' in src
     assert src.count(".modifier(TickSized(base:") == 3 and '@AppStorage("taskTickScale")' in src
+
+
+def test_the_phone_ticks_are_centred_one_size_and_go_small():
+    """Gil, 2026-12-07: "the smallest number, the size should be a lot smaller ...
+    have it centered, not move to the top"."""
+    src = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
+    assert src.count(".modifier(TickSized(base: 20))") == 3            # one size on every task row
+    assert "static let range: ClosedRange<Double> = 0.35...1.4" in src
+    row = src[src.index("private func compactRow"):]
+    row = row[:row.index("VStack(alignment: .leading")]
+    assert "HStack(alignment: .center" in row and "alignment: .top" not in row
+    from assistant.calendar_ui.playground import blocks
+    assert blocks.TICK_MIN == 0.35

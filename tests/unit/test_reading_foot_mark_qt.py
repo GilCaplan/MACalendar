@@ -136,4 +136,5 @@ def test_the_task_ticks_are_big_enough_to_hit():
     assert "round_tick(t, done, 26)" in src and "round_tick(t, ticked, 22)" in src
     swift = (pathlib.Path(__file__).resolve().parents[2]
              / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
-    assert '"circle")\n                        .modifier(TickSized(base: 28)).foregroundColor' in swift   # sized by the slider since
+    # 2026-12-07 "a lot smaller ... centered": one base on every row, the slider sizes it
+    assert '"circle")\n                        .modifier(TickSized(base: 20)).foregroundColor' in swift

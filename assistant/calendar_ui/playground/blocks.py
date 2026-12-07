@@ -2297,7 +2297,7 @@ class DayMarks(BlockView):
 
 
 #: the task circle size, a share of the drawn default (this device's, like a reading's zoom)
-TICK_MIN, TICK_MAX, TICK_DEFAULT = 0.6, 1.4, 0.8
+TICK_MIN, TICK_MAX, TICK_DEFAULT = 0.35, 1.4, 0.8
 
 
 def tick_scale() -> float:
@@ -2317,7 +2317,7 @@ def round_tick(t, done: bool, size: int) -> None:
     draws it."""
     t.setProperty("tick_base", size)          # redrawn at a new size by the slider
     t.setProperty("tick_done", done)
-    size = max(12, round(size * tick_scale()))
+    size = max(8, round(size * tick_scale()))
     t.setText("✓" if done else "")
     t.setAccessibleName("Done" if done else "Not done")
     t.setFixedSize(size, size)
