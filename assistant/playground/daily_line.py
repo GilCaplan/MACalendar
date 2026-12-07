@@ -30,6 +30,8 @@ from assistant.db.playground import set_key
 MAX_SUGGEST = 20
 #: a line is one sentence, a short one
 MAX_LINE = 200
+#: what a person may type to steer one Suggest
+REQUEST_MAX = 200
 #: the group that means "from every group"
 ANY = ""
 _PICKS = "_daily"
@@ -126,31 +128,96 @@ def _clean(text) -> str:
     return " ".join(str(text or "").split())[:MAX_LINE].strip()
 
 
-def suggest(db, spec, b, group: str, count: int, ask=None) -> dict:
-    """Ask the model for `count` new lines for `group` (Any: each in one of the
-    groups) and keep them as drafts. A line the lists already hold, as a line
-    or a draft, is dropped. `ask` is the model call, swapped in tests."""
+_ASKS = ("what", "which", "who", "where", "when", "why", "how", "is", "are", "do", "did", "does", "would",
+         "could", "have", "has", "if", "can", "should", "sea", "sweet")
+
+
+def tidy(text: str) -> str:
+    """A drafted line as the list writes them: a capital first, quotes off,
+    and an end mark: a question gets "?", anything else "."."""
+    t = _clean(text).strip("\"'\u201c\u201d ")
+    if not t:
+        return ""
+    t = t[0].upper() + t[1:]
+    if t[-1] not in ".?!":
+        first = t.split()[0].lower().strip(",")
+        t += "?" if first in _ASKS or first.startswith(("what", "who")) else "."
+    return t
+
+
+#: a drafted line this close to one already there (0..1) is the same line said again
+SAME = 0.8
+#: the most rounds Suggest asks the model before settling for fewer
+ROUNDS = 3
+#: seconds after which no further round starts
+ROUND_BUDGET = 25
+_STOP = frozenset("a an the and or but to of in on at for with you your yours they them their it is are was "
+                  "what whats what's do did does would could if ask then that this about".split())
+
+
+def _words(text: str) -> set[str]:
+    import re
+    return {w for w in re.findall(r"[a-z0-9']+", text.lower()) if w not in _STOP}
+
+
+def similarity(a: str, b: str) -> float:
+    """How alike two lines are (0..1): the largest of their spelling's overlap,
+    their content words' overlap, and how much of the shorter one's words the
+    longer holds, so a reworded copy scores high too."""
+    import difflib
+    spelt = difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio()
+    wa, wb = _words(a), _words(b)
+    shared = len(wa & wb) / len(wa | wb) if wa and wb else 0.0
+    # a short line said again inside a longer one: all of its words are there
+    inside = 0.9 * len(wa & wb) / min(len(wa), len(wb)) if min(len(wa), len(wb)) >= 3 else 0.0
+    return max(spelt, shared, inside)
+
+
+def _closest(text: str, others: list[str]) -> float:
+    return max((similarity(text, o) for o in others), default=0.0)
+
+
+def suggest(db, spec, b, group: str, count: int, request: str = "", ask=None) -> dict:
+    """Ask the model for new lines for `group` (Any: each in one of the groups)
+    and keep exactly `count` of them as drafts when it can: it is asked for
+    more than that, a line too like one already there (a line or a draft) or
+    one just picked is dropped, the rest go most-different first, and it is
+    asked again (up to ROUNDS) when too few were left. `request` is what the
+    person typed for this time. `ask` is the model call, swapped in tests."""
     if not b.drafts:
         raise ValueError("this block has no drafts set to suggest into")
     gs = groups(spec, b)
     if group != ANY and group not in gs:
         raise ValueError("that is not one of this block's groups")
     count = max(1, min(int(count), MAX_SUGGEST))
-    have = _lines(db, spec, b, b.set) + _lines(db, spec, b, b.drafts)
-    seen = {x["text"].lower() for x in have}
-    got = (ask or _ask_model)(b.about, group, gs, count, [x["text"] for x in _in(have, group)][:40])
-    added = 0
-    for item in got:
-        text, g = _clean(item.get("text")), str(item.get("group") or group)
-        if not text or text.lower() in seen or (gs and g not in gs):
-            continue
-        seen.add(text.lower())
-        data = {b.text: text, **({b.group: g} if b.group else {})}
-        db.add_tab_row(set_key(spec.name, b.drafts), data)
-        added += 1
-        if added >= count:
+    request = _clean(request)[:REQUEST_MAX]
+    have = [x["text"] for x in _lines(db, spec, b, b.set) + _lines(db, spec, b, b.drafts)]
+    examples = [x["text"] for x in _in(_lines(db, spec, b, b.set), group)]
+    random.shuffle(examples)
+    kept: list[dict] = []
+    import time
+    began = time.monotonic()
+    for _ in range(ROUNDS):
+        if kept and time.monotonic() - began > ROUND_BUDGET:   # the screen waits 60s; keep what there is
             break
-    return {**view(db, spec, b), "added": added}
+        want = count - len(kept)
+        got = (ask or _ask_model)(b.about, group, gs, min(2 * want + 2, 2 * MAX_SUGGEST),
+                                  examples[:30], request)
+        scored = []
+        for item in got:
+            text, g = tidy(item.get("text")), str(item.get("group") or group)
+            if not text or (gs and g not in gs):
+                continue
+            near = _closest(text, have + [k["text"] for k in kept] + [t for t, _g, _s in scored])
+            if near < SAME:
+                scored.append((text, g, near))
+        scored.sort(key=lambda x: x[2])                # the most different first
+        kept += [{"text": t, "group": g} for t, g, _s in scored[:want]]
+        if len(kept) >= count:
+            break
+    for k in kept:
+        db.add_tab_row(set_key(spec.name, b.drafts), {b.text: k["text"], **({b.group: k["group"]} if b.group else {})})
+    return {**view(db, spec, b), "added": len(kept), "asked": count}
 
 
 def answer(db, spec, b, ids, accept: bool) -> dict:
@@ -180,7 +247,8 @@ def act(db, spec, b, body: dict) -> dict:
         return shuffle(db, spec, b, group)
     if do == "suggest":
         n = body.get("count")
-        return suggest(db, spec, b, group, n if isinstance(n, int) and not isinstance(n, bool) else 5)
+        return suggest(db, spec, b, group, n if isinstance(n, int) and not isinstance(n, bool) else 5,
+                       request=str(body.get("prompt") or ""))
     if do in ("accept", "reject"):
         return answer(db, spec, b, body.get("ids"), do == "accept")
     if do:
@@ -188,35 +256,46 @@ def act(db, spec, b, body: dict) -> dict:
     return view(db, spec, b)
 
 
-_SYSTEM = ("You write short lines for a person's list. What the list is for: {about}\n"
-           "Write {count} NEW lines. Each is one sentence under 120 characters, concrete and "
-           "different from the others and from the examples. {groups}"
-           "Answer only with the JSON asked for.")
+_SYSTEM = (
+    "You write short lines for a person's list. What the list is for, in the person's own brief:\n"
+    "<<<BRIEF\n{about}\nBRIEF>>>\n"
+    "Write {count} NEW lines. {genres}\n"
+    "How to write them:\n"
+    "- plain, natural everyday English, the way a friend would say it; no quotes, numbering or emoji\n"
+    "- one line each, under 120 characters\n"
+    "- vary the form and the topic: do not start two lines the same way, and do not reword the examples\n"
+    "- warm and respectful: nothing manipulative, prying, embarrassing, sexual or demeaning\n"
+    "Answer only with the JSON asked for.")
 
 
-def _ask_model(about: str, group: str, groups_: list[str], count: int, examples: list[str]) -> list[dict]:
+def _ask_model(about: str, group: str, groups_: list[str], count: int, examples: list[str],
+               request: str = "") -> list[dict]:
     from assistant import model_protocol
     from assistant.config import load_config
     if os.environ.get("MACALENDAR_LLM_DISABLED") == "1":
         raise RuntimeError("model calls are switched off")
     item = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
     if groups_ and group == ANY:
-        item["properties"]["group"] = {"type": "string", "enum": groups_}
+        # a new order every time, so the first genre named is not the one it favours
+        order = random.sample(groups_, len(groups_))
+        item["properties"]["group"] = {"type": "string", "enum": order}
         item["required"].append("group")
-        say = f"Give each line one of these genres: {', '.join(groups_)}. "
+        said = ", ".join(order[:-1]) + (" or " + order[-1] if len(order) > 1 else order[0])
+        genres = f"Each line belongs to one of these genres, and says which: {said}. Spread them across the genres."
     else:
-        say = f"Every line is in the genre: {group}. " if group else ""
+        genres = f"Every line is in the genre: {group}." if group else ""
     schema = {"type": "object", "properties": {"lines": {"type": "array", "items": item,
                                                          "maxItems": count}}, "required": ["lines"]}
     cfg = load_config()
     shown = "\n".join(f"- {e}" for e in examples) or "(none yet)"
+    ask = f"\nWhat they asked for this time (follow it within the brief):\n<<<ASK\n{request}\nASK>>>" if request else ""
     payload = {
         "model": cfg.ollama.model, "stream": False, "format": schema,
         "options": {"temperature": 0.9, **model_protocol.seed_options()},
         "messages": [
             {"role": "system", "content": _SYSTEM.format(about=about or "conversation starters",
-                                                         count=count, groups=say)},
-            {"role": "user", "content": f"Examples already on the list:\n{shown}"},
+                                                         count=count, genres=genres)},
+            {"role": "user", "content": f"Lines already on the list (write different ones):\n{shown}{ask}"},
         ],
     }
     resp = model_protocol.route_post("/api/chat", payload, 50, cfg.ollama.base_url)

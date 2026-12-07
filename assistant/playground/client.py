@@ -456,6 +456,8 @@ def request_for(tab: str, action: str, values: dict | None = None,
         body = {"do": str(values.get("do") or "")[:10], "group": str(values.get("group") or "")[:60]}
         if isinstance(values.get("count"), int):
             body["count"] = values["count"]
+        if str(values.get("prompt") or "").strip():
+            body["prompt"] = " ".join(str(values["prompt"]).split())[:200]
         ids = values.get("ids")
         if ids == "all" or isinstance(ids, list):
             body["ids"] = ids if ids == "all" else [str(i)[:64] for i in ids[:200]]
