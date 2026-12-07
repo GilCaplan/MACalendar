@@ -39,6 +39,12 @@ REQUEST_MAX = 200
 #: the group that means "from every group"
 ANY = ""
 _PICKS = "_daily"
+#: the follow-ups written for a day's line, kept for that day (a hidden set too)
+_FOLLOW = "_follow"
+#: how many follow-ups one press writes
+FOLLOW_UPS = 3
+#: Suggest's request hint when the tab gives none
+HINT = "What kind? e.g. a first date"
 log = logging.getLogger(__name__)
 
 
@@ -148,7 +154,8 @@ def view(db, spec, b, now: datetime.datetime | None = None) -> dict:
             else _worked_out([x for x in pool if x["id"] not in new] or pool, day, b.id, g)
     return {"day": day, "groups": groups(spec, b), "picks": picks, "counts": counts,
             "drafts": _lines(db, spec, b, b.drafts) if b.drafts else [],
-            "suggest": bool(b.drafts), "max_suggest": MAX_SUGGEST}
+            "suggest": bool(b.drafts), "max_suggest": MAX_SUGGEST, "hint": b.hint or HINT,
+            "follow": _follow_ups(db, spec, b, day, picks)}
 
 
 def shuffle(db, spec, b, group: str, now: datetime.datetime | None = None, rng=random) -> dict:
@@ -362,6 +369,40 @@ def remove(db, spec, b, row_id: str) -> dict:
     return view(db, spec, b)
 
 
+def _follow_ups(db, spec, b, day: str, picks: dict) -> dict[str, list[str]]:
+    """line id -> its follow-ups written today, for the lines showing today."""
+    showing = {p["id"] for p in picks.values()}
+    out = {}
+    for r in db.tab_rows(set_key(spec.name, _FOLLOW), limit=5000):
+        d = r["data"]
+        if d.get("block") == b.id and d.get("day") == day and d.get("line") in showing:
+            out[d["line"]] = [str(x) for x in d.get("items") or []]
+    return out
+
+
+def follow_up(db, spec, b, line_id: str, ask=None, now: datetime.datetime | None = None) -> dict:
+    """Write FOLLOW_UPS follow-up questions for one of today's lines, once a
+    day: asked again, the day's are shown. Follow-ups are what keep the talk
+    going after the first answer (Huang et al. 2017: follow-up questions are
+    the ones that make people like the asker)."""
+    day = day_of(b, now)
+    line = next((x for x in _lines(db, spec, b, b.set) if x["id"] == str(line_id)), None)
+    if line is None:
+        raise ValueError("no such line")
+    key = set_key(spec.name, _FOLLOW)
+    rows = db.tab_rows(key, limit=5000)
+    if not any(r["data"].get("block") == b.id and r["data"].get("day") == day and r["data"].get("line") == line["id"]
+               for r in rows):
+        got = [tidy(x) for x in (ask or _ask_follow_ups)(b.about, line["text"], FOLLOW_UPS)]
+        got = [x for x in got if x][:FOLLOW_UPS]
+        if got:
+            db.add_tab_row(key, {"block": b.id, "day": day, "line": line["id"], "items": got})
+        for r in rows:                                   # yesterday's are spent
+            if r["data"].get("block") == b.id and r["data"].get("day") != day:
+                db.delete_tab_row(key, r["id"])
+    return view(db, spec, b, now)
+
+
 def act(db, spec, b, body: dict) -> dict:
     """The block's query: nothing (read again), or `do` one of shuffle,
     suggest, accept, reject, edit (a line or, with set "drafts", a draft) and
@@ -381,8 +422,10 @@ def act(db, spec, b, body: dict) -> dict:
                     drafts=body.get("set") == "drafts")
     if do == "remove":
         return remove(db, spec, b, str(body.get("id") or ""))
+    if do == "followups":
+        return follow_up(db, spec, b, str(body.get("id") or ""))
     if do:
-        raise ValueError("do is one of: shuffle, suggest, accept, reject, edit, remove")
+        raise ValueError("do is one of: shuffle, suggest, accept, reject, edit, remove, followups")
     return view(db, spec, b)
 
 
@@ -466,3 +509,37 @@ def _ask_model(about: str, group: str, groups_: list[str], count: int, examples:
         return [{"text": t, "group": group} for t in out["lines"] if isinstance(t, str)]
     return [{"text": t, "group": g} for g, ts in out.items() if g in groups_ and isinstance(ts, list)
             for t in ts if isinstance(t, str)]
+
+
+_FOLLOW_SYSTEM = (
+    "You help a person keep a conversation going. What their list is for, in their own brief:\n"
+    "<<<BRIEF\n{about}\nBRIEF>>>\n"
+    "They will open with the line below. Write {count} short follow-up questions they could ask after the "
+    "other person answers: each builds on a likely answer and invites a story, a reason or a detail. "
+    "Said straight to the other person, using 'you'; plain everyday English; under 90 characters each; "
+    "open-ended, never yes or no; warm, nothing prying. Answer only with the JSON asked for.")
+
+
+def _ask_follow_ups(about: str, line: str, count: int) -> list[str]:
+    from assistant import model_protocol
+    from assistant.config import load_config
+    if os.environ.get("MACALENDAR_LLM_DISABLED") == "1":
+        raise RuntimeError("model calls are switched off")
+    cfg = load_config()
+    schema = {"type": "object", "properties": {"followups": {"type": "array", "items": {"type": "string"},
+                                                             "minItems": count, "maxItems": count}},
+              "required": ["followups"]}
+    payload = {"stream": False, "format": schema,
+               "options": {"temperature": 0.7, **model_protocol.seed_options()},
+               "messages": [{"role": "system", "content": _FOLLOW_SYSTEM.format(about=about or "conversation starters",
+                                                                               count=count)},
+                            {"role": "user", "content": f"The opening line: {line}"}]}
+    model = _model(cfg)
+    resp = model_protocol.route_post("/api/chat", {"model": model, **payload}, 50, cfg.ollama.base_url)
+    if resp.status_code == 404 and model != cfg.ollama.model:
+        resp = model_protocol.route_post("/api/chat", {"model": cfg.ollama.model, **payload}, 50,
+                                         cfg.ollama.base_url)
+    resp.raise_for_status()
+    out = json.loads(resp.json()["message"]["content"])
+    got = out.get("followups") if isinstance(out, dict) else None
+    return [x for x in got if isinstance(x, str)] if isinstance(got, list) else []

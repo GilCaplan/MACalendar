@@ -444,6 +444,21 @@ class Form(BlockView):
             self.inputs[key] = w
             form.addRow(plain(f.get("label") or key, wrap=False), w)
         self.lay.addLayout(form)
+        self._follow_key = ""
+        field = str(self.data.get("follow_field") or "")
+        if field in self.inputs:                        # starts on (and follows) the daily line's genre
+            from PyQt6.QtCore import QSettings
+            self._follow_key = f"{self.ctx.tab.get('name', '')}/{self.data.get('follow_block') or ''}"
+            w = self.inputs[field]
+            picked = _PICKED.get(self._follow_key)
+            if picked is None:
+                picked = str(QSettings("MACalendar", "daily_line").value(self._follow_key, "") or "")
+
+            def follow(g, w=w):
+                set_input(w, g or None)
+            follow(picked)
+            _FOLLOWERS.setdefault(self._follow_key, []).append(follow)
+            self._follow_field = field
         self.submit = QPushButton(self.spec.get("submit") or "Add")
         self.submit.setObjectName("pg_submit")
         self.submit.clicked.connect(lambda _=False: self._submit())
@@ -464,6 +479,8 @@ class Form(BlockView):
         if self.ctx.act(self.spec.get("action", "rows.add"), self.values()):
             for w in self.inputs.values():
                 set_input(w, None)
+            if self._follow_key:                        # back on the genre picked
+                set_input(self.inputs[self._follow_field], _PICKED.get(self._follow_key) or None)
 
 
 class CreateDialog(QDialog):
@@ -1508,10 +1525,12 @@ class DailyLineBlock(BlockView):
         self.inner.setContentsMargins(0, 0, 0, 0)
         self.lay.addWidget(self.host)
         _DAILY_LIVE[self._key()] = self
+        _announce(self._key(), self.group)
         self._render()
 
     def _key(self) -> str:
-        return f"{self.ctx.tab}/{self.spec.get('id') or ''}"
+        # the tab's NAME, as the phone keys it (this was the whole description)
+        return f"{self.ctx.tab.get('name', '')}/{self.spec.get('id') or ''}"
 
     def _kept(self) -> dict:
         return _DAILY_KEPT.setdefault(self._key(), {"n": 5, "request": "", "more": None, "busy": False,
@@ -1533,6 +1552,7 @@ class DailyLineBlock(BlockView):
         from PyQt6.QtCore import QSettings
         self.group = g
         QSettings("MACalendar", "daily_line").setValue(self._key(), g)
+        _announce(self._key(), g)
         self._render()
 
     def _render(self) -> None:
@@ -1583,6 +1603,28 @@ class DailyLineBlock(BlockView):
         line.setObjectName("pg_daily_text")
         line.setStyleSheet("font-size: 19px; font-weight: 600;" if pick else f"color: {self.ctx.muted};")
         v.addWidget(line)
+        follow = (d.get("follow") or {}).get(pick["id"]) if pick else None
+        if pick and d.get("suggest") and not follow:    # under the line it follows; the foot is full
+            fb = QPushButton("Follow-ups: what to ask next")
+            fb.setObjectName("pg_daily_follow")
+            fb.setFlat(True)
+            fb.setCursor(Qt.CursorShape.PointingHandCursor)
+            fb.setToolTip("Three questions to ask once they answer")
+            fb.setStyleSheet(f"QPushButton {{ color: {ink}; text-align: left; padding: 0; font-weight: 600; }}")
+            fb.clicked.connect(lambda _=False, b=fb, p=pick: self._follow(b, p))
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(fb)
+            row.addStretch(1)
+            v.addLayout(row)
+        if follow:                                      # what to ask once they answer
+            then = plain("Then ask")
+            then.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1px;")
+            v.addWidget(then)
+            for q in follow:
+                f = plain("\u2022  " + q)
+                f.setObjectName("pg_daily_follow_up")
+                v.addWidget(f)
         foot = QHBoxLayout()
         foot.setContentsMargins(0, 4, 0, 0)
         n = int((d.get("counts") or {}).get(self.group) or 0)
@@ -1659,7 +1701,7 @@ class DailyLineBlock(BlockView):
             self.prompt = QLineEdit()
             self.prompt.setObjectName("pg_daily_prompt")
             self.prompt.setMaxLength(200)
-            self.prompt.setPlaceholderText("What kind? e.g. a first date")
+            self.prompt.setPlaceholderText(str(d.get("hint") or "What kind? e.g. a first date"))
             self.prompt.setClearButtonEnabled(True)
             self.prompt.setText(self._kept()["request"])          # kept until they clear it
             self.prompt.textChanged.connect(lambda t: self._kept().__setitem__("request", t))
@@ -1743,6 +1785,29 @@ class DailyLineBlock(BlockView):
         row.addStretch(1)
         col.addLayout(row)
         return w
+
+    def _follow(self, button: QPushButton, line: dict) -> None:
+        """Ask for follow-up questions to today's line, off the window's thread."""
+        button.setEnabled(False)
+        button.setText("Writing...")
+        values = {"do": "followups", "id": line["id"]}
+        bid = str(self.spec.get("id") or "")
+
+        def done(got, b=button):
+            live = _DAILY_LIVE.get(self._key(), self)
+            if isinstance(got, dict) and "picks" in got:
+                live.data = got
+                live._render()
+                return
+            try:
+                b.setEnabled(True)
+                b.setText("Follow-ups: what to ask next")
+            except RuntimeError:                        # redrawn meanwhile
+                pass
+        if self.ctx.ask_later:
+            self.ctx.ask_later("block.query", values, bid, done)
+        else:
+            done(self.ctx.ask("block.query", values, bid) if self.ctx.ask else None)
 
     def _edit(self, line: dict, drafts: bool = False) -> None:
         """Reword a line (or a draft before it is accepted)."""
@@ -1838,6 +1903,26 @@ class EditDialog(QDialog):
         return {k: (None if input_value(w) == "" else input_value(w)) for k, w in self.inputs.items()}
 
 
+#: a list's search, filter and k per tab/block, kept across redraws in this window
+_LIST_KEPT: dict[str, dict] = {}
+#: the group a daily line shows ("<tab>/<block>" -> group), and who follows it (a form)
+_PICKED: dict[str, str] = {}
+_FOLLOWERS: dict[str, list] = {}
+
+
+def _announce(key: str, group: str) -> None:
+    """A daily line's group changed: tell the blocks that follow it (a form's genre)."""
+    _PICKED[key] = group
+    alive = []
+    for fn in _FOLLOWERS.get(key, []):
+        try:
+            fn(group)
+            alive.append(fn)
+        except RuntimeError:                            # its widget was redrawn away
+            pass
+    _FOLLOWERS[key] = alive
+
+
 @block("list")
 class List(BlockView):
     """A source's items, one row each. A tab's own record shows the fields
@@ -1850,8 +1935,86 @@ class List(BlockView):
             empty = plain("Nothing here yet.")
             empty.setStyleSheet(f"color: {self.ctx.muted};")
             self.lay.addWidget(empty)
-        for item in items:
-            self.lay.addWidget(self._row(item, actions))
+            return
+        sp = self.spec
+        if not (sp.get("search") or sp.get("filter") or int(sp.get("top") or 0)):
+            for item in items:
+                self.lay.addWidget(self._row(item, actions))
+            return
+        self._items, self._actions = items, actions
+        st = self._state()
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
+        if sp.get("search"):
+            box = QLineEdit()
+            box.setObjectName("pg_list_search")
+            box.setPlaceholderText("Search")
+            box.setClearButtonEnabled(True)
+            box.setText(st["q"])
+            box.textChanged.connect(lambda t: self._set("q", t))
+            bar.addWidget(box, 1)
+        fkey = str(sp.get("filter") or "")
+        if fkey:
+            choices = list((self.ctx.fields.get(fkey) or {}).get("choices") or [])
+            combo = QComboBox()
+            combo.setObjectName("pg_list_filter")
+            combo.addItems([f"All {(self.ctx.fields.get(fkey) or {}).get('label', fkey).lower()}s", *choices])
+            combo.setCurrentIndex(choices.index(st["f"]) + 1 if st["f"] in choices else 0)
+            combo.currentIndexChanged.connect(lambda i, c=choices: self._set("f", "" if i <= 0 else c[i - 1]))
+            bar.addWidget(combo)
+        if int(sp.get("top") or 0):
+            from PyQt6.QtWidgets import QSpinBox
+            bar.addWidget(plain("Show", wrap=False))
+            k = QSpinBox()
+            k.setObjectName("pg_list_top")
+            k.setRange(1, int(sp.get("limit") or 100))
+            k.setValue(int(st["k"]))
+            k.valueChanged.connect(lambda v: self._set("k", int(v)))
+            bar.addWidget(k)
+        w = QWidget()
+        w.setLayout(bar)
+        bar.setContentsMargins(0, 0, 0, 4)
+        self.lay.addWidget(w)
+        self.count = plain("")
+        self.count.setObjectName("pg_list_count")
+        self.count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+        self.lay.addWidget(self.count)
+        self.rows_host = QWidget()
+        self.rows_lay = QVBoxLayout(self.rows_host)
+        self.rows_lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.addWidget(self.rows_host)
+        self._fill()
+
+    def _state(self) -> dict:
+        """The search, filter and k, kept across a redraw (an edit, a delete)."""
+        key = f"{self.ctx.tab.get('name', '')}/{self.spec.get('id') or ''}"
+        return _LIST_KEPT.setdefault(key, {"q": "", "f": "", "k": int(self.spec.get("top") or 0)})
+
+    def _set(self, k: str, v) -> None:
+        self._state()[k] = v
+        self._fill()
+
+    def _fill(self) -> None:
+        from assistant.playground.listquery import query
+        while self.rows_lay.count():
+            it = self.rows_lay.takeAt(0)
+            if it.widget():
+                it.widget().hide()
+                it.widget().deleteLater()
+        st = self._state()
+        rows = [(self._text(i), i.get("data") or {}) for i in self._items]
+        by = {id(r[1]): i for r, i in zip(rows, self._items)}
+        shown, matched = query(rows, st["q"], str(self.spec.get("filter") or ""), st["f"],
+                               int(st["k"]) if int(self.spec.get("top") or 0) else 0)
+        for _text, data in shown:
+            self.rows_lay.addWidget(self._row(by[id(data)], self._actions))
+        total = len(self._items)
+        if not shown:
+            self.count.setText("Nothing matches." if total else "")
+        elif len(shown) < matched or matched < total:
+            self.count.setText(f"Showing {len(shown)} of {matched}" + (f" (of {total} in all)" if matched < total else ""))
+        else:
+            self.count.setText(f"{total} in all")
 
     def _text(self, item: dict) -> str:
         source = self.spec.get("source", "rows")
@@ -1891,7 +2054,7 @@ class List(BlockView):
                                        lambda _=False, it=item: self._edit(it)))
             if "rows.delete" in actions:
                 h.addWidget(self._tool("trash", "Delete", "pg_delete",
-                                       lambda _=False, r=rid: self.ctx.act("rows.delete", None, r)))
+                                       lambda _=False, it=item: self._delete(it)))
         return row
 
     def _tool(self, icon: str, tip: str, name: str, slot) -> QPushButton:
@@ -1903,6 +2066,11 @@ class List(BlockView):
         btn.setFlat(True)
         btn.clicked.connect(slot)
         return btn
+
+    def _delete(self, item: dict) -> None:
+        """A record taken away, after a Yes (No by default), as every delete asks."""
+        if confirm(self, f"Delete \u201c{self._text(item)}\u201d?"):
+            self.ctx.act("rows.delete", None, item.get("id"))
 
     def _edit(self, item: dict):
         dlg = EditDialog(self.ctx, item.get("data") or {}, self)

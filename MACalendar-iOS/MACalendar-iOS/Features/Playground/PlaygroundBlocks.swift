@@ -358,6 +358,16 @@ struct PlayFieldValues {
 struct PlayForm: View {
     let ctx: PlayBlockContext
     @State private var input = PlayFieldValues()
+    /// the daily lines' picked genres, by "<tab>/<block>" (PlayDailyLine writes it)
+    @AppStorage("dailyLineGroups") private var savedGroups = "{}"
+
+    /// A form that follows a daily line starts on (and keeps to) the genre picked there (Gil's pick N2a).
+    private func followGenre() {
+        let field = ctx.data["follow_field"].string
+        guard !field.isEmpty else { return }
+        let all = ((try? JSONSerialization.jsonObject(with: Data(savedGroups.utf8))) as? [String: String]) ?? [:]
+        input.text[field] = all[ctx.tab + "/" + ctx.data["follow_block"].string] ?? ""
+    }
 
     private var formFields: [PlayValue] {
         let action = ctx.block["action"].string
@@ -382,6 +392,7 @@ struct PlayForm: View {
                 let action = ctx.block["action"].string.isEmpty ? "rows.add" : ctx.block["action"].string
                 ctx.act(action, input.values(for: formFields), nil)
                 input = PlayFieldValues()
+                followGenre()
             } label: {
                 Text(verbatim: ctx.block["submit"].string.isEmpty ? "Add" : ctx.block["submit"].string)
             }
@@ -390,6 +401,8 @@ struct PlayForm: View {
             .padding(.top, 8)
         }
         .padding(.bottom, 16)
+        .onAppear { followGenre() }
+        .onChange(of: savedGroups) { _ in followGenre() }
     }
 }
 
@@ -419,9 +432,47 @@ struct PlayButton: View {
 
 /// A source's items, one row each; a tab's own record shows the fields the
 /// block names, the app's sources their title (and time).
+/// A list's search, filter and top k: the computer's `playground/listquery.py`,
+/// rule for rule (tests/unit/test_list_query.py holds the rules).
+enum PlayListQuery {
+    static func words(_ text: String) -> [String] {
+        text.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    }
+
+    private static func tokens(_ text: String) -> [String] {
+        text.lowercased().components(separatedBy: CharacterSet.alphanumerics
+            .union(CharacterSet(charactersIn: "'_")).inverted).filter { !$0.isEmpty }
+    }
+
+    /// (the rows to show, how many matched before `top`), rows as (shown text, the row).
+    static func run(_ rows: [(String, PlayValue)], q: String, field: String, value: String,
+                    top: Int) -> ([(String, PlayValue)], Int) {
+        let want = words(q)
+        var kept: [(score: Int, lead: Bool, i: Int, row: (String, PlayValue))] = []
+        for (i, row) in rows.enumerated() {
+            if !field.isEmpty && !value.isEmpty && row.1["data"][field].string != value { continue }
+            let low = row.0.lowercased()
+            if !want.isEmpty && !want.allSatisfy({ low.contains($0) }) { continue }
+            let tw = tokens(low)
+            let score = want.reduce(0) { n, w in n + (tw.contains(w) ? 2 : tw.contains { $0.hasPrefix(w) } ? 1 : 0) }
+            let lead = !want.isEmpty && low.hasPrefix(want.joined(separator: " "))
+            kept.append((score, lead, i, row))
+        }
+        kept.sort { a, b in
+            a.score != b.score ? a.score > b.score : a.lead != b.lead ? a.lead : a.i < b.i
+        }
+        let out = kept.map { $0.row }
+        return (top > 0 ? Array(out.prefix(top)) : out, out.count)
+    }
+}
+
 struct PlayList: View {
     let ctx: PlayBlockContext
     @State private var editing: PlayValue?
+    @State private var query = ""
+    @State private var picked = ""
+    @State private var k: Int?
+    @State private var deleting: PlayValue?
 
     private var source: String { ctx.block["source"].string.isEmpty ? "rows" : ctx.block["source"].string }
     private var actions: [String] { ctx.block["actions"].array.map(\.string) }
@@ -445,11 +496,51 @@ struct PlayList: View {
         }
     }
 
+    private var filterKey: String { ctx.block["filter"].string }
+    private var topStart: Int { Int(ctx.block["top"].number ?? 0) }
+    private var querying: Bool { ctx.block["search"].bool || !filterKey.isEmpty || topStart > 0 }
+
     var body: some View {
-        let items = ctx.data["items"].array
+        let all = ctx.data["items"].array
+        let ran = PlayListQuery.run(all.map { (text($0), $0) }, q: query, field: filterKey, value: picked,
+                                    top: topStart > 0 ? (k ?? topStart) : 0)
+        let items = querying ? ran.0.map { $0.1 } : all
         VStack(alignment: .leading, spacing: 6) {
-            if items.isEmpty {
+            if all.isEmpty {
                 Text("Nothing here yet.").foregroundColor(.secondary)
+            } else if querying {
+                if ctx.block["search"].bool {
+                    TextField("Search", text: $query)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("pg-list-search")
+                }
+                HStack {
+                    if !filterKey.isEmpty {
+                        Picker("Filter", selection: $picked) {
+                            Text("All \((ctx.field(filterKey)?["label"].string ?? filterKey).lowercased())s").tag("")
+                            ForEach((ctx.field(filterKey)?["choices"].array ?? []).map(\.string), id: \.self) {
+                                Text(verbatim: $0).tag($0)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("pg-list-filter")
+                    }
+                    Spacer()
+                    if topStart > 0 {
+                        Stepper(value: Binding(get: { k ?? topStart }, set: { k = $0 }),
+                                in: 1...max(1, Int(ctx.block["limit"].number ?? 100))) {
+                            Text("Show \(k ?? topStart)").font(.subheadline)
+                        }
+                        .fixedSize()
+                        .accessibilityIdentifier("pg-list-top")
+                    }
+                }
+                Text(items.isEmpty ? "Nothing matches."
+                     : items.count < ran.1 || ran.1 < all.count
+                        ? "Showing \(items.count) of \(ran.1)" + (ran.1 < all.count ? " (of \(all.count) in all)" : "")
+                        : "\(all.count) in all")
+                    .font(.caption).foregroundColor(.secondary)
+                    .accessibilityIdentifier("pg-list-count")
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let rid = item["id"].string
@@ -471,11 +562,20 @@ struct PlayList: View {
                                 .buttonStyle(.plain).accessibilityIdentifier("pg-edit")
                         }
                         if actions.contains("rows.delete") {
-                            Button { ctx.act("rows.delete", [:], rid) } label: { Image(systemName: "trash") }
+                            Button { deleting = item } label: { Image(systemName: "trash") }
                                 .buttonStyle(.plain).foregroundColor(.red).accessibilityIdentifier("pg-delete")
                         }
                     }
                 }
+            }
+        }
+        // a delete asks first, as every delete does (Gil's pick N1a)
+        .confirmationDialog("Delete \u{201C}\(deleting.map(text) ?? "")\u{201D}?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let d = deleting { ctx.act("rows.delete", [:], d["id"].string) }
+                deleting = nil
             }
         }
         .sheet(item: Binding(get: { editing.map { PlayEditing(item: $0) } }, set: { editing = $0?.item })) { e in
@@ -3774,6 +3874,7 @@ struct PlayDailyLine: View {
     @State private var removing: PlayValue?
     /// More lines folded or open; nil until touched (then it opens while drafts wait)
     @State private var moreOpen: Bool?
+    @State private var followWriting = false
     /// how many of the last Suggest came back, said when fewer than asked
     @State private var short = ""
     @AppStorage("dailyLineGroups") private var savedGroups = "{}"
@@ -3840,6 +3941,31 @@ struct PlayDailyLine: View {
                         .font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("pg-daily-text")
+                    // what to ask once they answer (written on request, kept for the day)
+                    let follow = data["follow"][pick["id"].string].array
+                    if follow.isEmpty && data["suggest"].bool {      // under the line it follows
+                        Button {
+                            followWriting = true
+                            Task { await send(["do": "followups", "id": pick["id"].string]); followWriting = false }
+                        } label: {
+                            if followWriting { ProgressView() } else {
+                                Text("Follow-ups: what to ask next").font(.subheadline.weight(.semibold))
+                            }
+                        }
+                        .buttonStyle(.borderless).foregroundColor(accent)
+                        .disabled(followWriting)
+                        .accessibilityLabel("Follow-ups: three questions to ask once they answer")
+                        .accessibilityIdentifier("pg-daily-follow")
+                    }
+                    if !follow.isEmpty {
+                        Text("THEN ASK").font(.caption.weight(.bold)).tracking(1).foregroundColor(accent)
+                            .padding(.top, 4)
+                        ForEach(Array(follow.enumerated()), id: \.offset) { _, q in
+                            Text(verbatim: "\u{2022}  " + q.string).font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("pg-daily-follow-up")
+                        }
+                    }
                 }
                 HStack {
                     if n > 0 {                          // none: the sentence above says so already
@@ -3882,7 +4008,8 @@ struct PlayDailyLine: View {
                         }
                         .accessibilityIdentifier("pg-daily-count")
                         HStack(spacing: 10) {
-                            TextField("What kind? e.g. a first date", text: $request)
+                            TextField(data["hint"].string.isEmpty ? "What kind? e.g. a first date" : data["hint"].string,
+                                      text: $request)
                                 .textFieldStyle(.roundedBorder)
                                 .accessibilityIdentifier("pg-daily-prompt")
                             Button {

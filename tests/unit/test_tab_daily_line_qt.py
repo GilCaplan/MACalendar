@@ -8,7 +8,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QLabel, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QFrame, QLabel, QPushButton  # noqa: E402
 
 from assistant.playground import daily_line  # noqa: E402
 from tests.unit.test_reading_foot_mark_qt import api, qapp, tabs  # noqa: E402,F401
@@ -242,3 +242,83 @@ def test_an_empty_genre_opens_more_lines_and_the_accent_buttons_stay_readable(ap
     assert f"color: {on}" in _button(p, "pg_daily_shuffle").styleSheet()
     assert "color: white" not in _button(p, "pg_daily_chip").styleSheet()
     QSettings("MACalendar", "daily_line").clear()
+
+
+def test_a_number_box_is_framed_like_the_other_inputs():
+    """Dark mode drew the Suggest count with no visible edge (Gil's pick N6a)."""
+    from assistant.calendar_ui import styles
+    for dark in (False, True):
+        sheet = styles.get_app_style(dark)
+        assert "QComboBox, QSpinBox, QDoubleSpinBox {" in sheet
+    styles.get_app_style(True)                                      # leave the module as the app sets it
+
+
+def test_follow_ups_the_hint_and_the_form_following_the_genre_by_clicking(api, tabs, qapp, monkeypatch):  # noqa: F811
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QComboBox, QLineEdit
+
+    from assistant.calendar_ui.playground import blocks
+    QSettings("MACalendar", "daily_line").clear()
+    blocks._DAILY_KEPT.clear()
+    blocks._PICKED.clear()
+    form = {"type": "form", "id": "add", "action": "rows.add", "fields": ["line", "kind"], "follow": "today"}
+    tab = {**TAB, "blocks": [{**TAB["blocks"][0], "hint": "Who with, or what for?"}, form]}
+    assert api.put("/tabs/openers", json=tab).status_code in (200, 201)
+    for text, kind in (("Best meal this year?", "food"), ("Next trip?", "travel")):
+        api.post("/tabs/openers/rows", json={"data": {"line": text, "kind": kind}})
+    monkeypatch.setattr(daily_line, "_ask_follow_ups", lambda about, line, n: ["Who with?", "Why that one?", "Would you go back?"])
+    p = panel_for(tab, api, tabs)
+    qapp.processEvents()
+    genre = next(c for c in p.findChildren(QComboBox, "pg_input_kind") if c.isVisible())
+    assert genre.currentText() == ""                                # Any: no genre to start on
+    chip = next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.isVisible() and b.property("group") == "travel")
+    click(chip)
+    qapp.processEvents()
+    assert genre.currentText() == "travel"                          # follows the chip
+    _open_more(p)
+    assert next(e for e in p.findChildren(QLineEdit, "pg_daily_prompt") if e.isVisible()).placeholderText() == \
+        "Who with, or what for?"
+    click(_button(p, "pg_daily_follow"))
+    qapp.processEvents()
+    ups = [lab.text() for lab in p.findChildren(QLabel, "pg_daily_follow_up") if lab.isVisible()]
+    assert ups == ["\u2022  Who with?", "\u2022  Why that one?", "\u2022  Would you go back?"]
+    assert not [b for b in p.findChildren(QPushButton, "pg_daily_follow") if b.isVisible()]
+
+
+def test_the_list_searches_filters_and_shows_top_k_by_clicking(api, tabs, qapp, monkeypatch):  # noqa: F811
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QComboBox, QLineEdit, QSpinBox
+
+    from assistant.calendar_ui.playground import blocks
+    blocks._LIST_KEPT.clear()
+    lst = {"type": "list", "id": "all", "source": "rows", "show": ["line", "kind"], "search": True,
+           "filter": "kind", "top": 2, "actions": ["rows.delete"]}
+    tab = {**TAB, "blocks": [lst]}
+    assert api.put("/tabs/openers", json=tab).status_code in (200, 201)
+    for text, kind in (("Best meal this year?", "food"), ("A meal you cooked?", "food"),
+                       ("Next trip?", "travel"), ("A trip you'd repeat?", "travel")):
+        api.post("/tabs/openers/rows", json={"data": {"line": text, "kind": kind}})
+    p = panel_for(tab, api, tabs)
+    qapp.processEvents()
+
+    def rows():
+        return [w for w in p.findChildren(QFrame, "pg_row") if w.isVisible()]
+
+    def count():
+        return next(lab for lab in p.findChildren(QLabel, "pg_list_count") if lab.isVisible()).text()
+    assert len(rows()) == 2 and count() == "Showing 2 of 4"
+    QTest.keyClicks(next(e for e in p.findChildren(QLineEdit, "pg_list_search") if e.isVisible()), "trip")
+    qapp.processEvents()
+    assert len(rows()) == 2 and count() == "Showing 2 of 2 (of 4 in all)"
+    combo = next(c for c in p.findChildren(QComboBox, "pg_list_filter") if c.isVisible())
+    combo.setCurrentIndex(1)                                        # food
+    qapp.processEvents()
+    assert count() == "Nothing matches."
+    next(e for e in p.findChildren(QLineEdit, "pg_list_search") if e.isVisible()).clear()
+    next(s for s in p.findChildren(QSpinBox, "pg_list_top") if s.isVisible()).setValue(5)
+    qapp.processEvents()
+    assert len(rows()) == 2 and count() == "Showing 2 of 2 (of 4 in all)"
+    asked = []
+    monkeypatch.setattr(blocks, "confirm", lambda parent, text: asked.append(text) or False)
+    click(next(b for b in p.findChildren(QPushButton, "pg_delete") if b.isVisible()))
+    assert asked and asked[0].startswith("Delete \u201c") and len(rows()) == 2   # No keeps it

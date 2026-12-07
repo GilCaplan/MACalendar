@@ -127,7 +127,17 @@ def test_a_row_is_edited_and_deleted_from_its_own_buttons(qapp, api, tabs):
     QTimer.singleShot(0, fill)                # runs inside the dialog's own loop
     QTest.mouseClick(edit, Qt.MouseButton.LeftButton)
     assert "A play · 95" in texts(p)
-    click(p.findChild(QPushButton, "pg_delete"))
+    from assistant.calendar_ui.playground import blocks
+    asked = []
+    no, yes = (lambda parent, text: asked.append(text) or False), (lambda parent, text: True)
+    blocks.confirm, real = no, blocks.confirm             # a delete asks first; No keeps it
+    try:
+        click(p.findChild(QPushButton, "pg_delete"))
+        assert asked == ["Delete \u201cA play · 95\u201d?"] and "A play · 95" in texts(p)
+        blocks.confirm = yes
+        click(p.findChild(QPushButton, "pg_delete"))
+    finally:
+        blocks.confirm = real
     assert "Nothing here yet." in texts(p)
     assert api.get("/tabs/reading_log/rows").get_json()["rows"] == []
 
