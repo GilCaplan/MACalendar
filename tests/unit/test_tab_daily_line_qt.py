@@ -169,3 +169,76 @@ def test_more_lines_is_folded_until_suggestions_wait(api, tabs, qapp, monkeypatc
     qapp.processEvents()
     fold = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
     assert fold.isChecked() and "(2 waiting)" in fold.text()           # opens itself when drafts wait
+
+
+def test_a_suggest_lands_on_the_tab_redrawn_while_it_wrote_and_only_one_runs(api, tabs, qapp,  # noqa: F811
+                                                                             monkeypatch):
+    """The 24B model takes 5-30s. A redraw meanwhile (an Accept, a reload)
+    drew a fresh Suggest that could be pressed again, and the answer went to
+    the block that was gone (a deleted widget, in a Qt slot)."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QLineEdit
+
+    from assistant.calendar_ui.playground import blocks
+    blocks._DAILY_KEPT.clear()
+    assert api.put("/tabs/openers", json=TAB).status_code in (200, 201)
+    api.post("/tabs/openers/rows", json={"data": {"line": "Next trip?", "kind": "travel"}})
+    monkeypatch.setattr(daily_line, "_ask_model", lambda *a: [{"text": "Best station snack?", "group": "food"}])
+    p = panel_for(TAB, api, tabs)
+    waiting = []
+    monkeypatch.setattr(p, "ask_later", lambda action, values, row_id, done: waiting.append((action, values,
+                                                                                              row_id, done)))
+    p.reload()
+    qapp.processEvents()
+    _open_more(p)
+    click(_button(p, "pg_daily_suggest"))
+    assert len(waiting) == 1
+    p.reload()                                               # the tab drawn again while the model writes
+    qapp.processEvents()
+    qapp.processEvents()
+    again = _button(p, "pg_daily_suggest")
+    assert not again.isEnabled() and again.text() == "Writing..."
+    box = next(e for e in p.findChildren(QLineEdit, "pg_daily_prompt") if e.isVisible())
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert len(waiting) == 1                                 # Enter does not start a second one
+    action, values, row_id, done = waiting[0]
+    done(p.ask(action, values, row_id))
+    qapp.processEvents()
+    drafts = [lab.text() for lab in p.findChildren(QLabel, "pg_daily_draft") if lab.isVisible()]
+    assert drafts == ["Best station snack?"]
+    assert _button(p, "pg_daily_suggest").isEnabled()
+    shown = [lab.text() for lab in p.findChildren(QLabel, "pg_daily_short") if lab.isVisible()]
+    assert shown == ["Only 1 of 5 were new enough to keep. Suggest again for more."]
+    from assistant.calendar_ui import styles
+    accept = _button(p, "pg_daily_accept").styleSheet()     # filled as on the phone, its words readable on it
+    assert f"background: {styles.BLUE}" in accept and f"color: {styles.on_color(styles.BLUE)}" in accept
+    click(_button(p, "pg_daily_reject"))
+    qapp.processEvents()
+    assert not [lab for lab in p.findChildren(QLabel, "pg_daily_short") if lab.isVisible()]
+
+
+def test_an_empty_genre_opens_more_lines_and_the_accent_buttons_stay_readable(api, tabs, qapp):  # noqa: F811
+    """"Press Suggest" pointed at a button folded away under More lines; and
+    Shuffle and the picked chip wrote white on the accent, unreadable on a
+    light one (teal, amber)."""
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QToolButton
+
+    from assistant.calendar_ui import styles
+    from assistant.calendar_ui.playground import blocks
+    blocks._DAILY_KEPT.clear()
+    QSettings("MACalendar", "daily_line").clear()
+    assert api.put("/tabs/openers", json=TAB).status_code in (200, 201)
+    api.post("/tabs/openers/rows", json={"data": {"line": "Next trip?", "kind": "travel"}})
+    p = panel_for(TAB, api, tabs)
+    qapp.processEvents()
+    fold = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
+    assert not fold.isChecked()                              # Any has a line: folded
+    click(next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "food"))
+    qapp.processEvents()
+    assert "Suggest some under More lines" in _line(p)
+    assert _button(p, "pg_daily_suggest").isVisible()
+    on = styles.on_color(styles.BLUE)
+    assert f"color: {on}" in _button(p, "pg_daily_shuffle").styleSheet()
+    assert "color: white" not in _button(p, "pg_daily_chip").styleSheet()
+    QSettings("MACalendar", "daily_line").clear()

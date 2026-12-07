@@ -2332,8 +2332,6 @@ struct PlayPeriodGrid: View {
     @State private var newRow = ""
     @State private var editingRow: PlayValue?
     @State private var removing: PlayValue?
-    /// More lines folded or open; nil until touched (then it opens while drafts wait)
-    @State private var moreOpen: Bool?
 
     private var rowsSet: String { data["rows_set"].string }
 
@@ -3774,6 +3772,10 @@ struct PlayDailyLine: View {
     @State private var editingDraft = false
     @State private var newText = ""
     @State private var removing: PlayValue?
+    /// More lines folded or open; nil until touched (then it opens while drafts wait)
+    @State private var moreOpen: Bool?
+    /// how many of the last Suggest came back, said when fewer than asked
+    @State private var short = ""
     @AppStorage("dailyLineGroups") private var savedGroups = "{}"
 
     private var data: PlayValue { shown ?? ctx.data }
@@ -3795,6 +3797,7 @@ struct PlayDailyLine: View {
     /// `reload` when the lines themselves changed (accept, edit, remove), so the
     /// rest of the tab (a list of every line) is read again too
     private func send(_ values: [String: Any], reload: Bool = false) async {
+        if let d = values["do"] as? String, d == "accept" || d == "reject" { short = "" }   // the note was about those drafts
         if let got = await ctx.ask("block.query", values, ctx.block["id"].string, reload), !got["picks"].isNull {
             shown = got
         }
@@ -3807,7 +3810,7 @@ struct PlayDailyLine: View {
         // how many Shuffle goes through: this genre's lines, or every genre's
         let scope: String = group.isEmpty ? (groups.isEmpty ? "in all" : "in all genres") : "in " + group
         let empty: String = "No lines " + (group.isEmpty ? "here" : "in " + group) + " yet."
-            + (data["suggest"].bool ? " Press Suggest to have some written." : "")
+            + (data["suggest"].bool ? " Suggest some under More lines, or add your own." : "")
         VStack(alignment: .leading, spacing: 14) {
             if !groups.isEmpty {                       // genres as chips, scrolled sideways on a phone
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -3867,9 +3870,11 @@ struct PlayDailyLine: View {
             .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.10)))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.35), lineWidth: 1))
             if data["suggest"].bool {
-                // Suggest and its drafts, folded under More lines (Gil's pick B3); open while drafts wait
+                // Suggest and its drafts, folded under More lines (Gil's pick B3); open while drafts
+                // wait, or when this genre has no line yet (Suggest is the way to some)
                 let waiting = data["drafts"].array.count
-                DisclosureGroup(isExpanded: Binding(get: { moreOpen ?? (waiting > 0) }, set: { moreOpen = $0 })) {
+                DisclosureGroup(isExpanded: Binding(get: { moreOpen ?? (waiting > 0 || pick.isNull) },
+                                                    set: { moreOpen = $0 })) {
                     VStack(alignment: .leading, spacing: 12) {
                         Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
                             Text("Ask the model for \(count) new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
@@ -3882,10 +3887,22 @@ struct PlayDailyLine: View {
                                 .accessibilityIdentifier("pg-daily-prompt")
                             Button {
                                 writing = true
+                                short = ""
+                                moreOpen = true
                                 Task {
                                     // the request stays until they clear it, for another round of the same
-                                    await send(["do": "suggest", "group": group, "count": count,
-                                                "prompt": String(request.prefix(200))])
+                                    let got = await ctx.ask("block.query", ["do": "suggest", "group": group, "count": count,
+                                                                            "prompt": String(request.prefix(200))],
+                                                            ctx.block["id"].string, false)
+                                    if let got = got, !got["picks"].isNull {
+                                        shown = got
+                                        let added = Int(got["added"].number ?? 0), asked = Int(got["asked"].number ?? 0)
+                                        if added == 0 {
+                                            short = "None were new enough to keep. Suggest again, or say what kind."
+                                        } else if added < asked {
+                                            short = "Only \(added) of \(asked) were new enough to keep. Suggest again for more."
+                                        }
+                                    }
                                     writing = false
                                 }
                             } label: {
@@ -3894,6 +3911,10 @@ struct PlayDailyLine: View {
                             .buttonStyle(.bordered)
                             .disabled(writing)
                             .accessibilityIdentifier("pg-daily-suggest")
+                        }
+                        if !short.isEmpty {             // fewer came back than were asked for: say so
+                            Text(verbatim: short).font(.footnote).foregroundColor(.secondary)
+                                .accessibilityIdentifier("pg-daily-short")
                         }
                     let drafts = data["drafts"].array
                     if !drafts.isEmpty {
