@@ -11,8 +11,11 @@ Everything it reads and writes is the tab's own rows (`tab_rows`):
   ("_" cannot start a declared set's name, so a description never reaches it).
 
 Without a Shuffle the day's line is worked out, not stored: the same day and
-group give the same line on every device. A new day (at `b.turnover`) brings a
-new one. The model is asked only when the person presses Suggest, through
+group give the same line on every device, and a line added or taken away
+elsewhere on the list does not move it (each line draws its own lot for the
+day; the highest shows). Accepting drafts keeps the day's lines where they
+are. A new day (at `b.turnover`) brings a new one. Shuffle goes through the
+lines not yet shown today before it repeats one. The model is asked only when the person presses Suggest, through
 `model_protocol` like every other caller, schema-constrained, and what it
 returns is never kept until they accept it.
 """
@@ -64,21 +67,50 @@ def _in(lines: list[dict], group: str) -> list[dict]:
     return [x for x in lines if group == ANY or x["group"] == group]
 
 
+def _lot(day: str, block: str, group: str, line_id: str) -> int:
+    return int(hashlib.sha256(f"{day}|{block}|{group}|{line_id}".encode()).hexdigest(), 16)
+
+
 def _worked_out(pool: list[dict], day: str, block: str, group: str) -> dict:
-    """The day's line when nobody shuffled: the same on every device."""
-    pool = sorted(pool, key=lambda x: x["id"])
-    h = int(hashlib.sha256(f"{day}|{block}|{group}".encode()).hexdigest(), 16)
-    return pool[h % len(pool)]
+    """The day's line when nobody shuffled: the same on every device. Each
+    line draws its own lot, so a line added or removed elsewhere in the pool
+    leaves the day's line where it is (a pool-size modulo moved it on every
+    accepted draft)."""
+    return max(pool, key=lambda x: _lot(day, block, group, x["id"]))
 
 
-def _stored(db, spec, b, day: str) -> dict[str, tuple[str, str]]:
-    """group -> (pick row id, line id) Shuffle kept for this block today."""
+def _stored_rows(db, spec, b, day: str) -> dict[str, dict]:
+    """group -> the pick row (id, data) kept for this block today."""
     out = {}
     for r in db.tab_rows(set_key(spec.name, _PICKS), limit=5000):
         d = r["data"]
         if d.get("block") == b.id and d.get("day") == day:
-            out[str(d.get("group") or "")] = (r["id"], str(d.get("line") or ""))
+            out[str(d.get("group") or "")] = r
     return out
+
+
+def _stored(db, spec, b, day: str) -> dict[str, tuple[str, str]]:
+    """group -> (pick row id, line id) kept for this block today."""
+    return {g: (r["id"], str(r["data"].get("line") or "")) for g, r in _stored_rows(db, spec, b, day).items()}
+
+
+def _spent(db, spec, b, day: str) -> None:
+    """Earlier days' picks are spent."""
+    key = set_key(spec.name, _PICKS)
+    for r in db.tab_rows(key, limit=5000):
+        if r["data"].get("block") == b.id and r["data"].get("day") != day:
+            db.delete_tab_row(key, r["id"])
+
+
+def _pin(db, spec, b, now: datetime.datetime | None = None) -> None:
+    """Keep the line each group shows now, so lines arriving cannot move it."""
+    day = day_of(b, now)
+    kept = _stored(db, spec, b, day)
+    for g, pick in view(db, spec, b, now)["picks"].items():
+        if g not in kept:
+            db.add_tab_row(set_key(spec.name, _PICKS),
+                           {"block": b.id, "day": day, "group": g, "line": pick["id"], "seen": [pick["id"]]})
+    _spent(db, spec, b, day)
 
 
 def view(db, spec, b, now: datetime.datetime | None = None) -> dict:
@@ -103,24 +135,30 @@ def view(db, spec, b, now: datetime.datetime | None = None) -> dict:
 
 
 def shuffle(db, spec, b, group: str, now: datetime.datetime | None = None, rng=random) -> dict:
-    """Another line for `group` today, never the one showing (unless it is the only one)."""
+    """Another line for `group` today, never the one showing (unless it is the
+    only one), and none already shown today until every line has been."""
     day = day_of(b, now)
     pool = _in(_lines(db, spec, b, b.set), group)
     if not pool:
         raise ValueError("there are no lines in that group yet")
     showing = view(db, spec, b, now)["picks"].get(group, {}).get("id")
-    others = [x for x in pool if x["id"] != showing] or pool
-    pick = rng.choice(others)
     key = set_key(spec.name, _PICKS)
-    have = _stored(db, spec, b, day).get(group)
-    data = {"block": b.id, "day": day, "group": group, "line": pick["id"]}
+    have = _stored_rows(db, spec, b, day).get(group)
+    seen = {str(i) for i in (have["data"].get("seen") or []) if i} if have else set()
+    seen.add(str(showing or ""))
+    fresh = [x for x in pool if x["id"] not in seen]
+    if not fresh:                                   # every line shown today: round again
+        seen = {str(showing or "")}
+        fresh = [x for x in pool if x["id"] != showing] or pool
+    pick = rng.choice(fresh)
+    seen.add(pick["id"])
+    data = {"block": b.id, "day": day, "group": group, "line": pick["id"],
+            "seen": sorted(i for i in seen if i)}
     if have:
-        db.update_tab_row(key, have[0], data)
+        db.update_tab_row(key, have["id"], data)
     else:
         db.add_tab_row(key, data)
-    for r in db.tab_rows(key, limit=5000):          # yesterday's picks are spent
-        if r["data"].get("block") == b.id and r["data"].get("day") != day:
-            db.delete_tab_row(key, r["id"])
+    _spent(db, spec, b, day)
     return view(db, spec, b, now)
 
 
@@ -177,6 +215,46 @@ def _closest(text: str, others: list[str]) -> float:
     return max((similarity(text, o) for o in others), default=0.0)
 
 
+#: the most of the list's own lines shown to the model as examples
+EXAMPLES = 30
+
+
+def _examples(pool: list[dict], labelled: bool) -> list[dict]:
+    """Up to EXAMPLES of the lines ({text, group}), in a new order. For Any
+    they are dealt round the groups, so the model sees what each genre holds;
+    with none, it was left to guess and filed a TV-show question under food
+    and places."""
+    if not labelled:
+        pool = list(pool)
+        random.shuffle(pool)
+        return pool[:EXAMPLES]
+    by: dict[str, list[dict]] = {}
+    for x in pool:
+        by.setdefault(x["group"], []).append(x)
+    for xs in by.values():
+        random.shuffle(xs)
+    out, deal = [], list(by.values())
+    random.shuffle(deal)
+    while len(out) < EXAMPLES and any(deal):
+        for xs in deal:
+            if xs and len(out) < EXAMPLES:
+                out.append(xs.pop())
+    return out
+
+
+def _shown(examples: list[dict], labelled: bool) -> str:
+    """The examples as the model reads them: under their genre's name for Any
+    (a "[genre] line" list made it answer with genre names), else a list."""
+    if not examples:
+        return "(none yet)"
+    if not labelled:
+        return "\n".join(f"- {e['text']}" for e in examples)
+    by: dict[str, list[str]] = {}
+    for e in examples:
+        by.setdefault(e.get("group") or "", []).append(e["text"])
+    return "\n".join(f"{g}:\n" + "\n".join(f"- {t}" for t in ts) for g, ts in by.items())
+
+
 def suggest(db, spec, b, group: str, count: int, request: str = "", ask=None) -> dict:
     """Ask the model for new lines for `group` (Any: each in one of the groups)
     and keep exactly `count` of them as drafts when it can: it is asked for
@@ -192,8 +270,7 @@ def suggest(db, spec, b, group: str, count: int, request: str = "", ask=None) ->
     count = max(1, min(int(count), MAX_SUGGEST))
     request = _clean(request)[:REQUEST_MAX]
     have = [x["text"] for x in _lines(db, spec, b, b.set) + _lines(db, spec, b, b.drafts)]
-    examples = [x["text"] for x in _in(_lines(db, spec, b, b.set), group)]
-    random.shuffle(examples)
+    examples = _examples(_in(_lines(db, spec, b, b.set), group), labelled=group == ANY and bool(gs))
     kept: list[dict] = []
     import time
     began = time.monotonic()
@@ -202,12 +279,12 @@ def suggest(db, spec, b, group: str, count: int, request: str = "", ask=None) ->
             break
         want = count - len(kept)
         got = (ask or _ask_model)(b.about, group, gs, min(2 * want + 2, 2 * MAX_SUGGEST),
-                                  examples[:30], request)
+                                  examples, request)
         scored = []
         for item in got:
             text, g = tidy(item.get("text")), str(item.get("group") or group)
-            if not text or (gs and g not in gs):
-                continue
+            if not text or (gs and g not in gs) or text.rstrip(".?!").lower() in {x.lower() for x in gs}:
+                continue                                # a genre's name is not a line
             near = _closest(text, have + [k["text"] for k in kept] + [t for t, _g, _s in scored])
             if near < SAME:
                 scored.append((text, g, near))
@@ -226,6 +303,8 @@ def answer(db, spec, b, ids, accept: bool) -> dict:
     if not b.drafts:
         raise ValueError("this block has no drafts")
     drafts = _lines(db, spec, b, b.drafts)
+    if accept:                                      # the day's lines stay where they are
+        _pin(db, spec, b)
     if ids != "all":
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             raise ValueError("ids is a list of draft ids, or \"all\"")
@@ -238,9 +317,30 @@ def answer(db, spec, b, ids, accept: bool) -> dict:
     return view(db, spec, b)
 
 
+def edit(db, spec, b, row_id: str, text: str, drafts: bool = False) -> dict:
+    """A line's (or a draft's) words changed by the person; kept as written."""
+    record_set = b.drafts if drafts else b.set
+    if drafts and not b.drafts:
+        raise ValueError("this block has no drafts")
+    text = _clean(text)
+    if not text:
+        raise ValueError("a line needs some words")
+    if not db.update_tab_row(set_key(spec.name, record_set), str(row_id), {b.text: text}):
+        raise ValueError("no such line")
+    return view(db, spec, b)
+
+
+def remove(db, spec, b, row_id: str) -> dict:
+    """A line taken off the list (the screen asks first); today's pick moves on."""
+    if not db.delete_tab_row(set_key(spec.name, b.set), str(row_id)):
+        raise ValueError("no such line")
+    return view(db, spec, b)
+
+
 def act(db, spec, b, body: dict) -> dict:
     """The block's query: nothing (read again), or `do` one of shuffle,
-    suggest, accept, reject."""
+    suggest, accept, reject, edit (a line or, with set "drafts", a draft) and
+    remove (a line)."""
     do = str(body.get("do") or "")
     group = str(body.get("group") or "")
     if do == "shuffle":
@@ -251,24 +351,30 @@ def act(db, spec, b, body: dict) -> dict:
                        request=str(body.get("prompt") or ""))
     if do in ("accept", "reject"):
         return answer(db, spec, b, body.get("ids"), do == "accept")
+    if do == "edit":
+        return edit(db, spec, b, str(body.get("id") or ""), str(body.get("text") or ""),
+                    drafts=body.get("set") == "drafts")
+    if do == "remove":
+        return remove(db, spec, b, str(body.get("id") or ""))
     if do:
-        raise ValueError("do is one of: shuffle, suggest, accept, reject")
+        raise ValueError("do is one of: shuffle, suggest, accept, reject, edit, remove")
     return view(db, spec, b)
 
 
 _SYSTEM = (
     "You write short lines for a person's list. What the list is for, in the person's own brief:\n"
     "<<<BRIEF\n{about}\nBRIEF>>>\n"
+    "{ask}"
     "Write {count} NEW lines. {genres}\n"
     "How to write them:\n"
     "- plain, natural everyday English, the way a friend would say it; no quotes, numbering or emoji\n"
-    "- one line each, under 120 characters\n"
+    "- one line each, under 120 characters, and each makes sense on its own\n"
     "- vary the form and the topic: do not start two lines the same way, and do not reword the examples\n"
     "- warm and respectful: nothing manipulative, prying, embarrassing, sexual or demeaning\n"
     "Answer only with the JSON asked for.")
 
 
-def _ask_model(about: str, group: str, groups_: list[str], count: int, examples: list[str],
+def _ask_model(about: str, group: str, groups_: list[str], count: int, examples: list[dict],
                request: str = "") -> list[dict]:
     from assistant import model_protocol
     from assistant.config import load_config
@@ -281,21 +387,25 @@ def _ask_model(about: str, group: str, groups_: list[str], count: int, examples:
         item["properties"]["group"] = {"type": "string", "enum": order}
         item["required"].append("group")
         said = ", ".join(order[:-1]) + (" or " + order[-1] if len(order) > 1 else order[0])
-        genres = f"Each line belongs to one of these genres, and says which: {said}. Spread them across the genres."
+        genres = (f"Each line belongs to one of these genres, and says which: {said}. Spread them across the "
+                  "genres, and give each line the genre its topic fits; the examples show what each genre holds.")
     else:
         genres = f"Every line is in the genre: {group}." if group else ""
     schema = {"type": "object", "properties": {"lines": {"type": "array", "items": item,
                                                          "maxItems": count}}, "required": ["lines"]}
     cfg = load_config()
-    shown = "\n".join(f"- {e}" for e in examples) or "(none yet)"
-    ask = f"\nWhat they asked for this time (follow it within the brief):\n<<<ASK\n{request}\nASK>>>" if request else ""
+    shown = _shown(examples, bool(groups_) and group == ANY)
+    # what they typed leads: said in the user turn after thirty examples, it was mostly lost
+    ask = (f"This time they asked for:\n<<<ASK\n{request}\nASK>>>\nEvery line must suit that request, "
+           "and still follow the brief.\n") if request else ""
     payload = {
         "model": cfg.ollama.model, "stream": False, "format": schema,
         "options": {"temperature": 0.9, **model_protocol.seed_options()},
         "messages": [
-            {"role": "system", "content": _SYSTEM.format(about=about or "conversation starters",
+            {"role": "system", "content": _SYSTEM.format(about=about or "conversation starters", ask=ask,
                                                          count=count, genres=genres)},
-            {"role": "user", "content": f"Lines already on the list (write different ones):\n{shown}{ask}"},
+            {"role": "user", "content": f"Lines already on the list (write different ones):\n{shown}"
+                                        + (f"\nRemember, this time: {request}" if request else "")},
         ],
     }
     resp = model_protocol.route_post("/api/chat", payload, 50, cfg.ollama.base_url)

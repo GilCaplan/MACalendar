@@ -458,6 +458,9 @@ enum PlayAction {
             var body: [String: Any] = ["do": String((values["do"] as? String ?? "").prefix(10)),
                                        "group": String((values["group"] as? String ?? "").prefix(60))]
             if let n = values["count"] as? Int { body["count"] = n }
+            for (k, cap) in [("id", 64), ("text", 200), ("set", 10)] {
+                if let v = values[k] as? String, !v.isEmpty { body[k] = String(v.prefix(cap)) }
+            }
             if let p = values["prompt"] as? String, !p.trimmingCharacters(in: .whitespaces).isEmpty {
                 body["prompt"] = String(p.prefix(200))
             }

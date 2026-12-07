@@ -79,7 +79,8 @@ def test_suggest_keeps_drafts_until_accepted_one_or_all(client, monkeypatch):
     assert code == 200 and got["added"] == 2 and asked["group"] == "food"
     assert asked["count"] > 2                                       # asked for more, to keep the best
     assert asked["request"] == "for a first date"
-    assert asked["about"] == "questions to start a conversation" and "Best meal this year?" in asked["examples"]
+    assert asked["about"] == "questions to start a conversation"
+    assert "Best meal this year?" in [e["text"] for e in asked["examples"]]
     assert len(got["drafts"]) == 2 and "best meal this year?" not in [d["text"] for d in got["drafts"]]
     assert got["counts"]["food"] == 3                               # nothing reaches the lines yet
     code, got = _q(client, {"do": "accept", "ids": [got["drafts"][0]["id"]]})
@@ -175,3 +176,93 @@ def test_both_clients_send_it_and_draw_it():
 ])
 def test_a_drafted_line_is_tidied(raw, out):
     assert daily_line.tidy(raw) == out
+
+
+def test_a_line_or_a_draft_is_reworded_and_a_line_removed(client, monkeypatch):
+    pick = _view(client)["picks"]["food"]
+    code, got = _q(client, {"do": "edit", "id": pick["id"], "text": "  Best meal of your  life? "})
+    assert code == 200 and got["picks"]["food"]["text"] == "Best meal of your life?"   # kept as written
+    assert _q(client, {"do": "edit", "id": pick["id"], "text": "   "})[0] == 400
+    monkeypatch.setattr(daily_line, "_ask_model", lambda *a: [{"text": "Favourite breakfast?"}])
+    d = _q(client, {"do": "suggest", "group": "food", "count": 1})[1]["drafts"][0]
+    got = _q(client, {"do": "edit", "id": d["id"], "text": "Favourite weekend breakfast?", "set": "drafts"})[1]
+    assert [x["text"] for x in got["drafts"]] == ["Favourite weekend breakfast?"] and got["counts"]["food"] == 3
+    code, got = _q(client, {"do": "remove", "id": pick["id"]})
+    assert code == 200 and got["counts"]["food"] == 2 and got["picks"]["food"]["id"] != pick["id"]
+    assert _q(client, {"do": "remove", "id": pick["id"]})[0] == 400                     # already gone
+
+
+def test_the_clients_send_an_edit():
+    from assistant.playground.client import request_for
+    assert request_for("openers", "block.query", {"do": "edit", "id": "r-1", "text": "Hi?", "set": "drafts"},
+                       "today")[2] == {"do": "edit", "group": "", "id": "r-1", "text": "Hi?", "set": "drafts"}
+    swift = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
+    assert 'accessibilityIdentifier("pg-daily-edit")' in swift and 'accessibilityIdentifier("pg-daily-remove")' in swift
+    assert 'accessibilityIdentifier("pg-daily-draft-edit")' in swift
+
+
+def test_todays_line_stays_put_when_drafts_are_accepted_or_another_line_goes(client, monkeypatch):
+    """The day's line was the pool's hash modulo its size, so every accepted
+    draft (or any line removed) moved it to another line mid-day."""
+    before = _view(client)["picks"]
+    monkeypatch.setattr(daily_line, "_ask_model", lambda *a: [{"text": t, "group": "food"} for t in (
+        "Which spice could you not live without?", "Sweet or savoury breakfast?", "Favourite market stall?",
+        "What did your grandmother always cook?", "Where would you go for one perfect dinner?",
+        "Ask about the best picnic they remember.")])
+    _q(client, {"do": "suggest", "group": "food", "count": 6})
+    code, got = _q(client, {"do": "accept", "ids": "all"})
+    assert code == 200 and got["counts"]["food"] == 9
+    assert {g: p["id"] for g, p in got["picks"].items()} == {g: p["id"] for g, p in before.items()}
+    other = next(r for r in client.get("/tabs/openers/rows").get_json()["rows"]
+                 if r["id"] not in {p["id"] for p in before.values()})
+    got = _q(client, {"do": "remove", "id": other["id"]})[1]
+    assert {g: p["id"] for g, p in got["picks"].items()} == {g: p["id"] for g, p in before.items()}
+
+
+def test_worked_out_line_does_not_move_when_the_pool_grows():
+    pool = [{"id": f"r-{i}"} for i in range(40)]
+    moved = sum(daily_line._worked_out(pool[:n], d, "b", "") != daily_line._worked_out(pool[:n + 1], d, "b", "")
+                for n in range(10, 39) for d in ("2026-12-01", "2026-12-02", "2026-12-03"))
+    assert moved < 15                                   # only when the newcomer wins its lot (~1 in n), not always
+
+
+def test_shuffle_goes_through_every_line_before_one_comes_back(client):
+    seen = [_view(client)["picks"]["food"]["id"]]
+    for _ in range(2):
+        seen.append(_q(client, {"do": "shuffle", "group": "food"})[1]["picks"]["food"]["id"])
+    assert len(set(seen)) == 3                          # food has three lines: all three, no repeat
+    again = _q(client, {"do": "shuffle", "group": "food"})[1]["picks"]["food"]["id"]
+    assert again != seen[-1]                            # round again, never the one showing
+
+
+def test_a_genre_name_answered_as_a_line_is_dropped(client, monkeypatch):
+    monkeypatch.setattr(daily_line, "_ask_model", lambda *a: [
+        {"text": "Travel.", "group": "travel"}, {"text": "food", "group": "food"},
+        {"text": "Which train ride would you take again?", "group": "travel"}])
+    got = _q(client, {"do": "suggest", "group": "", "count": 3})[1]
+    assert [d["text"] for d in got["drafts"]] == ["Which train ride would you take again?"]
+
+
+def test_any_shows_examples_under_their_genre_and_the_request_leads(monkeypatch):
+    import json as _json
+    from types import SimpleNamespace
+    sent = []
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": _json.dumps({"lines": []})}}
+    from assistant import config, model_protocol
+    monkeypatch.delenv("MACALENDAR_LLM_DISABLED", raising=False)
+    monkeypatch.setattr(model_protocol, "route_post", lambda path, payload, t, base: sent.append(payload) or Resp())
+    monkeypatch.setattr(config, "load_config", lambda: SimpleNamespace(
+        ollama=SimpleNamespace(model="m", base_url="http://127.0.0.1:11434")))
+    pool = [{"id": f"r-{i}", "text": f"Line {i}?", "group": g} for i, g in enumerate(["food"] * 20 + ["travel"] * 2)]
+    examples = daily_line._examples(pool, labelled=True)
+    assert len(examples) <= daily_line.EXAMPLES and sum(e["group"] == "travel" for e in examples) == 2
+    daily_line._ask_model("brief", "", KINDS, 3, examples, "for a first date")
+    system, user = sent[0]["messages"][0]["content"], sent[0]["messages"][1]["content"]
+    assert "food:\n- Line" in user and "travel:\n- Line" in user and "[food]" not in user
+    assert "for a first date" in system and system.index("for a first date") < system.index("Write 3 NEW")

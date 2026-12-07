@@ -1478,6 +1478,11 @@ class _Flow(QLayout):
         return y + line - rect.y()
 
 
+#: per daily_line block (tab/id): the Suggest count and request typed, kept
+#: across a redraw of the whole tab (an Accept redraws it, so All lines shows the new line)
+_DAILY_KEPT: dict[str, dict] = {}
+
+
 @block("daily_line")
 class DailyLineBlock(BlockView):
     """Today's line, per genre (Any, or one of the block's groups), with
@@ -1499,8 +1504,15 @@ class DailyLineBlock(BlockView):
     def _key(self) -> str:
         return f"{self.ctx.tab}/{self.spec.get('id') or ''}"
 
-    def _ask(self, values: dict) -> None:
-        got = self.ctx.ask("block.query", values, str(self.spec.get("id") or "")) if self.ctx.ask else None
+    def _kept(self) -> dict:
+        return _DAILY_KEPT.setdefault(self._key(), {"n": 5, "request": ""})
+
+    def _ask(self, values: dict, reload: bool = False) -> None:
+        """`reload` when the lines themselves changed (accept, edit, remove),
+        so the rest of the tab (a list of every line) is drawn again too."""
+        if not self.ctx.ask:
+            return
+        got = self.ctx.ask("block.query", values, str(self.spec.get("id") or ""), reload=reload)
         if isinstance(got, dict) and "picks" in got:
             self.data = got
             self._render()
@@ -1550,17 +1562,30 @@ class DailyLineBlock(BlockView):
             tag.setObjectName("pg_daily_tag")
             tag.setStyleSheet(f"color: {accent}; font-size: 11px; font-weight: 700; letter-spacing: 1px;")
             v.addWidget(tag)
-        line = plain(pick["text"] if pick else "No lines here yet. Add one below, or press Suggest.")
+        where = f"in {self.group}" if self.group else "here"
+        line = plain(pick["text"] if pick else f"No lines {where} yet."
+                     + (" Press Suggest to have some written." if d.get("suggest") else ""))
         line.setObjectName("pg_daily_text")
         line.setStyleSheet("font-size: 19px; font-weight: 600;" if pick else f"color: {self.ctx.muted};")
         v.addWidget(line)
         foot = QHBoxLayout()
         foot.setContentsMargins(0, 4, 0, 0)
         n = int((d.get("counts") or {}).get(self.group) or 0)
-        count = plain(f"{n} line{'s' if n != 1 else ''} here", wrap=False)
-        count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
-        foot.addWidget(count)
+        # how many Shuffle goes through: this genre's lines, or every genre's
+        if n:                                           # none: the sentence above says so already
+            count = plain(f"{n} line{'s' if n != 1 else ''} " + (f"in {self.group}" if self.group else
+                                                                  "in all genres" if groups else "in all"), wrap=False)
+            count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            foot.addWidget(count)
         foot.addStretch(1)
+        if pick:                                        # the line itself: reword it, or take it off the list
+            for label, oid, how in (("Edit", "pg_daily_edit", self._edit), ("Remove", "pg_daily_remove", self._remove)):
+                b = QPushButton(label)
+                b.setObjectName(oid)
+                b.setFlat(True)
+                b.setStyleSheet(f"QPushButton {{ color: {self.ctx.muted}; padding: 6px 8px; }}")
+                b.clicked.connect(lambda _=False, h=how, p=pick: h(p))
+                foot.addWidget(b)
         shuffle = QPushButton("Shuffle")
         shuffle.setObjectName("pg_daily_shuffle")
         shuffle.setEnabled(n > 1)
@@ -1579,7 +1604,7 @@ class DailyLineBlock(BlockView):
             self.count = QSpinBox()
             self.count.setObjectName("pg_daily_count")
             self.count.setRange(1, int(d.get("max_suggest") or 20))
-            self.count.setValue(getattr(self, "_n", 5))
+            self.count.setValue(int(self._kept()["n"]))
             row.addWidget(self.count)
             row.addWidget(plain("new lines" + (f" in {self.group}" if self.group else ""), wrap=False))
             row.addStretch(1)
@@ -1591,7 +1616,10 @@ class DailyLineBlock(BlockView):
             self.prompt = QLineEdit()
             self.prompt.setObjectName("pg_daily_prompt")
             self.prompt.setMaxLength(200)
-            self.prompt.setPlaceholderText("What kind? e.g. for a first date")
+            self.prompt.setPlaceholderText("What kind? e.g. a first date")
+            self.prompt.setClearButtonEnabled(True)
+            self.prompt.setText(self._kept()["request"])          # kept until they clear it
+            self.prompt.textChanged.connect(lambda t: self._kept().__setitem__("request", t))
             self.prompt.returnPressed.connect(lambda: self._suggest(suggest))
             row.addWidget(self.prompt, 1)
             suggest = QPushButton("Suggest")
@@ -1614,51 +1642,78 @@ class DailyLineBlock(BlockView):
             bv.addWidget(title)
             for x in drafts:
                 bv.addWidget(self._draft_row(x, border))
-            both = QHBoxLayout()
-            both.setContentsMargins(0, 6, 0, 0)
-            for label, oid, accept in (("Accept all", "pg_daily_accept_all", True),
-                                       ("Reject all", "pg_daily_reject_all", False)):
-                b = QPushButton(label)
-                b.setObjectName(oid)
-                b.clicked.connect(lambda _=False, a=accept: self._ask(
-                    {"do": "accept" if a else "reject", "ids": "all"}))
-                both.addWidget(b)
-            both.addStretch(1)
-            bv.addLayout(both)
+            if len(drafts) > 1:                         # one suggestion has its own Accept and Reject
+                bv.addLayout(self._both())
             self.inner.addWidget(box)
 
+    def _both(self) -> QHBoxLayout:
+        """Accept all and Reject all, under the suggestions."""
+        both = QHBoxLayout()
+        both.setContentsMargins(0, 6, 0, 0)
+        for label, oid, accept in (("Accept all", "pg_daily_accept_all", True),
+                                   ("Reject all", "pg_daily_reject_all", False)):
+            b = QPushButton(label)
+            b.setObjectName(oid)
+            b.clicked.connect(lambda _=False, a=accept: self._ask(
+                {"do": "accept" if a else "reject", "ids": "all"}, reload=a))
+            both.addWidget(b)
+        both.addStretch(1)
+        return both
+
     def _draft_row(self, x: dict, border: str) -> QWidget:
+        """A suggestion: its words at full width, its genre, then Accept, Edit and Reject under it."""
         w = QFrame()
         w.setObjectName("pg_daily_draft_row")
         w.setStyleSheet(f"QFrame#pg_daily_draft_row {{ border: none; border-top: 1px solid {border}; }}")
-        row = QHBoxLayout(w)
-        row.setContentsMargins(0, 8, 0, 0)
-        col = QVBoxLayout()
-        col.setSpacing(2)
+        col = QVBoxLayout(w)
+        col.setContentsMargins(0, 8, 0, 0)
+        col.setSpacing(4)
         text = plain(x["text"])
         text.setObjectName("pg_daily_draft")
         col.addWidget(text)
-        if x.get("group") and not self.group:
+        if x.get("group") and x["group"] != self.group:    # made under Any, or for another genre
             g = plain(str(x["group"]), wrap=False)
             g.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
             col.addWidget(g)
-        row.addLayout(col, 1)
-        for label, oid, do in (("Accept", "pg_daily_accept", "accept"), ("Reject", "pg_daily_reject", "reject")):
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        for label, oid, how in (("Accept", "pg_daily_accept", "accept"), ("Edit", "pg_daily_draft_edit", "edit"),
+                                ("Reject", "pg_daily_reject", "reject")):
             b = QPushButton(label)
             b.setObjectName(oid)
-            if do == "accept":
+            if how == "accept":
                 b.setStyleSheet(f"QPushButton {{ color: {_styles.BLUE}; font-weight: 600; }}")
-            b.clicked.connect(lambda _=False, i=x["id"], o=do: self._ask({"do": o, "ids": [i]}))
-            row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+                b.clicked.connect(lambda _=False, i=x["id"]: self._ask({"do": "accept", "ids": [i]}, reload=True))
+            elif how == "edit":
+                b.clicked.connect(lambda _=False, x=x: self._edit(x, drafts=True))
+            else:
+                b.clicked.connect(lambda _=False, i=x["id"]: self._ask({"do": "reject", "ids": [i]}))
+            row.addWidget(b)
+        row.addStretch(1)
+        col.addLayout(row)
         return w
+
+    def _edit(self, line: dict, drafts: bool = False) -> None:
+        """Reword a line (or a draft before it is accepted)."""
+        from PyQt6.QtWidgets import QInputDialog
+        text, ok = QInputDialog.getText(self, "Edit line", "Line:", text=str(line.get("text") or ""))
+        if ok and " ".join(text.split()) and " ".join(text.split()) != line.get("text"):
+            self._ask({"do": "edit", "id": line["id"], "text": text, **({"set": "drafts"} if drafts else {})},
+                      reload=not drafts)
+
+    def _remove(self, line: dict) -> None:
+        """Take a line off the list, after a Yes (No by default)."""
+        if confirm(self, f"Remove this line?\n\n{line.get('text') or ''}"):
+            self._ask({"do": "remove", "id": line["id"]}, reload=True)
 
     def _suggest(self, button: QPushButton) -> None:
         from PyQt6.QtWidgets import QApplication
         button.setEnabled(False)
         button.setText("Writing...")
         QApplication.processEvents()
-        self._n = int(self.count.value())               # kept across the redraw; the request is not
-        self._ask({"do": "suggest", "group": self.group, "count": self._n, "prompt": self.prompt.text().strip()})
+        self._kept()["n"] = int(self.count.value())
+        self._ask({"do": "suggest", "group": self.group, "count": self._kept()["n"],
+                   "prompt": self.prompt.text().strip()})
         if not button.isHidden():                       # nothing came back: the reason is shown above
             button.setEnabled(True)
             button.setText("Suggest")
