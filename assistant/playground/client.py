@@ -452,6 +452,14 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "DELETE", f"/plans/applications/{rid}", None
     if action == "plan.save" and rid:
         return "PUT", f"/plans/{rid}", values
+    if action == "block.query" and rid and "do" in values:            # a daily line's Shuffle, Suggest, Accept
+        body = {"do": str(values.get("do") or "")[:10], "group": str(values.get("group") or "")[:60]}
+        if isinstance(values.get("count"), int):
+            body["count"] = values["count"]
+        ids = values.get("ids")
+        if ids == "all" or isinstance(ids, list):
+            body["ids"] = ids if ids == "all" else [str(i)[:64] for i in ids[:200]]
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", body
     if action == "block.query" and rid and "detail" in values:
         return "POST", f"/tabs/{t}/blocks/{rid}/query", {"item": str(values.get("item") or "")[:64],
                                                           "detail": str(values.get("detail") or "")[:20]}
@@ -615,10 +623,12 @@ class TabClient:
     def _http(self, method: str, path: str, body):
         import requests
         last = None
+        # a daily line's Suggest waits on the model (the server gives up at 50s)
+        wait = max(self._timeout, 60) if isinstance(body, dict) and body.get("do") == "suggest" else self._timeout
         for base, headers in self.targets():
             try:
                 r = requests.request(method, base + path, json=body, headers=headers,
-                                     timeout=(3, self._timeout))
+                                     timeout=(3, wait))
             except requests.exceptions.RequestException as e:
                 if _never_connected(e):
                     last = e

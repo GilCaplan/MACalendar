@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import re
 import time
 
@@ -56,6 +57,8 @@ from assistant.playground.spec import (
     TabSpec,
     check_row,
 )
+
+log = logging.getLogger(__name__)
 
 #: what a task's steps are, said by an "i" beside them on every device
 STEPS_INFO = ("Steps break a task into smaller parts. Tick each one as you finish it; the task "
@@ -972,12 +975,17 @@ def _flash_queue(size: int) -> dict:
             "pick_key": "grade", "reveal": True, "remaining": 0, "labelled": 0, "kind": "flashcards"}
 
 
+def _daily_line(db, spec, b) -> dict:
+    from assistant.playground import daily_line
+    return daily_line.view(db, spec, b)
+
+
 #: block type -> what the server resolves for it. A block with no entry reads
 #: nothing (heading, text, button).
 RESOLVERS = {"form": _form, "create": _create, "photo_sources": _photo_sources, "face_search": _face_search, "photo_search": _photo_search, "who_is_this": _who_is_this, "list": _list, "stat": _stat, "text_pair": _text_pair, "day_marks": _day_marks,
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
-             "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue,
+             "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue, "daily_line": _daily_line,
              "session_totals": _session_totals}
 
 
@@ -1020,7 +1028,7 @@ def view(db, spec: TabSpec) -> dict:
 
 
 #: blocks the screen may ask again with what was picked on it
-_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair")
+_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair", "daily_line")
 
 
 def _start_day(said: str, b, now=None) -> str:
@@ -1255,6 +1263,17 @@ def register(app) -> None:
         if b.type == "pick_queue":                     # the next batch
             return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()
+        if b.type == "daily_line":                     # Shuffle, Suggest, Accept, Reject
+            from assistant.playground import daily_line
+            if spec.name in catalog_builtin_names():
+                return _err("a built-in tab keeps no lines")
+            try:
+                return jsonify(daily_line.act(get_db(), spec, b, body))
+            except ValueError as e:
+                return _err(str(e))
+            except Exception as e:                     # noqa: BLE001 - the model is away or answered badly
+                log.warning("daily line suggest failed: %s", e)
+                return _err("The model could not write lines just now. Try again in a minute.", 503)
         if b.type == "text_pair":                      # another day's section (a missed day, read late)
             try:
                 on = datetime.date.fromisoformat(str(body.get("date") or ""))

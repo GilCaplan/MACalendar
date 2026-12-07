@@ -1425,6 +1425,141 @@ class TickSizeBlock(BlockView):
                 round_tick(t, bool(t.property("tick_done")), int(t.property("tick_base")))
 
 
+@block("daily_line")
+class DailyLineBlock(BlockView):
+    """Today's line, per genre (Any, or one of the block's groups), with
+    Shuffle; and, when the block keeps drafts, Suggest: the model writes a few
+    new lines, each waiting here for Accept or Reject (or all at once).
+    Every press asks the server again (block.query) and redraws this block."""
+
+    def build(self):
+        from PyQt6.QtCore import QSettings
+        self.group = str(QSettings("MACalendar", "daily_line").value(self._key(), "") or "")
+        if self.group and self.group not in (self.data.get("groups") or []):
+            self.group = ""
+        self.host = QWidget()
+        self.inner = QVBoxLayout(self.host)
+        self.inner.setContentsMargins(0, 0, 0, 0)
+        self.lay.addWidget(self.host)
+        self._render()
+
+    def _key(self) -> str:
+        return f"{self.ctx.tab}/{self.spec.get('id') or ''}"
+
+    def _ask(self, values: dict) -> None:
+        got = self.ctx.ask("block.query", values, str(self.spec.get("id") or "")) if self.ctx.ask else None
+        if isinstance(got, dict) and "picks" in got:
+            self.data = got
+            self._render()
+
+    def _pick_group(self, g: str) -> None:
+        from PyQt6.QtCore import QSettings
+        self.group = g
+        QSettings("MACalendar", "daily_line").setValue(self._key(), g)
+        self._render()
+
+    def _render(self) -> None:
+        while self.inner.count():
+            item = self.inner.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        d = self.data
+        groups = [str(g) for g in d.get("groups") or []]
+        if groups:
+            combo = QComboBox()
+            combo.setObjectName("pg_daily_group")
+            combo.addItems(["Any", *groups])
+            combo.setCurrentIndex(groups.index(self.group) + 1 if self.group in groups else 0)
+            combo.currentIndexChanged.connect(lambda i: self._pick_group("" if i <= 0 else groups[i - 1]))
+            row = QHBoxLayout()
+            row.addWidget(plain("Genre", wrap=False))
+            row.addWidget(combo, 1)
+            w = QWidget()
+            w.setLayout(row)
+            row.setContentsMargins(0, 0, 0, 0)
+            self.inner.addWidget(w)
+        pick = (d.get("picks") or {}).get(self.group)
+        line = plain(pick["text"] if pick else "No lines here yet. Add one below, or press Suggest.")
+        line.setObjectName("pg_daily_text")
+        line.setStyleSheet("font-size: 17px; font-weight: 600; padding: 10px 0;" if pick
+                           else f"color: {self.ctx.muted}; padding: 10px 0;")
+        self.inner.addWidget(line)
+        if pick and not self.group and pick.get("group"):
+            tag = plain(str(pick["group"]))
+            tag.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            self.inner.addWidget(tag)
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        shuffle = QPushButton("Shuffle")
+        shuffle.setObjectName("pg_daily_shuffle")
+        shuffle.setEnabled(int((d.get("counts") or {}).get(self.group) or 0) > 1)
+        shuffle.clicked.connect(lambda _=False: self._ask({"do": "shuffle", "group": self.group}))
+        buttons.addWidget(shuffle)
+        if d.get("suggest"):
+            from PyQt6.QtWidgets import QSpinBox
+            self.count = QSpinBox()
+            self.count.setObjectName("pg_daily_count")
+            self.count.setRange(1, int(d.get("max_suggest") or 20))
+            self.count.setValue(5)
+            suggest = QPushButton("Suggest new lines")
+            suggest.setObjectName("pg_daily_suggest")
+            suggest.clicked.connect(lambda _=False: self._suggest(suggest))
+            buttons.addSpacing(12)
+            buttons.addWidget(plain("How many", wrap=False))
+            buttons.addWidget(self.count)
+            buttons.addWidget(suggest)
+        buttons.addStretch(1)
+        w = QWidget()
+        w.setLayout(buttons)
+        self.inner.addWidget(w)
+        drafts = d.get("drafts") or []
+        if drafts:
+            head = plain(f"Suggested ({len(drafts)}): keep the ones you like")
+            head.setStyleSheet("font-weight: 600; padding-top: 8px;")
+            self.inner.addWidget(head)
+            for x in drafts:
+                self.inner.addWidget(self._draft_row(x))
+            both = QHBoxLayout()
+            both.setContentsMargins(0, 0, 0, 0)
+            for label, oid, accept in (("Accept all", "pg_daily_accept_all", True),
+                                       ("Reject all", "pg_daily_reject_all", False)):
+                b = QPushButton(label)
+                b.setObjectName(oid)
+                b.clicked.connect(lambda _=False, a=accept: self._ask(
+                    {"do": "accept" if a else "reject", "ids": "all"}))
+                both.addWidget(b)
+            both.addStretch(1)
+            w = QWidget()
+            w.setLayout(both)
+            self.inner.addWidget(w)
+
+    def _draft_row(self, x: dict) -> QWidget:
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        text = plain(x["text"] + (f"   ({x['group']})" if x.get("group") and not self.group else ""))
+        text.setObjectName("pg_daily_draft")
+        row.addWidget(text, 1)
+        for label, oid, do in (("Accept", "pg_daily_accept", "accept"), ("Reject", "pg_daily_reject", "reject")):
+            b = QPushButton(label)
+            b.setObjectName(oid)
+            b.clicked.connect(lambda _=False, i=x["id"], o=do: self._ask({"do": o, "ids": [i]}))
+            row.addWidget(b)
+        w = QWidget()
+        w.setLayout(row)
+        return w
+
+    def _suggest(self, button: QPushButton) -> None:
+        from PyQt6.QtWidgets import QApplication
+        button.setEnabled(False)
+        button.setText("Writing...")
+        QApplication.processEvents()
+        self._ask({"do": "suggest", "group": self.group, "count": int(self.count.value())})
+        if not button.isHidden():                       # nothing came back: the reason is shown above
+            button.setEnabled(True)
+            button.setText("Suggest new lines")
+
+
 @block("button")
 class Button(BlockView):
     def build(self):
