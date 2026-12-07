@@ -20,6 +20,14 @@ def _button(p, name) -> QPushButton:
     return next(b for b in p.findChildren(QPushButton, name) if b.isVisible())
 
 
+def _open_more(p) -> None:
+    """Suggest sits folded under More lines (Gil's pick B3)."""
+    from PyQt6.QtWidgets import QToolButton
+    fold = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
+    if not fold.isChecked():
+        click(fold)
+
+
 def _line(p) -> str:
     return next(lab for lab in p.findChildren(QLabel, "pg_daily_text") if lab.isVisible()).text()
 
@@ -39,6 +47,7 @@ def test_shuffle_and_accept_by_clicking(api, tabs, qapp, monkeypatch):  # noqa: 
     click(_button(p, "pg_daily_shuffle"))
     qapp.processEvents()
     assert _line(p) != first
+    _open_more(p)
     click(_button(p, "pg_daily_suggest"))
     qapp.processEvents()
     drafts = [lab.text() for lab in p.findChildren(QLabel, "pg_daily_draft") if lab.isVisible()]
@@ -121,7 +130,9 @@ def test_a_suggestion_says_its_genre_under_another_chip_and_accepting_redraws_th
     p.resize(700, 900)
     qapp.processEvents()
     assert "2 lines in all genres" in [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
+    _open_more(p)
     QTest.keyClicks(next(e for e in p.findChildren(QLineEdit, "pg_daily_prompt") if e.isVisible()), "on a train")
+    _open_more(p)
     click(_button(p, "pg_daily_suggest"))
     qapp.processEvents()
     chip = next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.isVisible() and b.property("group") == "food")
@@ -136,3 +147,25 @@ def test_a_suggestion_says_its_genre_under_another_chip_and_accepting_redraws_th
     qapp.processEvents()
     listed = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
     assert "Which train ride would you take again?" in listed       # the list block drew it too
+
+
+def test_more_lines_is_folded_until_suggestions_wait(api, tabs, qapp, monkeypatch):  # noqa: F811
+    from PyQt6.QtWidgets import QToolButton
+
+    from assistant.calendar_ui.playground import blocks
+    blocks._DAILY_KEPT.clear()
+    assert api.put("/tabs/openers", json=TAB).status_code in (200, 201)
+    api.post("/tabs/openers/rows", json={"data": {"line": "Next trip?", "kind": "travel"}})
+    p = panel_for(TAB, api, tabs)
+    qapp.processEvents()
+    fold = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
+    assert fold.text().strip() == "More lines" and not fold.isChecked()
+    assert not [b for b in p.findChildren(QPushButton, "pg_daily_suggest") if b.isVisible()]
+    monkeypatch.setattr(daily_line, "_ask_model", lambda *a: [{"text": "Best station snack?", "group": "food"},
+                                                               {"text": "Window or aisle?", "group": "travel"}])
+    api.post("/tabs/openers/blocks/today/query", json={"do": "suggest", "group": "", "count": 2})
+    blocks._DAILY_KEPT.clear()                                      # a fresh window: nothing remembered
+    p.reload()
+    qapp.processEvents()
+    fold = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
+    assert fold.isChecked() and "(2 waiting)" in fold.text()           # opens itself when drafts wait

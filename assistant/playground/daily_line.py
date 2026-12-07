@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import logging
 import os
 import random
 
@@ -38,6 +39,7 @@ REQUEST_MAX = 200
 #: the group that means "from every group"
 ANY = ""
 _PICKS = "_daily"
+log = logging.getLogger(__name__)
 
 
 def _lines(db, spec, b, record_set: str) -> list[dict]:
@@ -278,7 +280,8 @@ def suggest(db, spec, b, group: str, count: int, request: str = "", ask=None) ->
         if kept and time.monotonic() - began > ROUND_BUDGET:   # the screen waits 60s; keep what there is
             break
         want = count - len(kept)
-        got = (ask or _ask_model)(b.about, group, gs, min(2 * want + 2, 2 * MAX_SUGGEST),
+        # a few spare, to drop near-copies and keep the most different (the larger model is slower per line)
+        got = (ask or _ask_model)(b.about, group, gs, min(want + max(3, want // 2), 2 * MAX_SUGGEST),
                                   examples, request)
         scored = []
         for item in got:
@@ -374,32 +377,51 @@ _SYSTEM = (
     "Answer only with the JSON asked for.")
 
 
+def slots(groups_: list[str], count: int, rng=random) -> dict[str, int]:
+    """How many of `count` lines each genre gets when the person asked for Any:
+    spread round the genres in a new order each time, so every line's genre is
+    decided before it is written rather than guessed after. Guessing was
+    measured on the 93 hand-sorted lines (2026-12-07, each held out): words
+    22%, embeddings 17-44%, the model itself 55% (8B) and 68% (24B)."""
+    order = rng.sample(groups_, len(groups_))
+    out: dict[str, int] = {}
+    for n in range(count):
+        g = order[n % len(order)]
+        out[g] = out.get(g, 0) + 1
+    return out
+
+
+def _model(cfg) -> str:
+    pg = getattr(cfg, "playground", None)
+    return str(getattr(pg, "suggest_model", "") or "").strip() or cfg.ollama.model
+
+
 def _ask_model(about: str, group: str, groups_: list[str], count: int, examples: list[dict],
                request: str = "") -> list[dict]:
     from assistant import model_protocol
     from assistant.config import load_config
     if os.environ.get("MACALENDAR_LLM_DISABLED") == "1":
         raise RuntimeError("model calls are switched off")
-    item = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
     if groups_ and group == ANY:
-        # a new order every time, so the first genre named is not the one it favours
-        order = random.sample(groups_, len(groups_))
-        item["properties"]["group"] = {"type": "string", "enum": order}
-        item["required"].append("group")
-        said = ", ".join(order[:-1]) + (" or " + order[-1] if len(order) > 1 else order[0])
-        genres = (f"Each line belongs to one of these genres, and says which: {said}. Spread them across the "
-                  "genres, and give each line the genre its topic fits; the examples show what each genre holds.")
+        # each genre its own slot, sized up front: the model writes for a genre, never guesses one
+        share = slots(groups_, count)
+        props = {g: {"type": "array", "items": {"type": "string"}, "minItems": n, "maxItems": n}
+                 for g, n in share.items()}
+        schema = {"type": "object", "properties": props, "required": list(share)}
+        genres = ("Write them under these genres, exactly this many in each: "
+                  + "; ".join(f"{g}: {n}" for g, n in share.items())
+                  + ". Each line must clearly belong to the genre it is under; the examples show what each holds.")
     else:
+        schema = {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"},
+                                                             "maxItems": count}}, "required": ["lines"]}
         genres = f"Every line is in the genre: {group}." if group else ""
-    schema = {"type": "object", "properties": {"lines": {"type": "array", "items": item,
-                                                         "maxItems": count}}, "required": ["lines"]}
     cfg = load_config()
     shown = _shown(examples, bool(groups_) and group == ANY)
     # what they typed leads: said in the user turn after thirty examples, it was mostly lost
     ask = (f"This time they asked for:\n<<<ASK\n{request}\nASK>>>\nEvery line must suit that request, "
            "and still follow the brief.\n") if request else ""
     payload = {
-        "model": cfg.ollama.model, "stream": False, "format": schema,
+        "stream": False, "format": schema,
         "options": {"temperature": 0.9, **model_protocol.seed_options()},
         "messages": [
             {"role": "system", "content": _SYSTEM.format(about=about or "conversation starters", ask=ask,
@@ -408,8 +430,17 @@ def _ask_model(about: str, group: str, groups_: list[str], count: int, examples:
                                         + (f"\nRemember, this time: {request}" if request else "")},
         ],
     }
-    resp = model_protocol.route_post("/api/chat", payload, 50, cfg.ollama.base_url)
+    model = _model(cfg)
+    resp = model_protocol.route_post("/api/chat", {"model": model, **payload}, 50, cfg.ollama.base_url)
+    if resp.status_code == 404 and model != cfg.ollama.model:   # this machine lacks it: the everyday model
+        log.info("suggest model %s not here; using %s", model, cfg.ollama.model)
+        resp = model_protocol.route_post("/api/chat", {"model": cfg.ollama.model, **payload}, 50,
+                                         cfg.ollama.base_url)
     resp.raise_for_status()
     out = json.loads(resp.json()["message"]["content"])
-    lines = out.get("lines") if isinstance(out, dict) else None
-    return [x for x in lines if isinstance(x, dict)] if isinstance(lines, list) else []
+    if not isinstance(out, dict):
+        return []
+    if "lines" in out and isinstance(out["lines"], list):
+        return [{"text": t, "group": group} for t in out["lines"] if isinstance(t, str)]
+    return [{"text": t, "group": g} for g, ts in out.items() if g in groups_ and isinstance(ts, list)
+            for t in ts if isinstance(t, str)]

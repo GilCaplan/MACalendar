@@ -112,31 +112,65 @@ def test_near_copies_score_high_and_different_lines_low():
     assert daily_line.similarity("Best meal this year?", "Which city would you live in for a year?") < 0.5
 
 
-def test_the_genres_are_named_in_a_new_order_each_time(monkeypatch):
+def _fake_model(monkeypatch, sent, answer=None, missing=()):
+    """route_post and load_config stood in for: `sent` collects each payload;
+    a model named in `missing` answers 404, as ollama does for one not pulled."""
     import json as _json
     from types import SimpleNamespace
-    seen = []
 
     class Resp:
+        def __init__(self, code, content):
+            self.status_code, self._content = code, content
+
         def raise_for_status(self):
-            pass
+            if self.status_code >= 400:
+                raise RuntimeError(self.status_code)
 
         def json(self):
-            return {"message": {"content": _json.dumps({"lines": []})}}
+            return {"message": {"content": _json.dumps(self._content)}}
 
     def post(path, payload, timeout, base):
-        seen.append(tuple(payload["format"]["properties"]["lines"]["items"]["properties"]["group"]["enum"]))
-        assert "one of these genres" in payload["messages"][0]["content"]
-        return Resp()
+        sent.append(payload)
+        if payload["model"] in missing:
+            return Resp(404, {})
+        return Resp(200, answer(payload) if answer else {"lines": []})
     from assistant import config, model_protocol
     monkeypatch.delenv("MACALENDAR_LLM_DISABLED", raising=False)
     monkeypatch.setattr(model_protocol, "route_post", post)
     monkeypatch.setattr(config, "load_config", lambda: SimpleNamespace(
-        ollama=SimpleNamespace(model="m", base_url="http://127.0.0.1:11434")))
+        ollama=SimpleNamespace(model="everyday", base_url="http://127.0.0.1:11434"),
+        playground=SimpleNamespace(suggest_model="larger")))
+
+
+def test_under_any_each_genre_gets_its_slots_in_a_new_order_each_time(monkeypatch):
+    sent = []
+
+    def answer(payload):
+        props = payload["format"]["properties"]
+        return {g: [f"A line for {g} number {n}?" for n in range(p["maxItems"])] for g, p in props.items()}
+    _fake_model(monkeypatch, sent, answer)
     genres = [f"g{i}" for i in range(8)]
+    orders = set()
     for _ in range(12):
-        daily_line._ask_model("brief", "", genres, 3, [], "")
-    assert all(sorted(o) == genres for o in seen) and len(set(seen)) > 1
+        got = daily_line._ask_model("brief", "", genres, 3, [], "")
+        share = {g: p["maxItems"] for g, p in sent[-1]["format"]["properties"].items()}
+        assert sum(share.values()) == 3 and set(share) <= set(genres)
+        assert sorted((x["group"], x["text"]) for x in got) == sorted(
+            (g, f"A line for {g} number {n}?") for g, k in share.items() for n in range(k))
+        orders.add(tuple(share))
+    assert len(orders) > 1                                         # a new order, not always the first genres
+    assert daily_line.slots(["a", "b"], 5, rng=__import__("random").Random(1)) in ({"a": 3, "b": 2}, {"b": 3, "a": 2})
+
+
+def test_suggest_writes_with_the_larger_model_and_falls_back_when_it_is_missing(monkeypatch):
+    sent = []
+    _fake_model(monkeypatch, sent)
+    daily_line._ask_model("brief", "food", KINDS, 3, [], "")
+    assert [p["model"] for p in sent] == ["larger"]
+    sent.clear()
+    _fake_model(monkeypatch, sent, missing=("larger",))
+    daily_line._ask_model("brief", "food", KINDS, 3, [], "")
+    assert [p["model"] for p in sent] == ["larger", "everyday"]
 
 
 def test_suggest_for_any_genre_keeps_only_known_genres_and_caps_the_count(client, monkeypatch):
@@ -244,25 +278,13 @@ def test_a_genre_name_answered_as_a_line_is_dropped(client, monkeypatch):
 
 
 def test_any_shows_examples_under_their_genre_and_the_request_leads(monkeypatch):
-    import json as _json
-    from types import SimpleNamespace
     sent = []
-
-    class Resp:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"message": {"content": _json.dumps({"lines": []})}}
-    from assistant import config, model_protocol
-    monkeypatch.delenv("MACALENDAR_LLM_DISABLED", raising=False)
-    monkeypatch.setattr(model_protocol, "route_post", lambda path, payload, t, base: sent.append(payload) or Resp())
-    monkeypatch.setattr(config, "load_config", lambda: SimpleNamespace(
-        ollama=SimpleNamespace(model="m", base_url="http://127.0.0.1:11434")))
+    _fake_model(monkeypatch, sent, lambda p: {g: [] for g in p["format"]["properties"]})
     pool = [{"id": f"r-{i}", "text": f"Line {i}?", "group": g} for i, g in enumerate(["food"] * 20 + ["travel"] * 2)]
     examples = daily_line._examples(pool, labelled=True)
     assert len(examples) <= daily_line.EXAMPLES and sum(e["group"] == "travel" for e in examples) == 2
     daily_line._ask_model("brief", "", KINDS, 3, examples, "for a first date")
     system, user = sent[0]["messages"][0]["content"], sent[0]["messages"][1]["content"]
+    assert "exactly this many in each" in system
     assert "food:\n- Line" in user and "travel:\n- Line" in user and "[food]" not in user
     assert "for a first date" in system and system.index("for a first date") < system.index("Write 3 NEW")

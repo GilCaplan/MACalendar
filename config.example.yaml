@@ -160,6 +160,8 @@ playground:
   # A folder of texts a tab may read a section a day from (relative: under
   # jude.path). <folder>/<language>/<group>/<work>.md, lines "[<work> <n>:<m>] text".
   reading_corpus: ""
+  # the model a daily line's Suggest writes with (empty: ollama.model)
+  suggest_model: "mistral-small3.2:24b"
 
 photos:
   # Photo Finder (assistant/photos/DECISION.md). Nothing is read until a source

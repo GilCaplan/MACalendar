@@ -2332,6 +2332,8 @@ struct PlayPeriodGrid: View {
     @State private var newRow = ""
     @State private var editingRow: PlayValue?
     @State private var removing: PlayValue?
+    /// More lines folded or open; nil until touched (then it opens while drafts wait)
+    @State private var moreOpen: Bool?
 
     private var rowsSet: String { data["rows_set"].string }
 
@@ -3865,69 +3867,79 @@ struct PlayDailyLine: View {
             .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.10)))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.35), lineWidth: 1))
             if data["suggest"].bool {
-                Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
-                    Text("Ask the model for \(count) new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
-                        .font(.subheadline).foregroundColor(.secondary)
-                }
-                .accessibilityIdentifier("pg-daily-count")
-                HStack(spacing: 10) {
-                    TextField("What kind? e.g. a first date", text: $request)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityIdentifier("pg-daily-prompt")
-                    Button {
-                        writing = true
-                        Task {
-                            // the request stays until they clear it, for another round of the same
-                            await send(["do": "suggest", "group": group, "count": count,
-                                        "prompt": String(request.prefix(200))])
-                            writing = false
+                // Suggest and its drafts, folded under More lines (Gil's pick B3); open while drafts wait
+                let waiting = data["drafts"].array.count
+                DisclosureGroup(isExpanded: Binding(get: { moreOpen ?? (waiting > 0) }, set: { moreOpen = $0 })) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
+                            Text("Ask the model for \(count) new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
+                                .font(.subheadline).foregroundColor(.secondary)
                         }
-                    } label: {
-                        if writing { ProgressView() } else { Label("Suggest", systemImage: "sparkles") }
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(writing)
-                    .accessibilityIdentifier("pg-daily-suggest")
-                }
-            }
-            let drafts = data["drafts"].array
-            if !drafts.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Suggested (\(drafts.count)): keep the ones you like").font(.headline)
-                    ForEach(Array(drafts.enumerated()), id: \.offset) { _, x in
-                        Divider()
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: x["text"].string).fixedSize(horizontal: false, vertical: true)
-                            if !x["group"].string.isEmpty && x["group"].string != group {   // made under Any, or another genre
-                                Text(verbatim: x["group"].string).font(.caption).foregroundColor(.secondary)
-                            }
-                            HStack(spacing: 12) {
-                                Button("Accept") {
-                                    Task { await send(["do": "accept", "ids": [x["id"].string]], reload: true) }
+                        .accessibilityIdentifier("pg-daily-count")
+                        HStack(spacing: 10) {
+                            TextField("What kind? e.g. a first date", text: $request)
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityIdentifier("pg-daily-prompt")
+                            Button {
+                                writing = true
+                                Task {
+                                    // the request stays until they clear it, for another round of the same
+                                    await send(["do": "suggest", "group": group, "count": count,
+                                                "prompt": String(request.prefix(200))])
+                                    writing = false
                                 }
-                                .buttonStyle(.borderedProminent).tint(accent)
-                                .accessibilityIdentifier("pg-daily-accept")
-                                Button("Edit") { newText = x["text"].string; editingDraft = true; editing = x }
-                                    .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-draft-edit")
-                                Button("Reject") { Task { await send(["do": "reject", "ids": [x["id"].string]]) } }
-                                    .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-reject")
+                            } label: {
+                                if writing { ProgressView() } else { Label("Suggest", systemImage: "sparkles") }
                             }
-                            .font(.footnote)
+                            .buttonStyle(.bordered)
+                            .disabled(writing)
+                            .accessibilityIdentifier("pg-daily-suggest")
                         }
-                    }
-                    if drafts.count > 1 {                  // one suggestion has its own Accept and Reject
-                        Divider()
-                        HStack(spacing: 12) {
-                            Button("Accept all") { Task { await send(["do": "accept", "ids": "all"], reload: true) } }
-                                .accessibilityIdentifier("pg-daily-accept-all")
-                            Button("Reject all") { Task { await send(["do": "reject", "ids": "all"]) } }
-                                .accessibilityIdentifier("pg-daily-reject-all")
+                    let drafts = data["drafts"].array
+                    if !drafts.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Suggested (\(drafts.count)): keep the ones you like").font(.headline)
+                            ForEach(Array(drafts.enumerated()), id: \.offset) { _, x in
+                                Divider()
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(verbatim: x["text"].string).fixedSize(horizontal: false, vertical: true)
+                                    if !x["group"].string.isEmpty && x["group"].string != group {   // made under Any, or another genre
+                                        Text(verbatim: x["group"].string).font(.caption).foregroundColor(.secondary)
+                                    }
+                                    HStack(spacing: 12) {
+                                        Button("Accept") {
+                                            Task { await send(["do": "accept", "ids": [x["id"].string]], reload: true) }
+                                        }
+                                        .buttonStyle(.borderedProminent).tint(accent)
+                                        .accessibilityIdentifier("pg-daily-accept")
+                                        Button("Edit") { newText = x["text"].string; editingDraft = true; editing = x }
+                                            .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-draft-edit")
+                                        Button("Reject") { Task { await send(["do": "reject", "ids": [x["id"].string]]) } }
+                                            .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-reject")
+                                    }
+                                    .font(.footnote)
+                                }
+                            }
+                            if drafts.count > 1 {                  // one suggestion has its own Accept and Reject
+                                Divider()
+                                HStack(spacing: 12) {
+                                    Button("Accept all") { Task { await send(["do": "accept", "ids": "all"], reload: true) } }
+                                        .accessibilityIdentifier("pg-daily-accept-all")
+                                    Button("Reject all") { Task { await send(["do": "reject", "ids": "all"]) } }
+                                        .accessibilityIdentifier("pg-daily-reject-all")
+                                }
+                                .buttonStyle(.bordered)
+                            }
                         }
-                        .buttonStyle(.bordered)
+                        .padding(14)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.3), lineWidth: 1))
                     }
+                    }
+                    .padding(.top, 8)
+                } label: {
+                    Text(waiting > 0 ? "More lines (\(waiting) waiting)" : "More lines").font(.headline)
                 }
-                .padding(14)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.3), lineWidth: 1))
+                .accessibilityIdentifier("pg-daily-more")
             }
         }
         .onChange(of: ctx.data) { _ in shown = nil }

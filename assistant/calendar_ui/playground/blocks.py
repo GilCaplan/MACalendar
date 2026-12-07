@@ -58,6 +58,9 @@ class Ctx:
     #: refused: for a block that draws what the server said (a preview)
     ask: Callable[..., dict | None] | None = None
 
+    #: `ask_later(action, values, row_id, done)`: `ask` off the window's thread,
+    #: `done(answer or None)` called back on it (a slow model call)
+    ask_later: Callable[..., None] | None = None
     #: the record set this block reads and writes ("" = the tab's `fields`)
     record_set: str = ""
     #: `ask_any(action, values, row_id, record_set=...)`: the panel's own door,
@@ -98,7 +101,7 @@ class Ctx:
         def ask_in_set(a, v=None, r=None, **kw):
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
         return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
-                   ask_any=self.ask_any or ask, reading_plan=self.reading_plan,
+                   ask_any=self.ask_any or ask, ask_later=self.ask_later, reading_plan=self.reading_plan,
                    reading_sections=self.reading_sections,
                    library_search=self.library_search, library_browse=self.library_browse,
                    search_face=self.search_face, search_job=self.search_job,
@@ -1505,7 +1508,7 @@ class DailyLineBlock(BlockView):
         return f"{self.ctx.tab}/{self.spec.get('id') or ''}"
 
     def _kept(self) -> dict:
-        return _DAILY_KEPT.setdefault(self._key(), {"n": 5, "request": ""})
+        return _DAILY_KEPT.setdefault(self._key(), {"n": 5, "request": "", "more": None})
 
     def _ask(self, values: dict, reload: bool = False) -> None:
         """`reload` when the lines themselves changed (accept, edit, remove),
@@ -1596,6 +1599,33 @@ class DailyLineBlock(BlockView):
         foot.addWidget(shuffle)
         v.addLayout(foot)
         self.inner.addWidget(card)
+        target = self.inner
+        if d.get("suggest"):                            # Suggest and its drafts, folded under More lines
+            from PyQt6.QtWidgets import QToolButton
+            waiting = len(d.get("drafts") or [])
+            kept = self._kept().get("more")
+            shown = kept if kept is not None else waiting > 0
+            fold = QToolButton()
+            fold.setObjectName("pg_daily_more")
+            fold.setText("  More lines" + (f" ({waiting} waiting)" if waiting else ""))
+            fold.setCheckable(True)
+            fold.setChecked(shown)
+            fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            fold.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
+            fold.setStyleSheet("QToolButton { border: none; font-size: 15px; font-weight: 700; padding-top: 6px; }")
+            more = QWidget()
+            more.setObjectName("pg_daily_more_body")
+            target = QVBoxLayout(more)
+            target.setContentsMargins(0, 0, 0, 0)
+            more.setVisible(shown)
+
+            def flip(on: bool, f=fold, m=more):
+                self._kept()["more"] = on
+                f.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+                m.setVisible(on)
+            fold.toggled.connect(flip)
+            self.inner.addWidget(fold)
+            self.inner.addWidget(more)
         if d.get("suggest"):
             from PyQt6.QtWidgets import QSpinBox
             row = QHBoxLayout()
@@ -1610,7 +1640,7 @@ class DailyLineBlock(BlockView):
             row.addStretch(1)
             w = QWidget()
             w.setLayout(row)
-            self.inner.addWidget(w)
+            target.addWidget(w)
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
             self.prompt = QLineEdit()
@@ -1628,7 +1658,7 @@ class DailyLineBlock(BlockView):
             row.addWidget(suggest)
             w = QWidget()
             w.setLayout(row)
-            self.inner.addWidget(w)
+            target.addWidget(w)
         drafts = d.get("drafts") or []
         if drafts:
             box = QFrame()
@@ -1644,7 +1674,7 @@ class DailyLineBlock(BlockView):
                 bv.addWidget(self._draft_row(x, border))
             if len(drafts) > 1:                         # one suggestion has its own Accept and Reject
                 bv.addLayout(self._both())
-            self.inner.addWidget(box)
+            target.addWidget(box)
 
     def _both(self) -> QHBoxLayout:
         """Accept all and Reject all, under the suggestions."""
@@ -1707,16 +1737,32 @@ class DailyLineBlock(BlockView):
             self._ask({"do": "remove", "id": line["id"]}, reload=True)
 
     def _suggest(self, button: QPushButton) -> None:
+        """Ask for new lines; the larger model takes a while, so the window
+        keeps working and the button says so until they arrive."""
         from PyQt6.QtWidgets import QApplication
         button.setEnabled(False)
         button.setText("Writing...")
-        QApplication.processEvents()
         self._kept()["n"] = int(self.count.value())
-        self._ask({"do": "suggest", "group": self.group, "count": self._kept()["n"],
-                   "prompt": self.prompt.text().strip()})
-        if not button.isHidden():                       # nothing came back: the reason is shown above
-            button.setEnabled(True)
-            button.setText("Suggest")
+        self._kept()["more"] = True
+        values = {"do": "suggest", "group": self.group, "count": self._kept()["n"],
+                  "prompt": self.prompt.text().strip()}
+        bid = str(self.spec.get("id") or "")
+
+        def done(got, b=button):
+            if isinstance(got, dict) and "picks" in got:
+                self.data = got
+                self._render()
+            else:                                       # nothing came back: the reason is shown above
+                try:
+                    b.setEnabled(True)
+                    b.setText("Suggest")
+                except RuntimeError:                    # redrawn meanwhile
+                    pass
+        if self.ctx.ask_later:
+            self.ctx.ask_later("block.query", values, bid, done)
+        else:
+            QApplication.processEvents()
+            done(self.ctx.ask("block.query", values, bid) if self.ctx.ask else None)
 
 
 @block("button")
