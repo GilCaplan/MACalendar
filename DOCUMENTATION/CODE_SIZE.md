@@ -1,40 +1,40 @@
 # Code size, by category
 
-<!-- code-stats: {"total_files": 1194, "total_lines": 292082} -->
+<!-- code-stats: {"total_files": 1205, "total_lines": 295107} -->
 **Generated — do not edit by hand.** It describes `main` only: `.github/workflows/code-size.yml` refreshes it once a day when `main` has changed, adding a History row whenever the numbers moved; branches leave it alone so pull requests never conflict on it. By hand: `python -m scripts.code_stats --write`; `--check` says whether it is current.
 
-**292,082 lines of source across 1194 files.** Of that, **170,643 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
+**295,107 lines of source across 1205 files.** Of that, **172,487 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
 
 | category | files | lines |
 |---|---:|---:|
-| Test code | 433 | 72,163 |
-| iOS application | 171 | 53,773 |
-| Actions, storage & domain (DB, config, observance, .ics) | 257 | 47,589 |
-| Mac application (calendar GUI) | 58 | 30,061 |
+| Test code | 441 | 73,344 |
+| iOS application | 171 | 54,084 |
+| Actions, storage & domain (DB, config, observance, .ics) | 259 | 48,343 |
+| Mac application (calendar GUI) | 59 | 30,738 |
 | Engine experiments & boards (not in the answer path) | 74 | 24,780 |
-| Engine (the brain, shipped path) | 63 | 22,338 |
+| Engine (the brain, shipped path) | 63 | 22,439 |
 | Dataset & measurement tooling | 69 | 16,878 |
 | Retired (old brain, kept on purpose) | 17 | 7,618 |
 | Microphone / speech (record, STT, TTS) | 20 | 5,141 |
 | Review panel (Mac card + iOS timeline) | 6 | 4,537 |
 | Model / Ollama code | 12 | 3,265 |
-| API server (the front door) | 7 | 2,499 |
+| API server (the front door) | 7 | 2,500 |
 | Launch scripts | 7 | 1,440 |
-| **TOTAL** | **1194** | **292,082** |
+| **TOTAL** | **1205** | **295,107** |
 
 ### By language
 
 | | files | lines |
 |---|---:|---:|
-| Python | 999 | 232,978 |
-| Swift | 179 | 57,452 |
+| Python | 1010 | 235,692 |
+| Swift | 179 | 57,763 |
 | shell | 14 | 1,453 |
 | launch script | 2 | 199 |
 
 Not counted above, and deliberately so:
 
-- **Data** — the utterance corpus, fitted weights and fixtures: 346,555 lines across 412 files. Bigger than the code, and not written by hand.
-- **Prose** — markdown and the published HTML explainers: 55,638 lines across 134 files.
+- **Data** — the utterance corpus, fitted weights and fixtures: 346,657 lines across 412 files. Bigger than the code, and not written by hand.
+- **Prose** — markdown and the published HTML explainers: 55,750 lines across 134 files.
 
 ### How the categories are drawn
 
@@ -57,3 +57,4 @@ One row per daily refresh that moved the numbers, newest last (`git log -- DOCUM
 | 2026-12-04 | `72ef33a` | 1183 | 289,432 | +4,716 lines, +14 files since 2026-12-02 |
 | 2026-12-05 | `b4130b7` | 1183 | 289,540 | +108 lines, +0 files since 2026-12-04 |
 | 2026-12-06 | `f11906c` | 1194 | 292,082 | +2,542 lines, +11 files since 2026-12-05 |
+| 2026-12-07 | `ab1f5c4` | 1205 | 295,107 | +3,025 lines, +11 files since 2026-12-06 |
