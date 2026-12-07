@@ -3767,6 +3767,11 @@ struct PlayDailyLine: View {
     @State private var count = 5
     @State private var writing = false
     @State private var request = ""
+    /// the line being reworded (a draft when `editingDraft`), and its words
+    @State private var editing: PlayValue?
+    @State private var editingDraft = false
+    @State private var newText = ""
+    @State private var removing: PlayValue?
     @AppStorage("dailyLineGroups") private var savedGroups = "{}"
 
     private var data: PlayValue { shown ?? ctx.data }
@@ -3828,6 +3833,16 @@ struct PlayDailyLine: View {
                 HStack {
                     Text("\(n) line\(n == 1 ? "" : "s") here").font(.caption).foregroundColor(.secondary)
                     Spacer()
+                    if !pick.isNull {
+                        Button { newText = pick["text"].string; editingDraft = false; editing = pick } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .buttonStyle(.borderless).foregroundColor(.secondary)
+                        .accessibilityLabel("Edit line").accessibilityIdentifier("pg-daily-edit")
+                        Button { removing = pick } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless).foregroundColor(.secondary)
+                            .accessibilityLabel("Remove line").accessibilityIdentifier("pg-daily-remove")
+                    }
                     Button { Task { await send(["do": "shuffle", "group": group]) } } label: {
                         Label("Shuffle", systemImage: "shuffle").font(.subheadline.weight(.semibold))
                     }
@@ -3885,6 +3900,8 @@ struct PlayDailyLine: View {
                                     .accessibilityIdentifier("pg-daily-accept")
                                 Button("Reject") { Task { await send(["do": "reject", "ids": [x["id"].string]]) } }
                                     .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-reject")
+                                Button("Edit") { newText = x["text"].string; editingDraft = true; editing = x }
+                                    .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-draft-edit")
                             }
                             .font(.footnote)
                         }
@@ -3903,5 +3920,25 @@ struct PlayDailyLine: View {
             }
         }
         .onChange(of: ctx.data) { _ in shown = nil }
+        .alert("Edit line", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            TextField("Line", text: $newText)
+            Button("Save") {
+                if let e = editing, !newText.trimmingCharacters(in: .whitespaces).isEmpty {
+                    var v: [String: Any] = ["do": "edit", "id": e["id"].string, "text": String(newText.prefix(200))]
+                    if editingDraft { v["set"] = "drafts" }
+                    Task { await send(v) }
+                }
+                editing = nil
+            }
+            Button("Cancel", role: .cancel) { editing = nil }
+        }
+        .confirmationDialog("Remove this line?", isPresented: Binding(get: { removing != nil },
+                                                                      set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                if let r = removing { Task { await send(["do": "remove", "id": r["id"].string]) } }
+                removing = nil
+            }
+        } message: { Text(verbatim: removing?["text"].string ?? "") }
     }
 }

@@ -175,3 +175,26 @@ def test_both_clients_send_it_and_draw_it():
 ])
 def test_a_drafted_line_is_tidied(raw, out):
     assert daily_line.tidy(raw) == out
+
+
+def test_a_line_or_a_draft_is_reworded_and_a_line_removed(client, monkeypatch):
+    pick = _view(client)["picks"]["food"]
+    code, got = _q(client, {"do": "edit", "id": pick["id"], "text": "  Best meal of your  life? "})
+    assert code == 200 and got["picks"]["food"]["text"] == "Best meal of your life?"   # kept as written
+    assert _q(client, {"do": "edit", "id": pick["id"], "text": "   "})[0] == 400
+    monkeypatch.setattr(daily_line, "_ask_model", lambda *a: [{"text": "Favourite breakfast?"}])
+    d = _q(client, {"do": "suggest", "group": "food", "count": 1})[1]["drafts"][0]
+    got = _q(client, {"do": "edit", "id": d["id"], "text": "Favourite weekend breakfast?", "set": "drafts"})[1]
+    assert [x["text"] for x in got["drafts"]] == ["Favourite weekend breakfast?"] and got["counts"]["food"] == 3
+    code, got = _q(client, {"do": "remove", "id": pick["id"]})
+    assert code == 200 and got["counts"]["food"] == 2 and got["picks"]["food"]["id"] != pick["id"]
+    assert _q(client, {"do": "remove", "id": pick["id"]})[0] == 400                     # already gone
+
+
+def test_the_clients_send_an_edit():
+    from assistant.playground.client import request_for
+    assert request_for("openers", "block.query", {"do": "edit", "id": "r-1", "text": "Hi?", "set": "drafts"},
+                       "today")[2] == {"do": "edit", "group": "", "id": "r-1", "text": "Hi?", "set": "drafts"}
+    swift = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
+    assert 'accessibilityIdentifier("pg-daily-edit")' in swift and 'accessibilityIdentifier("pg-daily-remove")' in swift
+    assert 'accessibilityIdentifier("pg-daily-draft-edit")' in swift

@@ -76,3 +76,26 @@ def test_a_genre_with_an_ampersand_reads_as_written(api, tabs, qapp):  # noqa: F
     qapp.processEvents()
     chip = next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "Food & places")
     assert chip.text() == "Food && places"                          # drawn as "Food & places"
+
+
+def test_edit_and_remove_the_line_by_clicking(api, tabs, qapp, monkeypatch):  # noqa: F811
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QInputDialog
+
+    from assistant.calendar_ui.playground import blocks
+    QSettings("MACalendar", "daily_line").clear()
+    assert api.put("/tabs/openers", json=TAB).status_code in (200, 201)
+    for text in ("Best meal this year?", "Next trip?"):
+        api.post("/tabs/openers/rows", json={"data": {"line": text, "kind": "food"}})
+    p = panel_for(TAB, api, tabs)
+    qapp.processEvents()
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("Reworded by hand?", True)))
+    click(_button(p, "pg_daily_edit"))
+    qapp.processEvents()
+    assert _line(p) == "Reworded by hand?"
+    asked = []
+    monkeypatch.setattr(blocks, "confirm", lambda parent, text: asked.append(text) or True)
+    click(_button(p, "pg_daily_remove"))
+    qapp.processEvents()
+    assert asked and "Reworded by hand?" in asked[0]
+    assert api.get("/tabs/openers/view").get_json()["data"]["today"]["counts"][""] == 1

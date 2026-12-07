@@ -238,9 +238,30 @@ def answer(db, spec, b, ids, accept: bool) -> dict:
     return view(db, spec, b)
 
 
+def edit(db, spec, b, row_id: str, text: str, drafts: bool = False) -> dict:
+    """A line's (or a draft's) words changed by the person; kept as written."""
+    record_set = b.drafts if drafts else b.set
+    if drafts and not b.drafts:
+        raise ValueError("this block has no drafts")
+    text = _clean(text)
+    if not text:
+        raise ValueError("a line needs some words")
+    if not db.update_tab_row(set_key(spec.name, record_set), str(row_id), {b.text: text}):
+        raise ValueError("no such line")
+    return view(db, spec, b)
+
+
+def remove(db, spec, b, row_id: str) -> dict:
+    """A line taken off the list (the screen asks first); today's pick moves on."""
+    if not db.delete_tab_row(set_key(spec.name, b.set), str(row_id)):
+        raise ValueError("no such line")
+    return view(db, spec, b)
+
+
 def act(db, spec, b, body: dict) -> dict:
     """The block's query: nothing (read again), or `do` one of shuffle,
-    suggest, accept, reject."""
+    suggest, accept, reject, edit (a line or, with set "drafts", a draft) and
+    remove (a line)."""
     do = str(body.get("do") or "")
     group = str(body.get("group") or "")
     if do == "shuffle":
@@ -251,8 +272,13 @@ def act(db, spec, b, body: dict) -> dict:
                        request=str(body.get("prompt") or ""))
     if do in ("accept", "reject"):
         return answer(db, spec, b, body.get("ids"), do == "accept")
+    if do == "edit":
+        return edit(db, spec, b, str(body.get("id") or ""), str(body.get("text") or ""),
+                    drafts=body.get("set") == "drafts")
+    if do == "remove":
+        return remove(db, spec, b, str(body.get("id") or ""))
     if do:
-        raise ValueError("do is one of: shuffle, suggest, accept, reject")
+        raise ValueError("do is one of: shuffle, suggest, accept, reject, edit, remove")
     return view(db, spec, b)
 
 

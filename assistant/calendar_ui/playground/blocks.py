@@ -1561,6 +1561,14 @@ class DailyLineBlock(BlockView):
         count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
         foot.addWidget(count)
         foot.addStretch(1)
+        if pick:                                        # the line itself: reword it, or take it off the list
+            for label, oid, how in (("Edit", "pg_daily_edit", self._edit), ("Remove", "pg_daily_remove", self._remove)):
+                b = QPushButton(label)
+                b.setObjectName(oid)
+                b.setFlat(True)
+                b.setStyleSheet(f"QPushButton {{ color: {self.ctx.muted}; padding: 6px 8px; }}")
+                b.clicked.connect(lambda _=False, h=how, p=pick: h(p))
+                foot.addWidget(b)
         shuffle = QPushButton("Shuffle")
         shuffle.setObjectName("pg_daily_shuffle")
         shuffle.setEnabled(n > 1)
@@ -1643,6 +1651,10 @@ class DailyLineBlock(BlockView):
             g.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
             col.addWidget(g)
         row.addLayout(col, 1)
+        fix = QPushButton("Edit")
+        fix.setObjectName("pg_daily_draft_edit")
+        fix.clicked.connect(lambda _=False, x=x: self._edit(x, drafts=True))
+        row.addWidget(fix, 0, Qt.AlignmentFlag.AlignTop)
         for label, oid, do in (("Accept", "pg_daily_accept", "accept"), ("Reject", "pg_daily_reject", "reject")):
             b = QPushButton(label)
             b.setObjectName(oid)
@@ -1651,6 +1663,18 @@ class DailyLineBlock(BlockView):
             b.clicked.connect(lambda _=False, i=x["id"], o=do: self._ask({"do": o, "ids": [i]}))
             row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
         return w
+
+    def _edit(self, line: dict, drafts: bool = False) -> None:
+        """Reword a line (or a draft before it is accepted)."""
+        from PyQt6.QtWidgets import QInputDialog
+        text, ok = QInputDialog.getText(self, "Edit line", "Line:", text=str(line.get("text") or ""))
+        if ok and " ".join(text.split()) and " ".join(text.split()) != line.get("text"):
+            self._ask({"do": "edit", "id": line["id"], "text": text, **({"set": "drafts"} if drafts else {})})
+
+    def _remove(self, line: dict) -> None:
+        """Take a line off the list, after a Yes (No by default)."""
+        if confirm(self, f"Remove this line?\n\n{line.get('text') or ''}"):
+            self._ask({"do": "remove", "id": line["id"]})
 
     def _suggest(self, button: QPushButton) -> None:
         from PyQt6.QtWidgets import QApplication
