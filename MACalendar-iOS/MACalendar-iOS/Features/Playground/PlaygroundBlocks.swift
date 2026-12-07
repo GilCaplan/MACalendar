@@ -3187,6 +3187,12 @@ enum PlayPhotoWhy {
 /// text"): words, a picture, or both. Words alone read as a time, a place, a
 /// person; a picture adds what to look for (an object circled, or a person),
 /// and words with it narrow where to look. The best photos, each saying why.
+/// one chip of a More options row (a person, a folder): what is sent, what is shown
+struct PlayChipItem: Hashable {
+    let id: String
+    let label: String
+}
+
 struct PlayPhotoSearch: View {
     let ctx: PlayBlockContext
     @EnvironmentObject var api: APIClient
@@ -3205,8 +3211,121 @@ struct PlayPhotoSearch: View {
     @FocusState private var typing: Bool
     /// how many photos to bring back (Gil: "choose any value for k"), kept on this phone
     @AppStorage("photos.k") private var chosenK = 0
+    // More options (Gil, 2026-12-06): folded, NOTHING set by default (the Mac's PhotoSearch.options)
+    @State private var showOptions = false
+    @State private var useFrom = false
+    @State private var from = Date()
+    @State private var useTo = false
+    @State private var to = Date()
+    @State private var pickedPeople: [String] = []
+    @State private var anyPeople = false
+    @State private var place = ""
+    @State private var pickedFolders: [String] = []
+    @State private var sort = "relevance"
 
-    private var ready: Bool { picture != nil || !words.trimmingCharacters(in: .whitespaces).isEmpty }
+    private static func day(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+
+    /// the options set; {} when none is
+    private var options: [String: Any] {
+        var o: [String: Any] = [:]
+        if useFrom { o["date_from"] = Self.day(from) }
+        if useTo { o["date_to"] = Self.day(to) }
+        if !pickedPeople.isEmpty {
+            o["people"] = pickedPeople
+            if pickedPeople.count > 1 { o["people_mode"] = anyPeople ? "any" : "all" }
+        }
+        let where_ = place.trimmingCharacters(in: .whitespaces)
+        if !where_.isEmpty { o["places"] = [String(where_.prefix(60))] }
+        if !pickedFolders.isEmpty { o["sources"] = pickedFolders }
+        if sort != "relevance" { o["sort"] = sort }
+        return o
+    }
+
+    /// what is set, one line, shown beside More options while folded too
+    private var optionsLine: String {
+        let o = options
+        var bits: [String] = []
+        if useFrom || useTo { bits.append("\(o["date_from"] as? String ?? "any time") to \(o["date_to"] as? String ?? "now")") }
+        if !pickedPeople.isEmpty { bits.append((anyPeople && pickedPeople.count > 1 ? "with any of " : "with ") + pickedPeople.joined(separator: ", ")) }
+        if let p = (o["places"] as? [String])?.first { bits.append("in \(p)") }
+        if !pickedFolders.isEmpty { bits.append("\(pickedFolders.count) folder\(pickedFolders.count == 1 ? "" : "s")") }
+        if sort == "newest" { bits.append("newest first") } else if sort == "oldest" { bits.append("oldest first") }
+        return bits.joined(separator: " · ")
+    }
+
+    private func clearOptions() {
+        useFrom = false; useTo = false; pickedPeople = []; anyPeople = false
+        place = ""; pickedFolders = []; sort = "relevance"
+    }
+
+    private func chips(_ items: [PlayChipItem], picked: Binding<[String]>, key: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(items, id: \.id) { item in
+                    let on = picked.wrappedValue.contains(item.id)
+                    Button {
+                        if on { picked.wrappedValue.removeAll { $0 == item.id } } else { picked.wrappedValue.append(item.id) }
+                    } label: {
+                        Text(verbatim: item.label).font(.footnote)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
+                            .foregroundColor(on ? .white : .primary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("pg-photo-\(key)-\(item.id)")
+                }
+            }
+        }
+    }
+
+    private var optionsPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("From", isOn: $useFrom).accessibilityIdentifier("pg-photo-from-on")
+            if useFrom { DatePicker("From", selection: $from, displayedComponents: .date).labelsHidden() }
+            Toggle("To", isOn: $useTo).accessibilityIdentifier("pg-photo-to-on")
+            if useTo { DatePicker("To", selection: $to, displayedComponents: .date).labelsHidden() }
+            let people = ctx.data["people"].array.map(\.string)
+            Text("People").font(.footnote).foregroundColor(.secondary)
+            if people.isEmpty {
+                Text("No one named yet: name faces in Who is this?").font(.footnote).foregroundColor(.secondary)
+            } else {
+                chips(people.map { PlayChipItem(id: $0, label: $0) }, picked: $pickedPeople, key: "person")
+                if pickedPeople.count > 1 {
+                    Picker("", selection: $anyPeople) {
+                        Text("All of them").tag(false)
+                        Text("Any of them").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+            TextField("Place: a town, a region or a country", text: $place)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("pg-photo-place")
+            let folders = ctx.data["sources"].array.map { PlayChipItem(id: $0["id"].string, label: $0["label"].string) }
+            if !folders.isEmpty {
+                Text("Folders").font(.footnote).foregroundColor(.secondary)
+                chips(folders, picked: $pickedFolders, key: "folder")
+            }
+            Picker("Order", selection: $sort) {
+                Text("Best match").tag("relevance")
+                Text("Newest first").tag("newest")
+                Text("Oldest first").tag("oldest")
+            }
+            .accessibilityIdentifier("pg-photo-sort")
+            Button("Clear options") { clearOptions() }.font(.footnote)
+                .accessibilityIdentifier("pg-photo-opts-clear")
+        }
+        .padding(.top, 4)
+    }
+
+    private var ready: Bool {
+        picture != nil || !words.trimmingCharacters(in: .whitespaces).isEmpty || !options.isEmpty
+    }
     private var k: Int { chosenK > 0 ? min(chosenK, 200) : Int(ctx.data["k"].number ?? 10) }
 
     @State private var hiddenCount = 0
@@ -3219,6 +3338,12 @@ struct PlayPhotoSearch: View {
         busy = true
         let request = words.trimmingCharacters(in: .whitespacesAndNewlines)
         let k = self.k
+        let options = self.options
+        if let a = options["date_from"] as? String, let b = options["date_to"] as? String, a > b {
+            note = "The From date is after the To date."
+            busy = false
+            return
+        }
         Task {
             // keeps running for a while if the app is left mid-search (iOS allows ~30 s)
             let bg = UIApplication.shared.beginBackgroundTask(withName: "photo-search")
@@ -3227,13 +3352,16 @@ struct PlayPhotoSearch: View {
                 let got: PlayValue
                 if let picture {
                     let raw = try await api.searchByPicture(image: picture.data, object: picture.object,
-                                                            points: picture.points, sources: [], period: "all",
-                                                            k: k, request: request, showAll: showAll, job: true)
+                                                            points: picture.points,
+                                                            sources: options["sources"] as? [String] ?? [],
+                                                            period: "all", k: k, request: request,
+                                                            showAll: showAll, job: true, options: options)
                     let started = try JSONDecoder().decode(PlayValue.self, from: raw)
                     // the hub runs it as a job: its steps are shown as they happen (Gil, 2026-12-05)
                     got = started["job"].string.isEmpty ? started : try await follow(started["job"].string)
                 } else {
-                    guard let answer = await ctx.ask("photo.search", ["request": request, "k": k, "show_all": showAll],
+                    guard let answer = await ctx.ask("photo.search", ["request": request, "k": k, "show_all": showAll,
+                                                                      "options": options],
                                                      nil, false) else {
                         throw URLError(.cannotConnectToHost)
                     }
@@ -3344,6 +3472,15 @@ struct PlayPhotoSearch: View {
                     item = nil
                 }
             }
+            DisclosureGroup(isExpanded: $showOptions) { optionsPanel } label: {
+                HStack(spacing: 6) {
+                    Text("More options").font(.footnote)
+                    if !optionsLine.isEmpty {
+                        Text(verbatim: optionsLine).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .accessibilityIdentifier("pg-photo-more")
             HStack(spacing: 6) {
                 Text("Results").font(.footnote).foregroundColor(.secondary)
                 TextField("", value: Binding(get: { k }, set: { chosenK = min(max($0, 1), 200) }), format: .number)

@@ -118,5 +118,5 @@ def test_the_phone_follows_the_job():
     blocks_src = (ios / "Features/Playground/PlaygroundBlocks.swift").read_text(encoding="utf-8")
     api = (ios / "API/APIClient.swift").read_text(encoding="utf-8")
     assert 'if job { fields.append(("job", "1")) }' in api
-    assert "request: request, showAll: showAll, job: true)" in blocks_src
+    assert "request: request,\n" in blocks_src and "showAll: showAll, job: true" in blocks_src   # options follow (2026-12-06)
     assert 'let path = "/photos/search/jobs/"' in blocks_src and "steps = got[\"steps\"].array.map" in blocks_src

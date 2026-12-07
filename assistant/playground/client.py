@@ -193,6 +193,29 @@ def todo_details(values: dict) -> dict:
     return out
 
 
+def photo_options(raw) -> dict:
+    """A photo search's More options, the ones set, each of its shape (the
+    hub checks them again: which people and folders exist, the dates' order)."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict = {}
+    for key in ("date_from", "date_to"):
+        v = str(raw.get(key) or "").strip()
+        if v:
+            out[key] = datetime.date.fromisoformat(v).isoformat()
+    for key, cap in (("people", 5), ("sources", 50), ("places", 3)):
+        v = raw.get(key) or []
+        v = [v] if isinstance(v, str) else v
+        names = [" ".join(str(x).split())[:60] for x in v if str(x).strip()][:cap]
+        if names:
+            out[key] = names
+    if raw.get("people_mode") in ("all", "any") and out.get("people"):
+        out["people_mode"] = raw["people_mode"]
+    if raw.get("sort") in ("newest", "oldest"):
+        out["sort"] = raw["sort"]
+    return out
+
+
 def request_for(tab: str, action: str, values: dict | None = None,
                 row_id: str | int | None = None, record_set: str = "") -> tuple[str, str, dict | None]:
     """(method, path, body) for a named action. ValueError for anything else.
@@ -451,10 +474,13 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", "/photos/faces", {}
     if action == "photo.search":
         words = " ".join(str(values.get("request") or "").split())[:300]
-        if not words:
-            raise ValueError("Type what to look for.")
+        options = photo_options(values.get("options"))
+        if not words and not options:
+            raise ValueError("Type what to look for, or pick an option.")
         k = values.get("k")
         body = {"request": words, "k": k if isinstance(k, int) and 1 <= k <= 200 else 10}
+        if options:
+            body["options"] = options
         if values.get("show_all") is True:
             body["show_all"] = True
         return "POST", "/photos/search", body
@@ -661,7 +687,7 @@ class TabClient:
 
     def search_face(self, image: bytes, name: str, *, sources: list[str], period: str, k: int,
                     object: bool = False, points: list | None = None, request: str = "",
-                    show_all: bool = False, job: bool = False) -> dict:
+                    show_all: bool = False, job: bool = False, options: dict | None = None) -> dict:
         """Photos with the face in `image` (a picture chosen on this computer), or with
         the object circled by `points` (0..1; None = the whole picture); sent once, never kept."""
         files = {"image": (name or "picture.jpg", image, "application/octet-stream"),
@@ -672,6 +698,11 @@ class TabClient:
             files["job"] = (None, "1")
         if request.strip():                                   # words that narrow the picture search
             files["request"] = (None, " ".join(request.split())[:300])
+        opts = photo_options(options)
+        if opts:                                              # More options: dates, people, place, folders
+            files["options"] = (None, json.dumps(opts))
+            files["since"] = (None, opts.get("date_from", ""))
+            files["until"] = (None, opts.get("date_to", ""))
         if points:                                            # the line round the object or the person
             files["points"] = (None, json.dumps([[round(float(x), 4), round(float(y), 4)] for x, y in points[:2000]]))
         route = "/photos/search/object" if object else "/photos/search/face"
