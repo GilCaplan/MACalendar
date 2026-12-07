@@ -46,3 +46,21 @@ def test_shuffle_and_accept_by_clicking(api, tabs, qapp, monkeypatch):  # noqa: 
     qapp.processEvents()
     assert not [lab for lab in p.findChildren(QLabel, "pg_daily_draft") if lab.isVisible()]
     assert api.get("/tabs/openers/view").get_json()["data"]["today"]["counts"]["food"] == 4
+
+
+def test_genre_chips_narrow_the_line_and_a_narrow_window_needs_no_sideways_scroll(api, tabs, qapp):  # noqa: F811
+    from PyQt6.QtCore import QSettings
+    QSettings("MACalendar", "daily_line").clear()
+    assert api.put("/tabs/openers", json=TAB).status_code in (200, 201)
+    api.post("/tabs/openers/rows", json={"data": {"line": "Best meal this year?", "kind": "food"}})
+    api.post("/tabs/openers/rows", json={"data": {"line": "Next trip?", "kind": "travel"}})
+    p = panel_for(TAB, api, tabs)
+    p.resize(360, 800)
+    qapp.processEvents()
+    chips = {b.text(): b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.isVisible()}
+    assert set(chips) == {"Any", "food", "travel"} and chips["Any"].isChecked()
+    click(chips["travel"])
+    qapp.processEvents()
+    assert _line(p) == "Next trip?"
+    block = next(w for w in p.findChildren(QLabel, "pg_daily_text") if w.isVisible()).parent().parent()
+    assert block.minimumSizeHint().width() <= 360

@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPoint, QRect, QSize, Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
     QVBoxLayout,
@@ -1425,6 +1426,58 @@ class TickSizeBlock(BlockView):
                 round_tick(t, bool(t.property("tick_done")), int(t.property("tick_base")))
 
 
+class _Flow(QLayout):
+    """Widgets left to right, wrapping onto the next line when the width runs out."""
+
+    def __init__(self, parent=None, spacing: int = 6):
+        super().__init__(parent)
+        self._items, self._gap = [], spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, i):
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._place(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._place(rect, move=True)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for it in self._items:
+            size = size.expandedTo(it.minimumSize())
+        return size
+
+    def _place(self, rect, move: bool) -> int:
+        x, y, line = rect.x(), rect.y(), 0
+        for it in self._items:
+            hint = it.sizeHint()
+            if x + hint.width() > rect.right() + 1 and line:
+                x, y, line = rect.x(), y + line + self._gap, 0
+            if move:
+                it.setGeometry(QRect(QPoint(x, y), hint))
+            x += hint.width() + self._gap
+            line = max(line, hint.height())
+        return y + line - rect.y()
+
+
 @block("daily_line")
 class DailyLineBlock(BlockView):
     """Today's line, per genre (Any, or one of the block's groups), with
@@ -1465,63 +1518,93 @@ class DailyLineBlock(BlockView):
                 item.widget().hide()
                 item.widget().deleteLater()
         d = self.data
+        accent = _styles.BLUE
+        border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
         groups = [str(g) for g in d.get("groups") or []]
-        if groups:
-            combo = QComboBox()
-            combo.setObjectName("pg_daily_group")
-            combo.addItems(["Any", *groups])
-            combo.setCurrentIndex(groups.index(self.group) + 1 if self.group in groups else 0)
-            combo.currentIndexChanged.connect(lambda i: self._pick_group("" if i <= 0 else groups[i - 1]))
-            row = QHBoxLayout()
-            row.addWidget(plain("Genre", wrap=False))
-            row.addWidget(combo, 1)
-            w = QWidget()
-            w.setLayout(row)
-            row.setContentsMargins(0, 0, 0, 0)
-            self.inner.addWidget(w)
+        if groups:                                      # genres as chips, wrapping on a narrow window
+            chips = QWidget()
+            chips.setObjectName("pg_daily_groups")
+            flow = _Flow(chips, 6)
+            for g in ["", *groups]:
+                b = QPushButton(g or "Any")
+                b.setObjectName("pg_daily_chip")
+                b.setCheckable(True)
+                b.setChecked(g == self.group)
+                b.setStyleSheet("QPushButton { border-radius: 12px; padding: 4px 12px; }"
+                                f"QPushButton:checked {{ background: {accent}; color: white; border-color: {accent}; }}")
+                b.clicked.connect(lambda _=False, g=g: self._pick_group(g))
+                flow.addWidget(b)
+            self.inner.addWidget(chips)
         pick = (d.get("picks") or {}).get(self.group)
+        card = QFrame()
+        card.setObjectName("pg_daily_card")
+        card.setStyleSheet(f"QFrame#pg_daily_card {{ background: {_soft(accent, 0.08)}; border: 1px solid "
+                           f"{_soft(accent, 0.45)}; border-radius: 12px; }}"
+                           " QFrame#pg_daily_card QLabel { background: transparent; border: none; }")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(18, 14, 18, 14)
+        v.setSpacing(8)
+        if pick:
+            tag = plain((pick.get("group") or self.group or "Today").upper(), wrap=False)
+            tag.setObjectName("pg_daily_tag")
+            tag.setStyleSheet(f"color: {accent}; font-size: 11px; font-weight: 700; letter-spacing: 1px;")
+            v.addWidget(tag)
         line = plain(pick["text"] if pick else "No lines here yet. Add one below, or press Suggest.")
         line.setObjectName("pg_daily_text")
-        line.setStyleSheet("font-size: 17px; font-weight: 600; padding: 10px 0;" if pick
-                           else f"color: {self.ctx.muted}; padding: 10px 0;")
-        self.inner.addWidget(line)
-        if pick and not self.group and pick.get("group"):
-            tag = plain(str(pick["group"]))
-            tag.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
-            self.inner.addWidget(tag)
-        buttons = QHBoxLayout()
-        buttons.setContentsMargins(0, 0, 0, 0)
+        line.setStyleSheet("font-size: 19px; font-weight: 600;" if pick else f"color: {self.ctx.muted};")
+        v.addWidget(line)
+        foot = QHBoxLayout()
+        foot.setContentsMargins(0, 4, 0, 0)
+        n = int((d.get("counts") or {}).get(self.group) or 0)
+        count = plain(f"{n} line{'s' if n != 1 else ''} here", wrap=False)
+        count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+        foot.addWidget(count)
+        foot.addStretch(1)
         shuffle = QPushButton("Shuffle")
         shuffle.setObjectName("pg_daily_shuffle")
-        shuffle.setEnabled(int((d.get("counts") or {}).get(self.group) or 0) > 1)
+        shuffle.setEnabled(n > 1)
+        shuffle.setStyleSheet(f"QPushButton {{ background: {accent}; color: white; border: none; border-radius: 8px;"
+                              " padding: 6px 16px; font-weight: 600; }"
+                              f" QPushButton:disabled {{ background: {_soft(accent, 0.35)}; }}")
         shuffle.clicked.connect(lambda _=False: self._ask({"do": "shuffle", "group": self.group}))
-        buttons.addWidget(shuffle)
+        foot.addWidget(shuffle)
+        v.addLayout(foot)
+        self.inner.addWidget(card)
         if d.get("suggest"):
             from PyQt6.QtWidgets import QSpinBox
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 6, 0, 0)
+            ask = plain(f"New lines from the model{' for ' + self.group if self.group else ''}:")
+            ask.setStyleSheet(f"color: {self.ctx.muted};")
+            row.addWidget(ask)
             self.count = QSpinBox()
             self.count.setObjectName("pg_daily_count")
             self.count.setRange(1, int(d.get("max_suggest") or 20))
             self.count.setValue(5)
-            suggest = QPushButton("Suggest new lines")
+            row.addWidget(self.count)
+            suggest = QPushButton("Suggest")
             suggest.setObjectName("pg_daily_suggest")
             suggest.clicked.connect(lambda _=False: self._suggest(suggest))
-            buttons.addSpacing(12)
-            buttons.addWidget(plain("How many", wrap=False))
-            buttons.addWidget(self.count)
-            buttons.addWidget(suggest)
-        buttons.addStretch(1)
-        w = QWidget()
-        w.setLayout(buttons)
-        self.inner.addWidget(w)
+            row.addWidget(suggest)
+            row.addStretch(1)
+            w = QWidget()
+            w.setLayout(row)
+            self.inner.addWidget(w)
         drafts = d.get("drafts") or []
         if drafts:
-            head = plain(f"Suggested ({len(drafts)}): keep the ones you like")
-            head.setStyleSheet("font-weight: 600; padding-top: 8px;")
-            self.inner.addWidget(head)
+            box = QFrame()
+            box.setObjectName("pg_daily_drafts")
+            box.setStyleSheet(f"QFrame#pg_daily_drafts {{ border: 1px solid {border}; border-radius: 10px; }}"
+                              " QFrame#pg_daily_drafts QLabel { background: transparent; border: none; }")
+            bv = QVBoxLayout(box)
+            bv.setContentsMargins(14, 10, 14, 10)
+            title = plain(f"Suggested ({len(drafts)}): keep the ones you like")
+            title.setStyleSheet("font-weight: 700;")
+            bv.addWidget(title)
             for x in drafts:
-                self.inner.addWidget(self._draft_row(x))
+                bv.addWidget(self._draft_row(x, border))
             both = QHBoxLayout()
-            both.setContentsMargins(0, 0, 0, 0)
+            both.setContentsMargins(0, 6, 0, 0)
             for label, oid, accept in (("Accept all", "pg_daily_accept_all", True),
                                        ("Reject all", "pg_daily_reject_all", False)):
                 b = QPushButton(label)
@@ -1530,23 +1613,32 @@ class DailyLineBlock(BlockView):
                     {"do": "accept" if a else "reject", "ids": "all"}))
                 both.addWidget(b)
             both.addStretch(1)
-            w = QWidget()
-            w.setLayout(both)
-            self.inner.addWidget(w)
+            bv.addLayout(both)
+            self.inner.addWidget(box)
 
-    def _draft_row(self, x: dict) -> QWidget:
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        text = plain(x["text"] + (f"   ({x['group']})" if x.get("group") and not self.group else ""))
+    def _draft_row(self, x: dict, border: str) -> QWidget:
+        w = QFrame()
+        w.setObjectName("pg_daily_draft_row")
+        w.setStyleSheet(f"QFrame#pg_daily_draft_row {{ border: none; border-top: 1px solid {border}; }}")
+        row = QHBoxLayout(w)
+        row.setContentsMargins(0, 8, 0, 0)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        text = plain(x["text"])
         text.setObjectName("pg_daily_draft")
-        row.addWidget(text, 1)
+        col.addWidget(text)
+        if x.get("group") and not self.group:
+            g = plain(str(x["group"]), wrap=False)
+            g.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            col.addWidget(g)
+        row.addLayout(col, 1)
         for label, oid, do in (("Accept", "pg_daily_accept", "accept"), ("Reject", "pg_daily_reject", "reject")):
             b = QPushButton(label)
             b.setObjectName(oid)
+            if do == "accept":
+                b.setStyleSheet(f"QPushButton {{ color: {_styles.BLUE}; font-weight: 600; }}")
             b.clicked.connect(lambda _=False, i=x["id"], o=do: self._ask({"do": o, "ids": [i]}))
-            row.addWidget(b)
-        w = QWidget()
-        w.setLayout(row)
+            row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
         return w
 
     def _suggest(self, button: QPushButton) -> None:
@@ -1557,7 +1649,7 @@ class DailyLineBlock(BlockView):
         self._ask({"do": "suggest", "group": self.group, "count": int(self.count.value())})
         if not button.isHidden():                       # nothing came back: the reason is shown above
             button.setEnabled(True)
-            button.setText("Suggest new lines")
+            button.setText("Suggest")
 
 
 @block("button")
