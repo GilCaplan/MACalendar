@@ -1073,6 +1073,37 @@ class PickQueue(_Block):
         return max(1, min(int(v), 100))
 
 
+class DailyLine(_Block):
+    """One line a day from the block's record set, per group when `group`
+    names a choice field (a genre switch, plus Any); Shuffle picks another
+    and today keeps it. With `drafts` (a record set holding the same two
+    fields), Suggest asks the model for a few new lines, which wait there
+    until accepted one at a time or all at once (playground/daily_line.py).
+    `about` says what the lines are, for the model; never code."""
+    type: Literal["daily_line"]
+    text: str = "line"
+    group: str = ""
+    drafts: str = ""
+    about: str = ""
+    #: the hour a new day's line arrives (0 = midnight)
+    turnover: int = 0
+
+    @field_validator("about")
+    @classmethod
+    def _a(cls, v):
+        return _line(v, 300)
+
+    @field_validator("turnover")
+    @classmethod
+    def _t(cls, v):
+        return max(0, min(int(v), 23))
+
+    def check(self, types: dict[str, str]) -> None:
+        _needs(types, self.text, ("text",), "a daily line's text")
+        if self.group:
+            _needs(types, self.group, ("choice",), "a daily line's group")
+
+
 #: what a computed column may do with two numbers (never an expression)
 COMPUTE_OPS = ("minus", "plus", "percent")
 
@@ -1213,13 +1244,13 @@ TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Mon
 
 Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | PhotoSources | FaceSearch | PhotoSearch | WhoIsThis | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
-                  | SessionTotals | TickSize,
+                  | SessionTotals | TickSize | DailyLine,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Create, Segments, PhotoSources, FaceSearch, PhotoSearch, WhoIsThis, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
-                              SessionTotals, TickSize))
+                              SessionTotals, TickSize, DailyLine))
 
 
 class TabSettings(BaseModel):
@@ -1354,6 +1385,13 @@ class TabSpec(BaseModel):
         b.check(types)
         if isinstance(b, PeriodGrid):
             self._check_grid(b, types)
+        if isinstance(b, DailyLine) and b.drafts:
+            if b.drafts not in self.sets or b.drafts == b.set:
+                raise ValueError("drafts names another record set of this tab")
+            dtypes = {f.key: f.type for f in self.sets[b.drafts]}
+            for k in (b.text, b.group):
+                if k and dtypes.get(k) != types.get(k):
+                    raise ValueError(f"its drafts set holds the same '{k}' field as its lines")
         if isinstance(b, Flags):
             g = next((x for x in self.blocks if isinstance(x, PeriodGrid) and x.id and x.id == b.grid), None)
             if g is None:

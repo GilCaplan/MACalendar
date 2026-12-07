@@ -69,6 +69,7 @@ enum PlayBlocks {
         "pick_queue": { AnyView(PlayPickQueue(ctx: $0)) },
         "session_totals": { AnyView(PlaySessionTotals(ctx: $0)) },
         "tick_size": { AnyView(PlayTickSize(ctx: $0)) },
+        "daily_line": { AnyView(PlayDailyLine(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -3751,5 +3752,119 @@ struct PlayTickSize: View {
             }
             Button("Normal size") { scale = Self.normal }.font(.footnote)
         }
+    }
+}
+
+
+/// Today's line, per genre (Any, or one of the block's groups), with Shuffle;
+/// and, when the block keeps drafts, Suggest: the model writes a few new
+/// lines, each waiting here for Accept or Reject (or all at once). The Mac's
+/// `DailyLineBlock`; every press asks the server again (block.query).
+struct PlayDailyLine: View {
+    let ctx: PlayBlockContext
+    @State private var shown: PlayValue?
+    @State private var count = 5
+    @State private var writing = false
+    @AppStorage("dailyLineGroups") private var savedGroups = "{}"
+
+    private var data: PlayValue { shown ?? ctx.data }
+    private var groups: [String] { data["groups"].array.map(\.string) }
+    private var key: String { ctx.tab + "/" + ctx.block["id"].string }
+    private var group: String {
+        let g = ((try? JSONSerialization.jsonObject(with: Data(savedGroups.utf8))) as? [String: String])?[key] ?? ""
+        return groups.contains(g) ? g : ""
+    }
+
+    private func setGroup(_ g: String) {
+        var all = ((try? JSONSerialization.jsonObject(with: Data(savedGroups.utf8))) as? [String: String]) ?? [:]
+        all[key] = g
+        if let d = try? JSONSerialization.data(withJSONObject: all), let s = String(data: d, encoding: .utf8) {
+            savedGroups = s
+        }
+    }
+
+    private func send(_ values: [String: Any]) async {
+        if let got = await ctx.ask("block.query", values, ctx.block["id"].string, false), !got["picks"].isNull {
+            shown = got
+        }
+    }
+
+    var body: some View {
+        let pick = data["picks"][group]
+        VStack(alignment: .leading, spacing: 12) {
+            if !groups.isEmpty {
+                Picker("Genre", selection: Binding(get: { group }, set: { setGroup($0) })) {
+                    Text("Any").tag("")
+                    ForEach(groups, id: \.self) { Text(verbatim: $0).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("pg-daily-group")
+            }
+            if pick.isNull {
+                Text("No lines here yet. Add one below, or press Suggest.").foregroundColor(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: pick["text"].string)
+                        .font(.title3.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("pg-daily-text")
+                    if group.isEmpty && !pick["group"].string.isEmpty {
+                        Text(verbatim: pick["group"].string).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            Button { Task { await send(["do": "shuffle", "group": group]) } } label: {
+                Label("Shuffle", systemImage: "shuffle")
+            }
+            .buttonStyle(.bordered)
+            .disabled((data["counts"][group].number ?? 0) < 2)
+            .accessibilityIdentifier("pg-daily-shuffle")
+            if data["suggest"].bool {
+                HStack {
+                    Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
+                        Text("How many: \(count)")
+                    }
+                    .accessibilityIdentifier("pg-daily-count")
+                }
+                Button {
+                    writing = true
+                    Task { await send(["do": "suggest", "group": group, "count": count]); writing = false }
+                } label: {
+                    if writing { ProgressView() } else { Label("Suggest new lines", systemImage: "sparkles") }
+                }
+                .buttonStyle(.bordered)
+                .disabled(writing)
+                .accessibilityIdentifier("pg-daily-suggest")
+            }
+            let drafts = data["drafts"].array
+            if !drafts.isEmpty {
+                Text("Suggested (\(drafts.count)): keep the ones you like").font(.headline).padding(.top, 4)
+                ForEach(Array(drafts.enumerated()), id: \.offset) { _, x in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: x["text"].string).fixedSize(horizontal: false, vertical: true)
+                        if group.isEmpty && !x["group"].string.isEmpty {
+                            Text(verbatim: x["group"].string).font(.caption).foregroundColor(.secondary)
+                        }
+                        HStack(spacing: 12) {
+                            Button("Accept") { Task { await send(["do": "accept", "ids": [x["id"].string]]) } }
+                                .buttonStyle(.borderedProminent).accessibilityIdentifier("pg-daily-accept")
+                            Button("Reject") { Task { await send(["do": "reject", "ids": [x["id"].string]]) } }
+                                .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-reject")
+                        }
+                        .font(.footnote)
+                    }
+                    .padding(.vertical, 4)
+                }
+                HStack(spacing: 12) {
+                    Button("Accept all") { Task { await send(["do": "accept", "ids": "all"]) } }
+                        .accessibilityIdentifier("pg-daily-accept-all")
+                    Button("Reject all") { Task { await send(["do": "reject", "ids": "all"]) } }
+                        .accessibilityIdentifier("pg-daily-reject-all")
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .onChange(of: ctx.data) { _ in shown = nil }
     }
 }

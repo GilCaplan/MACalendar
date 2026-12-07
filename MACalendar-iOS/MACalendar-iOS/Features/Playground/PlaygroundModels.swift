@@ -454,6 +454,13 @@ enum PlayAction {
                 body["name"] = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
             }
             return ("POST", "/photos/who", body)
+        case "block.query" where !r.isEmpty && values["do"] != nil:         // a daily line's Shuffle, Suggest, Accept
+            var body: [String: Any] = ["do": String((values["do"] as? String ?? "").prefix(10)),
+                                       "group": String((values["group"] as? String ?? "").prefix(60))]
+            if let n = values["count"] as? Int { body["count"] = n }
+            if let all = values["ids"] as? String, all == "all" { body["ids"] = "all" }
+            else if let ids = values["ids"] as? [String] { body["ids"] = Array(ids.prefix(200)) }
+            return ("POST", "/tabs/\(t)/blocks/\(r)/query", body)
         case "block.query" where !r.isEmpty && values["date"] != nil:       // another day's reading
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["date": String((values["date"] as? String ?? "").prefix(10))])
         case "block.query" where !r.isEmpty && values["timers"] != nil:     // a session_totals' period and timers
