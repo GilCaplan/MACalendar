@@ -665,6 +665,10 @@ class PlaygroundConfig(BaseModel):
     #: under `jude.path`. Empty: no tab reads texts. Never committed: what a
     #: person reads is theirs (config.yaml is gitignored).
     reading_corpus: str = ""
+    #: the model a daily line's Suggest writes with: a larger one writes
+    #: clearly better lines than the everyday parser (2026-12-07, Gil's pick),
+    #: at 7-28s; empty, or a model this machine lacks, uses `ollama.model`
+    suggest_model: str = "mistral-small3.2:24b"
 
 
 class PhotosConfig(BaseModel):

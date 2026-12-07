@@ -56,6 +56,7 @@ def _gone(widget) -> bool:
 
 class TabPanel(FeaturePanel):
     _loaded = pyqtSignal(object, str)          # (view or None, error sentence)
+    _answered = pyqtSignal(object, object, str)  # (callback, answer or None, error sentence)
 
     def __init__(self, name: str, label: str, client, *, dark: bool = False,
                  sync: bool = False) -> None:
@@ -73,6 +74,7 @@ class TabPanel(FeaturePanel):
         self._loading = False                  # a read on its way (showEvent does not start a second)
         self._pending_reveal = None            # (item id, missing) until the first draw
         self._loaded.connect(self._on_loaded)
+        self._answered.connect(self._on_answered)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -309,6 +311,31 @@ class TabPanel(FeaturePanel):
         self.reload()
         return True
 
+    def ask_later(self, action: str, values: dict | None, row_id, done) -> None:
+        """`ask`, off the window's thread, for an answer that takes a while (a
+        larger model writing lines): `done(answer or None)` runs back on the
+        window's thread, the reason shown first when refused."""
+        if self._sync:
+            done(self.ask(action, values, row_id))
+            return
+
+        def run():
+            try:
+                got = self._client.act(self.feature_name, action, values, row_id, "")
+            except TabError as e:
+                self._answered.emit(done, None, str(e))
+                return
+            except Exception:                  # noqa: BLE001 - a tab never takes the window down
+                logger.exception("tab %s: %s failed", self.feature_name, action)
+                self._answered.emit(done, None, "That did not work. Try again in a minute.")
+                return
+            self._answered.emit(done, got, "")
+        threading.Thread(target=run, daemon=True, name=f"tab-{self.feature_name}-ask").start()
+
+    def _on_answered(self, done, got, error: str) -> None:
+        self._say(error)
+        done(got)
+
     def ask(self, action: str, values: dict | None = None, row_id=None, *, reload: bool = False,
             record_set: str = ""):
         """A named action whose ANSWER the block draws (a preview, what an
@@ -350,6 +377,7 @@ class TabPanel(FeaturePanel):
         tab = view.get("tab") or {}
         data = view.get("data") or {}
         ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask,
+                         ask_later=self.ask_later,
                          reading_plan=self.reading_plan, reading_sections=self.reading_sections,
                          library_search=self.library_search,
                          library_browse=self.library_browse,
