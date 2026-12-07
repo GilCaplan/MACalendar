@@ -7,6 +7,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from assistant.playground import daily_line  # noqa: E402
@@ -99,3 +100,39 @@ def test_edit_and_remove_the_line_by_clicking(api, tabs, qapp, monkeypatch):  # 
     qapp.processEvents()
     assert asked and "Reworded by hand?" in asked[0]
     assert api.get("/tabs/openers/view").get_json()["data"]["today"]["counts"][""] == 1
+
+
+def test_a_suggestion_says_its_genre_under_another_chip_and_accepting_redraws_the_list(api, tabs, qapp,  # noqa: F811
+                                                                                        monkeypatch):
+    """Made under Any, a travel suggestion showed with no genre under the food
+    chip, as if it were food; and an accepted line was missing from the tab's
+    list of every line until the tab was opened again."""
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QLineEdit
+    QSettings("MACalendar", "daily_line").clear()
+    tab = {**TAB, "name": "openers2", "blocks": [*TAB["blocks"], {"type": "list", "id": "all", "source": "rows",
+                                                                   "show": ["line"]}]}
+    assert api.put("/tabs/openers2", json=tab).status_code in (200, 201)
+    for text in ("Best meal this year?", "A dish you can cook?"):
+        api.post("/tabs/openers2/rows", json={"data": {"line": text, "kind": "food"}})
+    monkeypatch.setattr(daily_line, "_ask_model", lambda *a: [{"text": "Which train ride would you take again?",
+                                                               "group": "travel"}])
+    p = panel_for(tab, api, tabs)
+    p.resize(700, 900)
+    qapp.processEvents()
+    assert "2 lines in all genres" in [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
+    QTest.keyClicks(next(e for e in p.findChildren(QLineEdit, "pg_daily_prompt") if e.isVisible()), "on a train")
+    click(_button(p, "pg_daily_suggest"))
+    qapp.processEvents()
+    chip = next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.isVisible() and b.property("group") == "food")
+    click(chip)
+    qapp.processEvents()
+    shown = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
+    assert "travel" in shown and "2 lines in food" in shown
+    assert next(e for e in p.findChildren(QLineEdit, "pg_daily_prompt") if e.isVisible()).text() == "on a train"
+    assert not [b for b in p.findChildren(QPushButton, "pg_daily_accept_all") if b.isVisible()]   # just one
+    click(_button(p, "pg_daily_accept"))
+    qapp.processEvents()
+    qapp.processEvents()
+    listed = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
+    assert "Which train ride would you take again?" in listed       # the list block drew it too

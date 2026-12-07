@@ -3790,8 +3790,10 @@ struct PlayDailyLine: View {
         }
     }
 
-    private func send(_ values: [String: Any]) async {
-        if let got = await ctx.ask("block.query", values, ctx.block["id"].string, false), !got["picks"].isNull {
+    /// `reload` when the lines themselves changed (accept, edit, remove), so the
+    /// rest of the tab (a list of every line) is read again too
+    private func send(_ values: [String: Any], reload: Bool = false) async {
+        if let got = await ctx.ask("block.query", values, ctx.block["id"].string, reload), !got["picks"].isNull {
             shown = got
         }
     }
@@ -3800,6 +3802,10 @@ struct PlayDailyLine: View {
         let pick = data["picks"][group]
         let n = Int(data["counts"][group].number ?? 0)
         let accent = settings.accentColor
+        // how many Shuffle goes through: this genre's lines, or every genre's
+        let scope: String = group.isEmpty ? (groups.isEmpty ? "in all" : "in all genres") : "in " + group
+        let empty: String = "No lines " + (group.isEmpty ? "here" : "in " + group) + " yet."
+            + (data["suggest"].bool ? " Press Suggest to have some written." : "")
         VStack(alignment: .leading, spacing: 14) {
             if !groups.isEmpty {                       // genres as chips, scrolled sideways on a phone
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -3821,7 +3827,7 @@ struct PlayDailyLine: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 if pick.isNull {
-                    Text("No lines here yet. Add one below, or press Suggest.").foregroundColor(.secondary)
+                    Text(verbatim: empty).foregroundColor(.secondary)
                 } else {
                     Text(verbatim: (pick["group"].string.isEmpty ? (group.isEmpty ? "Today" : group) : pick["group"].string).uppercased())
                         .font(.caption.weight(.bold)).tracking(1).foregroundColor(accent)
@@ -3831,7 +3837,9 @@ struct PlayDailyLine: View {
                         .accessibilityIdentifier("pg-daily-text")
                 }
                 HStack {
-                    Text("\(n) line\(n == 1 ? "" : "s") here").font(.caption).foregroundColor(.secondary)
+                    if n > 0 {                          // none: the sentence above says so already
+                        Text(verbatim: "\(n) line\(n == 1 ? "" : "s") \(scope)").font(.caption).foregroundColor(.secondary)
+                    }
                     Spacer()
                     if !pick.isNull {
                         Button { newText = pick["text"].string; editingDraft = false; editing = pick } label: {
@@ -3863,16 +3871,15 @@ struct PlayDailyLine: View {
                 }
                 .accessibilityIdentifier("pg-daily-count")
                 HStack(spacing: 10) {
-                    TextField("What kind? (optional)", text: $request)
+                    TextField("What kind? e.g. a first date", text: $request)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("pg-daily-prompt")
                     Button {
                         writing = true
                         Task {
-                            let before = data["drafts"].array.count
+                            // the request stays until they clear it, for another round of the same
                             await send(["do": "suggest", "group": group, "count": count,
                                         "prompt": String(request.prefix(200))])
-                            if data["drafts"].array.count > before { request = "" }
                             writing = false
                         }
                     } label: {
@@ -3891,29 +3898,33 @@ struct PlayDailyLine: View {
                         Divider()
                         VStack(alignment: .leading, spacing: 6) {
                             Text(verbatim: x["text"].string).fixedSize(horizontal: false, vertical: true)
-                            if group.isEmpty && !x["group"].string.isEmpty {
+                            if !x["group"].string.isEmpty && x["group"].string != group {   // made under Any, or another genre
                                 Text(verbatim: x["group"].string).font(.caption).foregroundColor(.secondary)
                             }
                             HStack(spacing: 12) {
-                                Button("Accept") { Task { await send(["do": "accept", "ids": [x["id"].string]]) } }
-                                    .buttonStyle(.borderedProminent).tint(accent)
-                                    .accessibilityIdentifier("pg-daily-accept")
-                                Button("Reject") { Task { await send(["do": "reject", "ids": [x["id"].string]]) } }
-                                    .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-reject")
+                                Button("Accept") {
+                                    Task { await send(["do": "accept", "ids": [x["id"].string]], reload: true) }
+                                }
+                                .buttonStyle(.borderedProminent).tint(accent)
+                                .accessibilityIdentifier("pg-daily-accept")
                                 Button("Edit") { newText = x["text"].string; editingDraft = true; editing = x }
                                     .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-draft-edit")
+                                Button("Reject") { Task { await send(["do": "reject", "ids": [x["id"].string]]) } }
+                                    .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-reject")
                             }
                             .font(.footnote)
                         }
                     }
-                    Divider()
-                    HStack(spacing: 12) {
-                        Button("Accept all") { Task { await send(["do": "accept", "ids": "all"]) } }
-                            .accessibilityIdentifier("pg-daily-accept-all")
-                        Button("Reject all") { Task { await send(["do": "reject", "ids": "all"]) } }
-                            .accessibilityIdentifier("pg-daily-reject-all")
+                    if drafts.count > 1 {                  // one suggestion has its own Accept and Reject
+                        Divider()
+                        HStack(spacing: 12) {
+                            Button("Accept all") { Task { await send(["do": "accept", "ids": "all"], reload: true) } }
+                                .accessibilityIdentifier("pg-daily-accept-all")
+                            Button("Reject all") { Task { await send(["do": "reject", "ids": "all"]) } }
+                                .accessibilityIdentifier("pg-daily-reject-all")
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.bordered)
                 }
                 .padding(14)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.3), lineWidth: 1))
@@ -3926,7 +3937,8 @@ struct PlayDailyLine: View {
                 if let e = editing, !newText.trimmingCharacters(in: .whitespaces).isEmpty {
                     var v: [String: Any] = ["do": "edit", "id": e["id"].string, "text": String(newText.prefix(200))]
                     if editingDraft { v["set"] = "drafts" }
-                    Task { await send(v) }
+                    let lines = !editingDraft
+                    Task { await send(v, reload: lines) }
                 }
                 editing = nil
             }
@@ -3936,7 +3948,7 @@ struct PlayDailyLine: View {
                                                                       set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
-                if let r = removing { Task { await send(["do": "remove", "id": r["id"].string]) } }
+                if let r = removing { Task { await send(["do": "remove", "id": r["id"].string], reload: true) } }
                 removing = nil
             }
         } message: { Text(verbatim: removing?["text"].string ?? "") }
