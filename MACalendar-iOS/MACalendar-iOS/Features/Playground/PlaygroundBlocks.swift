@@ -517,7 +517,7 @@ struct PlayList: View {
                 HStack {
                     if !filterKey.isEmpty {
                         Picker("Filter", selection: $picked) {
-                            Text("All \((ctx.field(filterKey)?["label"].string ?? filterKey).lowercased())s").tag("")
+                            Text(verbatim: "All \((ctx.field(filterKey)?["label"].string ?? filterKey).lowercased())s").tag("")
                             ForEach((ctx.field(filterKey)?["choices"].array ?? []).map(\.string), id: \.self) {
                                 Text(verbatim: $0).tag($0)
                             }
@@ -535,7 +535,7 @@ struct PlayList: View {
                         .accessibilityIdentifier("pg-list-top")
                     }
                 }
-                Text(items.isEmpty ? "Nothing matches."
+                Text(verbatim: items.isEmpty ? "Nothing matches."
                      : items.count < ran.1 || ran.1 < all.count
                         ? "Showing \(items.count) of \(ran.1)" + (ran.1 < all.count ? " (of \(all.count) in all)" : "")
                         : "\(all.count) in all")
@@ -4003,7 +4003,7 @@ struct PlayDailyLine: View {
                                                     set: { moreOpen = $0 })) {
                     VStack(alignment: .leading, spacing: 12) {
                         Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
-                            Text("Ask the model for \(count) new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
+                            Text(verbatim: "Ask the model for \(count) new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
                                 .font(.subheadline).foregroundColor(.secondary)
                         }
                         .accessibilityIdentifier("pg-daily-count")
