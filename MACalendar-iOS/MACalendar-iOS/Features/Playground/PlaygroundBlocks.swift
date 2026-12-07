@@ -386,7 +386,9 @@ struct PlayForm: View {
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("pg-submit")
+            .padding(.top, 8)
         }
+        .padding(.bottom, 16)
     }
 }
 
@@ -454,7 +456,7 @@ struct PlayList: View {
                     if source == "todos" && actions.contains("todo.toggle") {
                         Button { ctx.act("todo.toggle", [:], rid) } label: {
                             Image(systemName: item["completed"].bool ? "checkmark.circle.fill" : "circle")
-                                .modifier(TickSized(base: 22))
+                                .modifier(TickSized(base: 20))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("pg-toggle")
@@ -1595,11 +1597,12 @@ struct PlayCards: View {
     private func compactRow(_ item: PlayValue, keys: [PlayValue], actions: [String]) -> some View {
         let all = item["id"].string.isEmpty ? [] : buttons(item, actions)
         let tick = all.first { PlayCards.tickKeys.contains($0.key) }
-        HStack(alignment: .top, spacing: 10) {
+        // centred on the whole row (title and chips), not pinned to its top line
+        HStack(alignment: .center, spacing: 10) {
             if let tick {
                 Button(action: tick.run) {
                     Image(systemName: item["completed"].bool ? "checkmark.circle.fill" : "circle")
-                        .modifier(TickSized(base: 28)).foregroundColor(item["completed"].bool ? .green : settings.accentColor)
+                        .modifier(TickSized(base: 20)).foregroundColor(item["completed"].bool ? .green : settings.accentColor)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item["completed"].bool ? "Mark open" : "Tick done")
@@ -1755,7 +1758,7 @@ struct PlayDetailSheet: View {
                 if !toggle.isEmpty {
                     Button { run(toggle, [:], r["id"].string) } label: {
                         Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
-                            .modifier(TickSized(base: 22)).foregroundColor(ticked ? .green : .accentColor)
+                            .modifier(TickSized(base: 20)).foregroundColor(ticked ? .green : .accentColor)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(ticked ? "Mark not done" : "Tick done")
@@ -3734,7 +3737,7 @@ struct TickSized: ViewModifier {
 /// Task circle size: a slider, applied live to every task row on this phone.
 struct PlayTickSize: View {
     let ctx: PlayBlockContext
-    static let range: ClosedRange<Double> = 0.6...1.4
+    static let range: ClosedRange<Double> = 0.35...1.4
     static let normal = 0.8
     @AppStorage("taskTickScale") private var scale = PlayTickSize.normal
 

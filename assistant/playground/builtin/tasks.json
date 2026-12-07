@@ -251,7 +251,7 @@
     {
       "type": "text",
       "id": "lists_note",
-      "text": "Today, General and Ideas come with the app. Add your own list here; each one gets its own place on the switch above. Edit renames a list or turns Surprise me on or off."
+      "text": "Today, General and Ideas come with the app. Add your own list here; each one gets its own place on the switch above. Surprise me is a button on a list that picks one of its open tasks at random. Edit renames a list or turns that button on or off."
     },
     {
       "type": "form",
