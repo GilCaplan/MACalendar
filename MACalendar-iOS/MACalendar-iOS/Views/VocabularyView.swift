@@ -376,7 +376,7 @@ private struct FixWordSheet: View {
             Button(action: save) {
                 Text("Teach it").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .accentProminent()
             .disabled(right.trimmingCharacters(in: .whitespaces).isEmpty || right == wrong)
         }
         .padding(20)

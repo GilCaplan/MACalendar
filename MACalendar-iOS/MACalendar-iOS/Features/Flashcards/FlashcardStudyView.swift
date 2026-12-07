@@ -166,7 +166,7 @@ struct FlashcardStudyView: View {
                         } label: {
                             Text("Practise mistakes").frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .accentProminent()
                         .tint(settings.accentColor)
                         .accessibilityIdentifier("flashcards-practise")
                     }
@@ -671,7 +671,7 @@ struct CardFace: View {
                     Spacer()
                     Button("Check") { checked = true }
                         .disabled(!pool.isEmpty)
-                        .buttonStyle(.borderedProminent)
+                        .accentProminent()
                         .tint(accent)
                         .accessibilityIdentifier("flashcards-check")
                 }
@@ -684,7 +684,7 @@ struct CardFace: View {
                     opened = Set(0..<(card.labels?.count ?? 0))
                     revealed = true
                 } label: { Text("Reveal all").frame(maxWidth: .infinity, minHeight: 36) }
-                .buttonStyle(.borderedProminent).tint(accent)
+                .accentProminent().tint(accent)
                 .accessibilityIdentifier("flashcards-reveal")
             }
         default:
@@ -695,7 +695,7 @@ struct CardFace: View {
                     Text(card.type == "typed" ? "Check" : "Show answer")
                         .frame(maxWidth: .infinity, minHeight: 36)
                 }
-                .buttonStyle(.borderedProminent).tint(accent)
+                .accentProminent().tint(accent)
                 .accessibilityIdentifier("flashcards-reveal")
             }
         }

@@ -82,7 +82,7 @@ struct SetupGuideView: View {
 
     private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.headline).foregroundColor(.white)
+            Text("\(n)").font(.headline).foregroundColor(Theme.onAccent)
                 .frame(width: 26, height: 26).background(Circle().fill(Color.accentColor))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)

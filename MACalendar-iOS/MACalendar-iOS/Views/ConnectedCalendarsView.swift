@@ -105,7 +105,7 @@ struct CalendarGuideView: View {
                                     .overlay(Circle().stroke(settings.accentColor, lineWidth: 1.5))
                                     .frame(width: 26, height: 26)
                                 if ticked.contains(i) {
-                                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundColor(.white)
+                                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundColor(settings.onAccent)
                                 } else {
                                     Text("\(i + 1)").font(.footnote.weight(.semibold)).foregroundColor(settings.accentColor)
                                 }
@@ -488,7 +488,7 @@ private struct OutlookCodeSheet: View {
                 } label: {
                     Label("Copy code & open Microsoft", systemImage: "arrow.up.forward.app")
                 }
-                .buttonStyle(.borderedProminent)
+                .accentProminent()
                 Text("Come back here when you are done — this closes by itself.")
                     .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
                 ProgressView()

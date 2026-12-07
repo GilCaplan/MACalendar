@@ -172,7 +172,7 @@ struct PlaygroundTabView: View {
                                           systemImage: m.done ? "arrow.uturn.backward" : "checkmark")
                                         .frame(maxWidth: .infinity)
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .accentProminent()
                                 .accessibilityIdentifier("pg-foot-mark-read")
                             }
                         }

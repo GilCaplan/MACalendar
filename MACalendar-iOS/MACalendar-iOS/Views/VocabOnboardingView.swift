@@ -44,12 +44,12 @@ struct VocabOnboardingView: View {
                         Spacer()
                         if page < lastPage {
                             Button(page == 0 ? "Start" : "Next") { page += 1 }
-                                .buttonStyle(.borderedProminent).tint(settings.accentColor)
+                                .accentProminent().tint(settings.accentColor)
                         } else {
                             Button { Task { await save() } } label: {
                                 if saving { ProgressView() } else { Text("Save \(pendingCount) words") }
                             }
-                            .buttonStyle(.borderedProminent).tint(settings.accentColor)
+                            .accentProminent().tint(settings.accentColor)
                             .disabled(saving)
                         }
                     }
