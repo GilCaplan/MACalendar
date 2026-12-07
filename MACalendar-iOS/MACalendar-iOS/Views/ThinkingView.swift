@@ -607,7 +607,7 @@ struct ThinkingView: View {
                     Label("Retry now", systemImage: "arrow.clockwise")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .accentProminent()
                 .tint(settings.accentColor)
             }
             if r.memoryId != nil, let onFeedback, !r.actions.isEmpty {

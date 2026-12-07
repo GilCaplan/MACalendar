@@ -183,7 +183,7 @@ struct FlashcardsView: View {
                         .accessibilityIdentifier("flashcards-empty")
                     HStack {
                         Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
-                            .buttonStyle(.borderedProminent)
+                            .accentProminent()
                         Button { newSet = true } label: { Label("New set", systemImage: "plus") }
                             .buttonStyle(.bordered)
                     }
@@ -459,7 +459,7 @@ struct FlashcardsView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .accentProminent()
             .tint(settings.accentColor)
             .disabled(round.isEmpty)
             .accessibilityIdentifier("flashcards-study")

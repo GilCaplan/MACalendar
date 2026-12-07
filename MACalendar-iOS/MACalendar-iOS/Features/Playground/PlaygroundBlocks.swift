@@ -130,7 +130,7 @@ struct PlayChoiceChips: View {
                         Text(verbatim: field["choice_labels"][c].string.isEmpty ? c : field["choice_labels"][c].string)
                             .font(.subheadline)
                             .padding(.horizontal, 12).padding(.vertical, 6)
-                            .foregroundColor(on ? .white : .primary)
+                            .foregroundColor(on ? Theme.onAccent : .primary)
                             .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
                     }
                     .buttonStyle(.plain)
@@ -171,7 +171,7 @@ struct PlayDueInput: View {
                                  : (field["choice_labels"][c].string.isEmpty ? c : field["choice_labels"][c].string))
                                 .font(.subheadline)
                                 .padding(.horizontal, 12).padding(.vertical, 6)
-                                .foregroundColor(on ? .white : .primary)
+                                .foregroundColor(on ? Theme.onAccent : .primary)
                                 .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
                         }
                         .buttonStyle(.plain)
@@ -209,7 +209,7 @@ struct PlayTagsInput: View {
                             Button { set(on ? picked.filter { $0 != t } : picked + [t]) } label: {
                                 Text(verbatim: "#" + t).font(.subheadline)
                                     .padding(.horizontal, 10).padding(.vertical, 6)
-                                    .foregroundColor(on ? .white : .primary)
+                                    .foregroundColor(on ? Theme.onAccent : .primary)
                                     .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
                             }
                             .buttonStyle(.plain)
@@ -385,7 +385,7 @@ struct PlayForm: View {
             } label: {
                 Text(verbatim: ctx.block["submit"].string.isEmpty ? "Add" : ctx.block["submit"].string)
             }
-            .buttonStyle(.borderedProminent)
+            .accentProminent()
             .accessibilityIdentifier("pg-submit")
             .padding(.top, 8)
         }
@@ -1118,7 +1118,7 @@ struct PlayDayMarks: View {
                 }
                 Text(verbatim: dayNum).font(.caption.monospacedDigit())
             }
-            .foregroundColor(done ? .white : .primary)
+            .foregroundColor(done ? (d["late"].bool ? .white : Theme.onAccent) : .primary)
             .frame(maxWidth: .infinity).frame(height: 34)
             .background(RoundedRectangle(cornerRadius: 6).fill(
                 done ? (d["late"].bool ? Color.orange.opacity(0.8) : Color.accentColor) : Color(.systemGray5)))
@@ -1513,7 +1513,7 @@ struct PlayCards: View {
                                             Text(verbatim: b.label).font(.title2.weight(.bold))
                                                 .frame(minWidth: 56, minHeight: 40)
                                         }
-                                        .buttonStyle(.borderedProminent)
+                                        .accentProminent()
                                         .accessibilityIdentifier(b.id)
                                     } else {
                                         Button(action: b.run) { Text(verbatim: b.label) }
@@ -1994,7 +1994,7 @@ struct PlayApply: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .accentProminent()
                 .accessibilityIdentifier("pg-apply-go")
             }
             .disabled(picked.isEmpty)
@@ -2067,7 +2067,7 @@ struct PlayListEditor: View {
                                              picked, true) == nil ? "" : "Saved."
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .accentProminent()
                 .accessibilityIdentifier("pg-le-save")
                 if !said.isEmpty { Text(verbatim: said).font(.footnote).foregroundColor(.secondary) }
             }
@@ -2271,7 +2271,7 @@ struct PlayCreate: View {
                 } label: { label }
             }
         }
-        .buttonStyle(.borderedProminent)
+        .accentProminent()
         .accessibilityIdentifier("pg-create")
         .sheet(item: $form) { PlayRowFormSheet(form: $0) }
     }
@@ -2310,7 +2310,7 @@ struct PlayChipRow: View {
                 .font(.subheadline)
                 .lineLimit(1)
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .foregroundColor(on ? .white : .primary)
+                .foregroundColor(on ? Theme.onAccent : .primary)
                 .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
         }
         .buttonStyle(.plain)
@@ -2719,7 +2719,7 @@ struct PlayPickQueue: View {
                         .font(.caption2).foregroundColor(.secondary)
                 }
                 if data["reveal"].bool && !shownAnswer {
-                    Button("Show answer") { shownAnswer = true }.buttonStyle(.borderedProminent)
+                    Button("Show answer") { shownAnswer = true }.accentProminent()
                 } else {
                     if data["reveal"].bool {
                         Text(verbatim: item["answer"].string).accessibilityIdentifier("pg-queue-answer")
@@ -2748,7 +2748,7 @@ struct PlayPickQueue: View {
                 HStack {
                     Button("Keep going") { more() }.buttonStyle(.bordered)
                     if due && !data["again"].string.isEmpty {
-                        Button("Learn again") { again() }.buttonStyle(.borderedProminent)
+                        Button("Learn again") { again() }.accentProminent()
                     }
                 }
             }
@@ -2912,7 +2912,7 @@ struct PlayPhotoSources: View {
                 } label: {
                     Label("Add this phone's photos", systemImage: "iphone").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .accentProminent()
                 .disabled(phone.running)
                 .accessibilityIdentifier("pg-photo-add-phone")
             }
@@ -3022,7 +3022,7 @@ struct PlayFaceSearch: View {
                                 Label(s["label"].string, systemImage: s["kind"].string == "phone" ? "iphone" : "folder")
                                     .font(.subheadline)
                                     .padding(.horizontal, 10).padding(.vertical, 6)
-                                    .foregroundColor(on ? .white : .primary)
+                                    .foregroundColor(on ? Theme.onAccent : .primary)
                                     .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
                             }
                             .buttonStyle(.plain)
@@ -3038,7 +3038,7 @@ struct PlayFaceSearch: View {
                 Label(busy ? "Searching…" : "Choose a picture", systemImage: "photo.badge.magnifyingglass")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .accentProminent()
             .disabled(busy || sources.isEmpty)
             .accessibilityIdentifier("pg-face-choose")
             .onChange(of: item) { new in
@@ -3152,11 +3152,11 @@ struct PlayCircleSheet: View {
                     if object && objects {
                         Button("Whole picture") { go(true, nil) }.buttonStyle(.bordered)
                         Button("Search the line") { go(true, drawn) }
-                            .buttonStyle(.borderedProminent).disabled(drawn == nil)
+                            .accentProminent().disabled(drawn == nil)
                             .accessibilityIdentifier("pg-circle-search")
                     } else {
                         Button(drawn == nil ? "Search the largest face" : "Search this person") { go(false, drawn) }
-                            .buttonStyle(.borderedProminent)
+                            .accentProminent()
                             .accessibilityIdentifier("pg-person-search")
                     }
                 }
@@ -3278,7 +3278,7 @@ struct PlayPhotoSearch: View {
                         Text(verbatim: item.label).font(.footnote)
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
-                            .foregroundColor(on ? .white : .primary)
+                            .foregroundColor(on ? Theme.onAccent : .primary)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("pg-photo-\(key)-\(item.id)")
@@ -3463,7 +3463,7 @@ struct PlayPhotoSearch: View {
                 .accessibilityLabel("Add a picture")
                 .accessibilityIdentifier("pg-photo-attach")
                 Button(busy ? "…" : "Search") { search() }
-                    .buttonStyle(.borderedProminent)
+                    .accentProminent()
                     .disabled(busy || !ready)
                     .accessibilityIdentifier("pg-photo-search")
             }
@@ -3612,7 +3612,7 @@ struct PlayPhotoViewer: View {
                     ShareLink(item: file, preview: SharePreview("Photo", image: Image(uiImage: image))) {
                         Label("Share, copy or save", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .accentProminent()
                     .accessibilityIdentifier("pg-photo-share")
                 }
             }
@@ -3708,7 +3708,7 @@ struct PlayWhoIsThis: View {
                         .onSubmit { answer("name") }
                         .accessibilityIdentifier("pg-who-name")
                     Button("Save") { answer("name") }
-                        .buttonStyle(.borderedProminent)
+                        .accentProminent()
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 HStack(spacing: 6) {
@@ -3820,7 +3820,7 @@ struct PlayDailyLine: View {
                                 Text(verbatim: g.isEmpty ? "Any" : g)
                                     .font(.subheadline.weight(g == group ? .semibold : .regular))
                                     .padding(.horizontal, 14).padding(.vertical, 7)
-                                    .foregroundColor(g == group ? .white : .primary)
+                                    .foregroundColor(g == group ? settings.onAccent : .primary)
                                     .background(Capsule().fill(g == group ? accent : Color.secondary.opacity(0.15)))
                             }
                             .buttonStyle(.plain)
@@ -3859,7 +3859,7 @@ struct PlayDailyLine: View {
                     Button { Task { await send(["do": "shuffle", "group": group]) } } label: {
                         Label("Shuffle", systemImage: "shuffle").font(.subheadline.weight(.semibold))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .accentProminent()
                     .tint(accent)
                     .disabled(n < 2)
                     .accessibilityIdentifier("pg-daily-shuffle")
@@ -3931,7 +3931,7 @@ struct PlayDailyLine: View {
                                         Button("Accept") {
                                             Task { await send(["do": "accept", "ids": [x["id"].string]], reload: true) }
                                         }
-                                        .buttonStyle(.borderedProminent).tint(accent)
+                                        .accentProminent().tint(accent)
                                         .accessibilityIdentifier("pg-daily-accept")
                                         Button("Edit") { newText = x["text"].string; editingDraft = true; editing = x }
                                             .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-draft-edit")

@@ -134,7 +134,7 @@ struct VoiceButton: View {
                     Button { sendPending() } label: {
                         Label(sendCountdown > 0 ? "Send \(sendCountdown)" : "Send", systemImage: "paperplane.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .accentProminent()
                     discardButton
                 }
                 .font(.caption.weight(.medium))
@@ -1308,7 +1308,7 @@ private struct QuickFixSheet: View {
             Text("Added to your vocabulary — future commands will use this spelling.")
                 .font(.caption).foregroundColor(.secondary)
             Button(action: save) { Text("Teach it").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent)
+                .accentProminent()
                 .disabled(right.trimmingCharacters(in: .whitespaces).isEmpty || right == wrong)
         }
         .padding(20)

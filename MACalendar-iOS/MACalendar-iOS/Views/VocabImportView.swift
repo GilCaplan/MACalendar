@@ -184,7 +184,7 @@ struct VocabImportView: View {
                     } label: { Label("Paste", systemImage: "doc.on.clipboard") }
                     Spacer()
                     Button { Task { await scanText() } } label: { Label("Find words", systemImage: "magnifyingglass") }
-                        .buttonStyle(.borderedProminent).tint(settings.accentColor)
+                        .accentProminent().tint(settings.accentColor)
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loading)
                 }
             } header: { Text("Or paste any text") } footer: {

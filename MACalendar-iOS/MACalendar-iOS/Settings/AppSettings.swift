@@ -107,6 +107,8 @@ class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(accentColorHex, forKey: "accentColorHex") }
     }
     var accentColor: Color { Color(hex: accentColorHex) ?? Theme.defaultAccent }
+    /// Text that reads on the accent (Theme.onColor): a light accent gets near-black.
+    var onAccent: Color { Theme.onColor(hex: accentColorHex) }
 
     /// Which calendar view the app opens on: "month" | "week" | "day".
     /// Week by default (Gil, 2026-09-24). Per device — the Mac keeps its own.

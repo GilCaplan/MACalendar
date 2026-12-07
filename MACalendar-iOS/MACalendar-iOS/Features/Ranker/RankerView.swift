@@ -222,7 +222,7 @@ struct RankerView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
             }
-            .buttonStyle(.borderedProminent)
+            .accentProminent()
             .tint(settings.accentColor)
             .disabled(busy != nil)
             .accessibilityIdentifier("ranker-go")
