@@ -3762,6 +3762,7 @@ struct PlayTickSize: View {
 /// `DailyLineBlock`; every press asks the server again (block.query).
 struct PlayDailyLine: View {
     let ctx: PlayBlockContext
+    @EnvironmentObject var settings: AppSettings
     @State private var shown: PlayValue?
     @State private var count = 5
     @State private var writing = false
@@ -3791,78 +3792,103 @@ struct PlayDailyLine: View {
 
     var body: some View {
         let pick = data["picks"][group]
-        VStack(alignment: .leading, spacing: 12) {
-            if !groups.isEmpty {
-                Picker("Genre", selection: Binding(get: { group }, set: { setGroup($0) })) {
-                    Text("Any").tag("")
-                    ForEach(groups, id: \.self) { Text(verbatim: $0).tag($0) }
+        let n = Int(data["counts"][group].number ?? 0)
+        let accent = settings.accentColor
+        VStack(alignment: .leading, spacing: 14) {
+            if !groups.isEmpty {                       // genres as chips, scrolled sideways on a phone
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach([""] + groups, id: \.self) { g in
+                            Button { setGroup(g) } label: {
+                                Text(verbatim: g.isEmpty ? "Any" : g)
+                                    .font(.subheadline.weight(g == group ? .semibold : .regular))
+                                    .padding(.horizontal, 14).padding(.vertical, 7)
+                                    .foregroundColor(g == group ? .white : .primary)
+                                    .background(Capsule().fill(g == group ? accent : Color.secondary.opacity(0.15)))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("pg-daily-chip")
+                        }
+                    }
                 }
-                .pickerStyle(.menu)
                 .accessibilityIdentifier("pg-daily-group")
             }
-            if pick.isNull {
-                Text("No lines here yet. Add one below, or press Suggest.").foregroundColor(.secondary)
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 10) {
+                if pick.isNull {
+                    Text("No lines here yet. Add one below, or press Suggest.").foregroundColor(.secondary)
+                } else {
+                    Text(verbatim: (pick["group"].string.isEmpty ? (group.isEmpty ? "Today" : group) : pick["group"].string).uppercased())
+                        .font(.caption.weight(.bold)).tracking(1).foregroundColor(accent)
                     Text(verbatim: pick["text"].string)
                         .font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("pg-daily-text")
-                    if group.isEmpty && !pick["group"].string.isEmpty {
-                        Text(verbatim: pick["group"].string).font(.caption).foregroundColor(.secondary)
-                    }
                 }
-                .padding(.vertical, 6)
-            }
-            Button { Task { await send(["do": "shuffle", "group": group]) } } label: {
-                Label("Shuffle", systemImage: "shuffle")
-            }
-            .buttonStyle(.bordered)
-            .disabled((data["counts"][group].number ?? 0) < 2)
-            .accessibilityIdentifier("pg-daily-shuffle")
-            if data["suggest"].bool {
                 HStack {
+                    Text("\(n) line\(n == 1 ? "" : "s") here").font(.caption).foregroundColor(.secondary)
+                    Spacer()
+                    Button { Task { await send(["do": "shuffle", "group": group]) } } label: {
+                        Label("Shuffle", systemImage: "shuffle").font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
+                    .disabled(n < 2)
+                    .accessibilityIdentifier("pg-daily-shuffle")
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.35), lineWidth: 1))
+            if data["suggest"].bool {
+                HStack(spacing: 10) {
                     Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
-                        Text("How many: \(count)")
+                        Text("New lines: \(count)").font(.subheadline).foregroundColor(.secondary)
                     }
                     .accessibilityIdentifier("pg-daily-count")
+                    Button {
+                        writing = true
+                        Task { await send(["do": "suggest", "group": group, "count": count]); writing = false }
+                    } label: {
+                        if writing { ProgressView() } else { Label("Suggest", systemImage: "sparkles") }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(writing)
+                    .accessibilityIdentifier("pg-daily-suggest")
                 }
-                Button {
-                    writing = true
-                    Task { await send(["do": "suggest", "group": group, "count": count]); writing = false }
-                } label: {
-                    if writing { ProgressView() } else { Label("Suggest new lines", systemImage: "sparkles") }
-                }
-                .buttonStyle(.bordered)
-                .disabled(writing)
-                .accessibilityIdentifier("pg-daily-suggest")
             }
             let drafts = data["drafts"].array
             if !drafts.isEmpty {
-                Text("Suggested (\(drafts.count)): keep the ones you like").font(.headline).padding(.top, 4)
-                ForEach(Array(drafts.enumerated()), id: \.offset) { _, x in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: x["text"].string).fixedSize(horizontal: false, vertical: true)
-                        if group.isEmpty && !x["group"].string.isEmpty {
-                            Text(verbatim: x["group"].string).font(.caption).foregroundColor(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Suggested (\(drafts.count)): keep the ones you like").font(.headline)
+                    ForEach(Array(drafts.enumerated()), id: \.offset) { _, x in
+                        Divider()
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: x["text"].string).fixedSize(horizontal: false, vertical: true)
+                            if group.isEmpty && !x["group"].string.isEmpty {
+                                Text(verbatim: x["group"].string).font(.caption).foregroundColor(.secondary)
+                            }
+                            HStack(spacing: 12) {
+                                Button("Accept") { Task { await send(["do": "accept", "ids": [x["id"].string]]) } }
+                                    .buttonStyle(.borderedProminent).tint(accent)
+                                    .accessibilityIdentifier("pg-daily-accept")
+                                Button("Reject") { Task { await send(["do": "reject", "ids": [x["id"].string]]) } }
+                                    .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-reject")
+                            }
+                            .font(.footnote)
                         }
-                        HStack(spacing: 12) {
-                            Button("Accept") { Task { await send(["do": "accept", "ids": [x["id"].string]]) } }
-                                .buttonStyle(.borderedProminent).accessibilityIdentifier("pg-daily-accept")
-                            Button("Reject") { Task { await send(["do": "reject", "ids": [x["id"].string]]) } }
-                                .buttonStyle(.bordered).accessibilityIdentifier("pg-daily-reject")
-                        }
-                        .font(.footnote)
                     }
-                    .padding(.vertical, 4)
+                    Divider()
+                    HStack(spacing: 12) {
+                        Button("Accept all") { Task { await send(["do": "accept", "ids": "all"]) } }
+                            .accessibilityIdentifier("pg-daily-accept-all")
+                        Button("Reject all") { Task { await send(["do": "reject", "ids": "all"]) } }
+                            .accessibilityIdentifier("pg-daily-reject-all")
+                    }
+                    .buttonStyle(.bordered)
                 }
-                HStack(spacing: 12) {
-                    Button("Accept all") { Task { await send(["do": "accept", "ids": "all"]) } }
-                        .accessibilityIdentifier("pg-daily-accept-all")
-                    Button("Reject all") { Task { await send(["do": "reject", "ids": "all"]) } }
-                        .accessibilityIdentifier("pg-daily-reject-all")
-                }
-                .buttonStyle(.bordered)
+                .padding(14)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.3), lineWidth: 1))
             }
         }
         .onChange(of: ctx.data) { _ in shown = nil }
