@@ -13,8 +13,8 @@ Everything it reads and writes is the tab's own rows (`tab_rows`):
 Without a Shuffle the day's line is worked out, not stored: the same day and
 group give the same line on every device, and a line added or taken away
 elsewhere on the list does not move it (each line draws its own lot for the
-day; the highest shows). Accepting drafts keeps the day's lines where they
-are. A new day (at `b.turnover`) brings a new one. Shuffle goes through the
+day; the highest shows, among the lines there before the day began).
+Accepting drafts keeps the day's lines where they are. A new day (at `b.turnover`) brings a new one. Shuffle goes through the
 lines not yet shown today before it repeats one. The model is asked only when the person presses Suggest, through
 `model_protocol` like every other caller, schema-constrained, and what it
 returns is never kept until they accept it.
@@ -81,6 +81,20 @@ def _worked_out(pool: list[dict], day: str, block: str, group: str) -> dict:
     return max(pool, key=lambda x: _lot(day, block, group, x["id"]))
 
 
+def _added_on(db, spec, b, day: str) -> set[str]:
+    """The lines written on `day` (by the form, a draft accepted, any device):
+    they wait for tomorrow's draw, so adding one cannot move today's line."""
+    out = set()
+    for r in db.tab_rows(set_key(spec.name, b.set), limit=5000):
+        try:
+            at = datetime.datetime.fromtimestamp(float(r.get("created_at") or 0))
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+        if day_of(b, at) == day:
+            out.add(r["id"])
+    return out
+
+
 def _stored_rows(db, spec, b, day: str) -> dict[str, dict]:
     """group -> the pick row (id, data) kept for this block today."""
     out = {}
@@ -121,6 +135,7 @@ def view(db, spec, b, now: datetime.datetime | None = None) -> dict:
     day = day_of(b, now)
     lines = _lines(db, spec, b, b.set)
     kept = _stored(db, spec, b, day)
+    new = _added_on(db, spec, b, day)
     by_id = {x["id"]: x for x in lines}
     picks, counts = {}, {}
     for g in [ANY, *groups(spec, b)]:
@@ -130,7 +145,7 @@ def view(db, spec, b, now: datetime.datetime | None = None) -> dict:
             continue
         keep = kept.get(g)
         picks[g] = by_id[keep[1]] if keep and keep[1] in by_id and by_id[keep[1]] in pool \
-            else _worked_out(pool, day, b.id, g)
+            else _worked_out([x for x in pool if x["id"] not in new] or pool, day, b.id, g)
     return {"day": day, "groups": groups(spec, b), "picks": picks, "counts": counts,
             "drafts": _lines(db, spec, b, b.drafts) if b.drafts else [],
             "suggest": bool(b.drafts), "max_suggest": MAX_SUGGEST}
@@ -169,7 +184,14 @@ def _clean(text) -> str:
 
 
 _ASKS = ("what", "which", "who", "where", "when", "why", "how", "is", "are", "do", "did", "does", "would",
-         "could", "have", "has", "if", "can", "should", "sea", "sweet")
+         "could", "have", "has", "if", "can", "should")
+
+
+def _choice(t: str) -> bool:
+    """A this-or-that ("Tea or coffee, for the rest of your life"): its first
+    clause is a few words with an "or" in the middle."""
+    head = t.split(",")[0].lower().split()
+    return 3 <= len(head) <= 4 and "or" in head[1:-1]
 
 
 def tidy(text: str) -> str:
@@ -181,7 +203,7 @@ def tidy(text: str) -> str:
     t = t[0].upper() + t[1:]
     if t[-1] not in ".?!":
         first = t.split()[0].lower().strip(",")
-        t += "?" if first in _ASKS or first.startswith(("what", "who")) else "."
+        t += "?" if first in _ASKS or first.startswith(("what", "who")) or _choice(t) else "."
     return t
 
 

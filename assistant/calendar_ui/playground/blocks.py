@@ -1481,9 +1481,14 @@ class _Flow(QLayout):
         return y + line - rect.y()
 
 
-#: per daily_line block (tab/id): the Suggest count and request typed, kept
+#: per daily_line block (tab/id): the Suggest count and request typed, whether
+#: a Suggest is still writing, and how many of the last one came back, kept
 #: across a redraw of the whole tab (an Accept redraws it, so All lines shows the new line)
 _DAILY_KEPT: dict[str, dict] = {}
+#: per daily_line block (tab/id): the one drawn now, where a Suggest that was
+#: asked from an earlier drawing lands (the 24B model takes 5-30s, and the tab
+#: may be redrawn meanwhile: the old block is gone by then)
+_DAILY_LIVE: dict[str, QWidget] = {}
 
 
 @block("daily_line")
@@ -1502,19 +1507,23 @@ class DailyLineBlock(BlockView):
         self.inner = QVBoxLayout(self.host)
         self.inner.setContentsMargins(0, 0, 0, 0)
         self.lay.addWidget(self.host)
+        _DAILY_LIVE[self._key()] = self
         self._render()
 
     def _key(self) -> str:
         return f"{self.ctx.tab}/{self.spec.get('id') or ''}"
 
     def _kept(self) -> dict:
-        return _DAILY_KEPT.setdefault(self._key(), {"n": 5, "request": "", "more": None})
+        return _DAILY_KEPT.setdefault(self._key(), {"n": 5, "request": "", "more": None, "busy": False,
+                                                    "short": ""})
 
     def _ask(self, values: dict, reload: bool = False) -> None:
         """`reload` when the lines themselves changed (accept, edit, remove),
         so the rest of the tab (a list of every line) is drawn again too."""
         if not self.ctx.ask:
             return
+        if values.get("do") in ("accept", "reject"):
+            self._kept()["short"] = ""                  # the note was about those drafts
         got = self.ctx.ask("block.query", values, str(self.spec.get("id") or ""), reload=reload)
         if isinstance(got, dict) and "picks" in got:
             self.data = got
@@ -1534,6 +1543,7 @@ class DailyLineBlock(BlockView):
                 item.widget().deleteLater()
         d = self.data
         accent = _styles.BLUE
+        on = _styles.on_color(accent)                   # white on a light accent (teal, amber) could not be read
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
         groups = [str(g) for g in d.get("groups") or []]
         if groups:                                      # genres as chips, wrapping on a narrow window
@@ -1547,7 +1557,7 @@ class DailyLineBlock(BlockView):
                 b.setCheckable(True)
                 b.setChecked(g == self.group)
                 b.setStyleSheet("QPushButton { border-radius: 12px; padding: 4px 12px; }"
-                                f"QPushButton:checked {{ background: {accent}; color: white; border-color: {accent}; }}")
+                                f"QPushButton:checked {{ background: {accent}; color: {on}; border-color: {accent}; }}")
                 b.clicked.connect(lambda _=False, g=g: self._pick_group(g))
                 flow.addWidget(b)
             self.inner.addWidget(chips)
@@ -1567,7 +1577,7 @@ class DailyLineBlock(BlockView):
             v.addWidget(tag)
         where = f"in {self.group}" if self.group else "here"
         line = plain(pick["text"] if pick else f"No lines {where} yet."
-                     + (" Press Suggest to have some written." if d.get("suggest") else ""))
+                     + (" Suggest some under More lines, or add your own." if d.get("suggest") else ""))
         line.setObjectName("pg_daily_text")
         line.setStyleSheet("font-size: 19px; font-weight: 600;" if pick else f"color: {self.ctx.muted};")
         v.addWidget(line)
@@ -1592,7 +1602,7 @@ class DailyLineBlock(BlockView):
         shuffle = QPushButton("Shuffle")
         shuffle.setObjectName("pg_daily_shuffle")
         shuffle.setEnabled(n > 1)
-        shuffle.setStyleSheet(f"QPushButton {{ background: {accent}; color: white; border: none; border-radius: 8px;"
+        shuffle.setStyleSheet(f"QPushButton {{ background: {accent}; color: {on}; border: none; border-radius: 8px;"
                               " padding: 6px 16px; font-weight: 600; }"
                               f" QPushButton:disabled {{ background: {_soft(accent, 0.35)}; }}")
         shuffle.clicked.connect(lambda _=False: self._ask({"do": "shuffle", "group": self.group}))
@@ -1604,7 +1614,8 @@ class DailyLineBlock(BlockView):
             from PyQt6.QtWidgets import QToolButton
             waiting = len(d.get("drafts") or [])
             kept = self._kept().get("more")
-            shown = kept if kept is not None else waiting > 0
+            # open by itself while drafts wait, or when this genre has no line yet (Suggest is the way to some)
+            shown = kept if kept is not None else (waiting > 0 or not pick)
             fold = QToolButton()
             fold.setObjectName("pg_daily_more")
             fold.setText("  More lines" + (f" ({waiting} waiting)" if waiting else ""))
@@ -1652,13 +1663,20 @@ class DailyLineBlock(BlockView):
             self.prompt.textChanged.connect(lambda t: self._kept().__setitem__("request", t))
             self.prompt.returnPressed.connect(lambda: self._suggest(suggest))
             row.addWidget(self.prompt, 1)
-            suggest = QPushButton("Suggest")
+            busy = bool(self._kept()["busy"])
+            suggest = QPushButton("Writing..." if busy else "Suggest")
             suggest.setObjectName("pg_daily_suggest")
+            suggest.setEnabled(not busy)                # one at a time, even across a redraw
             suggest.clicked.connect(lambda _=False: self._suggest(suggest))
             row.addWidget(suggest)
             w = QWidget()
             w.setLayout(row)
             target.addWidget(w)
+            if self._kept()["short"]:                   # fewer came back than were asked for: say so
+                short = plain(self._kept()["short"])
+                short.setObjectName("pg_daily_short")
+                short.setStyleSheet(f"color: {self.ctx.muted}; font-size: 12px;")
+                target.addWidget(short)
         drafts = d.get("drafts") or []
         if drafts:
             box = QFrame()
@@ -1739,25 +1757,33 @@ class DailyLineBlock(BlockView):
     def _suggest(self, button: QPushButton) -> None:
         """Ask for new lines; the larger model takes a while, so the window
         keeps working and the button says so until they arrive."""
+        from PyQt6 import sip
         from PyQt6.QtWidgets import QApplication
+        kept = self._kept()
+        if kept["busy"]:                                # Enter in the request box while one is writing
+            return
         button.setEnabled(False)
         button.setText("Writing...")
-        self._kept()["n"] = int(self.count.value())
-        self._kept()["more"] = True
-        values = {"do": "suggest", "group": self.group, "count": self._kept()["n"],
+        kept.update(n=int(self.count.value()), more=True, busy=True, short="")
+        values = {"do": "suggest", "group": self.group, "count": kept["n"],
                   "prompt": self.prompt.text().strip()}
         bid = str(self.spec.get("id") or "")
+        key = self._key()
 
-        def done(got, b=button):
+        def done(got):
+            kept["busy"] = False
             if isinstance(got, dict) and "picks" in got:
-                self.data = got
-                self._render()
-            else:                                       # nothing came back: the reason is shown above
-                try:
-                    b.setEnabled(True)
-                    b.setText("Suggest")
-                except RuntimeError:                    # redrawn meanwhile
-                    pass
+                added, asked = int(got.get("added") or 0), int(got.get("asked") or 0)
+                kept["short"] = ("None were new enough to keep. Suggest again, or say what kind." if not added
+                                 else f"Only {added} of {asked} were new enough to keep. Suggest again for more."
+                                 if added < asked else "")
+            # the block drawn now: the tab may have been redrawn while the model wrote
+            live = _DAILY_LIVE.get(key)
+            if live is None or sip.isdeleted(live):
+                return
+            if isinstance(got, dict) and "picks" in got:
+                live.data = got
+            live._render()                              # nothing came back: the reason is shown above
         if self.ctx.ask_later:
             self.ctx.ask_later("block.query", values, bid, done)
         else:

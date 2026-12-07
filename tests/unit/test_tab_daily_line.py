@@ -288,3 +288,51 @@ def test_any_shows_examples_under_their_genre_and_the_request_leads(monkeypatch)
     assert "exactly this many in each" in system
     assert "food:\n- Line" in user and "travel:\n- Line" in user and "[food]" not in user
     assert "for a first date" in system and system.index("for a first date") < system.index("Write 3 NEW")
+
+
+def test_a_line_added_today_waits_for_tomorrow_and_cannot_move_todays_line(client, monkeypatch):
+    """Each line drew its own lot and the highest showed, so a line added by
+    the form (not an accepted draft, which pinned the day) won the day ~1 time
+    in n and replaced the line already on the card mid-day."""
+    import datetime
+    import types
+
+    from assistant.db import playground as pdb
+    real = daily_line.day_of
+    # the fixture's lines were written "yesterday": the day under test is tomorrow
+    monkeypatch.setattr(daily_line, "day_of", lambda b, now=None: real(
+        b, now or datetime.datetime.now() + datetime.timedelta(days=1)))
+    before = {g: p["id"] for g, p in _view(client)["picks"].items()}
+    clock = pdb.time.time() + 86400
+    monkeypatch.setattr(pdb, "time", types.SimpleNamespace(time=lambda: clock))
+    for i in range(40):
+        client.post("/tabs/openers/rows", json={"data": {"line": f"Which dish number {i} would you cook?",
+                                                         "kind": "food"}})
+    got = _view(client)
+    assert got["counts"]["food"] == 43
+    assert {g: p["id"] for g, p in got["picks"].items()} == before
+    assert _q(client, {"do": "shuffle", "group": "food"})[0] == 200          # Shuffle still reaches them
+
+
+@pytest.mark.parametrize("raw, out", [
+    ("Sea or mountains, if you had to pick one", "Sea or mountains, if you had to pick one?"),
+    ("Tea or coffee", "Tea or coffee?"),
+    ("Ask about tea or coffee", "Ask about tea or coffee."),
+    ("Swap your best or worst holiday story", "Swap your best or worst holiday story."),
+])
+def test_a_this_or_that_is_a_question_without_naming_any_tabs_words(raw, out):
+    assert daily_line.tidy(raw) == out
+    assert "sea" not in daily_line._ASKS                       # a tab's own words do not belong in the block
+
+
+def test_the_phone_declares_what_its_daily_line_reads():
+    """`moreOpen` was declared in the period grid, not the daily line that
+    reads it: the phone would not have built."""
+    swift = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
+    start = swift.index("struct PlayDailyLine: View {")
+    end = swift.find("\nstruct ", start + 10)
+    body = swift[start:end if end > 0 else None]
+    for name in ("moreOpen", "short", "writing", "request"):
+        assert f"@State private var {name}" in body, name
+    assert "@State private var moreOpen" not in swift[swift.index("struct PlayPeriodGrid"):start]
+    assert 'accessibilityIdentifier("pg-daily-short")' in body and "pick.isNull" in body
