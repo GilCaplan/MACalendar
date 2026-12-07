@@ -70,20 +70,72 @@ def test_shuffle_gives_another_line_and_today_keeps_it(client):
 def test_suggest_keeps_drafts_until_accepted_one_or_all(client, monkeypatch):
     asked = {}
 
-    def model(about, group, groups, count, examples):
-        asked.update(about=about, group=group, count=count, examples=examples)
+    def model(about, group, groups, count, examples, request=""):
+        asked.update(about=about, group=group, count=count, examples=examples, request=request)
         return [{"text": "Favourite breakfast?"}, {"text": "best meal this year?"},     # a repeat: dropped
                 {"text": "Spiciest thing you ate?"}, {"text": "One too many"}]
     monkeypatch.setattr(daily_line, "_ask_model", model)
-    code, got = _q(client, {"do": "suggest", "group": "food", "count": 2})
-    assert code == 200 and got["added"] == 2 and asked["count"] == 2 and asked["group"] == "food"
+    code, got = _q(client, {"do": "suggest", "group": "food", "count": 2, "prompt": "  for a  first date "})
+    assert code == 200 and got["added"] == 2 and asked["group"] == "food"
+    assert asked["count"] > 2                                       # asked for more, to keep the best
+    assert asked["request"] == "for a first date"
     assert asked["about"] == "questions to start a conversation" and "Best meal this year?" in asked["examples"]
-    assert [d["text"] for d in got["drafts"]] == ["Favourite breakfast?", "Spiciest thing you ate?"]
+    assert len(got["drafts"]) == 2 and "best meal this year?" not in [d["text"] for d in got["drafts"]]
     assert got["counts"]["food"] == 3                               # nothing reaches the lines yet
     code, got = _q(client, {"do": "accept", "ids": [got["drafts"][0]["id"]]})
     assert got["counts"]["food"] == 4 and len(got["drafts"]) == 1
     code, got = _q(client, {"do": "reject", "ids": "all"})
     assert got["counts"]["food"] == 4 and got["drafts"] == []
+
+
+def test_suggest_gives_the_number_asked_dropping_near_copies_and_asking_again(client, monkeypatch):
+    rounds = []
+
+    def model(about, group, groups, count, examples, request=""):
+        rounds.append(count)
+        if len(rounds) == 1:                                        # two new, two reworded copies
+            return [{"text": "What's the best meal you had this year?"},   # ~ "Best meal this year?"
+                    {"text": "A dish you can cook??"}, {"text": "Which spice could you not live without?"},
+                    {"text": "What did your grandmother always cook?"}]
+        return [{"text": "Where would you go for one perfect dinner?"}, {"text": "Sweet or savoury breakfast?"}]
+    monkeypatch.setattr(daily_line, "_ask_model", model)
+    code, got = _q(client, {"do": "suggest", "group": "food", "count": 3})
+    texts = [d["text"] for d in got["drafts"]]
+    assert got["added"] == 3 and len(texts) == 3 and len(rounds) == 2      # one more round for the third
+    assert "A dish you can cook??" not in texts
+    assert "What's the best meal you had this year?" not in texts
+
+
+def test_near_copies_score_high_and_different_lines_low():
+    assert daily_line.similarity("Best meal this year?", "What's the best meal you had this year?") >= daily_line.SAME
+    assert daily_line.similarity("Best meal this year?", "Which city would you live in for a year?") < 0.5
+
+
+def test_the_genres_are_named_in_a_new_order_each_time(monkeypatch):
+    import json as _json
+    from types import SimpleNamespace
+    seen = []
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": _json.dumps({"lines": []})}}
+
+    def post(path, payload, timeout, base):
+        seen.append(tuple(payload["format"]["properties"]["lines"]["items"]["properties"]["group"]["enum"]))
+        assert "one of these genres" in payload["messages"][0]["content"]
+        return Resp()
+    from assistant import config, model_protocol
+    monkeypatch.delenv("MACALENDAR_LLM_DISABLED", raising=False)
+    monkeypatch.setattr(model_protocol, "route_post", post)
+    monkeypatch.setattr(config, "load_config", lambda: SimpleNamespace(
+        ollama=SimpleNamespace(model="m", base_url="http://127.0.0.1:11434")))
+    genres = [f"g{i}" for i in range(8)]
+    for _ in range(12):
+        daily_line._ask_model("brief", "", genres, 3, [], "")
+    assert all(sorted(o) == genres for o in seen) and len(set(seen)) > 1
 
 
 def test_suggest_for_any_genre_keeps_only_known_genres_and_caps_the_count(client, monkeypatch):
@@ -105,10 +157,21 @@ def test_a_model_that_is_away_is_said_plainly(client, monkeypatch):
 
 def test_both_clients_send_it_and_draw_it():
     from assistant.playground.client import request_for
-    assert request_for("openers", "block.query", {"do": "suggest", "group": "food", "count": 3}, "today") == \
-        ("POST", "/tabs/openers/blocks/today/query", {"do": "suggest", "group": "food", "count": 3})
+    assert request_for("openers", "block.query", {"do": "suggest", "group": "food", "count": 3, "prompt": "dates"},
+                       "today") == ("POST", "/tabs/openers/blocks/today/query",
+                                    {"do": "suggest", "group": "food", "count": 3, "prompt": "dates"})
     assert request_for("openers", "block.query", {"do": "accept", "ids": "all"}, "today")[2]["ids"] == "all"
     swift = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
     assert '"daily_line": { AnyView(PlayDailyLine(ctx: $0)) }' in swift
     models = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundModels.swift").read_text()
     assert 'case "block.query" where !r.isEmpty && values["do"] != nil:' in models
+
+
+@pytest.mark.parametrize("raw, out", [
+    ("ask about a book that changed them", "Ask about a book that changed them."),
+    ("What do you think is the biggest misconception about hiking", "What do you think is the biggest misconception about hiking?"),
+    ('"Swap your go-to coffee spot"', "Swap your go-to coffee spot."),
+    ("Already done!", "Already done!"),
+])
+def test_a_drafted_line_is_tidied(raw, out):
+    assert daily_line.tidy(raw) == out

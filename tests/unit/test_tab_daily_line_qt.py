@@ -64,3 +64,15 @@ def test_genre_chips_narrow_the_line_and_a_narrow_window_needs_no_sideways_scrol
     assert _line(p) == "Next trip?"
     block = next(w for w in p.findChildren(QLabel, "pg_daily_text") if w.isVisible()).parent().parent()
     assert block.minimumSizeHint().width() <= 360
+
+
+def test_a_genre_with_an_ampersand_reads_as_written(api, tabs, qapp):  # noqa: F811
+    tab = {**TAB, "name": "amp", "fields": [TAB["fields"][0], {"key": "kind", "type": "choice",
+                                                                "choices": ["Food & places", "travel"]}],
+           "sets": {"drafts": [TAB["fields"][0], {"key": "kind", "type": "choice",
+                                                  "choices": ["Food & places", "travel"]}]}}
+    assert api.put("/tabs/amp", json=tab).status_code in (200, 201)
+    p = panel_for(tab, api, tabs)
+    qapp.processEvents()
+    chip = next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "Food & places")
+    assert chip.text() == "Food && places"                          # drawn as "Food & places"

@@ -458,6 +458,9 @@ enum PlayAction {
             var body: [String: Any] = ["do": String((values["do"] as? String ?? "").prefix(10)),
                                        "group": String((values["group"] as? String ?? "").prefix(60))]
             if let n = values["count"] as? Int { body["count"] = n }
+            if let p = values["prompt"] as? String, !p.trimmingCharacters(in: .whitespaces).isEmpty {
+                body["prompt"] = String(p.prefix(200))
+            }
             if let all = values["ids"] as? String, all == "all" { body["ids"] = "all" }
             else if let ids = values["ids"] as? [String] { body["ids"] = Array(ids.prefix(200)) }
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", body)

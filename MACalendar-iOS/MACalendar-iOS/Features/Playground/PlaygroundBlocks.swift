@@ -3766,6 +3766,7 @@ struct PlayDailyLine: View {
     @State private var shown: PlayValue?
     @State private var count = 5
     @State private var writing = false
+    @State private var request = ""
     @AppStorage("dailyLineGroups") private var savedGroups = "{}"
 
     private var data: PlayValue { shown ?? ctx.data }
@@ -3841,14 +3842,24 @@ struct PlayDailyLine: View {
             .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.10)))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.35), lineWidth: 1))
             if data["suggest"].bool {
+                Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
+                    Text("Ask the model for \(count) new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
+                        .font(.subheadline).foregroundColor(.secondary)
+                }
+                .accessibilityIdentifier("pg-daily-count")
                 HStack(spacing: 10) {
-                    Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
-                        Text("New lines: \(count)").font(.subheadline).foregroundColor(.secondary)
-                    }
-                    .accessibilityIdentifier("pg-daily-count")
+                    TextField("What kind? (optional)", text: $request)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("pg-daily-prompt")
                     Button {
                         writing = true
-                        Task { await send(["do": "suggest", "group": group, "count": count]); writing = false }
+                        Task {
+                            let before = data["drafts"].array.count
+                            await send(["do": "suggest", "group": group, "count": count,
+                                        "prompt": String(request.prefix(200))])
+                            if data["drafts"].array.count > before { request = "" }
+                            writing = false
+                        }
                     } label: {
                         if writing { ProgressView() } else { Label("Suggest", systemImage: "sparkles") }
                     }

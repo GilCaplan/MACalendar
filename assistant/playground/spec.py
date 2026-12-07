@@ -1073,6 +1073,10 @@ class PickQueue(_Block):
         return max(1, min(int(v), 100))
 
 
+#: how much a daily line may tell the model about its lines (the tab's own brief)
+ABOUT_MAX = 1500
+
+
 class DailyLine(_Block):
     """One line a day from the block's record set, per group when `group`
     names a choice field (a genre switch, plus Any); Shuffle picks another
@@ -1091,7 +1095,7 @@ class DailyLine(_Block):
     @field_validator("about")
     @classmethod
     def _a(cls, v):
-        return _line(v, 300)
+        return _line(v, ABOUT_MAX)
 
     @field_validator("turnover")
     @classmethod
