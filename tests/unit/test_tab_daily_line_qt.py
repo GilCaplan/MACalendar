@@ -209,6 +209,9 @@ def test_a_suggest_lands_on_the_tab_redrawn_while_it_wrote_and_only_one_runs(api
     assert _button(p, "pg_daily_suggest").isEnabled()
     shown = [lab.text() for lab in p.findChildren(QLabel, "pg_daily_short") if lab.isVisible()]
     assert shown == ["Only 1 of 5 were new enough to keep. Suggest again for more."]
+    from assistant.calendar_ui import styles
+    accept = _button(p, "pg_daily_accept").styleSheet()     # filled as on the phone, its words readable on it
+    assert f"background: {styles.BLUE}" in accept and f"color: {styles.on_color(styles.BLUE)}" in accept
     click(_button(p, "pg_daily_reject"))
     qapp.processEvents()
     assert not [lab for lab in p.findChildren(QLabel, "pg_daily_short") if lab.isVisible()]

@@ -1544,6 +1544,8 @@ class DailyLineBlock(BlockView):
         d = self.data
         accent = _styles.BLUE
         on = _styles.on_color(accent)                   # white on a light accent (teal, amber) could not be read
+        # the genre over the line, in the accent: a light accent on the pale card, darkened to be read
+        ink = accent if self.ctx.dark or on == "#ffffff" else _styles._darken(accent, 0.45)
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
         groups = [str(g) for g in d.get("groups") or []]
         if groups:                                      # genres as chips, wrapping on a narrow window
@@ -1573,7 +1575,7 @@ class DailyLineBlock(BlockView):
         if pick:
             tag = plain((pick.get("group") or self.group or "Today").upper(), wrap=False)
             tag.setObjectName("pg_daily_tag")
-            tag.setStyleSheet(f"color: {accent}; font-size: 11px; font-weight: 700; letter-spacing: 1px;")
+            tag.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1px;")
             v.addWidget(tag)
         where = f"in {self.group}" if self.group else "here"
         line = plain(pick["text"] if pick else f"No lines {where} yet."
@@ -1729,8 +1731,9 @@ class DailyLineBlock(BlockView):
                                 ("Reject", "pg_daily_reject", "reject")):
             b = QPushButton(label)
             b.setObjectName(oid)
-            if how == "accept":
-                b.setStyleSheet(f"QPushButton {{ color: {_styles.BLUE}; font-weight: 600; }}")
+            if how == "accept":                         # filled, as on the phone: accent text on a light button was faint
+                b.setStyleSheet(f"QPushButton {{ background: {_styles.BLUE}; color: {_styles.on_color(_styles.BLUE)};"
+                                " border: none; border-radius: 6px; padding: 5px 12px; font-weight: 600; }")
                 b.clicked.connect(lambda _=False, i=x["id"]: self._ask({"do": "accept", "ids": [i]}, reload=True))
             elif how == "edit":
                 b.clicked.connect(lambda _=False, x=x: self._edit(x, drafts=True))
