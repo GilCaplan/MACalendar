@@ -1636,13 +1636,13 @@ class DailyLineBlock(BlockView):
             self.inner.addWidget(box)
 
     def _draft_row(self, x: dict, border: str) -> QWidget:
+        """A suggestion: its words at full width, its genre, then Accept, Edit and Reject under it."""
         w = QFrame()
         w.setObjectName("pg_daily_draft_row")
         w.setStyleSheet(f"QFrame#pg_daily_draft_row {{ border: none; border-top: 1px solid {border}; }}")
-        row = QHBoxLayout(w)
-        row.setContentsMargins(0, 8, 0, 0)
-        col = QVBoxLayout()
-        col.setSpacing(2)
+        col = QVBoxLayout(w)
+        col.setContentsMargins(0, 8, 0, 0)
+        col.setSpacing(4)
         text = plain(x["text"])
         text.setObjectName("pg_daily_draft")
         col.addWidget(text)
@@ -1650,18 +1650,22 @@ class DailyLineBlock(BlockView):
             g = plain(str(x["group"]), wrap=False)
             g.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
             col.addWidget(g)
-        row.addLayout(col, 1)
-        fix = QPushButton("Edit")
-        fix.setObjectName("pg_daily_draft_edit")
-        fix.clicked.connect(lambda _=False, x=x: self._edit(x, drafts=True))
-        row.addWidget(fix, 0, Qt.AlignmentFlag.AlignTop)
-        for label, oid, do in (("Accept", "pg_daily_accept", "accept"), ("Reject", "pg_daily_reject", "reject")):
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        for label, oid, how in (("Accept", "pg_daily_accept", "accept"), ("Edit", "pg_daily_draft_edit", "edit"),
+                                ("Reject", "pg_daily_reject", "reject")):
             b = QPushButton(label)
             b.setObjectName(oid)
-            if do == "accept":
+            if how == "accept":
                 b.setStyleSheet(f"QPushButton {{ color: {_styles.BLUE}; font-weight: 600; }}")
-            b.clicked.connect(lambda _=False, i=x["id"], o=do: self._ask({"do": o, "ids": [i]}))
-            row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+                b.clicked.connect(lambda _=False, i=x["id"]: self._ask({"do": "accept", "ids": [i]}))
+            elif how == "edit":
+                b.clicked.connect(lambda _=False, x=x: self._edit(x, drafts=True))
+            else:
+                b.clicked.connect(lambda _=False, i=x["id"]: self._ask({"do": "reject", "ids": [i]}))
+            row.addWidget(b)
+        row.addStretch(1)
+        col.addLayout(row)
         return w
 
     def _edit(self, line: dict, drafts: bool = False) -> None:
