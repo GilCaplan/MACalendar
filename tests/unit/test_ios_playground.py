@@ -434,7 +434,7 @@ def test_settings_counts_every_tab_it_has_a_switch_for():
     summary = src[src.index("private var tabsSummary: String {"):]
     summary = summary[:summary.index("\n    }\n")]
     assert "playground.ownTabs" in summary and "builtIn.count + own.count" in summary
-    assert "ForEach(playground.ownTabs)" in src, "the same tabs the page lists"
+    assert "playground.ownTabs.map" in src.split("private struct TabsSettingsList", 1)[1], "the same tabs the page lists"
 
 
 def test_the_phone_has_more_options_for_a_photo_search():
