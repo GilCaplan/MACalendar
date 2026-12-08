@@ -139,7 +139,7 @@ def test_a_suggestion_says_its_genre_under_another_chip_and_accepting_redraws_th
     click(chip)
     qapp.processEvents()
     shown = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
-    assert "travel" in shown and "2 lines in food" in shown
+    assert "travel" in shown and "2 lines" in shown          # the genre is named beside it
     assert next(e for e in p.findChildren(QLineEdit, "pg_daily_prompt") if e.isVisible()).text() == "on a train"
     assert not [b for b in p.findChildren(QPushButton, "pg_daily_accept_all") if b.isVisible()]   # just one
     click(_button(p, "pg_daily_accept"))
@@ -239,7 +239,7 @@ def test_an_empty_genre_opens_more_lines_and_the_accent_buttons_stay_readable(ap
     assert "Suggest some under More lines" in _line(p)
     assert _button(p, "pg_daily_suggest").isVisible()
     on = styles.on_color(styles.BLUE)
-    assert f"color: {on}" in _button(p, "pg_daily_shuffle").styleSheet()
+    assert f"color: {on}" in p.findChildren(QPushButton, "pg_daily_shuffle")[-1].styleSheet()
     assert "color: white" not in _button(p, "pg_daily_chip").styleSheet()
     QSettings("MACalendar", "daily_line").clear()
 
@@ -281,7 +281,7 @@ def test_follow_ups_the_hint_and_the_form_following_the_genre_by_clicking(api, t
     click(_button(p, "pg_daily_follow"))
     qapp.processEvents()
     ups = [lab.text() for lab in p.findChildren(QLabel, "pg_daily_follow_up") if lab.isVisible()]
-    assert ups == ["\u2022  Who with?", "\u2022  Why that one?", "\u2022  Would you go back?"]
+    assert ups == ["Who with?", "Why that one?", "Would you go back?"]       # the bullet hangs beside each
     assert not [b for b in p.findChildren(QPushButton, "pg_daily_follow") if b.isVisible()]
 
 
@@ -340,3 +340,84 @@ def test_or_try_by_clicking_use(api, tabs, qapp):  # noqa: F811
     click(_button(p, "pg_daily_use"))
     qapp.processEvents()
     assert _line(p) == offered[0]
+
+
+def test_the_card_reads_on_a_narrow_window_and_in_a_thin_genre(api, tabs, qapp):  # noqa: F811
+    """Checked on Gil's own tab drawn at 400px and in light mode (2026-12-08):
+    the card's top row (genre, count, two icons) would not shrink and pushed the
+    page sideways; a genre of one line showed a dimmed Shuffle that read as
+    broken, and an empty one was labelled TODAY; Use was accent text on a white
+    page; More lines was a size smaller than the tab's own folding heading."""
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QScrollArea, QToolButton
+
+    from assistant.calendar_ui import styles
+    from assistant.calendar_ui.playground import blocks
+    QSettings("MACalendar", "daily_line").clear()
+    blocks._DAILY_KEPT.clear()
+    kinds = ["Food & places", "travel"]                  # a long genre, as Gil's are
+    kind = {"key": "kind", "type": "choice", "choices": kinds}
+    tab = {**TAB, "fields": [TAB["fields"][0], kind], "sets": {"drafts": [TAB["fields"][0], kind]},
+           "blocks": [*TAB["blocks"], {"type": "heading", "id": "mine", "text": "Mine", "fold": "closed"}]}
+    assert api.put("/tabs/openers", json=tab).status_code in (200, 201)
+    for text in ("What is the best thing that happened to you this week, big or small?", "A dish you can cook?"):
+        api.post("/tabs/openers/rows", json={"data": {"line": text, "kind": "Food & places"}})
+    api.post("/tabs/openers/rows", json={"data": {"line": "Next trip?", "kind": "travel"}})
+    p = panel_for(tab, api, tabs)
+    p.resize(370, 800)
+    qapp.processEvents()
+    qapp.processEvents()
+    assert p.findChild(QScrollArea).horizontalScrollBar().maximum() == 0
+    more = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
+    mine = next(b for b in p.findChildren(QToolButton, "pg_fold_mine") if b.isVisible())
+    assert "font-size: 16px" in more.styleSheet() and "font-size: 16px" in mine.styleSheet()
+    click(next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "travel"))
+    qapp.processEvents()
+    shown = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
+    assert "TRAVEL" in shown and "1 line" in shown
+    assert not [b for b in p.findChildren(QPushButton, "pg_daily_shuffle") if b.isVisible()]   # nothing to shuffle to
+    click(next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "Food & places"))
+    qapp.processEvents()
+    assert _button(p, "pg_daily_shuffle").isVisible()
+    was = styles.BLUE
+    styles.set_accent("#2dd4bf")                      # a light accent, on the light page panel_for draws
+    try:
+        light = panel_for(tab, api, tabs)
+        qapp.processEvents()
+        use = next(b for b in light.findChildren(QPushButton, "pg_daily_use") if b.isVisible())
+        assert "color: #2dd4bf;" not in use.styleSheet()        # darkened to be read
+    finally:
+        styles.set_accent(was)
+    api.delete("/tabs/openers/rows/" + next(r["id"] for r in api.get("/tabs/openers/rows").get_json()["rows"]
+                                             if r["data"]["kind"] == "travel"))
+    p.reload()
+    qapp.processEvents()
+    click(next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "travel"))
+    qapp.processEvents()
+    shown = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
+    assert "TRAVEL" in shown and "TODAY" not in shown          # an empty genre names itself
+    QSettings("MACalendar", "daily_line").clear()
+
+
+def test_the_card_keeps_a_reading_width_on_a_wide_window(api, tabs, qapp):  # noqa: F811
+    from assistant.calendar_ui.playground import blocks
+    assert api.put("/tabs/openers", json=TAB).status_code in (200, 201)
+    api.post("/tabs/openers/rows", json={"data": {"line": "Next trip?", "kind": "travel"}})
+    p = panel_for(TAB, api, tabs)
+    p.resize(1400, 800)
+    qapp.processEvents()
+    card = next(w for w in p.findChildren(QFrame, "pg_daily_card") if w.isVisible())
+    assert blocks.DAILY_MAX_W - 40 <= card.width() <= blocks.DAILY_MAX_W              # fills up to the cap
+    assert card.mapTo(p, card.rect().topLeft()).x() < 60                               # left, not centred
+    text = next(w for w in p.findChildren(QLabel, "pg_daily_text") if w.isVisible())
+    assert text.height() >= text.heightForWidth(text.width())                          # the line is not cut
+
+
+def test_follow_ups_are_offered_not_ordered():
+    """Gil, 2026-12-08: 'Remove the "then ask" or make it more generic cause its too direct'."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    for f in ("assistant/calendar_ui/playground/blocks.py",
+              "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift"):
+        src = (root / f).read_text()
+        assert "THEN ASK" not in src and "TO KEEP IT GOING" in src, f
