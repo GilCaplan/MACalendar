@@ -3966,7 +3966,7 @@ struct PlayDailyLine: View {
                     let follow = data["follow"][pick["id"].string].array
                     if !follow.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("THEN ASK").font(.caption.weight(.bold)).tracking(1.5).foregroundColor(accent)
+                            Text("TO KEEP IT GOING").font(.caption.weight(.bold)).tracking(1.5).foregroundColor(accent)
                             ForEach(Array(follow.enumerated()), id: \.offset) { _, q in
                                 // the bullet hangs: a wrapped question lines up under its words
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {

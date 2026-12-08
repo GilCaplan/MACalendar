@@ -397,3 +397,27 @@ def test_the_card_reads_on_a_narrow_window_and_in_a_thin_genre(api, tabs, qapp):
     shown = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
     assert "TRAVEL" in shown and "TODAY" not in shown          # an empty genre names itself
     QSettings("MACalendar", "daily_line").clear()
+
+
+def test_the_card_keeps_a_reading_width_on_a_wide_window(api, tabs, qapp):  # noqa: F811
+    from assistant.calendar_ui.playground import blocks
+    assert api.put("/tabs/openers", json=TAB).status_code in (200, 201)
+    api.post("/tabs/openers/rows", json={"data": {"line": "Next trip?", "kind": "travel"}})
+    p = panel_for(TAB, api, tabs)
+    p.resize(1400, 800)
+    qapp.processEvents()
+    card = next(w for w in p.findChildren(QFrame, "pg_daily_card") if w.isVisible())
+    assert blocks.DAILY_MAX_W - 40 <= card.width() <= blocks.DAILY_MAX_W              # fills up to the cap
+    assert card.mapTo(p, card.rect().topLeft()).x() < 60                               # left, not centred
+    text = next(w for w in p.findChildren(QLabel, "pg_daily_text") if w.isVisible())
+    assert text.height() >= text.heightForWidth(text.width())                          # the line is not cut
+
+
+def test_follow_ups_are_offered_not_ordered():
+    """Gil, 2026-12-08: 'Remove the "then ask" or make it more generic cause its too direct'."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    for f in ("assistant/calendar_ui/playground/blocks.py",
+              "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift"):
+        src = (root / f).read_text()
+        assert "THEN ASK" not in src and "TO KEEP IT GOING" in src, f

@@ -1506,6 +1506,8 @@ _DAILY_KEPT: dict[str, dict] = {}
 #: asked from an earlier drawing lands (the 24B model takes 5-30s, and the tab
 #: may be redrawn meanwhile: the old block is gone by then)
 _DAILY_LIVE: dict[str, QWidget] = {}
+#: the widest a daily line's card and its Or try grow on the computer
+DAILY_MAX_W = 760
 
 
 @block("daily_line")
@@ -1521,9 +1523,17 @@ class DailyLineBlock(BlockView):
         if self.group and self.group not in (self.data.get("groups") or []):
             self.group = ""
         self.host = QWidget()
+        # a comfortable reading width on a wide window (Gil's pick): the card stopped looking stretched
+        self.host.setMaximumWidth(DAILY_MAX_W)
         self.inner = QVBoxLayout(self.host)
         self.inner.setContentsMargins(0, 0, 0, 0)
-        self.lay.addWidget(self.host)
+        # in a row with the spare width beside it: aligned left, the card still fills up to the cap
+        # and wraps its line (an AlignLeft shrank it to its hint and cut the line's second row)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.host, 1)
+        row.addStretch(0)
+        self.lay.addLayout(row)
         _DAILY_LIVE[self._key()] = self
         _announce(self._key(), self.group)
         self._render()
@@ -1638,7 +1648,7 @@ class DailyLineBlock(BlockView):
         v.addWidget(line)
         follow = (d.get("follow") or {}).get(pick["id"]) if pick else None
         if follow:                                      # what to ask once they answer
-            then = plain("THEN ASK", wrap=False)
+            then = plain("TO KEEP IT GOING", wrap=False)
             then.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;")
             v.addSpacing(4)                             # a margin in its style sheet indented it 3px off the line
             v.addWidget(then)
