@@ -13,7 +13,8 @@ def test_a_plain_list_with_other_names_and_times_is_brought_to_the_format():
         {"title": "Run", "day": "2026/12/09", "time": "7am", "duration": 45, "repeat": "Weekly", "id": 3},
         {"task": "Buy milk", "due": "2026-12-10", "priority": "HIGH", "tags": "home, #errands"},
     ])
-    assert ignored == ["id"]
+    assert ignored == []                         # an id is the object's identity now (2026-12-08)
+    assert doc["events"][1]["client_token"] == "3"
     ev = [schema.event(e) for e in doc["events"]]
     assert ev[0] == {"title": "Dentist", "date": "2026-12-08", "start_time": "09:30", "end_time": "10:15",
                      "description": "bring card"}

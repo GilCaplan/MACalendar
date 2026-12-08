@@ -23,11 +23,11 @@
 (HH:MM, end after start). Optional: `location`, `description`, `category`,
 `attendees` (a list or a comma list), `recurrence` (daily | weekly | monthly |
 yearly), `recurrence_end`, `recur_days` (weekday names, weekly only),
-`reminder_minutes` (0-10080), `color` (#RRGGBB), `client_token`.
+`reminder_minutes` (0-10080), `color` (#RRGGBB), `id`.
 
 **To-dos.** Required: `title`. Optional: `notes`, `list_name` (default
 today), `due_date`, `priority` (none | low | medium | high), `tags` (a list),
-`quantity` (1-999), `client_token`.
+`quantity` (1-999), `id`.
 
 **Forgiving.** A file as people and other apps write it is read too: a plain list of items (each an event when it has a date and a start, else a to-do), `tasks` or `items` for the lists, other common names (`name`, `start`, `end`, `day`, `due`, `notes`, `repeat`), times like `9:30`, `9am` or `21:00:00`, a date-time in one field, no end (an hour, or `duration` minutes), no `version`, a ```json fence and curly quotes from a paste. Unknown fields are left out and named back in `ignored_fields`. Every value is then checked as strictly as above.
 
@@ -40,9 +40,20 @@ many of its days were skipped as already on the calendar), `skipped` (with
 the existing id and `why`), or `error` (which field and why). One bad item
 never stops the others.
 
-**Nothing already there is added again.** An event is skipped when the
-calendar already has one with the same title (capitals and spacing ignored),
-on the same day, at the same start time; a repeating event is checked day by
-day, so only its new days are added. A to-do is skipped when an open one has
-the same title, list and due date. So uploading the same file twice creates
-nothing the second time, and a changed file adds only what is new.
+**Each item is an object, and uploading it again updates it.** Give an item
+an `id` (any text or number you choose, kept the same in later files; also
+read as `uid`, `key` or `client_token`): the same `id` is the same event or
+to-do, so a file with a changed field updates it (the answer says `updated`
+and names the fields in `changed`), and an unchanged one comes back `skipped`
+as `unchanged`. A repeating event with an `id` updates its series (a new
+`date` moves where it starts).
+
+Without an `id`, an event is the same object as one of the same title on the
+same day that an earlier upload made (the same start first), so a changed
+time or place updates it rather than adding a copy; a to-do is the same as an
+open one of the same title in the same list that an upload made. An event you
+made in the app is never changed by a file without ids: one of the same
+title, day and start is skipped as already on the calendar. Two items of one
+title on one day in the same file stay two. A repeating event without an `id`
+is checked day by day, so only its new days are added. Uploading the same
+file twice changes nothing the second time.

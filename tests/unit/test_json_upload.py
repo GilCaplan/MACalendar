@@ -161,7 +161,7 @@ def test_the_phone_reloads_its_calendar_after_an_upload_that_added_something():
     src = ios_source("APIClient.swift")
     body = src[src.index("func uploadItems"):]
     body = body[:body.index("\n    }\n")]
-    assert "if created > 0 { requestRefresh() }" in body
+    assert "if created > 0 || updated > 0 { requestRefresh() }" in body
     assert '"instances"' in body
 
 
