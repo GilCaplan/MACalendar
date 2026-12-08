@@ -889,83 +889,8 @@ struct SettingsView: View {
             }
     }
 
-    private func featureToggle(_ feature: Feature) -> some View {
-        Toggle(isOn: Binding(
-            get: { visibility.isVisible(feature) },
-            set: { visibility.set(feature, visible: $0, api: api) })) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Show \(feature.label) Tab")
-                if let note = feature.note {
-                    Text(note)
-                        .font(.caption).foregroundColor(.secondary)
-                }
-            }
-        }
-        .accessibilityIdentifier("feature-toggle-\(feature.name)")
-    }
-
     private var tabsPage: some View {
-        SettingsPage("Tabs") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(FeatureRegistry.togglable.filter { $0.name != "account" }) { feature in
-                                featureToggle(feature)
-                            }
-                            // On "This phone only" the tabs that need a Mac are
-                            // not offered — shown greyed with why, so they do not
-                            // simply vanish (Gil, 2026-10-19: "it doesnt even give
-                            // jude as an option in the first place").
-                            if FeatureRegistry.phoneOnly {
-                                ForEach(FeatureRegistry.all.filter { $0.needsMac && !$0.pinned }) { feature in
-                                    Toggle(isOn: .constant(false)) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("Show \(feature.label) Tab")
-                                            Text("Needs \(Hub.the) — Settings ▸ How it runs ▸ Computer + phone.")
-                                                .font(.caption).foregroundColor(.secondary)
-                                        }
-                                    }
-                                    .disabled(true)
-                                    .accessibilityIdentifier("feature-needs-mac-\(feature.name)")
-                                }
-                            }
-                            // The person's own tabs, each with its switch: a new
-                            // tab is listed here by itself (Gil, 2026-12-02).
-                            ForEach(playground.ownTabs) { tab in
-                                Toggle(isOn: Binding(
-                                    get: { tab.visible },
-                                    set: { PlaygroundStore.shared.setVisible(tab.name, $0, api: api) })) {
-                                    Text("Show \(tab.label) Tab")
-                                }
-                                .accessibilityIdentifier("tab-toggle-\(tab.name)")
-                            }
-                            // Account last, as in the tab bar
-                            ForEach(FeatureRegistry.togglable.filter { $0.name == "account" }) { feature in
-                                featureToggle(feature)
-                            }
-                            // The Mac refusing a change is not the same as the
-                            // Mac being away: a switch that springs back with no
-                            // explanation reads as a bug, so its sentence shows.
-                            if let refusal = visibility.lastRefusal {
-                                Text(refusal).font(.caption).foregroundColor(.orange)
-                            }
-                            // T9: the built-in tabs rebuilt as descriptions, each a
-                            // second tab beside the real one, until each matches.
-                            Toggle(isOn: $playgroundBuiltins) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Try the described tabs")
-                                    Text("Each built-in tab drawn from its description, beside the real one.")
-                                        .font(.caption).foregroundColor(.secondary)
-                                }
-                            }
-                            .onChange(of: playgroundBuiltins) { on in
-                                PlaygroundStore.shared.setUseBuiltinDescriptions(on)
-                            }
-                            .accessibilityIdentifier("playground-builtins-toggle")
-                            Text("Switched on and off on \(Hub.the) too — this "
-                                 + "applies here straight away and travels when "
-                                 + "\(Hub.the) is reachable.")
-                                .font(.caption).foregroundColor(.secondary)
-                        }
-            }
+        TabsSettingsList(playgroundBuiltins: $playgroundBuiltins)
     }
 
     private var voicePage: some View {
@@ -1904,5 +1829,123 @@ enum SettingsSearch {
             if words.allSatisfy({ title.lowercased().contains($0) }) { byName.append(hit) } else { byWord.append(hit) }
         }
         return byName + byWord
+    }
+}
+
+
+/// Settings ▸ Tabs (Gil, 2026-12-08: "Clean up text and align, feels redundant. Also allow edit to put
+/// in order that i want here which effects the order in the app itself"). One row per tab: its icon,
+/// its name, a note only where it helps, its switch, and a handle to drag it into place. Calendar and
+/// Tasks come first, always. Each row used to read "Show <name> Tab".
+private struct TabsSettingsList: View {
+    @Binding var playgroundBuiltins: Bool
+    @EnvironmentObject var api: APIClient
+    @ObservedObject private var visibility = FeatureVisibility.shared
+    @ObservedObject private var playground = PlaygroundStore.shared
+    @AppStorage(TabOrder.key) private var tabOrder = ""
+
+    private struct Row: Identifiable {
+        let id: String
+        let label: String
+        let icon: String
+        let note: String?
+        let on: Bool
+        let set: (Bool) -> Void
+    }
+
+    private var rows: [Row] {
+        _ = tabOrder
+        let built = FeatureRegistry.togglable.map { f in
+            Row(id: f.name, label: f.label, icon: f.icon, note: f.note, on: visibility.isVisible(f),
+                set: { visibility.set(f, visible: $0, api: api) })
+        }
+        let own = playground.ownTabs.map { t in
+            Row(id: t.name, label: t.label, icon: t.icon, note: nil, on: t.visible,
+                set: { PlaygroundStore.shared.setVisible(t.name, $0, api: api) })
+        }
+        return TabOrder.sorted(built + own, name: \.id)
+    }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(FeatureRegistry.all.filter(\.pinned)) { f in
+                    HStack(spacing: 12) {
+                        Image(systemName: f.icon).foregroundColor(.accentColor).frame(width: 26)
+                        Text(f.label)
+                        Spacer()
+                        Text("Always first").font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
+            Section {
+                ForEach(rows) { r in
+                    HStack(spacing: 12) {
+                        Image(systemName: r.icon).foregroundColor(.accentColor).frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: r.label)
+                            if let note = r.note {
+                                Text(verbatim: note).font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(get: { r.on }, set: { r.set($0) }))
+                            .labelsHidden()
+                            .accessibilityLabel(Text(verbatim: r.label))
+                    }
+                    .accessibilityIdentifier("tab-row-\(r.id)")
+                }
+                .onMove { from, to in
+                    var names = rows.map(\.id)
+                    names.move(fromOffsets: from, toOffset: to)
+                    TabOrder.save(names)
+                    tabOrder = names.joined(separator: ",")
+                }
+            } header: {
+                Text("Tab bar")
+            } footer: {
+                // the switches travel; the order is this phone's
+                Text("Drag to set the order. Switches sync with \(Hub.the).")
+            }
+            // On "This phone only" the tabs that need the computer are listed, off, with why
+            // (Gil, 2026-10-19: "it doesnt even give jude as an option in the first place").
+            if FeatureRegistry.phoneOnly {
+                Section {
+                    ForEach(FeatureRegistry.all.filter { $0.needsMac && !$0.pinned }) { f in
+                        HStack(spacing: 12) {
+                            Image(systemName: f.icon).foregroundColor(.secondary).frame(width: 26)
+                            Text(f.label).foregroundColor(.secondary)
+                            Spacer()
+                            Text("Needs \(Hub.the)").font(.caption).foregroundColor(.secondary)
+                        }
+                        .accessibilityIdentifier("feature-needs-mac-\(f.name)")
+                    }
+                } footer: {
+                    Text("Settings ▸ How it runs ▸ Computer + phone.")
+                }
+            }
+            // The hub refusing a change is not the hub being away: a switch that springs back
+            // with no reason reads as a bug, so its sentence shows.
+            if let refusal = visibility.lastRefusal {
+                Section { Text(refusal).font(.caption).foregroundColor(.orange) }
+            }
+            // T9: the built-in tabs rebuilt as descriptions, each a second tab beside the real one.
+            Section {
+                Toggle(isOn: $playgroundBuiltins) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Described tabs (preview)")
+                        Text("Each built-in tab drawn from its description, beside the real one.")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                .onChange(of: playgroundBuiltins) { on in
+                    PlaygroundStore.shared.setUseBuiltinDescriptions(on)
+                }
+                .accessibilityIdentifier("playground-builtins-toggle")
+            }
+        }
+        .environment(\.editMode, .constant(.active))     // the drag handles, always there
+        .navigationTitle("Tabs")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -130,8 +130,7 @@ enum FeatureRegistry {
         // assistant/jude/ARCHITECTURE.md.
         Feature(name: "jude", label: "Jude", icon: "books.vertical",
                 order: 60,
-                note: "Ask about Torah, Talmud and halacha. Needs Jude "
-                    + "installed on \(Hub.the) — the tab says how if it isn't.",
+                note: "Needs Jude on \(Hub.the); the tab says how.",
                 needsMac: true, perDevice: true,
                 make: { AnyView(JudeView()) }),
         // The admin's dashboard, or a person's own account page (DEVQA Q65).
@@ -139,7 +138,7 @@ enum FeatureRegistry {
         // Settings › Account reaches the same pages, sign-out included.
         Feature(name: "account", label: "Account", icon: "person.crop.circle",
                 order: 90,
-                note: "The admin's dashboard, or your own account and sharing.",
+                note: "Your account and sharing.",
                 needsMac: true,
                 make: { AnyView(AccountTabView()) }),
     ].sorted { $0.order < $1.order }
@@ -376,5 +375,36 @@ final class FeatureRouter: ObservableObject {
     func bounceOffMissing() {
         guard FeatureRegistry.get(selected) == nil, !PlaygroundStore.shared.has(selected) else { return }
         selected = FeatureRegistry.home
+    }
+}
+
+
+// MARK: - The order of the tab bar
+
+/// The order of the tab bar after Calendar and Tasks, which always come first (Gil, 2026-12-08:
+/// "allow edit to put in order that i want here which effects the order in the app ... calendar
+/// and todo tasks always first"). Kept on this phone, like its other display settings, as a
+/// comma list of tab names; a tab not in it (new, or never moved) keeps its place in the default
+/// order after the ones that are, Account last.
+enum TabOrder {
+    static let key = "tabOrder"
+
+    static var saved: [String] {
+        (UserDefaults.standard.string(forKey: key) ?? "").split(separator: ",").map(String.init)
+    }
+
+    static func save(_ names: [String]) {
+        UserDefaults.standard.set(names.joined(separator: ","), forKey: key)
+    }
+
+    /// `items` in the saved order; the rest after them in the order they came, Account last.
+    static func sorted<T>(_ items: [T], name: (T) -> String) -> [T] {
+        let order = saved
+        let byDefault = items.filter { name($0) != "account" } + items.filter { name($0) == "account" }
+        return byDefault.enumerated().sorted { a, b in
+            let ra = order.firstIndex(of: name(a.element)) ?? (order.count + a.offset)
+            let rb = order.firstIndex(of: name(b.element)) ?? (order.count + b.offset)
+            return ra != rb ? ra < rb : a.offset < b.offset
+        }.map(\.element)
     }
 }
