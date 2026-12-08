@@ -21,7 +21,7 @@ def _button(p, name) -> QPushButton:
 
 
 def _open_more(p) -> None:
-    """Suggest sits folded under More lines (Gil's pick B3)."""
+    """Suggest sits folded under Suggest new lines (Gil's pick B3)."""
     from PyQt6.QtWidgets import QToolButton
     fold = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
     if not fold.isChecked():
@@ -159,7 +159,7 @@ def test_more_lines_is_folded_until_suggestions_wait(api, tabs, qapp, monkeypatc
     p = panel_for(TAB, api, tabs)
     qapp.processEvents()
     fold = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
-    assert fold.text().strip() == "More lines" and not fold.isChecked()
+    assert fold.text().strip() == "Suggest new lines" and not fold.isChecked()
     assert not [b for b in p.findChildren(QPushButton, "pg_daily_suggest") if b.isVisible()]
     monkeypatch.setattr(daily_line, "_ask_model", lambda *a: [{"text": "Best station snack?", "group": "food"},
                                                                {"text": "Window or aisle?", "group": "travel"}])
@@ -236,7 +236,7 @@ def test_an_empty_genre_opens_more_lines_and_the_accent_buttons_stay_readable(ap
     assert not fold.isChecked()                              # Any has a line: folded
     click(next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "food"))
     qapp.processEvents()
-    assert "Suggest some under More lines" in _line(p)
+    assert "Open Suggest new lines below" in _line(p)
     assert _button(p, "pg_daily_suggest").isVisible()
     on = styles.on_color(styles.BLUE)
     assert f"color: {on}" in p.findChildren(QPushButton, "pg_daily_shuffle")[-1].styleSheet()
