@@ -37,3 +37,11 @@ def test_chips_on_the_accent_use_the_readable_ink():
     for name, src in _swift().items():
         assert "on ? .white : .primary" not in src, name
         assert "g == group ? .white" not in src, name
+
+
+def test_the_modifier_draws_the_stock_style_and_never_calls_itself():
+    """#282's sweep replaced the stock style inside AccentProminent too, so its
+    body called itself and the app died at launch (the simulator check caught it)."""
+    theme = (APP / "Theme.swift").read_text()
+    body = theme[theme.index("struct AccentProminent"):theme.index("extension View")]
+    assert "content.buttonStyle(.borderedProminent)" in body and ".accentProminent()" not in body

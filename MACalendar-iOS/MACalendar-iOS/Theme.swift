@@ -79,7 +79,9 @@ extension Color {
 struct AccentProminent: ViewModifier {
     @AppStorage("accentColorHex") private var hex = Theme.defaultAccentHex
     func body(content: Content) -> some View {
-        content.accentProminent().foregroundStyle(Theme.onColor(hex: hex))
+        // the stock style itself: a find-and-replace once turned this into .accentProminent(),
+        // which called itself and crashed the phone at launch (test_phone_on_accent holds it)
+        content.buttonStyle(.borderedProminent).foregroundStyle(Theme.onColor(hex: hex))
     }
 }
 
