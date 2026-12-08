@@ -1648,7 +1648,7 @@ class DailyLineBlock(BlockView):
         v.addWidget(line)
         follow = (d.get("follow") or {}).get(pick["id"]) if pick else None
         if follow:                                      # what to ask once they answer
-            then = plain("THEN ASK", wrap=False)
+            then = plain("TO KEEP IT GOING", wrap=False)
             then.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;")
             v.addSpacing(4)                             # a margin in its style sheet indented it 3px off the line
             v.addWidget(then)
