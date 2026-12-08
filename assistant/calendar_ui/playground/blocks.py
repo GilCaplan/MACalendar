@@ -1584,75 +1584,99 @@ class DailyLineBlock(BlockView):
                 flow.addWidget(b)
             self.inner.addWidget(chips)
         pick = (d.get("picks") or {}).get(self.group)
+        # the day's line is the page: a tall card, the line large, one strong button (Shuffle)
         card = QFrame()
         card.setObjectName("pg_daily_card")
-        card.setStyleSheet(f"QFrame#pg_daily_card {{ background: {_soft(accent, 0.08)}; border: 1px solid "
-                           f"{_soft(accent, 0.45)}; border-radius: 12px; }}"
+        card.setMinimumHeight(170)
+        card.setStyleSheet(f"QFrame#pg_daily_card {{ background: {_soft(accent, 0.09)}; border: 1px solid "
+                           f"{_soft(accent, 0.40)}; border-radius: 14px; }}"
                            " QFrame#pg_daily_card QLabel { background: transparent; border: none; }")
         v = QVBoxLayout(card)
-        v.setContentsMargins(18, 14, 18, 14)
-        v.setSpacing(8)
-        if pick:
-            tag = plain((pick.get("group") or self.group or "Today").upper(), wrap=False)
-            tag.setObjectName("pg_daily_tag")
-            tag.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1px;")
-            v.addWidget(tag)
+        v.setContentsMargins(26, 20, 22, 20)
+        v.setSpacing(12)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        tag = plain((pick.get("group") or self.group or "Today").upper() if pick else "TODAY", wrap=False)
+        tag.setObjectName("pg_daily_tag")
+        tag.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;")
+        top.addWidget(tag)
+        n = int((d.get("counts") or {}).get(self.group) or 0)
+        if n:                                           # how many Shuffle goes through
+            count = plain(f"{n} line{'s' if n != 1 else ''} " + (f"in {self.group}" if self.group else
+                                                                  "in all genres" if groups else "in all"), wrap=False)
+            count.setObjectName("pg_daily_count_label")
+            count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px; padding-left: 8px;")
+            top.addWidget(count)
+        top.addStretch(1)
+        if pick:                                        # the line itself: reword it, or take it off the list
+            from assistant.calendar_ui import icons
+            for icon, tip, oid, how in (("pencil", "Edit this line", "pg_daily_edit", self._edit),
+                                        ("trash", "Remove this line", "pg_daily_remove", self._remove)):
+                b = QPushButton()
+                b.setObjectName(oid)
+                b.setIcon(icons.icon(icon, self.ctx.muted, 15))
+                b.setToolTip(tip)
+                b.setFlat(True)
+                b.setFixedSize(28, 28)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.setStyleSheet("QPushButton { border: none; border-radius: 6px; }"
+                                f" QPushButton:hover {{ background: {_soft(accent, 0.18)}; }}")
+                b.clicked.connect(lambda _=False, h=how, p=pick: h(p))
+                top.addWidget(b)
+        v.addLayout(top)
         where = f"in {self.group}" if self.group else "here"
         line = plain(pick["text"] if pick else f"No lines {where} yet."
                      + (" Suggest some under More lines, or add your own." if d.get("suggest") else ""))
         line.setObjectName("pg_daily_text")
-        line.setStyleSheet("font-size: 19px; font-weight: 600;" if pick else f"color: {self.ctx.muted};")
+        line.setStyleSheet("font-size: 24px; font-weight: 600; line-height: 130%;" if pick
+                           else f"color: {self.ctx.muted}; font-size: 15px;")
         v.addWidget(line)
         follow = (d.get("follow") or {}).get(pick["id"]) if pick else None
-        if pick and d.get("suggest") and not follow:    # under the line it follows; the foot is full
-            fb = QPushButton("Follow-ups: what to ask next")
-            fb.setObjectName("pg_daily_follow")
-            fb.setFlat(True)
-            fb.setCursor(Qt.CursorShape.PointingHandCursor)
-            fb.setToolTip("Three questions to ask once they answer")
-            fb.setStyleSheet(f"QPushButton {{ color: {ink}; text-align: left; padding: 0; font-weight: 600; }}")
-            fb.clicked.connect(lambda _=False, b=fb, p=pick: self._follow(b, p))
-            row = QHBoxLayout()
-            row.setContentsMargins(0, 0, 0, 0)
-            row.addWidget(fb)
-            row.addStretch(1)
-            v.addLayout(row)
         if follow:                                      # what to ask once they answer
-            then = plain("Then ask")
-            then.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1px;")
+            then = plain("THEN ASK")
+            then.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;"
+                               " padding-top: 4px;")
             v.addWidget(then)
             for q in follow:
                 f = plain("\u2022  " + q)
                 f.setObjectName("pg_daily_follow_up")
+                f.setStyleSheet("font-size: 14px;")
                 v.addWidget(f)
+        v.addStretch(1)
         foot = QHBoxLayout()
-        foot.setContentsMargins(0, 4, 0, 0)
-        n = int((d.get("counts") or {}).get(self.group) or 0)
-        # how many Shuffle goes through: this genre's lines, or every genre's
-        if n:                                           # none: the sentence above says so already
-            count = plain(f"{n} line{'s' if n != 1 else ''} " + (f"in {self.group}" if self.group else
-                                                                  "in all genres" if groups else "in all"), wrap=False)
-            count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
-            foot.addWidget(count)
+        foot.setContentsMargins(0, 6, 0, 0)
+        foot.setSpacing(10)
+        if pick and d.get("suggest") and not follow:    # a model is there to write follow-ups
+            fb = QPushButton("What to ask next")
+            fb.setObjectName("pg_daily_follow")
+            fb.setCursor(Qt.CursorShape.PointingHandCursor)
+            fb.setToolTip("Three follow-up questions for once they answer")
+            fb.setStyleSheet(f"QPushButton {{ color: {ink}; background: transparent; border: 1px solid "
+                             f"{_soft(accent, 0.55)}; border-radius: 8px; padding: 6px 14px; font-weight: 600; }}"
+                             f" QPushButton:hover {{ background: {_soft(accent, 0.15)}; }}")
+            fb.clicked.connect(lambda _=False, b=fb, p=pick: self._follow(b, p))
+            foot.addWidget(fb)
         foot.addStretch(1)
-        if pick:                                        # the line itself: reword it, or take it off the list
-            for label, oid, how in (("Edit", "pg_daily_edit", self._edit), ("Remove", "pg_daily_remove", self._remove)):
-                b = QPushButton(label)
-                b.setObjectName(oid)
-                b.setFlat(True)
-                b.setStyleSheet(f"QPushButton {{ color: {self.ctx.muted}; padding: 6px 8px; }}")
-                b.clicked.connect(lambda _=False, h=how, p=pick: h(p))
-                foot.addWidget(b)
         shuffle = QPushButton("Shuffle")
         shuffle.setObjectName("pg_daily_shuffle")
         shuffle.setEnabled(n > 1)
+        shuffle.setCursor(Qt.CursorShape.PointingHandCursor)
         shuffle.setStyleSheet(f"QPushButton {{ background: {accent}; color: {on}; border: none; border-radius: 8px;"
-                              " padding: 6px 16px; font-weight: 600; }"
+                              " padding: 8px 22px; font-weight: 700; }"
                               f" QPushButton:disabled {{ background: {_soft(accent, 0.35)}; }}")
         shuffle.clicked.connect(lambda _=False: self._ask({"do": "shuffle", "group": self.group}))
         foot.addWidget(shuffle)
         v.addLayout(foot)
         self.inner.addWidget(card)
+        others = (d.get("more") or {}).get(self.group) or []
+        if pick and others:                             # a few more to choose from, one tap to use
+            head = plain("OR TRY")
+            head.setObjectName("pg_daily_more_head")
+            head.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;"
+                               " padding: 10px 2px 2px 2px;")
+            self.inner.addWidget(head)
+            for x in others:
+                self.inner.addWidget(self._other_row(x, border, accent))
         target = self.inner
         if d.get("suggest"):                            # Suggest and its drafts, folded under More lines
             from PyQt6.QtWidgets import QToolButton
@@ -1738,6 +1762,36 @@ class DailyLineBlock(BlockView):
                 bv.addLayout(self._both())
             target.addWidget(box)
 
+    def _other_row(self, x: dict, border: str, accent: str) -> QWidget:
+        """One of "Or try": the line (and its genre under Any), and Use to make it today's."""
+        w = QFrame()
+        w.setObjectName("pg_daily_other")
+        w.setStyleSheet(f"QFrame#pg_daily_other {{ border: none; border-bottom: 1px solid {border}; }}"
+                        " QFrame#pg_daily_other QLabel { border: none; background: transparent; }")
+        row = QHBoxLayout(w)
+        row.setContentsMargins(2, 8, 0, 8)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        t = plain(x["text"])
+        t.setObjectName("pg_daily_other_text")
+        t.setStyleSheet("font-size: 14px;")
+        col.addWidget(t)
+        if x.get("group") and not self.group:
+            g = plain(str(x["group"]), wrap=False)
+            g.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            col.addWidget(g)
+        row.addLayout(col, 1)
+        use = QPushButton("Use")
+        use.setObjectName("pg_daily_use")
+        use.setCursor(Qt.CursorShape.PointingHandCursor)
+        use.setToolTip("Make this today's line")
+        use.setStyleSheet(f"QPushButton {{ color: {accent}; background: transparent; border: none; font-weight: 700;"
+                          " padding: 4px 10px; }"
+                          f" QPushButton:hover {{ background: {_soft(accent, 0.15)}; border-radius: 6px; }}")
+        use.clicked.connect(lambda _=False, i=x["id"]: self._ask({"do": "pick", "group": self.group, "id": i}))
+        row.addWidget(use, 0, Qt.AlignmentFlag.AlignVCenter)
+        return w
+
     def _both(self) -> QHBoxLayout:
         """Accept all and Reject all, under the suggestions."""
         both = QHBoxLayout()
@@ -1801,7 +1855,7 @@ class DailyLineBlock(BlockView):
                 return
             try:
                 b.setEnabled(True)
-                b.setText("Follow-ups: what to ask next")
+                b.setText("What to ask next")
             except RuntimeError:                        # redrawn meanwhile
                 pass
         if self.ctx.ask_later:

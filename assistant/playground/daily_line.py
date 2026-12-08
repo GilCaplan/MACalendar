@@ -41,6 +41,8 @@ ANY = ""
 _PICKS = "_daily"
 #: the follow-ups written for a day's line, kept for that day (a hidden set too)
 _FOLLOW = "_follow"
+#: how many other lines "Or try" offers under the day's line
+MORE = 3
 #: how many follow-ups one press writes
 FOLLOW_UPS = 3
 #: Suggest's request hint when the tab gives none
@@ -143,7 +145,8 @@ def view(db, spec, b, now: datetime.datetime | None = None) -> dict:
     kept = _stored(db, spec, b, day)
     new = _added_on(db, spec, b, day)
     by_id = {x["id"]: x for x in lines}
-    picks, counts = {}, {}
+    picks, counts, more = {}, {}, {}
+    rows = _stored_rows(db, spec, b, day)
     for g in [ANY, *groups(spec, b)]:
         pool = _in(lines, g)
         counts[g] = len(pool)
@@ -152,10 +155,36 @@ def view(db, spec, b, now: datetime.datetime | None = None) -> dict:
         keep = kept.get(g)
         picks[g] = by_id[keep[1]] if keep and keep[1] in by_id and by_id[keep[1]] in pool \
             else _worked_out([x for x in pool if x["id"] not in new] or pool, day, b.id, g)
-    return {"day": day, "groups": groups(spec, b), "picks": picks, "counts": counts,
+        seen = {str(i) for i in ((rows.get(g) or {}).get("data") or {}).get("seen") or []}
+        others = [x for x in pool if x["id"] != picks[g]["id"] and x["id"] not in seen] \
+            or [x for x in pool if x["id"] != picks[g]["id"]]
+        # a few more to choose from, the same on every device: each line's lot for the day
+        more[g] = sorted(others, key=lambda x: -_lot(day, b.id, g + "|more", x["id"]))[:MORE]
+    return {"day": day, "groups": groups(spec, b), "picks": picks, "counts": counts, "more": more,
             "drafts": _lines(db, spec, b, b.drafts) if b.drafts else [],
             "suggest": bool(b.drafts), "max_suggest": MAX_SUGGEST, "hint": b.hint or HINT,
             "follow": _follow_ups(db, spec, b, day, picks)}
+
+
+def choose(db, spec, b, group: str, line_id: str, now: datetime.datetime | None = None) -> dict:
+    """One of "Or try" made the day's line for `group` (kept for the day, and
+    counted as seen, so Shuffle moves on from it)."""
+    day = day_of(b, now)
+    pool = _in(_lines(db, spec, b, b.set), group)
+    if not any(x["id"] == line_id for x in pool):
+        raise ValueError("that line is not in this group")
+    showing = view(db, spec, b, now)["picks"].get(group, {}).get("id")
+    key = set_key(spec.name, _PICKS)
+    have = _stored_rows(db, spec, b, day).get(group)
+    seen = {str(i) for i in (have["data"].get("seen") or []) if i} if have else set()
+    seen |= {str(showing or ""), line_id}
+    data = {"block": b.id, "day": day, "group": group, "line": line_id, "seen": sorted(i for i in seen if i)}
+    if have:
+        db.update_tab_row(key, have["id"], data)
+    else:
+        db.add_tab_row(key, data)
+    _spent(db, spec, b, day)
+    return view(db, spec, b, now)
 
 
 def shuffle(db, spec, b, group: str, now: datetime.datetime | None = None, rng=random) -> dict:
@@ -422,10 +451,12 @@ def act(db, spec, b, body: dict) -> dict:
                     drafts=body.get("set") == "drafts")
     if do == "remove":
         return remove(db, spec, b, str(body.get("id") or ""))
+    if do == "pick":
+        return choose(db, spec, b, group, str(body.get("id") or ""))
     if do == "followups":
         return follow_up(db, spec, b, str(body.get("id") or ""))
     if do:
-        raise ValueError("do is one of: shuffle, suggest, accept, reject, edit, remove, followups")
+        raise ValueError("do is one of: shuffle, pick, suggest, accept, reject, edit, remove, followups")
     return view(db, spec, b)
 
 
