@@ -281,11 +281,8 @@ final class PlaygroundStore: ObservableObject {
                 }
                 return (try? JSONDecoder().decode(PlayValue.self, from: data)) ?? .obj([:])
             }
-            // a model writing lines or follow-ups takes 4-28s; the usual 5s wait gave up on it and
-            // called the hub unreachable while it was still writing (Gil, 2026-12-08)
-            let writing = ["suggest", "followups"].contains(req.body?["do"] as? String ?? "")
-            let data = try await api.request(req.path, method: req.method, body: req.body,
-                                             timeout: writing ? 60 : nil)
+            // a request that runs the model is given its minute by APIClient.modelWait
+            let data = try await api.request(req.path, method: req.method, body: req.body)
             if reload { await refreshView(tab, api: api) }
             return try? JSONDecoder().decode(PlayValue.self, from: data)
         } catch {

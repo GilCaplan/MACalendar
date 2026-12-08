@@ -401,6 +401,5 @@ def test_a_model_writing_gets_a_minute_on_both_clients(monkeypatch):
     for do in ("followups", "suggest", "shuffle"):
         c.call("POST", "/tabs/x/blocks/b/query", {"do": do})
     assert waits == [60, 60, 15]
-    store = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundStore.swift").read_text()
-    assert '["suggest", "followups"].contains(req.body?["do"] as? String ?? "")' in store
-    assert "timeout: writing ? 60 : nil" in store
+    api = (ROOT / "MACalendar-iOS/MACalendar-iOS/API/APIClient.swift").read_text()
+    assert "timeout ?? Self.modelWait(path: path, body: body)" in api     # every model call, one place

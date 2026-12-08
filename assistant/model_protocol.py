@@ -608,3 +608,29 @@ def hold(kind: str | None = None):
             time.sleep(0.03)
         if kind != BACKGROUND:
             note_live()          # the quiet window runs from the END of a live call
+
+
+# ---------------------------------------------------------------- how long a client waits
+#: How long a client waits for a request that runs the model before it answers.
+#: Every other request is answered in milliseconds and the clients give it a few
+#: seconds; one that waits on the model (Suggest, follow-ups, photo search,
+#: suggested words) took 4-28s and the phone, waiting 5s, reported the hub
+#: "unreachable" while it was still writing (Gil, 2026-12-08). The server's own
+#: limit on each of these calls stays under this (test_model_call_waits.py), and
+#: the phone keeps the same table (APIClient.modelWait).
+CLIENT_MODEL_WAIT_S = 60
+#: routes that always run the model
+MODEL_ROUTES = ("/photos/search", "/magic/suggest-words")
+#: a tab block's query runs the model only for these
+MODEL_QUERY_DOS = ("suggest", "followups")
+
+
+def client_wait(path: str, body=None) -> int | None:
+    """CLIENT_MODEL_WAIT_S for a request that runs the model, else None (the usual wait)."""
+    bare = str(path or "").split("?", 1)[0]
+    if bare in MODEL_ROUTES:
+        return CLIENT_MODEL_WAIT_S
+    if bare.startswith("/tabs/") and bare.endswith("/query") and isinstance(body, dict) \
+            and body.get("do") in MODEL_QUERY_DOS:
+        return CLIENT_MODEL_WAIT_S
+    return None

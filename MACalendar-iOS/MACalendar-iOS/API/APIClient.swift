@@ -399,6 +399,22 @@ class APIClient: ObservableObject {
     /// voice command, a retrain, an import): five seconds is the right leash
     /// for "is the Mac there", and the wrong one for "has it finished". A
     /// long request that times out says nothing about reachability.
+    /// How long to wait for a request that runs the model before it answers (Suggest,
+    /// follow-ups, photo search, suggested words): they took 4-28s, and the usual 5s wait
+    /// reported the hub unreachable while the model was still writing (Gil, 2026-12-08).
+    /// The Mac's `model_protocol.client_wait`, same routes and wait (test_model_call_waits).
+    static let modelRoutes: Set<String> = ["/photos/search", "/magic/suggest-words"]
+    static let modelQueryDos: Set<String> = ["suggest", "followups"]
+    static let modelWaitSeconds: TimeInterval = 60
+
+    static func modelWait(path: String, body: [String: Any]?) -> TimeInterval? {
+        let bare = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        if modelRoutes.contains(bare) { return modelWaitSeconds }
+        if bare.hasPrefix("/tabs/"), bare.hasSuffix("/query"),
+           let d = body?["do"] as? String, modelQueryDos.contains(d) { return modelWaitSeconds }
+        return nil
+    }
+
     func request(_ path: String, method: String = "GET",
                  body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
         if PhonePreview.current != nil { throw APIError.offline("read on this phone; \(Hub.the) reads it too") }
@@ -437,7 +453,8 @@ class APIClient: ObservableObject {
            !["/auth/login", "/auth/me", "/health", "/devices/enroll", "/devices/pair"].contains(bare) {
             throw APIError.serverError("{\"error\": \"sign in first\", \"code\": 401}")
         }
-        var req = URLRequest(url: url, timeoutInterval: timeout ?? (isOnline ? 5 : 3))
+        var req = URLRequest(url: url, timeoutInterval: timeout ?? Self.modelWait(path: path, body: body)
+                                                       ?? (isOnline ? 5 : 3))
         req.httpMethod = method
         authorize(&req)
         if let body {
