@@ -129,7 +129,8 @@ def test_a_suggestion_says_its_genre_under_another_chip_and_accepting_redraws_th
     p = panel_for(tab, api, tabs)
     p.resize(700, 900)
     qapp.processEvents()
-    assert "2 lines in all genres" in [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
+    # the count is not said on the card (2026-12-08: "What is 93 lines in all... i dont understand")
+    assert not [lab for lab in p.findChildren(QLabel, "pg_daily_count_label") if lab.isVisible()]
     _open_more(p)
     QTest.keyClicks(next(e for e in p.findChildren(QLineEdit, "pg_daily_prompt") if e.isVisible()), "on a train")
     _open_more(p)
@@ -139,7 +140,7 @@ def test_a_suggestion_says_its_genre_under_another_chip_and_accepting_redraws_th
     click(chip)
     qapp.processEvents()
     shown = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
-    assert "travel" in shown and "2 lines" in shown          # the genre is named beside it
+    assert "travel" in shown                                   # the genre is named; no count beside it
     assert next(e for e in p.findChildren(QLineEdit, "pg_daily_prompt") if e.isVisible()).text() == "on a train"
     assert not [b for b in p.findChildren(QPushButton, "pg_daily_accept_all") if b.isVisible()]   # just one
     click(_button(p, "pg_daily_accept"))
@@ -374,7 +375,7 @@ def test_the_card_reads_on_a_narrow_window_and_in_a_thin_genre(api, tabs, qapp):
     click(next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "travel"))
     qapp.processEvents()
     shown = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]
-    assert "TRAVEL" in shown and "1 line" in shown
+    assert "TRAVEL" in shown and not any("line" in t and t[0].isdigit() for t in shown)
     assert not [b for b in p.findChildren(QPushButton, "pg_daily_shuffle") if b.isVisible()]   # nothing to shuffle to
     click(next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "Food & places"))
     qapp.processEvents()
@@ -421,3 +422,35 @@ def test_follow_ups_are_offered_not_ordered():
               "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift"):
         src = (root / f).read_text()
         assert "THEN ASK" not in src and "TO KEEP IT GOING" in src, f
+
+
+
+def test_show_k_is_typed_and_all_shows_every_line(api, tabs, qapp):  # noqa: F811
+    """Gil, 2026-12-08: 'have the 20 editable so i can type what number and toggle between that and all'."""
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QCheckBox, QSpinBox
+
+    from assistant.calendar_ui.playground import blocks
+    blocks._LIST_KEPT.clear()
+    lst = {"type": "list", "id": "all", "source": "rows", "show": ["line"], "top": 2, "search": True}
+    tab = {**TAB, "blocks": [lst]}
+    assert api.put("/tabs/openers", json=tab).status_code in (200, 201)
+    for i in range(5):
+        api.post("/tabs/openers/rows", json={"data": {"line": f"Line {i}?", "kind": "food"}})
+    p = panel_for(tab, api, tabs)
+    qapp.processEvents()
+
+    def rows():
+        return [w for w in p.findChildren(QFrame, "pg_row") if w.isVisible()]
+    k = next(w for w in p.findChildren(QSpinBox, "pg_list_top") if w.isVisible())
+    k.lineEdit().selectAll()
+    QTest.keyClicks(k.lineEdit(), "3")
+    qapp.processEvents()
+    assert len(rows()) == 3
+    every = next(w for w in p.findChildren(QCheckBox, "pg_list_all") if w.isVisible())
+    click(every)
+    qapp.processEvents()
+    assert len(rows()) == 5 and not next(w for w in p.findChildren(QSpinBox, "pg_list_top") if w.isVisible()).isEnabled()
+    click(next(w for w in p.findChildren(QCheckBox, "pg_list_all") if w.isVisible()))
+    qapp.processEvents()
+    assert len(rows()) == 3                                         # back to the number typed

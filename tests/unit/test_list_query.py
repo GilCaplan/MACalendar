@@ -51,3 +51,14 @@ def test_the_phone_runs_the_same_rules():
              / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
     assert "enum PlayListQuery" in swift and 'accessibilityIdentifier("pg-list-search")' in swift
     assert 'accessibilityIdentifier("pg-list-top")' in swift and 'accessibilityIdentifier("pg-list-filter")' in swift
+
+
+
+def test_the_phone_types_k_and_has_all():
+    swift = (pathlib.Path(__file__).resolve().parents[2]
+             / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
+    assert "struct PlayCountField" in swift and ".keyboardType(.numberPad)" in swift
+    assert 'Stepper("", value: $value, in: range)' in swift              # typed, and + - kept
+    assert swift.count("PlayCountField(value:") == 2                      # Show k and Suggest's count
+    assert 'Toggle("All", isOn: $showAll)' in swift
+    assert "top: topStart > 0 && !showAll ? (k ?? topStart) : 0" in swift
