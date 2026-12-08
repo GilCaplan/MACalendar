@@ -4075,13 +4075,15 @@ struct PlayDailyLine: View {
                 .accessibilityIdentifier("pg-daily-more")
                 if open {
                     VStack(alignment: .leading, spacing: 12) {
+                        // one short line and the count: "Ask the model for [5] - + new lines in Dreams &
+                        // plans" needed some 470pt on a 393pt phone (UI check, 2026-12-08)
                         HStack(spacing: 8) {
-                            Text("Ask the model for").font(.subheadline).foregroundColor(.secondary)
-                            PlayCountField(value: $count, range: 1...max(1, Int(data["max_suggest"].number ?? 20)))
-                                .accessibilityIdentifier("pg-daily-count")
-                            Text(verbatim: "new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
+                            Text(verbatim: "New lines" + (group.isEmpty ? "" : " in " + group))
                                 .font(.subheadline).foregroundColor(.secondary)
                                 .lineLimit(1).truncationMode(.tail)
+                            Spacer(minLength: 8)
+                            PlayCountField(value: $count, range: 1...max(1, Int(data["max_suggest"].number ?? 20)))
+                                .accessibilityIdentifier("pg-daily-count")
                         }
                         HStack(spacing: 10) {
                             TextField(data["hint"].string.isEmpty ? "What kind? e.g. a first date" : data["hint"].string,
