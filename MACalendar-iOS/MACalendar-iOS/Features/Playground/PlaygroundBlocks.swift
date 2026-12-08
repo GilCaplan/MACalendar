@@ -3931,59 +3931,66 @@ struct PlayDailyLine: View {
                 }
                 .accessibilityIdentifier("pg-daily-group")
             }
-            VStack(alignment: .leading, spacing: 10) {
-                if pick.isNull {
-                    Text(verbatim: empty).foregroundColor(.secondary)
-                } else {
-                    Text(verbatim: (pick["group"].string.isEmpty ? (group.isEmpty ? "Today" : group) : pick["group"].string).uppercased())
-                        .font(.caption.weight(.bold)).tracking(1).foregroundColor(accent)
-                    Text(verbatim: pick["text"].string)
-                        .font(.title3.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("pg-daily-text")
-                    // what to ask once they answer (written on request, kept for the day)
-                    let follow = data["follow"][pick["id"].string].array
-                    if follow.isEmpty && data["suggest"].bool {      // under the line it follows
-                        Button {
-                            followWriting = true
-                            Task { await send(["do": "followups", "id": pick["id"].string]); followWriting = false }
-                        } label: {
-                            if followWriting { ProgressView() } else {
-                                Text("Follow-ups: what to ask next").font(.subheadline.weight(.semibold))
-                            }
-                        }
-                        .buttonStyle(.borderless).foregroundColor(accent)
-                        .disabled(followWriting)
-                        .accessibilityLabel("Follow-ups: three questions to ask once they answer")
-                        .accessibilityIdentifier("pg-daily-follow")
-                    }
-                    if !follow.isEmpty {
-                        Text("THEN ASK").font(.caption.weight(.bold)).tracking(1).foregroundColor(accent)
-                            .padding(.top, 4)
-                        ForEach(Array(follow.enumerated()), id: \.offset) { _, q in
-                            Text(verbatim: "\u{2022}  " + q.string).font(.subheadline)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("pg-daily-follow-up")
-                        }
-                    }
-                }
-                HStack {
-                    if n > 0 {                          // none: the sentence above says so already
+            // the day's line is the page: a tall card, the line large, one strong button (Shuffle)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center) {
+                    Text(verbatim: pick.isNull ? "TODAY"
+                         : (pick["group"].string.isEmpty ? (group.isEmpty ? "Today" : group) : pick["group"].string).uppercased())
+                        .font(.caption.weight(.bold)).tracking(1.5).foregroundColor(accent)
+                    if n > 0 {                          // how many Shuffle goes through
                         Text(verbatim: "\(n) line\(n == 1 ? "" : "s") \(scope)").font(.caption).foregroundColor(.secondary)
                     }
                     Spacer()
                     if !pick.isNull {
                         Button { newText = pick["text"].string; editingDraft = false; editing = pick } label: {
-                            Image(systemName: "pencil")
+                            Image(systemName: "pencil").frame(width: 30, height: 30)
                         }
                         .buttonStyle(.borderless).foregroundColor(.secondary)
                         .accessibilityLabel("Edit line").accessibilityIdentifier("pg-daily-edit")
-                        Button { removing = pick } label: { Image(systemName: "trash") }
+                        Button { removing = pick } label: { Image(systemName: "trash").frame(width: 30, height: 30) }
                             .buttonStyle(.borderless).foregroundColor(.secondary)
                             .accessibilityLabel("Remove line").accessibilityIdentifier("pg-daily-remove")
                     }
+                }
+                if pick.isNull {
+                    Text(verbatim: empty).foregroundColor(.secondary)
+                } else {
+                    Text(verbatim: pick["text"].string)
+                        .font(.title2.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("pg-daily-text")
+                    // what to ask once they answer (written on request, kept for the day)
+                    let follow = data["follow"][pick["id"].string].array
+                    if !follow.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("THEN ASK").font(.caption.weight(.bold)).tracking(1.5).foregroundColor(accent)
+                            ForEach(Array(follow.enumerated()), id: \.offset) { _, q in
+                                Text(verbatim: "\u{2022}  " + q.string).font(.subheadline)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("pg-daily-follow-up")
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+                HStack(spacing: 10) {
+                    if !pick.isNull && data["suggest"].bool && data["follow"][pick["id"].string].array.isEmpty {
+                        Button {
+                            followWriting = true
+                            Task { await send(["do": "followups", "id": pick["id"].string]); followWriting = false }
+                        } label: {
+                            if followWriting { ProgressView() } else {
+                                Text("What to ask next").font(.subheadline.weight(.semibold))
+                            }
+                        }
+                        .buttonStyle(.bordered).tint(accent)
+                        .disabled(followWriting)
+                        .accessibilityLabel("What to ask next: three follow-up questions for once they answer")
+                        .accessibilityIdentifier("pg-daily-follow")
+                    }
+                    Spacer()
                     Button { Task { await send(["do": "shuffle", "group": group]) } } label: {
-                        Label("Shuffle", systemImage: "shuffle").font(.subheadline.weight(.semibold))
+                        Label("Shuffle", systemImage: "shuffle").font(.subheadline.weight(.bold))
                     }
                     .accentProminent()
                     .tint(accent)
@@ -3991,10 +3998,37 @@ struct PlayDailyLine: View {
                     .accessibilityIdentifier("pg-daily-shuffle")
                 }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.10)))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.35), lineWidth: 1))
+            .padding(.horizontal, 20).padding(.vertical, 18)
+            .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 16).fill(accent.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(0.35), lineWidth: 1))
+            // a few more to choose from, one tap to use (the same three on every device)
+            let others = data["more"][group].array
+            if !pick.isNull && !others.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("OR TRY").font(.caption.weight(.bold)).tracking(1.5).foregroundColor(.secondary)
+                        .padding(.bottom, 4)
+                    ForEach(Array(others.enumerated()), id: \.offset) { _, x in
+                        HStack(alignment: .center, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: x["text"].string).font(.subheadline)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if group.isEmpty && !x["group"].string.isEmpty {
+                                    Text(verbatim: x["group"].string).font(.caption).foregroundColor(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button("Use") { Task { await send(["do": "pick", "group": group, "id": x["id"].string]) } }
+                                .buttonStyle(.borderless).font(.subheadline.weight(.bold)).foregroundColor(accent)
+                                .accessibilityLabel("Make this today's line")
+                                .accessibilityIdentifier("pg-daily-use")
+                        }
+                        .padding(.vertical, 9)
+                        Divider()
+                    }
+                }
+                .accessibilityIdentifier("pg-daily-others")
+            }
             if data["suggest"].bool {
                 // Suggest and its drafts, folded under More lines (Gil's pick B3); open while drafts
                 // wait, or when this genre has no line yet (Suggest is the way to some)

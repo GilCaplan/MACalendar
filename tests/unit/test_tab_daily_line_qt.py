@@ -322,3 +322,21 @@ def test_the_list_searches_filters_and_shows_top_k_by_clicking(api, tabs, qapp, 
     monkeypatch.setattr(blocks, "confirm", lambda parent, text: asked.append(text) or False)
     click(next(b for b in p.findChildren(QPushButton, "pg_delete") if b.isVisible()))
     assert asked and asked[0].startswith("Delete \u201c") and len(rows()) == 2   # No keeps it
+
+
+def test_or_try_by_clicking_use(api, tabs, qapp):  # noqa: F811
+    from PyQt6.QtCore import QSettings
+
+    from assistant.calendar_ui.playground import blocks
+    QSettings("MACalendar", "daily_line").clear()
+    blocks._DAILY_KEPT.clear()
+    assert api.put("/tabs/openers", json=TAB).status_code in (200, 201)
+    for text in ("Best meal this year?", "A dish you can cook?", "Street food you miss?", "Spiciest thing?"):
+        api.post("/tabs/openers/rows", json={"data": {"line": text, "kind": "food"}})
+    p = panel_for(TAB, api, tabs)
+    qapp.processEvents()
+    offered = [lab.text() for lab in p.findChildren(QLabel, "pg_daily_other_text") if lab.isVisible()]
+    assert len(offered) == 3 and _line(p) not in offered
+    click(_button(p, "pg_daily_use"))
+    qapp.processEvents()
+    assert _line(p) == offered[0]

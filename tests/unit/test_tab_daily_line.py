@@ -370,3 +370,14 @@ def test_a_form_follows_a_daily_line_only_of_its_own_records(fresh_calendar):
     c = create_app().test_client()
     c.put("/tabs/openers", json={**TAB, "blocks": [*TAB["blocks"], form]})
     assert c.get("/tabs/openers/view").get_json()["data"]["add"] == {"follow_field": "kind", "follow_block": "today"}
+
+
+def test_or_try_offers_other_lines_and_use_makes_one_todays(client):
+    got = _view(client)
+    others = got["more"]["food"]
+    assert len(others) == 2 and got["picks"]["food"]["id"] not in {x["id"] for x in others}
+    assert _view(client)["more"] == got["more"]                     # the same on every read and device
+    code, after = _q(client, {"do": "pick", "group": "food", "id": others[0]["id"]})
+    assert code == 200 and after["picks"]["food"]["id"] == others[0]["id"]
+    assert others[0]["id"] not in {x["id"] for x in after["more"]["food"]}
+    assert _q(client, {"do": "pick", "group": "travel", "id": others[0]["id"]})[0] == 400   # not that genre's
