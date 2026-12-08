@@ -62,3 +62,14 @@ def test_the_phone_types_k_and_has_all():
     assert swift.count("PlayCountField(value:") == 2                      # Show k and Suggest's count
     assert 'Toggle("All", isOn: $showAll)' in swift
     assert "top: topStart > 0 && !showAll ? (k ?? topStart) : 0" in swift
+
+
+
+def test_the_phone_gives_the_genre_its_own_row():
+    """'All genres' wrapped to 'All / gen- / res' over the count when it shared a row with Show and All."""
+    swift = (pathlib.Path(__file__).resolve().parents[2]
+             / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundBlocks.swift").read_text()
+    block = swift[swift.index('Picker("Filter", selection: $picked)'):]
+    block = block[:block.index('Text(verbatim: items.isEmpty ? "Nothing matches."')]
+    assert ".fixedSize()" in block.split('.accessibilityIdentifier("pg-list-filter")')[0]
+    assert block.index('accessibilityIdentifier("pg-list-filter")') < block.index("if topStart > 0 {")
