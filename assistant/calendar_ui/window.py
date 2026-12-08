@@ -1245,6 +1245,39 @@ class CalendarWindow(QMainWindow):
                 "location", "description", "color", "recurrence", "recurrence_end")
         return {k: event.get(k, "") for k in keys}
 
+    def _series_date_moved(self, event: dict, data: dict, ev_id: int, series_id: int) -> bool:
+        """A series event's DATE changed on the form (Gil, 2026-12-08: he set the
+        first Work day to 9 Dec with the whole series chosen, and nothing moved:
+        a multi-event edit leaves dates alone). The series' first event moved is
+        the series starting on that day, its other changes going to the whole
+        series; any other event moves just itself. True when handled here (a rule
+        change, or no new date, is left to the usual path)."""
+        new_day = str(data.get("date") or "")
+        if not new_day or new_day == event.get("date") or repeat_rule_changed(event, data):
+            return False
+        rows = self._db.get_series_events(series_id)
+        if rows and rows[0]["id"] == ev_id:
+            if not self._move_series_start(series_id, new_day):
+                return True
+            rest = {k: v for k, v in data.items() if k != "date"}
+            if self._event_content_fields({**rest, "date": event.get("date")}) != self._event_content_fields(event):
+                moved = self._db.get_event(ev_id)
+                sid = (moved or {}).get("series_id") or series_id
+                now = self._db.get_series_events(sid)
+                if now:
+                    self._db.update_series(sid, now[0]["id"], **rest)
+                    self.refresh_calendar()
+            return True
+        before = self._event_content_fields(event)
+        after = dict(data)
+        self._db.update_event(ev_id, **after)
+        self._undo_manager.push(f'Move "{after.get("title", "")}"',
+                                lambda: self._db.update_event(ev_id, **before),
+                                lambda: self._db.update_event(ev_id, **after))
+        self.refresh_calendar()
+        self.show_toast("Moved just this event; Series starts moves the series")
+        return True
+
     def _move_series_start(self, series_id: int, start: str) -> bool:
         """Move where a series starts; asked first when it removes events.
         False when it was not moved (No, or refused)."""
@@ -1385,6 +1418,10 @@ class CalendarWindow(QMainWindow):
                         return                   # nothing else changed, or this day went
                     # a later start can re-root the series: carry on under its id now
                     series_id = self._db.get_event(ev_id).get("series_id") or series_id
+
+                if ev_id and series_id and not start \
+                        and self._series_date_moved(event, dialog.event_data, ev_id, series_id):
+                    return
 
                 if ev_id:
                     if series_id and repeat_rule_changed(event, dialog.event_data):

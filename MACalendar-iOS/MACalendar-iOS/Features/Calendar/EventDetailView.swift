@@ -220,7 +220,8 @@ struct EventDetailView: View {
                                isSeries: !isNew && !event.recurrence.isEmpty,
                                seriesCount: seriesCount,
                                busy: seriesBusy,
-                               deleteSeries: isNew ? nil : { scopeAsk = .delete })
+                               deleteSeries: isNew ? nil : { scopeAsk = .delete },
+                               starts: startsRow)
                 .onChange(of: recurrence) { newValue in
                     // Something being made to repeat is offered an end a
                     // month after it — most repeating things stop. An
@@ -229,28 +230,6 @@ struct EventDetailView: View {
                         && recurrenceEnd.isEmpty && !endDefaulted {
                         recurrenceEnd = RepeatHint.monthAfter(date)
                         endDefaulted = true
-                    }
-                }
-                // Where the series STARTS: earlier books the days its rhythm lands
-                // on, later removes the events before (db.move_series_start).
-                if !isNew && !isReadOnly && !event.recurrence.isEmpty, let first = seriesFirst {
-                    Section(header: Text("Series starts"),
-                            footer: Text("Move it earlier to add days on the same rhythm, or later to remove the events before it. The rest of the series stays as it is.")) {
-                        DatePicker("Starts", selection: Binding(get: { startPick ?? first }, set: { startPick = $0 }),
-                                   displayedComponents: .date)
-                            .accessibilityIdentifier("series-start-picker")
-                        if let pick = startPick, !Calendar.current.isDate(pick, inSameDayAs: first) {
-                            Button(pick < first ? "Start the series on this day" : "Remove the events before this day") {
-                                if pick < first { moveStart(pick) } else { askMoveStart = true }
-                            }
-                            .disabled(seriesBusy)
-                            .accessibilityIdentifier("series-start-move")
-                        }
-                    }
-                    .confirmationDialog("Remove the events of this series before that day?",
-                                        isPresented: $askMoveStart, titleVisibility: .visible) {
-                        Button("Remove them", role: .destructive) { if let pick = startPick { moveStart(pick) } }
-                        Button("Cancel", role: .cancel) {}
                     }
                 }
                 // The event body. This is where a planned session keeps the
@@ -314,11 +293,17 @@ struct EventDetailView: View {
             }
             .disabled(isReadOnly)
             .onAppear(perform: loadSeriesCount)
+            .confirmationDialog("Remove the events of this series before that day?",
+                                isPresented: $askMoveStart, titleVisibility: .visible) {
+                Button("Remove them", role: .destructive) { if let pick = startPick { moveStart(pick) } }
+                Button("Cancel", role: .cancel) {}
+            }
             // Never asked on a new event: there is no series yet.
             .sheet(item: $scopeAsk) { ask in
                 let day = ISO8601DateFormatter.yyyyMMdd.date(from: event.date) ?? Date()
                 SeriesScopeSheet(verb: ask == .delete ? "Delete" : "Change", day: day,
-                                 first: seriesFirst ?? day, last: seriesLast ?? day) { span in
+                                 first: seriesFirst ?? day, last: seriesLast ?? day,
+                                 dateMoved: ask != .delete && date != event.date) { span in
                     if ask == .delete { removeSeries(span) } else { chosenSpan = span; save() }
                 }
             }
@@ -408,10 +393,45 @@ struct EventDetailView: View {
             ? categoryNames : categoryNames + [initialCategory]
     }
 
+    /// The Repeats section's Starts row: where the series starts. Earlier books the days its
+    /// rhythm lands on, later removes the events before (db.move_series_start).
+    private var startsRow: AnyView? {
+        guard !isNew, !isReadOnly, !event.recurrence.isEmpty, let first = seriesFirst else { return nil }
+        return AnyView(Group {
+            DatePicker("Starts", selection: Binding(get: { startPick ?? first }, set: { startPick = $0 }),
+                       displayedComponents: .date)
+                .accessibilityIdentifier("series-start-picker")
+            if let pick = startPick, !Calendar.current.isDate(pick, inSameDayAs: first) {
+                Button(pick < first ? "Start the series on this day" : "Remove the events before this day") {
+                    if pick < first { moveStart(pick) } else { askMoveStart = true }
+                }
+                .disabled(seriesBusy)
+                .accessibilityIdentifier("series-start-move")
+            }
+        })
+    }
+
+    /// The series' first event, its date changed: that is the series starting on the new day
+    /// (Gil, 2026-12-08: he set the first Work day to 9 Dec with "The whole series" and nothing
+    /// moved, the date being one of the fields a multi-event edit leaves alone).
+    private var startMoved: Date? {
+        guard !isNew, !event.recurrence.isEmpty, date != event.date, let first = seriesFirst,
+              ISO8601DateFormatter.yyyyMMdd.string(from: first) == event.date else { return nil }
+        return ISO8601DateFormatter.yyyyMMdd.date(from: date)
+    }
+
     private func save() {
         guard !saving else { return }
         if let problem = EventClock.problem(date: date, start: startTime, end: endTime) {
             errorMessage = problem
+            return
+        }
+        // The first event moved: the series starts there. Its other changes go to the whole
+        // series with it; a later start asks first, as it removes the events before.
+        if let moved = startMoved, chosenSpan == nil {
+            startPick = moved
+            date = event.date                           // the move itself is the start, not this row
+            if let first = seriesFirst, moved > first { askMoveStart = true } else { moveStart(moved) }
             return
         }
         // A content edit to one event of a series: ask how far it reaches
@@ -541,11 +561,33 @@ struct EventDetailView: View {
     }
 
     /// Move where the series starts (PATCH /events/<id>/series, series_start).
+    /// What else this edit changed (the title, times, place, notes, category, reminder),
+    /// to go to the whole series with a moved start; empty when nothing did.
+    private var contentChanges: [String: Any] {
+        var out: [String: Any] = [:]
+        if title != event.title { out["title"] = title }
+        if startTime != event.startTime { out["start_time"] = startTime }
+        if endTime != event.endTime { out["end_time"] = endTime }
+        if location != event.location { out["location"] = location }
+        if attendees != event.attendees { out["attendees"] = attendees }
+        if notes != event.description { out["description"] = notes }
+        if !category.isEmpty && category != initialCategory { out["category"] = category }
+        if reminderChoice != (event.reminderMinutes ?? -1) {
+            out["reminder_minutes"] = reminderChoice == -1 ? NSNull() : reminderChoice
+        }
+        return out
+    }
+
     private func moveStart(_ day: Date) {
         seriesBusy = true
         Task {
             defer { seriesBusy = false }
             do {
+                var also = contentChanges
+                if !also.isEmpty {                      // the rest of the edit, on the whole series
+                    also["scope"] = "all"
+                    _ = try await api.updateSeries(id: event.id, fields: also)
+                }
                 _ = try await api.updateSeries(id: event.id,
                                                fields: ["series_start": ISO8601DateFormatter.yyyyMMdd.string(from: day)])
                 dismiss()
@@ -668,6 +710,9 @@ private struct RepeatsSection: View {
     let busy: Bool
     /// nil on a new event — there is no series to delete yet.
     let deleteSeries: (() -> Void)?
+    /// Where the series starts, for one that exists: drawn right under how often it repeats,
+    /// beside where it ends (Gil, 2026-12-08: it sat in a section of its own further down).
+    var starts: AnyView? = nil
 
     private static let cadences = [("Never", ""), ("Every day", "daily"),
                                    ("Every week", "weekly"),
@@ -703,6 +748,7 @@ private struct RepeatsSection: View {
                     Text(label).tag(value)
                 }
             }
+            if !recurrence.isEmpty, let starts { starts }
             if !recurrence.isEmpty {
                 Picker("End repeat", selection: hasEnd) {
                     Text("Never").tag(false)

@@ -241,6 +241,13 @@ under its title: *"Part of a weekly series · ends Fri 30 Oct"*.
   is rebuilt, so a day edited on its own keeps its edit. `db.move_series_start`,
   `PATCH /events/<id>/series` with `series_start`;
   `tests/unit/test_series_move_start.py`.
+  On the phone it is the Starts row of the Repeats section, beside how often
+  and Ends (2026-12-08; it was a section of its own lower down). Changing the
+  DATE of a series' first event is the same move, on both apps, its other
+  changes going to the whole series; any other event's new date moves just
+  that event, and the phone's scope sheet offers only "Just this one" then.
+  Before, with "The whole series" chosen, the new date was dropped in silence
+  (`tests/unit/test_series_date_moves.py`).
 
 **One deliberate limitation.** Series edits are NOT queued offline, unlike
 every other write on the phone. Growing or trimming a series deletes and

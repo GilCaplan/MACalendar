@@ -30,14 +30,20 @@ struct SeriesScopeSheet: View {
     let day: Date
     let first: Date
     let last: Date
+    /// This event's date was changed: a new date moves only this event (the series moves from
+    /// Starts, under Repeats), so only "Just this one" is offered. Before, the whole series
+    /// could be chosen and the new date was dropped in silence (Gil, 2026-12-08).
+    let dateMoved: Bool
     let onDone: (Span) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var choice: Choice = .this
     @State private var backTo: Date
     @State private var forwardTo: Date
 
-    init(verb: String, day: Date, first: Date, last: Date, onDone: @escaping (Span) -> Void) {
+    init(verb: String, day: Date, first: Date, last: Date, dateMoved: Bool = false,
+         onDone: @escaping (Span) -> Void) {
         self.verb = verb
+        self.dateMoved = dateMoved
         self.day = day
         self.first = min(first, day)
         self.last = max(last, day)
@@ -62,7 +68,7 @@ struct SeriesScopeSheet: View {
             Form {
                 Section {
                     Picker("Which events", selection: $choice) {
-                        ForEach(Choice.allCases) { Text($0.label).tag($0) }
+                        ForEach(dateMoved ? [Choice.this] : Choice.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
@@ -78,7 +84,10 @@ struct SeriesScopeSheet: View {
                 } header: {
                     Text("This event repeats. \(verb) which of its events?")
                 } footer: {
-                    if verb == "Change" && choice != .this {
+                    if dateMoved {
+                        Text("A new date moves just this event. To move when the series starts, "
+                             + "use Starts under Repeats.")
+                    } else if verb == "Change" && choice != .this {
                         Text("For more than one event, the title, times, place, notes, "
                              + "category and reminder change; the date and the repeat stay "
                              + "as they are.")
