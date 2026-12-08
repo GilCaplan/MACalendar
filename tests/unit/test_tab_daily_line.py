@@ -381,3 +381,26 @@ def test_or_try_offers_other_lines_and_use_makes_one_todays(client):
     assert code == 200 and after["picks"]["food"]["id"] == others[0]["id"]
     assert others[0]["id"] not in {x["id"] for x in after["more"]["food"]}
     assert _q(client, {"do": "pick", "group": "travel", "id": others[0]["id"]})[0] == 400   # not that genre's
+
+
+def test_a_model_writing_gets_a_minute_on_both_clients(monkeypatch):
+    """Follow-ups took 12.6s with the larger model; the phone gave up at 5s and
+    said the hub was unreachable (Gil's screenshot, 2026-12-08)."""
+    from assistant.playground import client as pc
+    waits = []
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {}
+    import requests
+    monkeypatch.setattr(requests, "request", lambda m, u, json=None, headers=None, timeout=None: waits.append(timeout[1]) or R())
+    c = pc.TabClient(timeout=15)
+    monkeypatch.setattr(c, "targets", lambda: [("http://hub", {})])
+    for do in ("followups", "suggest", "shuffle"):
+        c.call("POST", "/tabs/x/blocks/b/query", {"do": do})
+    assert waits == [60, 60, 15]
+    store = (ROOT / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundStore.swift").read_text()
+    assert '["suggest", "followups"].contains(req.body?["do"] as? String ?? "")' in store
+    assert "timeout: writing ? 60 : nil" in store

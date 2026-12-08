@@ -628,8 +628,9 @@ class TabClient:
     def _http(self, method: str, path: str, body):
         import requests
         last = None
-        # a daily line's Suggest waits on the model (the server gives up at 50s)
-        wait = max(self._timeout, 60) if isinstance(body, dict) and body.get("do") == "suggest" else self._timeout
+        # a daily line's Suggest and follow-ups wait on the model (the server gives up at 50s)
+        wait = max(self._timeout, 60) if isinstance(body, dict) and body.get("do") in ("suggest", "followups") \
+            else self._timeout
         for base, headers in self.targets():
             try:
                 r = requests.request(method, base + path, json=body, headers=headers,
