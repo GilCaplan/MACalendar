@@ -538,13 +538,8 @@ struct PlayList: View {
                     if topStart > 0 {
                         // a number typed (the top k) or every line (Gil, 2026-12-08)
                         Text("Show").font(.subheadline)
-                        TextField("k", text: Binding(
-                            get: { String(k ?? topStart) },
-                            set: { k = min(max(1, Int($0.filter(\.isNumber)) ?? 1), Int(ctx.block["limit"].number ?? 500)) }))
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.center)
-                            .frame(width: 56)
-                            .textFieldStyle(.roundedBorder)
+                        PlayCountField(value: Binding(get: { k ?? topStart }, set: { k = $0 }),
+                                       range: 1...max(1, Int(ctx.block["limit"].number ?? 500)))
                             .disabled(showAll)
                             .opacity(showAll ? 0.4 : 1)
                             .accessibilityIdentifier("pg-list-top")
@@ -4080,11 +4075,14 @@ struct PlayDailyLine: View {
                 .accessibilityIdentifier("pg-daily-more")
                 if open {
                     VStack(alignment: .leading, spacing: 12) {
-                        Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
-                            Text(verbatim: "Ask the model for \(count) new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
+                        HStack(spacing: 8) {
+                            Text("Ask the model for").font(.subheadline).foregroundColor(.secondary)
+                            PlayCountField(value: $count, range: 1...max(1, Int(data["max_suggest"].number ?? 20)))
+                                .accessibilityIdentifier("pg-daily-count")
+                            Text(verbatim: "new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
                                 .font(.subheadline).foregroundColor(.secondary)
+                                .lineLimit(1).truncationMode(.tail)
                         }
-                        .accessibilityIdentifier("pg-daily-count")
                         HStack(spacing: 10) {
                             TextField(data["hint"].string.isEmpty ? "What kind? e.g. a first date" : data["hint"].string,
                                       text: $request)
@@ -4186,5 +4184,30 @@ struct PlayDailyLine: View {
                 removing = nil
             }
         } message: { Text(verbatim: removing?["text"].string ?? "") }
+    }
+}
+
+
+/// A count typed on the number pad, with - and + beside it (Gil, 2026-12-08: "have number editable
+/// and keep + -"): Suggest's how-many and a list's Show k. Kept inside its range either way.
+struct PlayCountField: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TextField("", text: Binding(
+                get: { String(value) },
+                set: { typed in
+                    if let n = Int(typed.filter(\.isNumber)) { value = min(max(n, range.lowerBound), range.upperBound) }
+                }))
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.center)
+                .frame(width: 48)
+                .textFieldStyle(.roundedBorder)
+            Stepper("", value: $value, in: range)
+                .labelsHidden()
+                .fixedSize()
+        }
     }
 }
