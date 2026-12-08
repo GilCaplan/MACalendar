@@ -523,8 +523,10 @@ struct PlayList: View {
                         .textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("pg-list-search")
                 }
-                HStack {
-                    if !filterKey.isEmpty {
+                // the genre on a row of its own, never wrapped; Show and All on the next. In one row on a
+                // phone, "All genres" wrapped to "All / gen- / res" over the count (Gil, 2026-12-08)
+                if !filterKey.isEmpty {
+                    HStack {
                         Picker("Filter", selection: $picked) {
                             Text(verbatim: "All \((ctx.field(filterKey)?["label"].string ?? filterKey).lowercased())s").tag("")
                             ForEach((ctx.field(filterKey)?["choices"].array ?? []).map(\.string), id: \.self) {
@@ -532,10 +534,13 @@ struct PlayList: View {
                             }
                         }
                         .pickerStyle(.menu)
+                        .fixedSize()
                         .accessibilityIdentifier("pg-list-filter")
+                        Spacer()
                     }
-                    Spacer()
-                    if topStart > 0 {
+                }
+                if topStart > 0 {
+                    HStack(spacing: 10) {
                         // a number typed (the top k) or every line (Gil, 2026-12-08)
                         Text("Show").font(.subheadline)
                         PlayCountField(value: Binding(get: { k ?? topStart }, set: { k = $0 }),
@@ -546,7 +551,9 @@ struct PlayList: View {
                         Toggle("All", isOn: $showAll)
                             .toggleStyle(.button)
                             .font(.subheadline)
+                            .fixedSize()
                             .accessibilityIdentifier("pg-list-all")
+                        Spacer()
                     }
                 }
                 Text(verbatim: items.isEmpty ? "Nothing matches."
