@@ -1506,6 +1506,8 @@ _DAILY_KEPT: dict[str, dict] = {}
 #: asked from an earlier drawing lands (the 24B model takes 5-30s, and the tab
 #: may be redrawn meanwhile: the old block is gone by then)
 _DAILY_LIVE: dict[str, QWidget] = {}
+#: the fold holding Suggest and its drafts (Gil: "More lines" read as "show more")
+SUGGEST_FOLD = "Suggest new lines"
 #: the widest a daily line's card and its Or try grow on the computer
 DAILY_MAX_W = 760
 
@@ -1641,7 +1643,7 @@ class DailyLineBlock(BlockView):
         v.addLayout(top)
         where = f"in {self.group}" if self.group else "here"
         line = plain(pick["text"] if pick else f"No lines {where} yet."
-                     + (" Suggest some under More lines, or add your own." if d.get("suggest") else ""))
+                     + (" Open Suggest new lines below to have some written." if d.get("suggest") else ""))
         line.setObjectName("pg_daily_text")
         line.setStyleSheet("font-size: 24px; font-weight: 600; line-height: 130%;" if pick
                            else f"color: {self.ctx.muted}; font-size: 15px;")
@@ -1700,7 +1702,7 @@ class DailyLineBlock(BlockView):
             for x in others:
                 self.inner.addWidget(self._other_row(x, border, ink))
         target = self.inner
-        if d.get("suggest"):                            # Suggest and its drafts, folded under More lines
+        if d.get("suggest"):                            # Suggest and its drafts, folded under Suggest new lines
             from PyQt6.QtWidgets import QToolButton
             waiting = len(d.get("drafts") or [])
             kept = self._kept().get("more")
@@ -1708,7 +1710,7 @@ class DailyLineBlock(BlockView):
             shown = kept if kept is not None else (waiting > 0 or not pick)
             fold = QToolButton()
             fold.setObjectName("pg_daily_more")
-            fold.setText("  More lines" + (f" ({waiting} waiting)" if waiting else ""))
+            fold.setText(f"  {SUGGEST_FOLD}" + (f" ({waiting} waiting)" if waiting else ""))
             fold.setCheckable(True)
             fold.setChecked(shown)
             fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)

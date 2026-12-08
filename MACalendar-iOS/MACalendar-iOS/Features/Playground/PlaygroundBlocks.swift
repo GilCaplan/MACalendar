@@ -3872,7 +3872,7 @@ struct PlayDailyLine: View {
     @State private var editingDraft = false
     @State private var newText = ""
     @State private var removing: PlayValue?
-    /// More lines folded or open; nil until touched (then it opens while drafts wait)
+    /// Suggest new lines folded or open; nil until touched (then it opens while drafts wait)
     @State private var moreOpen: Bool?
     @State private var followWriting = false
     /// how many of the last Suggest came back, said when fewer than asked
@@ -3912,7 +3912,7 @@ struct PlayDailyLine: View {
         // eyebrow is the line's own genre, so the count says it is every genre's
         let scope: String = group.isEmpty && !groups.isEmpty ? " in all genres" : ""
         let empty: String = "No lines " + (group.isEmpty ? "here" : "in " + group) + " yet."
-            + (data["suggest"].bool ? " Suggest some under More lines, or add your own." : "")
+            + (data["suggest"].bool ? " Open Suggest new lines below to have some written." : "")
         VStack(alignment: .leading, spacing: 14) {
             if !groups.isEmpty {                       // genres as chips, scrolled sideways on a phone
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -4040,7 +4040,7 @@ struct PlayDailyLine: View {
                 .accessibilityIdentifier("pg-daily-others")
             }
             if data["suggest"].bool {
-                // Suggest and its drafts, folded under More lines (Gil's pick B3); open while drafts
+                // Suggest and its drafts, folded under Suggest new lines (Gil's pick B3); open while drafts
                 // wait, or when this genre has no line yet (Suggest is the way to some)
                 let waiting = data["drafts"].array.count
                 let open = moreOpen ?? (waiting > 0 || pick.isNull)
@@ -4053,7 +4053,7 @@ struct PlayDailyLine: View {
                         Image(systemName: open ? "chevron.down" : "chevron.right")
                             .font(.footnote.weight(.semibold))
                             .foregroundColor(.secondary)
-                        Text(verbatim: waiting > 0 ? "More lines (\(waiting) waiting)" : "More lines").font(.headline)
+                        Text(verbatim: waiting > 0 ? "Suggest new lines (\(waiting) waiting)" : "Suggest new lines").font(.headline)
                         Spacer()
                     }
                     .contentShape(Rectangle())
