@@ -188,9 +188,11 @@ _EVENT_ALIASES = {"name": "title", "summary": "title", "day": "date", "start": "
                   "to": "end_time", "end_at": "end_time", "ends": "end_time", "notes": "description",
                   "details": "description", "place": "location", "where": "location", "repeat": "recurrence",
                   "repeats": "recurrence", "until": "recurrence_end", "reminder": "reminder_minutes",
-                  "colour": "color", "days": "recur_days"}
+                  "colour": "color", "days": "recur_days", "id": "client_token", "uid": "client_token",
+                  "key": "client_token"}
 _TODO_ALIASES = {"name": "title", "task": "title", "list": "list_name", "due": "due_date", "deadline": "due_date",
-                 "note": "notes", "description": "notes", "details": "notes", "tag": "tags", "count": "quantity"}
+                 "note": "notes", "description": "notes", "details": "notes", "tag": "tags", "count": "quantity",
+                 "id": "client_token", "uid": "client_token", "key": "client_token"}
 _CLOCK = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)?\s*$", re.IGNORECASE)
 
 
@@ -231,6 +233,13 @@ def _rename(item: dict, aliases: dict, allowed: set, ignored: set) -> dict:
     return out
 
 
+def _key_text(out: dict) -> None:
+    """An object's id written as a number ("id": 7) is the same id as text."""
+    v = out.get("client_token")
+    if isinstance(v, int) and not isinstance(v, bool):
+        out["client_token"] = str(v)
+
+
 def _forgive_event(item, ignored: set):
     if not isinstance(item, dict):
         return item
@@ -246,6 +255,7 @@ def _forgive_event(item, ignored: set):
             raw[k] = v.strip()[11:16]
     duration = raw.pop("duration_minutes", None) if "duration_minutes" in raw else raw.pop("duration", None)
     out = _rename(raw, _EVENT_ALIASES, _EVENT_FIELDS, ignored)
+    _key_text(out)
     for k in ("start_time", "end_time"):
         if k in out:
             out[k] = _clock(out[k])
@@ -266,6 +276,7 @@ def _forgive_todo(item, ignored: set):
     if not isinstance(item, dict):
         return item
     out = _rename(item, _TODO_ALIASES, _TODO_FIELDS, ignored)
+    _key_text(out)
     if "due_date" in out:
         out["due_date"] = _day(out["due_date"])
     if isinstance(out.get("priority"), str):

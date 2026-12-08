@@ -2480,14 +2480,21 @@ extension APIClient {
             }
             let got = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             let created = got["created"] as? Int ?? 0
+            let updated = got["updated"] as? Int ?? 0
             // The calendar keeps the copy it already had until told: without
             // this, a series the upload just made stayed invisible (2026-12-01).
-            if created > 0 { requestRefresh() }
-            var lines = ["\(created) added, \(got["skipped"] as? Int ?? 0) already there, "
+            if created > 0 || updated > 0 { requestRefresh() }
+            var lines = ["\(created) added, \(updated) updated, \(got["skipped"] as? Int ?? 0) already there, "
                          + "\(got["errors"] as? Int ?? 0) with problems."]
+            let words = ["start_time": "start", "end_time": "end", "due_date": "due date", "list_name": "list",
+                         "reminder_minutes": "reminder", "recurrence": "repeat", "recurrence_end": "repeat end",
+                         "recur_days": "weekdays", "description": "notes"]
             for r in (got["results"] as? [[String: Any]]) ?? [] {
                 let which = "\((r["kind"] as? String) == "event" ? "Event" : "To-do") \((r["index"] as? Int ?? 0) + 1)"
-                if let n = r["instances"] as? Int, n > 1 {
+                if (r["status"] as? String) == "updated" {      // the same object, changed (2026-12-08)
+                    let changed = ((r["changed"] as? [String]) ?? []).map { words[$0] ?? $0 }
+                    lines.append("\(which): updated \(changed.joined(separator: ", ")).")
+                } else if let n = r["instances"] as? Int, n > 1 {
                     var s = "\(which) repeats: \(n) events in its series"
                     if let k = r["already_there"] as? Int, k > 0 { s += ", \(k) already on the calendar" }
                     lines.append(s + ".")

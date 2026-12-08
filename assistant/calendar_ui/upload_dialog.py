@@ -42,16 +42,24 @@ def post_upload(raw: bytes, port: int, headers: dict) -> tuple[int, dict]:
         return 0, {"error": "The server isn't answering."}
 
 
+#: a changed field as a person names it
+_FIELD_WORDS = {"start_time": "start", "end_time": "end", "due_date": "due date", "list_name": "list",
+                "reminder_minutes": "reminder", "recurrence": "repeat", "recurrence_end": "repeat end",
+                "recur_days": "weekdays", "description": "notes"}
+
+
 def summarise(status: int, answer: dict) -> str:
     """What to tell the person, in plain words."""
     if status != 200:
         return "Not uploaded: " + str(answer.get("error") or f"the server answered {status}.")
-    lines = [f"{answer.get('created', 0)} added, {answer.get('skipped', 0)} already there, "
-             f"{answer.get('errors', 0)} with problems."]
+    lines = [f"{answer.get('created', 0)} added, {answer.get('updated', 0)} updated, "
+             f"{answer.get('skipped', 0)} already there, {answer.get('errors', 0)} with problems."]
     for r in answer.get("results", []):
         which = f"{'Event' if r.get('kind') == 'event' else 'To-do'} {int(r.get('index', 0)) + 1}"
         if r.get("status") == "error":
             lines.append(f"{which}: {r.get('error', '')}")
+        elif r.get("status") == "updated":              # the same object, changed (2026-12-08)
+            lines.append(f"{which}: updated {', '.join(_FIELD_WORDS.get(f, f) for f in r.get('changed') or [])}.")
         elif int(r.get("instances") or 0) > 1:
             s = f"{which} repeats: {int(r['instances'])} events in its series"
             if int(r.get("already_there") or 0):
