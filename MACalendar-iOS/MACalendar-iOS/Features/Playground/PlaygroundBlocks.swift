@@ -315,13 +315,21 @@ struct PlayFieldInput: View {
                 ForEach(field["options"].array, id: \.self) { o in Text(verbatim: o["title"].string).tag(o["id"].string) }
             } label: { Text(verbatim: label) }
         case "choice":
-            Picker(selection: $value) {
-                Text("—").tag("")
-                ForEach(field["choices"].array.map(\.string), id: \.self) { c in
-                    let shown = field["choice_labels"][c].string
-                    Text(verbatim: shown.isEmpty ? c : shown).tag(c)
-                }
-            } label: { Text(verbatim: label) }
+            // its name beside it: a menu picker outside a Form shows only the choice, so an
+            // empty one read "—" with nothing saying what it was for (Gil's screenshot, 2026-12-08)
+            HStack {
+                Text(verbatim: label).foregroundColor(.secondary)
+                Spacer()
+                Picker(selection: $value) {
+                    Text("Choose").tag("")
+                    ForEach(field["choices"].array.map(\.string), id: \.self) { c in
+                        let shown = field["choice_labels"][c].string
+                        Text(verbatim: shown.isEmpty ? c : shown).tag(c)
+                    }
+                } label: { Text(verbatim: label) }
+                .pickerStyle(.menu)
+                .accessibilityLabel(Text(verbatim: label))
+            }
         case "number":
             TextField(label, text: $value).keyboardType(.decimalPad)
         case "date":
@@ -472,6 +480,7 @@ struct PlayList: View {
     @State private var query = ""
     @State private var picked = ""
     @State private var k: Int?
+    @State private var showAll = false
     @State private var deleting: PlayValue?
 
     private var source: String { ctx.block["source"].string.isEmpty ? "rows" : ctx.block["source"].string }
@@ -503,7 +512,7 @@ struct PlayList: View {
     var body: some View {
         let all = ctx.data["items"].array
         let ran = PlayListQuery.run(all.map { (text($0), $0) }, q: query, field: filterKey, value: picked,
-                                    top: topStart > 0 ? (k ?? topStart) : 0)
+                                    top: topStart > 0 && !showAll ? (k ?? topStart) : 0)
         let items = querying ? ran.0.map { $0.1 } : all
         VStack(alignment: .leading, spacing: 6) {
             if all.isEmpty {
@@ -527,12 +536,22 @@ struct PlayList: View {
                     }
                     Spacer()
                     if topStart > 0 {
-                        Stepper(value: Binding(get: { k ?? topStart }, set: { k = $0 }),
-                                in: 1...max(1, Int(ctx.block["limit"].number ?? 100))) {
-                            Text("Show \(k ?? topStart)").font(.subheadline)
-                        }
-                        .fixedSize()
-                        .accessibilityIdentifier("pg-list-top")
+                        // a number typed (the top k) or every line (Gil, 2026-12-08)
+                        Text("Show").font(.subheadline)
+                        TextField("k", text: Binding(
+                            get: { String(k ?? topStart) },
+                            set: { k = min(max(1, Int($0.filter(\.isNumber)) ?? 1), Int(ctx.block["limit"].number ?? 500)) }))
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 56)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(showAll)
+                            .opacity(showAll ? 0.4 : 1)
+                            .accessibilityIdentifier("pg-list-top")
+                        Toggle("All", isOn: $showAll)
+                            .toggleStyle(.button)
+                            .font(.subheadline)
+                            .accessibilityIdentifier("pg-list-all")
                     }
                 }
                 Text(verbatim: items.isEmpty ? "Nothing matches."
@@ -3939,10 +3958,8 @@ struct PlayDailyLine: View {
                     Text(verbatim: (pick["group"].string.isEmpty ? (group.isEmpty ? "Today" : group) : pick["group"].string).uppercased())
                         .font(.caption.weight(.bold)).tracking(1.5).foregroundColor(accent)
                         .lineLimit(1).fixedSize()
-                    if n > 0 {                          // how many Shuffle goes through; it gives way on a narrow phone
-                        Text(verbatim: "\(n) line\(n == 1 ? "" : "s")\(scope)").font(.caption).foregroundColor(.secondary)
-                            .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
-                    }
+                    // the count is not said on the card (Gil: "What is 93 lines in all... i dont understand");
+                    // All lines says how many there are
                     Spacer()
                     if !pick.isNull {
                         Button { newText = pick["text"].string; editingDraft = false; editing = pick } label: {

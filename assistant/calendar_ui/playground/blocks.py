@@ -1614,17 +1614,10 @@ class DailyLineBlock(BlockView):
         tag.setObjectName("pg_daily_tag")
         tag.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;")
         top.addWidget(tag)
+        # how many Shuffle goes through, used below; not said on the card (Gil, 2026-12-08: "What is 93
+        # lines in all... i dont understand"): All lines already says how many there are
         n = int((d.get("counts") or {}).get(self.group) or 0)
-        if n:                                           # how many Shuffle goes through
-            # the genre is named beside it already; under Any, the line's genre is not the count's
-            count = plain(f"{n} line{'s' if n != 1 else ''}" + ("" if self.group else
-                                                                " in all genres" if groups else ""))
-            count.setObjectName("pg_daily_count_label")
-            count.setMinimumWidth(40)                   # it wraps before the card outgrows a narrow window
-            count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px; padding-left: 8px;")
-            top.addWidget(count, 1)                     # the free width is its own: it wraps only when out of room
-        else:
-            top.addStretch(1)
+        top.addStretch(1)
         if pick:                                        # the line itself: reword it, or take it off the list
             from assistant.calendar_ui import icons
             for icon, tip, oid, how in (("pencil", "Edit this line", "pg_daily_edit", self._edit),
@@ -2049,8 +2042,14 @@ class List(BlockView):
             k.setObjectName("pg_list_top")
             k.setRange(1, int(sp.get("limit") or 100))
             k.setValue(int(st["k"]))
+            k.setEnabled(not st["all"])
             k.valueChanged.connect(lambda v: self._set("k", int(v)))
             bar.addWidget(k)
+            every = QCheckBox("All")                   # every line, or the top k typed beside it
+            every.setObjectName("pg_list_all")
+            every.setChecked(bool(st["all"]))
+            every.toggled.connect(lambda on, box=k: (box.setEnabled(not on), self._set("all", bool(on))))
+            bar.addWidget(every)
         w = QWidget()
         w.setLayout(bar)
         bar.setContentsMargins(0, 0, 0, 4)
@@ -2068,7 +2067,7 @@ class List(BlockView):
     def _state(self) -> dict:
         """The search, filter and k, kept across a redraw (an edit, a delete)."""
         key = f"{self.ctx.tab.get('name', '')}/{self.spec.get('id') or ''}"
-        return _LIST_KEPT.setdefault(key, {"q": "", "f": "", "k": int(self.spec.get("top") or 0)})
+        return _LIST_KEPT.setdefault(key, {"q": "", "f": "", "k": int(self.spec.get("top") or 0), "all": False})
 
     def _set(self, k: str, v) -> None:
         self._state()[k] = v
@@ -2085,7 +2084,7 @@ class List(BlockView):
         rows = [(self._text(i), i.get("data") or {}) for i in self._items]
         by = {id(r[1]): i for r, i in zip(rows, self._items)}
         shown, matched = query(rows, st["q"], str(self.spec.get("filter") or ""), st["f"],
-                               int(st["k"]) if int(self.spec.get("top") or 0) else 0)
+                               int(st["k"]) if int(self.spec.get("top") or 0) and not st["all"] else 0)
         for _text, data in shown:
             self.rows_lay.addWidget(self._row(by[id(data)], self._actions))
         total = len(self._items)
