@@ -428,7 +428,7 @@ def test_follow_ups_are_offered_not_ordered():
 def test_show_k_is_typed_and_all_shows_every_line(api, tabs, qapp):  # noqa: F811
     """Gil, 2026-12-08: 'have the 20 editable so i can type what number and toggle between that and all'."""
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QCheckBox, QSpinBox
+    from PyQt6.QtWidgets import QSpinBox
 
     from assistant.calendar_ui.playground import blocks
     blocks._LIST_KEPT.clear()
@@ -447,10 +447,25 @@ def test_show_k_is_typed_and_all_shows_every_line(api, tabs, qapp):  # noqa: F81
     QTest.keyClicks(k.lineEdit(), "3")
     qapp.processEvents()
     assert len(rows()) == 3
-    every = next(w for w in p.findChildren(QCheckBox, "pg_list_all") if w.isVisible())
+    every = next(w for w in p.findChildren(QPushButton, "pg_list_all") if w.isVisible())
     click(every)
     qapp.processEvents()
     assert len(rows()) == 5 and not next(w for w in p.findChildren(QSpinBox, "pg_list_top") if w.isVisible()).isEnabled()
-    click(next(w for w in p.findChildren(QCheckBox, "pg_list_all") if w.isVisible()))
+    click(next(w for w in p.findChildren(QPushButton, "pg_list_all") if w.isVisible()))
     qapp.processEvents()
     assert len(rows()) == 3                                         # back to the number typed
+
+
+
+def test_a_number_box_draws_its_arrows_in_both_themes():
+    """Framed for dark mode, the number boxes lost their arrows: once a QSpinBox is
+    styled, Qt draws them only from an image (2026-12-08 UI check)."""
+    import os
+
+    from assistant.calendar_ui import styles
+    for dark in (False, True):
+        sheet = styles.get_app_style(dark)
+        for name in ("up", "down"):
+            path = sheet.split(f"QSpinBox::{name}-arrow")[1].split('url("')[1].split('")')[0]
+            assert os.path.exists(path) and "<polyline" in open(path).read()
+    styles.get_app_style(True)

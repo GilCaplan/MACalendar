@@ -2018,14 +2018,14 @@ class List(BlockView):
         st = self._state()
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        if sp.get("search"):
+        if sp.get("search"):                           # its own row: beside the controls it was squeezed to "Sea..."
             box = QLineEdit()
             box.setObjectName("pg_list_search")
             box.setPlaceholderText("Search")
             box.setClearButtonEnabled(True)
             box.setText(st["q"])
             box.textChanged.connect(lambda t: self._set("q", t))
-            bar.addWidget(box, 1)
+            self.lay.addWidget(box)
         fkey = str(sp.get("filter") or "")
         if fkey:
             choices = list((self.ctx.fields.get(fkey) or {}).get("choices") or [])
@@ -2045,11 +2045,18 @@ class List(BlockView):
             k.setEnabled(not st["all"])
             k.valueChanged.connect(lambda v: self._set("k", int(v)))
             bar.addWidget(k)
-            every = QCheckBox("All")                   # every line, or the top k typed beside it
+            # every line, or the top k typed beside it: a toggle like the genre chips (a check box's
+            # tick did not show in the dark theme)
+            every = QPushButton("All")
             every.setObjectName("pg_list_all")
+            every.setCheckable(True)
             every.setChecked(bool(st["all"]))
+            every.setStyleSheet("QPushButton { border-radius: 12px; padding: 4px 12px; }"
+                                f"QPushButton:checked {{ background: {_styles.BLUE}; "
+                                f"color: {_styles.on_color(_styles.BLUE)}; border-color: {_styles.BLUE}; }}")
             every.toggled.connect(lambda on, box=k: (box.setEnabled(not on), self._set("all", bool(on))))
             bar.addWidget(every)
+        bar.addStretch(1)
         w = QWidget()
         w.setLayout(bar)
         bar.setContentsMargins(0, 0, 0, 4)
@@ -2143,6 +2150,9 @@ class List(BlockView):
         btn.setIcon(icons.icon(icon, self.ctx.muted, 14))
         btn.setToolTip(tip)
         btn.setFlat(True)
+        btn.setFixedSize(28, 28)                        # plain icons, as on the card (they sat in grey boxes)
+        btn.setStyleSheet("QPushButton { border: none; background: transparent; border-radius: 6px; }"
+                          f" QPushButton:hover {{ background: {_soft(_styles.BLUE, 0.15)}; }}")
         btn.clicked.connect(slot)
         return btn
 

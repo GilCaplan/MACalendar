@@ -204,6 +204,25 @@ MONO_FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 UI_FONT   = '-apple-system, "Segoe UI", Arial, sans-serif'
 
 
+def _arrow_files(color: str) -> tuple[str, str]:
+    """Small up and down chevrons in `color`, written once to a temp folder, for a
+    number box's arrows: once a QSpinBox is styled, Qt draws its arrows only from
+    an image, and the box framed for dark mode (2026-12-08) showed none at all."""
+    import tempfile
+    folder = os.path.join(tempfile.gettempdir(), "macalendar-qss")
+    os.makedirs(folder, exist_ok=True)
+    out = []
+    for name, points in (("up", "6,15 12,9 18,15"), ("down", "6,9 12,15 18,9")):
+        path = os.path.join(folder, f"arrow-{name}-{color.lstrip('#')}.svg")
+        if not os.path.exists(path):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">'
+                        f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="2.5" '
+                        'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+        out.append(path.replace(os.sep, "/"))
+    return out[0], out[1]
+
+
 def get_app_style(dark: bool = True, accent: str = None) -> str:
     """Return the full application stylesheet for light or dark mode."""
     global _dark
@@ -224,6 +243,7 @@ def get_app_style(dark: bool = True, accent: str = None) -> str:
     hover   = D_GRAY_LIGHT if dark else GRAY_LIGHT
     pressed = "#1c1d22"    if dark else "#eceae5"
     destructive = DESTRUCTIVE_DARK if dark else DESTRUCTIVE
+    arrow_up, arrow_down = _arrow_files(text2)
 
     return f"""
 QMainWindow, QWidget, QScrollArea, QStackedWidget, QListWidget, QListView {{
@@ -482,8 +502,22 @@ QLineEdit, QTextEdit, QDateEdit, QTimeEdit, QComboBox, QSpinBox, QDoubleSpinBox 
 }}
 /* a number box framed like the others (in dark it had no edge at all); room for its arrows */
 QSpinBox, QDoubleSpinBox {{
-    padding: 4px 4px 4px 8px;
+    padding: 4px 22px 4px 8px;
 }}
+QSpinBox::up-button, QDoubleSpinBox::up-button,
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border;
+    width: 18px;
+    border: none;
+    border-left: 1px solid {border};
+    background: transparent;
+}}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-position: top right; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-position: bottom right; }}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{ background: {hover}; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url("{arrow_up}"); width: 10px; height: 10px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url("{arrow_down}"); width: 10px; height: 10px; }}
 QLineEdit:focus, QTextEdit:focus, QDateEdit:focus, QTimeEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
     border: 1px solid {acc};
 }}
