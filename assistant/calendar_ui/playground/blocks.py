@@ -1583,6 +1583,7 @@ class DailyLineBlock(BlockView):
                 b.clicked.connect(lambda _=False, g=g: self._pick_group(g))
                 flow.addWidget(b)
             self.inner.addWidget(chips)
+            self.inner.addSpacing(6)                    # the chips and the card were 6px apart, the card 20 from Or try
         pick = (d.get("picks") or {}).get(self.group)
         # the day's line is the page: a tall card, the line large, one strong button (Shuffle)
         card = QFrame()
@@ -1596,18 +1597,22 @@ class DailyLineBlock(BlockView):
         v.setSpacing(12)
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
-        tag = plain((pick.get("group") or self.group or "Today").upper() if pick else "TODAY", wrap=False)
+        # the line's genre (under Any too); with no line yet, the genre picked
+        tag = plain(((pick or {}).get("group") or self.group or "Today").upper(), wrap=False)
         tag.setObjectName("pg_daily_tag")
         tag.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;")
         top.addWidget(tag)
         n = int((d.get("counts") or {}).get(self.group) or 0)
         if n:                                           # how many Shuffle goes through
-            count = plain(f"{n} line{'s' if n != 1 else ''} " + (f"in {self.group}" if self.group else
-                                                                  "in all genres" if groups else "in all"), wrap=False)
+            # the genre is named beside it already; under Any, the line's genre is not the count's
+            count = plain(f"{n} line{'s' if n != 1 else ''}" + ("" if self.group else
+                                                                " in all genres" if groups else ""))
             count.setObjectName("pg_daily_count_label")
+            count.setMinimumWidth(40)                   # it wraps before the card outgrows a narrow window
             count.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px; padding-left: 8px;")
-            top.addWidget(count)
-        top.addStretch(1)
+            top.addWidget(count, 1)                     # the free width is its own: it wraps only when out of room
+        else:
+            top.addStretch(1)
         if pick:                                        # the line itself: reword it, or take it off the list
             from assistant.calendar_ui import icons
             for icon, tip, oid, how in (("pencil", "Edit this line", "pg_daily_edit", self._edit),
@@ -1619,7 +1624,7 @@ class DailyLineBlock(BlockView):
                 b.setFlat(True)
                 b.setFixedSize(28, 28)
                 b.setCursor(Qt.CursorShape.PointingHandCursor)
-                b.setStyleSheet("QPushButton { border: none; border-radius: 6px; }"
+                b.setStyleSheet("QPushButton { border: none; border-radius: 6px; background: transparent; }"
                                 f" QPushButton:hover {{ background: {_soft(accent, 0.18)}; }}")
                 b.clicked.connect(lambda _=False, h=how, p=pick: h(p))
                 top.addWidget(b)
@@ -1633,15 +1638,21 @@ class DailyLineBlock(BlockView):
         v.addWidget(line)
         follow = (d.get("follow") or {}).get(pick["id"]) if pick else None
         if follow:                                      # what to ask once they answer
-            then = plain("THEN ASK")
-            then.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;"
-                               " padding-top: 4px;")
+            then = plain("THEN ASK", wrap=False)
+            then.setStyleSheet(f"color: {ink}; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;")
+            v.addSpacing(4)                             # a margin in its style sheet indented it 3px off the line
             v.addWidget(then)
-            for q in follow:
-                f = plain("\u2022  " + q)
+            for q in follow:                            # the bullet hangs: a wrapped question lines up under its words
+                row = QHBoxLayout()
+                row.setSpacing(8)
+                dot = plain("\u2022", wrap=False)
+                dot.setStyleSheet(f"color: {ink}; font-size: 14px;")
+                row.addWidget(dot, 0, Qt.AlignmentFlag.AlignTop)
+                f = plain(q)
                 f.setObjectName("pg_daily_follow_up")
                 f.setStyleSheet("font-size: 14px;")
-                v.addWidget(f)
+                row.addWidget(f, 1)
+                v.addLayout(row)
         v.addStretch(1)
         foot = QHBoxLayout()
         foot.setContentsMargins(0, 6, 0, 0)
@@ -1652,19 +1663,20 @@ class DailyLineBlock(BlockView):
             fb.setCursor(Qt.CursorShape.PointingHandCursor)
             fb.setToolTip("Three follow-up questions for once they answer")
             fb.setStyleSheet(f"QPushButton {{ color: {ink}; background: transparent; border: 1px solid "
-                             f"{_soft(accent, 0.55)}; border-radius: 8px; padding: 6px 14px; font-weight: 600; }}"
+                             f"{_soft(accent, 0.55)}; border-radius: 8px; padding: 7px 14px; font-weight: 600; }}"
                              f" QPushButton:hover {{ background: {_soft(accent, 0.15)}; }}")
             fb.clicked.connect(lambda _=False, b=fb, p=pick: self._follow(b, p))
             foot.addWidget(fb)
         foot.addStretch(1)
         shuffle = QPushButton("Shuffle")
         shuffle.setObjectName("pg_daily_shuffle")
-        shuffle.setEnabled(n > 1)
         shuffle.setCursor(Qt.CursorShape.PointingHandCursor)
-        shuffle.setStyleSheet(f"QPushButton {{ background: {accent}; color: {on}; border: none; border-radius: 8px;"
-                              " padding: 8px 22px; font-weight: 700; }"
-                              f" QPushButton:disabled {{ background: {_soft(accent, 0.35)}; }}")
+        # both 1px taller than their text alike, so the two buttons stand the same height
+        shuffle.setStyleSheet(f"QPushButton {{ background: {accent}; color: {on}; border: 1px solid {accent};"
+                              " border-radius: 8px; padding: 7px 22px; font-weight: 700; }")
         shuffle.clicked.connect(lambda _=False: self._ask({"do": "shuffle", "group": self.group}))
+        # nothing to shuffle to with one line or none: a dimmed filled button read as broken, so none at all
+        shuffle.setVisible(n > 1)
         foot.addWidget(shuffle)
         v.addLayout(foot)
         self.inner.addWidget(card)
@@ -1676,7 +1688,7 @@ class DailyLineBlock(BlockView):
                                " padding: 10px 2px 2px 2px;")
             self.inner.addWidget(head)
             for x in others:
-                self.inner.addWidget(self._other_row(x, border, accent))
+                self.inner.addWidget(self._other_row(x, border, ink))
         target = self.inner
         if d.get("suggest"):                            # Suggest and its drafts, folded under More lines
             from PyQt6.QtWidgets import QToolButton
@@ -1691,7 +1703,8 @@ class DailyLineBlock(BlockView):
             fold.setChecked(shown)
             fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             fold.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
-            fold.setStyleSheet("QToolButton { border: none; font-size: 15px; font-weight: 700; padding-top: 6px; }")
+            # as the tab's own folding headings draw (Your lines under it was a size larger)
+            fold.setStyleSheet("QToolButton { border: none; font-size: 16px; font-weight: 700; }")
             more = QWidget()
             more.setObjectName("pg_daily_more_body")
             target = QVBoxLayout(more)
@@ -1763,7 +1776,8 @@ class DailyLineBlock(BlockView):
             target.addWidget(box)
 
     def _other_row(self, x: dict, border: str, accent: str) -> QWidget:
-        """One of "Or try": the line (and its genre under Any), and Use to make it today's."""
+        """One of "Or try": the line (and its genre under Any), and Use to make it today's.
+        `accent` is the readable one (darkened on a light page: teal text on white was faint)."""
         w = QFrame()
         w.setObjectName("pg_daily_other")
         w.setStyleSheet(f"QFrame#pg_daily_other {{ border: none; border-bottom: 1px solid {border}; }}"

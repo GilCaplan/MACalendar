@@ -3908,8 +3908,9 @@ struct PlayDailyLine: View {
         let pick = data["picks"][group]
         let n = Int(data["counts"][group].number ?? 0)
         let accent = settings.accentColor
-        // how many Shuffle goes through: this genre's lines, or every genre's
-        let scope: String = group.isEmpty ? (groups.isEmpty ? "in all" : "in all genres") : "in " + group
+        // how many Shuffle goes through: a picked genre is named beside it already; under Any the
+        // eyebrow is the line's own genre, so the count says it is every genre's
+        let scope: String = group.isEmpty && !groups.isEmpty ? " in all genres" : ""
         let empty: String = "No lines " + (group.isEmpty ? "here" : "in " + group) + " yet."
             + (data["suggest"].bool ? " Suggest some under More lines, or add your own." : "")
         VStack(alignment: .leading, spacing: 14) {
@@ -3934,11 +3935,13 @@ struct PlayDailyLine: View {
             // the day's line is the page: a tall card, the line large, one strong button (Shuffle)
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center) {
-                    Text(verbatim: pick.isNull ? "TODAY"
-                         : (pick["group"].string.isEmpty ? (group.isEmpty ? "Today" : group) : pick["group"].string).uppercased())
+                    // the line's genre (under Any too); with no line yet, the genre picked
+                    Text(verbatim: (pick["group"].string.isEmpty ? (group.isEmpty ? "Today" : group) : pick["group"].string).uppercased())
                         .font(.caption.weight(.bold)).tracking(1.5).foregroundColor(accent)
-                    if n > 0 {                          // how many Shuffle goes through
-                        Text(verbatim: "\(n) line\(n == 1 ? "" : "s") \(scope)").font(.caption).foregroundColor(.secondary)
+                        .lineLimit(1).fixedSize()
+                    if n > 0 {                          // how many Shuffle goes through; it gives way on a narrow phone
+                        Text(verbatim: "\(n) line\(n == 1 ? "" : "s")\(scope)").font(.caption).foregroundColor(.secondary)
+                            .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                     }
                     Spacer()
                     if !pick.isNull {
@@ -3965,9 +3968,14 @@ struct PlayDailyLine: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("THEN ASK").font(.caption.weight(.bold)).tracking(1.5).foregroundColor(accent)
                             ForEach(Array(follow.enumerated()), id: \.offset) { _, q in
-                                Text(verbatim: "\u{2022}  " + q.string).font(.subheadline)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityIdentifier("pg-daily-follow-up")
+                                // the bullet hangs: a wrapped question lines up under its words
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(verbatim: "\u{2022}").foregroundColor(accent)
+                                    Text(verbatim: q.string)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .accessibilityIdentifier("pg-daily-follow-up")
+                                }
+                                .font(.subheadline)
                             }
                         }
                         .padding(.top, 2)
@@ -3989,13 +3997,15 @@ struct PlayDailyLine: View {
                         .accessibilityIdentifier("pg-daily-follow")
                     }
                     Spacer()
-                    Button { Task { await send(["do": "shuffle", "group": group]) } } label: {
-                        Label("Shuffle", systemImage: "shuffle").font(.subheadline.weight(.bold))
+                    // nothing to shuffle to with one line or none: a dimmed filled button read as broken
+                    if n > 1 {
+                        Button { Task { await send(["do": "shuffle", "group": group]) } } label: {
+                            Label("Shuffle", systemImage: "shuffle").font(.subheadline.weight(.bold))
+                        }
+                        .accentProminent()
+                        .tint(accent)
+                        .accessibilityIdentifier("pg-daily-shuffle")
                     }
-                    .accentProminent()
-                    .tint(accent)
-                    .disabled(n < 2)
-                    .accessibilityIdentifier("pg-daily-shuffle")
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 18)
@@ -4033,8 +4043,25 @@ struct PlayDailyLine: View {
                 // Suggest and its drafts, folded under More lines (Gil's pick B3); open while drafts
                 // wait, or when this genre has no line yet (Suggest is the way to some)
                 let waiting = data["drafts"].array.count
-                DisclosureGroup(isExpanded: Binding(get: { moreOpen ?? (waiting > 0 || pick.isNull) },
-                                                    set: { moreOpen = $0 })) {
+                let open = moreOpen ?? (waiting > 0 || pick.isNull)
+                // drawn as the tab's own folding headings are (Your lines under it): the stock
+                // disclosure put its chevron on the other side, in the accent
+                Button {
+                    withAnimation { moreOpen = !open }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: open ? "chevron.down" : "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundColor(.secondary)
+                        Text(verbatim: waiting > 0 ? "More lines (\(waiting) waiting)" : "More lines").font(.headline)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, 2)
+                .accessibilityIdentifier("pg-daily-more")
+                if open {
                     VStack(alignment: .leading, spacing: 12) {
                         Stepper(value: $count, in: 1...max(1, Int(data["max_suggest"].number ?? 20))) {
                             Text(verbatim: "Ask the model for \(count) new line\(count == 1 ? "" : "s")\(group.isEmpty ? "" : " in " + group)")
@@ -4117,11 +4144,7 @@ struct PlayDailyLine: View {
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.3), lineWidth: 1))
                     }
                     }
-                    .padding(.top, 8)
-                } label: {
-                    Text(waiting > 0 ? "More lines (\(waiting) waiting)" : "More lines").font(.headline)
                 }
-                .accessibilityIdentifier("pg-daily-more")
             }
         }
         .onChange(of: ctx.data) { _ in shown = nil }
