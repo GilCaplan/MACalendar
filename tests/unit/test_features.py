@@ -269,10 +269,26 @@ def test_the_phone_never_offers_a_pinned_feature_as_a_toggle():
     from tests.unit._ios_sources import ios_source
 
     settings_view = ios_source("SettingsView.swift")
-    # every switch is drawn from `togglable` (Account split off only to sit last)
-    assert "ForEach(FeatureRegistry.togglable.filter" in settings_view
-    assert "featureToggle(feature)" in settings_view
+    # every switch is drawn from `togglable`; the pinned ones are listed as "Always first", no switch
+    assert "FeatureRegistry.togglable.map" in settings_view
+    pinned = settings_view[settings_view.index("ForEach(FeatureRegistry.all.filter(\\.pinned))"):]
+    assert 'Text("Always first")' in pinned[:600] and "Toggle" not in pinned[:600]
     assert "showJudeTab" not in settings_view, "a hand-written tab toggle came back"
+
+
+def test_the_tab_bar_takes_the_order_set_in_settings():
+    """Gil, 2026-12-08: 'allow edit to put in order that i want here which effects the order in the
+    app ... calendar and todo tasks always first'. Rows read the tab's name, not 'Show <name> Tab'."""
+    from tests.unit._ios_sources import ios_source
+
+    settings_view = ios_source("SettingsView.swift")
+    shell = ios_source("ContentView.swift")
+    registry = ios_source("FeatureRegistry.swift")
+    assert ".onMove {" in settings_view and "TabOrder.save(names)" in settings_view
+    assert ".environment(\\.editMode, .constant(.active))" in settings_view
+    assert "Show \\(" not in settings_view                       # no "Show <name> Tab" left
+    assert "all.filter(\\.pinned) + TabOrder.sorted(all.filter { !$0.pinned }, name: \\.name)" in shell
+    assert "enum TabOrder" in registry and 'items.filter { name($0) == "account" }' in registry
 
 
 def test_the_phone_has_one_bounce_off_for_every_feature():
@@ -410,8 +426,8 @@ def test_on_this_phone_only_the_mac_tabs_are_shown_greyed_not_hidden():
     tab that needs a Mac without a word; now they show, disabled, with how to
     get them."""
     from tests.unit._ios_sources import ios_source
-    page = ios_source("SettingsView.swift").split("private var tabsPage: some View {", 1)[1]
-    page = page.split("\n    private var ", 1)[0]
+    # the Tabs page is its own list since 2026-12-08 (reorderable)
+    page = ios_source("SettingsView.swift").split("private struct TabsSettingsList: View {", 1)[1]
     assert "if FeatureRegistry.phoneOnly {" in page
-    assert "$0.needsMac && !$0.pinned" in page and ".disabled(true)" in page
-    assert "How it runs" in page
+    assert "$0.needsMac && !$0.pinned" in page and 'Text("Needs \\(Hub.the)")' in page
+    assert ".foregroundColor(.secondary)" in page and "How it runs" in page

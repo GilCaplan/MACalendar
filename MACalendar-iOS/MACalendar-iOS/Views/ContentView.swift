@@ -57,12 +57,16 @@ struct ContentView: View {
     /// The content tabs, in display order — everything BUT Settings, which
     /// isn't one of these any more. Visibility comes from the local cache, so
     /// this answers with the Mac asleep; structure comes from the registry.
-    /// Calendar and Tasks first (their order), your own tabs after the
-    /// built-ins, and Account always last (Gil, 2026-12-02).
+    /// Calendar and Tasks first (their order), then the order set in
+    /// Settings ▸ Tabs (2026-12-08); by default your own tabs after the
+    /// built-ins and Account last (Gil, 2026-12-02).
     private var contentTabs: [Feature] {
+        _ = tabOrder                                    // redrawn when Settings reorders
         let all = visibility.visible + playground.features
-        return all.filter { $0.name != "account" } + all.filter { $0.name == "account" }
+        // Calendar and Tasks first, always; the rest in the order set in Settings ▸ Tabs
+        return all.filter(\.pinned) + TabOrder.sorted(all.filter { !$0.pinned }, name: \.name)
     }
+    @AppStorage(TabOrder.key) private var tabOrder = ""
 
     /// A native `TabView` folds anything past 5 items into "More", which is
     /// exactly the thing being avoided here — so this isn't one. Every
