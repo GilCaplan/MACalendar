@@ -58,6 +58,12 @@ dependencies = [
     "faiss-cpu>=1.8",
     # CLIP's text tokenizer, for words about what is in a photo (assistant/photos/clip.py)
     "tokenizers>=0.15",
+    # Translate tab (assistant/features/translate/): Office files are rewritten
+    # as XML with lxml (BSD) so namespaces Word depends on survive; pypdfium2
+    # (Apache-2.0/BSD) reads PDFs and renders pages for the layout checks.
+    # Licences checked: no AGPL/GPL here (the repo is PolyForm Noncommercial).
+    "lxml>=5.0",
+    "pypdfium2>=4.30",
 ]
 
 [project.optional-dependencies]

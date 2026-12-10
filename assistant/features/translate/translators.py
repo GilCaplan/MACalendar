@@ -1,0 +1,243 @@
+"""The ONE box that is not deterministic: turning segments into the other language.
+
+Every translator is `translate(batch, src, tgt, notes=None) -> list[str]`,
+one output per input, in order, with the inline marks of `markup` kept. `notes`
+carries, per segment, the problem a previous attempt had ("marks", "numbers"…),
+so a retry is told what to fix.
+
+    Identity        returns its input — the format tests' translator
+    Pseudo          Latin <-> Hebrew letters, 30% longer, marks kept: exercises
+                    right-to-left and overflow without a model
+    Ollama          a local LLM, numbered-line protocol, seeded, background priority
+    NMT             a dedicated model through CTranslate2 (no marks: plain only)
+    Hybrid          plain segments to one engine, marked ones to another
+    Cached          remembers every answer, so a rerun is identical and free
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import pathlib
+import re
+import sqlite3
+import threading
+from typing import Protocol
+
+from assistant.features.translate import markup
+
+LANG_NAME = {"en": "English", "he": "Hebrew"}
+
+
+class Translator(Protocol):
+    name: str
+
+    def translate(self, batch: list[str], src: str, tgt: str,
+                  notes: list[str] | None = None) -> list[str]: ...
+
+
+class Identity:
+    name = "identity"
+
+    def translate(self, batch, src, tgt, notes=None):
+        return list(batch)
+
+
+_EN = "abcdefghijklmnopqrstuvwxyz"
+_HE = "אבגדהוזחטיכלמנסעפצקרשתםןץף"
+
+
+class Pseudo:
+    """Deterministic stand-in translation: every Latin letter becomes a Hebrew
+    one (or back), and every third letter is doubled so the text grows ~30%,
+    as real Hebrew<->English does in a fixed box. Marks pass through."""
+    name = "pseudo"
+
+    def translate(self, batch, src, tgt, notes=None):
+        return [self._one(s, tgt) for s in batch]
+
+    @staticmethod
+    def _one(marked: str, tgt: str) -> str:
+        table = str.maketrans(_EN + _EN.upper(), _HE + _HE) if tgt == "he" else \
+            str.maketrans(_HE, _EN)
+        out, pos = [], 0
+        for m in markup.MARK_RE.finditer(marked):
+            out.append(Pseudo._text(marked[pos:m.start()], table))
+            out.append(m.group(0))
+            pos = m.end()
+        out.append(Pseudo._text(marked[pos:], table))
+        return "".join(out)
+
+    @staticmethod
+    def _text(s: str, table) -> str:
+        # entities (&lt; …) are left whole; letters elsewhere are mapped
+        parts = re.split(r"(&\w+;)", s)
+        res = []
+        for p in parts:
+            if p.startswith("&") and p.endswith(";"):
+                res.append(p)
+                continue
+            t = p.translate(table)
+            res.append("".join(c * 2 if c.isalpha() and i % 3 == 2 else c
+                               for i, c in enumerate(t)))
+        return "".join(res)
+
+
+def parse_numbered(text: str, n: int) -> list[str]:
+    """`1<TAB>…` lines -> n strings ('' where a number is missing). A batch of
+    one may come back without its number; take the whole reply then.
+
+    Lines, not a JSON schema: Hebrew writes abbreviations with a double quote
+    (ד"ר, יו"ר), and under grammar-constrained JSON the model's `"` closes the
+    string — the first bake-off smoke run lost the rest of the sentence so."""
+    out = [""] * n
+    for line in text.splitlines():
+        m = re.match(r"\s*(\d+)\s*(?:\t|[.):]\s*)(.*)$", line)
+        if m and 1 <= int(m.group(1)) <= n and not out[int(m.group(1)) - 1]:
+            out[int(m.group(1)) - 1] = m.group(2).strip()
+    if n == 1 and not out[0]:
+        out[0] = text.strip()
+    return out
+
+
+_NOTE = {
+    "marks": "Keep every tag exactly once: <1>…</1> around the matching words, and <xN/> where that thing belongs.",
+    "numbers": "Keep every number exactly as written in the source.",
+    "script": "Write the translation in {tgt}, not in {src}.",
+    "length": "Translate the whole item, no more and no less.",
+    "empty": "Do not leave the item empty.",
+}
+
+
+class Ollama:
+    """A local LLM through ollama. Seeded and at temperature 0 so the same batch
+    gives the same answer; background priority so a voice command never waits
+    behind a document; numbered lines parsed in code."""
+
+    def __init__(self, model: str, url: str | None = None, context: str = ""):
+        self.model = model
+        self.name = f"ollama:{model}"
+        self.url = url or os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+        self.context = context
+
+    def _messages(self, batch, src, tgt, notes):
+        s, t = LANG_NAME[src], LANG_NAME[tgt]
+        rules = [
+            f"You are a professional translator. Translate each numbered item from {s} into {t}.",
+            "Translate faithfully and completely; do not summarise, explain or add anything.",
+            "Keep numbers, names, URLs and units as written, in natural target-language order.",
+            "Items may contain tags: <1>…</1> marks words with their own formatting, <xN/> marks "
+            "something that is not text. Keep every tag exactly once, around or at the words "
+            "that translate the tagged ones. &lt; &gt; &amp; are literal characters; keep them.",
+            f"Answer with exactly {len(batch)} lines and nothing else: each line is the item's "
+            "number, a tab, then its translation on that one line, in the same order.",
+        ]
+        if self.context:
+            rules.append(f"The items come from this document: {self.context}")
+        lines = []
+        for i, x in enumerate(batch):
+            note = (notes or [None] * len(batch))[i]
+            fix = " ".join(_NOTE.get(k, "").format(src=s, tgt=t) for k in (note or "").split(",") if k)
+            lines.append(f"{i + 1}. {x}" + (f"   [previous attempt failed: {fix}]" if fix else ""))
+        return [{"role": "system", "content": " ".join(rules)},
+                {"role": "user", "content": "\n".join(lines)}]
+
+    def _ask(self, batch, src, tgt, notes):
+        from assistant import model_protocol
+        payload = {"model": self.model, "messages": self._messages(batch, src, tgt, notes),
+                   "stream": False, "think": False, "keep_alive": "10m",
+                   "options": {"temperature": 0, "seed": 7, "num_ctx": 8192,
+                               **model_protocol.seed_options()}}
+        r = model_protocol.route_post("/api/chat", payload, 600, self.url)
+        r.raise_for_status()
+        return parse_numbered(r.json().get("message", {}).get("content", ""), len(batch))
+
+    def translate(self, batch, src, tgt, notes=None):
+        got = self._ask(batch, src, tgt, notes)
+        for i, g in enumerate(got):
+            if not g and batch[i].strip():
+                got[i] = self._ask([batch[i]], src, tgt, [notes[i]] if notes else None)[0]
+        return got
+
+
+class NMT:
+    """A dedicated translation model through CTranslate2 (greedy: deterministic).
+    It does not keep inline marks, so Hybrid hands it unmarked segments only.
+    `model_dir` holds a CTranslate2 conversion of opus-mt (source.spm/target.spm)."""
+
+    def __init__(self, model_dir: str | os.PathLike, device: str = "auto"):
+        import ctranslate2
+        import sentencepiece as spm
+        path = pathlib.Path(model_dir)
+        self.name = f"nmt:{path.name}"
+        self.tr = ctranslate2.Translator(str(path), device=device)
+        self.sp_src = spm.SentencePieceProcessor(model_file=str(path / "source.spm"))
+        self.sp_tgt = spm.SentencePieceProcessor(model_file=str(path / "target.spm"))
+
+    def translate(self, batch, src, tgt, notes=None):
+        texts = [markup.plain(s) for s in batch]
+        toks = [self.sp_src.encode(t, out_type=str) + ["</s>"] for t in texts]
+        res = self.tr.translate_batch(toks, beam_size=1, max_decoding_length=512)
+        return [markup.escape(self.sp_tgt.decode([t for t in r.hypotheses[0] if t != "</s>"]))
+                for r in res]
+
+
+class Hybrid:
+    """Segments with marks go to `marked` (an LLM keeps them); the rest to `plain`."""
+
+    def __init__(self, plain: Translator, marked: Translator):
+        self.plain, self.marked = plain, marked
+        self.name = f"hybrid({plain.name}|{marked.name})"
+
+    def translate(self, batch, src, tgt, notes=None):
+        notes = notes or [None] * len(batch)
+        out: list[str] = [""] * len(batch)
+        for engine, pick in ((self.marked, True), (self.plain, False)):
+            idx = [i for i, s in enumerate(batch)
+                   if bool(markup.MARK_RE.search(s)) == pick or (pick and notes[i])]
+            idx = [i for i in idx if not out[i]]
+            if idx:
+                for i, t in zip(idx, engine.translate([batch[i] for i in idx], src, tgt,
+                                                      [notes[i] for i in idx])):
+                    out[i] = t
+        return out
+
+
+class Cached:
+    """Every answer is kept, keyed by (engine, pair, segment). A rerun of the same
+    document is byte-identical and makes no model call; an edit the user makes
+    to a translated segment is stored the same way, so the re-render keeps it.
+    A retry (`notes` set) is never answered from the cache."""
+
+    def __init__(self, inner: Translator, path: str | os.PathLike):
+        self.inner = inner
+        self.name = inner.name
+        self._lock = threading.Lock()
+        self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self.db.execute("CREATE TABLE IF NOT EXISTS seg (k TEXT PRIMARY KEY, v TEXT)")
+
+    def key(self, s: str, src: str, tgt: str) -> str:
+        return hashlib.sha256(json.dumps([self.name, src, tgt, s]).encode()).hexdigest()
+
+    def put(self, s: str, src: str, tgt: str, value: str) -> None:
+        with self._lock:
+            self.db.execute("INSERT OR REPLACE INTO seg VALUES (?, ?)", (self.key(s, src, tgt), value))
+            self.db.commit()
+
+    def translate(self, batch, src, tgt, notes=None):
+        if notes and any(notes):
+            out = self.inner.translate(batch, src, tgt, notes)
+        else:
+            with self._lock:
+                hit = {i: r[0] for i, s in enumerate(batch)
+                       if (r := self.db.execute("SELECT v FROM seg WHERE k=?",
+                                                (self.key(s, src, tgt),)).fetchone())}
+            miss = [i for i in range(len(batch)) if i not in hit]
+            got = self.inner.translate([batch[i] for i in miss], src, tgt) if miss else []
+            out = [hit[i] if i in hit else "" for i in range(len(batch))]
+            for i, g in zip(miss, got):
+                out[i] = g
+        for s, t in zip(batch, out):
+            if t:
+                self.put(s, src, tgt, t)
+        return out
