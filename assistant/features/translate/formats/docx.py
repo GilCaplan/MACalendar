@@ -31,12 +31,10 @@ import copy
 import io
 import re
 import zipfile
-from collections import Counter
-from dataclasses import dataclass, field
 
 from lxml import etree
 
-from assistant.features.translate import markup
+from assistant.features.translate.formats.runs import flatten, look_key, place, unflatten, write_zip
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -62,22 +60,9 @@ RPR_ORDER = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "s
              "em", "lang", "eastAsianLayout", "specVanish", "oMath"]
 
 
-def _place(parent, child, order):
-    """Insert `child` into `parent` at its schema position."""
-    name = etree.QName(child).localname
-    rank = order.index(name) if name in order else len(order)
-    for i, existing in enumerate(parent):
-        en = etree.QName(existing).localname
-        if (order.index(en) if en in order else len(order)) > rank:
-            parent.insert(i, child)
-            return child
-    parent.append(child)
-    return child
-
-
 def _get_or_make(parent, name, order):
     found = parent.find(w(name))
-    return found if found is not None else _place(parent, etree.Element(w(name)), order)
+    return found if found is not None else place(parent, etree.Element(w(name)), order)
 
 
 def _is_text_run(r) -> bool:
@@ -88,21 +73,6 @@ def _run_text(r) -> str:
     return "".join(t.text or "" for t in r.findall(w("t")))
 
 
-def _rpr_key(rpr) -> bytes:
-    return b"" if rpr is None else etree.tostring(rpr, method="c14n")
-
-
-@dataclass
-class Para:
-    p: object
-    pieces: list = field(default_factory=list)     # template per span / atom
-    base_rpr: object = None
-    spans: dict = field(default_factory=dict)      # n -> ("run", rPr) | ("link", hyperlink, rPr)
-    atoms: dict = field(default_factory=dict)      # n -> [elements]
-    lead: str = ""
-    trail: str = ""
-
-
 class DocxDoc:
     """`segments` (marked strings) in; `rebuild(translations, tgt)` -> bytes."""
 
@@ -110,7 +80,7 @@ class DocxDoc:
         self.data = data
         self.zin = zipfile.ZipFile(io.BytesIO(data))
         self.parts: dict[str, object] = {}
-        self.paras: list[Para] = []
+        self.paras: list = []                       # (w:p, Flat)
         self.segments: list[str] = []
         for name in self.zin.namelist():
             if TEXT_PARTS.match(name):
@@ -160,93 +130,34 @@ class DocxDoc:
         if field_els:
             items.append(("atom", field_els))
 
-        text = "".join(i[1] for i in items if i[0] in ("text", "link"))
-        if not re.search(r"[^\W\d_]", text):
+        flat = flatten(items)
+        if flat is None:
             return                       # nothing to translate: leave it exactly as it is
-
-        # merge adjacent text runs of the same look
-        merged = []
-        for it in items:
-            if it[0] == "text" and merged and merged[-1][0] == "text" \
-                    and _rpr_key(merged[-1][2]) == _rpr_key(it[2]):
-                merged[-1] = ("text", merged[-1][1] + it[1], merged[-1][2])
-            else:
-                merged.append(it)
-
-        weight = Counter()
-        for it in merged:
-            if it[0] == "text":
-                weight[_rpr_key(it[2])] += len(it[1])
-        base_key = weight.most_common(1)[0][0] if weight else b""
-        para = Para(p)
-        para.base_rpr = next((it[2] for it in merged if it[0] == "text"
-                              and _rpr_key(it[2]) == base_key), None)
-        out, sn, an = [], 0, 0
-        for it in merged:
-            if it[0] == "text" and _rpr_key(it[2]) == base_key:
-                out.append(markup.escape(it[1]))
-            elif it[0] in ("text", "link"):
-                sn += 1
-                para.spans[sn] = ("run", it[2]) if it[0] == "text" else ("link", it[2], it[3])
-                out.append(f"<{sn}>{markup.escape(it[1])}</{sn}>")
-            else:
-                an += 1
-                para.atoms[an] = it[1]
-                out.append(f"<x{an}/>")
-        marked = "".join(out)
-        # leading/trailing spaces stay where they are, outside the model
-        core = marked.strip()
-        para.lead = marked[: len(marked) - len(marked.lstrip())]
-        para.trail = marked[len(marked.rstrip()):]
-        self.paras.append(para)
-        self.segments.append(core)
+        self.paras.append((p, flat))
+        self.segments.append(flat.marked)
 
     # ---------------------------------------------------------------- rebuild
 
     def rebuild(self, translations: list[str], tgt: str) -> bytes:
         assert len(translations) == len(self.paras)
-        for para, marked in zip(self.paras, translations):
-            self._put(para, para.lead + marked + para.trail, tgt)
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w") as zout:
-            for info in self.zin.infolist():
-                if info.filename in self.parts:
-                    body = etree.tostring(self.parts[info.filename], xml_declaration=True,
-                                          encoding="UTF-8", standalone=True)
-                else:
-                    body = self.zin.read(info.filename)
-                zout.writestr(info, body)
-        return buf.getvalue()
-
-    def _put(self, para: Para, marked: str, tgt: str) -> None:
-        p = para.p
-        for child in list(p):
-            if etree.QName(child).localname != "pPr":
-                p.remove(child)
-        used = set()
-        for piece in markup.parse(marked):
-            if piece.atom is not None:
-                if piece.atom in para.atoms and piece.atom not in used:
-                    used.add(piece.atom)
-                    for el in para.atoms[piece.atom]:
+        for (p, flat), marked in zip(self.paras, translations):
+            for child in list(p):
+                if etree.QName(child).localname != "pPr":
+                    p.remove(child)
+            for it in unflatten(flat, marked):
+                if it[0] == "atom":
+                    for el in it[1]:
                         p.append(el)
-                continue
-            if not piece.text:
-                continue
-            span = para.spans.get(piece.span) if piece.span else None
-            if span and span[0] == "link":
-                link = copy.deepcopy(span[1])
-                for c in list(link):
-                    link.remove(c)
-                link.append(self._run(piece.text, span[2], tgt))
-                p.append(link)
-            else:
-                p.append(self._run(piece.text, span[1] if span else para.base_rpr, tgt))
-        for n, els in para.atoms.items():        # a lost atom is put back, never dropped
-            if n not in used:
-                for el in els:
-                    p.append(el)
-        self._direction(p, tgt)
+                elif it[0] == "link":
+                    link = copy.deepcopy(it[2])
+                    for c in list(link):
+                        link.remove(c)
+                    link.append(self._run(it[1], it[3], tgt))
+                    p.append(link)
+                else:
+                    p.append(self._run(it[1], it[2], tgt))
+            self._direction(p, tgt)
+        return write_zip(self.zin, self.parts)
 
     @staticmethod
     def _run(text: str, rpr, tgt: str):
@@ -283,7 +194,7 @@ def _direct_run(rpr, tgt: str) -> None:
             if src is not None and rpr.find(w(cs)) is None:
                 el = copy.deepcopy(src)
                 el.tag = w(cs)
-                _place(rpr, el, RPR_ORDER)
+                place(rpr, el, RPR_ORDER)
         fonts = rpr.find(w("rFonts"))
         if fonts is not None and fonts.get(w("cs")) is None and fonts.get(w("ascii")):
             fonts.set(w("cs"), fonts.get(w("ascii")))
@@ -295,7 +206,7 @@ def _direct_run(rpr, tgt: str) -> None:
             if src is not None and rpr.find(w(latin)) is None:
                 el = copy.deepcopy(src)
                 el.tag = w(latin)
-                _place(rpr, el, RPR_ORDER)
+                place(rpr, el, RPR_ORDER)
         fonts = rpr.find(w("rFonts"))
         if fonts is not None and fonts.get(w("ascii")) is None and fonts.get(w("cs")):
             fonts.set(w("ascii"), fonts.get(w("cs")))
@@ -333,7 +244,7 @@ def char_looks(data: bytes) -> list[list[tuple[str, bytes]]]:
                         f.attrib.pop(w("cs"), None)
                     if not len(rpr) and not rpr.attrib:
                         rpr = None
-                k = _rpr_key(rpr)
+                k = look_key(rpr)
                 for t in r.findall(w("t")):
                     row.extend((c, k) for c in (t.text or ""))
             if row:

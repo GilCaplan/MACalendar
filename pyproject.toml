@@ -89,6 +89,10 @@ dev = [
     "ruff==0.17.3",
     "pytest-mock",
     "pytest-cov",
+    # Translate tab tests build real .pptx/.xlsx fixtures with these (MIT); the
+    # app itself rewrites the XML and does not import them.
+    "python-pptx>=1.0",
+    "openpyxl>=3.1",
     "spacy>=3.7,<4.0",
     # preshed 3.0.14 (2026-10-25) breaks spaCy 3.8's tokenizer on load:
     # "OverflowError: Python int too large to convert to C ssize_t" in
