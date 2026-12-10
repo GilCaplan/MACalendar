@@ -116,3 +116,113 @@ def test_pdf_made_by_libreoffice_round_trips(tmp_path, direction):
     text = "".join(c for c, _ in chars(res.data))
     wrong = LATIN if tgt == "he" else HEBREW
     assert len(wrong.findall(text)) <= 2, text      # nothing of the source left
+
+
+# ---------------------------------------------------------------- QA phase 1 regressions
+
+def _raw_pdf(content: bytes, mediabox=(0, 0, 400, 300), rotate=0, cropbox=None) -> bytes:
+    """A one-page PDF with a hand-written content stream (Helvetica)."""
+    import io
+
+    import pikepdf
+    pdf = pikepdf.new()
+    font = pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1,
+                              BaseFont=pikepdf.Name.Helvetica)
+    page = pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=list(mediabox),
+                              Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)),
+                              Contents=pdf.make_stream(content))
+    if rotate:
+        page.Rotate = rotate
+    if cropbox:
+        page.CropBox = list(cropbox)
+    pdf.pages.append(pikepdf.Page(page))
+    buf = io.BytesIO()
+    pdf.save(buf)
+    return buf.getvalue()
+
+
+def test_a_block_narrower_than_a_letter_never_fails_the_document():
+    """QA C3: one block too narrow to wrap ('Not enough horizontal space')
+    failed 9 of 16 real PDFs. A lone letter is left as it is; nothing crashes."""
+    content = (b"BT /F1 11 Tf 40 250 Td (A sentence that is long enough to translate here.) Tj ET "
+               b"BT /F1 11 Tf 380 200 Td (x) Tj ET "
+               b"BT /F1 11 Tf 40 150 Td (Another full sentence of words.) Tj ET")
+    res = translate_document(_raw_pdf(content), Pseudo(), src="en", tgt="he")
+    assert res.segments == 2
+    text = "".join(c for c, _ in chars(res.data))
+    assert "x" in text                                   # the lone letter is still there
+
+
+def test_text_drawn_at_1_tf_with_a_scaled_matrix_keeps_its_size():
+    """QA C4: '1 Tf' plus a 12x text matrix read as 1 pt, so every word was its
+    own block and the translation was drawn at 1 pt."""
+    content = (b"BT /F1 1 Tf 12 0 0 12 40 250 Tm (The quick brown fox jumps over the dog.) Tj "
+               b"0 -1.2 Td (It keeps running across the wide field.) Tj ET")
+    from assistant.features.translate.formats.pdf import PdfDoc
+    doc = PdfDoc(_raw_pdf(content))
+    assert len(doc.segments) == 1 and 10 < doc.blocks[0].size < 14
+
+
+def test_a_number_drawn_with_its_label_survives():
+    """QA C5: 'Total amount due      1,234.56' as ONE text operator lost the
+    number with the label."""
+    content = b"BT /F1 11 Tf 40 250 Td (Total amount due                                  1,234.56) Tj ET"
+    res = translate_document(_raw_pdf(content), Pseudo(), src="en", tgt="he")
+    text = "".join(c for c, _ in chars(res.data))
+    assert "1,234.56" in text.replace("\r\n", "")
+
+
+@pytest.mark.parametrize("kind", ["rotate", "crop"])
+def test_rotated_and_cropped_pages_get_the_translation_in_place(kind):
+    """QA C7: /Rotate and a CropBox offset put the overlay in the wrong place."""
+    content = b"BT /F1 14 Tf 120 220 Td (Weekly planning meeting notes) Tj ET"
+    kw = {"rotate": 90} if kind == "rotate" else {"mediabox": (0, 0, 400, 300), "cropbox": (50, 50, 400, 300)}
+    src = _raw_pdf(content, **kw)
+    res = translate_document(src, Pseudo(), src="en", tgt="he")
+    a = [b for c, b in chars(src) if c.strip()]
+    b = [b for c, b in chars(res.data) if c.strip()]
+    assert b, "nothing drawn"
+    # same band of the page, in pdfium's own page coordinates
+    assert abs(min(x[1] for x in a) - min(x[1] for x in b)) < 6
+    assert abs(max(x[2] for x in a) - max(x[2] for x in b)) < 25
+
+
+def test_two_pages_rendering_at_once_do_not_crash(tmp_path):
+    """QA C2: two pdfium calls at once (source and result page together)
+    corrupted the heap and killed the API."""
+    import threading
+
+    from assistant.features.translate.jobs import render_page
+    p = tmp_path / "x.pdf"
+    p.write_bytes(make_pdf())
+    errors = []
+
+    def work():
+        try:
+            for _ in range(15):
+                render_page(p, 0, 300)
+        except Exception as e:                       # noqa: BLE001
+            errors.append(e)
+    ts = [threading.Thread(target=work) for _ in range(4)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert errors == []
+
+
+def test_a_mac_without_liberation_fonts_still_writes(monkeypatch, tmp_path):
+    """QA C9: only Liberation was looked for, so every PDF job failed on a Mac."""
+    import shutil
+
+    from assistant.features.translate.formats import pdf as pdfmod
+    dejavu = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    if not __import__("os").path.exists(dejavu):
+        pytest.skip("no DejaVu to stand in")
+    only = tmp_path / "fonts"
+    only.mkdir()
+    shutil.copy(dejavu, only / "DejaVuSans.ttf")
+    monkeypatch.setattr(pdfmod, "FONT_DIRS", [str(only)])
+    assert pdfmod._font_path("serif", "B") == str(only / "DejaVuSans.ttf")
+    res = translate_document(make_pdf(), Pseudo(), src="en", tgt="he")
+    assert len(HEBREW.findall("".join(c for c, _ in chars(res.data)))) > 30

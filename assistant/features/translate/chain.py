@@ -13,14 +13,12 @@ from dataclasses import dataclass, field
 
 from assistant.features.translate import checks, markup
 from assistant.features.translate.detect import detect_format, detect_language
+from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
 
 OTHER = {"en": "he", "he": "en"}
 LANG_NAME = {"en": "English", "he": "Hebrew"}
 
-
-class TranslateError(Exception):
-    """A sentence for the user: why this document cannot be translated as asked."""
 
 
 @dataclass

@@ -254,12 +254,20 @@ def render_page(pdf_path: pathlib.Path, page: int, width: int = 900) -> tuple[by
     import io
 
     import pypdfium2 as pdfium
-    doc = pdfium.PdfDocument(str(pdf_path))
-    n = len(doc)
-    if not 0 <= page < n:
-        raise JobError(f"There is no page {page + 1}; the document has {n}.")
-    pg = doc[page]
-    img = pg.render(scale=width / pg.get_width()).to_pil()
+
+    from assistant.features.translate.formats.pdf import PDFIUM_LOCK
+    with PDFIUM_LOCK:                       # pdfium is not thread-safe (QA C2)
+        try:
+            doc = pdfium.PdfDocument(str(pdf_path))
+        except pdfium.PdfiumError as e:
+            raise JobError("This PDF cannot be opened (is it password-protected?).") from e
+        n = len(doc)
+        if not 0 <= page < n:
+            doc.close()
+            raise JobError(f"There is no page {page + 1}; the document has {n}.")
+        pg = doc[page]
+        img = pg.render(scale=width / pg.get_width()).to_pil()
+        doc.close()
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue(), n

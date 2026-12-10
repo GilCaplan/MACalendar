@@ -27,24 +27,51 @@ from __future__ import annotations
 
 import ctypes
 import io
+import math
 import os
 import re
 import statistics
+import threading
 from dataclasses import dataclass, field
 
 from assistant.features.translate import markup
 from assistant.features.translate.detect import HEBREW, LATIN
+from assistant.features.translate.errors import TranslateError
+
+# pdfium is not thread-safe: two pages rendering at once (the panel asks for
+# the source and the result page together) corrupted the heap and killed the
+# API (QA C2). Every pdfium call in this feature holds this lock.
+PDFIUM_LOCK = threading.RLock()
 
 FONT_DIRS = [os.environ.get("TRANSLATE_FONT_DIR", ""),
              "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/liberation",
-             "/Library/Fonts", os.path.expanduser("~/Library/Fonts")]
+             "/usr/share/fonts/truetype/liberation2", "/usr/share/fonts/truetype/dejavu",
+             "/usr/share/fonts/truetype/msttcorefonts",
+             "/System/Library/Fonts/Supplemental", "/Library/Fonts",
+             os.path.expanduser("~/Library/Fonts"), "C:/Windows/Fonts"]
+# Each family: candidate files per style, best first. Liberation is metric-
+# compatible with Arial/Times/Courier and has Hebrew; a Mac has Arial, Times New
+# Roman and Courier New (all with Hebrew) instead; DejaVu is the last resort.
+# Without a fallback every PDF job failed on a Mac (QA C9).
 FAMILY_FILES = {
-    "sans": {"": "LiberationSans-Regular.ttf", "B": "LiberationSans-Bold.ttf",
-             "I": "LiberationSans-Italic.ttf", "BI": "LiberationSans-BoldItalic.ttf"},
-    "serif": {"": "LiberationSerif-Regular.ttf", "B": "LiberationSerif-Bold.ttf",
-              "I": "LiberationSerif-Italic.ttf", "BI": "LiberationSerif-BoldItalic.ttf"},
-    "mono": {"": "LiberationMono-Regular.ttf", "B": "LiberationMono-Bold.ttf",
-             "I": "LiberationMono-Italic.ttf", "BI": "LiberationMono-BoldItalic.ttf"},
+    "sans": {"": ["LiberationSans-Regular.ttf", "Arial.ttf", "arial.ttf", "DejaVuSans.ttf"],
+             "B": ["LiberationSans-Bold.ttf", "Arial Bold.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
+             "I": ["LiberationSans-Italic.ttf", "Arial Italic.ttf", "ariali.ttf", "DejaVuSans-Oblique.ttf"],
+             "BI": ["LiberationSans-BoldItalic.ttf", "Arial Bold Italic.ttf", "arialbi.ttf",
+                    "DejaVuSans-BoldOblique.ttf"]},
+    "serif": {"": ["LiberationSerif-Regular.ttf", "Times New Roman.ttf", "times.ttf", "DejaVuSerif.ttf"],
+              "B": ["LiberationSerif-Bold.ttf", "Times New Roman Bold.ttf", "timesbd.ttf",
+                    "DejaVuSerif-Bold.ttf"],
+              "I": ["LiberationSerif-Italic.ttf", "Times New Roman Italic.ttf", "timesi.ttf",
+                    "DejaVuSerif-Italic.ttf"],
+              "BI": ["LiberationSerif-BoldItalic.ttf", "Times New Roman Bold Italic.ttf", "timesbi.ttf",
+                     "DejaVuSerif-BoldItalic.ttf"]},
+    "mono": {"": ["LiberationMono-Regular.ttf", "Courier New.ttf", "cour.ttf", "DejaVuSansMono.ttf"],
+             "B": ["LiberationMono-Bold.ttf", "Courier New Bold.ttf", "courbd.ttf", "DejaVuSansMono-Bold.ttf"],
+             "I": ["LiberationMono-Italic.ttf", "Courier New Italic.ttf", "couri.ttf",
+                   "DejaVuSansMono-Oblique.ttf"],
+             "BI": ["LiberationMono-BoldItalic.ttf", "Courier New Bold Italic.ttf", "courbi.ttf",
+                    "DejaVuSansMono-BoldOblique.ttf"]},
 }
 MIN_SCALE = 0.6
 
@@ -132,11 +159,33 @@ def read_chars(page) -> list[Char]:
                                   ctypes.byref(b), ctypes.byref(a))
         raw.FPDFText_GetCharOrigin(tp.raw, i, ctypes.byref(ox), ctypes.byref(oy))
         size = raw.FPDFText_GetFontSize(tp.raw, i)
-        out.append(Char(c, tp.get_charbox(i), ox.value, oy.value, size, name,
+        box = tp.get_charbox(i)
+        size = _drawn_size(raw, tp, i, size, box, c)
+        out.append(Char(c, box, ox.value, oy.value, size, name,
                         bool(re.search(r"bold|black|heavy|semibold", name, re.I)) or weight >= 600,
                         bool(re.search(r"italic|oblique", name, re.I)) or bool(flags.value & (1 << 6)),
                         (r.value, g.value, b.value)))
     return out
+
+
+def _drawn_size(raw, tp, i, size: float, box, c: str) -> float:
+    """The size the character is DRAWN at. pdfium reports the `Tf` size; a
+    producer that writes `1 Tf` and scales with the text matrix (IRS forms,
+    Hebrew government PDFs) gave 1.0 for every character, so each word became
+    its own block and the translation was drawn at about 1 pt (QA C4). The
+    matrix's vertical scale is applied when the glyph's own height agrees."""
+    m = raw.FS_MATRIX()
+    if not raw.FPDFText_GetMatrix(tp.raw, i, ctypes.byref(m)):
+        return size
+    scale = math.hypot(m.c, m.d)
+    if scale <= 0 or abs(scale - 1) < 0.05:
+        return size
+    scaled = size * scale
+    h = box[3] - box[1]
+    if h > 0 and c.isalnum():
+        # a letter's ink is ~0.5-0.8 of the em: pick the reading it fits
+        return scaled if abs(h / scaled - 0.65) < abs(h / max(size, 0.01) - 0.65) else size
+    return scaled if size <= 2 else size
 
 
 def group_lines(chars: list) -> list[Line]:
@@ -192,6 +241,15 @@ def _full_lines(lines: list[Line]) -> list[bool]:
     return out
 
 
+LIST_MARK = re.compile(r"^\s*(\d+(\.\d+)*[.)]?\s|\(?[a-zא-ת][.)]\s|[•●▪◦\-–]\s)")
+
+
+def _starts_item(ln: Line) -> bool:
+    """A numbered or bulleted line opens a new block: "1.1 …" then "1.2 …"
+    merged into one paragraph otherwise (QA C8)."""
+    return bool(LIST_MARK.match("".join(c.c for c in _logical(ln))))
+
+
 def group_blocks(lines: list[Line], page_no: int) -> list[Block]:
     blocks: list[Block] = []
     full = _full_lines(lines)
@@ -199,7 +257,7 @@ def group_blocks(lines: list[Line], page_no: int) -> list[Block]:
     for i, ln in enumerate(lines):
         size = statistics.median(c.size for c in ln.chars if c.c.strip())
         lb = ln.box
-        if blocks and prev_i is not None and full[prev_i]:
+        if blocks and prev_i is not None and full[prev_i] and not _starts_item(ln):
             bk = blocks[-1]
             prev = bk.lines[-1]
             pb = prev.box
@@ -337,13 +395,14 @@ def _mul(m, n):
             e * A + f * C + E, e * B + f * D + F)
 
 
-def strip_text(pdf, page_index: int, boxes: list[tuple], pad: float) -> int:
+def strip_text(pdf, page_index: int, boxes: list[tuple], pad: float | list[float]) -> int:
     """Drop the text-showing operators on one page whose start point falls in
     one of `boxes` (page space, padded), including inside form XObjects the
     page draws (a form is copied before it is changed, so another page that
     shares it keeps its text). Returns how many operators were dropped."""
     page = pdf.pages[page_index]
-    new_ops, dropped = _filter(pdf, page.obj, (1, 0, 0, 1, 0, 0), boxes, pad, depth=0)
+    pads = pad if isinstance(pad, list) else [pad] * len(boxes)
+    new_ops, dropped = _filter(pdf, page.obj, (1, 0, 0, 1, 0, 0), list(zip(boxes, pads)), 0, depth=0)
     import pikepdf
     page.Contents = pdf.make_stream(pikepdf.unparse_content_stream(new_ops))
     return dropped
@@ -363,7 +422,7 @@ def _filter(pdf, holder, ctm0, boxes, pad, depth):
 
     def inside():
         x, y = _mul(tm, ctm)[4:6]
-        return any(b[0] - pad <= x <= b[2] + pad and b[1] - pad <= y <= b[3] + pad for b in boxes)
+        return any(b[0] - p <= x <= b[2] + p and b[1] - p <= y <= b[3] + p for b, p in boxes)
 
     src = holder if isinstance(holder, pikepdf.Stream) else pikepdf.Page(holder)
     for operands, op in pikepdf.parse_content_stream(src):
@@ -421,10 +480,14 @@ def _filter(pdf, holder, ctm0, boxes, pad, depth):
 # ------------------------------------------------------------------ write
 
 def _font_path(family: str, style: str) -> str | None:
-    name = FAMILY_FILES[family].get(style) or FAMILY_FILES[family][""]
-    for d in FONT_DIRS:
-        if d and os.path.exists(os.path.join(d, name)):
-            return os.path.join(d, name)
+    for name in FAMILY_FILES[family].get(style) or FAMILY_FILES[family][""]:
+        for d in FONT_DIRS:
+            if d and os.path.exists(os.path.join(d, name)):
+                return os.path.join(d, name)
+    if style:
+        return _font_path(family, "")          # no bold file: regular beats nothing
+    if family != "sans":
+        return _font_path("sans", "")
     return None
 
 
@@ -448,26 +511,45 @@ def _md(marked: str, spans: dict) -> tuple[str, bool]:
     return "".join(out), True
 
 
+PUA = re.compile(r"[\ue000-\uf8ff]")
+
+
 class PdfDoc:
     def __init__(self, data: bytes):
         import pypdfium2 as pdfium
         self.data = data
-        self.doc = pdfium.PdfDocument(data)
         self.blocks: list[Block] = []
         self.segments: list[str] = []
         self.notes: list[str] = []
-        for i in range(len(self.doc)):
-            page = self.doc[i]
-            chars = read_chars(page)
-            if not any(chars):
-                self.notes.append(f"page {i + 1}: no text layer (scanned?) — not translated")
-                continue
-            for bk in group_blocks(group_lines(chars), i):
-                seg = block_segment(bk)
-                if re.search(r"[^\W\d_]", markup.plain(seg)):
-                    self.blocks.append(bk)
-                    self.segments.append(seg)
+        self.kept: dict[int, list[Line]] = {}          # lines left as they are, per page
+        self.boxes: dict[int, list[tuple]] = {}        # every line's box, per page (room to grow)
+        with PDFIUM_LOCK:
+            try:
+                doc = pdfium.PdfDocument(data)
+            except pdfium.PdfiumError as e:
+                raise TranslateError("This PDF cannot be opened: it may be password-protected "
+                                     "or damaged. Remove the password and try again.") from e
+            self.page_count = len(doc)
+            for i in range(self.page_count):
+                page = doc[i]
+                chars = read_chars(page)
+                if not any(chars):
+                    self.notes.append(f"page {i + 1}: no text layer (scanned?) — not translated")
+                    continue
+                lines = group_lines(chars)
+                self.boxes[i] = [ln.box for ln in lines]
+                for bk in group_blocks(lines, i):
+                    seg = block_segment(bk)
+                    letters = re.findall(r"[^\W\d_]", markup.plain(seg))
+                    tiny = len(letters) <= 2 and (bk.box[2] - bk.box[0]) < 2.5 * bk.size
+                    if letters and not tiny:
+                        self.blocks.append(bk)
+                        self.segments.append(seg)
+                    else:                          # numbers, bullets, a lone math letter
+                        self.kept.setdefault(i, []).extend(bk.lines)
+            doc.close()
 
+    # ------------------------------------------------------------ rebuild
     def rebuild(self, translations: list[str], tgt: str) -> bytes:
         import pikepdf
         from fpdf import FPDF
@@ -475,37 +557,139 @@ class PdfDoc:
         by_page: dict[int, list[tuple[Block, str]]] = {}
         for bk, t in zip(self.blocks, translations):
             by_page.setdefault(bk.page, []).append((bk, t))
-        for pno, items in by_page.items():
-            pad = min(bk.size for bk, _ in items) * 0.4
-            strip_text(pdf, pno, [bk.box for bk, _ in items], pad)
 
+        # 1. remove the old text; each block padded by its OWN size (one page-wide
+        #    pad, set by the smallest footer, left justified lines behind: QA C6)
+        for pno, items in by_page.items():
+            strip_text(pdf, pno, [bk.box for bk, _ in items], [bk.size * 0.8 for bk, _ in items])
+        left = self._left_behind(pdf, by_page)
+        for pno, bks in left.items():                     # second pass, wider, where it showed
+            strip_text(pdf, pno, [bk.box for bk in bks], [bk.size * 2.5 for bk in bks])
+        for pno, bks in self._left_behind(pdf, {p: [(b, "") for b in v] for p, v in left.items()}).items():
+            self.notes.append(f"page {pno + 1}: {len(bks)} block(s) of the original text could "
+                              "not be removed and show under the translation")
+        lost = self._lost_kept(pdf)
+
+        # 2. draw, on a page the size of the MediaBox (a CropBox or /Rotate put the
+        #    overlay in the wrong place when sized from the visible page: QA C7)
         over = FPDF(unit="pt")
         over.set_auto_page_break(False)
         over.set_margins(0, 0, 0)
-        loaded = set()
-        for pno in range(len(self.doc)):
-            w, h = self.doc[pno].get_size()
-            over.add_page(format=(w, h))
+        over.c_margin = 0
+        loaded: set = set()
+        boxes = {}
+        for pno in range(self.page_count):
+            mb = [float(v) for v in pdf.pages[pno].mediabox]
+            boxes[pno] = mb
+            over.add_page(format=(mb[2] - mb[0], mb[3] - mb[1]))
             for bk, t in by_page.get(pno, []):
-                self._draw(over, bk, t, tgt, h, loaded)
+                self._draw(over, bk, t, tgt, mb, loaded)
+            for ln in lost.get(pno, []):
+                self._redraw(over, ln, mb, loaded)
         over_pdf = pikepdf.open(io.BytesIO(bytes(over.output())))
-        for pno in by_page:
-            pdf.pages[pno].add_overlay(over_pdf.pages[pno])
+        for pno in set(by_page) | set(lost):
+            # Placed by hand, in the page's own unrotated space: pikepdf's
+            # add_overlay turns an overlay to match /Rotate, but this one is
+            # already drawn in user space, so a rotated page got it turned twice.
+            page = pdf.pages[pno]
+            form = pdf.copy_foreign(over_pdf.pages[pno].as_form_xobject())
+            name = page.add_resource(form, pikepdf.Name.XObject, prefix="Tr")
+            x, y = boxes[pno][0], boxes[pno][1]
+            page.contents_add(pdf.make_stream(b"q\n"), prepend=True)      # the page's state stays its own
+            page.contents_add(pdf.make_stream(f"\nQ q 1 0 0 1 {x:g} {y:g} cm {name} Do Q\n".encode()))
         buf = io.BytesIO()
         pdf.save(buf)
         return buf.getvalue()
 
+    def _reopen(self, pdf):
+        import pypdfium2 as pdfium
+        buf = io.BytesIO()
+        pdf.save(buf)
+        return pdfium.PdfDocument(buf.getvalue())
+
+    def _left_behind(self, pdf, by_page) -> dict[int, list[Block]]:
+        """Blocks whose box still holds letters once the text was removed."""
+        out: dict[int, list[Block]] = {}
+        if not by_page:
+            return out
+        with PDFIUM_LOCK:
+            doc = self._reopen(pdf)
+            for pno, items in by_page.items():
+                tp = doc[pno].get_textpage()
+                for bk, _ in items:
+                    x0, y0, x1, y1 = bk.box
+                    if re.search(r"[^\W\d_]", tp.get_text_bounded(x0, y0, x1, y1)):
+                        out.setdefault(pno, []).append(bk)
+            doc.close()
+        return out
+
+    def _lost_kept(self, pdf) -> dict[int, list[Line]]:
+        """Lines we keep as they are (numbers, bullets) whose text went with an
+        operator we removed — "Total due      1,234.56" drawn as one string lost
+        its number (QA C5). They are drawn again."""
+        out: dict[int, list[Line]] = {}
+        if not self.kept:
+            return out
+        with PDFIUM_LOCK:
+            doc = self._reopen(pdf)
+            for pno, lines in self.kept.items():
+                tp = doc[pno].get_textpage()
+                for ln in lines:
+                    x0, y0, x1, y1 = ln.box
+                    if not tp.get_text_bounded(x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5).strip():
+                        out.setdefault(pno, []).append(ln)
+            doc.close()
+        return out
+
     def verify(self, data: bytes, tgt: str) -> list[str]:
         return verify(data, self, tgt)
 
-    def _draw(self, over, bk: Block, marked: str, tgt: str, page_h: float, loaded: set) -> None:
+    # ------------------------------------------------------------ drawing
+    def _fonts(self, over, family: str, loaded: set) -> None:
         for style in ("", "B", "I", "BI"):
-            key = (bk.family, style)
+            key = (family, style)
             if key not in loaded:
-                path = _font_path(bk.family, style)
-                if path:
-                    over.add_font(f"T{bk.family}", style, path)
-                    loaded.add(key)
+                path = _font_path(family, style)
+                if path is None:
+                    raise TranslateError("No font with Hebrew letters was found on the main "
+                                         "computer, so PDF translations cannot be written. "
+                                         "Install the Liberation fonts (or Arial).")
+                over.add_font(f"T{family}", style, path)
+                loaded.add(key)
+
+    def _room(self, bk: Block, align: str) -> tuple[float, float]:
+        """Where a ONE-line block is drawn. Its box is only as wide as its
+        source words, so a longer translation was squeezed to 60% (QA C8);
+        and when the alignment flips with the language, a line that hugged
+        the right edge in Hebrew started mid-page in English. So the line may
+        widen to the nearest text on its own line height (or the page's text
+        edge), on the side the text now grows from."""
+        x0, y0, x1, y1 = bk.box
+        boxes = self.boxes.get(bk.page, [])
+        if len(bk.lines) != 1 or not boxes:
+            return x0, x1
+        page_l, page_r = min(b[0] for b in boxes), max(b[2] for b in boxes)
+        own = bk.lines[0].box
+        same_band = [b for b in boxes if b[1] < y1 and b[3] > y0 and b != own]
+        lefts = [b[2] for b in same_band if b[2] <= x0 + 1]
+        rights = [b[0] for b in same_band if b[0] >= x1 - 1]
+        lo = max(lefts + [page_l]) + (bk.size if lefts else 0)
+        hi = min(rights + [page_r]) - (bk.size if rights else 0)
+        lo, hi = min(lo, x0), max(hi, x1)
+        flipped = bk.align in ("L", "R") and align != bk.align
+        # Grow on ONE side only, so two cells side by side never grow into each
+        # other: kept alignment grows away from its anchor; a flipped one moves
+        # its anchor to the free edge and keeps its other edge.
+        if align == "R":
+            return (x0, hi) if flipped else (lo, x1)
+        if align == "L":
+            return (lo, x1) if flipped else (x0, hi)
+        grow = max(0.0, min(x0 - lo, hi - x1))
+        return x0 - grow, x1 + grow
+
+    def _draw(self, over, bk: Block, marked: str, tgt: str, mb: list, loaded: set) -> None:
+        from fpdf.errors import FPDFException
+        self._fonts(over, bk.family, loaded)
         over.set_text_shaping(True)
         text, rich = _md(marked, bk.spans)
         align = bk.align
@@ -513,45 +697,70 @@ class PdfDoc:
             align = "R"
         elif tgt == "en" and align == "R":
             align = "L"
-        x0, y0, x1, y1 = bk.box
+        x0, x1 = self._room(bk, align)
+        y0, y1 = bk.box[1], bk.box[3]
         width = (x1 - x0) + 2
         height = (y1 - y0) + bk.size * 0.35
         ratio = bk.pitch / bk.size if bk.size else 1.2
         r, g, b = bk.color
         over.set_text_color(r, g, b)
+        left, top = x0 - 1 - mb[0], mb[3] - y1 - (bk.pitch - bk.size) * 0.3
         size = bk.size
-        while True:
-            over.set_font(f"T{bk.family}", bk.style, size)
-            need = over.multi_cell(width, size * ratio, text, align=align, markdown=rich,
-                                   dry_run=True, output="HEIGHT", padding=0)
-            if need <= height + 0.5 or size <= bk.size * MIN_SCALE:
-                break
-            size = max(bk.size * MIN_SCALE, size - 0.25)
-        bk.fit = (size / bk.size, need <= height + 0.5)
-        top = page_h - y1 - (bk.pitch - bk.size) * 0.3
-        over.set_xy(x0 - 1, top)
-        over.multi_cell(width, size * ratio, text, align=align, markdown=rich, padding=0)
+        try:
+            while True:
+                over.set_font(f"T{bk.family}", bk.style, size)
+                need = over.multi_cell(width, size * ratio, text, align=align, markdown=rich,
+                                       dry_run=True, output="HEIGHT", padding=0)
+                if need <= height + 0.5 or size <= bk.size * MIN_SCALE:
+                    break
+                size = max(bk.size * MIN_SCALE, size - 0.25)
+            bk.fit = (size / bk.size, need <= height + 0.5)
+            over.set_xy(left, top)
+            over.multi_cell(width, size * ratio, text, align=align, markdown=rich, padding=0)
+        except FPDFException:
+            # a box narrower than one letter cannot wrap at all: one line,
+            # never a crash (QA C3 — one such block failed 9 of 16 PDFs)
+            plain = markup.plain(marked)
+            over.set_font(f"T{bk.family}", bk.style, bk.size * MIN_SCALE)
+            w = over.get_string_width(plain) + 1
+            over.set_xy(left if align != "R" else left + width - w, top)
+            over.cell(w, bk.size, plain)
+            bk.fit = (MIN_SCALE, False)
+
+    def _redraw(self, over, ln: Line, mb: list, loaded: set) -> None:
+        """A kept line drawn again exactly as it was (visual order, no shaping)."""
+        chars = [c for c in ln.chars if c.c.strip()]
+        if not chars:
+            return
+        family = _family(chars[0].font)
+        self._fonts(over, family, loaded)
+        over.set_text_shaping(False)
+        style = ("B" if chars[0].bold else "") + ("I" if chars[0].italic else "")
+        over.set_font(f"T{family}", style, statistics.median(c.size for c in chars))
+        over.set_text_color(*chars[0].color)
+        for c in chars:                                   # each glyph at its own place
+            glyph = "•" if PUA.match(c.c) else c.c
+            try:
+                over.text(c.box[0] - mb[0], mb[3] - c.y, glyph)
+            except Exception:                             # noqa: BLE001 — a glyph the font lacks
+                continue
 
 
 def verify(data: bytes, doc: PdfDoc, tgt: str) -> list[str]:
-    """Read the written PDF back: same page count, the target language in each
-    translated block, no source text left under it, every block fitted."""
+    """Read the written PDF back: same page count, every block fitted, and the
+    original text gone from each translated block (a residue check runs on the
+    page before the translation is drawn, in `rebuild`, and adds its notes)."""
     import pypdfium2 as pdfium
     out = list(doc.notes)
-    res = pdfium.PdfDocument(data)
-    if len(res) != len(doc.doc):
-        out.append(f"page count {len(doc.doc)} -> {len(res)}")
-    src_script = LATIN if tgt == "he" else HEBREW
+    with PDFIUM_LOCK:
+        res = pdfium.PdfDocument(data)
+        if len(res) != doc.page_count:
+            out.append(f"page count {doc.page_count} -> {len(res)}")
+        res.close()
+    unfit = {}
     for bk in doc.blocks:
         if hasattr(bk, "fit") and not bk.fit[1]:
-            out.append(f"page {bk.page + 1}: a block did not fit at {int(MIN_SCALE * 100)}% size")
-        tp = res[bk.page].get_textpage()
-        x0, y0, x1, y1 = bk.box
-        text = tp.get_text_bounded(x0, y0, x1, y1)
-        letters = HEBREW.findall(text) + LATIN.findall(text)
-        if letters:
-            left = len(src_script.findall(text)) / len(letters)
-            if left > 0.5:
-                out.append(f"page {bk.page + 1}: source text still visible in a block "
-                           f"({int(left * 100)}% {'Latin' if tgt == 'he' else 'Hebrew'} letters)")
+            unfit[bk.page] = unfit.get(bk.page, 0) + 1
+    for pno, n in sorted(unfit.items()):
+        out.append(f"page {pno + 1}: {n} block(s) did not fit and were drawn smaller or on one line")
     return out
