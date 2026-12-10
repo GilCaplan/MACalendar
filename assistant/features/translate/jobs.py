@@ -41,8 +41,8 @@ MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for eve
 _UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?, done=?, total=?,"
                " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?"
                " WHERE id=?")
-_MIGRATIONS = ("ALTER TABLE jobs ADD COLUMN edits INTEGER DEFAULT 0",
-               "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0")
+_ADD_EDITS = "ALTER TABLE jobs ADD COLUMN edits INTEGER DEFAULT 0"
+_ADD_ATTEMPTS = "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0"
 
 
 def valid_id(jid) -> bool:
@@ -74,9 +74,10 @@ class JobStore:
                     edited INTEGER DEFAULT 0, PRIMARY KEY (job, i));
             """)
             have = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
-            for stmt in _MIGRATIONS:
-                if stmt.split()[5] not in have:
-                    db.execute(stmt)
+            if "edits" not in have:
+                db.execute(_ADD_EDITS)
+            if "attempts" not in have:
+                db.execute(_ADD_ATTEMPTS)
 
     def _db(self):
         db = sqlite3.connect(str(self.path), timeout=30)
