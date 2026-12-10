@@ -27,6 +27,7 @@ class Result:
     segments: int
     unique: int
     flagged: list[dict] = field(default_factory=list)   # {"i", "source", "target", "problems", "fix"}
+    notes: list[str] = field(default_factory=list)      # what the output check found (pdf: fit, leftovers)
 
 
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
@@ -73,4 +74,5 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                         "target": markup.plain(done[s]), "problems": probs, "fix": fix})
 
     out = doc.rebuild([done[s] for s in segs], tgt)
-    return Result(out, fmt, src, tgt, len(segs), len(unique), flagged)
+    notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
+    return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes)

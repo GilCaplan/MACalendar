@@ -13,6 +13,9 @@ def open_document(fmt: str, data: bytes):
     if fmt == "xlsx":
         from assistant.features.translate.formats.xlsx import XlsxDoc
         return XlsxDoc(data)
+    if fmt == "pdf":
+        from assistant.features.translate.formats.pdf import PdfDoc
+        return PdfDoc(data)
     if fmt == "txt":
         from assistant.features.translate.formats.text import TextDoc
         return TextDoc(data)
