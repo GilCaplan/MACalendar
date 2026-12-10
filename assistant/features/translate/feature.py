@@ -6,12 +6,14 @@ from assistant.features.base import Feature
 
 
 class TranslateFeature(Feature):
-    """TODO: one line on what this tab is for."""
+    """Translate a document between English and Hebrew and get the same document
+    back: PDF, Word, PowerPoint, Excel or text, the layout kept, Hebrew right to
+    left. Everything runs on the main computer's own models."""
 
     name = "translate"
     label = "Translate"
     icon = "character.book.closed"
-    mac_icon = "list"
+    mac_icon = "translate"
     order = 55
     pinned = False
     default_visible = True

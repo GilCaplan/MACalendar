@@ -91,7 +91,10 @@ struct TranslateView: View {
                 }
                 .swipeActions {
                     Button(role: .destructive) {
-                        Task { try? await api.deleteTranslation(job.id); await refresh() }
+                        Task {
+                            do { try await api.deleteTranslation(job.id) } catch { message = translateMessage(error) }
+                            await refresh()
+                        }
                     } label: { Label("Delete", systemImage: "trash") }
                 }
             }
@@ -113,7 +116,7 @@ struct TranslateView: View {
             message = ""
             await refresh()
         } catch {
-            message = "Couldn't send it: \(error.localizedDescription)"
+            message = "Couldn't send it: \(translateMessage(error))"
         }
     }
 
@@ -167,7 +170,7 @@ struct TranslateView: View {
             translated = try await api.translateText(input, src: d.src, tgt: d.tgt).translation
             message = ""
         } catch {
-            message = "Couldn't translate: \(error.localizedDescription)"
+            message = "Couldn't translate: \(translateMessage(error))"
         }
     }
 
@@ -183,19 +186,28 @@ struct TranslateView: View {
 }
 
 /// One translation: the source and translated page, page by page; share the
-/// file; every sentence with its translation, and a correction rebuilds the file.
+/// file; every sentence with its translation, and a correction rebuilds the
+/// file. It follows the job while it runs (it held a snapshot and never knew
+/// the job had finished), opens on the original until the translation exists,
+/// and stops Next at the last page.
 struct TranslateJobView: View {
     @EnvironmentObject var api: APIClient
-    let job: TranslateJob
 
-    @State private var side = "result"
+    @State private var job: TranslateJob
+    @State private var side = "source"
     @State private var page = 0
+    @State private var atLastPage = false
     @State private var image: UIImage?
     @State private var segments: [TranslateSegment] = []
     @State private var shareURL: URL?
     @State private var editing: TranslateSegment?
     @State private var draft = ""
     @State private var message = ""
+
+    init(job: TranslateJob) {
+        _job = State(initialValue: job)
+        _side = State(initialValue: job.status == "done" ? "result" : "source")
+    }
 
     var body: some View {
         List {
@@ -205,9 +217,12 @@ struct TranslateJobView: View {
                     Text("Translation").tag("result")
                 }
                 .pickerStyle(.segmented)
+                .disabled(job.status != "done")
                 Group {
                     if let image {
                         Image(uiImage: image).resizable().scaledToFit()
+                    } else if job.busy && side == "result" {
+                        ProgressView(value: job.progress).frame(maxWidth: .infinity, minHeight: 200)
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                     }
@@ -219,8 +234,17 @@ struct TranslateJobView: View {
                     Text("page \(page + 1)").font(.caption)
                     Spacer()
                     Button { page += 1 } label: { Image(systemName: "chevron.right") }
+                        .disabled(atLastPage)
                 }
                 .buttonStyle(.borderless)
+            }
+            if job.busy {
+                Section {
+                    ProgressView(value: job.progress) { Text("Translating…").font(.caption) }
+                }
+            }
+            if job.status == "failed" {
+                Text(job.error).font(.footnote).foregroundStyle(.red)
             }
             if let shareURL {
                 ShareLink(item: shareURL) { Label("Share the translation", systemImage: "square.and.arrow.up") }
@@ -253,8 +277,9 @@ struct TranslateJobView: View {
         }
         .navigationTitle(job.name)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(side)-\(page)") { await loadPage() }
-        .task { await loadRest() }
+        .task(id: "\(side)-\(page)-\(job.status)") { await loadPage() }
+        .task(id: job.status) { await loadRest() }
+        .task { await follow() }
         .sheet(item: $editing) { s in
             NavigationStack {
                 Form {
@@ -280,31 +305,48 @@ struct TranslateJobView: View {
         }
     }
 
+    /// Re-read the job every 2 s while it is queued or running.
+    private func follow() async {
+        while !Task.isCancelled {
+            if job.busy, let now = try? await api.translateJob(job.id) {
+                if now.status == "done" && job.status != "done" { side = "result" }
+                job = now
+            }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+
     private func loadPage() async {
         image = nil
+        if side == "result" && job.status != "done" { return }
         do {
             let data = try await api.translatePage(job.id, page: page, side: side)
             image = UIImage(data: data)
         } catch {
-            if page > 0 { page -= 1 } else { message = error.localizedDescription }
+            if page > 0 {                       // past the last page: step back and stop there
+                atLastPage = true
+                page -= 1
+            } else {
+                message = translateMessage(error)
+            }
         }
     }
 
     private func loadRest() async {
+        guard job.status == "done" else { return }
+        if message.hasPrefix("Rebuilding") { message = "" }
         segments = (try? await api.translateSegments(job.id)) ?? []
-        if job.status == "done" { shareURL = try? await api.translateResult(job) }
+        shareURL = try? await api.translateResult(job)
     }
 
     private func correct(_ s: TranslateSegment, _ text: String) async {
         do {
             try await api.correctTranslation(job.id, index: s.i, text: text)
             message = "Rebuilding the document with your correction…"
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            await loadRest()
-            await loadPage()
-            message = ""
+            // follow() sees the job run and finish; loadRest/loadPage rerun on "done"
+            if let now = try? await api.translateJob(job.id) { job = now }
         } catch {
-            message = error.localizedDescription
+            message = translateMessage(error)
         }
     }
 }

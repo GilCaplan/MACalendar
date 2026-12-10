@@ -76,9 +76,10 @@ extension APIClient {
     func startTranslation(filename: String, data: Data, src: String, tgt: String,
                           out: String) async throws -> TranslateJob {
         struct R: Decodable { let job: TranslateJob }
+        // a 50 MB file over a phone link needs more than the default minute
         let reply = try await uploadFile("/translate/jobs", filename: filename, data: data,
                                          mime: "application/octet-stream",
-                                         fields: ["src": src, "tgt": tgt, "out": out])
+                                         fields: ["src": src, "tgt": tgt, "out": out], timeout: 300)
         return try JSONDecoder().decode(R.self, from: reply).job
     }
 
@@ -96,4 +97,20 @@ extension APIClient {
     func deleteTranslation(_ id: String) async throws {
         try await mutate("/translate/jobs/\(id)", method: "DELETE")
     }
+
+    /// One job's current state (nil when it is gone).
+    func translateJob(_ id: String) async throws -> TranslateJob? {
+        try await translateJobs().first { $0.id == id }
+    }
+}
+
+/// The sentence a server error carries (`{"error": "..."}`), not its raw JSON.
+func translateMessage(_ error: Error) -> String {
+    if case APIError.serverError(let body) = error,
+       let data = body.data(using: .utf8),
+       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       let msg = obj["error"] as? String {
+        return msg
+    }
+    return error.localizedDescription
 }

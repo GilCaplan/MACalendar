@@ -144,3 +144,21 @@ def test_correcting_a_sentence_sends_it(qapp, tmp_path):
     _settle(qapp, lambda: v.table.rowCount() == 2)
     v.table.item(1, 1).setText("נתראה בעשר")                   # what committing an edit does
     _settle(qapp, lambda: ("edit", 1, "נתראה בעשר") in fake.calls)
+
+
+def test_switching_to_another_job_never_leaves_its_sentences_editable(qapp):
+    """QA C21: after picking a failed job, the previous job's sentences stayed
+    on screen and an edit there was sent to the NEW job with the old index."""
+    fake = FakeClient()
+    failed = dict(fake.job, id="j2", name="broken.pdf", status="failed", error="It failed.")
+    fake.jobs = lambda: [fake.job, failed]
+    v = TranslateView(client=fake)
+    v.resize(1000, 700)
+    v.show()
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.table.rowCount() == 2)
+    v.job_list.setCurrentRow(1)                                # pick the failed job
+    _settle(qapp, lambda: v.table.rowCount() == 0)
+    assert "It failed." in v.dst_img.image.text()
+    assert not any(c[0] == "edit" for c in fake.calls)

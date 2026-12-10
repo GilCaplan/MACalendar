@@ -168,13 +168,13 @@ extension APIClient {
     /// the Settings switch, the offline breaker, the key and the session.
     /// Shared with Translate (`TranslateAPI.swift`).
     func uploadFile(_ path: String, filename: String, data: Data, mime: String,
-                            fields: [String: String]) async throws -> Data {
+                    fields: [String: String], timeout: TimeInterval = 60) async throws -> Data {
         guard !base.isEmpty, let url = URL(string: base + path) else { throw APIError.badURL }
         guard settings.serverEnabled else {
             throw APIError.offline("working offline — the server is switched off in Settings")
         }
         if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
-        var req = URLRequest(url: url, timeoutInterval: 60)
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         authorize(&req)
         let boundary = UUID().uuidString

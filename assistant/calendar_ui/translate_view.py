@@ -313,7 +313,9 @@ class TranslateView(FeaturePanel):
         self._page = 0
         self._pages = 1
         self._filling = False
-        self._shown: tuple | None = None          # (job, status, updated) last drawn
+        self._shown: tuple | None = None          # (job, status) whose pages were last loaded
+        self._table_job: str | None = None        # the job the sentence table belongs to
+        self._list_sig: tuple | None = None       # what the job list shows, to skip redraws
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
@@ -661,32 +663,44 @@ class TranslateView(FeaturePanel):
 
     def _jobs_done(self, jobs, err) -> None:
         if err:
+            # keep trying, slowly: one dropped answer used to stop polling for
+            # good, and the panel never noticed the main computer came back (QA C21)
             self._say(str(err))
-            self._poll.stop()
+            self._poll.setInterval(5000)
+            if not self._poll.isActive():
+                self._poll.start()
             return
         self._jobs = {j["id"]: j for j in jobs}
-        colors = _palette(self._dark)
-        self.job_list.blockSignals(True)
-        self.job_list.clear()
-        for j in jobs:
-            item = QListWidgetItem()
-            item.setData(Qt.ItemDataRole.UserRole, j["id"])
-            card = JobCard(j, colors)
-            item.setSizeHint(card.sizeHint())
-            self.job_list.addItem(item)
-            self.job_list.setItemWidget(item, card)
-            if j["id"] == self._current:
-                self.job_list.setCurrentItem(item)
-        self.job_list.blockSignals(False)
+        sig = tuple((j["id"], j["status"], j["done"], j["total"]) for j in jobs) + (self._current,)
+        if sig != self._list_sig:                 # rebuilt only when it changed: keeps the scroll
+            self._list_sig = sig
+            colors = _palette(self._dark)
+            bar = self.job_list.verticalScrollBar().value()
+            self.job_list.blockSignals(True)
+            self.job_list.clear()
+            for j in jobs:
+                item = QListWidgetItem()
+                item.setData(Qt.ItemDataRole.UserRole, j["id"])
+                card = JobCard(j, colors)
+                item.setSizeHint(card.sizeHint())
+                self.job_list.addItem(item)
+                self.job_list.setItemWidget(item, card)
+                if j["id"] == self._current:
+                    self.job_list.setCurrentItem(item)
+            self.job_list.blockSignals(False)
+            self.job_list.verticalScrollBar().setValue(bar)
         self.jobs_empty.setVisible(not jobs)
         busy = any(j["status"] in ("queued", "running") for j in jobs)
+        self._poll.setInterval(1000)
         if busy and not self._poll.isActive():
             self._poll.start()
         elif not busy:
             self._poll.stop()
         cur = self._jobs.get(self._current)
         if cur:
-            self._show_job(cur, refresh=self._shown != (cur["id"], cur["status"], cur["updated"]))
+            # pages reload when the job's STATE changes, not on every progress
+            # tick (a render a second while a job ran: QA C21)
+            self._show_job(cur, refresh=self._shown != (cur["id"], cur["status"]))
         else:
             self.detail.setCurrentIndex(0)
 
@@ -695,10 +709,12 @@ class TranslateView(FeaturePanel):
             return
         self._current = item.data(Qt.ItemDataRole.UserRole)
         self._page = 0
+        self._pages = 1
         self._show_job(self._jobs[self._current], refresh=True)
 
     def _show_job(self, j: dict, refresh: bool) -> None:
-        self._shown = (j["id"], j["status"], j["updated"])
+        if refresh:
+            self._shown = (j["id"], j["status"])
         self.detail.setCurrentIndex(1)
         self.job_title.setText(j["name"])
         done = j["status"] == "done"
@@ -724,11 +740,20 @@ class TranslateView(FeaturePanel):
             self.dst_img.caption.setText(f"Translation · {LANG_NAME.get(j['tgt'], j['tgt'])}")
             self.src_img.caption.setText(f"Original · {LANG_NAME.get(j['src'], j['src'])}")
         if refresh:
+            self.prev_btn.setEnabled(False)
+            self.next_btn.setEnabled(False)
             self._load_pages()
             if done:
-                self._bg(lambda jid=j["id"]: self.client().segments(jid), self._segments_done)
+                jid = j["id"]
+                self._bg(lambda: self.client().segments(jid),
+                         lambda segs, e: self._segments_done(segs, e, jid))
             else:
+                # another job's sentences must not stay on screen, editable
+                # (an edit there was sent to the NEW job with the old row's index)
+                self._filling = True
                 self.table.setRowCount(0)
+                self._table_job = None
+                self._filling = False
 
     def _load_pages(self) -> None:
         j = self._jobs.get(self._current)
@@ -736,14 +761,18 @@ class TranslateView(FeaturePanel):
             return
         jid, n = j["id"], self._page
         self._bg(lambda: self.client().page(jid, n, "source"),
-                 lambda r, e: self._page_done(self.src_img, r, e))
+                 lambda r, e: self._page_done(self.src_img, r, e, (jid, n)))
         if j["status"] == "done":
             self._bg(lambda: self.client().page(jid, n, "result"),
-                     lambda r, e: self._page_done(self.dst_img, r, e))
+                     lambda r, e: self._page_done(self.dst_img, r, e, (jid, n)))
+        elif j["status"] == "failed":
+            self.dst_img.setText("No translation: " + (j["error"] or "it failed."))
         else:
             self.dst_img.setText("The translation appears here when it is ready.")
 
-    def _page_done(self, preview: PagePreview, res, err) -> None:
+    def _page_done(self, preview: PagePreview, res, err, asked=None) -> None:
+        if asked is not None and asked != (self._current, self._page):
+            return                     # an answer for a page no longer on screen (QA C21)
         if err:
             preview.setText(str(err))
             return
@@ -759,10 +788,13 @@ class TranslateView(FeaturePanel):
         self._page = max(0, min(self._pages - 1, self._page + step))
         self._load_pages()
 
-    def _segments_done(self, segs, err) -> None:
+    def _segments_done(self, segs, err, jid=None) -> None:
         if err:
             self._say(str(err))
             return
+        if jid is not None and jid != self._current:
+            return
+        self._table_job = jid or self._current
         colors = _palette(self._dark)
         warn = QColor(245, 165, 36, 50 if self._dark else 60)
         self._filling = True
@@ -785,9 +817,10 @@ class TranslateView(FeaturePanel):
         self._filling = False
 
     def _edited(self, item: QTableWidgetItem) -> None:
-        if self._filling or item.column() != 1 or not self._current:
+        if self._filling or item.column() != 1 or not self._table_job:
             return
-        jid, i, text = self._current, item.data(Qt.ItemDataRole.UserRole), item.text()
+        # the job the TABLE belongs to, never merely the one selected now
+        jid, i, text = self._table_job, item.data(Qt.ItemDataRole.UserRole), item.text()
         self._say("Rebuilding the document with your correction…")
         self._bg(lambda: self.client().edit(jid, i, text),
                  lambda r, e: self._say(str(e)) if e else self.reload())
