@@ -34,6 +34,8 @@ LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xl
 EXT = {"docx": "docx", "pptx": "pptx", "xlsx": "xlsx", "pdf": "pdf", "txt": "txt"}
 OUT_FORMATS = ("same", "pdf", "docx", "txt")
 STATUSES = ("queued", "running", "done", "failed")
+_UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?, done=?, total=?,"
+               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=? WHERE id=?")
 
 
 class JobError(Exception):
@@ -90,14 +92,25 @@ class JobStore:
             rows = db.execute("SELECT * FROM jobs ORDER BY created DESC").fetchall()
         return [_job(r) for r in rows]
 
+    _COLUMNS = ("name", "fmt", "out_fmt", "src", "tgt", "status", "done", "total", "error",
+                "flagged", "notes", "engine", "result_ext", "updated")
+
     def update(self, jid: str, **fields) -> None:
+        """Merge `fields` into the job and write the whole row with one fixed
+        statement (no SQL is assembled from names)."""
+        unknown = set(fields) - set(self._COLUMNS)
+        if unknown:
+            raise ValueError(f"no such job field: {sorted(unknown)}")
         for k in ("flagged", "notes"):
             if k in fields:
                 fields[k] = json.dumps(fields[k], ensure_ascii=False)
         fields["updated"] = time.time()
-        cols = ", ".join(f"{k}=?" for k in fields)
         with self._lock, self._db() as db:
-            db.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*fields.values(), jid))
+            row = db.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+            if row is None:
+                return
+            merged = {k: fields.get(k, row[k]) for k in self._COLUMNS}
+            db.execute(_UPDATE_JOB, (*merged.values(), jid))
 
     def delete(self, jid: str) -> bool:
         with self._lock, self._db() as db:

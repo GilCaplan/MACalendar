@@ -71,7 +71,7 @@ struct TranslateView: View {
                 Label(sending ? "Sending…" : "Choose a document", systemImage: "doc.badge.plus")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .accentProminent()
             .disabled(sending)
             Text("PDF, Word, PowerPoint, Excel or text. The translation keeps the layout.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -148,7 +148,7 @@ struct TranslateView: View {
                 Label(translating ? "Translating…" : "Translate", systemImage: "character.book.closed")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .accentProminent()
             .disabled(translating || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             ScrollView {
                 Text(translated)
