@@ -4,7 +4,10 @@ struct MonthGridView: View {
     @EnvironmentObject var settings: AppSettings
     var year: Int
     var month: Int
-    @Binding var selectedDate: Date
+    /// The day you MARKED by tapping it, or nil. A tap marks a day, a tap on
+    /// the marked day clears it, and nothing marks one for you: paging months
+    /// leaves it alone. Week and Day open on it (CalendarTabView).
+    @Binding var markedDate: Date?
     var events: [CalendarEvent]
     var holidays: [Holiday] = []
     /// Shabbat / yom tov windows — a day where one begins or ends shows the
@@ -36,14 +39,19 @@ struct MonthGridView: View {
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(gridDays, id: \.self) { date in
                     DayCell(date: date, isCurrentMonth: isCurrentMonth(date),
-                            isSelected: Calendar.current.isDate(date, inSameDayAs: selectedDate),
+                            isSelected: markedDate.map { Calendar.current.isDate(date, inSameDayAs: $0) } ?? false,
                             events: events(for: date),
                             holidays: holidaysForDay(date),
                             occasions: occasions.filter { $0.date == ISO8601DateFormatter.yyyyMMdd.string(from: date) },
                             holyMarks: holyMarks(for: date))
+                        .contentShape(Rectangle())
                         .onTapGesture {
-                            selectedDate = date
-                            onDateSelected?(date)
+                            if let m = markedDate, Calendar.current.isDate(m, inSameDayAs: date) {
+                                markedDate = nil
+                            } else {
+                                markedDate = date
+                                onDateSelected?(date)
+                            }
                         }
                 }
             }
@@ -99,8 +107,6 @@ private struct DayCell: View {
             ZStack {
                 if isToday {
                     Circle().fill(settings.accentColor).frame(width: settings.fontMonth * 2, height: settings.fontMonth * 2)
-                } else if isSelected {
-                    Circle().stroke(settings.accentColor, lineWidth: 1.5).frame(width: settings.fontMonth * 2, height: settings.fontMonth * 2)
                 }
                 Text(dayNum)
                     .font(.system(size: settings.fontMonth, weight: isToday ? .bold : .regular))
@@ -158,5 +164,15 @@ private struct DayCell: View {
         .background(settings.showHolidays ? tints.tint(dateStr) : nil)
         .overlay(alignment: .bottom) { Divider() }
         .overlay(alignment: .trailing) { Divider() }
+        // The marked day: a square around the whole cell, so it reads apart
+        // from today's filled circle.
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(settings.accentColor, lineWidth: 2)
+                    .padding(1)
+            }
+        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -417,6 +417,9 @@ class CalendarWindow(QMainWindow):
         from assistant.calendar_ui.merged_db import MergedCalendar
         self._db = MergedCalendar(CalendarDB(), on_refused=lambda m: self.show_toast(m))
         self._current_date = datetime.date.today()
+        # Where Week/Day/Agenda last stood. Paging the month does not move it;
+        # a day marked on the month does (see _set_view).
+        self._detail_date = self._current_date
         # Calendar modes, then one per feature panel (registry-driven).
         self._view_mode = "month"
         self._undo_manager = UndoManager()
@@ -549,7 +552,6 @@ class CalendarWindow(QMainWindow):
         from assistant.calendar_ui.playground.host import CustomTabs
         self._custom_tabs = CustomTabs(self)
         self._custom_tabs.refresh()             # off the UI thread; drawn when it answers
-        self._month_view.date_selected.connect(self._on_day_selected)
         self._month_view.date_double_clicked.connect(self._on_day_double_clicked)
         self._month_view.event_clicked.connect(self._on_event_clicked)
         self._week_view.datetime_double_clicked.connect(self._on_datetime_double_clicked)
@@ -1022,11 +1024,18 @@ class CalendarWindow(QMainWindow):
         self._navigate()
 
     def _on_today(self) -> None:
-        self._current_date = datetime.date.today()
+        self._go_to(datetime.date.today())
         self._navigate()
 
-    def _on_sidebar_date(self, date: datetime.date) -> None:
+    def _go_to(self, date: datetime.date) -> None:
+        """An explicit jump (Today, the sidebar, search): every view goes
+        there, and a day marked on the month is let go."""
         self._current_date = date
+        self._detail_date = date
+        self._month_view.set_mark(None)
+
+    def _on_sidebar_date(self, date: datetime.date) -> None:
+        self._go_to(date)
         if self._on_panel():
             # a date picked while on Tasks or Timer means "show me that day"
             self._set_view("day")
@@ -1063,7 +1072,7 @@ class CalendarWindow(QMainWindow):
             self._search_box.clear()
             if self._view_mode not in ("month", "week", "day", "agenda"):
                 self._set_view("day")
-            self._current_date = jump
+            self._go_to(jump)
             self._navigate()
             return
         if len(q) < 2:
@@ -1091,12 +1100,8 @@ class CalendarWindow(QMainWindow):
         self._search_box.clear()
         if self._view_mode not in ("month", "week", "day", "agenda"):
             self._set_view("day")
-        self._current_date = datetime.date.fromisoformat(date_str)
+        self._go_to(datetime.date.fromisoformat(date_str))
         self._navigate()
-
-    def _on_day_selected(self, date: datetime.date) -> None:
-        self._current_date = date
-        self._update_title()
 
     def _navigate(self) -> None:
         if self._on_panel():
@@ -1136,7 +1141,16 @@ class CalendarWindow(QMainWindow):
         """
         return self._view_mode in self._panels
 
+    _DETAIL_MODES = ("week", "day", "agenda")
+
     def _set_view(self, mode: str) -> None:
+        prev = self._view_mode
+        if prev in self._DETAIL_MODES:
+            self._detail_date = self._current_date
+        if prev == "month" and mode in self._DETAIL_MODES:
+            # A day marked on the month: go there. Nothing marked: back to
+            # where Week/Day last were, not wherever the month was paged to.
+            self._current_date = self._month_view.marked_date or self._detail_date
         self._view_mode = mode
         widget = {
             "month":  self._month_view,
@@ -1737,7 +1751,7 @@ class CalendarWindow(QMainWindow):
             self.refresh_calendar()
             self.refresh_todos()
         elif status == STATUS_SWITCH_TODAY:
-            self._current_date = datetime.date.today()
+            self._go_to(datetime.date.today())
             self._set_view("day")
         elif status == STATUS_SWITCH_TODO:
             self._set_view("tasks")

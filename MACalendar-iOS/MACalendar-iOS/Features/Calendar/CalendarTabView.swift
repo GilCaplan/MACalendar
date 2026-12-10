@@ -18,6 +18,10 @@ final class CalendarNavigator: ObservableObject {
     /// The month the grid is showing. Usually follows `selectedDate`; they part
     /// company while you page through months without picking a day.
     @Published var viewedDate = Date()
+    /// A day marked on the month grid, or nil. Only a tap sets it and a second
+    /// tap clears it; switching to Week or Day goes to it. A jump elsewhere
+    /// (Today, a search result, a reminder) clears it.
+    @Published var markedDate: Date? = nil
     /// Bumped to mean "re-read the month from the Mac". A token rather than a
     /// method call because the caller is a background loop and the reader is a
     /// SwiftUI view that may not exist yet.
@@ -27,6 +31,7 @@ final class CalendarNavigator: ObservableObject {
 
     /// Bring a specific day into view (a reminder tap, a search result).
     func show(_ date: Date) {
+        markedDate = nil
         selectedDate = date
         viewedDate = date
         reload()
@@ -165,7 +170,7 @@ struct CalendarTabView: View {
                                 MonthGridView(
                                     year: Calendar.current.component(.year, from: nav.viewedDate),
                                     month: Calendar.current.component(.month, from: nav.viewedDate),
-                                    selectedDate: $nav.selectedDate,
+                                    markedDate: $nav.markedDate,
                                     events: monthEvents,
                                     holidays: monthHolidays,
                                     holyWindows: monthHolyWindows,
@@ -250,6 +255,13 @@ struct CalendarTabView: View {
 
                         }
                         .tabViewStyle(.page(indexDisplayMode: .never))
+                        // Week or Day with a day marked on the month: go to it.
+                        // Nothing marked: they stay where they were.
+                        .onChange(of: calendarView) { mode in
+                            guard mode != .month, let m = nav.markedDate else { return }
+                            nav.selectedDate = m
+                            nav.viewedDate = m
+                        }
                         .sheet(item: $editingOccasion) { o in
                             OccasionEditor(occasion: o, onDone: { Task { await loadMonth() } })
                         }

@@ -1866,6 +1866,16 @@ row straddles two), `features/timer/totals.py` (`to_csv`, the Timer tab's
 same boundary as undo-restore); CSV derives rows from the panel's own
 aggregation helper so file and tiles can't disagree.
 
+**Mark a day on the month** (2026-12-10, Mac/PC and phone): a click or tap
+on a day draws a square around it, and another on the same day clears it.
+Nothing is marked for you: paging months ahead leaves the mark and Week/Day
+alone. Switching to Week or Day goes to the marked day; with nothing marked
+they stay where they last were. Today, a search result or a sidebar date
+clears the mark. A double-click counts as one click. `month_view.py`
+(`set_mark`, `marked_date`) + `window.py` (`_set_view`, `_go_to`);
+`MonthGridView.swift` (`markedDate`) + `CalendarTabView.swift`
+(`CalendarNavigator.markedDate`). Held by `test_month_mark_day_qt.py`.
+
 ### "How to Talk to Me" tips
 
 **What:** a four-step **"How it works"** — what the assistant does with a

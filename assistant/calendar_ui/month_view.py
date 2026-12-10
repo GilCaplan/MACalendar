@@ -6,9 +6,10 @@ import calendar
 import datetime
 import logging
 
-from PyQt6.QtCore import QByteArray, QMimeData, Qt, pyqtSignal
+from PyQt6.QtCore import QByteArray, QMimeData, Qt, QTime, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QDrag, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
+    QApplication,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -284,7 +285,6 @@ class DayCell(QWidget):
     def set_selected(self, selected: bool) -> None:
         if self._selected != selected:
             self._selected = selected
-            self._num_label.set_selected(selected)
             self.update()
 
     def set_hebrew_date(self, text: str) -> None:
@@ -422,10 +422,18 @@ class DayCell(QWidget):
             self._fitted_for = (self.height(), pill_h, sp, more_h)
 
     def mousePressEvent(self, event):
+        # A click marks the day and a second click clears it, so the second
+        # press of a double-click (Qt delivers it as a press as well as a
+        # double-click) must not count as another click.
+        now = QTime.currentTime().msecsSinceStartOfDay()
+        last = getattr(self, "_last_press", None)
+        self._last_press = now
+        if last is not None and 0 <= now - last < QApplication.doubleClickInterval():
+            return
         self.day_clicked.emit(self.date)
 
     def mouseDoubleClickEvent(self, event):
-        self.day_clicked.emit(self.date)
+        event.accept()
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasFormat("application/x-event-id"):
@@ -465,7 +473,7 @@ class DayCell(QWidget):
         dark = _styles._dark
         border_color = _styles.D_GRAY_BORDER if dark else GRAY_BORDER
 
-        if self._selected and not self.is_today:
+        if self._selected:
             bg = _styles.D_BLUE_LIGHT if dark else _styles.SELECTED_BG
         elif self.date.weekday() in (1, 3, 5, 6):  # Tue, Thu, Sat, Sun → shaded stripe
             bg = _styles.D_WEEKEND_BG if dark else WEEKEND_BG
@@ -483,6 +491,10 @@ class DayCell(QWidget):
         painter.setPen(QPen(QColor(border_color)))
         painter.drawLine(self.width() - 1, 0, self.width() - 1, self.height())
         painter.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+        if self._selected:
+            # The marked day: a square around the whole cell.
+            painter.setPen(QPen(QColor(_styles.BLUE), 2))
+            painter.drawRect(self.rect().adjusted(1, 1, -2, -2))
 
 
 class DayNumberLabel(QLabel):
@@ -554,12 +566,12 @@ class MonthView(QWidget):
     """
     Full month calendar grid.
     Signals:
-        date_selected(date)
+        date_selected(date | None)   a click marks a day; a click on it clears it
         date_double_clicked(date)
         event_clicked(event_dict)
     """
 
-    date_selected       = pyqtSignal(datetime.date)
+    date_selected       = pyqtSignal(object)    # the marked date, or None
     date_double_clicked = pyqtSignal(datetime.date)
     event_clicked       = pyqtSignal(dict)
     event_rescheduled   = pyqtSignal(int, dict)
@@ -570,7 +582,8 @@ class MonthView(QWidget):
         self._year  = datetime.date.today().year
         self._month = datetime.date.today().month
         self._cells: list[DayCell]       = []
-        self._selected_date: datetime.date | None = datetime.date.today()
+        # The day the user MARKED, or None. Nothing marks one for them.
+        self._selected_date: datetime.date | None = None
         self._ui_config = None
         self._hebrew_config = None
 
@@ -762,7 +775,15 @@ class MonthView(QWidget):
         self.refresh()
 
     def _on_cell_clicked(self, date: datetime.date) -> None:
+        self.set_mark(None if date == self._selected_date else date)
+        self.date_selected.emit(self._selected_date)
+
+    @property
+    def marked_date(self) -> datetime.date | None:
+        return self._selected_date
+
+    def set_mark(self, date: datetime.date | None) -> None:
+        """Mark *date* (None clears it) without telling anyone."""
         self._selected_date = date
         for cell in self._cells:
             cell.set_selected(cell.date == date)
-        self.date_selected.emit(date)
