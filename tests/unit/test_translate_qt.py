@@ -97,7 +97,12 @@ def test_text_mode_translates_and_lays_hebrew_out_right_to_left(qapp):
     _settle(qapp, lambda: v.text_out.toPlainText() == "בוקר טוב")
     assert ("text", "Good morning", "en", "he") in fake.calls
     assert v.text_out.layoutDirection() == Qt.LayoutDirection.RightToLeft
+    assert v.text_out.document().defaultTextOption().alignment() & Qt.AlignmentFlag.AlignRight
     assert v.text_in.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    assert not v.output.isVisible()                           # output format is for documents
+    QTest.mouseClick(v.text_swap, Qt.MouseButton.LeftButton)   # translate it back
+    assert v.text_in.toPlainText() == "בוקר טוב" and v.direction.currentIndex() == 2
+    assert v.text_in.layoutDirection() == Qt.LayoutDirection.RightToLeft
 
 
 def test_a_job_shows_both_pages_and_its_sentences(qapp, tmp_path):
@@ -113,15 +118,20 @@ def test_a_job_shows_both_pages_and_its_sentences(qapp, tmp_path):
     assert ("upload", "plan.docx", None, None, "pdf") in fake.calls
     _settle(qapp, lambda: v.src_img.pixmap() is not None and not v.src_img.pixmap().isNull()
             and v.dst_img.pixmap() is not None and not v.dst_img.pixmap().isNull())
-    assert v.page_label.text() == "page 1 of 2"
+    assert v.page_label.text() == "Page 1 of 2"
     assert v.save_btn.isEnabled() and not v.prev_btn.isEnabled() and v.next_btn.isEnabled()
     he = v.table.item(0, 1)
     assert he.text() == "תוכנית שבועית"
-    assert he.textAlignment() & Qt.AlignmentFlag.AlignRight
+    from PyQt6.QtWidgets import QStyleOptionViewItem
+    opt = QStyleOptionViewItem()
+    v.table.itemDelegate().initStyleOption(opt, v.table.model().index(0, 1))
+    assert opt.direction == Qt.LayoutDirection.RightToLeft      # the full stop lands on the right
+    v.table.itemDelegate().initStyleOption(opt, v.table.model().index(0, 0))
+    assert opt.direction == Qt.LayoutDirection.LeftToRight
     assert "Repaired" in v.table.item(1, 1).toolTip()
     QTest.mouseClick(v.next_btn, Qt.MouseButton.LeftButton)
     _settle(qapp, lambda: ("page", "result", 1) in fake.calls)
-    _settle(qapp, lambda: v.page_label.text() == "page 2 of 2")
+    _settle(qapp, lambda: v.page_label.text() == "Page 2 of 2")
 
 
 def test_correcting_a_sentence_sends_it(qapp, tmp_path):
