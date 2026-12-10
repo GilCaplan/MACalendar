@@ -8,6 +8,7 @@ nothing wrong goes back into the document silently.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -53,6 +54,12 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
 
     unique = list(dict.fromkeys(segs))               # the same line twice is translated once
     done: dict[str, str] = {s: overrides[s] for s in unique if s in overrides}
+    for s in unique:
+        # already in the target language (a bilingual form's other half): kept
+        # as it is, never sent to the model (QA S6)
+        if s not in done and len(re.findall(r"[^\W\d_]", markup.plain(s))) >= 3 \
+                and detect_language(markup.plain(s)) == tgt:
+            done[s] = s
     todo = [s for s in unique if s not in done]
     for b in range(0, len(todo), batch):
         chunk = todo[b:b + batch]

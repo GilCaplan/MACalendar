@@ -344,3 +344,21 @@ def test_spell_check_and_language_marks_make_no_spans():
     body = ("<w:p>" + r("Plain words ") + r("more words", '<w:lang w:val="en-GB"/><w:noProof/>')
             + r(" and the end") + "</w:p>")
     assert DocxDoc(make_docx(body)).segments == ["Plain words more words and the end"]
+
+
+
+def test_lines_already_in_the_target_language_are_not_sent():
+    """QA S6: a bilingual form's English half went to the model to be
+    'translated' into English."""
+    seen = []
+
+    class Rec(Pseudo):
+        name = "rec"
+
+        def translate(self, batch, src, tgt, notes=None):
+            seen.extend(batch)
+            return super().translate(batch, src, tgt, notes)
+    data = "שורה ראשונה בעברית\nAlready English line\nשורה שנייה\n".encode()
+    res = translate_document(data, Rec(), src="he", tgt="en")
+    assert "Already English line" not in seen
+    assert "Already English line" in res.data.decode()
