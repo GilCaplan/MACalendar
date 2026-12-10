@@ -239,7 +239,8 @@ class Cached:
             out = [hit[i] if i in hit else "" for i in range(len(batch))]
             for i, g in zip(miss, got):
                 out[i] = g
-        for s, t in zip(batch, out):
-            if t:
-                self.put(s, src, tgt, t)
+        if not (notes and any(notes)):          # a retry is stored only once the chain accepts it
+            for s, t in zip(batch, out):
+                if t:
+                    self.put(s, src, tgt, t)
         return out

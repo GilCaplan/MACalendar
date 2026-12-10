@@ -5,12 +5,16 @@ from __future__ import annotations
 import re
 
 from assistant.features.translate import markup
+from assistant.features.translate.detect import decode_text
 
 
 class TextDoc:
     def __init__(self, data: bytes):
         self.bom = data.startswith(b"\xef\xbb\xbf")
-        text = data.decode("utf-8-sig")
+        text = decode_text(data)
+        if text is None:
+            raise ValueError("The text is in an encoding this tab cannot read.")
+        text = text.lstrip("\ufeff")          # the translation is written as UTF-8
         self.lines = re.split(r"(\r\n|\n|\r)", text)   # keeps the separators
         self.index: list[tuple[int, str, str]] = []
         self.segments: list[str] = []

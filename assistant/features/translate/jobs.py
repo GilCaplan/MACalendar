@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -30,12 +31,24 @@ import uuid
 
 from assistant.features.translate import markup
 
-LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xlsx"}
+LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xlsx",
+          "xls": "xlsx", "ppt": "pptx"}
 EXT = {"docx": "docx", "pptx": "pptx", "xlsx": "xlsx", "pdf": "pdf", "txt": "txt"}
 OUT_FORMATS = ("same", "pdf", "docx", "txt")
 STATUSES = ("queued", "running", "done", "failed")
+JOB_ID = re.compile(r"^[0-9a-f]{12}$")
+MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for ever
 _UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?, done=?, total=?,"
-               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=? WHERE id=?")
+               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?"
+               " WHERE id=?")
+_MIGRATIONS = ("ALTER TABLE jobs ADD COLUMN edits INTEGER DEFAULT 0",
+               "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0")
+
+
+def valid_id(jid) -> bool:
+    """A job id is 12 hex characters, never a path: `..` as an id once made
+    delete remove the user's whole data folder (QA C1)."""
+    return isinstance(jid, str) and bool(JOB_ID.match(jid))
 
 
 class JobError(Exception):
@@ -60,6 +73,10 @@ class JobStore:
                     job TEXT, i INTEGER, source TEXT, target TEXT, problems TEXT DEFAULT '',
                     edited INTEGER DEFAULT 0, PRIMARY KEY (job, i));
             """)
+            have = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
+            for stmt in _MIGRATIONS:
+                if stmt.split()[5] not in have:
+                    db.execute(stmt)
 
     def _db(self):
         db = sqlite3.connect(str(self.path), timeout=30)
@@ -83,6 +100,8 @@ class JobStore:
         return jid
 
     def get(self, jid: str) -> dict | None:
+        if not valid_id(jid):
+            return None
         with self._db() as db:
             r = db.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
         return _job(r) if r else None
@@ -93,7 +112,7 @@ class JobStore:
         return [_job(r) for r in rows]
 
     _COLUMNS = ("name", "fmt", "out_fmt", "src", "tgt", "status", "done", "total", "error",
-                "flagged", "notes", "engine", "result_ext", "updated")
+                "flagged", "notes", "engine", "result_ext", "updated", "edits", "attempts")
 
     def update(self, jid: str, **fields) -> None:
         """Merge `fields` into the job and write the whole row with one fixed
@@ -113,10 +132,15 @@ class JobStore:
             db.execute(_UPDATE_JOB, (*merged.values(), jid))
 
     def delete(self, jid: str) -> bool:
+        if not valid_id(jid):
+            return False
         with self._lock, self._db() as db:
             n = db.execute("DELETE FROM jobs WHERE id=?", (jid,)).rowcount
             db.execute("DELETE FROM segments WHERE job=?", (jid,))
-        shutil.rmtree(self.files / jid, ignore_errors=True)
+        if n:                                   # only a folder this store made, by its id
+            folder = (self.files / jid).resolve()
+            if folder.parent == self.files.resolve():
+                shutil.rmtree(folder, ignore_errors=True)
         return bool(n)
 
     def next_queued(self) -> str | None:
@@ -127,6 +151,8 @@ class JobStore:
 
     # ------------------------------------------------------------ files
     def dir(self, jid: str) -> pathlib.Path:
+        if not valid_id(jid):
+            raise JobError("No such translation.")
         return self.files / jid
 
     def source_path(self, jid: str) -> pathlib.Path:
@@ -165,7 +191,11 @@ class JobStore:
                            (markup.escape(text.strip()), jid, i)).rowcount
             if not n:
                 raise JobError("That sentence is not part of this translation.")
-            db.execute("UPDATE jobs SET status='queued', updated=? WHERE id=?", (time.time(), jid))
+            # `edits` counts corrections: a render that started before this one
+            # sees the count move and queues itself again (QA C15: the edit was
+            # lost when a running render finished as `done` over it)
+            db.execute("UPDATE jobs SET status='queued', edits=edits+1, attempts=0, updated=?"
+                       " WHERE id=?", (time.time(), jid))
 
     def overrides(self, jid: str) -> dict[str, str]:
         with self._db() as db:
@@ -247,10 +277,25 @@ def make_translator(cfg, cache_path):
     return Cached(engine, cache_path)
 
 
+def allowed_outputs(fmt: str) -> tuple[str, ...]:
+    """What each input can come back as. Checked when the job is CREATED, so a
+    wrong choice is refused at once instead of after the whole translation."""
+    base = LEGACY.get(fmt, fmt)
+    return {"docx": ("same", "pdf", "txt", "docx"), "pptx": ("same", "pdf", "txt", "pptx"),
+            "xlsx": ("same", "pdf", "txt", "xlsx"), "pdf": ("same", "txt", "pdf"),
+            "txt": ("same", "docx", "pdf", "txt")}.get(base, ("same",))
+
+
 def run_job(store: JobStore, jid: str, translator, cfg) -> None:
-    from assistant.features.translate.chain import translate_document
+    from assistant.features.translate.chain import TranslateError, translate_document
     j = store.get(jid)
-    store.update(jid, status="running", error="", done=0, total=0)
+    attempts = (j.get("attempts") or 0) + 1
+    if attempts > MAX_ATTEMPTS:
+        store.update(jid, status="failed", error="This document stopped the translator several "
+                     "times, so it was set aside. Try exporting it again as PDF or Word.")
+        return
+    edits_at_start = j.get("edits") or 0
+    store.update(jid, status="running", error="", done=0, total=0, attempts=attempts)
     try:
         data = store.source_path(jid).read_bytes()
         fmt = j["fmt"]
@@ -267,11 +312,9 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         out, ext = res.data, fmt
         want = j["out_fmt"]
         if want == "txt" and ext != "txt":
-            out, ext = "\n\n".join(markup.plain(t) for _, t in res.pairs).encode(), "txt"
+            # document order, every paragraph (the unique pairs lost repeats: QA C18)
+            out, ext = "\n\n".join(markup.plain(t) for t in res.ordered).encode(), "txt"
         elif want not in ("same", ext):
-            if ext == "pdf":
-                raise JobError("A PDF comes out as a PDF: turning a PDF into a Word file "
-                               "would lose its layout.")
             out, ext = convert(out, ext, want, soffice), want
         (store.dir(jid) / f"result.{ext}").write_bytes(out)
         for old in store.dir(jid).glob("preview-result.pdf"):
@@ -283,13 +326,16 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             if s:
                 flagged_by_src[s] = f_["problems"]
         store.save_segments(jid, res.pairs, flagged_by_src)
-        store.update(jid, status="done", src=res.src, tgt=res.tgt, result_ext=ext,
-                     flagged=res.flagged, notes=res.notes, engine=translator.name,
-                     done=res.unique, total=res.unique)
-    except JobError as e:
-        store.update(jid, status="failed", error=str(e))
+        now = store.get(jid)
+        again = (now.get("edits") or 0) != edits_at_start      # corrected while we ran
+        store.update(jid, status="queued" if again else "done", src=res.src, tgt=res.tgt,
+                     result_ext=ext, flagged=res.flagged, notes=res.notes, engine=translator.name,
+                     done=res.unique, total=res.unique, attempts=0)
+    except (JobError, TranslateError) as e:
+        store.update(jid, status="failed", error=str(e), attempts=0)
     except Exception as e:                               # noqa: BLE001 — a job never kills the worker
-        store.update(jid, status="failed", error=f"Translation failed: {type(e).__name__}: {e}"[:400])
+        store.update(jid, status="failed", attempts=0,
+                     error=f"Translation failed: {type(e).__name__}: {e}"[:400])
 
 
 class Worker:

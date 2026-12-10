@@ -108,3 +108,85 @@ def test_pages_preview_both_sides_and_pdf_output(client):
         r = client.get(f"/translate/jobs/{jid}/page/0?side={side}&width=400")
         assert r.status_code == 200 and r.data[:4] == b"\x89PNG" and r.headers["X-Pages"] == "1"
     assert client.get(f"/translate/jobs/{jid}/page/3").status_code == 400
+
+
+# ---------------------------------------------------------------- QA phase 1 regressions
+
+def test_a_job_id_is_never_a_path(client, tmp_path):
+    """QA C1: DELETE /translate/jobs/.. removed the user's whole data folder."""
+    import os
+    folder = os.path.dirname(os.environ["MACALENDAR_TRANSLATE"])
+    canary = os.path.join(folder, "canary.txt")
+    os.makedirs(folder, exist_ok=True)
+    open(canary, "w").write("keep me")
+    for bad in ("..", ".", "../..", "%2e%2e"):
+        assert client.delete(f"/translate/jobs/{bad}").status_code in (404, 405)
+    from assistant.features.translate.jobs import JobStore
+    store = JobStore(os.environ["MACALENDAR_TRANSLATE"])
+    assert store.delete("..") is False and store.delete(".") is False
+    assert os.path.exists(canary)
+
+
+def test_an_edit_during_a_render_is_not_lost(client, monkeypatch):
+    """QA C15: a correction made while the file was being rebuilt was dropped,
+    because the running render finished as `done` over it."""
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
+    _wait(client, jid)
+
+    from assistant.features.translate import chain
+    orig = chain.translate_document
+    fired = {"n": 0}
+
+    def slow(*a, **kw):
+        if fired["n"] == 0:                 # while the first re-render runs, correct again
+            fired["n"] = 1
+            client.patch(f"/translate/jobs/{jid}/segments/1", json={"text": "EDIT-TWO"})
+        return orig(*a, **kw)
+    monkeypatch.setattr(chain, "translate_document", slow)
+    client.patch(f"/translate/jobs/{jid}/segments/0", json={"text": "EDIT-ONE"})
+    import time
+    time.sleep(0.2)
+    j = _wait(client, jid)
+    assert j["status"] == "done", j
+    xml = zipfile.ZipFile(io.BytesIO(client.get(f"/translate/jobs/{jid}/result").data)) \
+        .read("word/document.xml").decode()
+    assert "EDIT-ONE" in xml and "EDIT-TWO" in xml
+
+
+def test_the_output_choice_is_checked_before_translating(client):
+    """QA C18: out=docx for a PDF failed only after the whole translation ran."""
+    r = _upload(client, b"%PDF-1.4\n", "x.pdf", out="docx")
+    assert r.status_code == 400 and "PDF" in r.json["error"]
+    assert _upload(client, b"hello there", "x.txt", out="docx").status_code == 202
+
+
+def test_pasted_text_is_text_whatever_it_starts_with(client):
+    """QA C17: text starting %PDF, <html or PK, or with a control byte, gave 500."""
+    for t in ("%PDF is a format", "<html> tags are fine", "PK is my initials",
+              "1\n00:00:01,000 --> 00:00:02,000\nhello"):
+        r = client.post("/translate/text", json={"text": t})
+        assert r.status_code == 200, (t, r.json)
+
+
+def test_naming_only_the_target_never_translates_into_itself(client):
+    """QA C20: tgt=en alone on an English file ran English -> English."""
+    r = client.post("/translate/text", json={"text": "Good morning", "tgt": "en"})
+    assert r.status_code == 400 and "already in English" in r.json["error"]
+    r = client.post("/translate/text", json={"text": "Good morning", "tgt": "he"})
+    assert r.status_code == 200 and r.json["src"] == "en"
+
+
+def test_a_file_that_keeps_crashing_is_set_aside(tmp_path):
+    """QA S1: a job left `running` by a crash was retried for ever."""
+    from assistant.features.translate import jobs
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", b"hello there", "txt")
+    store.update(jid, attempts=jobs.MAX_ATTEMPTS)
+
+    class Cfg:
+        class translate:
+            soffice = "soffice"
+            batch = 4
+    jobs.run_job(store, jid, Pseudo(), Cfg)
+    j = store.get(jid)
+    assert j["status"] == "failed" and "set aside" in j["error"]

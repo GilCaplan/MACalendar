@@ -25,7 +25,7 @@ import re
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from assistant.features.translate.jobs import JobError, JobStore, Worker
+from assistant.features.translate.jobs import JobError, JobStore, Worker, allowed_outputs
 
 blueprint = Blueprint("translate", __name__)
 
@@ -103,8 +103,13 @@ def create_job():
     src, tgt = _lang(request.form.get("src")), _lang(request.form.get("tgt"))
     if src and tgt and src == tgt:
         return _bad("Pick two different languages.")
+    out = request.form.get("out", "same")
+    if out not in allowed_outputs(fmt):
+        names = {"same": "the same kind of file", "pdf": "PDF", "docx": "Word", "txt": "text"}
+        return _bad(f"A {fmt.upper()} file can come back as "
+                    + ", ".join(names[o] for o in allowed_outputs(fmt) if o in names) + ".")
     store = _store()
-    jid = store.create(name, data, fmt, request.form.get("out", "same"), src, tgt)
+    jid = store.create(name, data, fmt, out, src, tgt)
     _worker(store).poke()
     return jsonify({"id": jid, "job": store.get(jid)}), 202
 
@@ -185,7 +190,7 @@ def page(jid, n):
 def translate_text():
     """A short text, translated now (no job): what the tab's text box uses."""
     from assistant import model_protocol
-    from assistant.features.translate.chain import translate_document
+    from assistant.features.translate.chain import TranslateError, translate_document
     from assistant.features.translate.jobs import make_translator
     body = request.get_json(silent=True) or {}
     text = body.get("text", "")
@@ -195,8 +200,13 @@ def translate_text():
         return _bad(f"Up to {MAX_TEXT} characters here; for more, translate it as a file.", 413)
     cfg = _cfg()
     tr = make_translator(cfg, _cache_path(_store()))
-    with model_protocol.serving(body.get("source") or "mac"):
-        res = translate_document(text.encode("utf-8"), tr, src=_lang(body.get("src")),
-                                 tgt=_lang(body.get("tgt")), batch=cfg.translate.batch)
+    try:
+        with model_protocol.serving(body.get("source") or "mac"):
+            # fmt fixed: pasted text is text, whatever it starts with ("%PDF",
+            # "<html", a subtitle) — detecting it as a file gave 500s (QA C17)
+            res = translate_document(text.encode("utf-8"), tr, src=_lang(body.get("src")),
+                                     tgt=_lang(body.get("tgt")), batch=cfg.translate.batch, fmt="txt")
+    except TranslateError as e:
+        return _bad(str(e))
     return jsonify({"translation": res.data.decode("utf-8"), "src": res.src, "tgt": res.tgt,
                     "flagged": res.flagged})

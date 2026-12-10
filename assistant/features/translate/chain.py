@@ -16,6 +16,11 @@ from assistant.features.translate.detect import detect_format, detect_language
 from assistant.features.translate.formats import open_document
 
 OTHER = {"en": "he", "he": "en"}
+LANG_NAME = {"en": "English", "he": "Hebrew"}
+
+
+class TranslateError(Exception):
+    """A sentence for the user: why this document cannot be translated as asked."""
 
 
 @dataclass
@@ -29,18 +34,23 @@ class Result:
     flagged: list[dict] = field(default_factory=list)   # {"i", "source", "target", "problems", "fix"}
     notes: list[str] = field(default_factory=list)      # what the output check found (pdf: fit, leftovers)
     pairs: list[tuple[str, str]] = field(default_factory=list)   # (source, translation) per unique segment
+    ordered: list[str] = field(default_factory=list)   # every segment's translation, document order
 
 
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
                        batch: int = 12, progress: Callable[[int, int], None] | None = None,
-                       overrides: dict[str, str] | None = None) -> Result:
+                       overrides: dict[str, str] | None = None, fmt: str | None = None) -> Result:
     """`overrides` maps a source segment to the translation the USER wrote for
     it: used as is, never sent to the model, never second-guessed by a check."""
     overrides = overrides or {}
-    fmt = detect_format(data)
+    fmt = fmt or detect_format(data)
     doc = open_document(fmt, data)
     segs = doc.segments
-    src = src or detect_language(" ".join(markup.plain(s) for s in segs)) or "en"
+    seen = detect_language(" ".join(markup.plain(s) for s in segs))
+    if not src and tgt and seen == tgt:
+        # only the target was named and the text is already in it (QA C20)
+        raise TranslateError(f"This is already in {LANG_NAME[tgt]}. Choose the other direction.")
+    src = src or (OTHER[tgt] if tgt else seen) or "en"
     tgt = tgt or OTHER[src]
 
     unique = list(dict.fromkeys(segs))               # the same line twice is translated once
@@ -81,5 +91,10 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
 
     out = doc.rebuild([done[s] for s in segs], tgt)
     notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
+    # What ends up in the file is what a rerun must give back: store it, so the
+    # cache never answers with a retry the checks had rejected (QA C16).
+    if hasattr(translator, "put"):
+        for s in todo:
+            translator.put(s, src, tgt, done[s])
     return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes,
-                  pairs=[(s, done[s]) for s in unique])
+                  pairs=[(s, done[s]) for s in unique], ordered=[done[s] for s in segs])

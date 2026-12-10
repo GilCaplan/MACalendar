@@ -15,9 +15,16 @@ from assistant.features.translate.detect import is_target_script
 DIGITS = re.compile(r"\d+(?:[.,:/]\d+)*")
 
 
+def _number(n: str) -> str:
+    """One number, written one way: thousands separators dropped (1,000 = 1000),
+    a decimal comma read as a point (3,5 = 3.5). The point, colon and slash
+    themselves stay, so 3.5 is not 35 and 10:30 is not 10.30 (QA C23)."""
+    n = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", n)
+    return n.replace(",", ".")
+
+
 def _numbers(text: str) -> Counter:
-    # 1,000 and 1000 are the same number; 3.5 and 3,5 too (Hebrew uses either)
-    return Counter(re.sub(r"[.,:/]", "", n) for n in DIGITS.findall(text))
+    return Counter(_number(n) for n in DIGITS.findall(text))
 
 
 def problems(source: str, target: str, tgt_lang: str) -> list[str]:

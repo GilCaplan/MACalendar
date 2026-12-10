@@ -259,3 +259,52 @@ def test_rendered_hebrew_paragraph_sits_on_the_right(tmp_path):
     margin = 1440 / 20          # twips -> points
     assert abs((width - margin) - right) < 6, (left, right, width)
     assert left > margin + 20                   # short line: it does NOT start on the left
+
+
+# ---------------------------------------------------------------- QA phase 1 regressions
+
+def test_numbers_keep_their_points_and_colons():
+    """QA C23: 3.5 -> 35, 10:30 -> 10.30 and 12/05 -> 1205 all passed the check."""
+    assert "numbers" in checks.problems("It costs 3.5 dollars", "זה עולה 35 דולר", "he")
+    assert "numbers" in checks.problems("At 10:30 sharp", "ב-10.30 בדיוק", "he")
+    assert checks.problems("1,000 people", "1000 אנשים", "he") == []
+    assert checks.problems("3,5 kg", "3.5 ק\"ג", "he") == []
+
+
+def test_the_cache_never_keeps_an_answer_the_checks_rejected(tmp_path):
+    """QA C16: the retry the chain threw away was cached, so a rerun gave it."""
+    class Flaky:
+        name = "flaky"
+
+        def translate(self, batch, src, tgt, notes=None):
+            # the first answer lost its marks; the retry (with notes) is worse:
+            # still English. The chain keeps a repaired first answer, and the
+            # cache must give THAT back on a rerun, not the rejected retry.
+            return ["hello world" if notes else "שלום עולם" for _ in batch]
+    t = Cached(Flaky(), tmp_path / "c.db")
+    doc = make_docx("<w:p>" + r("Hello ") + r("world", "<w:b/>") + "</w:p>")
+    a = translate_document(doc, t, src="en", tgt="he").data
+    b = translate_document(doc, t, src="en", tgt="he").data
+    assert a == b
+
+
+def test_legacy_and_macro_office_files_are_recognised():
+    """QA C18: every OLE file was called "doc" (so .xls and .ppt failed), and
+    .docm/.xlsm/.dotx were refused."""
+    ole = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64
+    assert detect_format(ole + "Workbook".encode("utf-16-le")) == "xls"
+    assert detect_format(ole + "PowerPoint Document".encode("utf-16-le")) == "ppt"
+    assert detect_format(ole + "WordDocument".encode("utf-16-le")) == "doc"
+    macro = make_docx(SAMPLE).replace(
+        b"wordprocessingml.document.main", b"ms-word.document.macroEnabled.main")
+    assert detect_format(macro) == "docx"
+
+
+def test_hebrew_text_in_the_old_windows_code_page_is_read():
+    """QA C19: cp1255 under 4 KB was refused; over 4 KB it crashed."""
+    small = "שלום עולם\nשורה שנייה\n".encode("cp1255")
+    big = ("שורה בעברית " * 50 + "\n").encode("cp1255") * 10
+    for data in (small, big, "שלום\n".encode("utf-16")):
+        assert detect_format(data) == "txt"
+        res = translate_document(data, Pseudo(), src="he", tgt="en")
+        assert detect_language(res.data.decode("utf-8")) == "en"
