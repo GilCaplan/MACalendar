@@ -551,6 +551,20 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/counter_payouts/<int:pid>` |  |
 | `PATCH` | `/counter_payouts/<int:pid>` | Change one payout: when it was paid, how much, its note. |
 
+## /translate
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/translate/jobs` |  |
+| `POST` | `/translate/jobs` |  |
+| `DELETE` | `/translate/jobs/<jid>` |  |
+| `GET` | `/translate/jobs/<jid>` |  |
+| `GET` | `/translate/jobs/<jid>/page/<int:n>` |  |
+| `GET` | `/translate/jobs/<jid>/result` |  |
+| `GET` | `/translate/jobs/<jid>/segments` |  |
+| `PATCH` | `/translate/jobs/<jid>/segments/<int:i>` |  |
+| `POST` | `/translate/text` | A short text, translated now (no job): what the tab's text box uses. |
+
 ## /workout
 
 | Method | Path | What it does |

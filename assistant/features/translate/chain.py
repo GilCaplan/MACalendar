@@ -28,10 +28,15 @@ class Result:
     unique: int
     flagged: list[dict] = field(default_factory=list)   # {"i", "source", "target", "problems", "fix"}
     notes: list[str] = field(default_factory=list)      # what the output check found (pdf: fit, leftovers)
+    pairs: list[tuple[str, str]] = field(default_factory=list)   # (source, translation) per unique segment
 
 
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
-                       batch: int = 12, progress: Callable[[int, int], None] | None = None) -> Result:
+                       batch: int = 12, progress: Callable[[int, int], None] | None = None,
+                       overrides: dict[str, str] | None = None) -> Result:
+    """`overrides` maps a source segment to the translation the USER wrote for
+    it: used as is, never sent to the model, never second-guessed by a check."""
+    overrides = overrides or {}
     fmt = detect_format(data)
     doc = open_document(fmt, data)
     segs = doc.segments
@@ -39,16 +44,17 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     tgt = tgt or OTHER[src]
 
     unique = list(dict.fromkeys(segs))               # the same line twice is translated once
-    done: dict[str, str] = {}
-    for b in range(0, len(unique), batch):
-        chunk = unique[b:b + batch]
+    done: dict[str, str] = {s: overrides[s] for s in unique if s in overrides}
+    todo = [s for s in unique if s not in done]
+    for b in range(0, len(todo), batch):
+        chunk = todo[b:b + batch]
         for s, t in zip(chunk, translator.translate(chunk, src, tgt)):
             done[s] = t
         if progress:
-            progress(min(b + batch, len(unique)), len(unique))
+            progress(min(b + batch, len(todo)), len(todo))
 
     # check, retry once with the complaint, then repair or keep-and-report
-    bad = {s: checks.problems(s, done[s], tgt) for s in unique}
+    bad = {s: checks.problems(s, done[s], tgt) for s in todo}
     bad = {s: p for s, p in bad.items() if p}
     if bad:
         retry = list(bad)
@@ -59,7 +65,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                 if t and len(checks.problems(s, t, tgt)) < len(bad[s]):
                     done[s] = t
     flagged = []
-    for s in unique:
+    for s in todo:
         probs = checks.problems(s, done[s], tgt)
         if not probs:
             continue
@@ -75,4 +81,5 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
 
     out = doc.rebuild([done[s] for s in segs], tgt)
     notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
-    return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes)
+    return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes,
+                  pairs=[(s, done[s]) for s in unique])

@@ -717,6 +717,19 @@ class PhotosConfig(BaseModel):
         return max(0, int(v))
 
 
+class TranslateConfig(BaseModel):
+    """The Translate tab (assistant/features/translate/). Engines are local:
+    the LLM is the ollama model below; `nmt_dir`, when set, is a CTranslate2
+    model that takes the segments with no inline formatting (fast)."""
+    model: str = "gemma4:12b"
+    nmt_dir: str | None = None
+    nmt_device: str = "cuda"
+    nmt_gpu: int = 1                 # the second card (power-capped) does NMT
+    batch: int = 12                  # segments per model call
+    max_upload_mb: int = 50
+    soffice: str = "soffice"         # LibreOffice, for legacy formats and to-PDF
+
+
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
     stt_engine: Literal["whisper", "mlx", "google"] = "whisper"
@@ -765,6 +778,7 @@ class AppConfig(BaseModel):
     history: HistoryConfig = HistoryConfig()
     playground: PlaygroundConfig = PlaygroundConfig()
     photos: PhotosConfig = PhotosConfig()
+    translate: TranslateConfig = TranslateConfig()
 
     @field_validator("confirmation_level")
     @classmethod

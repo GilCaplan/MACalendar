@@ -1,0 +1,110 @@
+"""Translate: the tab's registration and its HTTP surface, end to end with the
+pseudo translator (no model). Files are invented in the test."""
+
+from __future__ import annotations
+
+import io
+import shutil
+import time
+import zipfile
+
+import pytest
+from flask import Flask
+
+from assistant.features import registry
+from assistant.features.translate.translators import Pseudo
+from tests.unit.test_translate_core import SAMPLE, make_docx
+
+
+def test_translate_is_registered():
+    f = registry.get("translate")
+    assert f is not None and f.label == "Translate" and f.order == 55
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACALENDAR_TRANSLATE", str(tmp_path / "api" / "translations.db"))
+    from assistant.features.translate import jobs
+    monkeypatch.setattr(jobs, "make_translator", lambda cfg, cache: Pseudo())
+    from assistant.features.translate.routes import blueprint
+    app = Flask(__name__)
+    app.register_blueprint(blueprint)
+    return app.test_client()
+
+
+def _upload(client, data: bytes, name: str, **form):
+    return client.post("/translate/jobs", data={"file": (io.BytesIO(data), name), **form},
+                       content_type="multipart/form-data")
+
+
+def _wait(client, jid, until=("done", "failed"), timeout=20):
+    t0 = time.time()
+    j = None
+    while time.time() - t0 < timeout:
+        j = client.get(f"/translate/jobs/{jid}").json["job"]
+        if j["status"] in until:
+            return j
+        time.sleep(0.05)
+    raise AssertionError(f"job stuck: {j}")
+
+
+def test_a_word_file_goes_in_and_a_hebrew_one_comes_out(client):
+    r = _upload(client, make_docx(SAMPLE), "plan.docx")
+    assert r.status_code == 202, r.json
+    jid = r.json["id"]
+    j = _wait(client, jid)
+    assert j["status"] == "done", j
+    assert (j["src"], j["tgt"], j["result_ext"]) == ("en", "he", "docx")
+    assert j["done"] == j["total"] == 5
+    res = client.get(f"/translate/jobs/{jid}/result")
+    assert res.status_code == 200 and res.data[:2] == b"PK"
+    assert "plan (he).docx" in res.headers["Content-Disposition"]
+    assert [x["id"] for x in client.get("/translate/jobs").json["jobs"]] == [jid]
+
+
+def test_correcting_a_sentence_rerenders_with_it(client):
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
+    _wait(client, jid)
+    segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
+    assert len(segs) == 5 and segs[0]["source"].startswith("The meeting")
+    r = client.patch(f"/translate/jobs/{jid}/segments/0", json={"text": "הפגישה ביום שלישי"})
+    assert r.status_code == 200
+    j = _wait(client, jid)
+    assert j["status"] == "done"
+    segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
+    assert segs[0]["target"] == "הפגישה ביום שלישי" and segs[0]["edited"]
+    body = client.get(f"/translate/jobs/{jid}/result").data
+    xml = zipfile.ZipFile(io.BytesIO(body)).read("word/document.xml").decode()
+    assert "הפגישה ביום שלישי" in xml
+
+
+def test_text_box_translates_at_once(client):
+    r = client.post("/translate/text", json={"text": "Good morning\n\nSee you at 10"})
+    assert r.status_code == 200
+    assert r.json["src"] == "en" and r.json["tgt"] == "he"
+    lines = r.json["translation"].split("\n")
+    assert lines[1] == "" and "10" in lines[2]
+
+
+def test_refusals_say_why(client):
+    assert _upload(client, b"\x00\x01binary", "x.bin").status_code == 415
+    assert _upload(client, b"", "x.txt").status_code == 400
+    assert _upload(client, b"hello there", "x.txt", src="en", tgt="en").status_code == 400
+    assert _upload(client, b"hello there", "x.txt", src="fr").json["error"].startswith("Languages")
+    assert client.get("/translate/jobs/nope").status_code == 404
+    assert client.post("/translate/text", json={"text": "x" * 6000}).status_code == 413
+    jid = _upload(client, b"hello there", "x.txt").json["id"]
+    _wait(client, jid)
+    assert client.delete(f"/translate/jobs/{jid}").json == {"ok": True}
+    assert client.get(f"/translate/jobs/{jid}").status_code == 404
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice not installed")
+def test_pages_preview_both_sides_and_pdf_output(client):
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx", out="pdf").json["id"]
+    j = _wait(client, jid, timeout=120)
+    assert j["status"] == "done" and j["result_ext"] == "pdf", j
+    for side in ("source", "result"):
+        r = client.get(f"/translate/jobs/{jid}/page/0?side={side}&width=400")
+        assert r.status_code == 200 and r.data[:4] == b"\x89PNG" and r.headers["X-Pages"] == "1"
+    assert client.get(f"/translate/jobs/{jid}/page/3").status_code == 400

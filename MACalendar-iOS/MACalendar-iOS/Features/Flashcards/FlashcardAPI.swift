@@ -166,7 +166,8 @@ extension APIClient {
 
     /// A multipart POST with one file. Same guards as `request`: the address,
     /// the Settings switch, the offline breaker, the key and the session.
-    private func uploadFile(_ path: String, filename: String, data: Data, mime: String,
+    /// Shared with Translate (`TranslateAPI.swift`).
+    func uploadFile(_ path: String, filename: String, data: Data, mime: String,
                             fields: [String: String]) async throws -> Data {
         guard !base.isEmpty, let url = URL(string: base + path) else { throw APIError.badURL }
         guard settings.serverEnabled else {

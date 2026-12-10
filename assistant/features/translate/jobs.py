@@ -1,0 +1,317 @@
+"""Translation jobs: a file in, a translated file out, run one at a time in the
+background so a 40-page document never blocks the API or a voice command.
+
+The store is the tab's own per-user file (`routes.store_path()`, overridden by
+MACALENDAR_TRANSLATE) with a folder beside it holding each job's files:
+
+    <store>.files/<id>/source.<ext>    what was uploaded
+    <store>.files/<id>/result.<ext>    the translation
+    <store>.files/<id>/*.pdf           rendered copies for the page previews
+
+Rows: `jobs` (status, progress, what was flagged) and `segments` (each unique
+source segment and its translation, so the user can correct one). A correction
+is stored as an EDIT and the job is re-rendered: the model is not called for
+it, and the translation cache answers every other segment, so nothing else
+changes. A job left `running` by an API restart is picked up again, and the
+cache makes the resume cheap.
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+
+from assistant.features.translate import markup
+
+LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xlsx"}
+EXT = {"docx": "docx", "pptx": "pptx", "xlsx": "xlsx", "pdf": "pdf", "txt": "txt"}
+OUT_FORMATS = ("same", "pdf", "docx", "txt")
+STATUSES = ("queued", "running", "done", "failed")
+
+
+class JobError(Exception):
+    """A sentence for the user: what went wrong and what to do."""
+
+
+class JobStore:
+    def __init__(self, path: str | os.PathLike):
+        self.path = pathlib.Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.files = self.path.with_suffix(self.path.suffix + ".files")
+        self.files.mkdir(exist_ok=True)
+        self._lock = threading.Lock()
+        with self._db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS jobs (
+                    id TEXT PRIMARY KEY, created REAL, name TEXT, fmt TEXT, out_fmt TEXT,
+                    src TEXT, tgt TEXT, status TEXT, done INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
+                    error TEXT DEFAULT '', flagged TEXT DEFAULT '[]', notes TEXT DEFAULT '[]',
+                    engine TEXT DEFAULT '', result_ext TEXT DEFAULT '', updated REAL);
+                CREATE TABLE IF NOT EXISTS segments (
+                    job TEXT, i INTEGER, source TEXT, target TEXT, problems TEXT DEFAULT '',
+                    edited INTEGER DEFAULT 0, PRIMARY KEY (job, i));
+            """)
+
+    def _db(self):
+        db = sqlite3.connect(str(self.path), timeout=30)
+        db.row_factory = sqlite3.Row
+        return db
+
+    # ------------------------------------------------------------ jobs
+    def create(self, name: str, data: bytes, fmt: str, out_fmt: str = "same",
+               src: str | None = None, tgt: str | None = None) -> str:
+        if out_fmt not in OUT_FORMATS:
+            raise JobError(f"Output must be one of: {', '.join(OUT_FORMATS)}.")
+        jid = uuid.uuid4().hex[:12]
+        d = self.files / jid
+        d.mkdir(parents=True)
+        (d / f"source.{fmt}").write_bytes(data)
+        now = time.time()
+        with self._lock, self._db() as db:
+            db.execute("INSERT INTO jobs (id, created, name, fmt, out_fmt, src, tgt, status, updated)"
+                       " VALUES (?,?,?,?,?,?,?,?,?)",
+                       (jid, now, name, fmt, out_fmt, src or "", tgt or "", "queued", now))
+        return jid
+
+    def get(self, jid: str) -> dict | None:
+        with self._db() as db:
+            r = db.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        return _job(r) if r else None
+
+    def list(self) -> list[dict]:
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM jobs ORDER BY created DESC").fetchall()
+        return [_job(r) for r in rows]
+
+    def update(self, jid: str, **fields) -> None:
+        for k in ("flagged", "notes"):
+            if k in fields:
+                fields[k] = json.dumps(fields[k], ensure_ascii=False)
+        fields["updated"] = time.time()
+        cols = ", ".join(f"{k}=?" for k in fields)
+        with self._lock, self._db() as db:
+            db.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*fields.values(), jid))
+
+    def delete(self, jid: str) -> bool:
+        with self._lock, self._db() as db:
+            n = db.execute("DELETE FROM jobs WHERE id=?", (jid,)).rowcount
+            db.execute("DELETE FROM segments WHERE job=?", (jid,))
+        shutil.rmtree(self.files / jid, ignore_errors=True)
+        return bool(n)
+
+    def next_queued(self) -> str | None:
+        with self._db() as db:
+            r = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running')"
+                           " ORDER BY created LIMIT 1").fetchone()
+        return r["id"] if r else None
+
+    # ------------------------------------------------------------ files
+    def dir(self, jid: str) -> pathlib.Path:
+        return self.files / jid
+
+    def source_path(self, jid: str) -> pathlib.Path:
+        j = self.get(jid)
+        return self.dir(jid) / f"source.{j['fmt']}"
+
+    def result_path(self, jid: str) -> pathlib.Path | None:
+        j = self.get(jid)
+        if not j or not j["result_ext"]:
+            return None
+        p = self.dir(jid) / f"result.{j['result_ext']}"
+        return p if p.exists() else None
+
+    # ------------------------------------------------------------ segments
+    def segments(self, jid: str) -> list[dict]:
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM segments WHERE job=? ORDER BY i", (jid,)).fetchall()
+        return [{"i": r["i"], "source": markup.plain(r["source"]), "target": markup.plain(r["target"]),
+                 "problems": [p for p in r["problems"].split(",") if p], "edited": bool(r["edited"])}
+                for r in rows]
+
+    def save_segments(self, jid: str, pairs: list[tuple[str, str]], flagged: dict[str, list]) -> None:
+        with self._lock, self._db() as db:
+            edited = {r["source"]: r["target"] for r in db.execute(
+                "SELECT source, target FROM segments WHERE job=? AND edited=1", (jid,))}
+            db.execute("DELETE FROM segments WHERE job=?", (jid,))
+            db.executemany("INSERT INTO segments VALUES (?,?,?,?,?,?)", [
+                (jid, i, s, edited.get(s, t), ",".join(flagged.get(s, [])), int(s in edited))
+                for i, (s, t) in enumerate(pairs)])
+
+    def edit_segment(self, jid: str, i: int, text: str) -> None:
+        """The user's own translation for one segment. Stored marked: the words
+        escaped; any picture or field in it is put back by the rebuild."""
+        with self._lock, self._db() as db:
+            n = db.execute("UPDATE segments SET target=?, edited=1, problems='' WHERE job=? AND i=?",
+                           (markup.escape(text.strip()), jid, i)).rowcount
+            if not n:
+                raise JobError("That sentence is not part of this translation.")
+            db.execute("UPDATE jobs SET status='queued', updated=? WHERE id=?", (time.time(), jid))
+
+    def overrides(self, jid: str) -> dict[str, str]:
+        with self._db() as db:
+            return {r["source"]: r["target"] for r in db.execute(
+                "SELECT source, target FROM segments WHERE job=? AND edited=1", (jid,))}
+
+
+def _job(r) -> dict:
+    d = dict(r)
+    d["flagged"] = json.loads(d["flagged"] or "[]")
+    d["notes"] = json.loads(d["notes"] or "[]")
+    return d
+
+
+# ---------------------------------------------------------------- conversion
+
+def convert(data: bytes, from_ext: str, to_ext: str, soffice: str = "soffice") -> bytes:
+    """LibreOffice, headless, in a throwaway profile (a shared profile makes a
+    second conversion wait on the first, or fail, while the GUI's is open)."""
+    if not shutil.which(soffice):
+        raise JobError("LibreOffice is not installed on the main computer, so this "
+                       "format cannot be opened or made here.")
+    with tempfile.TemporaryDirectory(prefix="translate-") as tmp:
+        src = pathlib.Path(tmp) / f"in.{from_ext}"
+        src.write_bytes(data)
+        r = subprocess.run([soffice, "--headless", f"-env:UserInstallation=file://{tmp}/profile",
+                            "--convert-to", to_ext, "--outdir", tmp, str(src)],
+                           capture_output=True, timeout=300)
+        out = pathlib.Path(tmp) / f"in.{to_ext}"
+        if r.returncode or not out.exists():
+            raise JobError(f"LibreOffice could not turn this {from_ext} into {to_ext}.")
+        return out.read_bytes()
+
+
+def preview_pdf(store: JobStore, jid: str, side: str, soffice: str = "soffice") -> pathlib.Path:
+    """A PDF of the source or the result, for the page previews; made once."""
+    j = store.get(jid)
+    if side == "result":
+        p = store.result_path(jid)
+        if p is None:
+            raise JobError("The translation is not ready yet.")
+        ext = j["result_ext"]
+    else:
+        p, ext = store.source_path(jid), j["fmt"]
+    if ext == "pdf":
+        return p
+    cached = store.dir(jid) / f"preview-{side}.pdf"
+    if not cached.exists() or cached.stat().st_mtime < p.stat().st_mtime:
+        cached.write_bytes(convert(p.read_bytes(), ext, "pdf", soffice))
+    return cached
+
+
+def render_page(pdf_path: pathlib.Path, page: int, width: int = 900) -> tuple[bytes, int]:
+    """(PNG of one page, number of pages)."""
+    import io
+
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(str(pdf_path))
+    n = len(doc)
+    if not 0 <= page < n:
+        raise JobError(f"There is no page {page + 1}; the document has {n}.")
+    pg = doc[page]
+    img = pg.render(scale=width / pg.get_width()).to_pil()
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue(), n
+
+
+# ---------------------------------------------------------------- running
+
+def make_translator(cfg, cache_path):
+    from assistant.features.translate.translators import NMT, Cached, Hybrid, Ollama
+    tc = cfg.translate
+    llm = Ollama(tc.model, url=cfg.ollama.base_url)
+    engine = llm
+    if tc.nmt_dir:
+        device = tc.nmt_device
+        engine = Hybrid(NMT(tc.nmt_dir, device=device, device_index=tc.nmt_gpu), llm)
+    return Cached(engine, cache_path)
+
+
+def run_job(store: JobStore, jid: str, translator, cfg) -> None:
+    from assistant.features.translate.chain import translate_document
+    j = store.get(jid)
+    store.update(jid, status="running", error="", done=0, total=0)
+    try:
+        data = store.source_path(jid).read_bytes()
+        fmt = j["fmt"]
+        soffice = cfg.translate.soffice
+        if fmt in LEGACY:
+            data, fmt = convert(data, fmt, LEGACY[fmt], soffice), LEGACY[fmt]
+        if fmt not in EXT:
+            raise JobError("This kind of file cannot be translated yet.")
+
+        res = translate_document(
+            data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
+            batch=cfg.translate.batch, overrides=store.overrides(jid),
+            progress=lambda d, t: store.update(jid, done=d, total=t))
+        out, ext = res.data, fmt
+        want = j["out_fmt"]
+        if want == "txt" and ext != "txt":
+            out, ext = "\n\n".join(markup.plain(t) for _, t in res.pairs).encode(), "txt"
+        elif want not in ("same", ext):
+            if ext == "pdf":
+                raise JobError("A PDF comes out as a PDF: turning a PDF into a Word file "
+                               "would lose its layout.")
+            out, ext = convert(out, ext, want, soffice), want
+        (store.dir(jid) / f"result.{ext}").write_bytes(out)
+        for old in store.dir(jid).glob("preview-result.pdf"):
+            old.unlink()
+        flagged_by_src = {}
+        plain_to_src = {markup.plain(s): s for s, _ in res.pairs}
+        for f_ in res.flagged:
+            s = plain_to_src.get(f_["source"])
+            if s:
+                flagged_by_src[s] = f_["problems"]
+        store.save_segments(jid, res.pairs, flagged_by_src)
+        store.update(jid, status="done", src=res.src, tgt=res.tgt, result_ext=ext,
+                     flagged=res.flagged, notes=res.notes, engine=translator.name,
+                     done=res.unique, total=res.unique)
+    except JobError as e:
+        store.update(jid, status="failed", error=str(e))
+    except Exception as e:                               # noqa: BLE001 — a job never kills the worker
+        store.update(jid, status="failed", error=f"Translation failed: {type(e).__name__}: {e}"[:400])
+
+
+class Worker:
+    """One background thread per store: picks the oldest queued job, runs it,
+    repeats; sleeps when there is nothing to do. Started on first use."""
+
+    _workers: dict[str, Worker] = {}
+    _guard = threading.Lock()
+
+    def __init__(self, store: JobStore, translator_factory, cfg):
+        self.store, self.factory, self.cfg = store, translator_factory, cfg
+        self.wake = threading.Event()
+        self.thread = threading.Thread(target=self._loop, name="translate-worker", daemon=True)
+        self.thread.start()
+
+    @classmethod
+    def for_store(cls, store: JobStore, translator_factory, cfg) -> Worker:
+        with cls._guard:
+            w = cls._workers.get(str(store.path))
+            if w is None or not w.thread.is_alive():
+                w = cls._workers[str(store.path)] = cls(store, translator_factory, cfg)
+            return w
+
+    def poke(self) -> None:
+        self.wake.set()
+
+    def _loop(self) -> None:
+        from assistant import model_protocol
+        translator = None
+        while True:
+            jid = self.store.next_queued()
+            if jid is None:
+                self.wake.wait(30)
+                self.wake.clear()
+                continue
+            translator = translator or self.factory()
+            with model_protocol.at_priority(model_protocol.BACKGROUND):
+                run_job(self.store, jid, translator, self.cfg)

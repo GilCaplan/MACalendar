@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from assistant.features.translate import markup
 from assistant.features.translate.detect import HEBREW, LATIN
 
-FONT_DIRS = [os.environ.get("MACALENDAR_TRANSLATE_FONTS", ""),
+FONT_DIRS = [os.environ.get("TRANSLATE_FONT_DIR", ""),
              "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/liberation",
              "/Library/Fonts", os.path.expanduser("~/Library/Fonts")]
 FAMILY_FILES = {

@@ -54,7 +54,13 @@ def detect_format(data: bytes) -> str:
     try:
         text = data[:4096].decode("utf-8")
     except UnicodeDecodeError:
-        return "unknown"
+        # a multi-byte character cut at the 4096 boundary is still text
+        try:
+            text = data[:4096].decode("utf-8", errors="strict" if len(data) <= 4096 else "ignore")
+        except UnicodeDecodeError:
+            return "unknown"
+    if re.search(r"[\x00-\x08\x0e-\x1f]", text):
+        return "unknown"            # control bytes: a binary file that happens to decode
     t = text.lstrip("\ufeff").lstrip().lower()
     if t.startswith(("<!doctype html", "<html")):
         return "html"

@@ -146,7 +146,9 @@ class Ollama:
         from assistant import model_protocol
         payload = {"model": self.model, "messages": self._messages(batch, src, tgt, notes),
                    "stream": False, "think": False, "keep_alive": "10m",
-                   "options": {"temperature": 0, "seed": 7, "num_ctx": 8192,
+                   # every layer on a GPU: left alone, ollama parked a 24B model on
+                   # one card with 1 GB on the CPU while the other card sat free
+                   "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
                                **model_protocol.seed_options()}}
         r = model_protocol.route_post("/api/chat", payload, 600, self.url)
         r.raise_for_status()
@@ -165,12 +167,12 @@ class NMT:
     It does not keep inline marks, so Hybrid hands it unmarked segments only.
     `model_dir` holds a CTranslate2 conversion of opus-mt (source.spm/target.spm)."""
 
-    def __init__(self, model_dir: str | os.PathLike, device: str = "auto"):
+    def __init__(self, model_dir: str | os.PathLike, device: str = "auto", device_index: int = 0):
         import ctranslate2
         import sentencepiece as spm
         path = pathlib.Path(model_dir)
         self.name = f"nmt:{path.name}"
-        self.tr = ctranslate2.Translator(str(path), device=device)
+        self.tr = ctranslate2.Translator(str(path), device=device, device_index=device_index)
         self.sp_src = spm.SentencePieceProcessor(model_file=str(path / "source.spm"))
         self.sp_tgt = spm.SentencePieceProcessor(model_file=str(path / "target.spm"))
 

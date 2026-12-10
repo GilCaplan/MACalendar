@@ -164,7 +164,9 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     # Photo Finder (T9h): the user's photo index, face
                     # embeddings and the names they gave people. Biometric:
                     # a suite must never index into, or delete, the real one.
-                    ("MACALENDAR_PHOTOS", "photos.db")):
+                    ("MACALENDAR_PHOTOS", "photos.db"),
+                    # the Translate tab's own file.
+                    ("MACALENDAR_TRANSLATE", "translations.db")):
     _os.environ.setdefault(_var, _os.path.join(_SCRATCH, _name))
 
 # Qt's own per-computer settings (QSettings("MACalendar", ...)): a reading's

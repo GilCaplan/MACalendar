@@ -1,0 +1,99 @@
+import Foundation
+
+// MARK: - Translate's calls
+//
+// The routes are `assistant/features/translate/routes.py` (documented at its
+// top). The phone never translates: it sends the document to the Mac/PC, which
+// runs the job, and shows the result.
+//
+// The offline rule (`assistant/features/CONVENTION.md`): a correction and a
+// delete go through `mutate`, so they queue while the Mac is away. Two calls
+// do not, for stated reasons (`tests/unit/test_ios_offline.py`):
+// - `startTranslation` sends a FILE (the queue holds JSON), and the tab waits
+//   for the job it starts.
+// - `translateText` writes nothing and its answer is wanted now.
+
+struct TranslateJob: Decodable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let status: String
+    let done: Int
+    let total: Int
+    let src: String
+    let tgt: String
+    let result_ext: String
+    let error: String
+    let notes: [String]
+    let updated: Double?
+
+    var busy: Bool { status == "queued" || status == "running" }
+    var progress: Double { total > 0 ? Double(done) / Double(total) : 0 }
+}
+
+struct TranslateSegment: Decodable, Identifiable, Equatable {
+    let i: Int
+    let source: String
+    let target: String
+    let problems: [String]
+    let edited: Bool
+    var id: Int { i }
+}
+
+struct TranslatedText: Decodable {
+    let translation: String
+    let src: String
+    let tgt: String
+}
+
+extension APIClient {
+
+    func translateJobs() async throws -> [TranslateJob] {
+        struct R: Decodable { let jobs: [TranslateJob] }
+        return try JSONDecoder().decode(R.self, from: try await request("/translate/jobs")).jobs
+    }
+
+    func translateSegments(_ id: String) async throws -> [TranslateSegment] {
+        struct R: Decodable { let segments: [TranslateSegment] }
+        return try JSONDecoder().decode(R.self, from: try await request("/translate/jobs/\(id)/segments")).segments
+    }
+
+    /// One page as a PNG; `side` is "source" or "result".
+    func translatePage(_ id: String, page: Int, side: String) async throws -> Data {
+        try await request("/translate/jobs/\(id)/page/\(page)?side=\(side)&width=900", timeout: 180)
+    }
+
+    /// The translated file, written to a temporary file the share sheet can hand on.
+    func translateResult(_ job: TranslateJob) async throws -> URL {
+        let data = try await request("/translate/jobs/\(job.id)/result", timeout: 120)
+        let stem = (job.name as NSString).deletingPathExtension
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(stem) (\(job.tgt)).\(job.result_ext)")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    /// Send a document to be translated. `src`/`tgt` "auto" lets the Mac read the alphabet.
+    func startTranslation(filename: String, data: Data, src: String, tgt: String,
+                          out: String) async throws -> TranslateJob {
+        struct R: Decodable { let job: TranslateJob }
+        let reply = try await uploadFile("/translate/jobs", filename: filename, data: data,
+                                         mime: "application/octet-stream",
+                                         fields: ["src": src, "tgt": tgt, "out": out])
+        return try JSONDecoder().decode(R.self, from: reply).job
+    }
+
+    func translateText(_ text: String, src: String, tgt: String) async throws -> TranslatedText {
+        let body: [String: Any] = ["text": text, "src": src, "tgt": tgt, "source": "ios"]
+        let data = try await request("/translate/text", method: "POST", body: body, timeout: 600)
+        return try JSONDecoder().decode(TranslatedText.self, from: data)
+    }
+
+    /// Your own translation of one sentence; the Mac rebuilds the file with it.
+    func correctTranslation(_ id: String, index: Int, text: String) async throws {
+        try await mutate("/translate/jobs/\(id)/segments/\(index)", method: "PATCH", body: ["text": text])
+    }
+
+    func deleteTranslation(_ id: String) async throws {
+        try await mutate("/translate/jobs/\(id)", method: "DELETE")
+    }
+}
