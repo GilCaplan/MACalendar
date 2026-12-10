@@ -86,4 +86,53 @@ class XlsxDoc:
                     t.set(XML_SPACE, "preserve")
             for c in keep:
                 holder.append(c)
+        self._rename_table_columns(translations)
         return write_zip(self.zin, self.parts)
+
+    def _rename_table_columns(self, translations: list[str]) -> None:
+        """A table's column NAME must equal its header cell's text, or Excel
+        "repairs" the file by dropping the table (QA C13). A translated header
+        renames its column, and structured references in formulas
+        (Table1[Year], [@Year]) follow."""
+        from assistant.features.translate import markup
+        new = {}
+        for (_, flat), t in zip(self.items, translations):
+            src, dst = markup.plain(flat.marked).strip(), markup.plain(t).strip()
+            if src and dst and src != dst:
+                new[src] = dst
+        if not new:
+            return
+        renamed = {}
+        for name in self.zin.namelist():
+            if not re.match(r"xl/tables/table\d+\.xml$", name):
+                continue
+            root = etree.fromstring(self.zin.read(name))
+            changed = False
+            for col in root.iter(x("tableColumn")):
+                old = col.get("name", "")
+                if old in new:
+                    col.set("name", new[old])
+                    renamed[old] = new[old]
+                    changed = True
+            if changed:
+                self.parts[name] = root
+        if not renamed:
+            return
+        def fix(text: str) -> str:
+            for old, nw in renamed.items():
+                text = text.replace(f"[{old}]", f"[{nw}]").replace(f"[@{old}]", f"[@{nw}]")
+            return text
+        for name in self.zin.namelist():
+            if not re.match(r"xl/(worksheets/sheet\d+|tables/table\d+)\.xml$", name):
+                continue
+            root = self.parts.get(name)
+            if root is None:
+                root = etree.fromstring(self.zin.read(name))
+            hit = False
+            for f in list(root.iter(x("f"))) + list(root.iter(x("calculatedColumnFormula"))):
+                if f.text and "[" in f.text:
+                    fixed = fix(f.text)
+                    if fixed != f.text:
+                        f.text, hit = fixed, True
+            if hit:
+                self.parts[name] = root

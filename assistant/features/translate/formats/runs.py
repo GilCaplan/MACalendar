@@ -12,6 +12,7 @@ most characters the BASE (no mark), gives every other text stretch a span
 """
 from __future__ import annotations
 
+import copy
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -23,8 +24,28 @@ from assistant.features.translate import markup
 WORDY = re.compile(r"[^\W\d_]")
 
 
+# What changes nothing a reader sees: spell-check and language marks, an
+# editor's "dirty" flags, the font-hint attribute. 65% of the spans in the QA
+# corpus differed from their base ONLY by these (QA C22), and every span is a
+# tag the model must carry, so they are left out of the comparison.
+NOISE_TAGS = {"lang", "noProof", "proofErr", "webHidden"}
+NOISE_ATTRS = {"lang", "altLang", "dirty", "err", "noProof", "smtClean", "smtId", "bmk", "hint"}
+
+
 def look_key(el) -> bytes:
-    return b"" if el is None else etree.tostring(el, method="c14n")
+    if el is None:
+        return b""
+    el = copy.deepcopy(el)
+    for child in list(el.iter()):
+        if child is not el and etree.QName(child).localname in NOISE_TAGS:
+            child.getparent().remove(child)
+    for node in el.iter():
+        for a in list(node.attrib):
+            if etree.QName(a).localname in NOISE_ATTRS:
+                del node.attrib[a]
+    if not len(el) and not el.attrib:
+        return b""
+    return etree.tostring(el, method="c14n")
 
 
 @dataclass

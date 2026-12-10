@@ -174,7 +174,9 @@ def test_docx_back_to_english_removes_direction():
     he = translate_document(make_docx(SAMPLE), Pseudo(), src="en", tgt="he").data
     en = translate_document(he, Pseudo(), src="he", tgt="en").data
     body = parts(en)["word/document.xml"].decode()
-    assert "<w:bidi" not in body and "<w:rtl" not in body
+    # switched OFF explicitly, so a style's w:bidi cannot turn it back on (QA C10)
+    assert "<w:bidi/>" not in body and "<w:rtl/>" not in body
+    assert '<w:bidi w:val="0"/>' in body
 
 
 class DropsMarks:
@@ -308,3 +310,37 @@ def test_hebrew_text_in_the_old_windows_code_page_is_read():
         assert detect_format(data) == "txt"
         res = translate_document(data, Pseudo(), src="he", tgt="en")
         assert detect_language(res.data.decode("utf-8")) == "en"
+
+
+
+def test_english_paragraphs_are_left_to_right_even_when_the_style_says_rtl():
+    """QA C10: a Hebrew file's Normal style carried w:bidi; English paragraphs
+    inherited it and their full stops landed at the wrong end."""
+    body = "<w:p>" + r("שלום לכולם, זו פסקה בעברית.") + "</w:p>"
+    en = translate_document(make_docx(body), Pseudo(), src="he", tgt="en").data
+    p = paras(en)[0]
+    assert p.find(f"{{{W}}}pPr/{{{W}}}bidi").get(f"{{{W}}}val") == "0"
+
+
+def test_tracked_insertions_smart_tags_and_content_controls_are_translated():
+    """QA C14: their text stayed English (it was carried as an atom)."""
+    body = ("<w:p>" + r("Start of the sentence ")
+            + '<w:ins w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z">' + r("inserted words") + "</w:ins>"
+            + r(" then ")
+            + '<w:smartTag w:uri="u" w:element="place">' + r("Springfield") + "</w:smartTag>"
+            + r(" and ")
+            + "<w:sdt><w:sdtPr><w:alias w:val='Name'/></w:sdtPr><w:sdtContent>" + r("a control")
+            + "</w:sdtContent></w:sdt></w:p>")
+    he = translate_document(make_docx(body), Pseudo(), src="en", tgt="he").data
+    xml = parts(he)["word/document.xml"].decode()
+    assert "inserted" not in xml and "Springfield" not in xml and "control" not in xml
+    assert "<w:ins " in xml and "<w:smartTag " in xml and "<w:sdtPr>" in xml   # wrappers kept
+
+
+def test_spell_check_and_language_marks_make_no_spans():
+    """QA C22: 65% of spans differed from the base only by lang/noProof/dirty;
+    each was a tag the model had to carry."""
+    from assistant.features.translate.formats.docx import DocxDoc
+    body = ("<w:p>" + r("Plain words ") + r("more words", '<w:lang w:val="en-GB"/><w:noProof/>')
+            + r(" and the end") + "</w:p>")
+    assert DocxDoc(make_docx(body)).segments == ["Plain words more words and the end"]

@@ -168,3 +168,51 @@ def test_xlsx_translates_text_cells_only():
     assert ws["A1"].value == ws["A5"].value
     rich = ws["A4"].value
     assert any(getattr(b, "font", None) is not None and b.font.b for b in rich)   # bold kept
+
+
+
+def test_an_inherited_centre_stays_centred_and_footers_on_layouts_translate():
+    """QA C11: a title inheriting 'ctr' from its layout came out right-aligned
+    (a missing algn was read as left and mirrored). QA C12: text that is not a
+    placeholder on a layout (a footer on every slide) stayed English."""
+    prs = pptx.Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[0])          # title slide: centred title
+    s.shapes.title.text = "Annual review"
+    layout = prs.slide_layouts[0]
+    scratch = prs.slides.add_slide(prs.slide_layouts[6])     # build the box, then move it
+    tb = scratch.shapes.add_textbox(Inches(0.5), Inches(7), Inches(4), Inches(0.4))
+    tb.text_frame.text = "Shared footer line"
+    layout.shapes._spTree.append(tb._element)
+    buf = io.BytesIO()
+    prs.save(buf)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he")
+    out = pptx.Presentation(io.BytesIO(res.data))
+    title_p = out.slides[0].shapes.title.text_frame.paragraphs[0]._p
+    assert title_p.pPr.get("algn") in (None, "ctr")
+    foot = [sh for sh in out.slide_layouts[0].shapes if sh.has_text_frame and not sh.is_placeholder]
+    assert foot and detect_language(foot[0].text_frame.text) == "he"
+    # the layout's own placeholder prompts are left alone
+    ph = [sh for sh in out.slide_layouts[0].placeholders]
+    assert all(detect_language(sh.text_frame.text) != "he" for sh in ph if sh.has_text_frame)
+
+
+def test_a_translated_table_header_renames_its_column_and_formulas_follow():
+    """QA C13: the header cell was translated but the table's column name was
+    not, so Excel would drop the table and structured references broke."""
+    from openpyxl.worksheet.table import Table
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Year", "Amount"])
+    ws.append([2025, 10])
+    ws.append([2026, 20])
+    ws.add_table(Table(displayName="Sales", ref="A1:B3"))
+    ws["D1"] = "=SUM(Sales[Amount])"
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he")
+    out = openpyxl.load_workbook(io.BytesIO(res.data))
+    ws2 = out.active
+    table = ws2.tables["Sales"]
+    names = [c.name for c in table.tableColumns]
+    assert names == [ws2["A1"].value, ws2["B1"].value] and detect_language(names[1]) == "he"
+    assert ws2["D1"].value == f"=SUM(Sales[{names[1]}])"

@@ -38,7 +38,12 @@ from assistant.features.translate.formats.runs import flatten, look_key, place, 
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
-TEXT_PARTS = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$")
+TEXT_PARTS = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$")
+# Elements that WRAP runs of text and carry meaning of their own: a link, a
+# tracked insertion, a smart tag, a content control. Their text is translated
+# and the wrapper kept around it (QA C14: tracked insertions, smart tags and
+# content controls stayed untranslated as atoms).
+WRAPPERS = {"hyperlink": None, "ins": None, "smartTag": None, "sdt": "sdtContent"}
 
 
 def w(tag: str) -> str:
@@ -120,8 +125,10 @@ class DocxDoc:
             elif field_depth:
                 field_els.append(child)
                 continue
-            elif name == "hyperlink":
-                runs = list(child)
+            elif name in WRAPPERS:
+                inner = child.find(w(WRAPPERS[name])) if WRAPPERS[name] else child
+                runs = [r for r in (inner if inner is not None else [])
+                        if etree.QName(r).localname not in ("smartTagPr", "proofErr")]
                 if runs and all(etree.QName(r).localname == "r" and _is_text_run(r) for r in runs):
                     items.append(("link", "".join(_run_text(r) for r in runs), child,
                                   runs[0].find(w("rPr"))))
@@ -149,11 +156,14 @@ class DocxDoc:
                     for el in it[1]:
                         p.append(el)
                 elif it[0] == "link":
-                    link = copy.deepcopy(it[2])
-                    for c in list(link):
-                        link.remove(c)
-                    link.append(self._run(it[1], it[3], tgt))
-                    p.append(link)
+                    holder = copy.deepcopy(it[2])
+                    inner_name = WRAPPERS.get(etree.QName(holder).localname)
+                    inner = holder.find(w(inner_name)) if inner_name else holder
+                    for c in list(inner):
+                        if etree.QName(c).localname not in ("sdtPr", "sdtEndPr", "smartTagPr"):
+                            inner.remove(c)
+                    inner.append(self._run(it[1], it[3], tgt))
+                    p.append(holder)
                 else:
                     p.append(self._run(it[1], it[2], tgt))
             self._direction(p, tgt)
@@ -179,10 +189,14 @@ class DocxDoc:
                 ppr = etree.Element(w("pPr"))
                 p.insert(0, ppr)
             _get_or_make(ppr, "bidi", PPR_ORDER).attrib.pop(w("val"), None)
-        elif ppr is not None:
-            b = ppr.find(w("bidi"))
-            if b is not None:
-                ppr.remove(b)
+        else:
+            # Explicitly OFF, not just removed: a Hebrew document's style often
+            # carries w:bidi, and an English paragraph inheriting it put its full
+            # stop at the wrong end (QA C10).
+            if ppr is None:
+                ppr = etree.Element(w("pPr"))
+                p.insert(0, ppr)
+            _get_or_make(ppr, "bidi", PPR_ORDER).set(w("val"), "0")
 
 
 def _direct_run(rpr, tgt: str) -> None:
@@ -211,10 +225,10 @@ def _direct_run(rpr, tgt: str) -> None:
         if fonts is not None and fonts.get(w("ascii")) is None and fonts.get(w("cs")):
             fonts.set(w("ascii"), fonts.get(w("cs")))
             fonts.set(w("hAnsi"), fonts.get(w("cs")))
-        for name in ("rtl", "cs"):
-            el = rpr.find(w(name))
-            if el is not None:
-                rpr.remove(el)
+        cs = rpr.find(w("cs"))
+        if cs is not None:
+            rpr.remove(cs)
+        _get_or_make(rpr, "rtl", RPR_ORDER).set(w("val"), "0")     # a style's rtl, switched off
         lang = rpr.find(w("lang"))
         if lang is not None:
             lang.attrib.pop(w("bidi"), None)

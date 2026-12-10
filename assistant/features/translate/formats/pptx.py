@@ -32,7 +32,16 @@ from assistant.features.translate import markup
 from assistant.features.translate.formats.runs import flatten, place, unflatten, write_zip
 
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
-TEXT_PARTS = re.compile(r"ppt/(slides/slide|notesSlides/notesSlide|charts/chart|diagrams/(data|drawing))\d*\.xml$")
+TEXT_PARTS = re.compile(r"ppt/(slides/slide|notesSlides/notesSlide|charts/chart|diagrams/(data|drawing)"
+                        r"|slideLayouts/slideLayout|slideMasters/slideMaster)\d*\.xml$")
+# On layouts and masters only text that is NOT a placeholder shows on the slides
+# (a footer, a logo line): placeholders there are prompts like "Click to add
+# title" that a slide replaces. Skipping both parts entirely left the shared
+# footer in English on every slide (QA C12).
+DESIGN_PARTS = re.compile(r"ppt/(slideLayouts|slideMasters)/")
+P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 RPR_ORDER = ["ln", "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill",
              "effectLst", "effectDag", "highlight", "uLnTx", "uLn", "uFillTx", "uFill",
@@ -46,20 +55,107 @@ def a(tag: str) -> str:
     return f"{{{A}}}{tag}"
 
 
+def p_(tag: str) -> str:
+    return f"{{{P}}}{tag}"
+
+
 class PptxDoc:
     def __init__(self, data: bytes):
         self.zin = zipfile.ZipFile(io.BytesIO(data))
         self.parts: dict[str, object] = {}
         self.paras: list = []                    # (a:p, Flat)
         self.segments: list[str] = []
+        self._roots: dict[str, object] = {}      # any part read, for inheritance lookups
+        self._algn: dict = {}                    # a:p -> the alignment it inherits
         for name in sorted(self.zin.namelist(), key=_natural):
             if TEXT_PARTS.match(name):
-                root = etree.fromstring(self.zin.read(name))
+                root = self._root(name)
                 self.parts[name] = root
+                design = bool(DESIGN_PARTS.match(name))
                 for p in root.iter(a("p")):
-                    self._take(p)
+                    if design and _in_placeholder(p):
+                        continue
+                    self._take(p, name)
 
-    def _take(self, p) -> None:
+    # ------------------------------------------------------------ inheritance
+    def _root(self, name: str):
+        if name not in self._roots:
+            try:
+                self._roots[name] = etree.fromstring(self.zin.read(name))
+            except KeyError:
+                self._roots[name] = None
+        return self._roots[name]
+
+    def _related(self, part: str, kind: str) -> str | None:
+        """The part `part` points to with a relationship of type …/`kind`."""
+        folder, base = part.rsplit("/", 1)
+        rels = self._root(f"{folder}/_rels/{base}.rels")
+        if rels is None:
+            return None
+        for r in rels.iter(f"{{{REL}}}Relationship"):
+            if r.get("Type", "").endswith("/" + kind):
+                target = r.get("Target", "")
+                parts = (folder + "/" + target).split("/")
+                out = []
+                for seg in parts:
+                    if seg == "..":
+                        out.pop()
+                    elif seg and seg != ".":
+                        out.append(seg)
+                return "/".join(out)
+        return None
+
+    def _inherited_algn(self, p, part: str) -> str:
+        """The alignment a paragraph with no `algn` of its own SHOWS: from its
+        shape's list styles, then the matching placeholder on the layout and
+        the master, then the master's text styles. Read as 'l', an inherited
+        centre became right-aligned in Hebrew (QA C11)."""
+        lvl = int((p.find(a("pPr")).get("lvl", "0") if p.find(a("pPr")) is not None else "0") or 0)
+        key = f"lvl{lvl + 1}pPr"
+        sp = next((anc for anc in p.iterancestors() if etree.QName(anc).localname in ("sp", "graphicFrame")), None)
+
+        def from_list(body):
+            if body is None:
+                return None
+            ls = body.find(a("lstStyle"))
+            el = ls.find(a(key)) if ls is not None else None
+            return el.get("algn") if el is not None else None
+
+        if sp is not None:
+            got = from_list(sp.find(p_("txBody")))
+            if got:
+                return got
+        ph = sp.find(f"{p_('nvSpPr')}/{p_('nvPr')}/{p_('ph')}") if sp is not None else None
+        ph_type = ph.get("type", "body") if ph is not None else None
+        ph_idx = ph.get("idx") if ph is not None else None
+        layout = self._related(part, "slideLayout") if "/slides/" in part else (
+            part if "slideLayouts/" in part else None)
+        master = self._related(layout, "slideMaster") if layout else (
+            part if "slideMasters/" in part else None)
+        if ph is not None:
+            for design in (layout, master):
+                root = self._root(design) if design else None
+                if root is None:
+                    continue
+                for other in root.iter(p_("sp")):
+                    oph = other.find(f"{p_('nvSpPr')}/{p_('nvPr')}/{p_('ph')}")
+                    if oph is None:
+                        continue
+                    if (ph_idx and oph.get("idx") == ph_idx) or oph.get("type", "body") == ph_type:
+                        got = from_list(other.find(p_("txBody")))
+                        if got:
+                            return got
+                        break
+        mroot = self._root(master) if master else None
+        if mroot is not None:
+            style = {"title": "titleStyle", "ctrTitle": "titleStyle"}.get(ph_type, "bodyStyle") \
+                if ph is not None else "otherStyle"
+            el = mroot.find(f"{p_('txStyles')}/{p_(style)}/{a(key)}")
+            if el is not None and el.get("algn"):
+                return el.get("algn")
+        return "l"
+
+    def _take(self, p, part: str = "") -> None:
         items = []
         for child in p:
             name = etree.QName(child).localname
@@ -71,6 +167,9 @@ class PptxDoc:
                 items.append(("atom", child))
         flat = flatten(items)
         if flat is not None:
+            ppr = p.find(a("pPr"))
+            if ppr is None or not ppr.get("algn"):
+                self._algn[p] = self._inherited_algn(p, part)
             self.paras.append((p, flat))
             self.segments.append(flat.marked)
 
@@ -87,7 +186,7 @@ class PptxDoc:
                 el = it[1] if it[0] == "atom" else self._run(it[1], it[2], tgt)
                 p.insert(at, el)
                 at += 1
-            self._direction(p, tgt)
+            self._direction(p, tgt, self._algn.get(p, "l"))
             body = p.getparent().find(a("bodyPr")) if p.getparent() is not None else None
             if body is not None:
                 g = grown.setdefault(body, [0, 0])
@@ -113,7 +212,7 @@ class PptxDoc:
         return r
 
     @staticmethod
-    def _direction(p, tgt: str) -> None:
+    def _direction(p, tgt: str, inherited: str = "l") -> None:
         ppr = p.find(a("pPr"))
         if ppr is None:
             ppr = etree.Element(a("pPr"))
@@ -121,13 +220,20 @@ class PptxDoc:
         was_rtl = ppr.get("rtl") == "1"
         now_rtl = tgt == "he"
         if was_rtl != now_rtl:
-            algn = ppr.get("algn", "l")
+            algn = ppr.get("algn") or inherited
             if algn in MIRROR:
                 ppr.set("algn", MIRROR[algn])
         if now_rtl:
             ppr.set("rtl", "1")
         else:
             ppr.attrib.pop("rtl", None)
+
+
+def _in_placeholder(p) -> bool:
+    for anc in p.iterancestors():
+        if etree.QName(anc).localname == "sp":
+            return anc.find(f"{p_('nvSpPr')}/{p_('nvPr')}/{p_('ph')}") is not None
+    return False
 
 
 def _fit(body, src_chars: int, tgt_chars: int) -> None:
