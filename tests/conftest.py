@@ -169,7 +169,9 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     # a suite must never index into, or delete, the real one.
                     ("MACALENDAR_PHOTOS", "photos.db"),
                     # the Translate tab's own file.
-                    ("MACALENDAR_TRANSLATE", "translations.db")):
+                    ("MACALENDAR_TRANSLATE", "translations.db"),
+                    # what reads scanned pages: a suite must not download into the real one
+                    ("MACALENDAR_OCR_DATA", "ocr")):
     _os.environ.setdefault(_var, _os.path.join(_SCRATCH, _name))
 
 # Qt's own per-computer settings (QSettings("MACalendar", ...)): a reading's

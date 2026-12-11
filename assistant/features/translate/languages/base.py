@@ -50,6 +50,12 @@ class Language:
     short: frozenset[str] | None = None      # its real two-letter words; None: any two letters may be one
     encodings: tuple[str, ...] = ()    # code pages its older text files come in
     prepare: Callable[[str], str] = field(default=lambda s: s)    # run on its text BEFORE the model sees it
+    ocr: str = ""                      # Tesseract's name for it: how a scanned page in it is read
+    signing: tuple[str, ...] = ()      # what stands beside a signature in it (word starts)
+    misread: tuple[tuple[str, str], ...] = ()      # what a scan's reader gets wrong in it: (regex, what it says)
+    months: tuple[str, ...] = ()       # January to December, as a date in it names them
+    date: Callable[[str, str, str], str] | None = None       # (day or "", month, year or "") -> the date written out
+    money: tuple[tuple[str, str], ...] = ()      # (its currency's foreign name, its own name for it)
     length: float = 1.0                # how long its text runs, English being 1
 
     @property

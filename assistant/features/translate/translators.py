@@ -24,7 +24,7 @@ import sqlite3
 import threading
 from typing import Protocol
 
-from assistant.features.translate import languages, markup
+from assistant.features.translate import languages, markup, signatures
 
 
 class Translator(Protocol):
@@ -130,6 +130,7 @@ class Ollama:
         # the neighbours still go along, marked as context only.
         self.per_item = per_item
         self._near: dict[str, tuple[str, str]] = {}
+        self.eye = signatures.Eye(model, self.url)       # tells a signature from a logo
 
     def use_document(self, segments: list[str]) -> None:
         """Remember each segment's real neighbours. Taken from the batch, they
@@ -282,6 +283,7 @@ class Cached:
         self.inner = inner
         self.use_document = getattr(inner, "use_document", lambda segs: None)
         self.name = inner.name
+        self.eye = getattr(inner, "eye", None)
         self._lock = threading.Lock()
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS seg (k TEXT PRIMARY KEY, v TEXT)")

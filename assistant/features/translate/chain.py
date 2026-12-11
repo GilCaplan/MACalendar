@@ -12,10 +12,11 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from assistant.features.translate import checks, languages, markup
+from assistant.features.translate import checks, languages, markup, signatures
 from assistant.features.translate.detect import detect_format
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
+from assistant.features.translate.languages import dates
 from assistant.features.translate.lists import split_letter
 from assistant.features.translate.style import ORIGINAL, Style
 
@@ -37,21 +38,23 @@ class Result:
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
                        batch: int = 12, progress: Callable[[int, int], None] | None = None,
                        overrides: dict[str, str] | None = None, fmt: str | None = None,
-                       style: Style = ORIGINAL, among: tuple[str, ...] = languages.DEFAULT) -> Result:
+                       style: Style = ORIGINAL, among: tuple[str, ...] = languages.DEFAULT,
+                       reading: Callable[[int, int], None] | None = None) -> Result:
     """`overrides` maps a source segment to the translation the USER wrote for
     it: used as is, never sent to the model, never second-guessed by a check. `style`
     is how the result looks: the fonts and the text size. `among` are the
-    languages the document may be in, when `src` does not say."""
+    languages the document may be in, when `src` does not say. `reading` is told which scanned page is being read."""
     overrides = overrides or {}
     fmt = fmt or detect_format(data)
-    doc = open_document(fmt, data)
+    among = tuple(dict.fromkeys((*among, *(c for c in (src, tgt) if c))))
+    doc = open_document(fmt, data, among, reading)
     segs = doc.segments
     text = " ".join(markup.plain(s) for s in segs)
-    among = tuple(dict.fromkeys((*among, *(c for c in (src, tgt) if c))))
     seen = languages.identify(text, among)
     if not src and tgt and seen == tgt:
         # only the target was named and the text is already in it (QA C20)
         raise TranslateError(f"This is already in {languages.name(tgt)}. Choose the other direction.")
+    guessed = not src
     src = src or seen or (languages.partner(tgt, among) if tgt else among[0])
     tgt = tgt or languages.partner(src, among)
 
@@ -64,6 +67,8 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                 and languages.surely(markup.plain(s), tgt, (src, tgt)):
             done[s] = s
     todo = [s for s in unique if s not in done]
+    here = sum(len(markup.plain(s)) for s in unique)
+    both = guessed and sum(len(s) for s in done if done[s] == s) > here * 0.3      # nobody said which way
     if unique and not todo and not overrides and src != tgt:
         # every line was already in the target language: handing the file back
         # unchanged as "done" would say it had been translated
@@ -81,7 +86,8 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         by = {s: n for s, n in zip(chunk, notes)} if notes else {}
         got = translator.translate([c for _, c in send], src, tgt,
                                    [by[s] for s, _ in send] if notes else None) if send else []
-        ans = {s: markup.tidy(c, t or "") for (s, c), t in zip(send, got)}
+        ans = {s: dates.settle(markup.tidy(c, t or ""), languages.get(src), languages.get(tgt))
+               for (s, c), t in zip(send, got)}
         return [letter[s][0] + ans[s] if ans.get(s) else (letter[s][0] if not letter[s][1] else "")
                 for s in chunk]
 
@@ -118,8 +124,15 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         flagged.append({"i": segs.index(s), "source": markup.plain(s),
                         "target": markup.plain(done[s]), "problems": probs, "fix": fix})
 
+    doc.eye = getattr(translator, "eye", None)
     out = doc.rebuild([done[s] for s in segs], tgt, style, src)
     notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
+    if both:
+        notes.insert(0, f"much of this was already in {languages.name(tgt)} and was left as it is; "
+                        f"to translate it into {languages.name(src)}, choose that direction")
+    if style.signatures == "remove" and fmt in ("docx", "pptx", "xlsx"):
+        out, gone = signatures.clean_office(out, doc.eye)
+        notes.append(signatures.removed(gone))
     # What ends up in the file is what a rerun must give back: store it, so the
     # cache never answers with a retry the checks had rejected (QA C16).
     if hasattr(translator, "put"):

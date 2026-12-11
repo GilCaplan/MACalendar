@@ -60,6 +60,13 @@ def valid_id(jid) -> bool:
     return isinstance(jid, str) and bool(JOB_ID.match(jid))
 
 
+def put(path: pathlib.Path, data: bytes) -> None:
+    """Write a file whole: whoever is reading the old one never sees half of the new."""
+    part = path.with_name(f"{path.name}.{threading.get_ident()}.part")
+    part.write_bytes(data)
+    os.replace(part, path)
+
+
 class JobError(Exception):
     """A sentence for the user: what went wrong and what to do; `code` is what
     the route answers with."""
@@ -173,7 +180,7 @@ class JobStore:
     def set_parts(self, jid: str, parts: list[dict]) -> None:
         """The project's documents changed: it waits to be started again."""
         self.update(jid, parts=parts, fmt=parts[0]["fmt"], status="draft", error="", flagged=[], notes=[],
-                    done=0, total=0)
+                    done=0, total=0, result_ext="")
         with self._lock:
             (self.dir(jid) / "joined.pdf").unlink(missing_ok=True)
 
@@ -209,11 +216,6 @@ class JobStore:
         if not valid_id(jid):
             raise JobError("No such translation.")
         return self.files / jid
-
-    def source_path(self, jid: str) -> pathlib.Path:
-        """What was translated: the document, or the pages joined into one."""
-        joined = self.dir(jid) / "joined.pdf"
-        return joined if joined.exists() else self.dir(jid) / f"source.{self.get(jid)['fmt']}"
 
     def result_path(self, jid: str) -> pathlib.Path | None:
         j = self.get(jid)
@@ -256,13 +258,14 @@ class JobStore:
             db.execute("UPDATE jobs SET status='queued', edits=edits+1, attempts=0, updated=?"
                        " WHERE id=?", (time.time(), jid))
 
-    def restyle(self, jid: str, style: Style) -> None:
-        """New fonts or size for a finished translation: rebuilt from the cached
-        sentences, nothing is translated again. Counted like a correction, so a
-        render already under way runs once more with it."""
+    def restyle(self, jid: str, style: Style, out_fmt: str) -> None:
+        """New fonts, size or kind of file for a finished translation: rebuilt
+        from the cached sentences, nothing is translated again. Counted like a
+        correction, so a render already under way runs once more with it. The
+        finished file stays until the new one is there."""
         with self._lock, self._db() as db:
-            db.execute("UPDATE jobs SET style=?, status='queued', edits=edits+1, attempts=0, updated=?"
-                       " WHERE id=?", (style.dump(), time.time(), jid))
+            db.execute("UPDATE jobs SET style=?, out_fmt=?, status='queued', edits=edits+1, attempts=0, updated=?"
+                       " WHERE id=?", (style.dump(), out_fmt, time.time(), jid))
 
     def overrides(self, jid: str) -> dict[str, str]:
         with self._db() as db:
@@ -302,19 +305,15 @@ def convert(data: bytes, from_ext: str, to_ext: str, soffice: str = "soffice") -
 def preview_pdf(store: JobStore, jid: str, side: str, soffice: str = "soffice") -> pathlib.Path:
     """A PDF of the source or the result, for the page previews; made once."""
     j = store.get(jid)
-    if side == "result":
-        p = store.result_path(jid)
-        if p is None:
-            raise JobError("The translation is not ready yet.")
-        ext = j["result_ext"]
-    else:
-        p = store.source_path(jid)
-        ext = p.suffix.lstrip(".")
+    if side == "source":
+        from assistant.features.translate.projects import source_pdf
+        return source_pdf(store, jid, soffice)
+    p = store.result_path(jid)
+    if p is None:
+        raise JobError("The translation is not ready yet.")
+    ext = j["result_ext"]
     if ext == "pdf":
         return p
-    if side == "source":                       # the pages were made when they were picked
-        from assistant.features.translate.projects import part_pdf, parts
-        return part_pdf(store, jid, parts(j)[0], soffice)
     cached = store.dir(jid) / f"preview-{side}.pdf"
     if not cached.exists() or cached.stat().st_mtime < p.stat().st_mtime:
         cached.write_bytes(convert(p.read_bytes(), ext, "pdf", soffice))
@@ -368,7 +367,7 @@ def allowed_outputs(fmt: str) -> tuple[str, ...]:
 
 
 NO_TEXT_PDF = ("Nothing was translated: these pages are pictures (a scan or a photo), and there is "
-               "no text in the file to read.")
+               "no text in them that could be read.")
 
 
 class _Deleted(Exception):
@@ -390,6 +389,11 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         more = {"attempts": 0} if done > before else {}
         store.update(jid, done=done, total=total, **more)
 
+    def reading(page: int, of: int) -> None:
+        if store.get(jid) is None:
+            raise _Deleted
+        store.update(jid, notes=[f"Reading the scan: page {page} of {of}"])
+
     attempts = (j.get("attempts") or 0) + 1
     if attempts > MAX_ATTEMPTS:
         store.update(jid, status="failed", error="This document stopped the translator several "
@@ -404,9 +408,13 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         res = translate_document(
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
             batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style.load(json.dumps(j["style"])),
-            among=languages.active(cfg), fmt=fmt, progress=progress)
+            among=languages.active(cfg), fmt=fmt, progress=progress,
+            reading=reading)
         if not res.unique:
             # handing the same pages back as "done" said a scan had been translated
+            why = next((m.group(1) for n in res.notes if (m := re.search(r"a scan, not translated \((.+)\)", n))), "")
+            if why:
+                raise JobError(f"Nothing was translated: this is a scan, and {why} on the main computer.")
             raise JobError(NO_TEXT_PDF if fmt == "pdf" else "There is no text to translate in this document.")
         out, ext = res.data, fmt
         want = j["out_fmt"]
@@ -415,7 +423,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             out, ext = "\n\n".join(markup.plain(t) for t in res.ordered).encode(), "txt"
         elif want not in ("same", ext):
             out, ext = convert(out, ext, want, soffice), want
-        (store.dir(jid) / f"result.{ext}").write_bytes(out)
+        put(store.dir(jid) / f"result.{ext}", out)
         for old in store.dir(jid).glob("preview-result.pdf"):
             old.unlink()
         flagged_by_src = {}

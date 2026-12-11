@@ -73,6 +73,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Reads scanned pages in the Translate tab: Tesseract (Apache-2.0) inside
+# tesserocr's own wheel (MIT). Not a plain dependency: where no wheel fits (a
+# Mac before macOS 15) pip would try to compile it and the whole update would
+# fail. `python -m assistant.features.translate.ocr` installs it on its own.
+scan = ["tesserocr>=2.8"]
 mlx = ["mlx-whisper>=0.4"]   # Whisper on Apple Silicon GPU (stt_engine: "mlx")
 nlp = [
     "spacy>=3.7,<4.0",

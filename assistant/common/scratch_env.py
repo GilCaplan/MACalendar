@@ -54,6 +54,7 @@ STORES: dict[str, tuple[str, str]] = {
     "ATTACHMENT_CACHE": ("MACALENDAR_ATTACHMENT_CACHE", "attachment_cache"),
     "PHOTOS": ("MACALENDAR_PHOTOS", "photos.db"),
     "TRANSLATE": ("MACALENDAR_TRANSLATE", "translations.db"),
+    "OCR_DATA": ("MACALENDAR_OCR_DATA", "ocr"),
 }
 
 #: setdefault, not set — a board pins threads without stomping a caller's own

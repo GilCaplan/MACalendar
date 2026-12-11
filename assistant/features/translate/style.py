@@ -2,6 +2,8 @@
 
     fonts     the font each language is set in, by code: {"he": "david"}; one
               not named gets its language's first font (David, Times New Roman)
+    signatures  "keep" leaves a handwritten signature as it is (it is never
+              translated); "remove" takes it out of the translation
     size      1.0 matches the original; 0.8 to 1.5 scales it
 
 "original" for a font keeps whatever the document used. A Word, PowerPoint or
@@ -27,6 +29,7 @@ from assistant.features.translate import languages
 
 HERE = os.path.join(os.path.dirname(__file__), "fonts")
 SIZES = (0.8, 0.9, 1.0, 1.1, 1.25, 1.5)
+SIGNATURES = ("keep", "remove")
 SYMBOLS = re.compile(r"symbol|wingding|webding|zapf|dingbat|marlett|math|courier|consol|mono|menlo", re.I)
 
 _LIB = "Liberation{}-{}.ttf"
@@ -99,10 +102,11 @@ class Style:
     defaults with the user's choices over them."""
     fonts: dict[str, str] = field(default_factory=dict)
     size: float = 1.0
+    signatures: str = "keep"
     defaults: bool = False             # a language not in `fonts`: its own default, or the original's
 
     @classmethod
-    def chosen(cls, fonts: dict | None = None, size=None) -> Style:
+    def chosen(cls, fonts: dict | None = None, size=None, signatures: str | None = None) -> Style:
         """Raises ValueError with a sentence when a choice does not exist."""
         picked = {}
         for code, f in (fonts or {}).items():
@@ -118,22 +122,26 @@ class Style:
             size = 0.0
         if not 0.5 <= size <= 2:
             raise ValueError("The text size is a number from 0.5 to 2 (1 matches the original).")
-        return cls(picked, size, True)
+        signatures = signatures or "keep"
+        if signatures not in SIGNATURES:
+            raise ValueError("Signatures are kept or removed: send " + " or ".join(SIGNATURES) + ".")
+        return cls(picked, size, signatures, True)
 
     @classmethod
     def of(cls, cfg) -> Style:
         """The look config.yaml asks for."""
-        return cls.chosen(cfg.translate.fonts, cfg.translate.size)
+        return cls.chosen(cfg.translate.fonts, cfg.translate.size, cfg.translate.signatures)
 
-    def over(self, fonts: dict | None = None, size=None) -> Style:
+    def over(self, fonts: dict | None = None, size=None, signatures: str | None = None) -> Style:
         """This look with some choices changed."""
-        return Style.chosen({**self.fonts, **(fonts or {})}, self.size if size in (None, "") else size)
+        return Style.chosen({**self.fonts, **(fonts or {})}, self.size if size in (None, "") else size,
+                            signatures or self.signatures)
 
     @classmethod
     def load(cls, text: str) -> Style:
         try:
             v = json.loads(text or "{}")
-            return cls.chosen(v.get("fonts"), v.get("size"))
+            return cls.chosen(v.get("fonts"), v.get("size"), v.get("signatures"))
         except (ValueError, TypeError, AttributeError):
             return cls.chosen()
 

@@ -734,6 +734,7 @@ class TranslateConfig(BaseModel):
     languages: list[str] = ["en", "he"]
     fonts: dict[str, str] = {}       # code -> font id; a language left out gets its own default
     size: float = 1.0                # 1.0 matches the original by eye
+    signatures: Literal["keep", "remove"] = "keep"      # handwritten ones, in the translation
 
 
 class AppConfig(BaseModel):

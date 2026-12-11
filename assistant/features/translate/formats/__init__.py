@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 
-def open_document(fmt: str, data: bytes):
+def open_document(fmt: str, data: bytes, among: tuple[str, ...] = (), reading=None):
+    """`among`: the languages it may be in, for pages that must be read from a
+    picture; `reading(page, of)` is told as those go by."""
     if fmt == "docx":
         from assistant.features.translate.formats.docx import DocxDoc
         return DocxDoc(data)
@@ -15,7 +17,7 @@ def open_document(fmt: str, data: bytes):
         return XlsxDoc(data)
     if fmt == "pdf":
         from assistant.features.translate.formats.pdf import PdfDoc
-        return PdfDoc(data)
+        return PdfDoc(data, among, reading)
     if fmt == "txt":
         from assistant.features.translate.formats.text import TextDoc
         return TextDoc(data)

@@ -162,5 +162,7 @@ def options(cfg) -> dict:
                       for c in codes],
         "directions": directions(codes),
         "sizes": list(SIZES),
-        "defaults": {"fonts": {c: style.font(c) for c in codes}, "size": style.size},
+        "defaults": {"fonts": {c: style.font(c) for c in codes}, "size": style.size,
+                     "signatures": style.signatures},
+        "signatures": [{"id": "keep", "label": "Keep as they are"}, {"id": "remove", "label": "Remove"}],
     }
