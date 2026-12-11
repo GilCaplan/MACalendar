@@ -1092,7 +1092,7 @@ class TranslateView(FeaturePanel):
             if j["flagged"]:
                 notes.append(f"{len(j['flagged'])} sentence(s) were repaired after a check; "
                              "they are marked in the list.")
-            self._say(" ".join(notes))
+            self._say("  ·  ".join(n.rstrip(". ") for n in notes))
         else:
             self._say("")
         if j.get("tgt"):

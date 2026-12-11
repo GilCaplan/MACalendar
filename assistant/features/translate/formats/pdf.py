@@ -195,6 +195,29 @@ def read_rules(page) -> list[tuple]:
     return out[:4000]
 
 
+def leading_spaces(chars: list) -> dict[tuple, float]:
+    """Where a run of spaces that comes before a letter starts, by the letter's
+    own place. An indented line of a plain-text page is drawn as one command
+    that begins with its spaces, well left of its first letter: the command
+    was not found from the letters' box, and the line stayed on the page."""
+    out, start = {}, None
+    for c in chars:
+        if c is None:
+            start = None
+        elif not c.c.strip():
+            if not c.seen and (start is None or abs(start.y - c.y) > 1):
+                start = c
+        else:
+            if start is not None and abs(start.y - c.y) <= 1:
+                out[_spot(c)] = start.x
+            start = None
+    return out
+
+
+def _spot(c) -> tuple:
+    return round(c.x, 1), round(c.y, 1)
+
+
 def _drawn_size(raw, tp, i, size: float, box, c: str) -> float:
     """The size the character is DRAWN at. pdfium reports the `Tf` size; a
     producer that writes `1 Tf` and scales with the text matrix (IRS forms,
@@ -1018,6 +1041,7 @@ class PdfDoc:
         self.edges: dict[int, tuple] = {}              # the visible page's left and right
         self.follow: list[Block] = []                  # untranslated, but moved with the text
         self.kept: dict[int, list[Line]] = {}          # lines left as they are, per page
+        self.leads: dict[int, dict[tuple, float]] = {}    # where the spaces before a letter start
         self.boxes: dict[int, list[tuple]] = {}        # every line's box, per page (room to grow)
         self.taken: dict[int, dict[int, tuple]] = {}   # where each block stands while a page is laid out
         self.rules: dict[int, list[tuple]] = {}        # ruled lines, cells and bars, per page
@@ -1043,6 +1067,7 @@ class PdfDoc:
                 self.rules[i] = read_rules(page)
                 x0, _, x1, _ = visible(page)
                 self.edges[i] = (x0, x1)
+                self.leads[i] = leading_spaces(chars)
                 for font, h in _seen_height(chars).items():
                     self.heights.setdefault(font, []).append(h)
                 lines = drawn[i]
@@ -1105,8 +1130,11 @@ class PdfDoc:
         #    pad, set by the smallest footer, left justified lines behind: QA C6)
         for pno, items in by_page.items():
             mk = [bk.marker for bk, _ in items if bk.marker]
-            strip_text(pdf, pno, [bk.box for bk, _ in items] + [m.box for m in mk],
-                       [bk.size * 0.8 for bk, _ in items] + [_size(m) * 0.5 for m in mk],
+            lead = [(x, c.y, x, c.y) for bk, _ in items for ln in [*bk.lines, *([bk.marker] if bk.marker else [])]
+                    for c in ln.chars
+                    for x in [self.leads.get(pno, {}).get(_spot(c))] if x is not None]
+            strip_text(pdf, pno, [bk.box for bk, _ in items] + [m.box for m in mk] + lead,
+                       [bk.size * 0.8 for bk, _ in items] + [_size(m) * 0.5 for m in mk] + [0.5] * len(lead),
                        self.unders.get(pno, []))
         left = self._left_behind(pdf, by_page)
         for pno, bks in left.items():                     # second pass, wider, where it showed

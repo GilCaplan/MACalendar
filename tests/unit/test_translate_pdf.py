@@ -146,6 +146,21 @@ def _raw_pdf(content: bytes, mediabox=(0, 0, 400, 300), rotate=0, cropbox=None) 
     return buf.getvalue()
 
 
+def test_an_indented_line_leaves_nothing_behind():
+    """A plain-text page is drawn line by line, the indent's spaces included:
+    the command starts far left of the first letter, and "Most recently
+    updated" stayed under its own translation."""
+    pdf = _raw_pdf(b"BT /F1 10 Tf 40 250 Td (Release date: today) Tj "
+                   b"0 -60 Td (                     Most recently updated) Tj "
+                   b"0 -60 Td (          \225 You pay a fee) Tj ET")
+    from assistant.features.translate.formats import open_document
+    doc = open_document("pdf", pdf)
+    out = doc.rebuild(["בדיקה"] * len(doc.segments), "he")
+    assert not doc.notes
+    text = pdfium.PdfDocument(out)[0].get_textpage().get_text_range()
+    assert not re.search("[A-Za-z]", text), text
+
+
 def test_a_block_narrower_than_a_letter_never_fails_the_document():
     """QA C3: one block too narrow to wrap ('Not enough horizontal space')
     failed 9 of 16 real PDFs. A lone letter is left as it is; nothing crashes."""

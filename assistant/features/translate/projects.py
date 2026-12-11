@@ -141,7 +141,7 @@ def assemble(store: JobStore, jid: str, soffice: str) -> tuple[bytes, str]:
         except pikepdf.PasswordError as e:
             raise JobError(f"{p['name']} is password-protected. Remove the password and add it again.") from e
         keep = range(len(src.pages)) if p["pages"] is None else p["pages"]
-        out.pages.extend(src.pages[i] for i in keep)
+        out.add_pages_from(src, list(keep))              # a form's fields come too, still fillable
     buf = io.BytesIO()
     out.save(buf)
     (store.dir(jid) / "joined.pdf").write_bytes(buf.getvalue())

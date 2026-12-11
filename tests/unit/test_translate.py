@@ -424,3 +424,26 @@ def test_documents_are_not_changed_under_a_running_translation(client, monkeypat
               client.post(f"/translate/jobs/{jid}/parts", data={"file": (io.BytesIO(b"hello there"), "x.txt")},
                           content_type="multipart/form-data")):
         assert r.status_code == 400 and "being translated" in r.json["error"]
+
+
+def test_a_joined_form_can_still_be_filled_in(tmp_path):
+    import io
+
+    import pikepdf
+
+    from assistant.features.translate import projects
+    from assistant.features.translate.jobs import JobStore
+    pdf = pikepdf.open(io.BytesIO(_numbered(2)))
+    box = pdf.make_indirect(pikepdf.Dictionary(
+        Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Widget, FT=pikepdf.Name.Tx,
+        T=pikepdf.String("full_name"), Rect=[10, 10, 100, 30]))
+    pdf.pages[0].Annots = pikepdf.Array([box])
+    pdf.Root.AcroForm = pikepdf.Dictionary(Fields=[box])
+    buf = io.BytesIO()
+    pdf.save(buf)
+    store = JobStore(tmp_path / "t.db")
+    jid = store.create("form.pdf", buf.getvalue(), "pdf", "same", "en", "he", status="draft")
+    projects.add(store, jid, "more.pdf", _numbered(1), "pdf")
+    data, _ = projects.assemble(store, jid, "soffice")
+    made = pikepdf.open(io.BytesIO(data))
+    assert [str(f.T) for f in made.Root.AcroForm.Fields] == ["full_name"]
