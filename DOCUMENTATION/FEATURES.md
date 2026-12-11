@@ -1671,7 +1671,11 @@ and iOS `CourseworkView.swift` / `CourseStore.swift` retired 2026-12-02,
 
 ### Translate
 **What:** A tab that translates a document between English and Hebrew and gives
-back the SAME document (2026-12-10): a PDF, Word, PowerPoint, Excel or text file
+back the SAME document (2026-12-10). Files dropped in make a PROJECT (2026-12-11),
+shown page by page: leave pages out, add, reorder or remove documents, then press
+Translate. One whole document keeps its format; pages left out, or several
+documents joined, come back as one PDF (or each on its own). A finished one can be
+opened again with "Change pages…". The pages zoom together. Inputs: a PDF, Word, PowerPoint, Excel or text file
 in, the same kind of file out (or PDF / Word / text), every block where it was,
 Hebrew right to left. A text box translates pasted text at once. The source and
 translated pages show side by side; each sentence is listed with its
@@ -1683,10 +1687,10 @@ can be changed on a finished translation without translating it again.
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
 are in `fonts/`), `translators.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `text`,
-shared `runs.py`), `jobs.py` (job store + background worker; its own per-user
+shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (job store + background worker; its own per-user
 `translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
-`calendar_ui/translate_view.py`; iOS `Features/Translate/`. Settings:
+`calendar_ui/translate_view.py` and `translate_pages.py` (zoom, page picker); iOS `Features/Translate/`. Settings:
 `translate:` in config.yaml.
 **How:** Every translation, a file or a pasted text, is a job on the main
 computer: the clients hand it over and look in on it, so it goes on with the

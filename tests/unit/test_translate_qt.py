@@ -55,10 +55,42 @@ class FakeClient:
         self.calls.append(("jobs",))
         return [self.job]
 
-    def upload(self, path, src, tgt, out, look=None):
-        self.calls.append(("upload", os.path.basename(path), src, tgt, out))
-        self.look = look
+    docs = ()                                                  # a draft's documents
+
+    def _draft(self, **more):
+        self.job = dict(self.job, updated=self.job["updated"] + 1, parts=[
+            {k: d[k] for k in ("id", "name", "pages")} for d in self.docs], **more)
         return self.job
+
+    def upload(self, path, look=None):
+        self.calls.append(("upload", os.path.basename(path)))
+        self.docs = [{"id": 0, "name": os.path.basename(path), "fmt": "pdf", "pages": None, "count": 3, "error": ""}]
+        return self._draft(status="draft", name=os.path.basename(path))
+
+    def add_part(self, jid, path):
+        if path.endswith(".bin"):
+            raise RuntimeError("This kind of file cannot be translated yet.")
+        self.calls.append(("add", os.path.basename(path)))
+        self.docs = [*self.docs, {"id": len(self.docs), "name": os.path.basename(path), "fmt": "docx",
+                                  "pages": None, "count": 2, "error": ""}]
+        return self._draft()
+
+    def parts(self, jid):
+        return [dict(d) for d in self.docs]
+
+    def arrange(self, jid, parts):
+        self.calls.append(("arrange", parts))
+        by = {d["id"]: d for d in self.docs}
+        self.docs = [{**by[p["id"]], **p} for p in parts]
+        return self._draft(status="draft")
+
+    def part_page(self, jid, part, n, width=160):
+        return _png()
+
+    def start(self, jid, src, tgt, out, look, join=True):
+        self.calls.append(("start", src, tgt, out, join))
+        self.look = look
+        return [self._draft(status="done")]
 
     def restyle(self, jid, look):
         self.calls.append(("restyle", jid, look))
@@ -108,6 +140,93 @@ def _settle(qapp, until, timeout=5.0):
     raise AssertionError("panel never got there")
 
 
+def _translate(qapp, v):
+    _settle(qapp, lambda: v.draft.isVisible() and v.draft.cards and v.draft.go.isEnabled())
+    QTest.mouseClick(v.draft.go, Qt.MouseButton.LeftButton)
+
+
+def _open(fake):
+    v = TranslateView(client=fake)
+    v.resize(1200, 800)
+    v.show()
+    return v
+
+
+def _click_page(card, i):
+    at = card.pages.visualItemRect(card.pages.item(i)).center()
+    QTest.mouseClick(card.pages.viewport(), Qt.MouseButton.LeftButton, pos=at)
+
+
+def test_documents_wait_with_their_pages_until_translate_is_pressed(qapp, tmp_path):
+    """Gil dropped a document, saw no button and nothing happen."""
+    fake = FakeClient()
+    v = _open(fake)
+    v.drop.dropped.emit([str(tmp_path / n) for n in ("a.pdf", "b.docx", "c.bin")])
+    _settle(qapp, lambda: len(v.draft.cards) == 2)
+    assert not any(c[0] == "start" for c in fake.calls) and v.draft.go.isVisible()
+    assert "Nothing is translated yet" in v.draft.hint.text()
+    assert "c.bin: This kind of file" in v.status.text()       # the refused one is named, the rest are in
+    first = v.draft.cards[0]
+    _click_page(first, 1)                                      # take page 2 out
+    _settle(qapp, lambda: ("arrange", [{"id": 0, "pages": [0, 2]}, {"id": 1, "pages": None}]) in fake.calls)
+    assert first.ranges.text() == "1, 3" and first.count.text() == "2 of 3 pages"
+    _click_page(first, 1)                                      # and back
+    assert first.choice()["pages"] is None
+    first.ranges.setFocus()
+    first.ranges.selectAll()
+    QTest.keyClicks(first.ranges, "2-3")
+    QTest.keyClick(first.ranges, Qt.Key.Key_Return)
+    assert first.choice()["pages"] == [1, 2]
+    _settle(qapp, lambda: any(c == ("arrange", [{"id": 0, "pages": [1, 2]}, {"id": 1, "pages": None}])
+                              for c in fake.calls))
+    _settle(qapp, lambda: v.draft.cards and v.draft.cards[0].choice()["pages"] == [1, 2])
+    QTest.mouseClick(v.draft.cards[0].down, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: [c.part["id"] for c in v.draft.cards] == [1, 0])
+    QTest.mouseClick(v.draft.apart, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(v.draft.go, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: ("start", None, None, "same", False) in fake.calls)
+    _settle(qapp, lambda: v.save_btn.isVisible() and v.pages_btn.isEnabled())
+    QTest.mouseClick(v.pages_btn, Qt.MouseButton.LeftButton)   # a finished one can be changed
+    _settle(qapp, lambda: v.draft.isVisible() and len(v.draft.cards) == 2)
+    QTest.mouseClick(v.draft.cards[1].take_out, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: len(v.draft.cards) == 1 and not v.draft.joined.isVisible())
+
+
+def test_pages_typed_wrong_go_back_to_what_they_were():
+    from assistant.calendar_ui.translate_pages import page_ranges, read_ranges
+    assert read_ranges("1-3, 6", 8) == [0, 1, 2, 5] and page_ranges([0, 1, 2, 5]) == "1-3, 6"
+    for bad in ("", "0", "9", "3-1", "x", "1-", "-2"):
+        assert read_ranges(bad, 8) is None, bad
+
+
+def test_zooming_moves_both_pages_together_and_asks_for_a_sharper_one(qapp):
+    fake = FakeClient()
+    wide = []
+    page = fake.page
+
+    def asked(jid, n, side, width=700):
+        wide.append(width)
+        return page(jid, n, side, width)
+    fake.page = asked
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.src_img._pm is not None and v.dst_img._pm is not None)
+    fitted = v.src_img.pixmap().width()
+    before = max(wide)
+    for _ in range(4):
+        QTest.mouseClick(v.zoom_in, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: max(wide) > before)
+    assert v.zoom_label.text() == "300%" and abs(v.src_img.pixmap().width() - 3 * fitted) < 6
+    bar = v.src_img.area.verticalScrollBar()
+    assert bar.maximum() > 0
+    bar.setValue(bar.maximum())
+    other = v.dst_img.area.verticalScrollBar()
+    assert abs(other.value() / other.maximum() - 1) < 0.02     # the other page follows
+    QTest.mouseDClick(v.dst_img.area.viewport(), Qt.MouseButton.LeftButton)
+    assert v.zoom_label.text() == "Fit" and abs(v.src_img.pixmap().width() - fitted) < 3
+
+
 def test_text_mode_translates_and_lays_hebrew_out_right_to_left(qapp):
     fake = FakeClient()
     v = TranslateView(client=fake)
@@ -138,8 +257,9 @@ def test_a_job_shows_both_pages_and_its_sentences(qapp, tmp_path):
     doc = tmp_path / "plan.docx"
     doc.write_bytes(b"PK")
     v.drop.dropped.emit([str(doc)])                           # what a drop delivers
+    _translate(qapp, v)
     _settle(qapp, lambda: v.table.rowCount() == 2)
-    assert ("upload", "plan.docx", None, None, "pdf") in fake.calls
+    assert ("start", None, None, "pdf", True) in fake.calls
     _settle(qapp, lambda: v.src_img.pixmap() is not None and not v.src_img.pixmap().isNull()
             and v.dst_img.pixmap() is not None and not v.dst_img.pixmap().isNull())
     assert v.page_label.text() == "Page 1 of 2"
@@ -197,6 +317,7 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     doc = tmp_path / "plan.docx"
     doc.write_bytes(b"PK")
     v.drop.dropped.emit([str(doc)])
+    _translate(qapp, v)
     _settle(qapp, lambda: v.table.rowCount() == 2)
     assert fake.look == v._look() and not v.look_btn.isVisible()
     v.font_boxes["he"].setCurrentIndex(v.font_boxes["he"].findData("arial"))

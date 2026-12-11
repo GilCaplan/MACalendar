@@ -6,8 +6,12 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 | Route | What |
 |---|---|
 | `GET /translate/options` | the languages, directions, fonts and sizes to choose from, and the defaults |
-| `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt, `fonts`: JSON `{"he": "david"}`, `size`) -> 202 `{id}` |
-| `PATCH /translate/jobs/<id>` | `{fonts?: {lang: font}, size?}`: the same translation, set again in another look |
+| `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt, `fonts`: JSON `{"he": "david"}`, `size`, `start`: 0 keeps it a draft) -> 202 `{id}` |
+| `PATCH /translate/jobs/<id>` | `{fonts?: {lang: font}, size?}`: the same translation, set again in another look; `{parts: [{id, pages}]}`: its documents in this order, with these pages (from 0; null = all); `{name}` |
+| `GET /translate/jobs/<id>/parts` | its documents, each with its page count |
+| `POST /translate/jobs/<id>/parts` | multipart `file`: one more document in the project |
+| `GET /translate/jobs/<id>/parts/<part>/page/<n>` | one page of one document as PNG |
+| `POST /translate/jobs/<id>/start` | `{src?, tgt?, out?, fonts?, size?, join?}` -> 202 `{jobs}`: translate it; `join: false` makes each document its own |
 | `GET /translate/jobs` | every job, newest first |
 | `GET /translate/jobs/<id>` | one job: status, progress, what was flagged |
 | `DELETE /translate/jobs/<id>` | remove a job and its files |
@@ -29,7 +33,7 @@ import re
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from assistant.features.translate import languages
+from assistant.features.translate import languages, projects
 from assistant.features.translate.jobs import JobError, JobStore, Worker, allowed_outputs
 from assistant.features.translate.style import Style
 
@@ -77,7 +81,7 @@ def _bad(msg: str, code: int = 400):
 
 @blueprint.errorhandler(JobError)
 def _handle(e):
-    return _bad(str(e))
+    return _bad(str(e), e.code)
 
 
 def _lang(v: str | None) -> str | None:
@@ -120,40 +124,136 @@ def restyle(jid):
     j = store.get(jid)
     if j is None:
         return _bad("No such translation.", 404)
-    store.restyle(jid, _style(request.get_json(silent=True) or {}, j["style"]))
-    _worker(store).poke()
+    body = request.get_json(silent=True) or {}
+    if isinstance(body.get("name"), str) and body["name"].strip():
+        store.update(jid, name=_filename(body["name"]))
+    if "parts" in body:
+        _not_running(j)
+        projects.arrange(store, jid, body["parts"], _cfg().translate.soffice)
+    if "fonts" in body or "size" in body:
+        look = _style(body, j["style"])
+        if store.get(jid)["status"] == "draft":
+            store.set_style(jid, look)
+        else:
+            store.restyle(jid, look)
+            _worker(store).poke()
     return jsonify({"job": store.get(jid)})
+
+
+def _filename(name: str) -> str:
+    return re.sub(r"[\\/\x00-\x1f]", "_", name).strip()[:200]
+
+
+def _not_running(j: dict) -> None:
+    if j["status"] in ("queued", "running"):
+        raise JobError("It is being translated now. Change its documents when it has finished.")
+
+
+def _document() -> tuple[str, bytes, str]:
+    """The uploaded file: (name, bytes, format), or a sentence saying why not."""
+    from assistant.features.translate.detect import detect_format
+    f = request.files.get("file")
+    if f is None:
+        raise JobError("Attach the document as `file`.")
+    data = f.read()
+    limit = _cfg().translate.max_upload_mb
+    if len(data) > limit * 1024 * 1024:
+        raise JobError(f"The file is larger than {limit} MB.", 413)
+    if not data:
+        raise JobError("The file is empty.")
+    fmt = detect_format(data)
+    if fmt in ("unknown", "html", "srt"):
+        raise JobError("This kind of file cannot be translated yet: try PDF, Word, "
+                       "PowerPoint, Excel or plain text.", 415)
+    return _filename(f.filename or f"document.{fmt}"), data, fmt
+
+
+def _direction(got) -> tuple[str | None, str | None]:
+    src, tgt = _lang(got.get("src")), _lang(got.get("tgt"))
+    if src and tgt and src == tgt:
+        raise JobError("Pick two different languages.")
+    return src, tgt
+
+
+def _output(got, fmt: str) -> str:
+    out = got.get("out") or "same"
+    if out not in allowed_outputs(fmt):
+        names = {"same": "the same kind of file", "pdf": "PDF", "docx": "Word", "txt": "text"}
+        raise JobError(f"A {fmt.upper()} file can come back as "
+                       + ", ".join(names[o] for o in allowed_outputs(fmt) if o in names) + ".")
+    return out
 
 
 @blueprint.post("/translate/jobs")
 def create_job():
-    from assistant.features.translate.detect import detect_format
-    f = request.files.get("file")
-    if f is None:
-        return _bad("Attach the document as `file`.")
-    data = f.read()
-    limit = _cfg().translate.max_upload_mb
-    if len(data) > limit * 1024 * 1024:
-        return _bad(f"The file is larger than {limit} MB.", 413)
-    if not data:
-        return _bad("The file is empty.")
-    fmt = detect_format(data)
-    if fmt in ("unknown", "html", "srt"):
-        return _bad("This kind of file cannot be translated yet: try PDF, Word, "
-                    "PowerPoint, Excel or plain text.", 415)
-    name = re.sub(r"[\\/\x00-\x1f]", "_", f.filename or f"document.{fmt}")[:200]
-    src, tgt = _lang(request.form.get("src")), _lang(request.form.get("tgt"))
-    if src and tgt and src == tgt:
-        return _bad("Pick two different languages.")
-    out = request.form.get("out", "same")
-    if out not in allowed_outputs(fmt):
-        names = {"same": "the same kind of file", "pdf": "PDF", "docx": "Word", "txt": "text"}
-        return _bad(f"A {fmt.upper()} file can come back as "
-                    + ", ".join(names[o] for o in allowed_outputs(fmt) if o in names) + ".")
+    name, data, fmt = _document()
+    draft = request.form.get("start", "1") in ("0", "false")
+    src, tgt = _direction(request.form)
+    out = "same" if draft else _output(request.form, fmt)          # a draft's is chosen when it starts
     store = _store()
-    jid = store.create(name, data, fmt, out, src, tgt, _style(request.form))
-    _worker(store).poke()
+    jid = store.create(name, data, fmt, out, src, tgt, _style(request.form), status="draft" if draft else "queued")
+    if not draft:
+        _worker(store).poke()
     return jsonify({"id": jid, "job": store.get(jid)}), 202
+
+
+@blueprint.get("/translate/jobs/<jid>/parts")
+def list_parts(jid):
+    store = _store()
+    if store.get(jid) is None:
+        return _bad("No such translation.", 404)
+    return jsonify({"parts": projects.described(store, jid, _cfg().translate.soffice)})
+
+
+@blueprint.post("/translate/jobs/<jid>/parts")
+def add_part(jid):
+    store = _store()
+    j = store.get(jid)
+    if j is None:
+        return _bad("No such translation.", 404)
+    _not_running(j)
+    projects.add(store, jid, *_document())
+    names = [p["name"] for p in projects.parts(store.get(jid))]
+    if j["name"] == projects.project_name(names[:-1]):              # not renamed by hand
+        store.update(jid, name=projects.project_name(names))
+    return jsonify({"job": store.get(jid)}), 201
+
+
+@blueprint.get("/translate/jobs/<jid>/parts/<int:part>/page/<int:n>")
+def part_page(jid, part, n):
+    from assistant.features.translate.jobs import render_page
+    store = _store()
+    j = store.get(jid)
+    p = next((p for p in projects.parts(j) if p["id"] == part), None) if j else None
+    if p is None:
+        return _bad("No such document.", 404)
+    png, pages = render_page(projects.part_pdf(store, jid, p, _cfg().translate.soffice), n, _width(160))
+    return Response(png, mimetype="image/png", headers={"X-Pages": str(pages)})
+
+
+@blueprint.post("/translate/jobs/<jid>/start")
+def start(jid):
+    store = _store()
+    j = store.get(jid)
+    if j is None:
+        return _bad("No such translation.", 404)
+    _not_running(j)
+    body = request.get_json(silent=True) or {}
+    src, tgt = _direction(body)
+    join = body.get("join", True) or len(projects.parts(j)) == 1
+    if join:
+        kinds = [projects.format_of(j)]
+    else:
+        kinds = [p["fmt"] if p["pages"] is None else "pdf" for p in projects.parts(j)]
+    out = [_output(body, k) for k in kinds][0]                     # refused before anything changes
+    look = _style(body, j["style"])
+    store.update(jid, src=src or "", tgt=tgt or "", out_fmt=out)
+    store.set_style(jid, look)
+    ids = [jid] if join else projects.split(store, jid)
+    for i in ids:
+        store.update(i, status="queued", error="", attempts=0, done=0, total=0)
+    _worker(store).poke()
+    return jsonify({"jobs": [store.get(i) for i in ids]}), 202
 
 
 @blueprint.get("/translate/jobs")
@@ -214,6 +314,11 @@ def edit_segment(jid, i):
     return jsonify({"job": store.get(jid)})
 
 
+def _width(usual: int) -> int:
+    """How wide to draw a page: as wide as 4,000 dots, to look at it closely."""
+    return max(80, min(4000, request.args.get("width", usual, type=int)))
+
+
 @blueprint.get("/translate/jobs/<jid>/page/<int:n>")
 def page(jid, n):
     from assistant.features.translate.jobs import preview_pdf, render_page
@@ -223,8 +328,7 @@ def page(jid, n):
     side = request.args.get("side", "result")
     if side not in ("source", "result"):
         return _bad("side is 'source' or 'result'.")
-    width = max(200, min(2000, request.args.get("width", 900, type=int)))
-    png, pages = render_page(preview_pdf(store, jid, side, _cfg().translate.soffice), n, width)
+    png, pages = render_page(preview_pdf(store, jid, side, _cfg().translate.soffice), n, _width(900))
     return Response(png, mimetype="image/png", headers={"X-Pages": str(pages)})
 
 

@@ -328,3 +328,99 @@ def test_a_pasted_text_does_not_wait_for_a_long_document(client, monkeypatch):
     assert client.get(f"/translate/jobs/{doc}").json["job"]["status"] == "running"
     gate.set()
     assert _wait(client, doc)["status"] == "done"
+
+
+# ---------------------------------------------------------------- projects
+
+def _numbered(n: int, word: str = "Page") -> bytes:
+    """A PDF whose page i says "<word> number i of the plan"."""
+    fpdf = pytest.importorskip("fpdf")
+    from assistant.features.translate.formats.pdf import _font_path
+    pdf = fpdf.FPDF(unit="pt", format=(300, 200))
+    pdf.add_font("S", "", _font_path("sans", ""))
+    for i in range(1, n + 1):
+        pdf.add_page()
+        pdf.set_font("S", "", 14)
+        pdf.text(30, 60, f"{word} number {i} of the plan")
+    return bytes(pdf.output())
+
+
+def _draft(client, *files):
+    (data, name), *rest = files
+    jid = _upload(client, data, name, start="0").json["id"]
+    for d, n in rest:
+        r = client.post(f"/translate/jobs/{jid}/parts", data={"file": (io.BytesIO(d), n)},
+                        content_type="multipart/form-data")
+        assert r.status_code == 201, r.json
+    return jid
+
+
+def _pages(data: bytes) -> list[str]:
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(data)
+    return [doc[i].get_textpage().get_text_range() for i in range(len(doc))]
+
+
+def test_a_draft_waits_and_only_the_chosen_pages_are_translated(client):
+    jid = _draft(client, (_numbered(4), "plan.pdf"))
+    time.sleep(0.3)
+    assert client.get(f"/translate/jobs/{jid}").json["job"]["status"] == "draft"
+    [part] = client.get(f"/translate/jobs/{jid}/parts").json["parts"]
+    assert part["count"] == 4 and part["pages"] is None
+    assert client.get(f"/translate/jobs/{jid}/parts/0/page/3?width=160").data[:4] == b"\x89PNG"
+    assert client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 0, "pages": [0, 9]}]}).status_code == 400
+    assert client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 0, "pages": []}]}).status_code == 400
+    assert client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 0, "pages": [3, 1]}]}).status_code == 200
+    assert client.post(f"/translate/jobs/{jid}/start", json={"src": "en", "tgt": "he"}).status_code == 202
+    assert _wait(client, jid)["status"] == "done"
+    out = _pages(client.get(f"/translate/jobs/{jid}/result").data)
+    assert len(out) == 2 and "2" in out[0] and "4" in out[1]
+    assert client.get(f"/translate/jobs/{jid}/page/1?side=source").headers["X-Pages"] == "2"
+
+
+def test_documents_are_joined_in_the_order_chosen(client):
+    jid = _draft(client, (_numbered(1, "First"), "a.pdf"), (_numbered(2, "Second"), "b.pdf"))
+    assert client.get(f"/translate/jobs/{jid}").json["job"]["name"] == "a + 1 more"
+    client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 1}, {"id": 0}]})
+    client.post(f"/translate/jobs/{jid}/start", json={"src": "en", "tgt": "he"})
+    assert _wait(client, jid)["status"] == "done"
+    segs = [s["source"] for s in client.get(f"/translate/jobs/{jid}/segments").json["segments"]]
+    assert [s.split()[0] for s in segs] == ["Second", "Second", "First"]
+    assert len(_pages(client.get(f"/translate/jobs/{jid}/result").data)) == 3
+    # taken out again, and translated as the one document it is
+    client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 0}]})
+    client.post(f"/translate/jobs/{jid}/start", json={"src": "en", "tgt": "he"})
+    assert _wait(client, jid)["status"] == "done"
+    assert len(_pages(client.get(f"/translate/jobs/{jid}/result").data)) == 1
+
+
+def test_documents_can_come_back_each_on_its_own(client):
+    jid = _draft(client, (make_docx(SAMPLE), "plan.docx"), (_numbered(3), "b.pdf"))
+    client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 0}, {"id": 1, "pages": [2]}]})
+    jobs = client.post(f"/translate/jobs/{jid}/start", json={"join": False, "src": "en", "tgt": "he"}).json["jobs"]
+    assert [j["name"] for j in jobs] == ["plan.docx", "b.pdf"]
+    done = [_wait(client, j["id"]) for j in jobs]
+    assert [j["result_ext"] for j in done] == ["docx", "pdf"]               # Word stays Word
+    assert len(_pages(client.get(f"/translate/jobs/{jobs[1]['id']}/result").data)) == 1
+
+
+def test_a_scan_is_never_called_translated(client):
+    """A nine-page scan came back unchanged, marked done."""
+    import pikepdf
+    pdf = pikepdf.new()
+    pdf.add_blank_page()
+    buf = io.BytesIO()
+    pdf.save(buf)
+    j = _wait(client, _upload(client, buf.getvalue(), "scan.pdf").json["id"])
+    assert j["status"] == "failed" and "Nothing was translated" in j["error"]
+
+
+def test_documents_are_not_changed_under_a_running_translation(client, monkeypatch):
+    from assistant.features.translate import routes
+    monkeypatch.setattr(routes, "_worker", lambda store: type("W", (), {"poke": lambda s: None})())
+    jid = _upload(client, _numbered(2), "plan.pdf").json["id"]              # queued, and nobody takes it
+    for r in (client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 0}]}),
+              client.post(f"/translate/jobs/{jid}/start", json={}),
+              client.post(f"/translate/jobs/{jid}/parts", data={"file": (io.BytesIO(b"hello there"), "x.txt")},
+                          content_type="multipart/form-data")):
+        assert r.status_code == 400 and "being translated" in r.json["error"]
