@@ -565,7 +565,8 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/translate/jobs/<jid>/segments` |  |
 | `PATCH` | `/translate/jobs/<jid>/segments/<int:i>` |  |
 | `GET` | `/translate/options` |  |
-| `POST` | `/translate/text` | A short text, translated now (no job): what the tab's text box uses. |
+| `GET` | `/translate/text` |  |
+| `POST` | `/translate/text` | A pasted text: a background job with a lane of its own. The screen that |
 
 ## /workout
 

@@ -28,6 +28,7 @@ struct TranslateView: View {
     @State private var input = ""
     @State private var translated = ""
     @State private var translating = false
+    @State private var sent = ""                    // the text the shown answer belongs to
 
     var body: some View {
         NavigationStack {
@@ -61,6 +62,7 @@ struct TranslateView: View {
             .padding(.horizontal)
             .navigationTitle("Translate")
             .task { await poll() }
+            .task { await followText() }
             .fileImporter(isPresented: $picking,
                           allowedContentTypes: [.pdf, .plainText, .data],
                           allowsMultipleSelection: false) { result in
@@ -115,7 +117,9 @@ struct TranslateView: View {
 
     private func send(_ url: URL) async {
         sending = true
-        defer { sending = false }
+        let assertion = BackgroundAssertion()       // finish sending if the app is left meanwhile
+        assertion.begin("translate-upload")
+        defer { sending = false; assertion.end() }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -175,13 +179,39 @@ struct TranslateView: View {
 
     private func translateText() async {
         translating = true
-        defer { translating = false }
+        sent = input
+        let assertion = BackgroundAssertion()
+        assertion.begin("translate-text")
+        defer { assertion.end() }
         let d = Self.directions[direction]
         do {
-            translated = try await api.translateText(input, src: d.src, tgt: d.tgt).translation
+            show(try await api.translateText(input, src: d.src, tgt: d.tgt))
             message = ""
         } catch {
+            translating = false
             message = "Couldn't translate: \(translateMessage(error))"
+        }
+    }
+
+    /// What the main computer says of the last text. Opened again after it was
+    /// sent, the box is empty: the text and its answer are put back.
+    private func show(_ t: TranslatedText) {
+        guard let job = t.job else { translating = false; return }
+        if sent.isEmpty && input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            input = t.text
+            sent = t.text
+        }
+        guard t.text == sent else { return }        // an answer about an older text
+        translating = job.busy
+        if job.status == "done" { translated = t.translation }
+        if job.status == "failed" { message = job.error }
+    }
+
+    /// Follows the last text while the tab is open; the work itself does not need it.
+    private func followText() async {
+        while !Task.isCancelled {
+            if let t = try? await api.latestTranslatedText() { show(t) }
+            try? await Task.sleep(nanoseconds: (translating ? 1 : 20) * 1_000_000_000)
         }
     }
 

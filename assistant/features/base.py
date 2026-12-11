@@ -101,6 +101,11 @@ class Feature(ABC):  # noqa: B024 — ABC marks it not-for-direct-use; every fie
         """
         return None
 
+    def start_background(self) -> None:
+        """Called once when the API starts, off the request path: go on with
+        work a restart interrupted. Nothing by default."""
+        return None
+
     def panel(self):
         """The Mac panel CLASS (a `calendar_ui.feature_panel.FeaturePanel`
         subclass), or None.

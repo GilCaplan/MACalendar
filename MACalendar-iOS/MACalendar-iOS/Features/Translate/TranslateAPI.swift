@@ -11,7 +11,10 @@ import Foundation
 // do not, for stated reasons (`tests/unit/test_ios_offline.py`):
 // - `startTranslation` sends a FILE (the queue holds JSON), and the tab waits
 //   for the job it starts.
-// - `translateText` writes nothing and its answer is wanted now.
+// - `translateText` hands over a text whose answer is wanted now.
+//
+// Once handed over, a translation is the main computer's: it goes on with this
+// screen, or the app, closed, and is there when the tab is opened again.
 
 struct TranslateJob: Decodable, Identifiable, Equatable {
     let id: String
@@ -56,10 +59,11 @@ struct TranslateSegment: Decodable, Identifiable, Equatable {
     var id: Int { i }
 }
 
+/// The last pasted text: its job on the main computer and, once done, its translation.
 struct TranslatedText: Decodable {
+    let job: TranslateJob?
+    let text: String
     let translation: String
-    let src: String
-    let tgt: String
 }
 
 extension APIClient {
@@ -109,9 +113,14 @@ extension APIClient {
     }
 
     func translateText(_ text: String, src: String, tgt: String) async throws -> TranslatedText {
-        let body: [String: Any] = ["text": text, "src": src, "tgt": tgt, "source": "ios"]
-        let data = try await request("/translate/text", method: "POST", body: body, timeout: 600)
+        let body: [String: Any] = ["text": text, "src": src, "tgt": tgt]
+        let data = try await request("/translate/text", method: "POST", body: body)
         return try JSONDecoder().decode(TranslatedText.self, from: data)
+    }
+
+    /// The last text sent from any device, with its answer when it is ready.
+    func latestTranslatedText() async throws -> TranslatedText {
+        try JSONDecoder().decode(TranslatedText.self, from: try await request("/translate/text"))
     }
 
     /// Your own translation of one sentence; the Mac rebuilds the file with it.

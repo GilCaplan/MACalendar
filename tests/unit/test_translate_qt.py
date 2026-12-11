@@ -71,7 +71,17 @@ class FakeClient:
 
     def text(self, text, src, tgt):
         self.calls.append(("text", text, src, tgt))
-        return {"translation": "בוקר טוב", "src": "en", "tgt": "he", "flagged": []}
+        self.pasted = {"job": {"status": "running", "error": "", "src": "en", "tgt": "he", "flagged": []},
+                       "text": text, "translation": ""}
+        return self.pasted
+
+    pasted = {"job": None, "text": "", "translation": ""}
+
+    def latest_text(self):
+        if self.pasted["job"]:                                # done by the next look
+            self.pasted = {**self.pasted, "job": {**self.pasted["job"], "status": "done"},
+                           "translation": "בוקר טוב"}
+        return self.pasted
 
     def result(self, jid):
         return b"PK..."
@@ -193,3 +203,12 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     v.size.setCurrentIndex(v.size.findData(1.0))
     QTest.mouseClick(v.mode_text, Qt.MouseButton.LeftButton)
     assert not v.look.isVisible()                             # a pasted text has no font
+
+
+def test_a_text_sent_before_the_window_closed_is_there_when_it_opens(qapp):
+    fake = FakeClient()
+    fake.text("Good morning", None, None)                      # sent, then the window was closed
+    v = TranslateView(client=fake)
+    v.show()
+    _settle(qapp, lambda: v.text_out.toPlainText() == "בוקר טוב")
+    assert v.text_in.toPlainText() == "Good morning" and v.text_go.isEnabled()

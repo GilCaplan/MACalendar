@@ -2,7 +2,8 @@
 
 A client of the API like every other surface: it uploads, polls, previews and
 downloads through `/translate*` on the hub (or this machine's own API), and
-never translates in the window's process. Every request runs off the UI
+never translates in the window's process: what was sent goes on there with the
+tab, or the whole window, closed. Every request runs off the UI
 thread; the answer comes back through a signal.
 
     [ Document | Text ]   direction: Auto / English → Hebrew / Hebrew → English
@@ -120,9 +121,12 @@ class TranslateClient:
         return r.content, int(r.headers.get("X-Pages", "1"))
 
     def text(self, text, src, tgt):
-        return self._call("POST", "/translate/text", timeout=600,
-                          json={"text": text, "src": src or "auto", "tgt": tgt or "auto",
-                                "source": "mac"})
+        """Hand the text over; the answer is read with `latest_text`."""
+        return self._call("POST", "/translate/text",
+                          json={"text": text, "src": src or "auto", "tgt": tgt or "auto"})
+
+    def latest_text(self):
+        return self._call("GET", "/translate/text")
 
 
 class _Bridge(QObject):
@@ -382,6 +386,9 @@ class TranslateView(FeaturePanel):
         self._poll = QTimer(self)
         self._poll.setInterval(1000)
         self._poll.timeout.connect(self.reload)
+        self._text_poll = QTimer(self)
+        self._text_poll.setInterval(700)
+        self._text_poll.timeout.connect(self._load_text)
         self.apply_theme(dark)
 
     # ------------------------------------------------------------ building
@@ -680,20 +687,50 @@ class TranslateView(FeaturePanel):
         self.text_go.setEnabled(False)
         self.text_go.setText("Translating…")
         self._say("")
-        self._bg(lambda: self.client().text(text, src, tgt), self._text_done)
+        self._bg(lambda: self.client().text(text, src, tgt), self._text_state)
 
-    def _text_done(self, res, err) -> None:
-        self.text_go.setEnabled(True)
-        self.text_go.setText("Translate")
+    def _load_text(self) -> None:
+        """The last text and its answer, from the main computer: what was sent
+        before the tab, the window or the other device was closed."""
+        self._bg(lambda: self.client().latest_text(), self._text_state)
+
+    def _text_state(self, res, err) -> None:
+        job = (res or {}).get("job")
         if err:
+            self._text_poll.stop()
+            self._text_idle()
             self._say(str(err))
             return
+        if not job:
+            return
+        here = self.text_in.toPlainText()
+        if not here.strip():                         # opened again: put the text back
+            self.text_in.setPlainText(res["text"])
+        elif here.strip() != res["text"].strip() and not self._text_poll.isActive() \
+                and self.text_go.isEnabled():
+            return                                   # something newer is being typed
+        if job["status"] in ("queued", "running"):
+            self.text_go.setEnabled(False)
+            self.text_go.setText("Translating…")
+            if not self._text_poll.isActive():
+                self._text_poll.start()
+            return
+        self._text_poll.stop()
+        self._text_idle()
+        if job["status"] == "failed":
+            self._say(job["error"])
+            return
+        res = {"translation": res["translation"], "tgt": job["tgt"], "flagged": job["flagged"]}
         self.text_out.setPlainText(res["translation"])
         self._align(self.text_out)
         self.text_out_caption.setText(f"Translation · {LANG_NAME.get(res['tgt'], res['tgt'])}")
         self.text_copy.setEnabled(True)
         n = len(res.get("flagged") or [])
         self._say(f"{n} line(s) were repaired after a check; read them before using the text." if n else "")
+
+    def _text_idle(self) -> None:
+        self.text_go.setEnabled(True)
+        self.text_go.setText("Translate")
 
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(self.text_out.toPlainText())
@@ -942,6 +979,7 @@ class TranslateView(FeaturePanel):
     def showEvent(self, e) -> None:
         super().showEvent(e)
         self.reload()
+        self._load_text()
 
     def apply_theme(self, dark: bool) -> None:
         """The panel's own pieces, from the app's tokens; standard widgets

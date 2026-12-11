@@ -23,6 +23,10 @@ class TranslateFeature(Feature):
         from assistant.calendar_ui.translate_view import TranslateView
         return TranslateView
 
+    def start_background(self) -> None:
+        from assistant.features.translate.routes import resume_all
+        resume_all()
+
     def blueprint(self):
         from assistant.features.translate.routes import blueprint
         return blueprint

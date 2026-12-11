@@ -78,11 +78,22 @@ def test_correcting_a_sentence_rerenders_with_it(client):
     assert "הפגישה ביום שלישי" in xml
 
 
-def test_text_box_translates_at_once(client):
-    r = client.post("/translate/text", json={"text": "Good morning\n\nSee you at 10"})
-    assert r.status_code == 200
-    assert r.json["src"] == "en" and r.json["tgt"] == "he"
-    lines = r.json["translation"].split("\n")
+def _paste(client, **body):
+    """Post a text and wait for its job: (status of the post, job, translation)."""
+    r = client.post("/translate/text", json=body)
+    if r.status_code != 202:
+        return r.status_code, r.json, ""
+    j = _wait(client, r.json["job"]["id"])
+    return 202, j, client.get("/translate/text").json["translation"]
+
+
+def test_a_pasted_text_is_a_job_the_screen_can_leave(client):
+    code, j, out = _paste(client, text="Good morning\n\nSee you at 10")
+    assert code == 202 and j["status"] == "done"
+    assert j["src"] == "en" and j["tgt"] == "he"
+    assert client.get("/translate/text").json["text"].startswith("Good morning")
+    assert client.get("/translate/jobs").json["jobs"] == []          # not among the documents
+    lines = out.split("\n")
     assert lines[1] == "" and "10" in lines[2]
 
 
@@ -164,16 +175,16 @@ def test_pasted_text_is_text_whatever_it_starts_with(client):
     """QA C17: text starting %PDF, <html or PK, or with a control byte, gave 500."""
     for t in ("%PDF is a format", "<html> tags are fine", "PK is my initials",
               "1\n00:00:01,000 --> 00:00:02,000\nhello"):
-        r = client.post("/translate/text", json={"text": t})
-        assert r.status_code == 200, (t, r.json)
+        code, j, out = _paste(client, text=t)
+        assert code == 202 and j["status"] == "done" and out, (t, j)
 
 
 def test_naming_only_the_target_never_translates_into_itself(client):
     """QA C20: tgt=en alone on an English file ran English -> English."""
-    r = client.post("/translate/text", json={"text": "Good morning", "tgt": "en"})
-    assert r.status_code == 400 and "already in English" in r.json["error"]
-    r = client.post("/translate/text", json={"text": "Good morning", "tgt": "he"})
-    assert r.status_code == 200 and r.json["src"] == "en"
+    _, j, _ = _paste(client, text="Good morning", tgt="en")
+    assert j["status"] == "failed" and "already in English" in j["error"]
+    _, j, _ = _paste(client, text="Good morning", tgt="he")
+    assert j["status"] == "done" and j["src"] == "en"
 
 
 def test_a_file_that_keeps_crashing_is_set_aside(tmp_path):
@@ -235,3 +246,84 @@ def test_the_phone_offers_the_same_fonts_and_sizes():
         return tuple(re.findall(r'\("(\w+)", "', block[:block.index("]")]))
     assert ids("hebrewFonts") == style.HEBREW_FONTS and ids("englishFonts") == style.ENGLISH_FONTS
     assert str(list(style.SIZES)) in swift
+
+
+# ---------------------------------------------------------------- it goes on without you
+
+class _Cfg:
+    class translate:
+        soffice = "soffice"
+        batch = 1
+
+
+def test_a_restart_goes_on_with_what_it_interrupted(tmp_path, monkeypatch):
+    """A job left running waited until somebody opened the tab again."""
+    monkeypatch.setenv("MACALENDAR_TRANSLATE", str(tmp_path / "t.db"))
+    from assistant.features.translate import jobs, routes
+    monkeypatch.setattr(jobs, "make_translator", lambda cfg, cache: Pseudo())
+    assert routes.resume_all() == 0 and not (tmp_path / "t.db").exists()     # never used: nothing made
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", b"hello there", "txt")
+    store.update(jid, status="running")                        # the process died here
+    assert routes.resume_all() == 1
+    t0 = time.time()
+    while store.get(jid)["status"] != "done" and time.time() - t0 < 10:
+        time.sleep(0.02)
+    assert store.get(jid)["status"] == "done"
+
+
+def test_restarts_do_not_set_aside_a_long_document_that_is_getting_on(tmp_path):
+    from assistant.features.translate import jobs
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", "\n".join(f"line number {w} here" for w in "abcdefgh").encode(), "txt")
+
+    class Dies(Pseudo):
+        def __init__(self, after):
+            self.left = after
+
+        def translate(self, batch, src, tgt, notes=None):
+            self.left -= 1
+            if self.left < 0:
+                raise KeyboardInterrupt                        # the API restarted
+            return super().translate(batch, src, tgt, notes)
+    for after in (1, 2, 3, 4, 5):                             # further each time
+        with pytest.raises(KeyboardInterrupt):
+            jobs.run_job(store, jid, Dies(after), _Cfg)
+    jobs.run_job(store, jid, Pseudo(), _Cfg)
+    assert store.get(jid)["status"] == "done"
+
+
+def test_deleting_a_running_translation_stops_it(tmp_path):
+    from assistant.features.translate import jobs
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", "\n".join(f"line number {w} here" for w in "abcdefgh").encode(), "txt")
+    asked = []
+
+    class Watch(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            asked.extend(batch)
+            if len(asked) == 2:
+                store.delete(jid)
+            return super().translate(batch, src, tgt, notes)
+    jobs.run_job(store, jid, Watch(), _Cfg)
+    assert len(asked) == 2 and store.get(jid) is None
+
+
+def test_a_pasted_text_does_not_wait_for_a_long_document(client, monkeypatch):
+    import threading
+
+    from assistant.features.translate import jobs
+    gate = threading.Event()
+
+    class Slow(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            if any("document" in s for s in batch):
+                gate.wait(10)
+            return super().translate(batch, src, tgt, notes)
+    monkeypatch.setattr(jobs, "make_translator", lambda cfg, cache: Slow())
+    doc = _upload(client, b"A long document text", "x.txt").json["id"]
+    _, j, out = _paste(client, text="Good morning")
+    assert j["status"] == "done" and out
+    assert client.get(f"/translate/jobs/{doc}").json["job"]["status"] == "running"
+    gate.set()
+    assert _wait(client, doc)["status"] == "done"

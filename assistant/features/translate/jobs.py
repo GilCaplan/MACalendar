@@ -18,6 +18,7 @@ cache makes the resume cheap.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 import re
@@ -33,17 +34,21 @@ from dataclasses import asdict
 from assistant.features.translate import markup
 from assistant.features.translate.style import Style
 
+logger = logging.getLogger(__name__)
+
 LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xlsx",
           "xls": "xlsx", "ppt": "pptx"}
 EXT = {"docx": "docx", "pptx": "pptx", "xlsx": "xlsx", "pdf": "pdf", "txt": "txt"}
 OUT_FORMATS = ("same", "pdf", "docx", "txt")
 STATUSES = ("queued", "running", "done", "failed")
 JOB_ID = re.compile(r"^[0-9a-f]{12}$")
+KEEP_TEXTS = 20
 MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for ever
 _UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?, done=?, total=?,"
                " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?"
                " WHERE id=?")
 _ADD_EDITS = "ALTER TABLE jobs ADD COLUMN edits INTEGER DEFAULT 0"
+_ADD_KIND = "ALTER TABLE jobs ADD COLUMN kind TEXT DEFAULT 'file'"
 _ADD_STYLE = "ALTER TABLE jobs ADD COLUMN style TEXT DEFAULT ''"
 _ADD_ATTEMPTS = "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0"
 
@@ -79,6 +84,8 @@ class JobStore:
             have = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
             if "edits" not in have:
                 db.execute(_ADD_EDITS)
+            if "kind" not in have:
+                db.execute(_ADD_KIND)
             if "style" not in have:
                 db.execute(_ADD_STYLE)
             if "attempts" not in have:
@@ -91,7 +98,8 @@ class JobStore:
 
     # ------------------------------------------------------------ jobs
     def create(self, name: str, data: bytes, fmt: str, out_fmt: str = "same",
-               src: str | None = None, tgt: str | None = None, style: Style | None = None) -> str:
+               src: str | None = None, tgt: str | None = None, style: Style | None = None,
+               kind: str = "file") -> str:
         if out_fmt not in OUT_FORMATS:
             raise JobError(f"Output must be one of: {', '.join(OUT_FORMATS)}.")
         jid = uuid.uuid4().hex[:12]
@@ -100,11 +108,27 @@ class JobStore:
         (d / f"source.{fmt}").write_bytes(data)
         now = time.time()
         with self._lock, self._db() as db:
-            db.execute("INSERT INTO jobs (id, created, name, fmt, out_fmt, src, tgt, status, updated, style)"
-                       " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO jobs (id, created, name, fmt, out_fmt, src, tgt, status, updated, style, kind)"
+                       " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                        (jid, now, name, fmt, out_fmt, src or "", tgt or "", "queued", now,
-                        (style or Style.chosen()).dump()))
+                        (style or Style.chosen()).dump(), kind))
         return jid
+
+    def create_text(self, text: str, src: str | None, tgt: str | None) -> str:
+        """A pasted text is a job like a file, so leaving the screen loses
+        nothing. The last few are kept; the newest is what the tab shows."""
+        jid = self.create("Pasted text", text.encode("utf-8"), "txt", "same", src, tgt, kind="text")
+        with self._db() as db:
+            old = [r["id"] for r in db.execute(
+                "SELECT id FROM jobs WHERE kind='text' ORDER BY created DESC LIMIT -1 OFFSET ?", (KEEP_TEXTS,))]
+        for j in old:
+            self.delete(j)
+        return jid
+
+    def latest_text(self) -> dict | None:
+        with self._db() as db:
+            r = db.execute("SELECT * FROM jobs WHERE kind='text' ORDER BY created DESC LIMIT 1").fetchone()
+        return _job(r) if r else None
 
     def get(self, jid: str) -> dict | None:
         if not valid_id(jid):
@@ -115,7 +139,7 @@ class JobStore:
 
     def list(self) -> list[dict]:
         with self._db() as db:
-            rows = db.execute("SELECT * FROM jobs ORDER BY created DESC").fetchall()
+            rows = db.execute("SELECT * FROM jobs WHERE kind='file' ORDER BY created DESC").fetchall()
         return [_job(r) for r in rows]
 
     _COLUMNS = ("name", "fmt", "out_fmt", "src", "tgt", "status", "done", "total", "error",
@@ -150,10 +174,10 @@ class JobStore:
                 shutil.rmtree(folder, ignore_errors=True)
         return bool(n)
 
-    def next_queued(self) -> str | None:
+    def next_queued(self, kind: str = "file") -> str | None:
         with self._db() as db:
-            r = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running')"
-                           " ORDER BY created LIMIT 1").fetchone()
+            r = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running') AND kind=?"
+                           " ORDER BY created LIMIT 1", (kind,)).fetchone()
         return r["id"] if r else None
 
     # ------------------------------------------------------------ files
@@ -310,9 +334,25 @@ def allowed_outputs(fmt: str) -> tuple[str, ...]:
             "txt": ("same", "docx", "pdf", "txt")}.get(base, ("same",))
 
 
+class _Deleted(Exception):
+    """The job was deleted while it ran: stop, there is nobody to finish it for."""
+
+
 def run_job(store: JobStore, jid: str, translator, cfg) -> None:
     from assistant.features.translate.chain import TranslateError, translate_document
     j = store.get(jid)
+    if j is None:
+        return
+    before = j["done"] or 0                # how far an interrupted run had got
+
+    def progress(done: int, total: int) -> None:
+        if store.get(jid) is None:
+            raise _Deleted
+        # Getting further than the last run did is not "crashing on this file":
+        # a long document can live through any number of restarts.
+        more = {"attempts": 0} if done > before else {}
+        store.update(jid, done=done, total=total, **more)
+
     attempts = (j.get("attempts") or 0) + 1
     if attempts > MAX_ATTEMPTS:
         store.update(jid, status="failed", error="This document stopped the translator several "
@@ -332,7 +372,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         res = translate_document(
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
             batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style(**j["style"]),
-            progress=lambda d, t: store.update(jid, done=d, total=t))
+            fmt=fmt, progress=progress)
         out, ext = res.data, fmt
         want = j["out_fmt"]
         if want == "txt" and ext != "txt":
@@ -355,6 +395,8 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         store.update(jid, status="queued" if again else "done", src=res.src, tgt=res.tgt,
                      result_ext=ext, flagged=res.flagged, notes=res.notes, engine=translator.name,
                      done=res.unique, total=res.unique, attempts=0)
+    except _Deleted:
+        return
     except (JobError, TranslateError) as e:
         store.update(jid, status="failed", error=str(e), attempts=0)
     except Exception as e:                               # noqa: BLE001 — a job never kills the worker
@@ -363,38 +405,51 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
 
 
 class Worker:
-    """One background thread per store: picks the oldest queued job, runs it,
-    repeats; sleeps when there is nothing to do. Started on first use."""
+    """The background threads of one store: each picks its oldest queued job,
+    runs it, repeats, and sleeps when there is nothing to do. No client is part
+    of it — the Mac and the phone send a job and look in on it, and it goes on
+    whatever they do. Two lanes: files, behind everything else on the model;
+    and pasted texts, so a sentence never waits for a 40-page document."""
 
     _workers: dict[str, Worker] = {}
     _guard = threading.Lock()
 
     def __init__(self, store: JobStore, translator_factory, cfg):
         self.store, self.factory, self.cfg = store, translator_factory, cfg
-        self.wake = threading.Event()
-        self.thread = threading.Thread(target=self._loop, name="translate-worker", daemon=True)
-        self.thread.start()
+        self.lanes = {}
+        for kind in ("file", "text"):
+            wake = threading.Event()
+            t = threading.Thread(target=self._loop, args=(kind, wake), name=f"translate-{kind}", daemon=True)
+            self.lanes[kind] = (t, wake)
+            t.start()
 
     @classmethod
     def for_store(cls, store: JobStore, translator_factory, cfg) -> Worker:
         with cls._guard:
             w = cls._workers.get(str(store.path))
-            if w is None or not w.thread.is_alive():
+            if w is None or not all(t.is_alive() for t, _ in w.lanes.values()):
                 w = cls._workers[str(store.path)] = cls(store, translator_factory, cfg)
             return w
 
     def poke(self) -> None:
-        self.wake.set()
+        for _, wake in self.lanes.values():
+            wake.set()
 
-    def _loop(self) -> None:
+    def _loop(self, kind: str, wake: threading.Event) -> None:
         from assistant import model_protocol
         translator = None
+        level = model_protocol.LIVE if kind == "text" else model_protocol.BACKGROUND
         while True:
-            jid = self.store.next_queued()
-            if jid is None:
-                self.wake.wait(30)
-                self.wake.clear()
-                continue
-            translator = translator or self.factory()
-            with model_protocol.at_priority(model_protocol.BACKGROUND):
-                run_job(self.store, jid, translator, self.cfg)
+            jid = None
+            try:
+                jid = self.store.next_queued(kind)
+                if jid is None:
+                    wake.wait(30)
+                    wake.clear()
+                    continue
+                translator = translator or self.factory()
+                with model_protocol.at_priority(level):
+                    run_job(self.store, jid, translator, self.cfg)
+            except Exception:                        # noqa: BLE001 — the lane outlives any one job
+                logger.exception("translate %s lane: job %s", kind, jid)
+                wake.wait(10)

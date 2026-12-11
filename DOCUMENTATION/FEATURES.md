@@ -1688,7 +1688,11 @@ shared `runs.py`), `jobs.py` (job store + background worker; its own per-user
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
 `calendar_ui/translate_view.py`; iOS `Features/Translate/`. Settings:
 `translate:` in config.yaml.
-**How:** One step is a model; the rest are deterministic. Detect the format
+**How:** Every translation, a file or a pasted text, is a job on the main
+computer: the clients hand it over and look in on it, so it goes on with the
+tab, the window or the app closed, and a restart picks it up by itself
+(`Feature.start_background`). Pasted texts have a lane of their own.
+One step is a model; the rest are deterministic. Detect the format
 from the bytes and the language from the alphabet → extract every paragraph as
 one segment with its formatting marked inline → translate one segment per call,
 its neighbours as context (local ollama LLM, gemma4 by the board and a blind

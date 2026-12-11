@@ -15,7 +15,8 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 | `GET /translate/jobs/<id>/segments` | each sentence and its translation |
 | `PATCH /translate/jobs/<id>/segments/<i>` | `{text}`: your own translation; the file is re-rendered |
 | `GET /translate/jobs/<id>/page/<n>?side=source|result` | one page as PNG, `X-Pages` = page count |
-| `POST /translate/text` | `{text, src?, tgt?}` -> `{translation, src, tgt, flagged}` at once |
+| `POST /translate/text` | `{text, src?, tgt?}` -> 202 `{job, text, translation}`: a job too, in its own lane |
+| `GET /translate/text` | the last pasted text, its job and, when done, its translation |
 
 After adding a route, run `python -m scripts.gen_api_reference`.
 """
@@ -221,25 +222,51 @@ def page(jid, n):
 
 @blueprint.post("/translate/text")
 def translate_text():
-    """A short text, translated now (no job): what the tab's text box uses."""
-    from assistant import model_protocol
-    from assistant.features.translate.chain import TranslateError, translate_document
-    from assistant.features.translate.jobs import make_translator
+    """A pasted text: a background job with a lane of its own. The screen that
+    sent it can close; `GET /translate/text` has the answer, on any device."""
     body = request.get_json(silent=True) or {}
     text = body.get("text", "")
     if not isinstance(text, str) or not text.strip():
         return _bad("Send the text to translate as `text`.")
     if len(text) > MAX_TEXT:
         return _bad(f"Up to {MAX_TEXT} characters here; for more, translate it as a file.", 413)
-    cfg = _cfg()
-    tr = make_translator(cfg, _cache_path(_store()))
-    try:
-        with model_protocol.serving(body.get("source") or "mac"):
-            # fmt fixed: pasted text is text, whatever it starts with ("%PDF",
-            # "<html", a subtitle) — detecting it as a file gave 500s (QA C17)
-            res = translate_document(text.encode("utf-8"), tr, src=_lang(body.get("src")),
-                                     tgt=_lang(body.get("tgt")), batch=cfg.translate.batch, fmt="txt")
-    except TranslateError as e:
-        return _bad(str(e))
-    return jsonify({"translation": res.data.decode("utf-8"), "src": res.src, "tgt": res.tgt,
-                    "flagged": res.flagged})
+    src, tgt = _lang(body.get("src")), _lang(body.get("tgt"))
+    if src and tgt and src == tgt:
+        return _bad("Pick two different languages.")
+    store = _store()
+    jid = store.create_text(text, src, tgt)
+    _worker(store).poke()
+    return jsonify(_text(store, store.get(jid))), 202
+
+
+def _text(store: JobStore, j: dict | None) -> dict:
+    if j is None:
+        return {"job": None, "text": "", "translation": ""}
+    done = store.result_path(j["id"]) if j["status"] == "done" else None
+    return {"job": j, "text": store.source_path(j["id"]).read_text(encoding="utf-8"),
+            "translation": done.read_text(encoding="utf-8") if done else ""}
+
+
+@blueprint.get("/translate/text")
+def latest_text():
+    store = _store()
+    j = store.latest_text()
+    if j and j["status"] in ("queued", "running"):
+        _worker(store).poke()
+    return jsonify(_text(store, j))
+
+
+def resume_all() -> int:
+    """At startup: go on with what a restart interrupted, for every user. It
+    used to wait until somebody opened the tab. Returns how many users had work."""
+    from assistant import users
+    n = 0
+    for uid in users.each_user():
+        with users.bind(uid):
+            if not os.path.exists(store_path()):
+                continue                       # never used: make no file for it
+            store = _store()
+            if store.next_queued("file") or store.next_queued("text"):
+                _worker(store).poke()
+                n += 1
+    return n
