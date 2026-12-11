@@ -1,0 +1,169 @@
+"""Faults only a REAL model on real documents showed (2026-12-11: a Hebrew
+government form into English, a US form into Hebrew). The pseudo translator
+keeps every mark and letter, so none of these could fail with it."""
+from __future__ import annotations
+
+import io
+
+import pytest
+
+from assistant.features.translate import checks, markup
+from assistant.features.translate.chain import translate_document
+from assistant.features.translate.lists import split_letter
+from assistant.features.translate.translators import Cached, Ollama, Pseudo
+
+fpdf = pytest.importorskip("fpdf")
+pdfium = pytest.importorskip("pypdfium2")
+
+from assistant.features.translate.formats.pdf import PdfDoc, _font_path  # noqa: E402
+
+needs_fonts = pytest.mark.skipif(not _font_path("sans", ""), reason="no font with Hebrew")
+
+
+def test_marks_the_model_invents_are_removed():
+    assert markup.tidy("Fill one copy.", "<1/>Fill one copy.") == "Fill one copy."
+    assert markup.tidy("From the rules", "From the <x1/>rules<x1/>") == "From the rules"
+    assert markup.tidy("a <x1/> b", "א <x1/> ב <x1/>") == "א <x1/> ב"          # an atom comes back once
+    assert markup.tidy("<1>35.221 </1>one", "<1>35.221</1>A") == "<1>35.221</1> A"   # its space too
+    assert markup.tidy("a <1>b</1> c", "א <1>ב</1> ג") == "א <1>ב</1> ג"
+
+
+def test_list_letters_are_mapped_by_table_not_by_the_model():
+    assert split_letter("(ב) רופא שירות המדינה", "en") == ("(b) ", "רופא שירות המדינה")
+    assert split_letter("c) third point", "he") == ("ג) ", "third point")
+    assert split_letter("(i) roman one", "he") == ("", "(i) roman one")
+    sent = []
+
+    class Rec(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            sent.extend(batch)
+            return super().translate(batch, src, tgt, notes)
+    res = translate_document("(ב) רופא שירות המדינה\n".encode(), Rec(), src="he", tgt="en")
+    assert sent == ["רופא שירות המדינה"] and res.data.decode().startswith("(b) ")
+
+
+def test_tags_are_explained_only_to_a_text_that_has_some(monkeypatch):
+    from assistant import model_protocol
+    prompts = []
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": "ok"}}
+    monkeypatch.setattr(model_protocol, "route_post",
+                        lambda path, payload, *a, **k: prompts.append(payload["messages"]) or R())
+    Ollama("m").translate(["plain words", "a <1>bold</1> word"], "en", "he")
+    assert "tags" not in prompts[0][0]["content"] and "tags" in prompts[1][0]["content"]
+
+
+def test_neighbours_come_from_the_document_and_a_retry_has_none(monkeypatch, tmp_path):
+    """Taken from the batch they were wrong for a retry, and for the misses of a
+    partly cached run; and at temperature 0 the same question repeats itself."""
+    seen = {}
+    monkeypatch.setattr(Ollama, "_ask_one", lambda self, x, before, after, s, t, note:
+                        seen.update({(x, bool(note)): (before, after)}) or "תשובה")
+    t = Cached(Ollama("m"), tmp_path / "c.db")
+    t.put("two", "en", "he", "שתיים")
+    t.use_document(["one", "two", "three"])
+    t.translate(["one", "two", "three"], "en", "he")
+    assert seen[("one", False)] == ("", "two") and seen[("three", False)] == ("two", "")
+    t.translate(["three"], "en", "he", ["script"])
+    assert seen[("three", True)] == ("", "")
+
+
+def test_names_kept_from_the_source_do_not_fail_the_alphabet_check():
+    assert checks.problems("Grants.gov Form Instructions", "הוראות טופס Grants.gov", "he") == []
+    assert checks.problems("OMB Number: 4040-0004", "מספר OMB: 4040-0004", "he") == []
+    assert "script" in checks.problems("BC: Decrease Award, Increase Duration",
+                                       "BC: Decrease Award, Increase Duration", "he")
+
+
+# ---------------------------------------------------------------- pages
+
+def _pdf(draw, w=420, h=300) -> bytes:
+    pdf = fpdf.FPDF(unit="pt", format=(w, h))
+    pdf.set_auto_page_break(False)
+    pdf.add_page()
+    pdf.add_font("S", "", _font_path("sans", ""))
+    pdf.set_font("S", "", 11)
+    pdf.set_text_shaping(True)
+    draw(pdf)
+    return bytes(pdf.output())
+
+
+def _text(data: bytes) -> str:
+    with io.BytesIO(data) as f:
+        return pdfium.PdfDocument(f)[0].get_textpage().get_text_range()
+
+
+@needs_fonts
+def test_a_bullet_or_letter_beside_a_paragraph_does_not_break_it():
+    def draw(p):
+        p.text(30, 50, "•")
+        p.text(45, 50, "The first line of this paragraph runs to the far edge of it")
+        p.text(45, 64, "and the second line goes on until the sentence is finished.")
+        p.text(30, 90, "(a)")
+        p.text(45, 90, "Another item that also runs all the way to the far edge, ok")
+        p.text(45, 104, "and also wraps once.")
+    doc = PdfDoc(_pdf(draw))
+    assert len(doc.segments) == 2, doc.segments
+    assert all(b.marker for b in doc.blocks) and "•" not in doc.segments[0]
+
+
+@needs_fonts
+def test_text_in_neighbouring_cells_is_never_joined():
+    def draw(p):
+        for x in (30, 110, 190):
+            p.line(x, 30, x, 90)
+        for y in (30, 60, 90):
+            p.line(30, y, 190, y)
+        p.text(34, 50, "House number")
+        p.text(114, 50, "Entrance")
+        p.text(34, 72, "Required")
+    assert sorted(PdfDoc(_pdf(draw)).segments) == ["Entrance", "House number", "Required"]
+
+
+@needs_fonts
+def test_each_checkbox_keeps_its_own_label():
+    def draw(p):
+        p.text(30, 50, "□ Yes   □ No")
+    doc = PdfDoc(_pdf(draw))
+    assert sorted(doc.segments) == ["No", "Yes"] and all(b.marker for b in doc.blocks)
+
+
+@needs_fonts
+def test_a_hebrew_line_opening_with_a_latin_letter_still_runs_right_to_left():
+    """"A: …" took the line's direction from its first letter, so the A stood at
+    the wrong end."""
+    class He:
+        name = "he"
+
+        def translate(self, batch, src, tgt, notes=None):
+            return ["A: הגדלת מענק" for _ in batch]
+    out = translate_document(_pdf(lambda p: p.text(30, 50, "A: Increase the award")), He(),
+                             src="en", tgt="he").data
+    tp = pdfium.PdfDocument(out)[0].get_textpage()
+    at = {tp.get_text_range(i, 1): tp.get_charbox(i)[0] for i in range(tp.count_chars())}
+    assert at["A"] > max(x for c, x in at.items() if "א" <= c <= "ת")
+
+
+@needs_fonts
+def test_digits_on_a_hebrew_page_are_read_its_way():
+    """";1969" and "%40" for "1969;" and "40%"."""
+    def draw(p):
+        p.set_text_shaping(True, direction="rtl")
+        p.set_xy(30, 40)
+        p.multi_cell(360, 14, "נכות של 40% לפחות לפי תקנות הנכים (מבחנים לקביעת דרגות נכות) משנת 1956 או\n"
+                     "1969; וכן הלאה", align="R")
+    seg = " ".join(PdfDoc(_pdf(draw)).segments)
+    assert "40%" in seg and "1969;" in seg, seg
+
+
+@needs_fonts
+def test_a_shadowed_heading_is_read_once_in_its_dark_colour():
+    def draw(p):
+        p.set_text_color(190, 190, 190)
+        p.text(31, 51, "Application form")
+        p.set_text_color(0, 0, 0)
+        p.text(30, 50, "Application form")
+    doc = PdfDoc(_pdf(draw))
+    assert doc.segments == ["Application form"] and doc.blocks[0].color == (0, 0, 0)

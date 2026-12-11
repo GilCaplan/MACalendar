@@ -16,6 +16,7 @@ from assistant.features.translate import checks, markup
 from assistant.features.translate.detect import detect_format, detect_language
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
+from assistant.features.translate.lists import split_letter
 
 OTHER = {"en": "he", "he": "en"}
 LANG_NAME = {"en": "English", "he": "Hebrew"}
@@ -61,9 +62,23 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                 and detect_language(markup.plain(s)) == tgt:
             done[s] = s
     todo = [s for s in unique if s not in done]
+    # A list letter is mapped by table and the rest goes to the model without it.
+    letter = {s: split_letter(s, tgt) for s in todo}
+    if hasattr(translator, "use_document"):
+        translator.use_document([letter[s][1] if s in letter else s for s in segs])
+
+    def ask(chunk: list[str], notes: list[str] | None = None) -> list[str]:
+        send = [(s, letter[s][1]) for s in chunk if letter[s][1]]
+        by = {s: n for s, n in zip(chunk, notes)} if notes else {}
+        got = translator.translate([c for _, c in send], src, tgt,
+                                   [by[s] for s, _ in send] if notes else None) if send else []
+        ans = {s: markup.tidy(c, t or "") for (s, c), t in zip(send, got)}
+        return [letter[s][0] + ans[s] if ans.get(s) else (letter[s][0] if not letter[s][1] else "")
+                for s in chunk]
+
     for b in range(0, len(todo), batch):
         chunk = todo[b:b + batch]
-        for s, t in zip(chunk, translator.translate(chunk, src, tgt)):
+        for s, t in zip(chunk, ask(chunk)):
             done[s] = t
         if progress:
             progress(min(b + batch, len(todo)), len(todo))
@@ -75,7 +90,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         retry = list(bad)
         for b in range(0, len(retry), batch):
             chunk = retry[b:b + batch]
-            again = translator.translate(chunk, src, tgt, [",".join(bad[s]) for s in chunk])
+            again = ask(chunk, [",".join(bad[s]) for s in chunk])
             for s, t in zip(chunk, again):
                 if t and len(checks.problems(s, t, tgt)) < len(bad[s]):
                     done[s] = t
@@ -100,6 +115,8 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     # cache never answers with a retry the checks had rejected (QA C16).
     if hasattr(translator, "put"):
         for s in todo:
-            translator.put(s, src, tgt, done[s])
+            lead, core = letter[s]
+            if core:                                   # cached as it was asked: without its letter
+                translator.put(core, src, tgt, done[s][len(lead):] if done[s].startswith(lead) else done[s])
     return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes,
                   pairs=[(s, done[s]) for s in unique], ordered=[done[s] for s in segs])

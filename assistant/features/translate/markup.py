@@ -102,3 +102,37 @@ def strip_to_atoms(marked: str) -> str:
     for p in parse(marked):
         out.append(f"<x{p.atom}/>" if p.atom is not None else escape(p.text))
     return "".join(out)
+
+
+ANY_TAG = re.compile(r"<\s*(/?)\s*(x?)(\d+)\s*(/?)\s*>")
+
+
+def tidy(source: str, target: str) -> str:
+    """A model's answer with the marks it INVENTED removed and the spaces it
+    swallowed at a mark's edge put back. A first real document had a visible
+    "<1/>" in front of a sentence that held no mark at all, and
+    "<1>35.221 </1>A" came back glued as "<1>35.221</1>A". Marks the source
+    does have are left for `marks_intact` to judge."""
+    spans, atoms = (set(x) for x in marks(source))
+    seen: set[int] = set()
+
+    def keep(m):
+        closing, x, n, selfclosed = m.group(1), m.group(2), int(m.group(3)), m.group(4)
+        if x:
+            if n in atoms and n not in seen and not closing:
+                seen.add(n)
+                return f"<x{n}/>"
+            return ""
+        if n in spans and not selfclosed:
+            return f"<{closing}{n}>"
+        return ""
+    out = ANY_TAG.sub(keep, target)
+    for n in spans:
+        m = re.search(rf"(.?)<{n}>(.*?)</{n}>(.?)", source, re.S)
+        if not m:
+            continue
+        if (m.group(1).isspace() or m.group(2)[:1].isspace()):
+            out = re.sub(rf"(?<=\w)<{n}>(?=\w)", f" <{n}>", out)
+        if (m.group(3).isspace() or m.group(2)[-1:].isspace()):
+            out = re.sub(rf"(?<=\w)</{n}>(?=\w)", f"</{n}> ", out)
+    return re.sub(r" {2,}", " ", out).strip() if "  " not in source else out.strip()

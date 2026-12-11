@@ -109,6 +109,9 @@ _NOTE = {
 }
 
 
+PROMPT_VERSION = 2          # raise it whenever `_ask_one`'s wording changes
+
+
 class Ollama:
     """A local LLM through ollama. Seeded and at temperature 0 so the same batch
     gives the same answer; background priority so a voice command never waits
@@ -116,7 +119,8 @@ class Ollama:
 
     def __init__(self, model: str, url: str | None = None, context: str = "", per_item: bool = True):
         self.model = model
-        self.name = f"ollama:{model}" + ("" if per_item else ":batched")
+        # the name keys the cache: a changed prompt is a different translator
+        self.name = f"ollama:{model}:" + (f"p{PROMPT_VERSION}" if per_item else "batched")
         self.url = url or os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
         self.context = context
         # ONE segment per call (the default). A batch of 12 numbered segments
@@ -126,6 +130,16 @@ class Ollama:
         # in the right alphabet. One per call cannot land on the wrong segment;
         # the neighbours still go along, marked as context only.
         self.per_item = per_item
+        self._near: dict[str, tuple[str, str]] = {}
+
+    def use_document(self, segments: list[str]) -> None:
+        """Remember each segment's real neighbours. Taken from the batch, they
+        were wrong whenever the batch was not the document in order: a retry,
+        or the misses of a partly cached run."""
+        self._near = {}
+        for i, s in enumerate(segments):
+            self._near.setdefault(s, (segments[i - 1] if i else "",
+                                      segments[i + 1] if i + 1 < len(segments) else ""))
 
     def _messages(self, batch, src, tgt, notes):
         s, t = LANG_NAME[src], LANG_NAME[tgt]
@@ -168,13 +182,16 @@ class Ollama:
             f"You are a professional translator. Translate the TEXT from {s} into {t}.",
             "Translate faithfully and completely; do not summarise, explain or add anything.",
             "Keep numbers, names, URLs and units as written, in natural target-language order.",
-            "The text may contain tags: <1>…</1> marks words with their own formatting, <xN/> marks "
-            "something that is not text. Keep every tag exactly once, around or at the words "
-            "that translate the tagged ones. &lt; &gt; &amp; are literal characters; keep them.",
             "BEFORE and AFTER are the neighbouring text in the document, for context only: "
             "do not translate them.",
             "Answer with the translation of TEXT only, on one line, and nothing else.",
         ]
+        if markup.MARK_RE.search(item):          # told of tags it does not see, the model invents some
+            rules.append("The text contains tags: <1>…</1> marks words with their own formatting, "
+                         "<x1/> marks something that is not text. Keep every tag exactly once, around "
+                         "or at the words that translate the tagged ones, and add no others.")
+        if "&" in item:
+            rules.append("&lt; &gt; &amp; are literal characters; keep them as written.")
         if self.context:
             rules.append(f"The text comes from this document: {self.context}")
         fix = " ".join(_NOTE.get(k, "").format(src=s, tgt=t) for k in (note or "").split(",") if k)
@@ -196,9 +213,14 @@ class Ollama:
     def translate(self, batch, src, tgt, notes=None):
         if self.per_item:
             notes = notes or [None] * len(batch)
-            return [self._ask_one(x, batch[i - 1] if i else "", batch[i + 1] if i + 1 < len(batch) else "",
-                                  src, tgt, notes[i])
-                    for i, x in enumerate(batch)]
+            out = []
+            for i, x in enumerate(batch):
+                # a retry goes without its neighbours: at temperature 0 the same
+                # question gets the same answer
+                near = ("", "") if notes[i] else self._near.get(x) or (batch[i - 1] if i else "",
+                                             batch[i + 1] if i + 1 < len(batch) else "")
+                out.append(self._ask_one(x, *near, src, tgt, notes[i]))
+            return out
         got = self._ask(batch, src, tgt, notes)
         for i, g in enumerate(got):
             if not g and batch[i].strip():
@@ -233,6 +255,8 @@ class Hybrid:
 
     def __init__(self, plain: Translator, marked: Translator):
         self.plain, self.marked = plain, marked
+        self.use_document = lambda segs: [e.use_document(segs) for e in (plain, marked)
+                                          if hasattr(e, "use_document")]
         self.name = f"hybrid({plain.name}|{marked.name})"
 
     def translate(self, batch, src, tgt, notes=None):
@@ -257,6 +281,7 @@ class Cached:
 
     def __init__(self, inner: Translator, path: str | os.PathLike):
         self.inner = inner
+        self.use_document = getattr(inner, "use_document", lambda segs: None)
         self.name = inner.name
         self._lock = threading.Lock()
         self.db = sqlite3.connect(str(path), check_same_thread=False)

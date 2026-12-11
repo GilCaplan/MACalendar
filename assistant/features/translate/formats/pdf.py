@@ -32,11 +32,12 @@ import os
 import re
 import statistics
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from assistant.features.translate import markup
 from assistant.features.translate.detect import HEBREW, LATIN
 from assistant.features.translate.errors import TranslateError
+from assistant.features.translate.lists import split_letter
 
 # pdfium is not thread-safe: two pages rendering at once (the panel asks for
 # the source and the result page together) corrupted the heap and killed the
@@ -92,6 +93,7 @@ class Char:
 @dataclass
 class Line:
     chars: list
+    rtl: bool | None = None    # set for a line with no letters: it reads as its page does
     @property
     def box(self):
         return _union(c.box for c in self.chars if c.c.strip())
@@ -109,6 +111,7 @@ class Block:
     color: tuple = (0, 0, 0)
     align: str = "L"           # L R C J, as read from the line edges
     spans: dict = field(default_factory=dict)       # n -> style "B" | "I" | "BI"
+    marker: object = None                           # the Line of its bullet or list letter
 
 
 def _union(boxes):
@@ -168,6 +171,19 @@ def read_chars(page) -> list[Char]:
     return out
 
 
+def read_rules(page) -> list[tuple]:
+    """Boxes of the page's drawn paths (cell borders, bars, rules): text may
+    grow into free space, never across one of these."""
+    import pypdfium2.raw as raw
+    out = []
+    for obj in page.get_objects(filter=(raw.FPDF_PAGEOBJ_PATH,), max_depth=1):
+        l, b, r, t = (ctypes.c_float() for _ in range(4))
+        if raw.FPDFPageObj_GetBounds(obj.raw, *(ctypes.byref(v) for v in (l, b, r, t))) \
+                and max(r.value - l.value, t.value - b.value) > 6:
+            out.append((l.value, b.value, r.value, t.value))
+    return out[:4000]
+
+
 def _drawn_size(raw, tp, i, size: float, box, c: str) -> float:
     """The size the character is DRAWN at. pdfium reports the `Tf` size; a
     producer that writes `1 Tf` and scales with the text matrix (IRS forms,
@@ -186,6 +202,25 @@ def _drawn_size(raw, tp, i, size: float, box, c: str) -> float:
         # a letter's ink is ~0.5-0.8 of the em: pick the reading it fits
         return scaled if abs(h / scaled - 0.65) < abs(h / max(size, 0.01) - 0.65) else size
     return scaled if size <= 2 else size
+
+
+def top_colour(page, bk) -> tuple:
+    """A pale block's real colour. A heading with a shadow is drawn twice and
+    pdfium's text keeps only the first copy, the grey shadow; the last text
+    object drawn over the same spot is the one a reader sees."""
+    import pypdfium2.raw as raw
+    ch = next(c for c in bk.lines[0].chars if c.c.strip())
+    x, y = (ch.box[0] + ch.box[2]) / 2, (ch.box[1] + ch.box[3]) / 2
+    best = bk.color
+    for obj in page.get_objects(filter=(raw.FPDF_PAGEOBJ_TEXT,), max_depth=1):
+        l, b, r, t = (ctypes.c_float() for _ in range(4))
+        if not raw.FPDFPageObj_GetBounds(obj.raw, *(ctypes.byref(v) for v in (l, b, r, t))):
+            continue
+        if l.value <= x <= r.value and b.value <= y <= t.value:
+            c = [ctypes.c_uint() for _ in range(4)]
+            if raw.FPDFPageObj_GetFillColor(obj.raw, *(ctypes.byref(v) for v in c)):
+                best = tuple(v.value for v in c[:3])
+    return best
 
 
 def group_lines(chars: list) -> list[Line]:
@@ -218,59 +253,228 @@ def group_lines(chars: list) -> list[Line]:
 
 
 def _is_rtl(ln: Line) -> bool:
+    if ln.rtl is not None:
+        return ln.rtl
     t = "".join(c.c for c in ln.chars)
     return len(HEBREW.findall(t)) > len(LATIN.findall(t))
 
 
-def _full_lines(lines: list[Line]) -> list[bool]:
-    """Does each line run to its column's far edge? A paragraph's lines do,
-    except its last — the cue a reader uses, and the only one a PDF without
-    structure gives, to tell two paragraphs with no space between them apart.
-    The far edge is the right for English, the left for Hebrew; the column is
-    the lines sharing this line's near edge."""
+def _size(ln: Line) -> float:
+    return statistics.median(c.size for c in ln.chars if c.c.strip())
+
+
+def _text(ln: Line) -> str:
+    return "".join(c.c for c in _logical(ln)).strip()
+
+
+def _slack(lines: list[Line]) -> list[float]:
+    """How far each line stops short of its column's far edge: the right for
+    English, the left for Hebrew. The column is the lines sharing this line's
+    near edge, give or take an indent, within a few lines of it: an indented
+    list is its own column, not the page's."""
     out = []
     for ln in lines:
-        b = ln.box
-        size = statistics.median(c.size for c in ln.chars if c.c.strip())
-        if _is_rtl(ln):
-            col = [o.box[0] for o in lines if abs(o.box[2] - b[2]) < size and _is_rtl(o)]
-            out.append(b[0] <= min(col) + 2 * size)
+        b, size, r = ln.box, _size(ln), _is_rtl(ln)
+        if r:
+            col = [o.box[0] for o in lines if _is_rtl(o) and abs(o.box[2] - b[2]) < 4 * size
+                   and abs(o.box[1] - b[1]) < 8 * size]
+            out.append(b[0] - min(col))
         else:
-            col = [o.box[2] for o in lines if abs(o.box[0] - b[0]) < size and not _is_rtl(o)]
-            out.append(b[2] >= max(col) - 2 * size)
+            col = [o.box[2] for o in lines if not _is_rtl(o) and abs(o.box[0] - b[0]) < 4 * size
+                   and abs(o.box[1] - b[1]) < 8 * size]
+            out.append(max(col) - b[2])
     return out
 
 
-LIST_MARK = re.compile(r"^\s*(\d+(\.\d+)*[.)]?\s|\(?[a-zא-ת][.)]\s|[•●▪◦\-–]\s)")
+def _wraps(prev: Line, slack: float, nxt: Line) -> bool:
+    """Was the break between these two lines a wrap, not a paragraph's end? A
+    line ends early only when the next word did not fit: the one cue a PDF
+    without structure gives to tell paragraphs with no space between them
+    apart. A line ending in a hyphen always goes on."""
+    if _text(prev).endswith("-") or slack <= 2 * _size(prev):
+        return True
+    word = []
+    for c in _logical(nxt):
+        if c.c.strip():
+            word.append(c.box)
+        elif word:
+            break
+    w = _union(word)
+    return slack < (w[2] - w[0]) + 0.3 * _size(prev)
 
 
-def _starts_item(ln: Line) -> bool:
+PUA = re.compile(r"[\ue000-\uf8ff]")
+SYMBOL = re.compile(r"[\ue000-\uf8ff□■❏❑❒☐☑☒]")
+# Wingdings boxes, empty and ticked; any other symbol-font glyph is a bullet
+BOXES = {**dict.fromkeys("\uf06f\uf070\uf071\uf072\uf0a8□❏❑❒☐", "□"),
+         **dict.fromkeys("\uf0fe\uf0fd\uf06e■☑☒", "■")}
+
+
+SHORT = set("no or of to in on by at if is it we he me my us am pm do go up so as be an".split())
+
+
+def _short_word(letters: str) -> bool:
+    """Two letters that are a word ("כן", "no"), not a formula's "xy"."""
+    return len(letters) == 2 and (bool(HEBREW.match(letters)) or letters.lower() in SHORT)
+
+
+def _glyph(text: str) -> str:
+    """A symbol-font character as one the output font can draw."""
+    return "".join(BOXES.get(c) or ("•" if PUA.match(c) else c) for c in text)
+
+
+LIST_MARK = re.compile(r"^\s*(\d{1,3}[.)]\s|\(?[a-zא-ת][.)]\s|[•●▪◦\-–]\s)")
+NUMBERED = re.compile(r"^\s*\d+(\.\d+)+[.)]?\s")
+MARKER = re.compile(r"^(\(?[א-תa-z\d]{1,2}[.)]|[•●▪◦■□➢➤\uf000-\uf0ff])$")
+
+
+def _starts_item(ln: Line, prev: Line) -> bool:
     """A numbered or bulleted line opens a new block: "1.1 …" then "1.2 …"
-    merged into one paragraph otherwise (QA C8)."""
-    return bool(LIST_MARK.match("".join(c.c for c in _logical(ln))))
+    merged into one paragraph otherwise (QA C8). A bare "35.252 …" only does so
+    after a finished sentence: a law's text wraps onto such a number too."""
+    t = _text(ln)
+    return bool(LIST_MARK.match(t + " ")
+                or (NUMBERED.match(t + " ") and re.search(r"[.;:!?]$", _text(prev))))
 
 
-def group_blocks(lines: list[Line], page_no: int) -> list[Block]:
+def read_direction(lines: list[Line]) -> bool:
+    """Is this page right to left? A line with no letters ("1969;", "35.252")
+    is told so too: read as English on a Hebrew page it came out ";1969"."""
+    lettered = [ln for ln in lines if re.search(r"[^\W\d_]", "".join(c.c for c in ln.chars))]
+    rtl = sum(map(_is_rtl, lettered)) * 2 > len(lettered)
+    for ln in lines:
+        if ln not in lettered:
+            ln.rtl = rtl
+    return rtl
+
+
+def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
+    """Cut a line where a ruled border runs through it (two table cells closer
+    than a tab stop read as one sentence) and before each symbol inside it
+    ("[] yes [] no": every checkbox opens an item of its own)."""
+    out = []
+    for ln in lines:
+        b, size, r = ln.box, _size(ln), _is_rtl(ln)
+        mid = (b[1] + b[3]) / 2
+        xs = sorted({x for q in rules if q[1] <= mid <= q[3] and q[3] - q[1] > 0.8 * size
+                     for x in (q[0], q[2]) if b[0] < x < b[2]})
+        cur, last = [], None
+        for c in ln.chars:                             # left to right, as drawn
+            ink = bool(c.c.strip())
+            cut = bool(last and ink and any(last.box[2] - 1 <= x <= c.box[0] + 1 for x in xs))
+            if last and ink and not cut:               # a symbol starts its item on the reading side
+                cut = bool(SYMBOL.match(last.c if r else c.c))
+            if cut:
+                out.append(Line(cur))
+                cur = []
+            cur.append(c)
+            last = c if ink else last
+        out.append(Line(cur))
+    return [ln for ln in out if any(c.c.strip() for c in ln.chars)]
+
+
+def peel(ln: Line) -> tuple[Line | None, Line]:
+    """(marker, rest) of a line whose own text opens with a bullet or a list
+    letter. The hanging indent made its first line a different column from the
+    lines under it, and a symbol-font bullet went to the model, which lost it."""
+    chars = _logical(ln)
+    n = next((i for i, c in enumerate(chars) if c.c.strip()), 0)
+    k = n + 1 if n < len(chars) and (PUA.match(chars[n].c) or chars[n].c in "•●▪◦■□➢➤❏❑❒☐☑☒") else 0
+    if not k:
+        m = re.match(r"\s*(\([א-תa-z\d]{1,2}\)|[א-תa-z\d]{1,2}[.)](?!\d))", "".join(c.c for c in chars))
+        k = m.end() if m else 0
+        if k and k < len(chars) and chars[k].c.strip():        # no typed space: a gap will do
+            a, b = chars[k - 1].box, chars[k].box
+            if max(a[0] - b[2], b[0] - a[2]) < 0.12 * _size(ln):
+                k = 0
+    head, tail = chars[:k], chars[k:]
+    if not k or not re.search(r"[^\W\d_]", "".join(c.c for c in tail)):
+        return None, ln
+    def back(part):
+        if _is_rtl(ln):                    # `_logical` swapped the brackets; a Line holds them as drawn
+            part = [replace(c, c=c.c.translate(MIRROR)) for c in part]
+        return Line(sorted(part, key=lambda c: c.box[0] if c.c.strip() else c.x), ln.rtl)
+    return back(head), back(tail)
+
+
+def _walled(rules: list[tuple], a: tuple, b: tuple) -> bool:
+    """Is there a ruled line between two boxes? Then they are two cells."""
+    over_y = min(a[3], b[3]) - max(a[1], b[1]) > 0
+    for q in rules:
+        if over_y:                                    # side by side: a border running down
+            mid = (max(a[1], b[1]) + min(a[3], b[3])) / 2
+            lo, hi = min(a[2], b[2]) - 1, max(a[0], b[0]) + 1
+            if q[1] <= mid <= q[3] and any(lo <= x <= hi for x in (q[0], q[2])):
+                return True
+        else:                                         # one above the other: a border running across
+            x = (max(a[0], b[0]) + min(a[2], b[2])) / 2
+            lo, hi = min(a[3], b[3]) - 1, max(a[1], b[1]) + 1
+            if q[0] <= x <= q[2] and q[2] - q[0] > 0.8 * min(a[2] - a[0], b[2] - b[0]) \
+                    and any(lo <= y <= hi for y in (q[1], q[3])):
+                return True
+    return False
+
+
+def take_markers(lines: list[Line], rules: list[tuple] = ()) -> tuple[list[Line], dict[int, Line]]:
+    """Bullets and list letters standing apart from their text, on its line:
+    (the other lines, id(text line) -> its marker). Left as lines of their own
+    they broke each paragraph after its first line, and stayed behind on the
+    old side when the text changed sides."""
+    marks, used, peeled = {}, set(), []
+    for ln in lines:
+        m, rest = peel(ln)
+        peeled.append(rest)
+        if m:
+            marks[id(rest)] = m
+    lines = peeled
+    for m in lines:
+        if not MARKER.match("".join(c.c for c in m.chars).strip()) and not MARKER.match(_text(m)):
+            continue
+        mb, size = m.box, _size(m)
+        best = None
+        for ln in lines:
+            if ln is m or id(ln) in marks or not re.search(r"[^\W\d_]", _text(ln)):
+                continue
+            b = ln.box
+            if min(b[3], mb[3]) - max(b[1], mb[1]) < 0.3 * min(b[3] - b[1], max(mb[3] - mb[1], 1)):
+                continue
+            gap = mb[0] - b[2] if _is_rtl(ln) else b[0] - mb[2]      # the side its reader starts on
+            if -1 <= gap <= 6 * max(size, _size(ln)) and (best is None or gap < best[0]) \
+                    and not _walled(rules, mb, b):
+                best = (gap, ln)
+        if best:
+            marks[id(best[1])] = m
+            used.add(id(m))
+    out = [ln for ln in lines if id(ln) not in used]
+    return out, marks
+
+
+def group_blocks(lines: list[Line], page_no: int, marks: dict[int, Line] | None = None,
+                 rules: list[tuple] = ()) -> list[Block]:
+    """Lines -> paragraphs. A line joins the block whose LAST line is right
+    above it, wherever that block is in the list: something beside a line (a
+    bullet, the next cell) used to end its paragraph."""
     blocks: list[Block] = []
-    full = _full_lines(lines)
-    prev_i = None
-    for i, ln in enumerate(lines):
-        size = statistics.median(c.size for c in ln.chars if c.c.strip())
-        lb = ln.box
-        if blocks and prev_i is not None and full[prev_i] and not _starts_item(ln):
-            bk = blocks[-1]
+    marks = marks or {}
+    slack = {id(ln): f for ln, f in zip(lines, _slack(lines))}
+    for ln in lines:
+        size, lb = _size(ln), ln.box
+        home = None
+        for bk in reversed(blocks[-40:]):
             prev = bk.lines[-1]
-            pb = prev.box
-            psize = statistics.median(c.size for c in prev.chars if c.c.strip())
+            pb, psize = prev.box, _size(prev)
             gap = pb[1] - lb[3]                      # space between prev bottom and this top
             overlap = min(pb[2], lb[2]) - max(pb[0], lb[0])
             if abs(size - psize) <= 0.15 * psize and -0.3 * size <= gap <= 1.0 * size \
-                    and overlap > 0.3 * min(pb[2] - pb[0], lb[2] - lb[0]):
-                bk.lines.append(ln)
-                prev_i = i
-                continue
-        blocks.append(Block(page_no, [ln]))
-        prev_i = i
+                    and overlap > 0.3 * min(pb[2] - pb[0], lb[2] - lb[0]) and not _walled(rules, pb, lb):
+                home = bk
+                break
+        if home is not None and id(ln) not in marks \
+                and _wraps(home.lines[-1], slack[id(home.lines[-1])], ln) \
+                and not _starts_item(ln, home.lines[-1]):
+            home.lines.append(ln)
+            continue
+        blocks.append(Block(page_no, [ln], marker=marks.get(id(ln))))
     for bk in blocks:
         _describe(bk)
     return blocks
@@ -297,7 +501,7 @@ def _describe(bk: Block) -> None:
     mids = [(a + b) / 2 for a, b in zip(lefts, rights)]
     if len(bk.lines) > 1 and l_even and r_even:
         bk.align = "J"
-    elif len(bk.lines) > 1 and max(mids) - min(mids) < tol and not l_even:
+    elif len(bk.lines) > 1 and max(mids) - min(mids) < tol and not l_even and not r_even:
         bk.align = "C"
     elif r_even and not l_even:
         bk.align = "R"
@@ -337,6 +541,8 @@ def _logical(line: Line) -> list[Char]:
 
     for c in seq:
         if inner.search(c.c) or (run and c.c in ".,:/-%"):
+            if not run and c.c.isdigit() and out and out[-1].c in "%":
+                run.append(out.pop())                # visual "40%" is 40%, not %40
             run.append(c)
             continue
         flush()
@@ -511,7 +717,6 @@ def _md(marked: str, spans: dict) -> tuple[str, bool]:
     return "".join(out), True
 
 
-PUA = re.compile(r"[\ue000-\uf8ff]")
 
 
 class PdfDoc:
@@ -521,8 +726,10 @@ class PdfDoc:
         self.blocks: list[Block] = []
         self.segments: list[str] = []
         self.notes: list[str] = []
+        self.follow: list[Block] = []                  # untranslated, but moved with the text
         self.kept: dict[int, list[Line]] = {}          # lines left as they are, per page
         self.boxes: dict[int, list[tuple]] = {}        # every line's box, per page (room to grow)
+        self.rules: dict[int, list[tuple]] = {}        # ruled lines, cells and bars, per page
         with PDFIUM_LOCK:
             try:
                 doc = pdfium.PdfDocument(data)
@@ -536,18 +743,40 @@ class PdfDoc:
                 if not any(chars):
                     self.notes.append(f"page {i + 1}: no text layer (scanned?) — not translated")
                     continue
-                lines = group_lines(chars)
+                self.rules[i] = read_rules(page)
+                lines = split_lines(group_lines(chars), self.rules[i])
                 self.boxes[i] = [ln.box for ln in lines]
-                for bk in group_blocks(lines, i):
+                rtl = read_direction(lines)
+                lines, marks = take_markers(lines, self.rules[i])
+                for bk in group_blocks(lines, i, marks, self.rules[i]):
                     seg = block_segment(bk)
+                    if sum(bk.color) > 300:
+                        bk.color = top_colour(page, bk)
                     letters = re.findall(r"[^\W\d_]", markup.plain(seg))
-                    tiny = len(letters) <= 2 and (bk.box[2] - bk.box[0]) < 2.5 * bk.size
+                    tiny = len(letters) <= 2 and not _short_word("".join(letters))
                     if letters and not tiny:
                         self.blocks.append(bk)
                         self.segments.append(seg)
+                    elif self._lone(bk, i, rtl):   # "35.252" on a line of its own
+                        self.follow.append(bk)
                     else:                          # numbers, bullets, a lone math letter
-                        self.kept.setdefault(i, []).extend(bk.lines)
+                        self.kept.setdefault(i, []).extend(
+                            bk.lines + ([bk.marker] if bk.marker else []))
             doc.close()
+
+    def _lone(self, bk: Block, pno: int, rtl: bool) -> bool:
+        """A number alone on its line at the edge the page is read from: a
+        section number. When the text changes sides it goes along; left where
+        it was, it stood across the page from the section it numbers."""
+        boxes = self.boxes[pno]
+        b = bk.box
+        if len(bk.lines) != 1 or not re.search(r"\d", _text(bk.lines[0])):
+            return False
+        if any(o != bk.lines[0].box and o[1] < b[3] - 1 and o[3] > b[1] + 1 for o in boxes):
+            return False
+        edge = max(o[2] for o in boxes) if rtl else min(o[0] for o in boxes)
+        bk.align = "R" if rtl else "L"
+        return abs((b[2] if rtl else b[0]) - edge) < 2 * bk.size
 
     # ------------------------------------------------------------ rebuild
     def rebuild(self, translations: list[str], tgt: str) -> bytes:
@@ -557,11 +786,15 @@ class PdfDoc:
         by_page: dict[int, list[tuple[Block, str]]] = {}
         for bk, t in zip(self.blocks, translations):
             by_page.setdefault(bk.page, []).append((bk, t))
+        for bk in self.follow:
+            by_page.setdefault(bk.page, []).append((bk, markup.escape(_text(bk.lines[0]))))
 
         # 1. remove the old text; each block padded by its OWN size (one page-wide
         #    pad, set by the smallest footer, left justified lines behind: QA C6)
         for pno, items in by_page.items():
-            strip_text(pdf, pno, [bk.box for bk, _ in items], [bk.size * 0.8 for bk, _ in items])
+            mk = [bk.marker for bk, _ in items if bk.marker]
+            strip_text(pdf, pno, [bk.box for bk, _ in items] + [m.box for m in mk],
+                       [bk.size * 0.8 for bk, _ in items] + [_size(m) * 0.5 for m in mk])
         left = self._left_behind(pdf, by_page)
         for pno, bks in left.items():                     # second pass, wider, where it showed
             strip_text(pdf, pno, [bk.box for bk in bks], [bk.size * 2.5 for bk in bks])
@@ -582,8 +815,10 @@ class PdfDoc:
             mb = [float(v) for v in pdf.pages[pno].mediabox]
             boxes[pno] = mb
             over.add_page(format=(mb[2] - mb[0], mb[3] - mb[1]))
-            for bk, t in by_page.get(pno, []):
-                self._draw(over, bk, t, tgt, mb, loaded)
+            plans = [self._plan(over, bk, t, tgt, loaded) for bk, t in by_page.get(pno, [])]
+            self._even(plans)
+            for plan in plans:
+                self._put(over, plan, mb)
             for ln in lost.get(pno, []):
                 self._redraw(over, ln, mb, loaded)
         over_pdf = pikepdf.open(io.BytesIO(bytes(over.output())))
@@ -658,73 +893,123 @@ class PdfDoc:
                 loaded.add(key)
 
     def _room(self, bk: Block, align: str) -> tuple[float, float]:
-        """Where a ONE-line block is drawn. Its box is only as wide as its
-        source words, so a longer translation was squeezed to 60% (QA C8);
-        and when the alignment flips with the language, a line that hugged
-        the right edge in Hebrew started mid-page in English. So the line may
-        widen to the nearest text on its own line height (or the page's text
-        edge), on the side the text now grows from."""
+        """Where a block is drawn, left to right. Its box is only as wide as its
+        source words, so a longer translation was squeezed to 60% (QA C8); and
+        when the alignment flips with the language, text that hugged the right
+        edge in Hebrew started mid-page in English. So it may widen to the
+        nearest text beside it, the cell border or bar it sits in, or the
+        page's text edge — on ONE side only, so that two cells side by side
+        never grow into each other: kept alignment grows away from its anchor;
+        a flipped one moves its anchor to the free edge."""
         x0, y0, x1, y1 = bk.box
+        if bk.marker:
+            x0, x1 = min(x0, bk.marker.box[0]), max(x1, bk.marker.box[2])
         boxes = self.boxes.get(bk.page, [])
-        if len(bk.lines) != 1 or not boxes:
+        if not boxes:
             return x0, x1
         page_l, page_r = min(b[0] for b in boxes), max(b[2] for b in boxes)
-        own = bk.lines[0].box
-        same_band = [b for b in boxes if b[1] < y1 and b[3] > y0 and b != own]
-        lefts = [b[2] for b in same_band if b[2] <= x0 + 1]
-        rights = [b[0] for b in same_band if b[0] >= x1 - 1]
-        lo = max(lefts + [page_l]) + (bk.size if lefts else 0)
-        hi = min(rights + [page_r]) - (bk.size if rights else 0)
-        lo, hi = min(lo, x0), max(hi, x1)
-        flipped = bk.align in ("L", "R") and align != bk.align
-        # Grow on ONE side only, so two cells side by side never grow into each
-        # other: kept alignment grows away from its anchor; a flipped one moves
-        # its anchor to the free edge and keeps its other edge.
-        if align == "R":
+        own = {ln.box for ln in bk.lines} | ({bk.marker.box} if bk.marker else set())
+        band = [b for b in boxes if b[1] < y1 - 1 and b[3] > y0 + 1 and b not in own]
+        lefts = [b[2] + bk.size for b in band if b[2] <= x0 + 1]
+        rights = [b[0] - bk.size for b in band if b[0] >= x1 - 1]
+        mid, inset = (y0 + y1) / 2, 0.3 * bk.size
+        for r in self.rules.get(bk.page, []):
+            if r[1] <= mid <= r[3] and r[3] - r[1] > 0.8 * bk.size:
+                lefts += [x + inset for x in (r[0], r[2]) if x <= x0 + 1]
+                rights += [x - inset for x in (r[0], r[2]) if x >= x1 - 1]
+        lo, hi = min(max(lefts + [page_l]), x0), max(min(rights + [page_r]), x1)
+        flipped = bk.align != "C" and align != bk.align
+        if align in ("R", "J"):
             return (x0, hi) if flipped else (lo, x1)
         if align == "L":
             return (lo, x1) if flipped else (x0, hi)
         grow = max(0.0, min(x0 - lo, hi - x1))
         return x0 - grow, x1 + grow
 
-    def _draw(self, over, bk: Block, marked: str, tgt: str, mb: list, loaded: set) -> None:
-        from fpdf.errors import FPDFException
+    def _below(self, bk: Block, x0: float, x1: float) -> float:
+        """Free height under a block: down to the next text or ruled line, at
+        most two of its own lines. A translation a line longer than its source
+        then keeps its size instead of shrinking."""
+        y0 = bk.box[1]
+        own = {ln.box for ln in bk.lines}
+        stops = [b[3] for b in self.boxes.get(bk.page, [])
+                 if b not in own and b[3] <= y0 + 1 and b[0] < x1 and b[2] > x0]
+        for r in self.rules.get(bk.page, []):
+            if r[0] < x1 and r[2] > x0 and r[2] - r[0] > 2 * bk.size:
+                stops += [y for y in (r[1], r[3]) if y <= y0 + 1]
+        free = y0 - max(stops, default=y0) - 0.35 * bk.size
+        return max(0.0, min(free, 2 * bk.pitch))
+
+    def _plan(self, over, bk: Block, marked: str, tgt: str, loaded: set) -> dict:
+        """The block's text, place and the largest size that fits it."""
         self._fonts(over, bk.family, loaded)
         over.set_text_shaping(True)
+        if bk.marker:
+            m = _text(bk.marker)
+            m = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
+            marked = f"{m} {marked}"
         text, rich = _md(marked, bk.spans)
-        align = bk.align
-        if tgt == "he" and align == "L":
-            align = "R"
-        elif tgt == "en" and align == "R":
-            align = "L"
+        align = {("he", "L"): "R", ("en", "R"): "L"}.get((tgt, bk.align), bk.align)
         x0, x1 = self._room(bk, align)
-        y0, y1 = bk.box[1], bk.box[3]
-        width = (x1 - x0) + 2
-        height = (y1 - y0) + bk.size * 0.35
-        ratio = bk.pitch / bk.size if bk.size else 1.2
-        r, g, b = bk.color
-        over.set_text_color(r, g, b)
-        left, top = x0 - 1 - mb[0], mb[3] - y1 - (bk.pitch - bk.size) * 0.3
+        # The paragraph's direction is the LANGUAGE's, not its first letter's:
+        # "A: הגדלת מענק" otherwise ran left to right, its A on the wrong side.
+        own = HEBREW if tgt == "he" else LATIN
+        plan = {"dir": ("rtl" if tgt == "he" else "ltr") if own.search(text) else None,
+                "bk": bk, "plain": markup.plain(marked), "text": text, "rich": rich, "align": align,
+                "x0": x0, "width": x1 - x0 + 2,
+                "height": bk.box[3] - bk.box[1] + bk.size * 0.35 + self._below(bk, x0, x1)}
         size = bk.size
+        while size > bk.size * MIN_SCALE and not self._fits(over, plan, size):
+            size = max(bk.size * MIN_SCALE, size - 0.25)
+        plan["size"] = size
+        bk.fit = (size / bk.size, bool(self._fits(over, plan, size)))
+        return plan
+
+    def _fits(self, over, plan: dict, size: float) -> bool:
+        from fpdf.errors import FPDFException
+        bk = plan["bk"]
+        over.set_text_shaping(True, direction=plan["dir"])
+        over.set_font(f"T{bk.family}", bk.style, size)
         try:
-            while True:
-                over.set_font(f"T{bk.family}", bk.style, size)
-                need = over.multi_cell(width, size * ratio, text, align=align, markdown=rich,
-                                       dry_run=True, output="HEIGHT", padding=0)
-                if need <= height + 0.5 or size <= bk.size * MIN_SCALE:
-                    break
-                size = max(bk.size * MIN_SCALE, size - 0.25)
-            bk.fit = (size / bk.size, need <= height + 0.5)
-            over.set_xy(left, top)
-            over.multi_cell(width, size * ratio, text, align=align, markdown=rich, padding=0)
+            need = over.multi_cell(plan["width"], size * bk.pitch / bk.size, plan["text"],
+                                   align=plan["align"], markdown=plan["rich"],
+                                   dry_run=True, output="HEIGHT", padding=0)
+        except FPDFException:
+            return False                                  # narrower than one letter
+        return need <= plan["height"] + 0.5
+
+    @staticmethod
+    def _even(plans: list[dict]) -> None:
+        """Paragraphs that looked alike go on looking alike: on a page, blocks of
+        one size and style come down to their group's middle size, where each
+        had shrunk by its own amount and the page came out in five sizes."""
+        groups: dict[tuple, list[dict]] = {}
+        for p in plans:
+            bk = p["bk"]
+            groups.setdefault((round(bk.size * 2), bk.family, bk.style), []).append(p)
+        for same in groups.values():
+            mid = statistics.median(p["size"] for p in same)
+            for p in same:
+                p["size"] = min(p["size"], mid)
+
+    def _put(self, over, plan: dict, mb: list) -> None:
+        from fpdf.errors import FPDFException
+        bk, size = plan["bk"], plan["size"]
+        over.set_text_shaping(True, direction=plan["dir"])
+        over.set_text_color(*bk.color)
+        left = plan["x0"] - 1 - mb[0]
+        top = mb[3] - bk.box[3] - (bk.pitch - bk.size) * 0.3
+        over.set_font(f"T{bk.family}", bk.style, size)
+        over.set_xy(left, top)
+        try:
+            over.multi_cell(plan["width"], size * bk.pitch / bk.size, plan["text"],
+                            align=plan["align"], markdown=plan["rich"], padding=0)
         except FPDFException:
             # a box narrower than one letter cannot wrap at all: one line,
             # never a crash (QA C3 — one such block failed 9 of 16 PDFs)
-            plain = markup.plain(marked)
-            over.set_font(f"T{bk.family}", bk.style, bk.size * MIN_SCALE)
-            w = over.get_string_width(plain) + 1
-            over.set_xy(left if align != "R" else left + width - w, top)
-            over.cell(w, bk.size, plain)
+            w = over.get_string_width(plan["plain"]) + 1
+            over.set_xy(left if plan["align"] != "R" else left + plan["width"] - w, top)
+            over.cell(w, bk.size, plan["plain"])
             bk.fit = (MIN_SCALE, False)
 
     def _redraw(self, over, ln: Line, mb: list, loaded: set) -> None:
@@ -739,7 +1024,7 @@ class PdfDoc:
         over.set_font(f"T{family}", style, statistics.median(c.size for c in chars))
         over.set_text_color(*chars[0].color)
         for c in chars:                                   # each glyph at its own place
-            glyph = "•" if PUA.match(c.c) else c.c
+            glyph = _glyph(c.c)
             try:
                 over.text(c.box[0] - mb[0], mb[3] - c.y, glyph)
             except Exception:                             # noqa: BLE001 — a glyph the font lacks
