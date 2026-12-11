@@ -308,3 +308,19 @@ def test_a_pdf_whose_stored_digits_lie_is_read_from_the_page():
             c.c = "1"                                  # what the broken file says
     assert read_digits(page, cs, {(one.font, "1")}) == 3
     assert "".join(c.c for c in cs if c).replace(" ", "") == "Sections24and13of1411"
+
+
+def test_a_decade_in_two_digits_or_four_is_the_same_number():
+    assert checks.problems("בשנות ה־20 נבנתה העיר", "The city was built in the 1920s", "en") == []
+    assert checks.problems("Through the 1950s it grew", "היא גדלה בשנות ה-50", "he") == []
+    assert "numbers" in checks.problems("It has 20 rooms here", "The house has 25 rooms here", "en")
+
+
+@needs_fonts
+def test_words_parted_by_a_gap_alone_are_not_glued():
+    def draw(p):
+        x = 30
+        for w in ("a", "resident", "alien", "of", "Israel"):
+            p.text(x, 50, w)
+            x += p.get_string_width(w) + 3
+    assert PdfDoc(_pdf(draw)).segments == ["a resident alien of Israel"]

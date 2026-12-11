@@ -128,9 +128,13 @@ def read_chars(page) -> list[Char]:
     flags = ctypes.c_int()
     r, g, b, a = (ctypes.c_uint() for _ in range(4))
     ox, oy = ctypes.c_double(), ctypes.c_double()
+    gap = False
     for i in range(tp.count_chars()):
         if raw.FPDFText_IsGenerated(tp.raw, i):
-            out.append(None)                               # a line end pdfium inferred
+            # a line end pdfium inferred, or a space it read from a GAP: some
+            # files draw no spaces at all, and their words came out glued
+            gap = raw.FPDFText_GetUnicode(tp.raw, i) == 0x20
+            out.append(None)
             continue
         u = raw.FPDFText_GetUnicode(tp.raw, i)
         c = chr(u) if u else ""
@@ -150,6 +154,11 @@ def read_chars(page) -> list[Char]:
         size = raw.FPDFText_GetFontSize(tp.raw, i)
         box = tp.get_charbox(i)
         size = _drawn_size(raw, tp, i, size, box, c)
+        last = out[-2] if gap and len(out) > 1 else None
+        if last and last.c.strip() and c.strip() and abs(last.y - oy.value) < 0.3 * size:
+            at = (last.box[2] + box[0]) / 2 if box[0] >= last.box[2] else (last.box[0] + box[2]) / 2
+            out[-1] = replace(last, c=" ", x=at, box=(at, last.y, at, last.y))
+        gap = False
         out.append(Char(c, box, ox.value, oy.value, size, name,
                         bool(re.search(r"bold|black|heavy|semibold", name, re.I)) or weight >= 600,
                         bool(re.search(r"italic|oblique", name, re.I)) or bool(flags.value & (1 << 6)),

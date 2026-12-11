@@ -111,7 +111,7 @@ _NOTE = {
 }
 
 
-PROMPT_VERSION = 2          # raise it whenever `_ask_one`'s wording changes
+PROMPT_VERSION = 3          # raise it whenever `_ask_one`'s wording changes
 
 
 class Ollama:
@@ -183,7 +183,7 @@ class Ollama:
         rules = [
             f"You are a professional translator. Translate the TEXT from {s} into {t}.",
             "Translate faithfully and completely; do not summarise, explain or add anything.",
-            "Keep numbers, names, URLs and units as written, in natural target-language order.",
+            f"Keep numbers, names and URLs as written; translate units and every other word into {t}.",
             "BEFORE and AFTER are the neighbouring text in the document, for context only: "
             "do not translate them.",
             "Answer with the translation of TEXT only, on one line, and nothing else.",

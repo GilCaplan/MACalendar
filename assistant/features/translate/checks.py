@@ -23,6 +23,13 @@ def _number(n: str) -> str:
     return n.replace(",", ".")
 
 
+def _decade(n: str, others) -> bool:
+    """Hebrew says "the twenties" in two digits (שנות ה-20), English in four
+    (1920s): the same decade either way."""
+    return len(n) in (2, 4) and n.isdigit() and n[-1] == "0" and any(
+        o.isdigit() and {len(o), len(n)} == {2, 4} and o[-2:] == n[-2:] for o in others)
+
+
 def _numbers(text: str) -> Counter:
     return Counter(_number(n) for n in DIGITS.findall(text))
 
@@ -74,7 +81,8 @@ def problems(source: str, target: str, tgt_lang: str) -> list[str]:
         out.append("spelling")
     if _stray_words(src_plain, tgt_plain, tgt_lang):
         out.append("foreign")
-    missing = _numbers(src_plain) - _numbers(tgt_plain)
+    here = _numbers(tgt_plain)
+    missing = [n for n in _numbers(src_plain) - here if not _decade(n, here)]
     if missing:
         out.append("numbers")
     n = len(src_plain.strip())
