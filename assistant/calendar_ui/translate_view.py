@@ -49,6 +49,7 @@ from PyQt6.QtWidgets import (
 
 from assistant.calendar_ui import styles
 from assistant.calendar_ui.feature_panel import FeaturePanel
+from assistant.calendar_ui.scrollbars import own_scrollbars
 from assistant.features.translate.detect import detect_language
 from assistant.features.translate.style import DEFAULTS, ENGLISH_FONTS, HEBREW_FONTS, SIZES, label
 
@@ -475,6 +476,7 @@ class TranslateView(FeaturePanel):
         ll.addWidget(lab)
         self.job_list = QListWidget()
         self.job_list.setObjectName("translateJobs")
+        own_scrollbars(self.job_list)
         self.job_list.setMinimumWidth(240)
         self.job_list.setSpacing(2)
         self.job_list.currentItemChanged.connect(self._picked)
