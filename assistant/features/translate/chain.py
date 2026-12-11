@@ -17,6 +17,7 @@ from assistant.features.translate.detect import detect_format, detect_language
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
 from assistant.features.translate.lists import split_letter
+from assistant.features.translate.style import ORIGINAL, Style
 
 OTHER = {"en": "he", "he": "en"}
 LANG_NAME = {"en": "English", "he": "Hebrew"}
@@ -39,9 +40,11 @@ class Result:
 
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
                        batch: int = 12, progress: Callable[[int, int], None] | None = None,
-                       overrides: dict[str, str] | None = None, fmt: str | None = None) -> Result:
+                       overrides: dict[str, str] | None = None, fmt: str | None = None,
+                       style: Style = ORIGINAL) -> Result:
     """`overrides` maps a source segment to the translation the USER wrote for
-    it: used as is, never sent to the model, never second-guessed by a check."""
+    it: used as is, never sent to the model, never second-guessed by a check. `style`
+    is how the result looks: the fonts and the text size."""
     overrides = overrides or {}
     fmt = fmt or detect_format(data)
     doc = open_document(fmt, data)
@@ -113,7 +116,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         flagged.append({"i": segs.index(s), "source": markup.plain(s),
                         "target": markup.plain(done[s]), "problems": probs, "fix": fix})
 
-    out = doc.rebuild([done[s] for s in segs], tgt)
+    out = doc.rebuild([done[s] for s in segs], tgt, style)
     notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
     # What ends up in the file is what a rerun must give back: store it, so the
     # cache never answers with a retry the checks had rejected (QA C16).

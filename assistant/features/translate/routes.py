@@ -5,7 +5,9 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 
 | Route | What |
 |---|---|
-| `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt) -> 202 `{id}` |
+| `GET /translate/options` | the fonts and sizes to choose from, and the defaults |
+| `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt, `font_he`, `font_en`, `size`) -> 202 `{id}` |
+| `PATCH /translate/jobs/<id>` | `{font_he?, font_en?, size?}`: the same translation, set again in another look |
 | `GET /translate/jobs` | every job, newest first |
 | `GET /translate/jobs/<id>` | one job: status, progress, what was flagged |
 | `DELETE /translate/jobs/<id>` | remove a job and its files |
@@ -26,6 +28,7 @@ import re
 from flask import Blueprint, Response, jsonify, request, send_file
 
 from assistant.features.translate.jobs import JobError, JobStore, Worker, allowed_outputs
+from assistant.features.translate.style import ENGLISH_FONTS, HEBREW_FONTS, SIZES, Style, label
 
 blueprint = Blueprint("translate", __name__)
 
@@ -83,6 +86,36 @@ def _lang(v: str | None) -> str | None:
     return v
 
 
+def _style(got, base: dict | None = None) -> Style:
+    """The look asked for, over the job's own (or the defaults of config.yaml)."""
+    tc = _cfg().translate
+    base = base or {"font_he": tc.font_he, "font_en": tc.font_en, "size": tc.size}
+    try:
+        return Style.chosen(**{k: got.get(k) if got.get(k) not in (None, "") else v for k, v in base.items()})
+    except ValueError as e:
+        raise JobError(str(e)) from e
+
+
+@blueprint.get("/translate/options")
+def options():
+    tc = _cfg().translate
+    return jsonify({"hebrew_fonts": [{"id": f, "label": label(f)} for f in HEBREW_FONTS],
+                    "english_fonts": [{"id": f, "label": label(f)} for f in ENGLISH_FONTS],
+                    "sizes": list(SIZES),
+                    "defaults": {"font_he": tc.font_he, "font_en": tc.font_en, "size": tc.size}})
+
+
+@blueprint.patch("/translate/jobs/<jid>")
+def restyle(jid):
+    store = _store()
+    j = store.get(jid)
+    if j is None:
+        return _bad("No such translation.", 404)
+    store.restyle(jid, _style(request.get_json(silent=True) or {}, j["style"]))
+    _worker(store).poke()
+    return jsonify({"job": store.get(jid)})
+
+
 @blueprint.post("/translate/jobs")
 def create_job():
     from assistant.features.translate.detect import detect_format
@@ -109,7 +142,7 @@ def create_job():
         return _bad(f"A {fmt.upper()} file can come back as "
                     + ", ".join(names[o] for o in allowed_outputs(fmt) if o in names) + ".")
     store = _store()
-    jid = store.create(name, data, fmt, out, src, tgt)
+    jid = store.create(name, data, fmt, out, src, tgt, _style(request.form))
     _worker(store).poke()
     return jsonify({"id": jid, "job": store.get(jid)}), 202
 

@@ -38,42 +38,22 @@ from assistant.features.translate import markup
 from assistant.features.translate.detect import HEBREW, LATIN
 from assistant.features.translate.errors import TranslateError
 from assistant.features.translate.lists import split_letter
+from assistant.features.translate.style import FONTS, HE_HEIGHT, HERE, ORIGINAL, X_HEIGHT, Style
 
 # pdfium is not thread-safe: two pages rendering at once (the panel asks for
 # the source and the result page together) corrupted the heap and killed the
 # API (QA C2). Every pdfium call in this feature holds this lock.
 PDFIUM_LOCK = threading.RLock()
 
-FONT_DIRS = [os.environ.get("TRANSLATE_FONT_DIR", ""),
+FONT_DIRS = [os.environ.get("TRANSLATE_FONT_DIR", ""), HERE,
+             "/usr/share/fonts/truetype/crosextra",
              "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/liberation",
              "/usr/share/fonts/truetype/liberation2", "/usr/share/fonts/truetype/dejavu",
              "/usr/share/fonts/truetype/msttcorefonts",
              "/System/Library/Fonts/Supplemental", "/Library/Fonts",
              os.path.expanduser("~/Library/Fonts"), "C:/Windows/Fonts"]
-# Each family: candidate files per style, best first. Liberation is metric-
-# compatible with Arial/Times/Courier and has Hebrew; a Mac has Arial, Times New
-# Roman and Courier New (all with Hebrew) instead; DejaVu is the last resort.
-# Without a fallback every PDF job failed on a Mac (QA C9).
-FAMILY_FILES = {
-    "sans": {"": ["LiberationSans-Regular.ttf", "Arial.ttf", "arial.ttf", "DejaVuSans.ttf"],
-             "B": ["LiberationSans-Bold.ttf", "Arial Bold.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
-             "I": ["LiberationSans-Italic.ttf", "Arial Italic.ttf", "ariali.ttf", "DejaVuSans-Oblique.ttf"],
-             "BI": ["LiberationSans-BoldItalic.ttf", "Arial Bold Italic.ttf", "arialbi.ttf",
-                    "DejaVuSans-BoldOblique.ttf"]},
-    "serif": {"": ["LiberationSerif-Regular.ttf", "Times New Roman.ttf", "times.ttf", "DejaVuSerif.ttf"],
-              "B": ["LiberationSerif-Bold.ttf", "Times New Roman Bold.ttf", "timesbd.ttf",
-                    "DejaVuSerif-Bold.ttf"],
-              "I": ["LiberationSerif-Italic.ttf", "Times New Roman Italic.ttf", "timesi.ttf",
-                    "DejaVuSerif-Italic.ttf"],
-              "BI": ["LiberationSerif-BoldItalic.ttf", "Times New Roman Bold Italic.ttf", "timesbi.ttf",
-                     "DejaVuSerif-BoldItalic.ttf"]},
-    "mono": {"": ["LiberationMono-Regular.ttf", "Courier New.ttf", "cour.ttf", "DejaVuSansMono.ttf"],
-             "B": ["LiberationMono-Bold.ttf", "Courier New Bold.ttf", "courbd.ttf", "DejaVuSansMono-Bold.ttf"],
-             "I": ["LiberationMono-Italic.ttf", "Courier New Italic.ttf", "couri.ttf",
-                   "DejaVuSansMono-Oblique.ttf"],
-             "BI": ["LiberationMono-BoldItalic.ttf", "Courier New Bold Italic.ttf", "courbi.ttf",
-                    "DejaVuSansMono-BoldOblique.ttf"]},
-}
+# An original's own kind of font, when the user asks to keep it.
+FAMILY_FONT = {"sans": "arial", "serif": "times", "mono": "courier"}
 MIN_SCALE = 0.6
 
 
@@ -112,6 +92,7 @@ class Block:
     size: float = 10.0
     pitch: float = 12.0
     family: str = "sans"
+    font: str = ""             # the original's own font name
     style: str = ""
     color: tuple = (0, 0, 0)
     align: str = "L"           # L R C J, as read from the line edges
@@ -176,12 +157,25 @@ def read_chars(page) -> list[Char]:
     return out
 
 
+def visible(page) -> tuple[float, float, float, float]:
+    """The page's visible box (left, bottom, right, top) before rotation. A size
+    kept on the page tree's parent node reads as US Letter from the box calls;
+    the page's own size does not."""
+    x0, y0, x1, y1 = page.get_cropbox()
+    w, h = page.get_size()
+    if page.get_rotation() % 180:
+        w, h = h, w
+    if abs(x1 - x0 - w) > 1 or abs(y1 - y0 - h) > 1:
+        return 0.0, 0.0, w, h
+    return x0, y0, x1, y1
+
+
 def read_rules(page) -> list[tuple]:
-    """Boxes of the page's drawn paths (cell borders, bars, rules): text may
-    grow into free space, never across one of these."""
+    """Boxes of the page's pictures and drawn paths (cell borders, bars,
+    rules): text may grow into free space, never across one of these."""
     import pypdfium2.raw as raw
     out = []
-    for obj in page.get_objects(filter=(raw.FPDF_PAGEOBJ_PATH,), max_depth=1):
+    for obj in page.get_objects(filter=(raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_IMAGE), max_depth=1):
         l, b, r, t = (ctypes.c_float() for _ in range(4))
         if raw.FPDFPageObj_GetBounds(obj.raw, *(ctypes.byref(v) for v in (l, b, r, t))) \
                 and max(r.value - l.value, t.value - b.value) > 6:
@@ -272,22 +266,32 @@ def _text(ln: Line) -> str:
     return "".join(c.c for c in _logical(ln)).strip()
 
 
-def _slack(lines: list[Line]) -> list[float]:
+def _slack(lines: list[Line], rules: list[tuple] = ()) -> list[float]:
     """How far each line stops short of its column's far edge: the right for
     English, the left for Hebrew. The column is the lines sharing this line's
     near edge, give or take an indent, within a few lines of it: an indented
-    list is its own column, not the page's."""
+    list is its own column, not the page's. One or two lines make no column:
+    there the edge is the free space itself, up to the next text, border or
+    the page's text edge (a letterhead's two lines read as one sentence, "The
+    Institute manages human resources")."""
     out = []
+    page_l = min((ln.box[0] for ln in lines), default=0)
+    page_r = max((ln.box[2] for ln in lines), default=0)
     for ln in lines:
         b, size, r = ln.box, _size(ln), _is_rtl(ln)
+        near, far = (2, 0) if r else (0, 2)
+        col = [o.box[far] for o in lines if _is_rtl(o) == r and abs(o.box[near] - b[near]) < 4 * size
+               and abs(o.box[1] - b[1]) < 8 * size]
+        if len(col) > 2:
+            out.append(b[0] - min(col) if r else max(col) - b[2])
+            continue
+        mid = (b[1] + b[3]) / 2
+        stops = [o.box[near] for o in lines if o is not ln and o.box[1] < mid < o.box[3]]
+        stops += [x for q in rules if q[1] <= mid <= q[3] and q[3] - q[1] > 0.8 * size for x in (q[0], q[2])]
         if r:
-            col = [o.box[0] for o in lines if _is_rtl(o) and abs(o.box[2] - b[2]) < 4 * size
-                   and abs(o.box[1] - b[1]) < 8 * size]
-            out.append(b[0] - min(col))
+            out.append(b[0] - max([x for x in stops if x <= b[0] + 1] + [page_l]))
         else:
-            col = [o.box[2] for o in lines if not _is_rtl(o) and abs(o.box[0] - b[0]) < 4 * size
-                   and abs(o.box[1] - b[1]) < 8 * size]
-            out.append(max(col) - b[2])
+            out.append(min([x for x in stops if x >= b[2] - 1] + [page_r]) - b[2])
     return out
 
 
@@ -296,8 +300,11 @@ def _wraps(prev: Line, slack: float, nxt: Line) -> bool:
     line ends early only when the next word did not fit: the one cue a PDF
     without structure gives to tell paragraphs with no space between them
     apart. A line ending in a hyphen always goes on."""
-    if _text(prev).endswith("-") or slack <= 2 * _size(prev):
+    a, b, size = prev.box, nxt.box, _size(prev)
+    if _text(prev).endswith("-") or slack <= 2 * size:
         return True
+    if abs(a[0] + a[2] - b[0] - b[2]) < size and abs(a[0] - b[0]) > size and abs(a[2] - b[2]) > size:
+        return True                          # centred under one another: a title on two lines
     word = []
     for c in _logical(nxt):
         if c.c.strip():
@@ -353,6 +360,72 @@ def read_direction(lines: list[Line]) -> bool:
     return rtl
 
 
+def lying_digits(pages: list[list]) -> set[tuple]:
+    """(font, digit) pairs whose shapes disagree: the PDF says "1" for glyphs
+    of plainly different widths. A government PDF whose page reads "Section 24"
+    said "Section 21" in its text (118 of 206 of its ones); none of the other
+    15 public PDFs tested, 12,000 digits, has a single such pair."""
+    wide: dict[tuple, list[float]] = {}
+    for chars in pages:
+        for c in chars:
+            if c and c.c in "0123456789" and c.size > 5:
+                wide.setdefault((c.font, c.c), []).append((c.box[2] - c.box[0]) / c.size)
+    out = set()
+    for key, v in wide.items():
+        v.sort()
+        if v[-1] - v[0] > 0.08 and max(b - a for a, b in zip(v, v[1:])) > 0.06:
+            out.add(key)
+    return out
+
+
+def _ink(img):
+    """A greyscale picture cut to its ink, as (20x28 array, width/height)."""
+    import numpy as np
+    from PIL import Image
+    a = 255 - np.asarray(img.convert("L"), dtype=float)
+    ys, xs = np.where(a > 90)
+    if not len(xs):
+        return None
+    cut = img.convert("L").crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+    b = 255 - np.asarray(cut.resize((20, 28), Image.Resampling.BILINEAR), dtype=float)
+    b -= b.mean()
+    return b / (np.linalg.norm(b) or 1), cut.width / cut.height
+
+
+def read_digits(page, chars: list, liars: set[tuple]) -> int:
+    """Read the digits in `liars` from their shape on the page, against the same
+    digits drawn in a like font, and correct them. Returns how many changed."""
+    from PIL import Image, ImageDraw, ImageFont
+    todo = [c for c in chars if c and (c.font, c.c) in liars]
+    if not todo or page.get_rotation():
+        return 0
+    k = 6.0
+    img = page.render(scale=k).to_pil().convert("L")
+    left, _, _, top = visible(page)
+    models: dict[tuple, dict] = {}
+    changed = 0
+    for c in todo:
+        kind = (_family(c.font), "B" if c.bold else "")
+        if kind not in models:
+            font = ImageFont.truetype(_font_path(*kind), 120)
+            models[kind] = {}
+            for d in "0123456789":
+                g = Image.new("L", (160, 180), 255)
+                ImageDraw.Draw(g).text((30, 20), d, font=font, fill=0)
+                models[kind][d] = _ink(g)
+        b = c.box
+        got = _ink(img.crop((int((b[0] - left) * k), int((top - b[3]) * k),
+                             int((b[2] - left) * k) + 1, int((top - b[1]) * k) + 1)))
+        if got is None:
+            continue
+        score = sorted(((float((got[0] * m[0]).sum()) - 0.8 * abs(got[1] - m[1]), d)
+                        for d, m in models[kind].items()), reverse=True)
+        if score[0][0] > 0.6 and score[0][0] - score[1][0] > 0.04 and score[0][1] != c.c:
+            c.c = score[0][1]
+            changed += 1
+    return changed
+
+
 def underline(lines: list[Line], rules: list[tuple]) -> list[tuple]:
     """Mark the characters an underline runs under, and return those rules. A
     PDF's underline is a thin line of its own: left in place it stood under
@@ -361,6 +434,9 @@ def underline(lines: list[Line], rules: list[tuple]) -> list[tuple]:
     for q in rules:
         if q[3] - q[1] > 1.6 or q[2] - q[0] < 4:
             continue
+        if any(o is not q and o[1] - 1 <= q[3] and o[3] + 1 >= q[1]
+               and (abs(o[2] - q[0]) < 1.5 or abs(o[0] - q[2]) < 1.5) for o in rules):
+            continue                                # it runs on: a table's border, drawn cell by cell
         for ln in lines:
             size = _size(ln)
             base = statistics.median(c.y for c in ln.chars if c.c.strip())
@@ -420,7 +496,8 @@ def peel(ln: Line) -> tuple[Line | None, Line]:
     def back(part):
         if _is_rtl(ln):                    # `_logical` swapped the brackets; a Line holds them as drawn
             part = [replace(c, c=c.c.translate(MIRROR)) for c in part]
-        return Line(sorted(part, key=lambda c: c.box[0] if c.c.strip() else c.x), ln.rtl)
+        return Line(sorted(part, key=lambda c: c.box[0] if c.c.strip() else c.x),
+                    _is_rtl(ln))             # "1." alone has no letters to tell its direction by
     return back(head), back(tail)
 
 
@@ -483,7 +560,7 @@ def group_blocks(lines: list[Line], page_no: int, marks: dict[int, Line] | None 
     bullet, the next cell) used to end its paragraph."""
     blocks: list[Block] = []
     marks = marks or {}
-    slack = {id(ln): f for ln, f in zip(lines, _slack(lines))}
+    slack = {id(ln): f for ln, f in zip(lines, _slack(lines, rules))}
     for ln in lines:
         size, lb = _size(ln), ln.box
         home = None
@@ -517,7 +594,7 @@ def _describe(bk: Block) -> None:
     else:
         bk.pitch = bk.size * 1.2
     fonts = statistics.mode((c.font, c.style) for c in chars)
-    bk.family = _family(fonts[0])
+    bk.family, bk.font = _family(fonts[0]), fonts[0]
     bk.style = fonts[1]
     bk.color = statistics.mode(c.color for c in chars)
     lefts = [ln.box[0] for ln in bk.lines]
@@ -526,7 +603,7 @@ def _describe(bk: Block) -> None:
     l_even = max(lefts) - min(lefts) < tol
     r_even = max(rights) - min(rights) < tol
     mids = [(a + b) / 2 for a, b in zip(lefts, rights)]
-    if len(bk.lines) > 1 and l_even and r_even:
+    if len(bk.lines) > 2 and l_even and r_even:
         bk.align = "J"
     elif len(bk.lines) > 1 and max(mids) - min(mids) < tol and not l_even and not r_even:
         bk.align = "C"
@@ -737,16 +814,47 @@ def _filter(pdf, holder, ctm0, boxes, unders, depth):
 
 # ------------------------------------------------------------------ write
 
-def _font_path(family: str, style: str) -> str | None:
-    for name in FAMILY_FILES[family].get(style) or FAMILY_FILES[family][""]:
+def _font_path(font: str, style: str) -> str | None:
+    """The file for a font id (or an original's family) in one style."""
+    files = FONTS[FAMILY_FONT.get(font, font)][2]
+    for name in files.get(style) or files[""]:
         for d in FONT_DIRS:
             if d and os.path.exists(os.path.join(d, name)):
                 return os.path.join(d, name)
     if style:
-        return _font_path(family, "")          # no bold file: regular beats nothing
-    if family != "sans":
-        return _font_path("sans", "")
+        return _font_path(font, "")            # no bold file: regular beats nothing
+    if font not in ("sans", "arial"):
+        return _font_path("arial", "")
     return None
+
+
+_HEIGHTS: dict[tuple, float] = {}
+
+
+def _letter_height(path: str, lang: str) -> float:
+    """A font file's letter height in ems: the x, or the Hebrew he."""
+    if (path, lang) not in _HEIGHTS:
+        from fontTools.pens.boundsPen import BoundsPen
+        from fontTools.ttLib import TTFont
+        f = TTFont(path, lazy=True)
+        glyph = f.getBestCmap().get(ord("ה" if lang == "he" else "x"))
+        pen = BoundsPen(f.getGlyphSet())
+        if glyph:
+            f.getGlyphSet()[glyph].draw(pen)
+        _HEIGHTS[path, lang] = (pen.bounds[3] / f["head"].unitsPerEm) if pen.bounds else (
+            HE_HEIGHT if lang == "he" else X_HEIGHT)
+    return _HEIGHTS[path, lang]
+
+
+def _seen_height(chars: list) -> dict[str, float]:
+    """The original's letter height in ems per font, measured on the page
+    against the usual one for its alphabet: 1.14 for Arial, 1.0 for Times."""
+    got: dict[str, list[float]] = {}
+    for c in chars:
+        if c and c.size > 3 and (c.c in "xzvwsuneacrom" or c.c in "הדרחםבכתסמ"):
+            usual = X_HEIGHT if c.c < "\u0500" else HE_HEIGHT
+            got.setdefault(c.font, []).append((c.box[3] - c.y) / c.size / usual)
+    return {f: statistics.median(v) for f, v in got.items() if len(v) >= 8}
 
 
 def _md(marked: str, spans: dict, base: str = "") -> tuple[str, bool]:
@@ -777,6 +885,8 @@ class PdfDoc:
         self.blocks: list[Block] = []
         self.segments: list[str] = []
         self.notes: list[str] = []
+        self.heights: dict[str, list[float]] = {}      # font -> how tall its letters look, per page
+        self.edges: dict[int, tuple] = {}              # the visible page's left and right
         self.follow: list[Block] = []                  # untranslated, but moved with the text
         self.kept: dict[int, list[Line]] = {}          # lines left as they are, per page
         self.boxes: dict[int, list[tuple]] = {}        # every line's box, per page (room to grow)
@@ -789,21 +899,29 @@ class PdfDoc:
                 raise TranslateError("This PDF cannot be opened: it may be password-protected "
                                      "or damaged. Remove the password and try again.") from e
             self.page_count = len(doc)
+            read = [read_chars(doc[i]) for i in range(self.page_count)]
+            liars = lying_digits(read)
+            fixed = 0
             for i in range(self.page_count):
                 page = doc[i]
-                chars = read_chars(page)
+                chars = read[i]
+                fixed += read_digits(page, chars, liars)
                 if not any(chars):
                     self.notes.append(f"page {i + 1}: no text layer (scanned?) — not translated")
                     continue
                 self.rules[i] = read_rules(page)
+                x0, _, x1, _ = visible(page)
+                self.edges[i] = (x0, x1)
+                for font, h in _seen_height(chars).items():
+                    self.heights.setdefault(font, []).append(h)
                 lines = group_lines(chars)
                 self.unders[i] = underline(lines, self.rules[i])
                 gone = set(self.unders[i])
                 self.rules[i] = [q for q in self.rules[i] if q not in gone]
                 lines = split_lines(lines, self.rules[i])
-                self.boxes[i] = [ln.box for ln in lines]
                 rtl = read_direction(lines)
                 lines, marks = take_markers(lines, self.rules[i])
+                self.boxes[i] = [ln.box for ln in [*lines, *marks.values()]]
                 for bk in group_blocks(lines, i, marks, self.rules[i]):
                     seg = block_segment(bk)
                     if sum(bk.color) > 300:
@@ -819,6 +937,9 @@ class PdfDoc:
                         self.kept.setdefault(i, []).extend(
                             bk.lines + ([bk.marker] if bk.marker else []))
             doc.close()
+        if liars:
+            self.notes.append(f"the numbers stored in this PDF differ from the ones it shows; {fixed} digit(s) "
+                              "were read from the page instead, so check its numbers")
 
     def _lone(self, bk: Block, pno: int, rtl: bool) -> bool:
         """A number alone on its line at the edge the page is read from: a
@@ -835,7 +956,7 @@ class PdfDoc:
         return abs((b[2] if rtl else b[0]) - edge) < 2 * bk.size
 
     # ------------------------------------------------------------ rebuild
-    def rebuild(self, translations: list[str], tgt: str) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
         import pikepdf
         from fpdf import FPDF
         pdf = pikepdf.open(io.BytesIO(self.data))
@@ -872,8 +993,8 @@ class PdfDoc:
             mb = [float(v) for v in pdf.pages[pno].mediabox]
             boxes[pno] = mb
             over.add_page(format=(mb[2] - mb[0], mb[3] - mb[1]))
-            plans = [self._plan(over, bk, t, tgt, loaded) for bk, t in by_page.get(pno, [])]
-            self._even(plans)
+            plans = [self._plan(over, bk, t, tgt, loaded, style) for bk, t in by_page.get(pno, [])]
+            self._flow(over, plans, pno, mb)
             for plan in plans:
                 self._put(over, plan, mb)
             for ln in lost.get(pno, []):
@@ -938,16 +1059,19 @@ class PdfDoc:
 
     # ------------------------------------------------------------ drawing
     def _fonts(self, over, family: str, loaded: set) -> None:
-        for style in ("", "B", "I", "BI"):
-            key = (family, style)
-            if key not in loaded:
-                path = _font_path(family, style)
+        for font in dict.fromkeys((family, "arial")):     # arial: for a sign the chosen font lacks
+            for style in ("", "B", "I", "BI"):
+                if (font, style) in loaded:
+                    continue
+                path = _font_path(font, style)
                 if path is None:
                     raise TranslateError("No font with Hebrew letters was found on the main "
                                          "computer, so PDF translations cannot be written. "
                                          "Install the Liberation fonts (or Arial).")
-                over.add_font(f"T{family}", style, path)
-                loaded.add(key)
+                kw = {"variations": {"wght": 700 if "B" in style else 400}} if "-wght" in path else {}
+                over.add_font(f"T{font}", style, path, **kw)
+                loaded.add((font, style))
+        over.set_fallback_fonts(["Tarial"], exact_match=False)
 
     def _room(self, bk: Block, align: str) -> tuple[float, float]:
         """Where a block is drawn, left to right. Its box is only as wide as its
@@ -965,6 +1089,9 @@ class PdfDoc:
         if not boxes:
             return x0, x1
         page_l, page_r = min(b[0] for b in boxes), max(b[2] for b in boxes)
+        if len(bk.lines) == 1:                       # a heading may reach the page's own margin
+            near, far = self.edges[bk.page]
+            page_l, page_r = min(page_l, near + far - page_r), max(page_r, near + far - page_l)
         own = {ln.box for ln in bk.lines} | ({bk.marker.box} if bk.marker else set())
         band = [b for b in boxes if b[1] < y1 - 1 and b[3] > y0 + 1 and b not in own]
         lefts = [b[2] + bk.size for b in band if b[2] <= x0 + 1]
@@ -983,24 +1110,12 @@ class PdfDoc:
         grow = max(0.0, min(x0 - lo, hi - x1))
         return x0 - grow, x1 + grow
 
-    def _below(self, bk: Block, x0: float, x1: float) -> float:
-        """Free height under a block: down to the next text or ruled line, at
-        most two of its own lines. A translation a line longer than its source
-        then keeps its size instead of shrinking."""
-        y0 = bk.box[1]
-        own = {ln.box for ln in bk.lines}
-        stops = [b[3] for b in self.boxes.get(bk.page, [])
-                 if b not in own and b[3] <= y0 + 1 and b[0] < x1 and b[2] > x0]
-        for r in self.rules.get(bk.page, []):
-            if r[0] < x1 and r[2] > x0 and r[2] - r[0] > 2 * bk.size:
-                stops += [y for y in (r[1], r[3]) if y <= y0 + 1]
-        free = y0 - max(stops, default=y0) - 0.35 * bk.size
-        return max(0.0, min(free, 2 * bk.pitch))
-
-    def _plan(self, over, bk: Block, marked: str, tgt: str, loaded: set) -> dict:
-        """The block's text, place and the largest size that fits it."""
-        self._fonts(over, bk.family, loaded)
-        over.set_text_shaping(True)
+    def _plan(self, over, bk: Block, marked: str, tgt: str, loaded: set, style: Style) -> dict:
+        """The block's text, font, place and the size it SHOULD have: the one
+        whose letters look as big as the original's, times the user's choice."""
+        chosen = style.font(tgt)
+        font = bk.family if chosen == "original" or bk.family == "mono" else chosen
+        self._fonts(over, font, loaded)
         if bk.marker:
             m = _text(bk.marker)
             m = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
@@ -1011,55 +1126,174 @@ class PdfDoc:
         # The paragraph's direction is the LANGUAGE's, not its first letter's:
         # "A: הגדלת מענק" otherwise ran left to right, its A on the wrong side.
         own = HEBREW if tgt == "he" else LATIN
-        plan = {"dir": ("rtl" if tgt == "he" else "ltr") if own.search(text) else None,
-                "bk": bk, "plain": markup.plain(marked), "text": text, "rich": rich, "align": align,
-                "x0": x0, "width": x1 - x0 + 2,
-                "height": bk.box[3] - bk.box[1] + bk.size * 0.35 + self._below(bk, x0, x1)}
-        size = bk.size
-        while size > bk.size * MIN_SCALE and not self._fits(over, plan, size):
-            size = max(bk.size * MIN_SCALE, size - 0.25)
-        plan["size"] = size
-        bk.fit = (size / bk.size, bool(self._fits(over, plan, size)))
+        usual = HE_HEIGHT if tgt == "he" else X_HEIGHT
+        looked = statistics.median(self.heights.get(bk.font) or [1.0])
+        scale = looked / (_letter_height(_font_path(font, ""), tgt) / usual)
+        size = bk.size * min(1.2, max(1 / 1.2, scale)) * style.size
+        plan = {"bk": bk, "plain": markup.plain(marked), "text": text, "rich": rich, "align": align,
+                "dir": ("rtl" if tgt == "he" else "ltr") if own.search(text) else None, "font": font,
+                "x0": x0, "width": x1 - x0 + 2, "top": bk.box[3], "want": size, "size": size,
+                # the original's line spacing, in lines of its own type; looser than
+                # 1.6 is a form's ruled lines, and those are kept as they are
+                "lead": max(1.08, bk.pitch / bk.size) if len(bk.lines) > 1 else 1.2}
+        if len(bk.lines) == 1:                  # a heading a little too long stays one line
+            for k in (1.0, 0.95, 0.9, 0.85):
+                if self._tall(over, plan, size * k) <= size * k * 1.25:
+                    plan["want"] = plan["size"] = size * k
+                    break
         return plan
 
-    def _fits(self, over, plan: dict, size: float) -> bool:
+    def _tall(self, over, plan: dict, size: float, tight: float = 1.0) -> float:
+        """Height of the block set at `size` (infinite: narrower than a letter).
+        `tight` closes the line spacing up, to no less than 1.05."""
         from fpdf.errors import FPDFException
-        bk = plan["bk"]
-        over.set_text_shaping(True, direction=plan["dir"])
-        over.set_font(f"T{bk.family}", bk.style, size)
-        try:
-            need = over.multi_cell(plan["width"], size * bk.pitch / bk.size, plan["text"],
-                                   align=plan["align"], markdown=plan["rich"],
-                                   dry_run=True, output="HEIGHT", padding=0)
-        except FPDFException:
-            return False                                  # narrower than one letter
-        return need <= plan["height"] + 0.5
+        key = (round(size, 2), tight)
+        memo = plan.setdefault("memo", {})
+        if key not in memo:
+            over.set_text_shaping(True, direction=plan["dir"])
+            over.set_font(f"T{plan['font']}", plan["bk"].style, size)
+            try:
+                memo[key] = over.multi_cell(
+                    plan["width"], size * max(1.05, plan["lead"] * tight), plan["text"], align=plan["align"],
+                    markdown=plan["rich"], dry_run=True, output="HEIGHT", padding=0)
+            except FPDFException:
+                memo[key] = float("inf")
+        return memo[key]
 
-    @staticmethod
-    def _even(plans: list[dict]) -> None:
-        """Paragraphs that looked alike go on looking alike: on a page, blocks of
-        one size and style come down to their group's middle size, where each
-        had shrunk by its own amount and the page came out in five sizes."""
-        groups: dict[tuple, list[dict]] = {}
+    def _flow(self, over, plans: list[dict], pno: int, mb: list) -> None:
+        """Set a page the way a person would: paragraphs that stood under each
+        other stay a column, at ONE size. A paragraph that comes out longer
+        pushes the next one down into the free space; only when the column is
+        full does all of it close up a little, then shrink a little, together.
+        (Each block used to shrink alone into its old box, and a page came out
+        in five sizes, some of them unreadable.) What stands beside other text
+        on its own line — a table's row, a form's label — keeps its place."""
+        rules, boxes = self.rules.get(pno, []), self.boxes.get(pno, [])
+        plans.sort(key=lambda p: -p["bk"].box[3])
+        page_floor = min([b[1] for b in boxes] + [mb[3]])
+        floor = min(page_floor, max(mb[1] + 28, page_floor - 60))
         for p in plans:
             bk = p["bk"]
-            groups.setdefault((round(bk.size * 2), bk.family, bk.style), []).append(p)
-        for same in groups.values():
-            mid = statistics.median(p["size"] for p in same)
-            for p in same:
-                p["size"] = min(p["size"], mid)
+            own = {ln.box for ln in bk.lines} | ({bk.marker.box} if bk.marker else set())
+            x0, x1 = p["x0"], p["x0"] + p["width"]
+            y0, y1 = bk.box[1], bk.box[3]
+            others = [b for b in boxes if b not in own]
+            row = any(b[1] < y1 - 1 and b[3] > y0 + 1 for b in others) and len(bk.lines) == 1
+            edge = len(bk.lines) == 1 and (y1 < mb[1] + 0.09 * (mb[3] - mb[1]) or y0 > mb[3] - 0.07 * (mb[3] - mb[1]))
+            p["fixed"] = row or edge
+            stops = [floor]
+            for r in rules:
+                if r[0] < x1 - 1 and r[2] > x0 + 1 and r[2] - r[0] > 1.5 * bk.size:
+                    stops += [y + 1.5 for y in (r[1], r[3]) if y <= y0 + 1]
+            p["stop"] = max(stops)
+        # who stands right above whom; what cannot move is a floor to the text
+        # above it, and no part of the column (one tight header cell had shrunk
+        # the whole page under it)
+        for i, p in enumerate(plans):
+            p["above"] = []
+            b = p["bk"].box
+            for q in reversed(plans[:i]):
+                a = q["bk"].box
+                if p["fixed"] or q["fixed"]:
+                    if p["fixed"] and not q["fixed"] and a[1] >= b[3] - 2 \
+                            and min(q["x0"] + q["width"], p["x0"] + p["width"]) - max(q["x0"], p["x0"]) > 4:
+                        q["stop"] = max(q["stop"], b[3] + 2)
+                    continue
+                if a[1] >= b[3] - 2 and min(q["x0"] + q["width"], p["x0"] + p["width"]) - max(q["x0"], p["x0"]) > 4 \
+                        and not any(q in up["up"] for up in p["above"]) and not _walled(rules, a, b):
+                    p["above"].append(q)
+            p["up"] = [q for q in p["above"]] + [u for q in p["above"] for u in q["up"]]
+        # columns: blocks joined by standing under one another
+        col = {id(p): {id(p)} for p in plans}
+        for p in plans:
+            for q in p["above"]:
+                if col[id(p)] is not col[id(q)]:
+                    both = col[id(p)] | col[id(q)]
+                    for k in both:
+                        col[k] = both
+        columns = {id(c): [p for p in plans if id(p) in c] for c in col.values()}
+        # first the spacing closes up, lines and gaps alike, then the type shrinks
+        tried = [(1.0, t) for t in (1.0, 0.92, 0.85, 0.78, 0.7)] + \
+                [(round(1 - 0.02 * n, 2), 0.7) for n in range(1, 16)]
+        fits: dict[int, tuple] = {}
+        for key, ps in columns.items():
+            fits[key] = next((t for t in tried if self._lay(over, ps, *t)), tried[-1])
+        # Side by side columns of one page share a size when they are close to it,
+        # and lone labels alike come down to their group's middle size.
+        long = [k for k, ps in columns.items() if len(ps) > 1]
+        if long:
+            low = min(fits[k] for k in long)
+            if low[0] >= 0.84:
+                fits.update(dict.fromkeys(long, low))
+        lone: dict[tuple, list[int]] = {}
+        for k, ps in columns.items():
+            if len(ps) == 1:
+                bk = ps[0]["bk"]
+                lone.setdefault((round(bk.size * 2), bk.style, ps[0]["font"]), []).append(k)
+        for same in lone.values():
+            mid = sorted(fits[k] for k in same)[len(same) // 2]
+            for k in same:
+                fits[k] = min(fits[k], mid)
+        for key, ps in columns.items():
+            ok = self._lay(over, ps, *fits[key], final=True)
+            if not ok:                                    # no room at any decent size: each on its own
+                for p in ps:
+                    self._squeeze(over, p)
+
+    def _lay(self, over, ps: list[dict], scale: float, tight: float, final: bool = False) -> bool:
+        """Place a column at one scale; True when everything clears what is
+        below it."""
+        good = True
+        at: dict[int, float] = {}
+        tops: dict[int, float] = {}
+        for p in ps:                                      # top to bottom
+            bk, size = p["bk"], p["want"] * scale
+            top = bk.box[3]
+            for q in p["above"]:
+                gap = max(0.0, q["bk"].box[1] - bk.box[3])
+                top = min(top, at[id(q)] - min(gap, max(0.2 * size, tight * gap)))
+            if p["fixed"] and top < bk.box[3] - 0.75:
+                good, top = False, bk.box[3]
+            h = self._tall(over, p, size, tight)
+            lead = size * max(1.05, p["lead"] * tight)
+            tops[id(p)] = top
+            at[id(p)] = top - (h - lead) - 0.92 * size       # where its last line's ink ends
+            if at[id(p)] < min(p["stop"], bk.box[1]) - 0.2 * size:
+                good = False
+        if final:
+            for p in ps:
+                p.update(top=tops[id(p)], size=p["want"] * scale, tight=tight)
+                p["bk"].fit = (scale, good)
+        return good
+
+    def _squeeze(self, over, p: dict) -> None:
+        """One block back in its own box, as large as fits, never below 60%."""
+        bk = p["bk"]
+        room = bk.box[3] - min(p["stop"], bk.box[1]) + 0.35 * bk.size
+        below = [b[3] for b in self.boxes.get(bk.page, []) if b[3] <= bk.box[1] + 1
+                 and b[0] < p["x0"] + p["width"] and b[2] > p["x0"]]
+        if below:
+            room = max(bk.box[3] - bk.box[1] + 0.35 * bk.size, min(room, bk.box[3] - max(below)))
+        size = p["want"]
+        while size > p["want"] * MIN_SCALE and self._tall(over, p, size, 0.93) > room + 0.5:
+            size = max(p["want"] * MIN_SCALE, size - 0.25)
+        ok = self._tall(over, p, size, 0.93) <= room + 0.5
+        p.update(size=size, tight=0.93, top=bk.box[3])
+        bk.fit = (size / p["want"], ok)
 
     def _put(self, over, plan: dict, mb: list) -> None:
         from fpdf.errors import FPDFException
         bk, size = plan["bk"], plan["size"]
         over.set_text_shaping(True, direction=plan["dir"])
         over.set_text_color(*bk.color)
+        lead = size * max(1.05, plan["lead"] * plan["tight"])
         left = plan["x0"] - 1 - mb[0]
-        top = mb[3] - bk.box[3] - (bk.pitch - bk.size) * 0.3
-        over.set_font(f"T{bk.family}", bk.style, size)
+        # a cell centres its line: lift it so the first line's top is the box's
+        top = mb[3] - plan["top"] - (lead - size) / 2 - 0.12 * size
+        over.set_font(f"T{plan['font']}", bk.style, size)
         over.set_xy(left, top)
         try:
-            over.multi_cell(plan["width"], size * bk.pitch / bk.size, plan["text"],
+            over.multi_cell(plan["width"], lead, plan["text"],
                             align=plan["align"], markdown=plan["rich"], padding=0)
         except FPDFException:
             # a box narrower than one letter cannot wrap at all: one line,

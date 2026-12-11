@@ -7,6 +7,7 @@ thread; the answer comes back through a signal.
 
     [ Document | Text ]   direction: Auto / English → Hebrew / Hebrew → English
                           output:    Same format / PDF / Word / Text
+                          look:      Hebrew font, English font, text size
     Document: drop a file or Choose…; the jobs on the left; on the right the
               source and translated page side by side, page by page, Save as…,
               and every sentence with its translation — edit one and the file
@@ -19,7 +20,7 @@ from __future__ import annotations
 import os
 import threading
 
-from PyQt6.QtCore import QObject, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QPixmap, QTextOption
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -48,6 +49,7 @@ from PyQt6.QtWidgets import (
 from assistant.calendar_ui import styles
 from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.features.translate.detect import detect_language
+from assistant.features.translate.style import DEFAULTS, ENGLISH_FONTS, HEBREW_FONTS, SIZES, label
 
 DIRECTIONS = [("Auto", None, None), ("English → Hebrew", "en", "he"), ("Hebrew → English", "he", "en")]
 OUTPUTS = [("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt")]
@@ -90,11 +92,15 @@ class TranslateClient:
     def jobs(self):
         return self._call("GET", "/translate/jobs")["jobs"]
 
-    def upload(self, path, src, tgt, out):
+    def restyle(self, jid, look: dict):
+        return self._call("PATCH", f"/translate/jobs/{jid}", json=look)["job"]
+
+    def upload(self, path, src, tgt, out, look=None):
         with open(path, "rb") as f:
             return self._call("POST", "/translate/jobs", timeout=120,
                               files={"file": (os.path.basename(path), f)},
-                              data={"src": src or "auto", "tgt": tgt or "auto", "out": out})["job"]
+                              data={"src": src or "auto", "tgt": tgt or "auto", "out": out,
+                                    **(look or {})})["job"]
 
     def delete(self, jid):
         return self._call("DELETE", f"/translate/jobs/{jid}")
@@ -361,6 +367,7 @@ class TranslateView(FeaturePanel):
         bar.addWidget(self._out_label)
         bar.addWidget(self.output)
         root.addLayout(bar)
+        root.addWidget(self._build_look())
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self._build_document())
@@ -378,6 +385,66 @@ class TranslateView(FeaturePanel):
         self.apply_theme(dark)
 
     # ------------------------------------------------------------ building
+    def _build_look(self) -> QWidget:
+        """Fonts and text size for the files sent next; remembered on this
+        computer. "Apply look" sets a finished translation again with them."""
+        self.look = QWidget()
+        row = QHBoxLayout(self.look)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        row.addStretch(1)
+        self.font_he, self.font_en, self.size = QComboBox(), QComboBox(), QComboBox()
+        for f in HEBREW_FONTS:
+            self.font_he.addItem(label(f), f)
+        for f in ENGLISH_FONTS:
+            self.font_en.addItem(label(f), f)
+        for k in SIZES:
+            self.size.addItem("Match the original" if k == 1 else f"{round(k * 100)}%", k)
+        saved = QSettings("MACalendar", "translate")
+        for text, box, key, tip in (
+                ("Hebrew font", self.font_he, "font_he", "The font Hebrew text is set in"),
+                ("English font", self.font_en, "font_en", "The font English text is set in"),
+                ("Text size", self.size, "size", "Match the original: the letters look as big as they did, "
+                                                 "whatever the font")):
+            name = QLabel(text)
+            name.setObjectName("translateMuted")
+            box.setToolTip(tip)
+            i = box.findData(type(DEFAULTS[key])(saved.value(key, DEFAULTS[key])))
+            box.setCurrentIndex(max(0, i if i >= 0 else box.findData(DEFAULTS[key])))
+            box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._look_changed(k, b))
+            row.addWidget(name)
+            row.addWidget(box)
+        return self.look
+
+    def _look(self) -> dict:
+        return {"font_he": self.font_he.currentData(), "font_en": self.font_en.currentData(),
+                "size": self.size.currentData()}
+
+    def _look_changed(self, key: str, box: QComboBox) -> None:
+        QSettings("MACalendar", "translate").setValue(key, box.currentData())
+        self._offer_look()
+
+    def _offer_look(self) -> None:
+        """Apply look is offered when the translation on show has another look."""
+        j = self._jobs.get(self._current)
+        self.look_btn.setVisible(bool(j) and j["status"] == "done" and j.get("result_ext") != "txt"
+                                 and bool(j.get("style")) and j["style"] != self._look())
+
+    def _apply_look(self) -> None:
+        jid, look = self._current, self._look()
+        if not jid:
+            return
+        self.look_btn.setEnabled(False)
+        self._say("Setting the document again in this look…")
+
+        def then(_res, err):
+            self.look_btn.setEnabled(True)
+            if err:
+                self._say(str(err))
+            else:
+                self.reload()
+        self._bg(lambda: self.client().restyle(jid, look), then)
+
     def _build_document(self) -> QWidget:
         w = QWidget()
         lay = QHBoxLayout(w)
@@ -433,6 +500,13 @@ class TranslateView(FeaturePanel):
         self.progress.setFixedHeight(6)
         self.progress.hide()
         head.addWidget(self.progress)
+        self.look_btn = QPushButton("Apply look")
+        self.look_btn.setToolTip("Set this translation again in the fonts and size chosen above. "
+                                 "Nothing is translated again.")
+        self.look_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.look_btn.clicked.connect(self._apply_look)
+        self.look_btn.hide()
+        head.addWidget(self.look_btn)
         self.save_btn = QPushButton("Save as…")
         self.save_btn.setObjectName("translatePrimary")
         self.save_btn.clicked.connect(self._save)
@@ -588,6 +662,7 @@ class TranslateView(FeaturePanel):
         self.mode_text.setChecked(i == 1)
         self.output.setVisible(i == 0)
         self._out_label.setVisible(i == 0)
+        self.look.setVisible(i == 0)
 
     # ------------------------------------------------------------ text
     def _text_changed(self) -> None:
@@ -643,10 +718,11 @@ class TranslateView(FeaturePanel):
 
     def _upload_paths(self, paths: list) -> None:
         src, tgt, out = self._choice()
+        look = self._look()
         self._say(f"Sending {len(paths)} file(s)…")
 
         def send():
-            return [self.client().upload(p, src, tgt, out) for p in paths]
+            return [self.client().upload(p, src, tgt, out, look) for p in paths]
         self._bg(send, self._uploaded)
 
     def _uploaded(self, jobs, err) -> None:
@@ -717,6 +793,7 @@ class TranslateView(FeaturePanel):
             self._shown = (j["id"], j["status"])
         self.detail.setCurrentIndex(1)
         self.job_title.setText(j["name"])
+        self._offer_look()
         done = j["status"] == "done"
         self.save_btn.setEnabled(done)
         self.delete_btn.setEnabled(True)

@@ -222,3 +222,89 @@ def test_a_file_already_in_the_target_language_is_refused_not_returned_as_done()
     from assistant.features.translate.errors import TranslateError
     with pytest.raises(TranslateError, match="already in English"):
         translate_document(b"All of this is English.\nEvery line.\n", Pseudo(), src="he", tgt="en")
+
+
+@needs_fonts
+def test_a_letterhead_is_two_lines_and_a_wrapped_title_is_one():
+    def draw(p):
+        p.text(30, 40, "National Institute")
+        p.text(30, 54, "Human Resources Dept")
+        p.text(30, 250, "A full line of text at the foot of the page to show how wide its text can run")
+        for y, s in ((120, "A title that goes on"), (134, "to a second")):
+            p.text(210 - p.get_string_width(s) / 2, y, s)
+    assert PdfDoc(_pdf(draw)).segments[:3] == ["National Institute", "Human Resources Dept",
+                                               "A title that goes on to a second"]
+
+
+# ---------------------------------------------------------------- how it looks
+
+class _Long:
+    """Every paragraph comes back half as long again."""
+    name = "long"
+
+    def translate(self, batch, src, tgt, notes=None):
+        return [markup.escape((markup.plain(s) + " ") * 2)[: int(len(s) * 1.5)].strip() for s in batch]
+
+
+def _sizes(data: bytes) -> list[float]:
+    from assistant.features.translate.formats.pdf import read_chars
+    return [c.size for c in read_chars(pdfium.PdfDocument(data)[0]) if c and c.c.strip()]
+
+
+@needs_fonts
+def test_longer_paragraphs_push_down_and_keep_one_size():
+    """Each block used to shrink alone into its old box: five sizes on a page."""
+    from assistant.features.translate.style import Style
+    words = "A paragraph of ordinary words that fills its line and wraps on to the next one, "
+
+    def draw(p):
+        p.set_xy(30, 30)
+        for n in (3, 1, 2):
+            p.set_x(30)
+            p.multi_cell(360, 14, words * n)
+            p.ln(8)
+    out = translate_document(_pdf(draw, h=500), _Long(), src="en", tgt="en", style=Style.chosen()).data
+    sizes = _sizes(out)
+    assert max(sizes) - min(sizes) < 0.2 and min(sizes) > 10.5, (min(sizes), max(sizes))
+
+
+@needs_fonts
+def test_the_size_is_matched_by_eye_and_the_fonts_are_the_chosen_ones():
+    """Arial's letters are 14% taller than David's: the same number looks small."""
+    from assistant.features.translate.formats.pdf import read_chars
+    from assistant.features.translate.style import Style
+    src = _pdf(lambda p: p.text(30, 50, "Some ordinary words seen on a line"))     # Liberation Sans = Arial
+    res = translate_document(src, Pseudo(), src="en", tgt="he", style=Style.chosen())
+    cs = [c for c in read_chars(pdfium.PdfDocument(res.data)[0]) if c and "א" <= c.c <= "ת"]
+    assert all("David" in c.font for c in cs) and 12 < cs[0].size < 13.3
+    res = translate_document(src, Pseudo(), src="en", tgt="he", style=Style.chosen(font_he="arial", size=1.5))
+    cs = [c for c in read_chars(pdfium.PdfDocument(res.data)[0]) if c and "א" <= c.c <= "ת"]
+    assert all("Liberation" in c.font for c in cs) and cs[0].size > 13.8
+
+
+@needs_fonts
+@pytest.mark.parametrize("font", ["david", "frank", "heebo", "arial", "times"])
+def test_every_hebrew_font_can_be_embedded(font):
+    from assistant.features.translate.style import Style
+    res = translate_document(_pdf(lambda p: p.text(30, 50, "A short line")), Pseudo(), src="en", tgt="he",
+                             style=Style.chosen(font_he=font))
+    assert any("א" <= c <= "ת" for c in _text(res.data))
+
+
+@needs_fonts
+def test_a_pdf_whose_stored_digits_lie_is_read_from_the_page():
+    """A government PDF showed "Section 24" and stored "Section 21"."""
+    from dataclasses import replace
+
+    from assistant.features.translate.formats.pdf import lying_digits, read_chars, read_digits
+    page = pdfium.PdfDocument(_pdf(lambda p: p.text(30, 50, "Sections 24 and 13 of 1411")))[0]
+    cs = read_chars(page)
+    assert lying_digits([cs]) == set()
+    one = next(c for c in cs if c and c.c == "1")
+    thin = replace(one, box=(one.box[0], one.box[1], one.box[0] + 0.26 * one.size, one.box[3]))
+    assert lying_digits([[thin, thin, one]]) == {(one.font, "1")}        # one digit, two shapes
+    for c in cs:
+        if c and c.c in "34":
+            c.c = "1"                                  # what the broken file says
+    assert read_digits(page, cs, {(one.font, "1")}) == 3
+    assert "".join(c.c for c in cs if c).replace(" ", "") == "Sections24and13of1411"

@@ -728,6 +728,10 @@ class TranslateConfig(BaseModel):
     batch: int = 12                  # segments per model call
     max_upload_mb: int = 50
     soffice: str = "soffice"         # LibreOffice, for legacy formats and to-PDF
+    # How a translated file looks unless the tab says otherwise (translate/style.py)
+    font_he: str = "david"
+    font_en: str = "times"
+    size: float = 1.0                # 1.0 matches the original by eye
 
 
 class AppConfig(BaseModel):

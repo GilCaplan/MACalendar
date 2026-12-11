@@ -183,7 +183,7 @@ def test_rotated_and_cropped_pages_get_the_translation_in_place(kind):
     b = [b for c, b in chars(res.data) if c.strip()]
     assert b, "nothing drawn"
     # same band of the page, in pdfium's own page coordinates
-    assert abs(min(x[1] for x in a) - min(x[1] for x in b)) < 6
+    assert abs(max(x[3] for x in a) - max(x[3] for x in b)) < 6       # its top; it may wrap below
     assert abs(max(x[2] for x in a) - max(x[2] for x in b)) < 25
 
 

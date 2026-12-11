@@ -29,7 +29,10 @@ import zipfile
 from lxml import etree
 
 from assistant.features.translate import markup
+from assistant.features.translate.detect import detect_language
+from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, place, unflatten, write_zip
+from assistant.features.translate.style import ORIGINAL, Style
 
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 TEXT_PARTS = re.compile(r"ppt/(slides/slide|notesSlides/notesSlide|charts/chart|diagrams/(data|drawing)"
@@ -173,7 +176,7 @@ class PptxDoc:
             self.paras.append((p, flat))
             self.segments.append(flat.marked)
 
-    def rebuild(self, translations: list[str], tgt: str) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
         assert len(translations) == len(self.paras)
         grown: dict[object, list[int]] = {}           # bodyPr -> [source chars, target chars]
         for (p, flat), marked in zip(self.paras, translations):
@@ -194,6 +197,8 @@ class PptxDoc:
                 g[1] += len(markup.plain(marked))
         for body, (s, t) in grown.items():
             _fit(body, s, t)
+        flips = detect_language(" ".join(self.segments)) not in (tgt, None)
+        looks.powerpoint(self.zin, self.parts, style, tgt, flips)
         return write_zip(self.zin, self.parts)
 
     @staticmethod

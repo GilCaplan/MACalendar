@@ -190,3 +190,34 @@ def test_a_file_that_keeps_crashing_is_set_aside(tmp_path):
     jobs.run_job(store, jid, Pseudo(), Cfg)
     j = store.get(jid)
     assert j["status"] == "failed" and "set aside" in j["error"]
+
+
+def test_a_look_is_chosen_at_upload_and_changed_without_translating_again(client, monkeypatch):
+    from assistant.features.translate import jobs
+    calls = []
+
+    class Counting(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            calls.extend(batch)
+            return super().translate(batch, src, tgt, notes)
+    import tempfile
+
+    from assistant.features.translate.translators import Cached
+    cache = tempfile.mkdtemp() + "/c.db"
+    monkeypatch.setattr(jobs, "make_translator", lambda cfg, c: Cached(Counting(), cache))
+    o = client.get("/translate/options").json
+    assert o["defaults"] == {"font_he": "david", "font_en": "times", "size": 1.0}
+    assert {"id": "david", "label": "David"} in o["hebrew_fonts"]
+    r = _upload(client, make_docx(SAMPLE), "plan.docx", font_he="arial")
+    jid = r.json["id"]
+    assert _wait(client, jid)["style"] == {"font_he": "arial", "font_en": "times", "size": 1.0}
+
+    def xml():
+        z = zipfile.ZipFile(io.BytesIO(client.get(f"/translate/jobs/{jid}/result").data))
+        return z.read("word/document.xml").decode()
+    n = len(calls)
+    assert client.patch(f"/translate/jobs/{jid}", json={"font_he": "frank", "size": 1.5}).status_code == 200
+    assert _wait(client, jid)["style"] == {"font_he": "frank", "font_en": "times", "size": 1.5}
+    assert len(calls) == n and xml()
+    assert client.patch(f"/translate/jobs/{jid}", json={"font_he": "comic"}).status_code == 400
+    assert _upload(client, b"hello there", "x.txt", size="9").status_code == 400

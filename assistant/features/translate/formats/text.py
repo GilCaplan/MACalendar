@@ -13,6 +13,7 @@ import textwrap
 
 from assistant.features.translate import markup
 from assistant.features.translate.detect import decode_text
+from assistant.features.translate.style import ORIGINAL, Style
 
 ITEM = re.compile(r"\s*([-*•+>|#]|\(?\w{1,3}[.)])\s")
 
@@ -59,7 +60,7 @@ class TextDoc:
             return False
         return len(a) + 1 + len(b.split()[0]) > self.width - 4
 
-    def rebuild(self, translations: list[str], tgt: str) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
         lines = list(self.lines)
         for (i, last, lead, trail), t in zip(self.index, translations):
             new = markup.plain(t)

@@ -37,7 +37,8 @@ class FakeClient:
         self.calls = []
         self.job = {"id": "j1", "name": "plan.docx", "status": "done", "done": 2, "total": 2,
                     "src": "en", "tgt": "he", "result_ext": "docx", "flagged": [], "notes": [],
-                    "error": "", "updated": 1.0}
+                    "error": "", "updated": 1.0,
+                    "style": {"font_he": "david", "font_en": "times", "size": 1.0}}
         self.segs = [{"i": 0, "source": "Weekly plan", "target": "תוכנית שבועית",
                       "problems": [], "edited": False},
                      {"i": 1, "source": "See you at 10", "target": "נתראה ב-10",
@@ -47,8 +48,14 @@ class FakeClient:
         self.calls.append(("jobs",))
         return [self.job]
 
-    def upload(self, path, src, tgt, out):
+    def upload(self, path, src, tgt, out, look=None):
         self.calls.append(("upload", os.path.basename(path), src, tgt, out))
+        self.look = look
+        return self.job
+
+    def restyle(self, jid, look):
+        self.calls.append(("restyle", jid, look))
+        self.job = dict(self.job, style=look, updated=2.0)
         return self.job
 
     def segments(self, jid):
@@ -162,3 +169,27 @@ def test_switching_to_another_job_never_leaves_its_sentences_editable(qapp):
     _settle(qapp, lambda: v.table.rowCount() == 0)
     assert "It failed." in v.dst_img.image.text()
     assert not any(c[0] == "edit" for c in fake.calls)
+
+
+def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path):
+    fake = FakeClient()
+    v = TranslateView(client=fake)
+    v.resize(1100, 700)
+    v.show()
+    assert v._look() == {"font_he": "david", "font_en": "times", "size": 1.0}     # the defaults
+    doc = tmp_path / "plan.docx"
+    doc.write_bytes(b"PK")
+    v.drop.dropped.emit([str(doc)])
+    _settle(qapp, lambda: v.table.rowCount() == 2)
+    assert fake.look == v._look() and not v.look_btn.isVisible()
+    v.font_he.setCurrentIndex(v.font_he.findData("arial"))
+    v.size.setCurrentIndex(v.size.findData(1.25))
+    assert v.look_btn.isVisible()                             # the document on show has another look
+    QTest.mouseClick(v.look_btn, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: ("restyle", "j1", {"font_he": "arial", "font_en": "times", "size": 1.25}) in fake.calls)
+    _settle(qapp, lambda: not v.look_btn.isVisible())
+    assert TranslateView(client=fake)._look()["font_he"] == "arial"               # remembered
+    v.font_he.setCurrentIndex(0)
+    v.size.setCurrentIndex(v.size.findData(1.0))
+    QTest.mouseClick(v.mode_text, Qt.MouseButton.LeftButton)
+    assert not v.look.isVisible()                             # a pasted text has no font

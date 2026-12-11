@@ -34,7 +34,10 @@ import zipfile
 
 from lxml import etree
 
+from assistant.features.translate.detect import detect_language
+from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, look_key, place, unflatten, write_zip
+from assistant.features.translate.style import ORIGINAL, Style
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -145,7 +148,7 @@ class DocxDoc:
 
     # ---------------------------------------------------------------- rebuild
 
-    def rebuild(self, translations: list[str], tgt: str) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
         assert len(translations) == len(self.paras)
         for (p, flat), marked in zip(self.paras, translations):
             for child in list(p):
@@ -167,6 +170,8 @@ class DocxDoc:
                 else:
                     p.append(self._run(it[1], it[2], tgt))
             self._direction(p, tgt)
+        flips = detect_language(" ".join(self.segments)) not in (tgt, None)
+        looks.word(self.zin, self.parts, style, tgt, flips, RPR_ORDER)
         return write_zip(self.zin, self.parts)
 
     @staticmethod

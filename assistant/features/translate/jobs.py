@@ -28,8 +28,10 @@ import tempfile
 import threading
 import time
 import uuid
+from dataclasses import asdict
 
 from assistant.features.translate import markup
+from assistant.features.translate.style import Style
 
 LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xlsx",
           "xls": "xlsx", "ppt": "pptx"}
@@ -42,6 +44,7 @@ _UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?
                " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?"
                " WHERE id=?")
 _ADD_EDITS = "ALTER TABLE jobs ADD COLUMN edits INTEGER DEFAULT 0"
+_ADD_STYLE = "ALTER TABLE jobs ADD COLUMN style TEXT DEFAULT ''"
 _ADD_ATTEMPTS = "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0"
 
 
@@ -76,6 +79,8 @@ class JobStore:
             have = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
             if "edits" not in have:
                 db.execute(_ADD_EDITS)
+            if "style" not in have:
+                db.execute(_ADD_STYLE)
             if "attempts" not in have:
                 db.execute(_ADD_ATTEMPTS)
 
@@ -86,7 +91,7 @@ class JobStore:
 
     # ------------------------------------------------------------ jobs
     def create(self, name: str, data: bytes, fmt: str, out_fmt: str = "same",
-               src: str | None = None, tgt: str | None = None) -> str:
+               src: str | None = None, tgt: str | None = None, style: Style | None = None) -> str:
         if out_fmt not in OUT_FORMATS:
             raise JobError(f"Output must be one of: {', '.join(OUT_FORMATS)}.")
         jid = uuid.uuid4().hex[:12]
@@ -95,9 +100,10 @@ class JobStore:
         (d / f"source.{fmt}").write_bytes(data)
         now = time.time()
         with self._lock, self._db() as db:
-            db.execute("INSERT INTO jobs (id, created, name, fmt, out_fmt, src, tgt, status, updated)"
-                       " VALUES (?,?,?,?,?,?,?,?,?)",
-                       (jid, now, name, fmt, out_fmt, src or "", tgt or "", "queued", now))
+            db.execute("INSERT INTO jobs (id, created, name, fmt, out_fmt, src, tgt, status, updated, style)"
+                       " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                       (jid, now, name, fmt, out_fmt, src or "", tgt or "", "queued", now,
+                        (style or Style.chosen()).dump()))
         return jid
 
     def get(self, jid: str) -> dict | None:
@@ -198,6 +204,14 @@ class JobStore:
             db.execute("UPDATE jobs SET status='queued', edits=edits+1, attempts=0, updated=?"
                        " WHERE id=?", (time.time(), jid))
 
+    def restyle(self, jid: str, style: Style) -> None:
+        """New fonts or size for a finished translation: rebuilt from the cached
+        sentences, nothing is translated again. Counted like a correction, so a
+        render already under way runs once more with it."""
+        with self._lock, self._db() as db:
+            db.execute("UPDATE jobs SET style=?, status='queued', edits=edits+1, attempts=0, updated=?"
+                       " WHERE id=?", (style.dump(), time.time(), jid))
+
     def overrides(self, jid: str) -> dict[str, str]:
         with self._db() as db:
             return {r["source"]: r["target"] for r in db.execute(
@@ -208,6 +222,7 @@ def _job(r) -> dict:
     d = dict(r)
     d["flagged"] = json.loads(d["flagged"] or "[]")
     d["notes"] = json.loads(d["notes"] or "[]")
+    d["style"] = asdict(Style.load(d.get("style") or ""))
     return d
 
 
@@ -316,7 +331,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
 
         res = translate_document(
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
-            batch=cfg.translate.batch, overrides=store.overrides(jid),
+            batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style(**j["style"]),
             progress=lambda d, t: store.update(jid, done=d, total=t))
         out, ext = res.data, fmt
         want = j["out_fmt"]

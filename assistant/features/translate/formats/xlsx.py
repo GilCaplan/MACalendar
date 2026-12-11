@@ -19,7 +19,9 @@ import zipfile
 
 from lxml import etree
 
+from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, unflatten, write_zip
+from assistant.features.translate.style import ORIGINAL, Style
 
 X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -65,7 +67,7 @@ class XlsxDoc:
         self.segments.append(flat.marked)
         return True
 
-    def rebuild(self, translations: list[str], tgt: str) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
         assert len(translations) == len(self.items)
         for (holder, flat), marked in zip(self.items, translations):
             keep = [c for c in holder if etree.QName(c).localname in ("rPh", "phoneticPr")]
@@ -87,6 +89,7 @@ class XlsxDoc:
             for c in keep:
                 holder.append(c)
         self._rename_table_columns(translations)
+        looks.excel(self.zin, self.parts, style, tgt)
         return write_zip(self.zin, self.parts)
 
     def _rename_table_columns(self, translations: list[str]) -> None:

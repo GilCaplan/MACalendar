@@ -216,3 +216,42 @@ def test_a_translated_table_header_renames_its_column_and_formulas_follow():
     names = [c.name for c in table.tableColumns]
     assert names == [ws2["A1"].value, ws2["B1"].value] and detect_language(names[1]) == "he"
     assert ws2["D1"].value == f"=SUM(Sales[{names[1]}])"
+
+
+def _office(data: bytes, part: str) -> str:
+    import zipfile
+    return zipfile.ZipFile(io.BytesIO(data)).read(part).decode()
+
+
+def test_word_gets_the_fonts_and_hebrew_takes_the_size_that_was_seen():
+    """Word sizes Hebrew by szCs alone: a heading style with only `sz` drew its
+    Hebrew at 10 pt, not bold."""
+    import zipfile
+
+    from assistant.features.translate.style import Style
+    from tests.unit.test_translate_core import NS, make_docx, r
+    styles = (f'<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" '
+              'w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/><w:sz w:val="22"/><w:szCs w:val="20"/></w:rPr>'
+              '</w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Heading1"><w:rPr><w:b/>'
+              '<w:sz w:val="32"/></w:rPr></w:style></w:styles>')
+    buf = io.BytesIO(make_docx("<w:p>" + r("A heading") + r("\uf0b7", '<w:rFonts w:ascii="Symbol"/>') + "</w:p>"))
+    with zipfile.ZipFile(buf, "a") as z:
+        z.writestr("word/styles.xml", styles)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he", style=Style.chosen())
+    out = _office(res.data, "word/styles.xml")
+    assert 'w:cs="David"' in out and 'w:ascii="Times New Roman"' in out and "Theme" not in out
+    assert '<w:szCs w:val="22"/>' in out and '<w:szCs w:val="32"/>' in out and "<w:bCs" in out
+    assert 'w:ascii="Symbol"' in _office(res.data, "word/document.xml")          # a bullet's font stays
+    big = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he", style=Style.chosen(size=1.5))
+    assert '<w:szCs w:val="48"/>' in _office(big.data, "word/styles.xml")
+
+
+def test_powerpoint_and_excel_get_the_fonts():
+    from assistant.features.translate.style import Style
+    deck = translate_document(make_pptx(), Pseudo(), src="en", tgt="he", style=Style.chosen(font_he="arial"))
+    theme = _office(deck.data, "ppt/theme/theme1.xml")
+    assert '<a:latin typeface="Times New Roman"' in theme and '<a:cs typeface="Arial"' in theme
+    pptx.Presentation(io.BytesIO(deck.data))
+    sheet = translate_document(make_xlsx(), Pseudo(), src="en", tgt="he", style=Style.chosen(size=1.5))
+    wb = openpyxl.load_workbook(io.BytesIO(sheet.data))
+    assert wb.active["A1"].font.name == "David" and wb.active["A1"].font.sz == 16.5
