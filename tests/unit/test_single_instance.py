@@ -131,6 +131,9 @@ def test_every_app_claims_its_place():
 
 CALENDAR_APP = """
 import sys, types
+# pynput will not even import without a display (CI has none)
+sys.modules["assistant.hotkey"] = types.SimpleNamespace(
+    HotkeyListener=lambda *a, **k: types.SimpleNamespace(start=lambda: None))
 import assistant.main as m
 from assistant import magic_words, single_instance as si
 from PyQt6.QtCore import QTimer
@@ -151,7 +154,6 @@ class Window(QWidget):
 m.CalendarWindow = Window
 m.load_config = lambda p: types.SimpleNamespace(hotkey=types.SimpleNamespace(modifiers=[], key="x"))
 m.Pipeline = lambda *a: types.SimpleNamespace(health_check=dict, trigger=None)
-m.HotkeyListener = lambda *a, **k: types.SimpleNamespace(start=lambda: None)
 probe.probe_audio = lambda: types.SimpleNamespace(warnings=[])
 ud.sign_in = lambda: "x"
 magic_words.start = magic_words.stop = magic_words.festival_tick = lambda: None
