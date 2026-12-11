@@ -217,18 +217,18 @@ def test_a_look_is_chosen_at_upload_and_changed_without_translating_again(client
     cache = tempfile.mkdtemp() + "/c.db"
     monkeypatch.setattr(jobs, "make_translator", lambda cfg, c: Cached(Counting(), cache))
     o = client.get("/translate/options").json
-    assert o["defaults"] == {"fonts": {"en": "times", "he": "david"}, "size": 1.0}
+    assert o["defaults"] == {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep"}
     assert {"id": "david", "label": "David"} in next(x for x in o["languages"] if x["code"] == "he")["fonts"]
     r = _upload(client, make_docx(SAMPLE), "plan.docx", fonts='{"he": "arial"}')
     jid = r.json["id"]
-    assert _wait(client, jid)["style"] == {"fonts": {"he": "arial"}, "size": 1.0}
+    assert _wait(client, jid)["style"] == {"fonts": {"he": "arial"}, "size": 1.0, "signatures": "keep"}
 
     def xml():
         z = zipfile.ZipFile(io.BytesIO(client.get(f"/translate/jobs/{jid}/result").data))
         return z.read("word/document.xml").decode()
     n = len(calls)
     assert client.patch(f"/translate/jobs/{jid}", json={"fonts": {"he": "frank"}, "size": 1.5}).status_code == 200
-    assert _wait(client, jid)["style"] == {"fonts": {"he": "frank"}, "size": 1.5}
+    assert _wait(client, jid)["style"] == {"fonts": {"he": "frank"}, "size": 1.5, "signatures": "keep"}
     assert len(calls) == n and xml()
     assert client.patch(f"/translate/jobs/{jid}", json={"fonts": {"he": "comic"}}).status_code == 400
     assert _upload(client, b"hello there", "x.txt", size="9").status_code == 400
@@ -389,6 +389,7 @@ def test_documents_are_joined_in_the_order_chosen(client):
     assert len(_pages(client.get(f"/translate/jobs/{jid}/result").data)) == 3
     # taken out again, and translated as the one document it is
     client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 0}]})
+    assert client.get(f"/translate/jobs/{jid}").json["job"]["name"] == "a.pdf"
     client.post(f"/translate/jobs/{jid}/start", json={"src": "en", "tgt": "he"})
     assert _wait(client, jid)["status"] == "done"
     assert len(_pages(client.get(f"/translate/jobs/{jid}/result").data)) == 1
@@ -402,6 +403,36 @@ def test_documents_can_come_back_each_on_its_own(client):
     done = [_wait(client, j["id"]) for j in jobs]
     assert [j["result_ext"] for j in done] == ["docx", "pdf"]               # Word stays Word
     assert len(_pages(client.get(f"/translate/jobs/{jobs[1]['id']}/result").data)) == 1
+
+
+def _shown(client, jid: str, side: str = "source") -> tuple[int, bytes]:
+    r = client.get(f"/translate/jobs/{jid}/page/0?side={side}&width=200")
+    return int(r.headers["X-Pages"]), r.data
+
+
+def test_the_original_shown_is_the_document_that_was_translated(client):
+    """The first document was moved down and each translated on its own: the
+    first project showed the OTHER document as its original."""
+    jid = _draft(client, (_numbered(3, "First"), "a.pdf"), (_numbered(1, "Second"), "b.pdf"))
+    alone = _draft(client, (_numbered(1, "Second"), "b.pdf"))
+    client.patch(f"/translate/jobs/{jid}", json={"parts": [{"id": 1}, {"id": 0}]})
+    jobs = client.post(f"/translate/jobs/{jid}/start", json={"src": "en", "tgt": "he", "join": False}).json["jobs"]
+    assert _shown(client, jobs[0]["id"]) == _shown(client, alone) and _shown(client, jobs[0]["id"])[0] == 1
+    for j in jobs:
+        _wait(client, j["id"])
+    assert _shown(client, jobs[0]["id"])[0] == 1 and _shown(client, jobs[1]["id"])[0] == 3
+
+
+def test_a_finished_translation_can_come_back_as_another_kind_of_file(client):
+    jid = _upload(client, _numbered(2), "a.pdf", src="en", tgt="he").json["id"]
+    _wait(client, jid)
+    was = client.get(f"/translate/jobs/{jid}/result").data
+    assert client.patch(f"/translate/jobs/{jid}", json={"out": "docx"}).status_code == 400       # not from a PDF
+    r = client.patch(f"/translate/jobs/{jid}", json={"out": "txt"})
+    assert r.status_code == 200 and r.json["job"]["result_ext"]                            # the old one is still there
+    _wait(client, jid)
+    now = client.get(f"/translate/jobs/{jid}/result").data
+    assert was.startswith(b"%PDF") and not now.startswith(b"%PDF")
 
 
 def test_a_scan_is_never_called_translated(client):
@@ -447,3 +478,18 @@ def test_a_joined_form_can_still_be_filled_in(tmp_path):
     data, _ = projects.assemble(store, jid, "soffice")
     made = pikepdf.open(io.BytesIO(data))
     assert [str(f.T) for f in made.Root.AcroForm.Fields] == ["full_name"]
+
+
+def test_a_date_or_a_sum_left_in_english_is_written_in_hebrew():
+    from assistant.features.translate import languages
+    from assistant.features.translate.languages.dates import settle
+    he, en = languages.get("he"), languages.get("en")
+    for left, right in (("נחתם ב-3 June 2024 בין", "נחתם ב-3 ביוני 2024 בין"),
+                        ("ל-December 31, 1974--", "ל-31 בדצמבר 1974--"),
+                        ("עדכון June 2025", "עדכון יוני 2025"),
+                        ("4,200 NIS לחודש", '4,200 ש"ח לחודש'),
+                        ("סך NIS 4,200.50.", 'סך 4,200.50 ש"ח.')):
+        assert settle(left, en, he) == right
+    for same in ("גברת May הגיעה", "November 1–3, 1973", "ארגון NIS"):     # a name, a range, another NIS
+        assert settle(same, en, he) == same
+    assert settle("signed on 3 June 2024", he, en) == "signed on 3 June 2024"

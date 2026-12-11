@@ -407,6 +407,11 @@ class Installer:
                 print(f"   Could not download {url.rsplit('/', 1)[-1]} ({type(e).__name__}); "
                       "photo places stay unknown until the installer runs again.")
 
+    def scan_data(self) -> None:
+        """What the Translate tab reads scanned pages with. Never fatal."""
+        self.say("The files for reading scanned documents")
+        self.run([self.venv_python(), "-m", "assistant.features.translate.ocr"], cwd=self.repo, check=False)
+
     def model_names(self) -> list[str]:
         """What config.yaml names (the engine's model, its verifier, and the
         label embedder) — read through the venv, which has the YAML parser."""
@@ -630,6 +635,7 @@ class Installer:
         if not self.a.no_model:
             self.models()
             self.photo_data()
+            self.scan_data()
         if not self.a.no_apps:
             self.choose_icons()
             self.apps(role, with_jude)

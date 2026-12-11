@@ -92,6 +92,8 @@ def update_pc(r: Run) -> None:
         if "pyproject.toml" in changed:
             r.sh([REPO / ".venv/bin/python", "-m", "pip", "install", "-q", "-e", ".[nlp]"],
                  cwd=REPO)
+    # new data files come with new code; already there, this does nothing
+    r.sh([REPO / ".venv/bin/python", "-m", "assistant.features.translate.ocr"], cwd=REPO)
     for svc in SERVICES:
         active = r.sh(["systemctl", "--user", "is-active", svc]).stdout.strip()
         if active == "active" or r.dry:

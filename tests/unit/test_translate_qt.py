@@ -9,10 +9,10 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtGui import QColor, QImage  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QPlainTextEdit  # noqa: E402
 
 from assistant.calendar_ui.translate_view import TranslateView  # noqa: E402
 
@@ -36,9 +36,9 @@ class FakeClient:
     def __init__(self):
         self.calls = []
         self.job = {"id": "j1", "name": "plan.docx", "status": "done", "done": 2, "total": 2,
-                    "src": "en", "tgt": "he", "result_ext": "docx", "flagged": [], "notes": [],
+                    "src": "en", "tgt": "he", "fmt": "docx", "result_ext": "docx", "flagged": [], "notes": [],
                     "error": "", "updated": 1.0,
-                    "style": {"fonts": {"en": "times", "he": "david"}, "size": 1.0}}
+                    "style": {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep"}}
         self.segs = [{"i": 0, "source": "Weekly plan", "target": "תוכנית שבועית",
                       "problems": [], "edited": False},
                      {"i": 1, "source": "See you at 10", "target": "נתראה ב-10",
@@ -64,7 +64,8 @@ class FakeClient:
 
     def upload(self, path, look=None):
         self.calls.append(("upload", os.path.basename(path)))
-        self.docs = [{"id": 0, "name": os.path.basename(path), "fmt": "pdf", "pages": None, "count": 3, "error": ""}]
+        self.docs = [{"id": 0, "name": os.path.basename(path), "fmt": path.rsplit(".", 1)[1],
+                      "pages": None, "count": 3, "error": ""}]
         return self._draft(status="draft", name=os.path.basename(path))
 
     def add_part(self, jid, path):
@@ -90,11 +91,11 @@ class FakeClient:
     def start(self, jid, src, tgt, out, look, join=True):
         self.calls.append(("start", src, tgt, out, join))
         self.look = look
-        return [self._draft(status="done")]
+        return [self._draft(status="done", out_fmt=out, style=look)]
 
     def restyle(self, jid, look):
         self.calls.append(("restyle", jid, look))
-        self.job = dict(self.job, style=look, updated=2.0)
+        self.job = dict(self.job, style={k: v for k, v in look.items() if k != "out"}, out_fmt=look["out"], updated=2.0)
         return self.job
 
     def segments(self, jid):
@@ -225,6 +226,12 @@ def test_zooming_moves_both_pages_together_and_asks_for_a_sharper_one(qapp):
     assert abs(other.value() / other.maximum() - 1) < 0.02     # the other page follows
     QTest.mouseDClick(v.dst_img.area.viewport(), Qt.MouseButton.LeftButton)
     assert v.zoom_label.text() == "Fit" and abs(v.src_img.pixmap().width() - fitted) < 3
+    qapp.processEvents()
+    at = v.dst_img.area.viewport().rect().center() + QPoint(20, -60)
+    (x, y), _ = v.dst_img.under(at)
+    QTest.mouseDClick(v.dst_img.area.viewport(), Qt.MouseButton.LeftButton, pos=at)
+    (x2, y2), _ = v.dst_img.under(at)
+    assert abs(x - x2) < 0.02 and abs(y - y2) < 0.02           # what was clicked stays under the pointer
 
 
 def test_text_mode_translates_and_lays_hebrew_out_right_to_left(qapp):
@@ -286,8 +293,77 @@ def test_correcting_a_sentence_sends_it(qapp, tmp_path):
     v._current = "j1"
     v.reload()
     _settle(qapp, lambda: v.table.rowCount() == 2)
-    v.table.item(1, 1).setText("נתראה בעשר")                   # what committing an edit does
-    _settle(qapp, lambda: ("edit", 1, "נתראה בעשר") in fake.calls)
+    cell = v.table.visualItemRect(v.table.item(1, 1)).center()
+    QTest.mouseClick(v.table.viewport(), Qt.MouseButton.LeftButton, pos=cell)
+    QTest.mouseDClick(v.table.viewport(), Qt.MouseButton.LeftButton, pos=cell)
+    box = v.table.viewport().findChild(QPlainTextEdit, "translateCell")
+    assert box is not None and box.height() >= 3 * box.fontMetrics().lineSpacing()       # room for the whole sentence
+    QTest.keyClicks(box, "See you at ten")
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    _settle(qapp, lambda: ("edit", 1, "See you at ten") in fake.calls)
+
+
+def test_choosing_the_pages_again_keeps_the_translation_until_translate(qapp):
+    """One click on Change pages threw a finished translation away."""
+    fake = FakeClient()
+    fake.docs = [{"id": 0, "name": "a.pdf", "fmt": "pdf", "pages": None, "count": 3, "error": ""},
+                 {"id": 1, "name": "b.pdf", "fmt": "pdf", "pages": None, "count": 2, "error": ""}]
+    fake._draft()
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.pages_btn.isVisible() and v.pages_btn.isEnabled())
+    QTest.mouseClick(v.pages_btn, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: len(v.draft.cards) == 2 and v.draft.isVisible())
+    QTest.mouseClick(v.draft.cards[0].down, Qt.MouseButton.LeftButton)
+    assert [c.part["id"] for c in v.draft.cards] == [1, 0]
+    assert not any(c[0] == "arrange" for c in fake.calls) and fake.job["status"] == "done"
+    QTest.mouseClick(v.draft.back_btn, Qt.MouseButton.LeftButton)
+    assert v.detail.currentIndex() == 1 and v.save_btn.isEnabled()
+    QTest.mouseClick(v.pages_btn, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: len(v.draft.cards) == 2 and v.draft.go.isEnabled())
+    _click_page(v.draft.cards[0], 0)
+    QTest.mouseClick(v.draft.go, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: any(c[0] == "start" for c in fake.calls))
+    assert ("arrange", [{"id": 0, "pages": [1, 2]}, {"id": 1, "pages": None}]) in fake.calls
+
+
+def test_only_what_a_file_can_come_back_as_is_offered(qapp, tmp_path):
+    """Word was offered for a PDF, and Translate then did nothing."""
+    fake = FakeClient()
+    v = _open(fake)
+    v.output.setCurrentIndex(v.output.findData("docx"))
+    v.drop.dropped.emit([str(tmp_path / "a.pdf")])
+    _settle(qapp, lambda: len(v.draft.cards) == 1)
+    assert [v.output.itemData(i) for i in range(v.output.count())] == ["same", "txt"]
+    assert "cannot come back as Word" in v.status.text()
+
+
+def test_a_finished_file_stays_while_it_is_made_again(qapp):
+    fake = FakeClient()
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.dst_img._pm is not None and v.table.rowCount() == 2)
+    fake.job = dict(fake.job, status="queued")
+    v.reload()
+    _settle(qapp, lambda: "the new one is being made" in v.status.text())
+    assert v.save_btn.isEnabled() and v.dst_img._pm is not None and v.table.rowCount() == 2
+    v._say("Saved it.")                                        # news is not wiped by the next look at the jobs
+    v._jobs_done([fake.job], None)
+    assert v.status.text() == "Saved it."
+
+
+def test_the_longer_side_decides_how_many_pages_there_are(qapp):
+    """A one-page Word file came back as a two-page PDF whose second page could
+    not be reached."""
+    fake = FakeClient()
+    fake.page = lambda jid, n, side, width=700: (_png(), 1 if side == "source" else 2)
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.next_btn.isEnabled())
+    assert v.page_label.text() == "Page 1 of 2"
 
 
 def test_switching_to_another_job_never_leaves_its_sentences_editable(qapp):
@@ -313,7 +389,7 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     v = TranslateView(client=fake)
     v.resize(1100, 700)
     v.show()
-    assert v._look() == {"fonts": {"en": "times", "he": "david"}, "size": 1.0}     # the defaults
+    assert v._look() == {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep"}     # the defaults
     doc = tmp_path / "plan.docx"
     doc.write_bytes(b"PK")
     v.drop.dropped.emit([str(doc)])
@@ -324,11 +400,18 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     v.size.setCurrentIndex(v.size.findData(1.25))
     assert v.look_btn.isVisible()                             # the document on show has another look
     QTest.mouseClick(v.look_btn, Qt.MouseButton.LeftButton)
-    _settle(qapp, lambda: ("restyle", "j1", {"fonts": {"en": "times", "he": "arial"}, "size": 1.25}) in fake.calls)
+    look = {"fonts": {"en": "times", "he": "arial"}, "size": 1.25, "signatures": "keep", "out": "same"}
+    _settle(qapp, lambda: ("restyle", "j1", look) in fake.calls)
+    _settle(qapp, lambda: not v.look_btn.isVisible())
+    v.signatures.setCurrentIndex(v.signatures.findData("remove"))
+    assert v.look_btn.isVisible()                             # so is taking its signatures out
+    QTest.mouseClick(v.look_btn, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: ("restyle", "j1", {**look, "signatures": "remove"}) in fake.calls)
     _settle(qapp, lambda: not v.look_btn.isVisible())
     assert TranslateView(client=fake)._look()["fonts"]["he"] == "arial"               # remembered
     v.font_boxes["he"].setCurrentIndex(0)
     v.size.setCurrentIndex(v.size.findData(1.0))
+    v.signatures.setCurrentIndex(0)
     QTest.mouseClick(v.mode_text, Qt.MouseButton.LeftButton)
     assert not v.look.isVisible()                             # a pasted text has no font
 

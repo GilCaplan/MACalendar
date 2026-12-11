@@ -1,0 +1,360 @@
+"""Scanned pages, signatures, and text that needs no translation.
+
+The reader itself (Tesseract) is not needed here: the page is drawn from
+invented text, turned into a picture, and a stand-in reader answers with the
+words that were drawn. How well the real one reads is measured, not tested."""
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+
+import pytest
+
+pdfium = pytest.importorskip("pypdfium2")
+pytest.importorskip("pikepdf")
+pytest.importorskip("cv2")
+fpdf = pytest.importorskip("fpdf")
+
+import numpy as np  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
+
+from assistant.features.translate import languages, ocr, signatures  # noqa: E402
+from assistant.features.translate.chain import translate_document  # noqa: E402
+from assistant.features.translate.formats import pdf, scan  # noqa: E402
+from assistant.features.translate.style import Style  # noqa: E402
+from assistant.features.translate.translators import Pseudo  # noqa: E402
+
+if not pdf._font_path("sans", ""):
+    pytest.skip("no Liberation fonts on this machine", allow_module_level=True)
+
+W, H = 400, 300
+LATIN = re.compile("[A-Za-z]")
+
+
+def _page(draw) -> bytes:
+    d = fpdf.FPDF(unit="pt", format=(W, H))
+    d.set_auto_page_break(False)
+    d.add_page()
+    d.add_font("S", fname=pdf._font_path("sans", ""))
+    d.add_font("S", "B", fname=pdf._font_path("sans", "B"))
+    d.set_font("S", size=12)
+    draw(d)
+    return bytes(d.output())
+
+
+def _letter(d):
+    d.text(40, 60, "The office is open every morning.")
+    d.text(40, 120, "Please bring the signed form with you.")
+    d.set_fill_color(200, 30, 30)
+    d.ellipse(330, 20, 40, 40, style="F")
+
+
+def _scribble(im: Image.Image) -> Image.Image:
+    g = ImageDraw.Draw(im)
+    pts = [(10 + 4 * i, 40 + 28 * np.sin(i * 0.9) * np.cos(i * 0.13)) for i in range(50)]
+    g.line([(x, float(y)) for x, y in pts], fill=(10, 20, 120), width=3)
+    return im
+
+
+def _as_picture(data: bytes, dpi: int = 200, hidden: bool = False) -> bytes:
+    pil = pdfium.PdfDocument(data)[0].render(scale=dpi / 72).to_pil().convert("RGB")
+    d = fpdf.FPDF(unit="pt", format=(W, H))
+    d.add_page()
+    d.image(pil, 0, 0, w=W, h=H)
+    if hidden:                                # what a scanner's own reading adds
+        d.set_font("helvetica", size=12)
+        with d.local_context(text_mode=3):
+            d.text(40, 60, "The offlce is open every moming.")
+    return bytes(d.output())
+
+
+@pytest.fixture
+def reader(monkeypatch):
+    """Answers with the words of the page it is told was scanned."""
+    page = {}
+
+    def read(image, codes, dpi=300, one_line=False, only=""):
+        if one_line:
+            return []
+        doc = pdfium.PdfDocument(page["data"])
+        k, out = image.width / W, []
+        chars = [c for c in pdf.read_chars(doc[0]) if c]
+        for n, ln in enumerate(pdf.group_lines(chars)):
+            for text, box in zip(pdf._text(ln).split(), pdf._word_boxes(ln)[::-1 if pdf._is_rtl(ln) else 1]):
+                px = (box[0] * k, (H - box[3]) * k, box[2] * k, (H - box[1]) * k)
+                step = (px[2] - px[0]) / len(text)
+                out.append(ocr.Word(text, px, page.get("sure", 95), n, (H - ln.chars[0].y) * k,
+                                    [(c, (px[0] + i * step, px[1], px[0] + (i + 1) * step, px[3]))
+                                     for i, c in enumerate(text)]))
+        return out
+    monkeypatch.setattr(ocr, "read", read)
+    monkeypatch.setattr(ocr, "missing", lambda codes: page.get("missing", ""))
+    scan._look.cache_clear()
+    return page
+
+
+def _text(data: bytes) -> str:
+    return pdfium.PdfDocument(data)[0].get_textpage().get_text_range()
+
+
+def _ink(data: bytes, box) -> float:
+    a = np.array(pdfium.PdfDocument(data)[0].render(scale=2).to_pil().convert("L"))
+    x0, y0, x1, y1 = (int(v * 2) for v in box)           # from the top
+    return float((a[y0:y1, x0:x1] < 120).mean())
+
+
+def _under(data: bytes, box) -> float:
+    """The ink of the page's picture, under the translation."""
+    import pikepdf
+    with pikepdf.open(io.BytesIO(data)) as p:
+        a = np.array(Image.open(io.BytesIO(scan.page_picture(p.pages[0]))).convert("L"))
+    x0, y0, x1, y1 = (int(v * a.shape[1] / W) for v in box)
+    return float((a[y0:y1, x0:x1] < 120).mean())
+
+
+def test_a_scan_is_read_and_its_words_replaced_on_the_page(reader):
+    reader["data"] = _page(_letter)
+    res = translate_document(_as_picture(reader["data"]), Pseudo(), src="en", tgt="he")
+    assert res.segments == 2 and not res.notes, res.notes
+    assert not LATIN.search(_text(res.data)) and languages.RTL.search(_text(res.data))
+    assert _ink(_as_picture(reader["data"]), (40, 45, 120, 65)) > 0.05
+    assert _under(res.data, (40, 45, 120, 65)) < 0.002               # the old words are off the picture,
+    assert _ink(res.data, (335, 25, 365, 55)) > 0.9                  # what is no text is still on it
+
+
+def test_a_scanners_hidden_text_does_not_count_as_text(reader):
+    """The picture is what is seen: with only the hidden layer translated, the
+    original's ink stayed in full view under the translation."""
+    reader["data"] = _page(_letter)
+    data = _as_picture(reader["data"], hidden=True)
+    assert "offlce" in _text(data)
+    res = translate_document(data, Pseudo(), src="en", tgt="he")
+    assert "offlce" not in _text(res.data) and _under(res.data, (40, 45, 120, 65)) < 0.002
+
+
+def test_what_is_read_with_doubt_is_left_as_it_is_and_said(reader):
+    reader["data"], reader["sure"] = _page(_letter), 40
+    doc = pdf.PdfDoc(_as_picture(reader["data"]))
+    assert doc.segments == [] and "too unclear to read" in doc.notes[0]
+
+
+def test_without_the_reader_the_reason_is_given(reader):
+    reader["data"], reader["missing"] = _page(_letter), "the reading file for heb is not installed"
+    res = translate_document(_as_picture(reader["data"]), Pseudo(), src="en", tgt="he")
+    assert res.segments == 0 and "heb is not installed" in res.notes[0]
+
+
+def test_a_tilted_scan_is_set_straight():
+    words = [ocr.Word("word", (x, 100, x + 60, 120), 95, n, 120 + 100 * n + x * 0.0175)
+             for n in range(4) for x in range(100, 1500, 100)]
+    assert scan.tilt(words) == pytest.approx(1.0, abs=0.05)
+
+
+def test_lines_boxes_and_bars_are_told_from_letters():
+    im = Image.new("L", (1200, 800), 245)
+    g = ImageDraw.Draw(im)
+    g.line((100, 200, 900, 200), fill=0, width=4)
+    g.rectangle((100, 300, 140, 340), outline=0, width=4)
+    g.rectangle((100, 400, 400, 450), fill=0)
+    g.text((130, 415), "White on black", fill=255)
+    lines, ticks, bars = scan._rules(np.array(im), 300 / 72)
+    assert [round(v, -1) for v in lines[0]] == [100, 200, 900, 200] and len(lines) == 1
+    assert len(ticks) == 1 and len(bars) == 1
+    assert scan._lit(np.array(im), bars)[445, 120] == 255
+
+
+def test_a_line_keeps_its_doubtful_middle_and_loses_its_odd_ends():
+    """Left out, a word in the middle stood in English inside the Hebrew; a
+    speck of a logo at the line's end is no word."""
+    def w(text, x, sure):
+        return ocr.Word(text, (x, 100, x + 20 * len(text), 130), sure, 0, 130,
+                        [(c, (x + 20 * i, 105, x + 20 * i + 18, 130)) for i, c in enumerate(text)])
+    kept, _ = scan._believed([w("xq", 20, 20), w("See", 100, 95), w("www.example.org", 200, 36),
+                              w("for", 600, 95), w("instructions", 700, 95), w("~", 1000, 10)], 300 / 72)
+    assert [k.text for k in kept] == ["See", "www.example.org", "for", "instructions"]
+
+
+@pytest.mark.parametrize("word, seen", [("שלום", "םולש"), ("ה-100", "100-ה"), ("2.18.0003", "2.18.0003"),
+                                        ("word", "word")])
+def test_a_words_letters_as_they_stand_on_the_page(word, seen):
+    assert scan._as_seen(word) == seen
+
+
+def test_a_year_whose_gershayim_were_read_as_letters():
+    def read(text):
+        for wrong, right in languages.get("he").misread:
+            text = re.sub(wrong, right, text)
+        return text
+    assert read("תשעייט") == 'תשע"ט' and read("התשמייא") == 'התשמ"א' and read("קי\\") == "קיץ"
+    assert read("תשומת") == "תשומת" and read("עניים") == "עניים"
+
+
+# ---------------------------------------------------------- already translated
+
+def test_text_already_in_the_target_language_is_not_touched():
+    """A form in two languages: its Hebrew half went through as it was but was
+    set again, in another font, a little off its place."""
+    hebrew = "המשרד פתוח בכל בוקר"
+
+    def draw(d):
+        d.text(40, 60, "The office is open every morning.")
+        d.set_font("S", size=13)
+        d.set_text_shaping(True, direction="rtl")
+        d.text(220, 160, hebrew)
+    data = _page(draw)
+    res = translate_document(data, Pseudo(), src="en", tgt="he")
+
+    def spots(b):
+        return [(c.c, round(c.x), round(c.y), c.font) for c in pdf.read_chars(pdfium.PdfDocument(b)[0])
+                if c and abs(c.y - (H - 160)) < 2 and c.c.strip()]
+    assert spots(data) and spots(res.data) == spots(data)
+
+
+# ---------------------------------------------------------------- signatures
+
+def _signed(d):
+    _letter(d)
+    d.text(40, 180, "Signature:")
+    d.image(_scribble(Image.new("RGB", (220, 80), "white")), 40, 190, w=110)
+
+
+BOX = (45, 192, 140, 228)
+
+
+class Eye(Pseudo):
+    def __init__(self, yes: bool = True):
+        super().__init__()
+        self.seen, self.yes = [], yes
+        self.eye = lambda pil: self.seen.append(pil.size) or self.yes
+
+
+@pytest.mark.parametrize("scanned", [False, True])
+def test_a_signature_is_kept_unless_asked(reader, scanned):
+    reader["data"] = data = _page(_signed)
+    data = _as_picture(data) if scanned else data
+    kept = translate_document(data, Eye(), src="en", tgt="he", style=Style.chosen())
+    assert _ink(kept.data, BOX) > 0.02
+    gone = translate_document(data, Eye(), src="en", tgt="he", style=Style.chosen(signatures="remove"))
+    assert _ink(gone.data, BOX) < 0.002 and "1 signature was removed" in gone.notes
+    assert _ink(gone.data, (335, 25, 365, 55)) > 0.9
+
+
+def test_what_is_no_signature_stays(reader):
+    res = translate_document(_page(_signed), eye := Eye(False), src="en", tgt="he",
+                             style=Style.chosen(signatures="remove"))
+    assert eye.seen and _ink(res.data, BOX) > 0.02 and "no signature was found to remove" in res.notes
+
+
+def test_without_a_model_the_word_beside_it_decides(reader):
+    res = translate_document(_page(_signed), Pseudo(), src="en", tgt="he", style=Style.chosen(signatures="remove"))
+    assert _ink(res.data, BOX) < 0.002
+
+
+def test_a_signature_in_a_word_file_leaves_an_empty_picture_of_its_size():
+    pic, out = io.BytesIO(), io.BytesIO()
+    _scribble(Image.new("RGB", (220, 80), "white")).save(pic, "PNG")
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("word/document.xml", "<w/>")
+        z.writestr("word/media/image1.png", pic.getvalue())
+    data, n = signatures.clean_office(out.getvalue(), lambda pil: True)
+    im = Image.open(io.BytesIO(zipfile.ZipFile(io.BytesIO(data)).read("word/media/image1.png")))
+    assert n == 1 and im.size == (220, 80) and im.convert("RGBA").getchannel("A").getextrema() == (0, 0)
+    assert signatures.clean_office(out.getvalue(), lambda pil: False) == (out.getvalue(), 0)
+
+
+def test_the_choice_is_one_of_two():
+    with pytest.raises(ValueError, match="keep or remove"):
+        Style.chosen(signatures="blur")
+    assert Style.load(Style.chosen(signatures="remove").dump()).signatures == "remove"
+
+
+def test_a_picture_behind_a_word_does_not_cut_it_in_two():
+    """The edge of a signature's picture ran through "Director": "Direct", "or"."""
+    def draw(d):
+        d.image(_scribble(Image.new("RGB", (220, 80), "white")), 40, 190, w=74)
+        d.text(40, 205, "Dana Example, Director")
+    assert pdf.PdfDoc(_page(draw)).segments == ["Dana Example, Director"]
+
+
+def test_a_reading_file_that_is_not_the_pinned_one_is_not_kept(tmp_path, monkeypatch):
+    import urllib.request
+    monkeypatch.setenv("MACALENDAR_OCR_DATA", str(tmp_path))
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"something else"))
+    said = []
+    assert ocr.fetch(said.append) is False
+    assert not list(tmp_path.iterdir()) and "pinned hash" in said[0]
+
+
+def _wide(text: str) -> float:
+    return sum(0.39 if c == "." else 0.66 if c == "1" else 0.78 for c in text) - 0.1
+
+
+def test_a_pages_numbering_is_settled_as_a_whole():
+    """"1.1." was read as "1." and a first "1." as "3": line by line, that one
+    mistake made the whole page 3.1, 3.2, 3.3."""
+    read = [({(3,): 0.83, (1,): 0.4}, "1."), ({(1,): 0.9}, "1.1."), ({(2,): 0.9}, "1.2."), ({(1, 3): 0.6}, "1.3."),
+            ({(1, 4): 0.8}, "1.4."), ({(1, 4, 1): 0.7}, "1.4.1."), ({(5,): 0.8}, "1.5."), ({(2,): 0.9}, "2.")]
+    got = scan._in_order([(seen, _wide(true)) for seen, true in read])
+    assert got == [(1,), (1, 1), (1, 2), (1, 3), (1, 4), (1, 4, 1), (1, 5), (2,)]
+
+
+def test_a_clear_number_is_not_overruled_by_the_order():
+    """A form's second list starts at 1 again, and lists skip numbers."""
+    read = [((n,), f"{n}.") for n in (1, 2, 4, 5, 1, 2)]
+    assert scan._in_order([({n: 0.92}, _wide(t)) for n, t in read]) == [n for n, _ in read]
+
+
+def _line(text: str, x0: float, y: float, size: float = 10, width: float | None = None) -> pdf.Line:
+    """A line of type at (x0, y), Hebrew given as it is read."""
+    rtl = languages.RTL.search(text)
+    seen = scan._as_seen(text, bool(rtl)) if rtl else text
+    step = (width or 0.5 * size * len(text)) / len(seen)
+    return pdf.Line([pdf.Char(c, (x0 + i * step, y - 0.2 * size, x0 + (i + 1) * step, y + 0.6 * size), x0 + i * step, y,
+                              size, "f", False, False, (0, 0, 0)) for i, c in enumerate(seen)])
+
+
+def test_a_numbered_item_over_a_shorter_line_is_not_a_centred_title():
+    item = [_line("3.7. Papers that show the change of the details", 50, 200, width=300),
+            _line("such as a birth certificate and a passport", 90, 186, width=220)]
+    title = [_line("The papers that show the change of the details", 50, 200, width=300),
+             _line("such as a birth certificate and a passport", 90, 186, width=220)]
+    for lines, want in ((item, "L"), (title, "C")):
+        bk = pdf.Block(0, lines)
+        pdf._describe(bk)
+        assert bk.align == want
+
+
+def test_the_last_choice_of_a_row_does_not_run_into_the_sentence_under_it():
+    row = [_line("Company", 50, 200), _line("Society", 150, 200), _line("Partnership", 250, 200, width=60)]
+    under = _line("Enter the kind of company here in full words", 50, 188, width=230)
+    assert len(pdf.group_blocks([*row, under], 0)) == 4
+
+
+def test_a_word_or_two_takes_the_size_of_the_page_and_a_heading_keeps_its_own():
+    sizes = {1: 12.5, 2: 12.4, 3: 12.6, 4: 15.5, 5: 15.5, 6: 18.0}
+    assert scan._even(sizes, {4}) == {1: 12.5, 2: 12.5, 3: 12.5, 4: 12.5, 5: 15.5, 6: 18.0}
+
+
+def test_the_stop_of_a_number_stands_on_its_left_in_a_line_read_from_the_right():
+    assert scan._as_seen("1.2.", True) == ".1.2"
+    assert scan._as_seen("1.2.", False) == "1.2."
+
+
+def test_a_name_under_a_signature_line_stays_under_it_and_a_title_in_the_middle():
+    def draw(d):
+        d.set_font("S", "B", 14)
+        d.text(136, 40, "House Agreement")
+        d.set_font("S", size=12)
+        d.text(40, 80, "This is what the two sides agreed on, and they sign it here.")
+        for x, who in ((40, "The owner"), (240, "The other side")):
+            d.line(x, 200, x + 120, 200)
+            d.text(x, 214, who)
+    out = translate_document(_page(draw), Pseudo(), src="en", tgt="he").data
+    page = pdfium.PdfDocument(out)[0]
+    tp = page.get_textpage()
+    boxes = [tp.get_rect(i) for i in range(tp.count_rects())]
+    names = [b for b in boxes if b[3] < H - 198]
+    assert names and all(38 <= b[0] and b[2] <= 162 or 238 <= b[0] and b[2] <= 362 for b in names)
+    title = [b for b in boxes if b[1] > H - 48]
+    assert abs(min(b[0] for b in title) + max(b[2] for b in title) - 391) < 10      # the middle of the text

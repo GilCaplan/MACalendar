@@ -35,8 +35,10 @@ import statistics
 import threading
 from dataclasses import dataclass, field, replace
 
-from assistant.features.translate import languages, markup
+from assistant.features.translate import languages, markup, signatures
 from assistant.features.translate.errors import TranslateError
+from assistant.features.translate.formats import scan as scans
+from assistant.features.translate.formats.scan import MIRROR
 from assistant.features.translate.languages import RTL, item_letters, reads_rtl
 from assistant.features.translate.lists import split_letter
 from assistant.features.translate.style import FONTS, HERE, ORIGINAL, ORIGINAL_FONT, Style
@@ -100,6 +102,7 @@ class Block:
     align: str = "L"           # L R C J, as read from the line edges
     spans: dict = field(default_factory=dict)       # n -> style "B" | "I" | "BI"
     marker: object = None                           # the Line of its bullet or list letter
+    anchor: tuple | None = None                     # (left, right) of the line it is the caption of
 
 
 def _union(boxes):
@@ -180,6 +183,24 @@ def visible(page) -> tuple[float, float, float, float]:
     if abs(x1 - x0 - w) > 1 or abs(y1 - y0 - h) > 1:
         return 0.0, 0.0, w, h
     return x0, y0, x1, y1
+
+
+def read_pictures(page) -> list[tuple]:
+    """The pictures on a page, but not one that fills it (a background)."""
+    import pypdfium2.raw as raw
+    x0, y0, x1, y1 = visible(page)
+    out = []
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=4):
+        b = obj.get_bounds()
+        if 4 < b[2] - b[0] < 0.7 * (x1 - x0) and 4 < b[3] - b[1] < 0.7 * (y1 - y0):
+            out.append(tuple(b))
+    return out
+
+
+def _over(a: tuple, b: tuple) -> float:
+    """How much of box `b` lies in box `a`."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    return max(0, w) * max(0, h) / max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))
 
 
 def read_rules(page) -> list[tuple]:
@@ -601,9 +622,11 @@ def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
         cur, last = [], None
         for c in ln.chars:                             # left to right, as drawn
             ink = bool(c.c.strip())
-            cut = bool(last and ink and any(last.box[2] - 1 <= x <= c.box[0] + 1 for x in xs))
+            # between words only: a picture's edge behind a word does not cut it
+            cut = bool(last and ink and c.box[0] - last.box[2] > 0.1 * size
+                       and any(last.box[2] - 1 <= x <= c.box[0] + 1 for x in xs))
             if last and ink and not cut:               # a symbol starts its item on the reading side
-                cut = bool(SYMBOL.match(last.c if r else c.c))
+                cut = bool(SYMBOL.match(last.c if r else c.c)) or _other_ground(last, c)
             if cut:
                 out.append(Line(cur))
                 cur = []
@@ -611,6 +634,13 @@ def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
             last = c if ink else last
         out.append(Line(cur))
     return [ln for ln in out if any(c.c.strip() for c in ln.chars)]
+
+
+def _other_ground(a: Char, b: Char) -> bool:
+    """White letters beside black ones: a label on a dark bar, then its heading
+    on the paper. As one piece it was drawn in one colour, half of it unseen."""
+    light = [min(c.color) > 200 for c in (a, b)]
+    return light[0] != light[1] and abs(sum(a.color) - sum(b.color)) > 450
 
 
 def peel(ln: Line) -> tuple[Line | None, Line]:
@@ -690,6 +720,12 @@ def take_markers(lines: list[Line], rules: list[tuple] = ()) -> tuple[list[Line]
     return out, marks
 
 
+def _before(a: tuple, b: tuple, rtl: bool) -> bool:
+    """Does `a` stand earlier on the same line as `b`? A line that also runs
+    under `a` goes on from neither: a form's row of choices, then a sentence."""
+    return min(a[3], b[3]) - max(a[1], b[1]) > 0.5 * (b[3] - b[1]) and (a[0] >= b[2] if rtl else a[2] <= b[0])
+
+
 def group_blocks(lines: list[Line], page_no: int, marks: dict[int, Line] | None = None,
                  rules: list[tuple] = ()) -> list[Block]:
     """Lines -> paragraphs. A line joins the block whose LAST line is right
@@ -701,13 +737,15 @@ def group_blocks(lines: list[Line], page_no: int, marks: dict[int, Line] | None 
     for ln in lines:
         size, lb = _size(ln), ln.box
         home = None
+        row = [(o.box, _is_rtl(o)) for o in lines if 0 < o.box[1] - lb[1] < 3 * size and re.search(r"[^\W\d_]{2}", _text(o))]
         for bk in reversed(blocks[-40:]):
             prev = bk.lines[-1]
             pb, psize = prev.box, _size(prev)
             gap = pb[1] - lb[3]                      # space between prev bottom and this top
             overlap = min(pb[2], lb[2]) - max(pb[0], lb[0])
             if abs(size - psize) <= 0.15 * psize and -0.3 * size <= gap <= 1.0 * size \
-                    and overlap > 0.3 * min(pb[2] - pb[0], lb[2] - lb[0]) and not _walled(rules, pb, lb):
+                    and overlap > 0.3 * min(pb[2] - pb[0], lb[2] - lb[0]) and not _walled(rules, pb, lb) \
+                    and not any(_before(b, pb, r) and min(b[2], lb[2]) - max(b[0], lb[0]) > size for b, r in row):
                 home = bk
                 break
         if home is not None and id(ln) not in marks \
@@ -742,8 +780,9 @@ def _describe(bk: Block) -> None:
     mids = [(a + b) / 2 for a, b in zip(lefts, rights)]
     if len(bk.lines) > 2 and l_even and r_even:
         bk.align = "J"
-    elif len(bk.lines) > 1 and max(mids) - min(mids) < tol and not l_even and not r_even:
-        bk.align = "C"
+    elif len(bk.lines) > 1 and max(mids) - min(mids) < tol and not l_even and not r_even \
+            and not (NUMBERED.match(first := _text(bk.lines[0])) or LIST_MARK.match(first)):
+        bk.align = "C"                               # (an item under its hanging number only looks centred)
     elif r_even and not l_even:
         bk.align = "R"
     else:
@@ -752,7 +791,6 @@ def _describe(bk: Block) -> None:
         bk.align = "R"                               # one such line: assume it hugs the right
 
 
-MIRROR = str.maketrans("()[]{}<>", ")(][}{><")
 LTR_RUN = re.compile(rf"(?!{RTL.pattern})[^\W_]")          # digits and the letters of a left-to-right word
 
 
@@ -952,6 +990,94 @@ def _filter(pdf, holder, ctm0, boxes, unders, depth):
     return out, dropped
 
 
+_PATH = {"m", "l", "c", "v", "y", "h", "re"}
+_PAINT = {"S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n"}
+
+
+def has_drawings(pdf, pno: int) -> bool:
+    """Anything on the page that is not text: pictures, strokes, notes, fields."""
+    import pikepdf
+    page = pdf.pages[pno]
+    if page.obj.get("/Annots"):
+        return True
+    res = page.obj.get("/Resources") or page.resources
+    if res.get("/XObject"):
+        return True
+    return any(str(op) in ("c", "v", "y", "BI", "INLINE IMAGE") for _, op in pikepdf.parse_content_stream(page))
+
+
+def drop_drawn(pdf, pno: int, boxes: list[tuple]) -> int:
+    """Drop the pictures, pen strokes and notes standing in `boxes` (page
+    space), and every signature field; how many places were cleared."""
+    import pikepdf
+    page = pdf.pages[pno]
+
+    def within(b) -> int | None:
+        for i, q in enumerate(boxes):
+            w, h = min(b[2], q[2] + 4) - max(b[0], q[0] - 4), min(b[3], q[3] + 4) - max(b[1], q[1] - 4)
+            if w >= 0 and h >= 0 and w * h >= 0.6 * max(1e-6, (b[2] - b[0]) * (b[3] - b[1])) \
+                    and w >= 0.6 * (b[2] - b[0]) and h >= 0.6 * (b[3] - b[1]):
+                return i
+        return None
+
+    done: set = set()
+    annots = page.obj.get("/Annots")
+    if annots is not None:
+        keep = []
+        for a in annots:
+            r = [float(v) for v in a.get("/Rect", [0, 0, 0, 0])]
+            box = (min(r[0], r[2]), min(r[1], r[3]), max(r[0], r[2]), max(r[1], r[3]))
+            at = within(box)
+            if a.get("/FT") == "/Sig" or at is not None and a.get("/Subtype") != "/Link":
+                done.add(at if at is not None else f"field{len(done)}")
+            else:
+                keep.append(a)
+        if len(keep) < len(annots):
+            page.obj["/Annots"] = pikepdf.Array(keep)
+    if not boxes:
+        return len(done)
+    xobjects = (page.obj.get("/Resources") or page.resources).get("/XObject") or {}
+    ctm, stack, out, path, pts = (1, 0, 0, 1, 0, 0), [], [], [], []
+    for operands, op in pikepdf.parse_content_stream(page):
+        o, at = str(op), None
+        if o == "q":
+            stack.append(ctm)
+        elif o == "Q":
+            ctm = stack.pop() if stack else (1, 0, 0, 1, 0, 0)
+        elif o == "cm":
+            ctm = _mul(tuple(float(v) for v in operands), ctm)
+        elif o in _PATH:
+            v = [float(x) for x in operands]
+            if o == "re":
+                v = [v[0], v[1], v[0] + v[2], v[1] + v[3]]
+            pts += [_mul((1, 0, 0, 1, v[i], v[i + 1]), ctm)[4:6] for i in range(0, len(v), 2)]
+            path.append((operands, op))
+            continue
+        elif o in ("W", "W*"):
+            path.append((operands, op))
+            continue
+        elif o in _PAINT:
+            if pts and o != "n" and not any(str(p[1]) in ("W", "W*") for p in path):
+                at = within(_union([(x, y, x, y) for x, y in pts]))
+            if at is None:
+                out += path
+            path, pts = [], []
+        elif o == "Do" or o == "INLINE IMAGE":
+            unit, m = [(0, 0), (1, 0), (0, 1), (1, 1)], ctm
+            xo = xobjects.get(operands[0]) if o == "Do" else None
+            if xo is not None and xo.get("/Subtype") == "/Form":
+                b = [float(v) for v in xo.get("/BBox", [0, 0, 1, 1])]
+                unit = [(x, y) for x in (b[0], b[2]) for y in (b[1], b[3])]
+                m = _mul(tuple(float(v) for v in xo.get("/Matrix", [1, 0, 0, 1, 0, 0])), ctm)
+            at = within(_union([(*_mul((1, 0, 0, 1, x, y), m)[4:6],) * 2 for x, y in unit]))
+        if at is not None:
+            done.add(at)
+            continue
+        out.append((operands, op))
+    page.Contents = pdf.make_stream(pikepdf.unparse_content_stream(out + path))
+    return len(done)
+
+
 # ------------------------------------------------------------------ write
 
 @functools.lru_cache(maxsize=256)
@@ -1030,13 +1156,34 @@ def _md(marked: str, spans: dict, base: str = "") -> tuple[str, bool]:
     return "".join(out), True
 
 
+def _word_boxes(ln: Line) -> list[tuple]:
+    out, cur = [], []
+    for c in [*ln.chars, None]:
+        if c is not None and c.c.strip():
+            cur.append(c.box)
+        elif cur:
+            out.append(_union(cur))
+            cur = []
+    return out
+
+
+def _opened(data: bytes):
+    import pypdfium2 as pdfium
+    try:
+        return pdfium.PdfDocument(data)
+    except pdfium.PdfiumError as e:
+        raise TranslateError("This PDF cannot be opened: it may be password-protected "
+                             "or damaged. Remove the password and try again.") from e
+
+
 class PdfDoc:
-    def __init__(self, data: bytes):
-        import pypdfium2 as pdfium
-        self.data = data
+    def __init__(self, data: bytes, among: tuple[str, ...] = (), reading=None):
+        self.notes: list[str] = []
+        self.eye = None                                # shown a piece of a page, says if it is a signature
+        self.scans: dict[int, scans.Scan] = {}         # pages that are a picture of text
+        self.data = self._read_scans(data, among or languages.DEFAULT, reading)
         self.blocks: list[Block] = []
         self.segments: list[str] = []
-        self.notes: list[str] = []
         self.heights: dict[str, list[float]] = {}      # font -> how tall its letters look, per page
         self.edges: dict[int, tuple] = {}              # the visible page's left and right
         self.follow: list[Block] = []                  # untranslated, but moved with the text
@@ -1046,25 +1193,27 @@ class PdfDoc:
         self.taken: dict[int, dict[int, tuple]] = {}   # where each block stands while a page is laid out
         self.rules: dict[int, list[tuple]] = {}        # ruled lines, cells and bars, per page
         self.unders: dict[int, list[tuple]] = {}       # underlines: part of the text, not the page
+        self.solid: dict[int, list[tuple]] = {}        # logos, stamps, signatures: nothing is set over them
         with PDFIUM_LOCK:
-            try:
-                doc = pdfium.PdfDocument(data)
-            except pdfium.PdfiumError as e:
-                raise TranslateError("This PDF cannot be opened: it may be password-protected "
-                                     "or damaged. Remove the password and try again.") from e
+            doc = _opened(self.data)
             self.page_count = len(doc)
-            read = [read_chars(doc[i]) for i in range(self.page_count)]
-            liars = lying_digits(read)
-            fixed = sum(read_digits(doc[i], read[i], liars) for i in range(self.page_count))
+            read = [scans.chars(self.scans[i], Char) if i in self.scans else read_chars(doc[i])
+                    for i in range(self.page_count)]
+            stored = [[] if i in self.scans else r for i, r in enumerate(read)]
+            liars = lying_digits(stored)
+            fixed = sum(read_digits(doc[i], r, liars) for i, r in enumerate(stored))
             drawn = [group_lines(chars) if any(chars) else [] for chars in read]
             turn_brackets(drawn)
             for i in range(self.page_count):
                 page = doc[i]
                 chars = read[i]
                 if not any(chars):
-                    self.notes.append(f"page {i + 1}: no text layer (scanned?) — not translated")
+                    if i in self.scans:
+                        self.notes.append(f"page {i + 1}: no text could be read on this scan")
+                    elif not any(n.startswith(f"page {i + 1}:") for n in self.notes):
+                        self.notes.append(f"page {i + 1}: no text layer, left as it is")
                     continue
-                self.rules[i] = read_rules(page)
+                self.rules[i] = self.scans[i].rules if i in self.scans else read_rules(page)
                 x0, _, x1, _ = visible(page)
                 self.edges[i] = (x0, x1)
                 self.leads[i] = leading_spaces(chars)
@@ -1078,9 +1227,12 @@ class PdfDoc:
                 rtl = read_direction(lines)
                 lines, marks = take_markers(lines, self.rules[i])
                 self.boxes[i] = [ln.box for ln in [*lines, *marks.values()]]
+                self.solid[i] = [b for b in (scans.pictures(self.scans[i]) if i in self.scans else read_pictures(page))
+                                 if not any(_over(b, o) > 0.5 for o in self.boxes[i])]
                 for bk in group_blocks(lines, i, marks, self.rules[i]):
+                    self._placed(bk)
                     seg = block_segment(bk)
-                    if sum(bk.color) > 300:
+                    if sum(bk.color) > 300 and i not in self.scans:
                         bk.color = top_colour(page, bk)
                     letters = re.findall(r"[^\W\d_]", markup.plain(seg))
                     tiny = len(letters) <= 2 and not _short_word("".join(letters))
@@ -1096,6 +1248,61 @@ class PdfDoc:
         if liars:
             self.notes.append(f"the numbers stored in this PDF differ from the ones it shows; {fixed} digit(s) "
                               "were read from the page instead, so check its numbers")
+
+    def _read_scans(self, data: bytes, among: tuple[str, ...], reading) -> bytes:
+        """The document with each scanned page set straight, and its words read
+        into `self.scans`. The lock is let go between pages: reading takes
+        seconds, and a page shown on screen must not wait for all of them."""
+        import pikepdf
+        with PDFIUM_LOCK:
+            doc = _opened(data)
+            todo = [i for i in range(len(doc)) if scans.is_scan(doc[i])]
+        langs = scans.codes(among)
+        why = scans.ocr.missing(langs) if todo else ""
+        if why:
+            self.notes += [f"page {i + 1}: a scan, not translated ({why})" for i in todo]
+        todo = [] if why else todo
+        for k, i in enumerate(todo):
+            if reading:
+                reading(k + 1, len(todo))
+            with PDFIUM_LOCK:
+                shot = scans.shoot(doc[i])
+            self.scans[i] = scans.look(*shot, langs)
+            langs = self.scans[i].langs             # the next page is most likely in it too
+            if self.scans[i].unread:
+                self.notes.append(f"page {i + 1}: {self.scans[i].unread} line(s) of the scan were too unclear "
+                                  "to read and were left as they are")
+        with PDFIUM_LOCK:
+            doc.close()
+        if not self.scans:
+            return data
+        pdf = pikepdf.open(io.BytesIO(data))
+        for i, sc in self.scans.items():
+            pdf.pages[i] = scans.image_page(pdf, sc)
+        out = io.BytesIO()
+        pdf.save(out)
+        return out.getvalue()
+
+    def _placed(self, bk: Block) -> None:
+        """A line that belongs to a PLACE on the page, not to the side it is
+        read from: the name under a signature line, a title in the middle."""
+        if len(bk.lines) != 1 or bk.marker:
+            return
+        (x0, y0, x1, y1), size, boxes = bk.box, bk.size, self.boxes[bk.page]
+        rules = self.rules.get(bk.page, [])
+        page_l, page_r = min(b[0] for b in boxes), max(b[2] for b in boxes)
+        wide = page_r - page_l
+        for r in rules:
+            if r[3] - r[1] < 3 and 3 * size < r[2] - r[0] < 0.6 * wide and -0.3 * size < r[1] - y1 < 1.6 * size \
+                    and x0 > r[0] - 2 * size and x1 < r[2] + 2 * size and not any(
+                        q[3] - q[1] > size and (abs(q[0] - r[0]) < 3 or abs(q[2] - r[2]) < 3) for q in rules):
+                bk.anchor = (min(r[0], x0), max(r[2], x1))
+                if abs((x0 + x1) - (r[0] + r[2])) < 0.8 * size:
+                    bk.align = "C"
+                return
+        alone = not any(b[1] < y1 - 1 and b[3] > y0 + 1 and b != bk.lines[0].box for b in boxes)
+        if alone and min(x0 - page_l, page_r - x1) > 0.1 * wide and abs((x0 + x1) - (page_l + page_r)) < 0.04 * wide:
+            bk.align = "C"
 
     def _lone(self, bk: Block, pno: int, rtl: bool) -> bool:
         """A number alone on its line at the edge the page is read from: a
@@ -1121,7 +1328,9 @@ class PdfDoc:
         from fpdf import FPDF
         pdf = pikepdf.open(io.BytesIO(self.data))
         by_page: dict[int, list[tuple[Block, str]]] = {}
-        for bk, t in zip(self.blocks, translations):
+        for bk, seg, t in zip(self.blocks, self.segments, translations):
+            if src != tgt and t == seg and languages.surely(markup.plain(seg), tgt, (src, tgt)):
+                continue                                # in the target language already: not touched at all
             by_page.setdefault(bk.page, []).append((bk, t))
         for bk in self.follow:
             by_page.setdefault(bk.page, []).append((bk, markup.escape(_text(bk.lines[0]))))
@@ -1130,12 +1339,19 @@ class PdfDoc:
         #    pad, set by the smallest footer, left justified lines behind: QA C6)
         for pno, items in by_page.items():
             mk = [bk.marker for bk, _ in items if bk.marker]
+            if pno in self.scans:
+                gone = [b for bk, _ in items for ln in bk.lines for b in _word_boxes(ln)] + [m.box for m in mk]
+                scans.set_picture(pdf, pdf.pages[pno], scans.erase(
+                    self.scans[pno], gone + self.unders.get(pno, []), self.rules.get(pno, [])))
+                continue
             lead = [(x, c.y, x, c.y) for bk, _ in items for ln in [*bk.lines, *([bk.marker] if bk.marker else [])]
                     for c in ln.chars
                     for x in [self.leads.get(pno, {}).get(_spot(c))] if x is not None]
             strip_text(pdf, pno, [bk.box for bk, _ in items] + [m.box for m in mk] + lead,
                        [bk.size * 0.8 for bk, _ in items] + [_size(m) * 0.5 for m in mk] + [0.5] * len(lead),
                        self.unders.get(pno, []))
+        if style.signatures == "remove":
+            self._unsign(pdf)
         left = self._left_behind(pdf, by_page)
         for pno, bks in left.items():                     # second pass, wider, where it showed
             strip_text(pdf, pno, [bk.box for bk in bks], [bk.size * 2.5 for bk in bks])
@@ -1178,6 +1394,55 @@ class PdfDoc:
         pdf.save(buf)
         return buf.getvalue()
 
+    def _unsign(self, pdf) -> None:
+        """Take the handwritten signatures out. On a scan their ink is painted
+        over; otherwise what draws them (a picture, pen strokes, a signature
+        field) is dropped. Found on the ORIGINAL page, its words known."""
+        import numpy as np
+        gone = 0
+        for pno in range(self.page_count):
+            sc = self.scans.get(pno)
+            if sc:
+                im, scale, high, left = scans.picture(sc), sc.scale, sc.height, 0.0
+                words = [(w.text, w.box) for w in sc.words if w.sure >= 70]
+                lines = [scans.to_pixels(sc, r) for r in self.rules.get(pno, []) + self.unders.get(pno, [])]
+            else:
+                if not has_drawings(pdf, pno):
+                    continue
+                with PDFIUM_LOCK:
+                    doc = _opened(self.data)
+                    page = doc[pno]
+                    left, low, right, high = visible(page)
+                    if page.get_rotation():
+                        doc.close()
+                        continue
+                    scale = min(150 / 72, 4000 / max(right - left, high - low))
+                    im = np.array(page.render(scale=scale).to_pil().convert("RGB"))
+                    read = [c for c in read_chars(page) if c]
+                    doc.close()
+                words = []
+                for ln in group_lines(read) if read else []:
+                    for b in _word_boxes(ln):
+                        words.append(("", b))
+                    words.append((_text(ln), ln.box))
+                words = [(t, ((b[0] - left) * scale, (high - b[3]) * scale, (b[2] - left) * scale,
+                              (high - b[1]) * scale)) for t, b in words]
+                lines = [((b[0] - left) * scale, (high - b[3]) * scale, (b[2] - left) * scale, (high - b[1]) * scale)
+                         for b in self.rules.get(pno, []) if min(b[2] - b[0], b[3] - b[1]) < 3]
+            found = signatures.find(im, words, lines, scale, self.eye)
+            boxes = [(x0 / scale + left, high - y1 / scale, x1 / scale + left, high - y0 / scale)
+                     for x0, y0, x1, y1 in found]
+            if sc and boxes:
+                gone += len(boxes)
+                words_at = [b for ln in self.kept.get(pno, []) for b in _word_boxes(ln)]
+                ruled = [r for r in self.rules.get(pno, []) if not any(
+                    q[0] - 4 <= r[0] and r[2] <= q[2] + 4 and q[1] - 4 <= r[1] and r[3] <= q[3] + 4 for q in boxes)]
+                scans.set_picture(pdf, pdf.pages[pno], scans.erase(
+                    sc, boxes, ruled + words_at, over=scans.page_picture(pdf.pages[pno])))
+            if not sc:
+                gone += drop_drawn(pdf, pno, boxes)
+        self.notes.append(signatures.removed(gone))
+
     def _reopen(self, pdf):
         import pypdfium2 as pdfium
         buf = io.BytesIO()
@@ -1210,6 +1475,8 @@ class PdfDoc:
         with PDFIUM_LOCK:
             doc = self._reopen(pdf)
             for pno, lines in self.kept.items():
+                if pno in self.scans:
+                    continue                            # in the picture, where it always was
                 tp = doc[pno].get_textpage()
                 for ln in lines:
                     x0, y0, x1, y1 = ln.box
@@ -1250,6 +1517,8 @@ class PdfDoc:
         paragraph saw only the line next to it, and two columns each took the
         space between them."""
         x0, y0, x1, y1 = bk.box
+        if bk.anchor:
+            return bk.anchor
         if bk.marker:
             x0, x1 = min(x0, bk.marker.box[0]), max(x1, bk.marker.box[2])
         boxes = self.boxes.get(bk.page, [])
@@ -1260,7 +1529,7 @@ class PdfDoc:
             near, far = self.edges[bk.page]
             page_l, page_r = min(page_l, near + far - page_r), max(page_r, near + far - page_l)
         own = {ln.box for ln in bk.lines} | ({bk.marker.box} if bk.marker else set())
-        around = boxes + [b for k, b in self.taken.get(bk.page, {}).items() if k != id(bk)]
+        around = boxes + self.solid.get(bk.page, []) + [b for k, b in self.taken.get(bk.page, {}).items() if k != id(bk)]
         band = [b for b in around if b[1] < y1 - 1 and b[3] > y0 + 1 and b not in own]
         lefts = [b[2] + bk.size for b in band if b[2] <= x0 + 1]
         rights = [b[0] - bk.size for b in band if b[0] >= x1 - 1]
@@ -1356,6 +1625,7 @@ class PdfDoc:
             for r in rules:
                 if r[0] < x1 - 1 and r[2] > x0 + 1 and r[2] - r[0] > 1.5 * bk.size:
                     stops += [y + 1.5 for y in (r[1], r[3]) if y <= y0 + 1]
+            stops += [s[3] + 1 for s in self.solid.get(pno, []) if s[0] < x1 - 1 and s[2] > x0 + 1 and s[3] <= y0 + 2]
             p["stop"] = max(stops)
         # who stands right above whom; what cannot move is a floor to the text
         # above it, and no part of the column (one tight header cell had shrunk

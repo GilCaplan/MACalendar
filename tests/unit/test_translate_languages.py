@@ -30,7 +30,8 @@ PAIRS = list(itertools.permutations(ALL, 2))
 
 
 def settings(*codes, fonts=None, size=1.0):
-    return SimpleNamespace(translate=SimpleNamespace(languages=list(codes), fonts=fonts or {}, size=size))
+    return SimpleNamespace(translate=SimpleNamespace(languages=list(codes), fonts=fonts or {}, size=size,
+                                                     signatures="keep"))
 
 
 def said(code):

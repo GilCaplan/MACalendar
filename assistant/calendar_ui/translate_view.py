@@ -20,11 +20,12 @@ thread; the answer comes back through a signal.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import threading
 
-from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QRect, QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QPixmap, QTextOption
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -56,7 +57,9 @@ from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.scrollbars import own_scrollbars
 from assistant.calendar_ui.translate_pages import ZOOMS, DraftPanel, PagePreview
 from assistant.features.translate import languages
+from assistant.features.translate.jobs import LEGACY, allowed_outputs
 
+SAID_FOR = 9000                # how long a message stays before the usual line comes back, in ms
 OUTPUTS = [("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt")]
 STATUS = {"draft": "not translated yet", "queued": "waiting", "running": "translating", "done": "done", "failed": "failed"}
 FILTER = "Documents (*.pdf *.docx *.pptx *.xlsx *.txt *.doc *.odt *.rtf *.odp *.ods);;All files (*)"
@@ -201,10 +204,38 @@ class RtlDelegate(QStyledItemDelegate):
         option.displayAlignment = Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter
 
     def createEditor(self, parent, option, index):
-        ed = super().createEditor(parent, option, index)
-        if ed is not None and languages.reads_rtl(index.data() or ""):
+        ed = QPlainTextEdit(parent)                    # sentences run over several lines
+        ed.setObjectName("translateCell")
+        ed.setFrameShape(QFrame.Shape.NoFrame)
+        ed.document().setDocumentMargin(6)
+        if languages.reads_rtl(index.data() or ""):
             ed.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         return ed
+
+    def setEditorData(self, ed, index):
+        ed.setPlainText(index.data() or "")
+        ed.selectAll()
+
+    def setModelData(self, ed, model, index):
+        text = " ".join(ed.toPlainText().split())
+        if text and text != index.data():
+            model.setData(index, text)
+
+    def updateEditorGeometry(self, ed, option, index):
+        box = QRect(option.rect)
+        box.setHeight(max(box.height(), 3 * ed.fontMetrics().lineSpacing() + 16))
+        room = ed.parentWidget().height() if ed.parentWidget() else box.bottom()
+        if box.bottom() > room:                        # the last rows: opens upwards
+            box.moveBottom(max(box.height(), room))
+        ed.setGeometry(box)
+
+    def eventFilter(self, ed, e):
+        """Enter keeps the correction, Escape drops it; a sentence has no line breaks."""
+        if e.type() == QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.commitData.emit(ed)
+            self.closeEditor.emit(ed)
+            return True
+        return super().eventFilter(ed, e)
 
 
 class DropZone(QFrame):
@@ -253,6 +284,12 @@ FORMAT_NAME = {"docx": "Word", "pptx": "PowerPoint", "xlsx": "Excel", "pdf": "PD
                "doc": "Word", "odt": "Writer", "rtf": "RTF", "odp": "Impress", "ods": "Calc"}
 
 
+def when(stamp: float) -> str:
+    """"14:05" today, else "9 Dec 14:05": tells two translations of one file apart."""
+    t = datetime.datetime.fromtimestamp(stamp)
+    return f"{t:%H:%M}" if t.date() == datetime.date.today() else f"{t.day} {t:%b %H:%M}"
+
+
 class JobCard(QWidget):
     """One job in the list: its name, a coloured status, progress while it runs."""
 
@@ -277,13 +314,18 @@ class JobCard(QWidget):
             bits.append(f"{len(job['parts'])} documents")
         if job.get("src") and job.get("tgt"):
             bits.append(f"{languages.name(job['src'])} → {languages.name(job['tgt'])}")
-        fmt = os.path.splitext(job["name"])[1].lstrip(".").lower()
+        fmt = job.get("result_ext") or job.get("fmt") or ""
         if fmt in FORMAT_NAME:
             bits.append(FORMAT_NAME[fmt])
+        if job.get("created"):
+            bits.append(when(job["created"]))
         meta = QLabel(" · ".join(bits))
         meta.setObjectName("translateMuted")
-        row.addWidget(meta, 1)
+        meta.setWordWrap(True)
+        meta.setToolTip(meta.text())
+        row.addStretch(1)
         lay.addLayout(row)
+        lay.addWidget(meta)
         if job["status"] == "running":
             bar = QProgressBar()
             bar.setTextVisible(False)
@@ -300,6 +342,7 @@ class TranslateView(FeaturePanel):
         super().__init__()
         self._db = db
         self._client = client
+        self._filling_look = False                     # the boxes are being set, not chosen
         self._asked_options = False                    # the main computer's, asked once
         self._dark = dark
         self._bridge = _Bridge()
@@ -307,12 +350,13 @@ class TranslateView(FeaturePanel):
         self._jobs: dict[str, dict] = {}
         self._current: str | None = None
         self._page = 0
-        self._pages = 1
         self._filling = False
         self._shown: tuple | None = None          # (job, status) whose pages were last loaded
         self._table_job: str | None = None        # the job the sentence table belongs to
         self._list_sig: tuple | None = None       # what the job list shows, to skip redraws
-        self._refused = ""                        # files that could not be added, until it is translated
+        self._steady = {0: "", 1: ""}             # per screen: the line below when there is no news
+        self._reopened: list | None = None        # a finished one whose pages are being chosen again
+        self._counts = {"source": 1, "result": 1}      # pages on each side
         self._thumbs: dict[tuple, bytes] = {}     # (job, document, page) -> its small picture
         self._parts_of: tuple | None = None       # the draft whose pages are on show
         self._zoom = 0                            # index into ZOOMS, for both pages
@@ -350,7 +394,9 @@ class TranslateView(FeaturePanel):
         self.direction.setToolTip("The language of the original is read from the document unless you name it")
         self.direction.currentIndexChanged.connect(self._direction_changed)
         self.output = QComboBox()
-        self.output.addItems([o[0] for o in OUTPUTS])
+        for shown, value in OUTPUTS:
+            self.output.addItem(shown, value)
+        self.output.currentIndexChanged.connect(self._output_changed)
         self.output.setToolTip("Which kind of file the translation comes back as")
         self._dir_label = QLabel("Direction")
         self._out_label = QLabel("Output")
@@ -370,6 +416,9 @@ class TranslateView(FeaturePanel):
         self.stack.addWidget(self._build_text())
         root.addWidget(self.stack, 1)
 
+        self._news = QTimer(self)
+        self._news.setSingleShot(True)
+        self._news.timeout.connect(lambda: self.status.setText(self._steady[self.stack.currentIndex()]))
         self.status = QLabel("")
         self.status.setObjectName("translateStatus")
         self.status.setWordWrap(True)
@@ -396,7 +445,7 @@ class TranslateView(FeaturePanel):
         self.look_fields.setSpacing(10)
         row.addLayout(self.look_fields)
         self.font_boxes: dict[str, QComboBox] = {}     # language code -> its font
-        self.size = QComboBox()
+        self.size, self.signatures = QComboBox(), QComboBox()
         return self.look
 
     def _offer(self, options: dict) -> None:
@@ -440,6 +489,11 @@ class TranslateView(FeaturePanel):
                           [("Match the original" if k == 1 else f"{round(k * 100)}%", k) for k in options["sizes"]],
                           float(defaults["size"]),
                           "Match the original: the letters look as big as they did, whatever the font")
+        self.signatures = field("Signatures", "signatures", [(o["label"], o["id"]) for o in options.get(
+                                "signatures") or [{"label": "Keep as they are", "id": "keep"}]],
+                                defaults.get("signatures", "keep"),
+                                "Handwritten signatures are never translated. Keep them in the translation as "
+                                "they are, or take them out")
         self._direction_changed()
 
     def _direction_changed(self, _i: int = 0) -> None:
@@ -457,9 +511,58 @@ class TranslateView(FeaturePanel):
 
     def _look(self) -> dict:
         return {"fonts": {code: box.currentData() for code, box in self.font_boxes.items()},
-                "size": self.size.currentData()}
+                "size": self.size.currentData(),
+                **({"signatures": self.signatures.currentData()} if self.signatures.count() else {})}
+
+    def _usual_look(self) -> dict:
+        """The look a new document starts with: what was last chosen."""
+        saved, d = QSettings("MACalendar", "translate"), self._options["defaults"]
+
+        def was(key, box, default):
+            v = type(default)(saved.value(key, default))
+            return v if box.findData(v) >= 0 else default
+        return {"fonts": {c: was(f"font/{c}", b, d["fonts"][c]) for c, b in self.font_boxes.items()},
+                "size": was("size", self.size, float(d["size"])),
+                "signatures": was("signatures", self.signatures, d.get("signatures", "keep"))}
+
+    def _show_look(self, j: dict) -> None:
+        """The boxes show the look of the document that is open."""
+        usual, style = self._usual_look(), j.get("style") or {}
+        self._filling_look = True
+        for code, box in self.font_boxes.items():
+            box.setCurrentIndex(max(0, box.findData((style.get("fonts") or {}).get(code) or usual["fonts"][code])))
+        self.size.setCurrentIndex(max(0, self.size.findData(style.get("size", usual["size"]))))
+        self.signatures.setCurrentIndex(max(0, self.signatures.findData(style.get("signatures", "keep"))))
+        if j["status"] != "draft":
+            self._offer_outputs([("pdf" if len(j.get("parts") or []) > 1 or any(
+                p["pages"] is not None for p in j.get("parts") or []) else j["fmt"])], j.get("out_fmt"))
+        self._filling_look = False
+
+    def _offer_outputs(self, kinds: list[str], wanted: str | None = None) -> None:
+        """Only what these files can come back as. PDF or Word for a Word file;
+        a PDF cannot come back as Word."""
+        can = [o for o in OUTPUTS if all(o[1] in allowed_outputs(k) and LEGACY.get(k, k) != o[1] for k in kinds)]
+        wanted = wanted or self.output.currentData()
+        if [v for _, v in can] != [self.output.itemData(i) for i in range(self.output.count())]:
+            self.output.blockSignals(True)
+            self.output.clear()
+            for shown, value in can:
+                self.output.addItem(shown, value)
+            self.output.blockSignals(False)
+        if self.output.findData(wanted) < 0 and wanted not in (LEGACY.get(k, k) for k in kinds):
+            name = next(shown for shown, v in OUTPUTS if v == wanted)
+            self._say(f"This cannot come back as {name}; it comes back in its own format unless you choose another.")
+        self.output.blockSignals(True)
+        self.output.setCurrentIndex(max(0, self.output.findData(wanted)))
+        self.output.blockSignals(False)
+
+    def _output_changed(self, _i: int = 0) -> None:
+        if not self._filling_look:
+            self._offer_look()
 
     def _look_changed(self, key: str, box: QComboBox) -> None:
+        if self._filling_look:
+            return
         QSettings("MACalendar", "translate").setValue(key, box.currentData())
         self._offer_look()
 
@@ -467,14 +570,17 @@ class TranslateView(FeaturePanel):
         """Apply look is offered when the translation on show has another look."""
         j, look = self._jobs.get(self._current), self._look()
         other = False
-        if j and j["status"] == "done" and j.get("result_ext") != "txt" and j.get("style"):
+        if j and j["status"] == "done" and (j.get("out_fmt") or "same") != self.output.currentData():
+            other = True
+        elif j and j["status"] == "done" and j.get("result_ext") != "txt" and j.get("style"):
             used = {c: f for c, f in look["fonts"].items() if c in (j["src"], j["tgt"])}
-            other = j["style"]["size"] != look["size"] or any(
+            other = j["style"]["size"] != look["size"] or j["style"].get("signatures", "keep") != look.get(
+                "signatures", "keep") or any(
                 j["style"]["fonts"].get(c, self._options["defaults"]["fonts"][c]) != f for c, f in used.items())
         self.look_btn.setVisible(other)
 
     def _apply_look(self) -> None:
-        jid, look = self._current, self._look()
+        jid, look = self._current, {**self._look(), "out": self.output.currentData()}
         if not jid:
             return
         self.look_btn.setEnabled(False)
@@ -544,8 +650,8 @@ class TranslateView(FeaturePanel):
         self.progress.setFixedHeight(6)
         self.progress.hide()
         head.addWidget(self.progress)
-        self.look_btn = QPushButton("Apply look")
-        self.look_btn.setToolTip("Set this translation again in the fonts and size chosen above. "
+        self.look_btn = QPushButton("Apply changes")
+        self.look_btn.setToolTip("Make this file again with the fonts, size, signatures and output chosen above. "
                                  "Nothing is translated again.")
         self.look_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.look_btn.clicked.connect(self._apply_look)
@@ -577,7 +683,7 @@ class TranslateView(FeaturePanel):
         pages.addWidget(self.src_img, 1)
         pages.addWidget(self.dst_img, 1)
         for here, other in ((self.src_img, self.dst_img), (self.dst_img, self.src_img)):
-            here.zoom_step.connect(self._zoom_by)
+            here.zoom_step.connect(lambda by, at, p=here: self._zoom_to(self._zoom + by, p.under(at)))
             here.zoom_toggle.connect(lambda at, p=here: self._zoom_at(p, at))
             here.moved.connect(other.move_to)
         up.addLayout(pages, 1)
@@ -605,6 +711,7 @@ class TranslateView(FeaturePanel):
             b.clicked.connect(lambda _c=False, f=go: f())
             nav.addWidget(b)
         self.zoom_out.setEnabled(False)
+        nav.setContentsMargins(0, 0, 0, 8)
         up.addLayout(nav)
         lower = QWidget()
         low = QVBoxLayout(lower)
@@ -641,6 +748,9 @@ class TranslateView(FeaturePanel):
         self.draft.delete.connect(self._delete)
         self.draft.start.connect(self._start)
         self.draft.arranged.connect(self._arrange)
+        self.draft.back.connect(self._back)
+        self.draft.refused.connect(self._say)
+        self.draft.kinds_changed.connect(lambda: self._offer_outputs(self.draft.kinds()))
         self.draft.look_at.connect(self._look_closely)
         self.detail.addWidget(self.draft)
         split.addWidget(self.detail)
@@ -722,11 +832,23 @@ class TranslateView(FeaturePanel):
         threading.Thread(target=work, daemon=True).start()
 
     def _say(self, text: str) -> None:
-        self.status.setText(text)
+        """News: something happened. It stays a while whatever the poll brings."""
+        self.status.setText(text or self._steady[self.stack.currentIndex()])
+        self._news.start(SAID_FOR if text else 0)
+
+    def _state(self, text: str, screen: int = 0) -> None:
+        """How things stand: shown whenever there is no news."""
+        self._steady[screen] = text
+        if not self._news.isActive() and self.stack.currentIndex() == screen:
+            self.status.setText(text)
+
+    def _quiet(self) -> None:
+        self._news.stop()
+        self.status.setText(self._steady[self.stack.currentIndex()])
 
     def _choice(self):
         src, tgt = self.direction.currentData()
-        return src, tgt, OUTPUTS[self.output.currentIndex()][1]
+        return src, tgt, self.output.currentData() or "same"
 
     @staticmethod
     def _align(edit: QPlainTextEdit) -> None:
@@ -749,6 +871,7 @@ class TranslateView(FeaturePanel):
         self.output.setVisible(i == 0)
         self._out_label.setVisible(i == 0)
         self.look.setVisible(i == 0)
+        self._quiet()
 
     # ------------------------------------------------------------ text
     def _text_changed(self) -> None:
@@ -761,6 +884,7 @@ class TranslateView(FeaturePanel):
     def _translate_text(self) -> None:
         text = self.text_in.toPlainText()
         if not text.strip():
+            self._say("Paste or type some text on the left first.")
             return
         src, tgt, _ = self._choice()
         self.text_go.setEnabled(False)
@@ -805,7 +929,8 @@ class TranslateView(FeaturePanel):
         self.text_out_caption.setText(f"Translation · {languages.name(res['tgt'])}")
         self.text_copy.setEnabled(True)
         n = len(res.get("flagged") or [])
-        self._say(f"{n} line(s) were repaired after a check; read them before using the text." if n else "")
+        self._state(f"{n} line{'s were' if n != 1 else ' was'} repaired after a check; read "
+                    f"{'them' if n != 1 else 'it'} before using the text." if n else "", 1)
 
     def _text_idle(self) -> None:
         self.text_go.setEnabled(True)
@@ -821,6 +946,8 @@ class TranslateView(FeaturePanel):
             return
         self.text_in.setPlainText(out)
         self.text_out.clear()
+        self.text_out_caption.setText("Translation")
+        self._state("", 1)
         self.text_copy.setEnabled(False)
         i = self.direction.currentIndex()
         if i in (1, 2):
@@ -835,7 +962,7 @@ class TranslateView(FeaturePanel):
     def _upload_paths(self, paths: list) -> None:
         """Into the project on show if it has not been translated yet, else a
         new one. A file that is refused leaves the others in."""
-        look, cur = self._look(), self._jobs.get(self._current)
+        look, cur = self._usual_look(), self._jobs.get(self._current)
         into = cur["id"] if cur and cur["status"] == "draft" else None
         self._say(f"Adding {len(paths)} document{'s' * (len(paths) != 1)}…")
 
@@ -846,18 +973,22 @@ class TranslateView(FeaturePanel):
                     jid = (self.client().add_part(jid, p) if jid else self.client().upload(p, look))["id"]
                 except (RuntimeError, OSError) as e:
                     refused.append(f"{os.path.basename(p)}: {e}")
-            return jid, refused
+            return jid, refused, len(paths) - len(refused) if into else 0
         self._bg(send, self._uploaded)
 
     def _uploaded(self, res, err) -> None:
         if err:
             self._say(str(err))
             return
-        jid, refused = res
+        jid, refused, joined = res
         if jid:
-            self._current, self._parts_of = jid, None
-        self._refused = " ".join(refused)
-        self._say(self._refused)
+            self._current, self._parts_of, self._reopened = jid, None, None
+        if refused:
+            self._say(" ".join(refused))
+        elif joined:
+            self._say("Added to this project. To translate them apart, choose “A translation for each” below.")
+        else:
+            self._quiet()
         self.reload()
 
     # ------------------------------------------------------------ a project before it is translated
@@ -871,6 +1002,7 @@ class TranslateView(FeaturePanel):
             self.draft.hint.setText("Opening the pages…")
             self.draft.go.setEnabled(False)
         self._parts_of = key
+        self.draft.back_btn.setVisible(self._reopened is not None)
         self._bg(lambda: self.client().parts(j["id"]), lambda r, e: self._parts_done(r, e, key, j["name"]))
 
     def _parts_done(self, parts, err, key, name) -> None:
@@ -880,8 +1012,13 @@ class TranslateView(FeaturePanel):
             self._say(str(err))
             self._parts_of = None
             return
+        if self._reopened is not None:
+            self._reopened = parts
+        self._draw_parts(name, parts, key[0])
+
+    def _draw_parts(self, name: str, parts: list, jid: str) -> None:
         self.draft.show_parts(name, parts, _palette(self._dark)["accent"])
-        jid, cards = key[0], {c.part["id"]: c for c in self.draft.cards}
+        cards = {c.part["id"]: c for c in self.draft.cards}
 
         def draw(todo):
             """One page at a time, so leaving the project stops the rest."""
@@ -906,6 +1043,13 @@ class TranslateView(FeaturePanel):
 
     def _arrange(self, parts: list) -> None:
         jid = self._current
+        if self._reopened is not None:                 # only on screen until Translate is pressed
+            known = {c.part["id"]: c.part for c in self.draft.cards}
+            same = [p["id"] for p in parts] == list(known)
+            self._reopened = [{**known[p["id"]], "pages": p["pages"]} for p in parts]
+            if not same:
+                self._draw_parts(self._jobs[jid]["name"], self._reopened, jid)
+            return
 
         def then(job, err):
             if err:
@@ -930,7 +1074,7 @@ class TranslateView(FeaturePanel):
             if err:
                 self._say(str(err))
             else:
-                self._parts_of = None
+                self._parts_of = self._reopened = None
                 self._say("Translating. You can leave this tab; it goes on.")
             self.reload()
         self._bg(send, then)
@@ -938,12 +1082,13 @@ class TranslateView(FeaturePanel):
     def _reopen(self) -> None:
         """Back to choosing pages, for a translation that has finished."""
         j = self._jobs.get(self._current)
-        if not j:
-            return
-        jid = j["id"]
-        parts = [{"id": p["id"]} for p in j.get("parts") or [{"id": 0}]]
-        self._parts_of = None
-        self._bg(lambda: self.client().arrange(jid, parts), lambda r, e: self._say(str(e)) if e else self.reload())
+        if j:
+            self._reopened, self._parts_of = [], None
+            self._show_job(j, refresh=True)
+
+    def _back(self) -> None:
+        self._reopened = self._parts_of = None
+        self._show_job(self._jobs[self._current], refresh=True)
 
     def _look_closely(self, part: int, page: int) -> None:
         jid, name = self._current, next(c.part["name"] for c in self.draft.cards if c.part["id"] == part)
@@ -959,13 +1104,17 @@ class TranslateView(FeaturePanel):
             lay = QVBoxLayout(self.closer)
             view = PagePreview("Double-click to zoom in and out, or turn the wheel with Ctrl held. Drag to move.")
             lay.addWidget(view)
+            close = QPushButton("Close")
+            close.clicked.connect(self.closer.close)
+            lay.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
             self.closer.view, at = view, [0]
 
-            def step(by):
+            def step(by, p):
+                held = view.under(p)
                 at[0] = max(0, min(len(ZOOMS) - 1, at[0] + by))
-                view.set_zoom(ZOOMS[at[0]])
+                view.set_zoom(ZOOMS[at[0]], held)
             view.zoom_step.connect(step)
-            view.zoom_toggle.connect(lambda _p: step(-at[0] if at[0] else 3))
+            view.zoom_toggle.connect(lambda p: step(-at[0] if at[0] else 3, p))
             self.closer.resize(760, 900)
             self.closer.show()
             view.setPixmap(pm)
@@ -980,22 +1129,17 @@ class TranslateView(FeaturePanel):
         if self._zoom:
             self._zoom_to(0)
             return
-        view, image = preview.area.viewport(), preview.image.pixmap()
-        if image is None or image.isNull():
-            return
-        x = (at.x() - (view.width() - image.width()) / 2) / image.width()
-        y = (at.y() - (view.height() - image.height()) / 2) / image.height()
-        self._zoom_to(ZOOMS.index(2.0))
-        for p in (self.src_img, self.dst_img):
-            p.move_to(min(1, max(0, x)), min(1, max(0, y)))
+        held = preview.under(at)
+        if held:
+            self._zoom_to(ZOOMS.index(2.0), held)
 
-    def _zoom_to(self, i: int) -> None:
+    def _zoom_to(self, i: int, held: tuple | None = None) -> None:
         i = max(0, min(len(ZOOMS) - 1, i))
         if i == self._zoom:
             return
         self._zoom = i
         for p in (self.src_img, self.dst_img):
-            p.set_zoom(ZOOMS[i])
+            p.set_zoom(ZOOMS[i], held)
         self.zoom_label.setText("Fit" if not i else f"{round(ZOOMS[i] * 100)}%")
         self.zoom_out.setEnabled(i > 0)
         self.zoom_in.setEnabled(i < len(ZOOMS) - 1)
@@ -1055,54 +1199,65 @@ class TranslateView(FeaturePanel):
         if item is None:
             return
         self._current = item.data(Qt.ItemDataRole.UserRole)
+        self._reopened = None
         self._page = 0
-        self._pages = 1
+        self._counts = {"source": 1, "result": 1}
+        self._quiet()
         self._show_job(self._jobs[self._current], refresh=True)
 
     def _show_job(self, j: dict, refresh: bool) -> None:
         if refresh:
             self._shown = (j["id"], j["status"])
-        if j["status"] == "draft":
-            self._table_job = None
-            self._say(self._refused)
+            self._show_look(j)
+        if j["status"] == "draft" or self._reopened is not None:
+            if j["status"] == "draft":
+                self._table_job = None
+            self._state("")
             self._show_draft(j)
             return
-        self._refused = ""
         self.detail.setCurrentIndex(1)
         self.job_title.setText(j["name"])
         self._offer_look()
+        # a finished file being made again (a correction, another look) stays up
+        # until the new one is there
+        ready = bool(j.get("result_ext")) and j["status"] != "failed"
         done = j["status"] == "done"
-        self.save_btn.setEnabled(done)
+        self.save_btn.setEnabled(ready)
         self.delete_btn.setEnabled(True)
         self.pages_btn.setEnabled(j["status"] in ("done", "failed"))
         if j["status"] in ("queued", "running"):
             self.progress.show()
-            self.progress.setMaximum(max(1, j["total"]))
+            self.progress.setMaximum(j["total"] if j["status"] == "running" else 1)       # 0: busy, no end known
             self.progress.setValue(j["done"])
+        if j["status"] in ("queued", "running") and not ready:
             self.dst_img.setText(
                 (f"Translating: {j['done']:,} of {j['total']:,} paragraphs." if j["total"] else
-                 "Waiting its turn." if j["status"] == "queued" else "Reading the document…")
+                 "Waiting its turn." if j["status"] == "queued" else
+                 next((n + "." for n in j["notes"] if n.startswith("Reading")), "Reading the document…"))
                 + "\nYou can leave this tab or close the window; it goes on.")
         else:
             self.progress.hide()
         if j["status"] == "failed":
-            self._say(j["error"])
+            self._state(j["error"])
         elif done:
-            notes = list(j["notes"])
-            if j["flagged"]:
-                notes.append(f"{len(j['flagged'])} sentence(s) were repaired after a check; "
-                             "they are marked in the list.")
-            self._say("  ·  ".join(n.rstrip(". ") for n in notes))
+            notes, n = list(j["notes"]), len(j["flagged"])
+            kept = sum(f.get("fix") == "source kept" for f in j["flagged"])
+            if n - kept:
+                notes.append(f"{n - kept} sentence{'s' * (n - kept != 1)} did not pass a check; read "
+                             f"{'them' if n - kept != 1 else 'it'} in the list, where they are marked")
+            if kept:
+                notes.append(f"{kept} sentence{'s' * (kept != 1)} could not be translated and stayed as "
+                             f"{'they were' if kept != 1 else 'it was'}")
+            self._state("  ·  ".join(x[:1].upper() + x[1:].rstrip(". ") for x in notes))
         else:
-            self._say("")
-        if j.get("tgt"):
-            self.dst_img.caption.setText(f"Translation · {languages.name(j['tgt'])}")
-            self.src_img.caption.setText(f"Original · {languages.name(j['src'])}")
+            self._state("This is the file as it was; the new one is being made." if ready else "")
+        for preview, what, code in ((self.src_img, "Original", j.get("src")), (self.dst_img, "Translation", j.get("tgt"))):
+            preview.caption.setText(f"{what} · {languages.name(code)}" if code else what)
         if refresh:
             self.prev_btn.setEnabled(False)
             self.next_btn.setEnabled(False)
             self._load_pages()
-            if done:
+            if ready:
                 jid = j["id"]
                 self._bg(lambda: self.client().segments(jid),
                          lambda segs, e: self._segments_done(segs, e, jid))
@@ -1119,28 +1274,36 @@ class TranslateView(FeaturePanel):
         if not j:
             return
         jid, n = j["id"], self._page
+        self.prev_btn.setEnabled(n > 0)
         wide = self.src_img.wanted_width()
         self._bg(lambda: self.client().page(jid, n, "source", wide),
-                 lambda r, e: self._page_done(self.src_img, r, e, (jid, n)))
-        if j["status"] == "done":
+                 lambda r, e: self._page_done("source", r, e, (jid, n)))
+        if j.get("result_ext") and j["status"] != "failed":
             self._bg(lambda: self.client().page(jid, n, "result", wide),
-                     lambda r, e: self._page_done(self.dst_img, r, e, (jid, n)))
+                     lambda r, e: self._page_done("result", r, e, (jid, n)))
         elif j["status"] == "failed":
             self.dst_img.setText(j["error"] or "It could not be translated.")
 
-    def _page_done(self, preview: PagePreview, res, err, asked=None) -> None:
+    def _page_done(self, side: str, res, err, asked=None) -> None:
+        preview = self.src_img if side == "source" else self.dst_img
         if asked is not None and asked != (self._current, self._page):
             return                     # an answer for a page no longer on screen (QA C21)
         if err:
-            preview.setText(str(err))
+            # one side may be longer: a translation can run on to another page
+            over = self._page >= self._counts[side] > 0 and self._page < self._pages
+            preview.setText("No more pages here." if over else str(err))
             return
-        png, self._pages = res
+        png, self._counts[side] = res
         pm = QPixmap()
         pm.loadFromData(png)
         preview.setPixmap(pm)
         self.page_label.setText(f"Page {self._page + 1} of {self._pages}")
         self.prev_btn.setEnabled(self._page > 0)
         self.next_btn.setEnabled(self._page + 1 < self._pages)
+
+    @property
+    def _pages(self) -> int:
+        return max(self._counts.values())
 
     def _turn(self, step: int) -> None:
         self._page = max(0, min(self._pages - 1, self._page + step))

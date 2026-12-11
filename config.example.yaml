@@ -190,6 +190,7 @@ translate:
   languages: [en, he]      # offered, in order; also known: ar, fr, ru (quality not measured)
   fonts: {}                # per language, e.g. {he: frank, en: arial}; "original" keeps the document's
   size: 1.0                # text size; 1.0 looks as big as the original
+  signatures: keep         # handwritten signatures in the translation: keep | remove
 
 history:
   # Account > History keeps what was done by hand or by upload this many days

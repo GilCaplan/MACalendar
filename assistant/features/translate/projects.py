@@ -15,7 +15,7 @@ from __future__ import annotations
 import pathlib
 import re
 
-from assistant.features.translate.jobs import EXT, LEGACY, JobError, JobStore, convert
+from assistant.features.translate.jobs import EXT, LEGACY, JobError, JobStore, convert, put
 
 MAX_PARTS = 40
 
@@ -48,8 +48,19 @@ def part_pdf(store: JobStore, jid: str, part: dict, soffice: str) -> pathlib.Pat
         return p
     pdf = store.dir(jid) / f"pages-{int(part['id'])}.pdf"
     if not pdf.exists():
-        pdf.write_bytes(convert(p.read_bytes(), part["fmt"], "pdf", soffice))
+        put(pdf, convert(p.read_bytes(), part["fmt"], "pdf", soffice))
     return pdf
+
+
+def source_pdf(store: JobStore, jid: str, soffice: str) -> pathlib.Path:
+    """What is translated, as pages: the document, or its picked and joined pages."""
+    job = store.get(jid)
+    if whole(job):
+        return part_pdf(store, jid, parts(job)[0], soffice)
+    joined = store.dir(jid) / "joined.pdf"
+    if not joined.exists():                    # asked for before its turn came
+        assemble(store, jid, soffice)
+    return joined
 
 
 def page_count(path: pathlib.Path) -> int:
@@ -102,7 +113,10 @@ def arrange(store: JobStore, jid: str, wanted, soffice: str) -> None:
         if "pages" in w:
             p["pages"] = _pages(w["pages"], lambda p=p: page_count(part_pdf(store, jid, p, soffice)))
         out.append(p)
+    auto = store.get(jid)["name"] == project_name([p["name"] for p in have.values()])       # not renamed by hand
     store.set_parts(jid, out)
+    if auto:
+        store.update(jid, name=project_name([p["name"] for p in out]))
     for i in set(have) - set(ids):
         for f in (part_path(store, jid, have[i]), store.dir(jid) / f"pages-{i}.pdf"):
             f.unlink(missing_ok=True)
@@ -144,7 +158,7 @@ def assemble(store: JobStore, jid: str, soffice: str) -> tuple[bytes, str]:
         out.add_pages_from(src, list(keep))              # a form's fields come too, still fillable
     buf = io.BytesIO()
     out.save(buf)
-    (store.dir(jid) / "joined.pdf").write_bytes(buf.getvalue())
+    put(store.dir(jid) / "joined.pdf", buf.getvalue())
     return buf.getvalue(), "pdf"
 
 

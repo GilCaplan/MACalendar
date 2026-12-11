@@ -6,12 +6,12 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 | Route | What |
 |---|---|
 | `GET /translate/options` | the languages, directions, fonts and sizes to choose from, and the defaults |
-| `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt, `fonts`: JSON `{"he": "david"}`, `size`, `start`: 0 keeps it a draft) -> 202 `{id}` |
-| `PATCH /translate/jobs/<id>` | `{fonts?: {lang: font}, size?}`: the same translation, set again in another look; `{parts: [{id, pages}]}`: its documents in this order, with these pages (from 0; null = all); `{name}` |
+| `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt, `fonts`: JSON `{"he": "david"}`, `size`, `signatures`: keep/remove, `start`: 0 keeps it a draft) -> 202 `{id}` |
+| `PATCH /translate/jobs/<id>` | `{fonts?: {lang: font}, size?, signatures?, out?}`: the same translation, set again in another look or kind of file; `{parts: [{id, pages}]}`: its documents in this order, with these pages (from 0; null = all); `{name}` |
 | `GET /translate/jobs/<id>/parts` | its documents, each with its page count |
 | `POST /translate/jobs/<id>/parts` | multipart `file`: one more document in the project |
 | `GET /translate/jobs/<id>/parts/<part>/page/<n>` | one page of one document as PNG |
-| `POST /translate/jobs/<id>/start` | `{src?, tgt?, out?, fonts?, size?, join?}` -> 202 `{jobs}`: translate it; `join: false` makes each document its own |
+| `POST /translate/jobs/<id>/start` | `{src?, tgt?, out?, fonts?, size?, signatures?, join?}` -> 202 `{jobs}`: translate it; `join: false` makes each document its own |
 | `GET /translate/jobs` | every job, newest first |
 | `GET /translate/jobs/<id>` | one job: status, progress, what was flagged |
 | `DELETE /translate/jobs/<id>` | remove a job and its files |
@@ -106,9 +106,9 @@ def _style(got, base: dict | None = None) -> Style:
             raise ValueError
     except ValueError:
         raise JobError('Send `fonts` as {"language code": "font"}.') from None
-    was = Style.chosen(base["fonts"], base["size"]) if base else Style.of(_cfg())
+    was = Style.chosen(base["fonts"], base["size"], base["signatures"]) if base else Style.of(_cfg())
     try:
-        return was.over(fonts, got.get("size"))
+        return was.over(fonts, got.get("size"), got.get("signatures"))
     except ValueError as e:
         raise JobError(str(e)) from e
 
@@ -130,12 +130,13 @@ def restyle(jid):
     if "parts" in body:
         _not_running(j)
         projects.arrange(store, jid, body["parts"], _cfg().translate.soffice)
-    if "fonts" in body or "size" in body:
-        look = _style(body, j["style"])
-        if store.get(jid)["status"] == "draft":
+    if {"fonts", "size", "signatures", "out"} & set(body):
+        look, j = _style(body, j["style"]), store.get(jid)
+        out = _output(body, projects.format_of(j)) if "out" in body else j["out_fmt"]
+        if j["status"] == "draft":
             store.set_style(jid, look)
         else:
-            store.restyle(jid, look)
+            store.restyle(jid, look, out)
             _worker(store).poke()
     return jsonify({"job": store.get(jid)})
 
@@ -355,7 +356,7 @@ def _text(store: JobStore, j: dict | None) -> dict:
     if j is None:
         return {"job": None, "text": "", "translation": ""}
     done = store.result_path(j["id"]) if j["status"] == "done" else None
-    return {"job": j, "text": store.source_path(j["id"]).read_text(encoding="utf-8"),
+    return {"job": j, "text": projects.part_path(store, j["id"], projects.parts(j)[0]).read_text(encoding="utf-8"),
             "translation": done.read_text(encoding="utf-8") if done else ""}
 
 

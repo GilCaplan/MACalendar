@@ -1706,7 +1706,7 @@ can be changed on a finished translation without translating it again.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
-are in `fonts/`), `translators.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `text`,
+are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `scan`, `text`,
 shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (job store + background worker; its own per-user
 `translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
@@ -1739,8 +1739,18 @@ out as columns at one size, and read back to verify. Digits whose stored value
 disagrees with their shape are read from the page, and the notes say so. A cache keyed by segment makes a rerun
 identical and free. No AGPL code (PyMuPDF was avoided on purpose: the repo is
 PolyForm Noncommercial). Translated PDFs read right but copy as visual order
-(a hidden logical text layer is a later step); scanned PDFs are reported, not
-read.
+(a hidden logical text layer is a later step). What is already in the target
+language is left as it is, and dates or sums the model left in the other one
+are rewritten by code (`languages/dates.py`).
+**Scans and signatures (2026-12-11):** a page that is a picture is read on this
+computer by Tesseract (`ocr.py`; its language files are downloaded once, checked
+against a pinned hash, into `~/.assistant_tools/ocr`, override
+`MACALENDAR_OCR_DATA`), set straight, and its words become ordinary text for the
+steps above (`formats/scan.py`); the old words are painted over with the paper's
+own colour. A line read with doubt is left as it is and the notes say so.
+Signatures stay as they are, or are removed (a switch beside the fonts, default
+`translate.signatures`): `signatures.py` finds the drawings that could be one by
+shape and place, and the local vision model says which are.
 
 ### Flashcards
 **What:** An Anki-style study tab for any subject (2026-10-11). A subject holds
