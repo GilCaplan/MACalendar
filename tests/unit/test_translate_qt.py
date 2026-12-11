@@ -360,6 +360,7 @@ def test_the_longer_side_decides_how_many_pages_there_are(qapp):
     fake = FakeClient()
     fake.page = lambda jid, n, side, width=700: (_png(), 1 if side == "source" else 2)
     v = _open(fake)
+    assert not v.next_btn.isEnabled() and not v.prev_btn.isEnabled()      # no page is there yet
     v._current = "j1"
     v.reload()
     _settle(qapp, lambda: v.next_btn.isEnabled())

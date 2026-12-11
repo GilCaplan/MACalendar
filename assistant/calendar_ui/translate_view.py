@@ -698,6 +698,8 @@ class TranslateView(FeaturePanel):
         for x in (self.prev_btn, self.page_label, self.next_btn):
             nav.addWidget(x)
         nav.addStretch(1)
+        self.prev_btn.setEnabled(False)                # until a page is there to turn from
+        self.next_btn.setEnabled(False)
         self.zoom_out, self.zoom_in = QPushButton("−"), QPushButton("+")
         self.zoom_label = QPushButton("Fit")
         self.zoom_label.setToolTip("Show the whole page")
