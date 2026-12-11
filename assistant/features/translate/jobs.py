@@ -29,9 +29,8 @@ import tempfile
 import threading
 import time
 import uuid
-from dataclasses import asdict
 
-from assistant.features.translate import markup
+from assistant.features.translate import languages, markup
 from assistant.features.translate.style import Style
 
 logger = logging.getLogger(__name__)
@@ -246,7 +245,7 @@ def _job(r) -> dict:
     d = dict(r)
     d["flagged"] = json.loads(d["flagged"] or "[]")
     d["notes"] = json.loads(d["notes"] or "[]")
-    d["style"] = asdict(Style.load(d.get("style") or ""))
+    d["style"] = json.loads(Style.load(d.get("style") or "").dump())
     return d
 
 
@@ -371,8 +370,8 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
 
         res = translate_document(
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
-            batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style(**j["style"]),
-            fmt=fmt, progress=progress)
+            batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style.load(json.dumps(j["style"])),
+            among=languages.active(cfg), fmt=fmt, progress=progress)
         out, ext = res.data, fmt
         want = j["out_fmt"]
         if want == "txt" and ext != "txt":

@@ -3,6 +3,8 @@ the text is replaced in its own box, Hebrew sits on the right and reads right
 to left. Fixtures are drawn here with fpdf2 from invented text."""
 from __future__ import annotations
 
+import re
+
 import pytest
 
 pdfium = pytest.importorskip("pypdfium2")
@@ -10,9 +12,12 @@ pytest.importorskip("pikepdf")
 fpdf = pytest.importorskip("fpdf")
 
 from assistant.features.translate.chain import translate_document  # noqa: E402
-from assistant.features.translate.detect import HEBREW, LATIN, detect_format  # noqa: E402
+from assistant.features.translate.detect import detect_format  # noqa: E402
 from assistant.features.translate.formats.pdf import _font_path  # noqa: E402
+from assistant.features.translate.languages import RTL as HEBREW  # noqa: E402
 from assistant.features.translate.translators import Pseudo  # noqa: E402
+
+LATIN = re.compile("[A-Za-z]")
 
 if not _font_path("sans", ""):
     pytest.skip("no Liberation fonts on this machine", allow_module_level=True)

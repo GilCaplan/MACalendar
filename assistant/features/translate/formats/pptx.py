@@ -28,8 +28,7 @@ import zipfile
 
 from lxml import etree
 
-from assistant.features.translate import markup
-from assistant.features.translate.detect import detect_language
+from assistant.features.translate import languages, markup
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, place, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
@@ -176,7 +175,8 @@ class PptxDoc:
             self.paras.append((p, flat))
             self.segments.append(flat.marked)
 
-    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
+                src: str | None = None) -> bytes:
         assert len(translations) == len(self.paras)
         grown: dict[object, list[int]] = {}           # bodyPr -> [source chars, target chars]
         for (p, flat), marked in zip(self.paras, translations):
@@ -197,21 +197,21 @@ class PptxDoc:
                 g[1] += len(markup.plain(marked))
         for body, (s, t) in grown.items():
             _fit(body, s, t)
-        flips = detect_language(" ".join(self.segments)) not in (tgt, None)
-        looks.powerpoint(self.zin, self.parts, style, tgt, flips)
+        looks.powerpoint(self.zin, self.parts, style, src or languages.source_of(self.segments, tgt), tgt)
         return write_zip(self.zin, self.parts)
 
     @staticmethod
     def _run(text: str, rpr, tgt: str):
         r = etree.Element(a("r"))
         rpr = copy.deepcopy(rpr) if rpr is not None else etree.Element(a("rPr"))
-        rpr.set("lang", "he-IL" if tgt == "he" else "en-US")
-        latin, cs = rpr.find(a("latin")), rpr.find(a("cs"))
-        if tgt == "he" and latin is not None and cs is None:
-            el = etree.Element(a("cs"), typeface=latin.get("typeface", "+mn-cs"))
-            place(rpr, el, RPR_ORDER)
-        if tgt == "en" and cs is not None and latin is None:
-            place(rpr, etree.Element(a("latin"), typeface=cs.get("typeface")), RPR_ORDER)
+        lang = languages.get(tgt)
+        rpr.set("lang", lang.tag)
+        slot = lang.script.slot                        # "latin", "cs", "ea": the names DrawingML uses too
+        if rpr.find(a(slot)) is None:
+            was = next((el for s in ("latin", "cs", "ea") if (el := rpr.find(a(s))) is not None
+                        and el.get("typeface")), None)
+            if was is not None:
+                place(rpr, etree.Element(a(slot), typeface=was.get("typeface")), RPR_ORDER)
         r.append(rpr)
         etree.SubElement(r, a("t")).text = text
         return r
@@ -223,7 +223,7 @@ class PptxDoc:
             ppr = etree.Element(a("pPr"))
             p.insert(0, ppr)
         was_rtl = ppr.get("rtl") == "1"
-        now_rtl = tgt == "he"
+        now_rtl = languages.get(tgt).rtl
         if was_rtl != now_rtl:
             algn = ppr.get("algn") or inherited
             if algn in MIRROR:

@@ -60,7 +60,8 @@ class TextDoc:
             return False
         return len(a) + 1 + len(b.split()[0]) > self.width - 4
 
-    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
+                src: str | None = None) -> bytes:
         lines = list(self.lines)
         for (i, last, lead, trail), t in zip(self.index, translations):
             new = markup.plain(t)

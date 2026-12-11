@@ -12,17 +12,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from assistant.features.translate import checks, markup
-from assistant.features.translate.detect import detect_format, detect_language
+from assistant.features.translate import checks, languages, markup
+from assistant.features.translate.detect import detect_format
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
 from assistant.features.translate.lists import split_letter
 from assistant.features.translate.style import ORIGINAL, Style
-from assistant.features.translate.years import to_digits
-
-OTHER = {"en": "he", "he": "en"}
-LANG_NAME = {"en": "English", "he": "Hebrew"}
-
 
 
 @dataclass
@@ -42,20 +37,23 @@ class Result:
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
                        batch: int = 12, progress: Callable[[int, int], None] | None = None,
                        overrides: dict[str, str] | None = None, fmt: str | None = None,
-                       style: Style = ORIGINAL) -> Result:
+                       style: Style = ORIGINAL, among: tuple[str, ...] = languages.DEFAULT) -> Result:
     """`overrides` maps a source segment to the translation the USER wrote for
     it: used as is, never sent to the model, never second-guessed by a check. `style`
-    is how the result looks: the fonts and the text size."""
+    is how the result looks: the fonts and the text size. `among` are the
+    languages the document may be in, when `src` does not say."""
     overrides = overrides or {}
     fmt = fmt or detect_format(data)
     doc = open_document(fmt, data)
     segs = doc.segments
-    seen = detect_language(" ".join(markup.plain(s) for s in segs))
+    text = " ".join(markup.plain(s) for s in segs)
+    among = tuple(dict.fromkeys((*among, *(c for c in (src, tgt) if c))))
+    seen = languages.identify(text, among)
     if not src and tgt and seen == tgt:
         # only the target was named and the text is already in it (QA C20)
-        raise TranslateError(f"This is already in {LANG_NAME[tgt]}. Choose the other direction.")
-    src = src or (OTHER[tgt] if tgt else seen) or "en"
-    tgt = tgt or OTHER[src]
+        raise TranslateError(f"This is already in {languages.name(tgt)}. Choose the other direction.")
+    src = src or seen or (languages.partner(tgt, among) if tgt else among[0])
+    tgt = tgt or languages.partner(src, among)
 
     unique = list(dict.fromkeys(segs))               # the same line twice is translated once
     done: dict[str, str] = {s: overrides[s] for s in unique if s in overrides}
@@ -63,16 +61,17 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         # already in the target language (a bilingual form's other half): kept
         # as it is, never sent to the model (QA S6)
         if s not in done and len(re.findall(r"[^\W\d_]", markup.plain(s))) >= 3 \
-                and detect_language(markup.plain(s)) == tgt:
+                and languages.surely(markup.plain(s), tgt, (src, tgt)):
             done[s] = s
     todo = [s for s in unique if s not in done]
     if unique and not todo and not overrides and src != tgt:
         # every line was already in the target language: handing the file back
         # unchanged as "done" would say it had been translated
-        raise TranslateError(f"This is already in {LANG_NAME[tgt]}. Choose the other direction.")
-    # Years written in letters are worked out here, and the checks then hold the
-    # model to them. A list letter is mapped by table; the rest goes without it.
-    asked = {s: to_digits(s) if src == "he" else s for s in todo}
+        raise TranslateError(f"This is already in {languages.name(tgt)}. Choose the other direction.")
+    # What the language's own rules can settle is settled here (a Hebrew year in
+    # letters becomes digits), and the checks then hold the model to it. A list
+    # letter is mapped by table; the rest goes without it.
+    asked = {s: languages.get(src).prepare(s) for s in todo}
     letter = {s: split_letter(asked[s], tgt) for s in todo}
     if hasattr(translator, "use_document"):
         translator.use_document([letter[s][1] if s in letter else s for s in segs])
@@ -94,7 +93,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             progress(min(b + batch, len(todo)), len(todo))
 
     # check, retry once with the complaint, then repair or keep-and-report
-    bad = {s: checks.problems(asked[s], done[s], tgt) for s in todo}
+    bad = {s: checks.problems(asked[s], done[s], tgt, src) for s in todo}
     bad = {s: p for s, p in bad.items() if p}
     if bad:
         retry = list(bad)
@@ -102,11 +101,11 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             chunk = retry[b:b + batch]
             again = ask(chunk, [",".join(bad[s]) for s in chunk])
             for s, t in zip(chunk, again):
-                if t and len(checks.problems(asked[s], t, tgt)) < len(bad[s]):
+                if t and len(checks.problems(asked[s], t, tgt, src)) < len(bad[s]):
                     done[s] = t
     flagged = []
     for s in todo:
-        probs = checks.problems(asked[s], done[s], tgt)
+        probs = checks.problems(asked[s], done[s], tgt, src)
         if not probs:
             continue
         fix = "kept"
@@ -119,7 +118,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         flagged.append({"i": segs.index(s), "source": markup.plain(s),
                         "target": markup.plain(done[s]), "problems": probs, "fix": fix})
 
-    out = doc.rebuild([done[s] for s in segs], tgt, style)
+    out = doc.rebuild([done[s] for s in segs], tgt, style, src)
     notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
     # What ends up in the file is what a rerun must give back: store it, so the
     # cache never answers with a retry the checks had rejected (QA C16).

@@ -1675,13 +1675,13 @@ back the SAME document (2026-12-10): a PDF, Word, PowerPoint, Excel or text file
 in, the same kind of file out (or PDF / Word / text), every block where it was,
 Hebrew right to left. A text box translates pasted text at once. The source and
 translated pages show side by side; each sentence is listed with its
-translation, and a correction rebuilds the file with your words. The Hebrew
-font (David by default), the English font (Times New Roman) and the text size
+translation, and a correction rebuilds the file with your words. A font for each
+language (David for Hebrew, Times New Roman for English) and the text size
 (matched to the original by eye, or 80% to 150%) are chosen before sending and
 can be changed on a finished translation without translating it again.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
-`checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
+`languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
 are in `fonts/`), `translators.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `text`,
 shared `runs.py`), `jobs.py` (job store + background worker; its own per-user
 `translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
@@ -1692,6 +1692,12 @@ shared `runs.py`), `jobs.py` (job store + background worker; its own per-user
 computer: the clients hand it over and look in on it, so it goes on with the
 tab, the window or the app closed, and a restart picks it up by itself
 (`Feature.start_background`). Pasted texts have a lane of their own.
+Nothing outside `languages/` names a language: the chain, the checks, each format
+and both screens ask a `Language` (its alphabet and direction, fonts, commonest
+words, old encodings) or read `GET /translate/options`. Adding one is one file
+there plus its code in `translate.languages`. Arabic, French and Russian are
+registered and run through every format in the tests, but are not offered: how
+well the model translates them has not been measured.
 One step is a model; the rest are deterministic. Detect the format
 from the bytes and the language from the alphabet → extract every paragraph as
 one segment with its formatting marked inline → translate one segment per call,

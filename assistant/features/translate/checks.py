@@ -9,8 +9,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from assistant.features.translate import markup
-from assistant.features.translate.detect import HEBREW, LATIN, is_target_script
+from assistant.features.translate import languages, markup
 
 DIGITS = re.compile(r"\d+(?:[.,:/]\d+)*")
 
@@ -34,34 +33,42 @@ def _numbers(text: str) -> Counter:
     return Counter(_number(n) for n in DIGITS.findall(text))
 
 
-def _in_language(source: str, target: str, lang: str) -> bool:
+def is_target_script(text: str, lang: str, src: str, share: float = 0.6) -> bool:
+    """Are the LETTERS mostly the target's? Names and acronyms keep their own
+    inside other text, so the bar is a share, not all. No letters passes."""
+    own, other = languages.get(lang).script.count(text), languages.get(src).script.count(text)
+    return own + other == 0 or own / (own + other) >= share
+
+
+def _in_language(source: str, target: str, lang: str, src: str) -> bool:
     """Is the answer in the target language? Names, acronyms and addresses stay
     as they are ("הוראות טופס Grants.gov"), so words carried over from the
     source do not count against it — once it says something in its own letters.
     A one-word name or address may come back whole; a phrase may not."""
-    if is_target_script(target, lang):
+    if languages.get(lang).script.id == languages.get(src).script.id:
+        # one alphabet: only the words can tell, and only a clear answer counts
+        return not languages.surely(target, src, (src, lang))
+    if is_target_script(target, lang, src):
         return True
-    own = HEBREW if lang == "he" else LATIN
+    own = languages.get(lang).script
     kept = set(re.findall(r"[^\s,;:()]+", source))
     words = re.findall(r"[^\s,;:()]+", target)
-    if not own.search(target):
+    if not own.has(target):
         lettered = [w for w in words if re.search(r"[^\W\d_]", w)]
         return all(w in kept for w in words) and all(
             w.isupper() or re.search(r"\w[.@/]\w", w) for w in lettered)
-    return is_target_script(" ".join(w for w in words if w not in kept), lang)
+    return is_target_script(" ".join(w for w in words if w not in kept), lang, src)
 
 
-# ך ם ן ף ץ stand only at a word's end; inside one the model made the word up
-# ("ונדלףם"). An apostrophe or gershayim ends nothing.
-BROKEN = re.compile(r"[א-ת][ךםןףץ][א-ת]")
 FOREIGN = re.compile(r"(?<![\w.@/:+-])[a-z\u00DF-\u00FF]{3,}(?![\w@/]|\.\w)")
 
 
 def _stray_words(source: str, target: str, lang: str) -> bool:
-    """A Hebrew answer holding an ordinary foreign word: one left untranslated
+    """An answer in another alphabet holding an ordinary foreign word: one left untranslated
     ("inches") or from a third language ("traités"). Small letters only: names,
     acronyms, addresses and units keep their form."""
-    if lang != "he" or not HEBREW.search(target):
+    script = languages.get(lang).script
+    if script.id == "latin" or not script.has(target):
         return False
     quoted = re.findall(r"[\"“”'‘’«][^\"“”'‘’»]*[\"“”'‘’»]|\([^)]*\)", target)
     inside = " ".join(quoted)
@@ -77,18 +84,20 @@ def runaway(source: str, target: str) -> bool:
     return words(markup.plain(target)) and not words(markup.plain(source))
 
 
-def problems(source: str, target: str, tgt_lang: str) -> list[str]:
+def problems(source: str, target: str, tgt_lang: str, src_lang: str | None = None) -> list[str]:
+    src_lang = src_lang or languages.partner(tgt_lang)
+    broken = languages.get(tgt_lang).script.broken
     src_plain, tgt_plain = markup.plain(source), markup.plain(target)
     out = []
     if src_plain.strip() and not tgt_plain.strip():
         return ["empty"]
     if not markup.marks_intact(source, target):
         out.append("marks")
-    if not _in_language(src_plain, tgt_plain, tgt_lang):
+    if not _in_language(src_plain, tgt_plain, tgt_lang, src_lang):
         out.append("script")
     if runaway(source, target):
         out.append("repeats")
-    if tgt_lang == "he" and BROKEN.search(tgt_plain) and not BROKEN.search(src_plain):
+    if broken and re.search(broken, tgt_plain) and not re.search(broken, src_plain):
         out.append("spelling")
     if _stray_words(src_plain, tgt_plain, tgt_lang):
         out.append("foreign")
@@ -98,7 +107,8 @@ def problems(source: str, target: str, tgt_lang: str) -> list[str]:
         out.append("numbers")
     n = len(src_plain.strip())
     if n >= 20:
+        usual = languages.get(tgt_lang).length / languages.get(src_lang).length
         r = len(tgt_plain.strip()) / n
-        if r < 0.3 or r > 3.0:
+        if r < 0.3 * min(1, usual) or r > 3.0 * max(1, usual):
             out.append("length")
     return out

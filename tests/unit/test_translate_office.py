@@ -15,7 +15,8 @@ openpyxl = pytest.importorskip("openpyxl")
 from pptx.util import Emu, Inches, Pt  # noqa: E402
 
 from assistant.features.translate.chain import translate_document  # noqa: E402
-from assistant.features.translate.detect import detect_format, detect_language  # noqa: E402
+from assistant.features.translate.detect import detect_format  # noqa: E402
+from assistant.features.translate.languages import identify  # noqa: E402
 from assistant.features.translate.translators import Identity, Pseudo  # noqa: E402
 
 BOX = (Inches(1), Inches(2), Inches(4), Inches(1.5))
@@ -102,7 +103,7 @@ def test_pptx_to_hebrew_mirrors_alignment_and_keeps_boxes():
     title = prs.slides[0].shapes.title.text_frame._txBody.bodyPr                # a fixed box: asked to shrink
     fit = title.find(a + "normAutofit")
     assert fit is not None and 50000 <= int(fit.get("fontScale")) < 100000
-    assert detect_language(prs.slides[0].notes_slide.notes_text_frame.text) == "he"
+    assert identify(prs.slides[0].notes_slide.notes_text_frame.text) == "he"
     assert texts(res.data)[2][3] == "2026"                          # a number cell untouched
 
 
@@ -164,7 +165,7 @@ def test_xlsx_translates_text_cells_only():
     ws = openpyxl.load_workbook(io.BytesIO(res.data), rich_text=True)["Budget"]
     assert ws["B2"].value == 1200 and ws["B3"].value == "=SUM(B2:B2)"
     for ref in ("A1", "A2", "A3", "A5"):
-        assert detect_language(str(ws[ref].value)) == "he"
+        assert identify(str(ws[ref].value)) == "he"
     assert ws["A1"].value == ws["A5"].value
     rich = ws["A4"].value
     assert any(getattr(b, "font", None) is not None and b.font.b for b in rich)   # bold kept
@@ -190,10 +191,10 @@ def test_an_inherited_centre_stays_centred_and_footers_on_layouts_translate():
     title_p = out.slides[0].shapes.title.text_frame.paragraphs[0]._p
     assert title_p.pPr.get("algn") in (None, "ctr")
     foot = [sh for sh in out.slide_layouts[0].shapes if sh.has_text_frame and not sh.is_placeholder]
-    assert foot and detect_language(foot[0].text_frame.text) == "he"
+    assert foot and identify(foot[0].text_frame.text) == "he"
     # the layout's own placeholder prompts are left alone
     ph = [sh for sh in out.slide_layouts[0].placeholders]
-    assert all(detect_language(sh.text_frame.text) != "he" for sh in ph if sh.has_text_frame)
+    assert all(identify(sh.text_frame.text) != "he" for sh in ph if sh.has_text_frame)
 
 
 def test_a_translated_table_header_renames_its_column_and_formulas_follow():
@@ -214,7 +215,7 @@ def test_a_translated_table_header_renames_its_column_and_formulas_follow():
     ws2 = out.active
     table = ws2.tables["Sales"]
     names = [c.name for c in table.tableColumns]
-    assert names == [ws2["A1"].value, ws2["B1"].value] and detect_language(names[1]) == "he"
+    assert names == [ws2["A1"].value, ws2["B1"].value] and identify(names[1]) == "he"
     assert ws2["D1"].value == f"=SUM(Sales[{names[1]}])"
 
 
@@ -248,7 +249,7 @@ def test_word_gets_the_fonts_and_hebrew_takes_the_size_that_was_seen():
 
 def test_powerpoint_and_excel_get_the_fonts():
     from assistant.features.translate.style import Style
-    deck = translate_document(make_pptx(), Pseudo(), src="en", tgt="he", style=Style.chosen(font_he="arial"))
+    deck = translate_document(make_pptx(), Pseudo(), src="en", tgt="he", style=Style.chosen({"he": "arial"}))
     theme = _office(deck.data, "ppt/theme/theme1.xml")
     assert '<a:latin typeface="Times New Roman"' in theme and '<a:cs typeface="Arial"' in theme
     pptx.Presentation(io.BytesIO(deck.data))

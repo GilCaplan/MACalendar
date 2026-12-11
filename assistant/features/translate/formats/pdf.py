@@ -26,6 +26,7 @@ not fit even at 60%.
 from __future__ import annotations
 
 import ctypes
+import functools
 import io
 import math
 import os
@@ -34,11 +35,11 @@ import statistics
 import threading
 from dataclasses import dataclass, field, replace
 
-from assistant.features.translate import markup
-from assistant.features.translate.detect import HEBREW, LATIN
+from assistant.features.translate import languages, markup
 from assistant.features.translate.errors import TranslateError
+from assistant.features.translate.languages import RTL, item_letters, reads_rtl
 from assistant.features.translate.lists import split_letter
-from assistant.features.translate.style import FONTS, HE_HEIGHT, HERE, ORIGINAL, X_HEIGHT, Style
+from assistant.features.translate.style import FONTS, HERE, ORIGINAL, ORIGINAL_FONT, Style
 
 # pdfium is not thread-safe: two pages rendering at once (the panel asks for
 # the source and the result page together) corrupted the heap and killed the
@@ -365,7 +366,7 @@ def _is_rtl(ln: Line) -> bool:
     if ln.rtl is not None:
         return ln.rtl
     t = "".join(c.c for c in ln.chars)
-    return len(HEBREW.findall(t)) > len(LATIN.findall(t))
+    return reads_rtl(t)
 
 
 def _size(ln: Line) -> float:
@@ -432,12 +433,11 @@ BOXES = {**dict.fromkeys("\uf06f\uf070\uf071\uf072\uf0a8□❏❑❒☐", "□")
          **dict.fromkeys("\uf0fe\uf0fd\uf06e■☑☒", "■")}
 
 
-SHORT = set("no or of to in on by at if is it we he me my us am pm do go up so as be an".split())
 
 
 def _short_word(letters: str) -> bool:
     """Two letters that are a word ("כן", "no"), not a formula's "xy"."""
-    return len(letters) == 2 and (bool(HEBREW.match(letters)) or letters.lower() in SHORT)
+    return languages.is_short_word(letters)
 
 
 def _glyph(text: str) -> str:
@@ -445,9 +445,10 @@ def _glyph(text: str) -> str:
     return "".join(BOXES.get(c) or ("•" if PUA.match(c) else c) for c in text)
 
 
-LIST_MARK = re.compile(r"^\s*(\d{1,3}[.)]\s|\(?[a-zא-ת][.)]\s|[•●▪◦\-–]\s)")
+LIST_MARK = re.compile(rf"^\s*(\d{{1,3}}[.)]\s|\(?[{item_letters()}][.)]\s|[•●▪◦\-–]\s)")
 NUMBERED = re.compile(r"^\s*\d+(\.\d+)+[.)]?\s")
-MARKER = re.compile(r"^(\(?[א-תa-z\d]{1,2}[.)]|[•●▪◦■□➢➤\uf000-\uf0ff])$")
+MARKER = re.compile(rf"^(\(?[{item_letters()}\d]{{1,2}}[.)]|[•●▪◦■□➢➤\uf000-\uf0ff])$")
+OPENS = re.compile(rf"\s*(\([{item_letters()}\d]{{1,2}}\)|[{item_letters()}\d]{{1,2}}[.)](?!\d))")
 
 
 def _starts_item(ln: Line, prev: Line) -> bool:
@@ -594,7 +595,7 @@ def peel(ln: Line) -> tuple[Line | None, Line]:
     n = next((i for i, c in enumerate(chars) if c.c.strip()), 0)
     k = n + 1 if n < len(chars) and (PUA.match(chars[n].c) or chars[n].c in "•●▪◦■□➢➤❏❑❒☐☑☒") else 0
     if not k:
-        m = re.match(r"\s*(\([א-תa-z\d]{1,2}\)|[א-תa-z\d]{1,2}[.)](?!\d))", "".join(c.c for c in chars))
+        m = OPENS.match("".join(c.c for c in chars))
         k = m.end() if m else 0
         if k and k < len(chars) and chars[k].c.strip():        # no typed space: a gap will do
             a, b = chars[k - 1].box, chars[k].box
@@ -721,12 +722,12 @@ def _describe(bk: Block) -> None:
         bk.align = "R"
     else:
         bk.align = "L"
-    if len(bk.lines) == 1 and bk.align == "L" and HEBREW.search("".join(c.c for c in chars)):
-        bk.align = "R"                               # one Hebrew line: assume it hugs the right
+    if len(bk.lines) == 1 and bk.align == "L" and RTL.search("".join(c.c for c in chars)):
+        bk.align = "R"                               # one such line: assume it hugs the right
 
 
 MIRROR = str.maketrans("()[]{}<>", ")(][}{><")
-LTR_RUN = re.compile(r"[A-Za-z0-9\u00C0-\u024F]")
+LTR_RUN = re.compile(rf"(?!{RTL.pattern})[^\W_]")          # digits and the letters of a left-to-right word
 
 
 def _logical(line: Line) -> list[Char]:
@@ -742,7 +743,7 @@ def _logical(line: Line) -> list[Char]:
         inner = LTR_RUN
     else:
         seq = chars
-        inner = HEBREW
+        inner = RTL
     out, run = [], []
 
     def flush():
@@ -927,46 +928,58 @@ def _filter(pdf, holder, ctm0, boxes, unders, depth):
 
 # ------------------------------------------------------------------ write
 
-def _font_path(font: str, style: str) -> str | None:
-    """The file for a font id (or an original's family) in one style."""
+@functools.lru_cache(maxsize=256)
+def _holds(path: str, letter: str) -> bool:
+    from fontTools.ttLib import TTFont
+    return ord(letter) in TTFont(path, lazy=True).getBestCmap()
+
+
+def _font_path(font: str, style: str, letter: str = "") -> str | None:
+    """The file for a font id (or an original's family) in one style: the first
+    one here that holds `letter`, so a script a font lacks is not drawn empty."""
     files = FONTS[FAMILY_FONT.get(font, font)][2]
     for name in files.get(style) or files[""]:
         for d in FONT_DIRS:
-            if d and os.path.exists(os.path.join(d, name)):
-                return os.path.join(d, name)
+            path = os.path.join(d, name) if d else ""
+            if d and os.path.exists(path) and (not letter or _holds(path, letter)):
+                return path
     if style:
-        return _font_path(font, "")            # no bold file: regular beats nothing
+        return _font_path(font, "", letter)    # no bold file: regular beats nothing
     if font not in ("sans", "arial"):
-        return _font_path("arial", "")
+        return _font_path("arial", "", letter)
     return None
 
 
 _HEIGHTS: dict[tuple, float] = {}
 
 
-def _letter_height(path: str, lang: str) -> float:
-    """A font file's letter height in ems: the x, or the Hebrew he."""
-    if (path, lang) not in _HEIGHTS:
+def _letter_height(path: str, script) -> float:
+    """How tall a font file draws this alphabet's `probe` letter, in ems."""
+    if (path, script.id) not in _HEIGHTS:
         from fontTools.pens.boundsPen import BoundsPen
         from fontTools.ttLib import TTFont
         f = TTFont(path, lazy=True)
-        glyph = f.getBestCmap().get(ord("ה" if lang == "he" else "x"))
+        glyph = f.getBestCmap().get(ord(script.probe))
         pen = BoundsPen(f.getGlyphSet())
         if glyph:
             f.getGlyphSet()[glyph].draw(pen)
-        _HEIGHTS[path, lang] = (pen.bounds[3] / f["head"].unitsPerEm) if pen.bounds else (
-            HE_HEIGHT if lang == "he" else X_HEIGHT)
-    return _HEIGHTS[path, lang]
+        _HEIGHTS[path, script.id] = (pen.bounds[3] / f["head"].unitsPerEm) if pen.bounds else script.height
+    return _HEIGHTS[path, script.id]
+
+
+@functools.lru_cache(maxsize=1)
+def _usual_heights() -> dict[str, float]:
+    return {c: s.height for s in languages.alphabets() for c in s.plain}
 
 
 def _seen_height(chars: list) -> dict[str, float]:
     """The original's letter height in ems per font, measured on the page
     against the usual one for its alphabet: 1.14 for Arial, 1.0 for Times."""
     got: dict[str, list[float]] = {}
+    usual = _usual_heights()
     for c in chars:
-        if c and c.size > 3 and (c.c in "xzvwsuneacrom" or c.c in "הדרחםבכתסמ"):
-            usual = X_HEIGHT if c.c < "\u0500" else HE_HEIGHT
-            got.setdefault(c.font, []).append((c.box[3] - c.y) / c.size / usual)
+        if c and c.size > 3 and c.c in usual:
+            got.setdefault(c.font, []).append((c.box[3] - c.y) / c.size / usual[c.c])
     return {f: statistics.median(v) for f, v in got.items() if len(v) >= 8}
 
 
@@ -1070,7 +1083,11 @@ class PdfDoc:
         return abs((b[2] if rtl else b[0]) - edge) < 2 * bk.size
 
     # ------------------------------------------------------------ rebuild
-    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
+                src: str | None = None) -> bytes:
+        self.tgt = tgt
+        src = src or languages.source_of(self.segments, tgt)
+        self.turns = languages.get(src).rtl != languages.get(tgt).rtl
         import pikepdf
         from fpdf import FPDF
         pdf = pikepdf.open(io.BytesIO(self.data))
@@ -1177,11 +1194,11 @@ class PdfDoc:
             for style in ("", "B", "I", "BI"):
                 if (font, style) in loaded:
                     continue
-                path = _font_path(font, style)
+                path = _font_path(font, style, languages.get(self.tgt).script.probe)
                 if path is None:
-                    raise TranslateError("No font with Hebrew letters was found on the main "
+                    raise TranslateError(f"No font with {languages.name(self.tgt)} letters was found on the main "
                                          "computer, so PDF translations cannot be written. "
-                                         "Install the Liberation fonts (or Arial).")
+                                         "Install one (Liberation, DejaVu or Arial).")
                 kw = {"variations": {"wght": 700 if "B" in style else 400}} if "-wght" in path else {}
                 over.add_font(f"T{font}", style, path, **kw)
                 loaded.add((font, style))
@@ -1228,24 +1245,26 @@ class PdfDoc:
         """The block's text, font, place and the size it SHOULD have: the one
         whose letters look as big as the original's, times the user's choice."""
         chosen = style.font(tgt)
-        font = bk.family if chosen == "original" or bk.family == "mono" else chosen
+        font = bk.family if chosen == ORIGINAL_FONT or bk.family == "mono" else chosen
         self._fonts(over, font, loaded)
         if bk.marker:
             m = _text(bk.marker)
             m = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
             marked = f"{m} {marked}"
         text, rich = _md(marked, bk.spans, bk.style)
-        align = {("he", "L"): "R", ("en", "R"): "L"}.get((tgt, bk.align), bk.align)
+        lang = languages.get(tgt)
+        align = bk.align                        # text that changes direction changes sides
+        if self.turns:
+            align = {(True, "L"): "R", (False, "R"): "L"}.get((lang.rtl, align), align)
         x0, x1 = self._room(bk, align)
         # The paragraph's direction is the LANGUAGE's, not its first letter's:
         # "A: הגדלת מענק" otherwise ran left to right, its A on the wrong side.
-        own = HEBREW if tgt == "he" else LATIN
-        usual = HE_HEIGHT if tgt == "he" else X_HEIGHT
+        own, usual = lang.script, lang.script.height
         looked = statistics.median(self.heights.get(bk.font) or [1.0])
-        scale = looked / (_letter_height(_font_path(font, ""), tgt) / usual)
+        scale = looked / (_letter_height(_font_path(font, "", own.probe), own) / usual)
         size = bk.size * min(1.2, max(1 / 1.2, scale)) * style.size
         plan = {"bk": bk, "plain": markup.plain(marked), "text": text, "rich": rich, "align": align,
-                "dir": ("rtl" if tgt == "he" else "ltr") if own.search(text) else None, "font": font,
+                "dir": ("rtl" if lang.rtl else "ltr") if own.has(text) else None, "font": font,
                 "x0": x0, "width": x1 - x0 + 2, "top": bk.box[3], "want": size, "size": size,
                 # the original's line spacing, in lines of its own type; looser than
                 # 1.6 is a form's ruled lines, and those are kept as they are

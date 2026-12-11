@@ -2,8 +2,7 @@
 
 The FORMAT is read from the bytes, never the name: a .docx renamed .pdf is
 still a Word file, and an Office file is a zip whose `[Content_Types].xml`
-says which one it is. The LANGUAGE is read from the alphabet — Hebrew letters
-against Latin ones — which is all the two directions this tab serves need.
+says which one it is. Which LANGUAGE it is in: `languages.identify`.
 """
 from __future__ import annotations
 
@@ -11,8 +10,9 @@ import io
 import re
 import zipfile
 
-HEBREW = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F]")
-LATIN = re.compile(r"[A-Za-z\u00C0-\u024F]")
+from assistant.features.translate import languages
+
+HIGH_CONTROL = re.compile(r"[\x80-\x9f]")
 
 OFFICE = {
     "wordprocessingml.document.main": "docx",
@@ -77,11 +77,11 @@ def detect_format(data: bytes) -> str:
 
 
 def decode_text(data: bytes, partial: bool = False) -> str | None:
-    """Plain text in the encodings Hebrew and English files really come in:
-    UTF-8 (with or without BOM), UTF-16 with a BOM, and Windows-1255, the
-    Hebrew code page older Israeli files use (QA C19: both were refused or
-    crashed). None when it is none of them. `partial`: a multi-byte character
-    may be cut at the end."""
+    """Plain text in the encodings it really comes in: UTF-8 (with or without
+    BOM), UTF-16 with a BOM, then the older code pages of the languages we know,
+    each believed only when it yields that language's letters (QA C19: an old
+    Israeli file was refused or crashed). None when it is none of them.
+    `partial`: a multi-byte character may be cut at the end."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
             return data.decode("utf-16")
@@ -92,25 +92,22 @@ def decode_text(data: bytes, partial: bool = False) -> str | None:
     except UnicodeDecodeError as e:
         if partial and e.start >= len(data) - 3:
             return data[:e.start].decode("utf-8-sig", errors="strict")
-    try:
-        text = data.decode("cp1255")
-    except UnicodeDecodeError:
-        return None
-    return text if HEBREW.search(text) else None
-
-
-def detect_language(text: str) -> str | None:
-    """'he' or 'en' by which alphabet dominates; None with no letters at all."""
-    h, l = len(HEBREW.findall(text)), len(LATIN.findall(text))
-    if h + l == 0:
-        return None
-    return "he" if h >= l else "en"
-
-
-def is_target_script(text: str, lang: str, share: float = 0.6) -> bool:
-    """Are the LETTERS mostly the target's? Names and acronyms stay Latin inside
-    Hebrew prose, so the bar is a share, not all. No letters at all passes."""
-    h, l = len(HEBREW.findall(text)), len(LATIN.findall(text))
-    if h + l == 0:
-        return True
-    return (h if lang == "he" else l) / (h + l) >= share
+    best: tuple[float, str] | None = None
+    for lang in languages.registry().values():
+        for enc in lang.encodings:
+            try:
+                text = data.decode(enc)
+            except UnicodeDecodeError:
+                continue
+            # every code page turns every byte into SOME letter: the right one
+            # gives letters of one alphabet, the wrong one a mixture
+            high = [c for c in text if ord(c) > 127 and c.isalpha()]
+            own = sum(lang.script.has(c) for c in high) / len(high) if high else 0.0
+            if own > 0.5 and (not HIGH_CONTROL.search(text)):
+                words = re.findall(r"[^\W\d_]+", text.lower())
+                score = own + sum(w in lang.common for w in words) / max(len(words), 1) \
+                    - sum(a.isascii() != b.isascii() for a, b in re.findall(r"([^\W\d_])([^\W\d_])", text)) \
+                    / max(len(text), 1) - (0.2 if lang.script.id == "latin" else 0.0)
+                if best is None or score > best[0]:
+                    best = (score, text)
+    return best[1] if best else None

@@ -14,6 +14,7 @@ import re
 
 from lxml import etree
 
+from assistant.features.translate import languages
 from assistant.features.translate.formats.runs import place
 from assistant.features.translate.style import SYMBOLS, Style
 
@@ -40,27 +41,35 @@ def _theme_font(zin, folder: str, which: str = "minorFont", tag: str = "latin") 
     return ""
 
 
-def _theme(root, style: Style) -> None:
-    en, he = style.office("en"), style.office("he")
+def _theme(root, names: dict, by_script: dict) -> None:
+    """`names`: the font per slot; `by_script`: per alphabet, by its Office tag."""
     for which in ("majorFont", "minorFont"):
         for f in root.iter(f"{A}{which}"):
-            for tag, name in (("latin", en), ("cs", he)):
+            for tag, name in names.items():
                 el = f.find(f"{A}{tag}")
                 if name and el is not None:
                     el.attrib.clear()
                     el.set("typeface", name)
             for el in f.findall(f"{A}font"):
-                if he and el.get("script") == "Hebr":
-                    el.set("typeface", he)
+                if name := by_script.get(el.get("script")):
+                    el.set("typeface", name)
 
 
 # ---------------------------------------------------------------- Word
 
-def word(zin, parts: dict, style: Style, tgt: str, flips: bool, order: list[str]) -> None:
+ATTR = {"latin": ("ascii", "hAnsi"), "cs": ("cs",), "ea": ("eastAsia",)}      # where rFonts keeps each slot
+THEME = {"ascii": "asciiTheme", "hAnsi": "hAnsiTheme", "cs": "cstheme", "eastAsia": "eastAsiaTheme"}
+
+
+def word(zin, parts: dict, style: Style, src: str, tgt: str, order: list[str]) -> None:
     roots = _roots(zin, parts, r"word/(styles|numbering|document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$")
-    en, he = style.office("en"), style.office("he")
-    main, twin = ("szCs", "sz") if tgt == "he" else ("sz", "szCs")
-    source_attr = f"{W}ascii" if tgt == "he" else f"{W}cs"       # the font the SOURCE was read in
+    names = style.slots(src, tgt)
+    here, there = (languages.get(c).script.slot for c in (src, tgt))
+    flips = src != tgt
+    cs = there == "cs"
+    main, twin = ("szCs", "sz") if cs else ("sz", "szCs")
+    turns = (here == "cs") != cs                                 # the size in view was the other of the two
+    source_attr = f"{W}{ATTR[here][0]}"                          # the font the SOURCE was read in
     styles = roots.get("word/styles.xml")
     default = None
     if styles is not None:
@@ -68,8 +77,7 @@ def word(zin, parts: dict, style: Style, tgt: str, flips: bool, order: list[str]
     base = ""
     if default is not None and default.find(f"{W}rFonts") is not None:
         base = default.find(f"{W}rFonts").get(source_attr) or ""
-    base = base or _theme_font(zin, "word", tag="latin" if tgt == "he" else "cs") or \
-        ("Calibri" if tgt == "he" else "")
+    base = base or _theme_font(zin, "word", tag=here) or ("Calibri" if here == "latin" else "")
 
     def put(rpr, name: str, val: str):
         el = rpr.find(f"{W}{name}")
@@ -83,16 +91,16 @@ def word(zin, parts: dict, style: Style, tgt: str, flips: bool, order: list[str]
             was = (fonts.get(source_attr) or "") if fonts is not None else ""
             symbol = fonts is not None and any(
                 SYMBOLS.search(fonts.get(f"{W}{k}") or "") for k in ("ascii", "hAnsi"))
-            if flips:
+            if turns:
                 seen = rpr.find(f"{W}{twin}")                 # the size (and weight) that was in view
                 if seen is not None:
                     put(rpr, main, seen.get(f"{W}val"))
-                if tgt == "he" and part == "word/styles.xml":
+                if cs and part == "word/styles.xml":
                     for a, b in (("b", "bCs"), ("i", "iCs")):
                         el = rpr.find(f"{W}{a}")
                         if el is not None and rpr.find(f"{W}{b}") is None:
                             put(rpr, b, el.get(f"{W}val") or "1")
-            k = style.office_scale(was or base, tgt) if flips else style.size
+            k = style.office_scale(was or base, src, tgt) if flips else style.size
             if abs(k - 1) > 0.03 and not symbol:
                 for name in ("sz", "szCs"):
                     el = rpr.find(f"{W}{name}")
@@ -100,41 +108,39 @@ def word(zin, parts: dict, style: Style, tgt: str, flips: bool, order: list[str]
                         el.set(f"{W}val", str(max(2, round(int(el.get(f"{W}val")) * k))))
             if fonts is None or symbol or part == "word/numbering.xml":
                 continue
-            if en:
-                for a in ("asciiTheme", "hAnsiTheme"):
-                    fonts.attrib.pop(f"{W}{a}", None)
-                fonts.set(f"{W}ascii", en)
-                fonts.set(f"{W}hAnsi", en)
-            if he:
-                fonts.attrib.pop(f"{W}cstheme", None)
-                fonts.set(f"{W}cs", he)
-    if default is None or not (en or he or style.size != 1):
+            for slot, name in names.items():
+                if name:
+                    for a in ATTR[slot]:
+                        fonts.attrib.pop(f"{W}{THEME[a]}", None)
+                        fonts.set(f"{W}{a}", name)
+    if default is None or not (any(names.values()) or style.size != 1):
         return
     fonts = default.find(f"{W}rFonts")
     if fonts is None:
         fonts = place(default, etree.Element(f"{W}rFonts"), order)
-    for attr, name in (("ascii", en), ("hAnsi", en), ("cs", he)):
-        if name:
+    for slot, name in names.items():
+        for attr in ATTR[slot] if name else ():
             fonts.set(f"{W}{attr}", name)
     for name in ("sz", "szCs"):
         if default.find(f"{W}{name}") is None:             # Word's own default is 10 pt
-            put(default, name, str(round(20 * (style.office_scale(base, tgt) if flips else style.size))))
+            put(default, name, str(round(20 * (style.office_scale(base, src, tgt) if flips else style.size))))
 
 
 # ---------------------------------------------------------------- PowerPoint
 
-def powerpoint(zin, parts: dict, style: Style, tgt: str, flips: bool) -> None:
-    en, he = style.office("en"), style.office("he")
-    was = _theme_font(zin, "ppt", tag="latin" if tgt == "he" else "cs") or "Calibri"
-    k = style.office_scale(was, tgt) if flips else style.size
-    if not (en or he) and abs(k - 1) <= 0.03:
+def powerpoint(zin, parts: dict, style: Style, src: str, tgt: str) -> None:
+    names = style.slots(src, tgt)
+    by_script = {languages.get(c).script.office: style.office(c) for c in (src, tgt) if languages.get(c).script.office}
+    was = _theme_font(zin, "ppt", tag=languages.get(src).script.slot) or "Calibri"
+    k = style.office_scale(was, src, tgt) if src != tgt else style.size
+    if not any(names.values()) and abs(k - 1) <= 0.03:
         return
     for name, root in _roots(zin, parts, r"ppt/(theme/theme\d*|presentation|(slides|slideLayouts|slideMasters|"
                                          r"notesSlides|notesMasters|charts|diagrams)/[^/]+)\.xml$").items():
         if "/theme/" in name:
-            _theme(root, style)
+            _theme(root, names, by_script)
             continue
-        for tag, new in (("latin", en), ("cs", he)):
+        for tag, new in names.items():
             for el in root.iter(f"{A}{tag}"):
                 face = el.get("typeface") or ""
                 if new and not face.startswith("+") and not SYMBOLS.search(face):

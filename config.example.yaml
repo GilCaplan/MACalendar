@@ -187,8 +187,8 @@ translate:
   batch: 12                # segments per model call
   max_upload_mb: 50
   soffice: soffice         # LibreOffice: old formats in, PDF out
-  font_he: david           # david, frank, heebo, arial, times, original
-  font_en: times           # times, arial, calibri, georgia, courier, original
+  languages: [en, he]      # offered, in order; also known: ar, fr, ru (quality not measured)
+  fonts: {}                # per language, e.g. {he: frank, en: arial}; "original" keeps the document's
   size: 1.0                # text size; 1.0 looks as big as the original
 
 history:

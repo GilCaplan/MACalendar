@@ -3,7 +3,7 @@ import pytest
 
 from assistant.features.translate import checks
 from assistant.features.translate.chain import translate_document
-from assistant.features.translate.years import to_digits
+from assistant.features.translate.languages.hebrew_years import to_digits
 
 
 @pytest.mark.parametrize("text, want", [

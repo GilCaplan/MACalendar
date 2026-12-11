@@ -10,17 +10,15 @@ struct TranslateView: View {
     @EnvironmentObject var api: APIClient
 
     enum Mode: String, CaseIterable { case document = "Document", text = "Text" }
-    static let directions: [(label: String, src: String, tgt: String)] = [
-        ("Auto", "auto", "auto"), ("English → Hebrew", "en", "he"), ("Hebrew → English", "he", "en")]
     static let outputs: [(label: String, value: String)] = [
         ("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt")]
 
     @State private var mode: Mode = .document
     @State private var direction = 0
     @State private var output = 0
-    @AppStorage("translate.fontHebrew") private var fontHe = "david"
-    @AppStorage("translate.fontEnglish") private var fontEn = "times"
-    @AppStorage("translate.size") private var size = 1.0
+    @State private var options = TranslateOptions.last
+    @AppStorage("translate.fonts") private var fontsJSON = ""       // {language: font}; "" = the defaults
+    @AppStorage("translate.size") private var size = 0.0            // 0 = the default
     @State private var jobs: [TranslateJob] = []
     @State private var message = ""
     @State private var picking = false
@@ -39,7 +37,7 @@ struct TranslateView: View {
                 .pickerStyle(.segmented)
                 HStack {
                     Picker("Direction", selection: $direction) {
-                        ForEach(Self.directions.indices, id: \.self) { Text(Self.directions[$0].label).tag($0) }
+                        ForEach(options.directions.indices, id: \.self) { Text(options.directions[$0].label).tag($0) }
                     }
                     if mode == .document {
                         Picker("Output", selection: $output) {
@@ -49,7 +47,7 @@ struct TranslateView: View {
                 }
                 if mode == .document {
                     DisclosureGroup("Fonts and text size") {
-                        TranslateLookPicker(fontHe: $fontHe, fontEn: $fontEn, size: $size)
+                        TranslateLookPicker(options: options, look: look)
                     }
                     documents
                 } else {
@@ -61,6 +59,7 @@ struct TranslateView: View {
             }
             .padding(.horizontal)
             .navigationTitle("Translate")
+            .task { await loadOptions() }
             .task { await poll() }
             .task { await followText() }
             .fileImporter(isPresented: $picking,
@@ -71,6 +70,34 @@ struct TranslateView: View {
                 }
             }
         }
+    }
+
+    // MARK: the choices
+
+    private func loadOptions() async {
+        guard let now = try? await api.translateOptions(), !now.directions.isEmpty else { return }
+        if now.directions != options.directions { direction = 0 }
+        options = now
+        now.remember()
+    }
+
+    /// The fonts and size chosen here, over the main computer's defaults. A font
+    /// kept for a language that is no longer offered is left out.
+    private var look: Binding<TranslateLook> {
+        Binding(get: {
+            let kept = (try? JSONDecoder().decode([String: String].self, from: Data(fontsJSON.utf8))) ?? [:]
+            var v = options.defaults
+            for lang in options.languages {
+                if let f = kept[lang.code], lang.fonts.contains(where: { $0.id == f }) { v.fonts[lang.code] = f }
+            }
+            if size > 0 { v.size = size }
+            return v
+        }, set: { fontsJSON = $0.fontsJSON; size = $0.size })
+    }
+
+    private var chosen: (src: String, tgt: String) {
+        let d = options.directions.indices.contains(direction) ? options.directions[direction] : options.directions[0]
+        return (d.src ?? "auto", d.tgt ?? "auto")
     }
 
     // MARK: documents
@@ -124,10 +151,10 @@ struct TranslateView: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url)
-            let d = Self.directions[direction]
+            let d = chosen
             _ = try await api.startTranslation(filename: url.lastPathComponent, data: data,
                                                src: d.src, tgt: d.tgt, out: Self.outputs[output].value,
-                                               look: TranslateLook(font_he: fontHe, font_en: fontEn, size: size))
+                                               look: look.wrappedValue)
             message = ""
             await refresh()
         } catch {
@@ -157,7 +184,7 @@ struct TranslateView: View {
     private var textBox: some View {
         VStack(spacing: 8) {
             TextEditor(text: $input)
-                .environment(\.layoutDirection, Self.isHebrew(input) ? .rightToLeft : .leftToRight)
+                .environment(\.layoutDirection, Self.readsRTL(input) ? .rightToLeft : .leftToRight)
                 .frame(minHeight: 120)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
             Button {
@@ -172,7 +199,7 @@ struct TranslateView: View {
                 Text(translated)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .environment(\.layoutDirection, Self.isHebrew(translated) ? .rightToLeft : .leftToRight)
+                    .environment(\.layoutDirection, Self.readsRTL(translated) ? .rightToLeft : .leftToRight)
             }
         }
     }
@@ -183,7 +210,7 @@ struct TranslateView: View {
         let assertion = BackgroundAssertion()
         assertion.begin("translate-text")
         defer { assertion.end() }
-        let d = Self.directions[direction]
+        let d = chosen
         do {
             show(try await api.translateText(input, src: d.src, tgt: d.tgt))
             message = ""
@@ -215,41 +242,44 @@ struct TranslateView: View {
         }
     }
 
-    /// Mostly Hebrew letters? The same test as `detect.py`'s `detect_language`.
-    static func isHebrew(_ s: String) -> Bool {
-        var he = 0, latin = 0
-        for u in s.unicodeScalars {
-            if (0x0590...0x05FF).contains(u.value) { he += 1 }
-            else if (0x41...0x5A).contains(u.value) || (0x61...0x7A).contains(u.value) { latin += 1 }
+    /// Mostly right-to-left letters, of any alphabet? The same test as `languages.reads_rtl`.
+    static func readsRTL(_ s: String) -> Bool {
+        var rtl = 0, other = 0
+        for u in s.unicodeScalars where u.properties.isAlphabetic {
+            switch u.value {
+            case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFC: rtl += 1
+            default: other += 1
+            }
         }
-        return he > 0 && he >= latin
+        return rtl > 0 && rtl >= other
     }
 }
 
-/// Hebrew font, English font and text size, for a file about to be sent or one already translated.
+/// A font per language and the text size, for a file about to be sent or one already translated.
 struct TranslateLookPicker: View {
-    @Binding var fontHe: String
-    @Binding var fontEn: String
-    @Binding var size: Double
+    let options: TranslateOptions
+    @Binding var look: TranslateLook
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            row("Hebrew font") {
-                Picker("Hebrew font", selection: $fontHe) {
-                    ForEach(TranslateLook.hebrewFonts, id: \.0) { Text($0.1).tag($0.0) }
-                }
-            }
-            row("English font") {
-                Picker("English font", selection: $fontEn) {
-                    ForEach(TranslateLook.englishFonts, id: \.0) { Text($0.1).tag($0.0) }
+            ForEach(options.languages, id: \.code) { lang in
+                row("\(lang.name) font") {
+                    Picker("\(lang.name) font", selection: font(lang.code)) {
+                        ForEach(lang.fonts, id: \.id) { Text($0.label).tag($0.id) }
+                    }
                 }
             }
             row("Text size") {
-                Picker("Text size", selection: $size) {
-                    ForEach(TranslateLook.sizes, id: \.self) { Text(TranslateLook.sizeLabel($0)).tag($0) }
+                Picker("Text size", selection: $look.size) {
+                    ForEach(options.sizes, id: \.self) { Text(TranslateLook.sizeLabel($0)).tag($0) }
                 }
             }
         }
+    }
+
+    private func font(_ code: String) -> Binding<String> {
+        Binding(get: { look.fonts[code] ?? options.defaults.fonts[code] ?? "" },
+                set: { look.fonts[code] = $0 })
     }
 
     private func row<P: View>(_ name: String, @ViewBuilder _ picker: () -> P) -> some View {
@@ -330,7 +360,7 @@ struct TranslateJobView: View {
             if job.status == "done" && job.result_ext != "txt" {
                 Section {
                     DisclosureGroup("Fonts and text size") {
-                        TranslateLookPicker(fontHe: $look.font_he, fontEn: $look.font_en, size: $look.size)
+                        TranslateLookPicker(options: .last, look: $look)
                         Button("Apply") { Task { await restyle() } }
                             .disabled(look == (job.style ?? TranslateLook()))
                     }
@@ -348,10 +378,10 @@ struct TranslateJobView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(s.source).font(.caption).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity,
-                                       alignment: TranslateView.isHebrew(s.source) ? .trailing : .leading)
+                                       alignment: TranslateView.readsRTL(s.source) ? .trailing : .leading)
                             Text(s.target)
                                 .frame(maxWidth: .infinity,
-                                       alignment: TranslateView.isHebrew(s.target) ? .trailing : .leading)
+                                       alignment: TranslateView.readsRTL(s.target) ? .trailing : .leading)
                             if !s.problems.isEmpty {
                                 Text("repaired: \(s.problems.joined(separator: ", "))")
                                     .font(.caption2).foregroundStyle(.orange)
@@ -374,7 +404,7 @@ struct TranslateJobView: View {
                     Section("Your translation") {
                         TextEditor(text: $draft)
                             .environment(\.layoutDirection,
-                                         TranslateView.isHebrew(draft) ? .rightToLeft : .leftToRight)
+                                         TranslateView.readsRTL(draft) ? .rightToLeft : .leftToRight)
                             .frame(minHeight: 100)
                     }
                 }

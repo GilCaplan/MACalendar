@@ -34,7 +34,7 @@ import zipfile
 
 from lxml import etree
 
-from assistant.features.translate.detect import detect_language
+from assistant.features.translate import languages
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, look_key, place, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
@@ -148,7 +148,8 @@ class DocxDoc:
 
     # ---------------------------------------------------------------- rebuild
 
-    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
+                src: str | None = None) -> bytes:
         assert len(translations) == len(self.paras)
         for (p, flat), marked in zip(self.paras, translations):
             for child in list(p):
@@ -170,8 +171,7 @@ class DocxDoc:
                 else:
                     p.append(self._run(it[1], it[2], tgt))
             self._direction(p, tgt)
-        flips = detect_language(" ".join(self.segments)) not in (tgt, None)
-        looks.word(self.zin, self.parts, style, tgt, flips, RPR_ORDER)
+        looks.word(self.zin, self.parts, style, src or languages.source_of(self.segments, tgt), tgt, RPR_ORDER)
         return write_zip(self.zin, self.parts)
 
     @staticmethod
@@ -189,7 +189,7 @@ class DocxDoc:
     @staticmethod
     def _direction(p, tgt: str) -> None:
         ppr = p.find(w("pPr"))
-        if tgt == "he":
+        if languages.get(tgt).rtl:
             if ppr is None:
                 ppr = etree.Element(w("pPr"))
                 p.insert(0, ppr)
@@ -204,40 +204,39 @@ class DocxDoc:
             _get_or_make(ppr, "bidi", PPR_ORDER).set(w("val"), "0")
 
 
+SLOT = {"latin": ("ascii", "hAnsi"), "cs": ("cs",), "ea": ("eastAsia",)}       # Word's rFonts, per alphabet
+LANG = {"latin": "val", "cs": "bidi", "ea": "eastAsia"}                        # and its w:lang
+
+
 def _direct_run(rpr, tgt: str) -> None:
     """Give a run the look its new language is drawn with (see module doc)."""
-    pairs = (("b", "bCs"), ("i", "iCs"), ("sz", "szCs"))
-    if tgt == "he":
-        for latin, cs in pairs:
-            src = rpr.find(w(latin))
-            if src is not None and rpr.find(w(cs)) is None:
-                el = copy.deepcopy(src)
-                el.tag = w(cs)
-                place(rpr, el, RPR_ORDER)
-        fonts = rpr.find(w("rFonts"))
-        if fonts is not None and fonts.get(w("cs")) is None and fonts.get(w("ascii")):
-            fonts.set(w("cs"), fonts.get(w("ascii")))
+    lang = languages.get(tgt)
+    slot = lang.script.slot
+    for latin, cs in (("b", "bCs"), ("i", "iCs"), ("sz", "szCs")):
+        have, want = (latin, cs) if slot == "cs" else (cs, latin)
+        src = rpr.find(w(have))
+        if src is not None and rpr.find(w(want)) is None:
+            el = copy.deepcopy(src)
+            el.tag = w(want)
+            place(rpr, el, RPR_ORDER)
+    fonts = rpr.find(w("rFonts"))
+    if fonts is not None and fonts.get(w(SLOT[slot][0])) is None:
+        was = next((fonts.get(w(at[0])) for s, at in SLOT.items() if s != slot and fonts.get(w(at[0]))), None)
+        if was:
+            for at in SLOT[slot]:
+                fonts.set(w(at), was)
+    if lang.rtl:
         _get_or_make(rpr, "rtl", RPR_ORDER).attrib.pop(w("val"), None)
-        _get_or_make(rpr, "lang", RPR_ORDER).set(w("bidi"), "he-IL")
     else:
-        for latin, cs in pairs:
-            src = rpr.find(w(cs))
-            if src is not None and rpr.find(w(latin)) is None:
-                el = copy.deepcopy(src)
-                el.tag = w(latin)
-                place(rpr, el, RPR_ORDER)
-        fonts = rpr.find(w("rFonts"))
-        if fonts is not None and fonts.get(w("ascii")) is None and fonts.get(w("cs")):
-            fonts.set(w("ascii"), fonts.get(w("cs")))
-            fonts.set(w("hAnsi"), fonts.get(w("cs")))
-        cs = rpr.find(w("cs"))
-        if cs is not None:
-            rpr.remove(cs)
         _get_or_make(rpr, "rtl", RPR_ORDER).set(w("val"), "0")     # a style's rtl, switched off
-        lang = rpr.find(w("lang"))
-        if lang is not None:
-            lang.attrib.pop(w("bidi"), None)
-            lang.set(w("val"), "en-US")
+        cs = rpr.find(w("cs"))
+        if cs is not None and slot != "cs":
+            rpr.remove(cs)
+    said = _get_or_make(rpr, "lang", RPR_ORDER) if slot != "latin" else rpr.find(w("lang"))
+    if said is not None:
+        if slot != "cs":
+            said.attrib.pop(w("bidi"), None)
+        said.set(w(LANG[slot]), lang.tag)
 
 
 def char_looks(data: bytes) -> list[list[tuple[str, bytes]]]:

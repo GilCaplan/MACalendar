@@ -18,6 +18,7 @@ thread; the answer comes back through a signal.
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 
@@ -50,10 +51,8 @@ from PyQt6.QtWidgets import (
 from assistant.calendar_ui import styles
 from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.scrollbars import own_scrollbars
-from assistant.features.translate.detect import detect_language
-from assistant.features.translate.style import DEFAULTS, ENGLISH_FONTS, HEBREW_FONTS, SIZES, label
+from assistant.features.translate import languages
 
-DIRECTIONS = [("Auto", None, None), ("English → Hebrew", "en", "he"), ("Hebrew → English", "he", "en")]
 OUTPUTS = [("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt")]
 STATUS = {"queued": "waiting", "running": "translating", "done": "done", "failed": "failed"}
 FILTER = "Documents (*.pdf *.docx *.pptx *.xlsx *.txt *.doc *.odt *.rtf *.odp *.ods);;All files (*)"
@@ -94,6 +93,10 @@ class TranslateClient:
     def jobs(self):
         return self._call("GET", "/translate/jobs")["jobs"]
 
+    def options(self) -> dict:
+        """The languages, directions, fonts and sizes the main computer offers."""
+        return self._call("GET", "/translate/options")
+
     def restyle(self, jid, look: dict):
         return self._call("PATCH", f"/translate/jobs/{jid}", json=look)["job"]
 
@@ -102,7 +105,7 @@ class TranslateClient:
             return self._call("POST", "/translate/jobs", timeout=120,
                               files={"file": (os.path.basename(path), f)},
                               data={"src": src or "auto", "tgt": tgt or "auto", "out": out,
-                                    **(look or {})})["job"]
+                                    **({**look, "fonts": json.dumps(look["fonts"])} if look else {})})["job"]
 
     def delete(self, jid):
         return self._call("DELETE", f"/translate/jobs/{jid}")
@@ -154,17 +157,19 @@ def _palette(dark: bool) -> dict:
     }
 
 
-def _is_he(text: str) -> bool:
-    return detect_language(text or "") == "he"
+def _local_options() -> dict:
+    """What this computer's own settings offer, until the main one has answered."""
+    from assistant.config import load_config
+    return languages.options(load_config())
 
 
 class RtlDelegate(QStyledItemDelegate):
-    """Lays a Hebrew cell out right to left, so its full stop and brackets land
+    """Lays a right-to-left cell (Hebrew, Arabic) out that way, so its full stop and brackets land
     on the right side; an item view otherwise draws every cell left to right."""
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
-        rtl = _is_he(index.data() or "")
+        rtl = languages.reads_rtl(index.data() or "")
         option.direction = Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight
         # LEADING edge: Qt mirrors a non-absolute AlignLeft to the right in a
         # right-to-left cell (and AlignRight to the left — the first try put
@@ -173,7 +178,7 @@ class RtlDelegate(QStyledItemDelegate):
 
     def createEditor(self, parent, option, index):
         ed = super().createEditor(parent, option, index)
-        if ed is not None and _is_he(index.data() or ""):
+        if ed is not None and languages.reads_rtl(index.data() or ""):
             ed.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         return ed
 
@@ -222,7 +227,6 @@ class DropZone(QFrame):
 
 FORMAT_NAME = {"docx": "Word", "pptx": "PowerPoint", "xlsx": "Excel", "pdf": "PDF", "txt": "Text",
                "doc": "Word", "odt": "Writer", "rtf": "RTF", "odp": "Impress", "ods": "Calc"}
-LANG_NAME = {"en": "English", "he": "Hebrew"}
 
 
 class JobCard(QWidget):
@@ -246,7 +250,7 @@ class JobCard(QWidget):
         row.addWidget(status)
         bits = []
         if job.get("src") and job.get("tgt"):
-            bits.append(f"{LANG_NAME.get(job['src'], job['src'])} → {LANG_NAME.get(job['tgt'], job['tgt'])}")
+            bits.append(f"{languages.name(job['src'])} → {languages.name(job['tgt'])}")
         fmt = os.path.splitext(job["name"])[1].lstrip(".").lower()
         if fmt in FORMAT_NAME:
             bits.append(FORMAT_NAME[fmt])
@@ -316,6 +320,7 @@ class TranslateView(FeaturePanel):
         super().__init__()
         self._db = db
         self._client = client
+        self._asked_options = False                    # the main computer's, asked once
         self._dark = dark
         self._bridge = _Bridge()
         self._bridge.answered.connect(lambda cb, res, err: cb(res, err))
@@ -358,8 +363,8 @@ class TranslateView(FeaturePanel):
         bar.addWidget(seg)
         bar.addStretch(1)
         self.direction = QComboBox()
-        self.direction.addItems([d[0] for d in DIRECTIONS])
-        self.direction.setToolTip("Auto reads the alphabet of the document")
+        self.direction.setToolTip("The language of the original is read from the document unless you name it")
+        self.direction.currentIndexChanged.connect(self._direction_changed)
         self.output = QComboBox()
         self.output.addItems([o[0] for o in OUTPUTS])
         self.output.setToolTip("Which kind of file the translation comes back as")
@@ -373,6 +378,8 @@ class TranslateView(FeaturePanel):
         bar.addWidget(self.output)
         root.addLayout(bar)
         root.addWidget(self._build_look())
+        self._options: dict = {}
+        self._offer(_local_options())
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self._build_document())
@@ -401,31 +408,71 @@ class TranslateView(FeaturePanel):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
         row.addStretch(1)
-        self.font_he, self.font_en, self.size = QComboBox(), QComboBox(), QComboBox()
-        for f in HEBREW_FONTS:
-            self.font_he.addItem(label(f), f)
-        for f in ENGLISH_FONTS:
-            self.font_en.addItem(label(f), f)
-        for k in SIZES:
-            self.size.addItem("Match the original" if k == 1 else f"{round(k * 100)}%", k)
-        saved = QSettings("MACalendar", "translate")
-        for text, box, key, tip in (
-                ("Hebrew font", self.font_he, "font_he", "The font Hebrew text is set in"),
-                ("English font", self.font_en, "font_en", "The font English text is set in"),
-                ("Text size", self.size, "size", "Match the original: the letters look as big as they did, "
-                                                 "whatever the font")):
-            name = QLabel(text)
-            name.setObjectName("translateMuted")
-            box.setToolTip(tip)
-            i = box.findData(type(DEFAULTS[key])(saved.value(key, DEFAULTS[key])))
-            box.setCurrentIndex(max(0, i if i >= 0 else box.findData(DEFAULTS[key])))
-            box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._look_changed(k, b))
-            row.addWidget(name)
-            row.addWidget(box)
+        self.look_fields = QHBoxLayout()               # filled by `_offer`
+        self.look_fields.setSpacing(10)
+        row.addLayout(self.look_fields)
+        self.font_boxes: dict[str, QComboBox] = {}     # language code -> its font
+        self.size = QComboBox()
         return self.look
 
+    def _offer(self, options: dict) -> None:
+        """Build the choices from what is on offer: no language, font or size is
+        named in this file. What was chosen before stays chosen."""
+        if not options or options == self._options:
+            return
+        was = self.direction.currentData()
+        self._options = options
+        self.direction.blockSignals(True)
+        self.direction.clear()
+        for d in options["directions"]:
+            self.direction.addItem(d["label"], [d["src"], d["tgt"]])
+        self.direction.setCurrentIndex(max(0, self.direction.findData(was)))
+        self.direction.blockSignals(False)
+
+        while self.look_fields.count():
+            self.look_fields.takeAt(0).widget().deleteLater()
+        self.font_boxes = {}
+        saved, defaults = QSettings("MACalendar", "translate"), options["defaults"]
+
+        def field(text: str, key: str, items: list, default, tip: str) -> QComboBox:
+            name, box = QLabel(text), QComboBox()
+            name.setObjectName("translateMuted")
+            box.setToolTip(tip)
+            for shown, value in items:
+                box.addItem(shown, value)
+            i = box.findData(type(default)(saved.value(key, default)))
+            box.setCurrentIndex(i if i >= 0 else max(0, box.findData(default)))
+            box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._look_changed(k, b))
+            box.label = name
+            self.look_fields.addWidget(name)
+            self.look_fields.addWidget(box)
+            return box
+        for lang in options["languages"]:
+            code, name = lang["code"], lang["name"]
+            self.font_boxes[code] = field(
+                f"{name} font", f"font/{code}", [(f["label"], f["id"]) for f in lang["fonts"]],
+                defaults["fonts"][code], f"The font {name} text is set in")
+        self.size = field("Text size", "size",
+                          [("Match the original" if k == 1 else f"{round(k * 100)}%", k) for k in options["sizes"]],
+                          float(defaults["size"]),
+                          "Match the original: the letters look as big as they did, whatever the font")
+        self._direction_changed()
+
+    def _direction_changed(self, _i: int = 0) -> None:
+        """Two languages: both fonts, since each text holds words of the other.
+        More: only the font of the language being translated into."""
+        tgt = (self.direction.currentData() or [None, None])[1]
+        for code, box in self.font_boxes.items():
+            shown = len(self.font_boxes) <= 2 or code == tgt
+            box.setVisible(shown)
+            box.label.setVisible(shown)
+
+    def _options_done(self, options, err) -> None:
+        if not err:
+            self._offer(options)
+
     def _look(self) -> dict:
-        return {"font_he": self.font_he.currentData(), "font_en": self.font_en.currentData(),
+        return {"fonts": {code: box.currentData() for code, box in self.font_boxes.items()},
                 "size": self.size.currentData()}
 
     def _look_changed(self, key: str, box: QComboBox) -> None:
@@ -434,9 +481,13 @@ class TranslateView(FeaturePanel):
 
     def _offer_look(self) -> None:
         """Apply look is offered when the translation on show has another look."""
-        j = self._jobs.get(self._current)
-        self.look_btn.setVisible(bool(j) and j["status"] == "done" and j.get("result_ext") != "txt"
-                                 and bool(j.get("style")) and j["style"] != self._look())
+        j, look = self._jobs.get(self._current), self._look()
+        other = False
+        if j and j["status"] == "done" and j.get("result_ext") != "txt" and j.get("style"):
+            used = {c: f for c, f in look["fonts"].items() if c in (j["src"], j["tgt"])}
+            other = j["style"]["size"] != look["size"] or any(
+                j["style"]["fonts"].get(c, self._options["defaults"]["fonts"][c]) != f for c, f in used.items())
+        self.look_btn.setVisible(other)
 
     def _apply_look(self) -> None:
         jid, look = self._current, self._look()
@@ -648,13 +699,13 @@ class TranslateView(FeaturePanel):
         self.status.setText(text)
 
     def _choice(self):
-        _, src, tgt = DIRECTIONS[self.direction.currentIndex()]
+        src, tgt = self.direction.currentData()
         return src, tgt, OUTPUTS[self.output.currentIndex()][1]
 
     @staticmethod
     def _align(edit: QPlainTextEdit) -> None:
-        """Hebrew right to left and on the right, English left to right."""
-        rtl = _is_he(edit.toPlainText())
+        """Right-to-left text from the right, any other from the left."""
+        rtl = languages.reads_rtl(edit.toPlainText())
         direction = Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight
         if edit.layoutDirection() != direction:
             edit.setLayoutDirection(direction)
@@ -677,8 +728,8 @@ class TranslateView(FeaturePanel):
     def _text_changed(self) -> None:
         self._align(self.text_in)
         n = len(self.text_in.toPlainText())
-        lang = detect_language(self.text_in.toPlainText())
-        self.text_in_caption.setText(f"Original · {LANG_NAME[lang]}" if lang else "Original")
+        lang = languages.identify(self.text_in.toPlainText(), self.font_boxes)
+        self.text_in_caption.setText(f"Original · {languages.name(lang)}" if lang else "Original")
         self.text_count.setText(f"{n:,} / 5,000 characters" if n else "")
 
     def _translate_text(self) -> None:
@@ -725,7 +776,7 @@ class TranslateView(FeaturePanel):
         res = {"translation": res["translation"], "tgt": job["tgt"], "flagged": job["flagged"]}
         self.text_out.setPlainText(res["translation"])
         self._align(self.text_out)
-        self.text_out_caption.setText(f"Translation · {LANG_NAME.get(res['tgt'], res['tgt'])}")
+        self.text_out_caption.setText(f"Translation · {languages.name(res['tgt'])}")
         self.text_copy.setEnabled(True)
         n = len(res.get("flagged") or [])
         self._say(f"{n} line(s) were repaired after a check; read them before using the text." if n else "")
@@ -774,6 +825,9 @@ class TranslateView(FeaturePanel):
 
     def reload(self) -> None:
         """THE contract verb: re-read the jobs and redraw."""
+        if not self._asked_options:
+            self._asked_options = True
+            self._bg(lambda: self.client().options(), self._options_done)
         self._bg(lambda: self.client().jobs(), self._jobs_done)
 
     def _jobs_done(self, jobs, err) -> None:
@@ -853,8 +907,8 @@ class TranslateView(FeaturePanel):
         else:
             self._say("")
         if j.get("tgt"):
-            self.dst_img.caption.setText(f"Translation · {LANG_NAME.get(j['tgt'], j['tgt'])}")
-            self.src_img.caption.setText(f"Original · {LANG_NAME.get(j['src'], j['src'])}")
+            self.dst_img.caption.setText(f"Translation · {languages.name(j['tgt'])}")
+            self.src_img.caption.setText(f"Original · {languages.name(j['src'])}")
         if refresh:
             self.prev_btn.setEnabled(False)
             self.next_btn.setEnabled(False)

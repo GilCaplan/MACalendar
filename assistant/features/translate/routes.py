@@ -5,9 +5,9 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 
 | Route | What |
 |---|---|
-| `GET /translate/options` | the fonts and sizes to choose from, and the defaults |
-| `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt, `font_he`, `font_en`, `size`) -> 202 `{id}` |
-| `PATCH /translate/jobs/<id>` | `{font_he?, font_en?, size?}`: the same translation, set again in another look |
+| `GET /translate/options` | the languages, directions, fonts and sizes to choose from, and the defaults |
+| `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt, `fonts`: JSON `{"he": "david"}`, `size`) -> 202 `{id}` |
+| `PATCH /translate/jobs/<id>` | `{fonts?: {lang: font}, size?}`: the same translation, set again in another look |
 | `GET /translate/jobs` | every job, newest first |
 | `GET /translate/jobs/<id>` | one job: status, progress, what was flagged |
 | `DELETE /translate/jobs/<id>` | remove a job and its files |
@@ -23,13 +23,15 @@ After adding a route, run `python -m scripts.gen_api_reference`.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
+from assistant.features.translate import languages
 from assistant.features.translate.jobs import JobError, JobStore, Worker, allowed_outputs
-from assistant.features.translate.style import ENGLISH_FONTS, HEBREW_FONTS, SIZES, Style, label
+from assistant.features.translate.style import Style
 
 blueprint = Blueprint("translate", __name__)
 
@@ -82,28 +84,34 @@ def _lang(v: str | None) -> str | None:
     v = (v or "").strip().lower()
     if v in ("", "auto"):
         return None
-    if v not in ("en", "he"):
-        raise JobError("Languages are 'en' and 'he' (or leave it on auto).")
+    offered = languages.active(_cfg())
+    if v not in offered:
+        raise JobError("Languages here are " + ", ".join(f"{languages.name(c)} ({c})" for c in offered)
+                       + ", or leave it on auto.")
     return v
 
 
 def _style(got, base: dict | None = None) -> Style:
-    """The look asked for, over the job's own (or the defaults of config.yaml)."""
-    tc = _cfg().translate
-    base = base or {"font_he": tc.font_he, "font_en": tc.font_en, "size": tc.size}
+    """The look asked for, over the job's own (or the defaults of config.yaml).
+    `fonts` is an object, or the same as JSON text in a form."""
+    fonts = got.get("fonts") or {}
     try:
-        return Style.chosen(**{k: got.get(k) if got.get(k) not in (None, "") else v for k, v in base.items()})
+        if isinstance(fonts, str):
+            fonts = json.loads(fonts)
+        if not isinstance(fonts, dict):
+            raise ValueError
+    except ValueError:
+        raise JobError('Send `fonts` as {"language code": "font"}.') from None
+    was = Style.chosen(base["fonts"], base["size"]) if base else Style.of(_cfg())
+    try:
+        return was.over(fonts, got.get("size"))
     except ValueError as e:
         raise JobError(str(e)) from e
 
 
 @blueprint.get("/translate/options")
 def options():
-    tc = _cfg().translate
-    return jsonify({"hebrew_fonts": [{"id": f, "label": label(f)} for f in HEBREW_FONTS],
-                    "english_fonts": [{"id": f, "label": label(f)} for f in ENGLISH_FONTS],
-                    "sizes": list(SIZES),
-                    "defaults": {"font_he": tc.font_he, "font_en": tc.font_en, "size": tc.size}})
+    return jsonify(languages.options(_cfg()))
 
 
 @blueprint.patch("/translate/jobs/<jid>")

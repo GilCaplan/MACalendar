@@ -67,7 +67,8 @@ class XlsxDoc:
         self.segments.append(flat.marked)
         return True
 
-    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL) -> bytes:
+    def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
+                src: str | None = None) -> bytes:
         assert len(translations) == len(self.items)
         for (holder, flat), marked in zip(self.items, translations):
             keep = [c for c in holder if etree.QName(c).localname in ("rPh", "phoneticPr")]

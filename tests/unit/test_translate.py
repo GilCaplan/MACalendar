@@ -217,41 +217,42 @@ def test_a_look_is_chosen_at_upload_and_changed_without_translating_again(client
     cache = tempfile.mkdtemp() + "/c.db"
     monkeypatch.setattr(jobs, "make_translator", lambda cfg, c: Cached(Counting(), cache))
     o = client.get("/translate/options").json
-    assert o["defaults"] == {"font_he": "david", "font_en": "times", "size": 1.0}
-    assert {"id": "david", "label": "David"} in o["hebrew_fonts"]
-    r = _upload(client, make_docx(SAMPLE), "plan.docx", font_he="arial")
+    assert o["defaults"] == {"fonts": {"en": "times", "he": "david"}, "size": 1.0}
+    assert {"id": "david", "label": "David"} in next(x for x in o["languages"] if x["code"] == "he")["fonts"]
+    r = _upload(client, make_docx(SAMPLE), "plan.docx", fonts='{"he": "arial"}')
     jid = r.json["id"]
-    assert _wait(client, jid)["style"] == {"font_he": "arial", "font_en": "times", "size": 1.0}
+    assert _wait(client, jid)["style"] == {"fonts": {"he": "arial"}, "size": 1.0}
 
     def xml():
         z = zipfile.ZipFile(io.BytesIO(client.get(f"/translate/jobs/{jid}/result").data))
         return z.read("word/document.xml").decode()
     n = len(calls)
-    assert client.patch(f"/translate/jobs/{jid}", json={"font_he": "frank", "size": 1.5}).status_code == 200
-    assert _wait(client, jid)["style"] == {"font_he": "frank", "font_en": "times", "size": 1.5}
+    assert client.patch(f"/translate/jobs/{jid}", json={"fonts": {"he": "frank"}, "size": 1.5}).status_code == 200
+    assert _wait(client, jid)["style"] == {"fonts": {"he": "frank"}, "size": 1.5}
     assert len(calls) == n and xml()
-    assert client.patch(f"/translate/jobs/{jid}", json={"font_he": "comic"}).status_code == 400
+    assert client.patch(f"/translate/jobs/{jid}", json={"fonts": {"he": "comic"}}).status_code == 400
     assert _upload(client, b"hello there", "x.txt", size="9").status_code == 400
 
 
-def test_the_phone_offers_the_same_fonts_and_sizes():
+def test_the_phone_names_no_language_and_no_font():
+    """It had its own copy of both lists; now it shows what /translate/options says."""
     import pathlib
-    import re
 
-    from assistant.features.translate import style
-    swift = (pathlib.Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS/Features/Translate"
-             / "TranslateAPI.swift").read_text()
-    def ids(name):
-        block = swift[swift.index(f"static let {name}"):]
-        return tuple(re.findall(r'\("(\w+)", "', block[:block.index("]")]))
-    assert ids("hebrewFonts") == style.HEBREW_FONTS and ids("englishFonts") == style.ENGLISH_FONTS
-    assert str(list(style.SIZES)) in swift
+    from assistant.features.translate import languages, style
+    folder = pathlib.Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS/Features/Translate"
+    for f in folder.glob("*.swift"):
+        code = "\n".join(line.split("//")[0] for line in f.read_text().splitlines())
+        for lang in languages.registry().values():
+            assert lang.name not in code and f'"{lang.code}"' not in code, (f.name, lang.name)
+        assert not [i for i in style.FONTS if f'"{i}"' in code], f.name
+        assert "/translate/options" in code or f.name != "TranslateAPI.swift"
 
 
 # ---------------------------------------------------------------- it goes on without you
 
 class _Cfg:
     class translate:
+        languages = ["en", "he"]
         soffice = "soffice"
         batch = 1
 

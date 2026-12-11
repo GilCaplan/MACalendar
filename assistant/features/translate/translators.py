@@ -6,8 +6,8 @@ carries, per segment, the problem a previous attempt had ("marks", "numbers"…)
 so a retry is told what to fix.
 
     Identity        returns its input — the format tests' translator
-    Pseudo          Latin <-> Hebrew letters, 30% longer, marks kept: exercises
-                    right-to-left and overflow without a model
+    Pseudo          the target's letters, 30% longer, marks kept: exercises any
+                    pair's direction and overflow without a model
     Ollama          a local LLM, numbered-line protocol, seeded, background priority
     NMT             a dedicated model through CTranslate2 (no marks: plain only)
     Hybrid          plain segments to one engine, marked ones to another
@@ -24,9 +24,7 @@ import sqlite3
 import threading
 from typing import Protocol
 
-from assistant.features.translate import markup
-
-LANG_NAME = {"en": "English", "he": "Hebrew"}
+from assistant.features.translate import languages, markup
 
 
 class Translator(Protocol):
@@ -43,23 +41,22 @@ class Identity:
         return list(batch)
 
 
-_EN = "abcdefghijklmnopqrstuvwxyz"
-_HE = "אבגדהוזחטיכלמנסעפצקרשת" + "אבגד"      # no final letters: they cannot stand inside a word
-
-
 class Pseudo:
-    """Deterministic stand-in translation: every Latin letter becomes a Hebrew
-    one (or back), and every third letter is doubled so the text grows ~30%,
-    as real Hebrew<->English does in a fixed box. Marks pass through."""
+    """Deterministic stand-in translation: every letter becomes one of the
+    target's alphabet, and every third is doubled so the text grows ~30%, as a
+    real translation does in a fixed box. Marks pass through."""
     name = "pseudo"
 
     def translate(self, batch, src, tgt, notes=None):
-        return [self._one(s, tgt) for s in batch]
+        return [self._one(s, src, tgt) for s in batch]
 
     @staticmethod
-    def _one(marked: str, tgt: str) -> str:
-        table = str.maketrans(_EN + _EN.upper(), _HE + _HE) if tgt == "he" else \
-            str.maketrans(_HE, _EN)
+    def _one(marked: str, src: str, tgt: str) -> str:
+        a, b = languages.get(src).script.alphabet, languages.get(tgt).script.alphabet
+        if a == b:
+            b = b[1:] + b[:1]                          # one alphabet: every letter moves on by one
+        b = (b * (len(a) // len(b) + 1))[:len(a)]
+        table = str.maketrans(a + a.upper(), b + b) if a != a.upper() else str.maketrans(a, b)
         out, pos = [], 0
         for m in markup.MARK_RE.finditer(marked):
             out.append(Pseudo._text(marked[pos:m.start()], table))
@@ -144,7 +141,7 @@ class Ollama:
                                       segments[i + 1] if i + 1 < len(segments) else ""))
 
     def _messages(self, batch, src, tgt, notes):
-        s, t = LANG_NAME[src], LANG_NAME[tgt]
+        s, t = languages.name(src), languages.name(tgt)
         rules = [
             f"You are a professional translator. Translate each numbered item from {s} into {t}.",
             "Translate faithfully and completely; do not summarise, explain or add anything.",
@@ -179,7 +176,7 @@ class Ollama:
 
     def _ask_one(self, item: str, before: str, after: str, src, tgt, note) -> str:
         from assistant import model_protocol
-        s, t = LANG_NAME[src], LANG_NAME[tgt]
+        s, t = languages.name(src), languages.name(tgt)
         rules = [
             f"You are a professional translator. Translate the TEXT from {s} into {t}.",
             "Translate faithfully and completely; do not summarise, explain or add anything.",

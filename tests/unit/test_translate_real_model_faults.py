@@ -277,7 +277,7 @@ def test_the_size_is_matched_by_eye_and_the_fonts_are_the_chosen_ones():
     res = translate_document(src, Pseudo(), src="en", tgt="he", style=Style.chosen())
     cs = [c for c in read_chars(pdfium.PdfDocument(res.data)[0]) if c and "א" <= c.c <= "ת"]
     assert all("David" in c.font for c in cs) and 12 < cs[0].size < 13.3
-    res = translate_document(src, Pseudo(), src="en", tgt="he", style=Style.chosen(font_he="arial", size=1.5))
+    res = translate_document(src, Pseudo(), src="en", tgt="he", style=Style.chosen({"he": "arial"}, 1.5))
     cs = [c for c in read_chars(pdfium.PdfDocument(res.data)[0]) if c and "א" <= c.c <= "ת"]
     assert all("Liberation" in c.font for c in cs) and cs[0].size > 13.8
 
@@ -287,7 +287,7 @@ def test_the_size_is_matched_by_eye_and_the_fonts_are_the_chosen_ones():
 def test_every_hebrew_font_can_be_embedded(font):
     from assistant.features.translate.style import Style
     res = translate_document(_pdf(lambda p: p.text(30, 50, "A short line")), Pseudo(), src="en", tgt="he",
-                             style=Style.chosen(font_he=font))
+                             style=Style.chosen({"he": font}))
     assert any("א" <= c <= "ת" for c in _text(res.data))
 
 

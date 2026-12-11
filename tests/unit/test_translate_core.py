@@ -14,8 +14,9 @@ from lxml import etree
 
 from assistant.features.translate import checks, markup
 from assistant.features.translate.chain import translate_document
-from assistant.features.translate.detect import detect_format, detect_language
+from assistant.features.translate.detect import detect_format
 from assistant.features.translate.formats.docx import W, char_looks
+from assistant.features.translate.languages import identify
 from assistant.features.translate.translators import Cached, Hybrid, Identity, Pseudo, parse_numbered
 
 NS = f'xmlns:w="{W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
@@ -101,9 +102,9 @@ def test_detect_format_and_language():
     assert detect_format(make_docx(SAMPLE)) == "docx"
     assert detect_format(b"%PDF-1.7 ...") == "pdf"
     assert detect_format("שלום\nעולם".encode()) == "txt"
-    assert detect_language("ד\"ר כהן הגיע ב-10:00 ל-IBM") == "he"
-    assert detect_language("Meet Dr. Cohen at 10") == "en"
-    assert detect_language("12:30") is None
+    assert identify("ד\"ר כהן הגיע ב-10:00 ל-IBM") == "he"
+    assert identify("Meet Dr. Cohen at 10") == "en"
+    assert identify("12:30") is None
 
 
 def test_checks_name_the_problem():
@@ -184,7 +185,7 @@ class DropsMarks:
     name = "drops-marks"
 
     def translate(self, batch, src, tgt, notes=None):
-        return [Pseudo._one(markup.strip_to_atoms(s).replace("<x1/>", ""), tgt) for s in batch]
+        return [Pseudo._one(markup.strip_to_atoms(s).replace("<x1/>", ""), src, tgt) for s in batch]
 
 
 def test_lost_marks_are_repaired_reported_and_atoms_never_dropped():
@@ -235,7 +236,7 @@ def test_text_file_keeps_lines_and_blank_lines():
     lines = out[1:].split("\n")
     assert lines[1] == "" and lines[2].startswith("  ") and lines[2].endswith("\r")
     assert lines[3] == "12:00"
-    assert detect_language(lines[0]) == "he"
+    assert identify(lines[0]) == "he"
 
 
 # ------------------------------------------------------------------ rendered
@@ -309,7 +310,7 @@ def test_hebrew_text_in_the_old_windows_code_page_is_read():
     for data in (small, big, "שלום\n".encode("utf-16")):
         assert detect_format(data) == "txt"
         res = translate_document(data, Pseudo(), src="he", tgt="en")
-        assert detect_language(res.data.decode("utf-8")) == "en"
+        assert identify(res.data.decode("utf-8")) == "en"
 
 
 
