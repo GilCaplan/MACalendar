@@ -23,6 +23,8 @@ ALLOWED = {
     "assistant/jude/history.py": "Jude's chat history (its own file)",
     "assistant/photos/store.py": "Photo Finder's index and face data (its own 0600 file, per user)",
     "assistant/features/translate/jobs.py": "Translate's jobs and segments (translations.db, per user)",
+    "assistant/features/translate/terms/lists.py": "Translate's word lists (terms.db, read only)",
+    "assistant/features/translate/terms/build.py": "makes terms.db from public downloads",
     "assistant/features/translate/translators.py": "Translate's segment cache (translate_cache.db beside it)",
     # Replication copies rows of every table without knowing their schema.
     "assistant/sync/changelog.py": "sync: the change log and triggers",

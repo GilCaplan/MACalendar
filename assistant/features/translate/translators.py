@@ -22,6 +22,7 @@ import pathlib
 import re
 import sqlite3
 import threading
+from collections.abc import Callable
 from typing import Protocol
 
 from assistant.features.translate import languages, markup, signatures
@@ -130,6 +131,7 @@ class Ollama:
         # the neighbours still go along, marked as context only.
         self.per_item = per_item
         self._near: dict[str, tuple[str, str]] = {}
+        self._told: Callable[[str], str] = lambda item: ""      # what its abbreviations mean here
         self.eye = signatures.Eye(model, self.url)       # tells a signature from a logo
 
     def use_document(self, segments: list[str]) -> None:
@@ -140,6 +142,9 @@ class Ollama:
         for i, s in enumerate(segments):
             self._near.setdefault(s, (segments[i - 1] if i else "",
                                       segments[i + 1] if i + 1 < len(segments) else ""))
+
+    def use_terms(self, told: Callable[[str], str]) -> None:
+        self._told = told
 
     def _messages(self, batch, src, tgt, notes):
         s, t = languages.name(src), languages.name(tgt)
@@ -192,6 +197,10 @@ class Ollama:
                          "or at the words that translate the tagged ones, and add no others.")
         if "&" in item:
             rules.append("&lt; &gt; &amp; are literal characters; keep them as written.")
+        told = self._told(item)
+        if told:
+            rules.append(f"In this document: {told}. Write what each one means in natural {t}, or the "
+                         f"short form {t} itself uses for it.")
         if self.context:
             rules.append(f"The text comes from this document: {self.context}")
         fix = " ".join(_NOTE.get(k, "").format(src=s, tgt=t) for k in (note or "").split(",") if k)
@@ -209,6 +218,18 @@ class Ollama:
         text = (r.json().get("message", {}).get("content") or "").strip()
         text = re.sub(r"^(TEXT|Translation)\s*:\s*", "", text, flags=re.I)
         return " ".join(text.splitlines()).strip()
+
+    def ask(self, question: str) -> str:
+        """One short question about the document (what is it about, which of
+        these meanings is it)."""
+        from assistant import model_protocol
+        payload = {"model": self.model, "stream": False, "think": False, "keep_alive": "10m",
+                   "messages": [{"role": "user", "content": question}],
+                   "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
+                               "num_predict": 120, **model_protocol.seed_options()}}
+        r = model_protocol.route_post("/api/chat", payload, 600, self.url)
+        r.raise_for_status()
+        return (r.json().get("message", {}).get("content") or "").strip()
 
     def translate(self, batch, src, tgt, notes=None):
         if self.per_item:
@@ -257,6 +278,8 @@ class Hybrid:
         self.plain, self.marked = plain, marked
         self.use_document = lambda segs: [e.use_document(segs) for e in (plain, marked)
                                           if hasattr(e, "use_document")]
+        self.use_terms = lambda told: [e.use_terms(told) for e in (plain, marked) if hasattr(e, "use_terms")]
+        self.ask = getattr(marked, "ask", None)
         self.name = f"hybrid({plain.name}|{marked.name})"
 
     def translate(self, batch, src, tgt, notes=None):
@@ -284,12 +307,40 @@ class Cached:
         self.use_document = getattr(inner, "use_document", lambda segs: None)
         self.name = inner.name
         self.eye = getattr(inner, "eye", None)
+        self._told: Callable[[str], str] = lambda item: ""
+        if hasattr(inner, "ask"):
+            self.ask = self._asked
         self._lock = threading.Lock()
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS seg (k TEXT PRIMARY KEY, v TEXT)")
 
+    def use_terms(self, told: Callable[[str], str]) -> None:
+        self._told = told
+        if hasattr(self.inner, "use_terms"):
+            self.inner.use_terms(told)
+
+    def _get(self, k: str) -> str | None:
+        with self._lock:
+            r = self.db.execute("SELECT v FROM seg WHERE k=?", (k,)).fetchone()
+        return r[0] if r else None
+
+    def _asked(self, question: str) -> str:
+        """A question already answered is not asked again, so a rerun settles
+        the same meanings, and at once."""
+        k = hashlib.sha256(json.dumps([self.name, "ask", question]).encode()).hexdigest()
+        got = self._get(k)
+        if got is None:
+            got = self.inner.ask(question)
+            with self._lock:
+                self.db.execute("INSERT OR REPLACE INTO seg VALUES (?, ?)", (k, got))
+                self.db.commit()
+        return got
+
     def key(self, s: str, src: str, tgt: str) -> str:
-        return hashlib.sha256(json.dumps([self.name, src, tgt, s]).encode()).hexdigest()
+        """What a sentence was told is part of the question: another meaning
+        for one abbreviation asks again for the sentences it is in, and no others."""
+        told = self._told(s)
+        return hashlib.sha256(json.dumps([self.name, src, tgt, s] + ([told] if told else [])).encode()).hexdigest()
 
     def put(self, s: str, src: str, tgt: str, value: str) -> None:
         with self._lock:
@@ -300,10 +351,7 @@ class Cached:
         if notes and any(notes):
             out = self.inner.translate(batch, src, tgt, notes)
         else:
-            with self._lock:
-                hit = {i: r[0] for i, s in enumerate(batch)
-                       if (r := self.db.execute("SELECT v FROM seg WHERE k=?",
-                                                (self.key(s, src, tgt),)).fetchone())}
+            hit = {i: v for i, s in enumerate(batch) if (v := self._get(self.key(s, src, tgt))) is not None}
             miss = [i for i in range(len(batch)) if i not in hit]
             got = self.inner.translate([batch[i] for i in miss], src, tgt) if miss else []
             out = [hit[i] if i in hit else "" for i in range(len(batch))]

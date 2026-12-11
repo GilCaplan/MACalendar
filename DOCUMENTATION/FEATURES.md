@@ -1751,6 +1751,17 @@ own colour. A line read with doubt is left as it is and the notes say so.
 Signatures stay as they are, or are removed (a switch beside the fonts, default
 `translate.signatures`): `signatures.py` finds the drawings that could be one by
 shape and place, and the local vision model says which are.
+**Abbreviations, from Hebrew (2026-12-11):** `terms/` settles what each one stands
+for once per document: what the document explains itself wins; one the model
+knows, or an everyday one (`Language.everyday`), is left alone; for the rest it
+chooses from word lists, or none, and is told the meaning with each sentence it
+is in. An "Abbreviations" list beside the sentences shows them; click one to
+choose another meaning, and only its sentences are translated again. The lists
+(3,510 Hebrew abbreviations) are made on this computer from Wiktionary and
+Wikipedia, once, by `python -m assistant.features.translate.terms.build`, into
+`~/.assistant_tools/translate_terms` (override `MACALENDAR_TRANSLATE_TERMS`);
+your own go in its `extra/*.tsv`. Their licences keep them out of the repository.
+Without them translation works as before.
 
 ### Flashcards
 **What:** An Anki-style study tab for any subject (2026-10-11). A subject holds

@@ -253,8 +253,9 @@ the rest:
                                who may use this one's model, its role, the log
     MACALENDAR_FLASHCARDS      the decks and the review history (2026-10-11) —
                                a suite grading cards reschedules real exam prep
-    MACALENDAR_TRANSLATE / MACALENDAR_OCR_DATA
-                               the Translate tab's own store; its scan reader's files
+    MACALENDAR_TRANSLATE / MACALENDAR_OCR_DATA / MACALENDAR_TRANSLATE_TERMS
+                               the Translate tab's own store; its scan reader's
+                               files; its lists of abbreviations
     MACALENDAR_RANKER          the Ranker tab's own store
     MACALENDAR_JUDE_CHATS      what you asked Jude and what it answered
     MACALENDAR_TODO_FILES / MACALENDAR_ATTACHMENT_CACHE

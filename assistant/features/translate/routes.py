@@ -17,6 +17,7 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 | `DELETE /translate/jobs/<id>` | remove a job and its files |
 | `GET /translate/jobs/<id>/result` | the translated file |
 | `GET /translate/jobs/<id>/segments` | each sentence and its translation |
+| `PATCH /translate/jobs/<id>/terms` | `{short, meaning}`: what an abbreviation stands for here; its sentences are translated again |
 | `PATCH /translate/jobs/<id>/segments/<i>` | `{text}`: your own translation; the file is re-rendered |
 | `GET /translate/jobs/<id>/page/<n>?side=source|result` | one page as PNG, `X-Pages` = page count |
 | `POST /translate/text` | `{text, src?, tgt?}` -> 202 `{job, text, translation}`: a job too, in its own lane |
@@ -300,6 +301,20 @@ def segments(jid):
     if store.get(jid) is None:
         return _bad("No such translation.", 404)
     return jsonify({"segments": store.segments(jid)})
+
+
+@blueprint.patch("/translate/jobs/<jid>/terms")
+def set_meaning(jid):
+    store = _store()
+    if store.get(jid) is None:
+        return _bad("No such translation.", 404)
+    body = request.get_json(silent=True) or {}
+    short, meaning = body.get("short"), body.get("meaning")
+    if not isinstance(short, str) or not isinstance(meaning, str) or len(meaning) > 120:
+        return _bad("Send the abbreviation as `short` and what it stands for as `meaning`.")
+    store.set_meaning(jid, short, meaning)
+    _worker(store).poke()
+    return jsonify({"job": store.get(jid)})
 
 
 @blueprint.patch("/translate/jobs/<jid>/segments/<int:i>")
