@@ -129,6 +129,26 @@ The API writes `~/.assistant_tools/logs/api.log` itself (2 MB × 3). Tests:
 `test_model_hosts.py` (including real HTTP through the helper's gate).
 
 
+## One copy of each app per computer
+
+**What.** Opening an app that is already open brings the open one forward
+instead of starting another: the calendar window, Jude, the thinking card
+(it shows), and MACalendar Server (its restart window, as before). A passage
+sent to Jude from a reading is asked in the open Jude window; if Jude is
+mid-answer it waits in the box to be sent. On the iPhone and iPad the app has
+one window (`UIApplicationSupportsMultipleScenes` is false).
+
+**Where.** `assistant/single_instance.py`; claimed in `assistant/main.py`,
+`thinking_hud.py`, `jude/app.py` and `host/tray.py`. The API keeps its own
+check, the port (`api._already_running`).
+
+**How.** A file lock under `~/.assistant_tools/run/` decides who is the one
+(the kernel drops it when the process ends, so a crash never blocks the next
+start) and a local socket carries the request to it. It counts per computer
+login, not per checkout. On Wayland the click's activation token is passed
+along, without which the desktop may only announce the window rather than
+raise it. Tests: `tests/unit/test_single_instance.py`.
+
 ## Pairing: the server as an app, devices join without typing
 
 **What.** MACalendar Server is a menu-bar app (system tray on Windows and

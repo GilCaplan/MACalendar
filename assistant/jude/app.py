@@ -72,7 +72,20 @@ def main(argv: list[str] | None = None) -> int:
         from PyQt6.QtGui import QIcon
         app.setWindowIcon(QIcon(icon_path))
 
+    # One Jude per computer: opening it again brings the open window forward,
+    # and a passage sent from a reading is asked there.
+    from assistant import single_instance
+    instance = single_instance.claim(single_instance.JUDE, ask=args.ask.strip()[:4000])
+    if instance is None:
+        return 0
+    app.aboutToQuit.connect(instance.release)
+
     window = JudeWindow(config)
+
+    def _opened_again(message: dict) -> None:
+        single_instance.bring_forward(window, message)
+        window.ask_or_hold(str(message.get("ask") or "")[:4000])
+    instance.on_message(_opened_again)
     window.show()
     window.raise_()
     window.activateWindow()

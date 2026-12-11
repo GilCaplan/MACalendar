@@ -243,8 +243,9 @@ the rest:
     MACALENDAR_GOOGLE_TOKEN / _GOOGLE_CLIENT_SECRET / MACALENDAR_MSAL_CACHE
                                calendar-sync sign-ins (2026-09-24) — a
                                suite holding the real ones syncs Gil's accounts
-    MACALENDAR_HEARTBEATS / MACALENDAR_HUD_STATE
-                               the processes' pulse and the HUD's window state
+    MACALENDAR_HEARTBEATS / MACALENDAR_HUD_STATE / MACALENDAR_RUN_DIR
+                               the processes' pulse, the HUD's window state,
+                               the one-copy-per-computer locks
     MACALENDAR_OFFLINE_LOG     the phone's offline readings vs the Mac's
                                (assistant/offline/PROTOCOL.md) — what was said
     MACALENDAR_MODEL_HOSTS / _HELPER_TOKENS / _HOST_STATE / _LOGS

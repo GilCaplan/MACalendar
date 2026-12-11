@@ -100,6 +100,9 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     # the running assistant's pulse.
                     ("MACALENDAR_HEARTBEATS", "heartbeats"),
                     ("MACALENDAR_HUD_STATE", "hud_state.json"),
+                    # The one-copy-per-computer locks: a suite holding a real
+                    # one would stop the calendar from opening.
+                    ("MACALENDAR_RUN_DIR", "run"),
                     # Model helpers (DEVQA Q70): the primary's helper list
                     # holds TOKENS for other machines, a helper's token file
                     # decides who may use its model, host.json is this
