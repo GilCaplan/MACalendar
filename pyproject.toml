@@ -67,7 +67,7 @@ dependencies = [
     # ...and writes them: pikepdf (MPL-2.0) removes the original text from the
     # content stream, fpdf2 (LGPL-3.0) with uharfbuzz (Apache-2.0) draws the
     # translation right to left in the same box. Chosen over PyMuPDF (AGPL).
-    "pikepdf>=9.0",
+    "pikepdf>=10.18",
     "fpdf2>=2.8",
     "uharfbuzz>=0.40",
 ]

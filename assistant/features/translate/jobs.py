@@ -13,7 +13,8 @@ source segment and its translation, so the user can correct one). A correction
 is stored as an EDIT and the job is re-rendered: the model is not called for
 it, and the translation cache answers every other segment, so nothing else
 changes. A job left `running` by an API restart is picked up again, and the
-cache makes the resume cheap.
+cache makes the resume cheap. A job may hold several documents, or only some
+pages of one: `projects.py`. A `draft` waits to be started.
 """
 from __future__ import annotations
 
@@ -39,16 +40,17 @@ LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xl
           "xls": "xlsx", "ppt": "pptx"}
 EXT = {"docx": "docx", "pptx": "pptx", "xlsx": "xlsx", "pdf": "pdf", "txt": "txt"}
 OUT_FORMATS = ("same", "pdf", "docx", "txt")
-STATUSES = ("queued", "running", "done", "failed")
+STATUSES = ("draft", "queued", "running", "done", "failed")
 JOB_ID = re.compile(r"^[0-9a-f]{12}$")
 KEEP_TEXTS = 20
 MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for ever
 _UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?, done=?, total=?,"
-               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?"
+               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?, parts=?"
                " WHERE id=?")
 _ADD_EDITS = "ALTER TABLE jobs ADD COLUMN edits INTEGER DEFAULT 0"
 _ADD_KIND = "ALTER TABLE jobs ADD COLUMN kind TEXT DEFAULT 'file'"
 _ADD_STYLE = "ALTER TABLE jobs ADD COLUMN style TEXT DEFAULT ''"
+_ADD_PARTS = "ALTER TABLE jobs ADD COLUMN parts TEXT DEFAULT ''"
 _ADD_ATTEMPTS = "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0"
 
 
@@ -59,7 +61,12 @@ def valid_id(jid) -> bool:
 
 
 class JobError(Exception):
-    """A sentence for the user: what went wrong and what to do."""
+    """A sentence for the user: what went wrong and what to do; `code` is what
+    the route answers with."""
+
+    def __init__(self, text: str, code: int = 400):
+        super().__init__(text)
+        self.code = code
 
 
 class JobStore:
@@ -89,6 +96,8 @@ class JobStore:
                 db.execute(_ADD_STYLE)
             if "attempts" not in have:
                 db.execute(_ADD_ATTEMPTS)
+            if "parts" not in have:
+                db.execute(_ADD_PARTS)
 
     def _db(self):
         db = sqlite3.connect(str(self.path), timeout=30)
@@ -98,7 +107,7 @@ class JobStore:
     # ------------------------------------------------------------ jobs
     def create(self, name: str, data: bytes, fmt: str, out_fmt: str = "same",
                src: str | None = None, tgt: str | None = None, style: Style | None = None,
-               kind: str = "file") -> str:
+               kind: str = "file", status: str = "queued") -> str:
         if out_fmt not in OUT_FORMATS:
             raise JobError(f"Output must be one of: {', '.join(OUT_FORMATS)}.")
         jid = uuid.uuid4().hex[:12]
@@ -109,7 +118,7 @@ class JobStore:
         with self._lock, self._db() as db:
             db.execute("INSERT INTO jobs (id, created, name, fmt, out_fmt, src, tgt, status, updated, style, kind)"
                        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                       (jid, now, name, fmt, out_fmt, src or "", tgt or "", "queued", now,
+                       (jid, now, name, fmt, out_fmt, src or "", tgt or "", status, now,
                         (style or Style.chosen()).dump(), kind))
         return jid
 
@@ -142,7 +151,7 @@ class JobStore:
         return [_job(r) for r in rows]
 
     _COLUMNS = ("name", "fmt", "out_fmt", "src", "tgt", "status", "done", "total", "error",
-                "flagged", "notes", "engine", "result_ext", "updated", "edits", "attempts")
+                "flagged", "notes", "engine", "result_ext", "updated", "edits", "attempts", "parts")
 
     def update(self, jid: str, **fields) -> None:
         """Merge `fields` into the job and write the whole row with one fixed
@@ -150,7 +159,7 @@ class JobStore:
         unknown = set(fields) - set(self._COLUMNS)
         if unknown:
             raise ValueError(f"no such job field: {sorted(unknown)}")
-        for k in ("flagged", "notes"):
+        for k in ("flagged", "notes", "parts"):
             if k in fields:
                 fields[k] = json.dumps(fields[k], ensure_ascii=False)
         fields["updated"] = time.time()
@@ -160,6 +169,22 @@ class JobStore:
                 return
             merged = {k: fields.get(k, row[k]) for k in self._COLUMNS}
             db.execute(_UPDATE_JOB, (*merged.values(), jid))
+
+    def set_parts(self, jid: str, parts: list[dict]) -> None:
+        """The project's documents changed: it waits to be started again."""
+        self.update(jid, parts=parts, fmt=parts[0]["fmt"], status="draft", error="", flagged=[], notes=[],
+                    done=0, total=0)
+        with self._lock:
+            (self.dir(jid) / "joined.pdf").unlink(missing_ok=True)
+
+    def copy_look(self, jid: str, to: str) -> None:
+        with self._lock, self._db() as db:
+            db.execute("UPDATE jobs SET style=(SELECT style FROM jobs WHERE id=?) WHERE id=?", (jid, to))
+
+    def set_style(self, jid: str, style: Style) -> None:
+        """The look of a translation that has not been started yet."""
+        with self._lock, self._db() as db:
+            db.execute("UPDATE jobs SET style=? WHERE id=?", (style.dump(), jid))
 
     def delete(self, jid: str) -> bool:
         if not valid_id(jid):
@@ -186,8 +211,9 @@ class JobStore:
         return self.files / jid
 
     def source_path(self, jid: str) -> pathlib.Path:
-        j = self.get(jid)
-        return self.dir(jid) / f"source.{j['fmt']}"
+        """What was translated: the document, or the pages joined into one."""
+        joined = self.dir(jid) / "joined.pdf"
+        return joined if joined.exists() else self.dir(jid) / f"source.{self.get(jid)['fmt']}"
 
     def result_path(self, jid: str) -> pathlib.Path | None:
         j = self.get(jid)
@@ -217,6 +243,9 @@ class JobStore:
         """The user's own translation for one segment. Stored marked: the words
         escaped; any picture or field in it is put back by the rebuild."""
         with self._lock, self._db() as db:
+            row = db.execute("SELECT status FROM jobs WHERE id=?", (jid,)).fetchone()
+            if row and row["status"] == "draft":
+                raise JobError("Its documents were changed: press Translate first.")
             n = db.execute("UPDATE segments SET target=?, edited=1, problems='' WHERE job=? AND i=?",
                            (markup.escape(text.strip()), jid, i)).rowcount
             if not n:
@@ -245,6 +274,7 @@ def _job(r) -> dict:
     d = dict(r)
     d["flagged"] = json.loads(d["flagged"] or "[]")
     d["notes"] = json.loads(d["notes"] or "[]")
+    d["parts"] = json.loads(d.get("parts") or "[]")
     d["style"] = json.loads(Style.load(d.get("style") or "").dump())
     return d
 
@@ -278,9 +308,13 @@ def preview_pdf(store: JobStore, jid: str, side: str, soffice: str = "soffice") 
             raise JobError("The translation is not ready yet.")
         ext = j["result_ext"]
     else:
-        p, ext = store.source_path(jid), j["fmt"]
+        p = store.source_path(jid)
+        ext = p.suffix.lstrip(".")
     if ext == "pdf":
         return p
+    if side == "source":                       # the pages were made when they were picked
+        from assistant.features.translate.projects import part_pdf, parts
+        return part_pdf(store, jid, parts(j)[0], soffice)
     cached = store.dir(jid) / f"preview-{side}.pdf"
     if not cached.exists() or cached.stat().st_mtime < p.stat().st_mtime:
         cached.write_bytes(convert(p.read_bytes(), ext, "pdf", soffice))
@@ -333,6 +367,10 @@ def allowed_outputs(fmt: str) -> tuple[str, ...]:
             "txt": ("same", "docx", "pdf", "txt")}.get(base, ("same",))
 
 
+NO_TEXT_PDF = ("Nothing was translated: these pages are pictures (a scan or a photo), and there is "
+               "no text in the file to read.")
+
+
 class _Deleted(Exception):
     """The job was deleted while it ran: stop, there is nobody to finish it for."""
 
@@ -360,18 +398,16 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
     edits_at_start = j.get("edits") or 0
     store.update(jid, status="running", error="", done=0, total=0, attempts=attempts)
     try:
-        data = store.source_path(jid).read_bytes()
-        fmt = j["fmt"]
+        from assistant.features.translate.projects import assemble
         soffice = cfg.translate.soffice
-        if fmt in LEGACY:
-            data, fmt = convert(data, fmt, LEGACY[fmt], soffice), LEGACY[fmt]
-        if fmt not in EXT:
-            raise JobError("This kind of file cannot be translated yet.")
-
+        data, fmt = assemble(store, jid, soffice)
         res = translate_document(
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
             batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style.load(json.dumps(j["style"])),
             among=languages.active(cfg), fmt=fmt, progress=progress)
+        if not res.unique:
+            # handing the same pages back as "done" said a scan had been translated
+            raise JobError(NO_TEXT_PDF if fmt == "pdf" else "There is no text to translate in this document.")
         out, ext = res.data, fmt
         want = j["out_fmt"]
         if want == "txt" and ext != "txt":
