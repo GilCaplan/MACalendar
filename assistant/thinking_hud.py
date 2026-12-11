@@ -839,6 +839,13 @@ def main(argv: list[str] | None = None) -> int:
         pass
     app.setQuitOnLastWindowClosed(False)
 
+    # One card per computer: opening it again shows the one that is running.
+    from assistant import single_instance
+    instance = single_instance.claim(single_instance.HUD)
+    if instance is None:
+        return 0
+    app.aboutToQuit.connect(instance.release)
+
     hud = ThinkingHUD(config)
 
     # A menu bar item, because closing the card is now sticky and this app has
@@ -876,26 +883,14 @@ def main(argv: list[str] | None = None) -> int:
     # icons, should be consolidated"). MACalendar Server's menu carries the
     # card's Show/Hide, so this ✦ steps aside while that app is alive (its
     # heartbeat), and comes back if it quits — the card must always have
-    # somewhere to be reopened from. The server reaches the card through this
-    # local socket: "show", "hide".
-    from PyQt6.QtNetwork import QLocalServer
-    QLocalServer.removeServer("macalendar-hud")
-    hud_server = QLocalServer()
-    hud_server.listen("macalendar-hud")
-
-    def _on_hud_message():
-        conn = hud_server.nextPendingConnection()
-        if conn is None:
-            return
-
-        def _read(c=conn):
-            msg = bytes(c.readAll()).strip()
-            if msg == b"show":
-                hud.reopen()
-            elif msg == b"hide":
-                hud._on_panel_closed()
-        conn.readyRead.connect(_read)
-    hud_server.newConnection.connect(_on_hud_message)
+    # somewhere to be reopened from. The server reaches the card through its
+    # instance's socket: "show", "hide".
+    def _on_hud_message(message: dict) -> None:
+        if message.get("do") == "show":
+            hud.reopen()
+        elif message.get("do") == "hide":
+            hud._on_panel_closed()
+    instance.on_message(_on_hud_message)
 
     def _one_icon():
         if tray is not None:

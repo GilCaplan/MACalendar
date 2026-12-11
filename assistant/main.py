@@ -59,6 +59,21 @@ def main() -> None:
     if os.path.exists(_icon_path):
         app.setWindowIcon(QIcon(_icon_path))
 
+    # One calendar per computer (Gil, 2026-12-11). Before the config, the
+    # hotkey and the microphone: a second copy would listen to the same key.
+    from assistant import single_instance
+    instance = single_instance.claim(single_instance.CALENDAR)
+    if instance is None:
+        sys.exit(0)
+    app.aboutToQuit.connect(instance.release)
+    window = None
+
+    def _opened_again(message: dict) -> None:
+        single_instance.bring_forward(window, message)
+        # A dialog holding the window — or the sign-in, before there is one.
+        single_instance.bring_forward(QApplication.activeModalWidget(), message)
+    instance.on_message(_opened_again)
+
     # ------------------------------------------------------------------
     # Load config
     # ------------------------------------------------------------------

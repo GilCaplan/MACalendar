@@ -299,6 +299,16 @@ class JudeWindow(QMainWindow):
                          search=self._composer.new_search)
         self._composer.clear_new_search()
 
+    def ask_or_hold(self, prompt: str) -> None:
+        """Ask, or — mid-answer, or Jude not up — leave it in the box to send.
+        ``ask`` drops it then, and it came from another window."""
+        if not prompt.strip():
+            return
+        if self._busy or not self._ready:
+            self._composer.set_text(prompt)
+        else:
+            self.ask(prompt)
+
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
         self._composer.set_busy(busy)

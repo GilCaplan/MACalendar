@@ -14,19 +14,20 @@ import threading
 
 from PyQt6.QtCore import QObject, QPointF, QRectF, QSettings, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
-from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+from PyQt6.QtNetwork import QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from assistant.host import autostart
 from assistant.host import role as role_mod
 from assistant.host.supervisor import Stack
+from assistant.single_instance import HUD as HUD_INSTANCE
+from assistant.single_instance import SERVER as INSTANCE
+from assistant.single_instance import activate_app as _bring_forward
+from assistant.single_instance import claim
 
-INSTANCE = "macalendar-server-host"
-#: The thinking HUD's own local socket (assistant/thinking_hud.py): "show",
-#: "hide". THIS menu is the one MACalendar icon; the HUD hides its ✦ while
-#: this app's heartbeat is fresh (Gil, 2026-09-29: "two icons should be
-#: consolidated").
-HUD_INSTANCE = "macalendar-hud"
+# HUD_INSTANCE is the thinking card's own socket ("show", "hide"). THIS menu is
+# the one MACalendar icon; the HUD hides its ✦ while this app's heartbeat is
+# fresh (Gil, 2026-09-29: "two icons should be consolidated").
 OLLAMA_DOWNLOAD = "https://ollama.com/download"
 POLL_MS = 5000
 
@@ -411,17 +412,6 @@ def _jude_enabled() -> bool:
         return False
 
 
-def _bring_forward() -> None:
-    """An accessory app's windows open BEHIND the frontmost app on macOS."""
-    if platform.system() != "Darwin":
-        return
-    try:
-        import AppKit
-        AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-    except Exception:
-        pass
-
-
 def _hide_from_dock() -> None:
     """The tray is the whole UI: no Dock icon, no app menu (macOS). The .app's
     LSUIElement does not reach this Python process, so it is set here."""
@@ -454,20 +444,11 @@ def main() -> None:
     app.setQuitOnLastWindowClosed(False)
 
     # Already running? Ask it to offer the restart (and the QR) and leave.
-    probe = QLocalSocket()
-    probe.connectToServer(INSTANCE)
-    if probe.waitForConnected(300):
-        # --background (the calendar's launcher on Linux/Windows): make sure a
-        # server runs, and if one does, do nothing — no pairing window.
-        if "--background" in sys.argv:
-            return
-        probe.write(b"pair")
-        probe.waitForBytesWritten(300)
-        probe.disconnectFromServer()
+    # --background (the calendar's launcher on Linux/Windows): make sure a
+    # server runs, and if one does, do nothing — no window.
+    instance = claim(INSTANCE, "" if "--background" in sys.argv else "pair")
+    if instance is None:
         return
-    QLocalServer.removeServer(INSTANCE)       # a stale socket from a crash
-    server = QLocalServer()
-    server.listen(INSTANCE)
 
     _hide_from_dock()
     if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -475,14 +456,11 @@ def main() -> None:
               file=sys.stderr)
     host = HostTray(app)
 
-    def on_other():
-        conn = server.nextPendingConnection()
-        if conn is not None:
-            # "quit": the installer, updating or reinstalling this program,
-            # stops the running copy first (install/install.py). Anything else
-            # is a second click on the app: show the QR.
-            conn.readyRead.connect(lambda: _on_message(host, bytes(conn.readAll())))
-    server.newConnection.connect(on_other)
+    # "quit": the installer, updating or reinstalling this program, stops the
+    # running copy first (install/install.py). Anything else is a second click.
+    # Held until the process ends, not released at aboutToQuit: a new server
+    # must not find this one's brain still up and then lose it.
+    instance.on_message(lambda m: _on_message(host, str(m.get("do", "")).encode()))
 
     # Stopped by the launcher (SIGTERM) or Ctrl-C: quit through Qt so
     # aboutToQuit stops the children. Python only sees signals between

@@ -1642,9 +1642,9 @@ class CalendarWindow(QMainWindow):
 
         Its own process, like the thinking HUD and for the same reason: it
         outlives the calendar window and has nothing to do with it. Launching
-        is fire-and-forget — a second click on an app that is already open is
-        handled by macOS bringing it forward, and a failure to start says so in
-        a toast rather than blocking the calendar.
+        is fire-and-forget — one already open comes forward
+        (`single_instance`), and a failure to start says so in a toast rather
+        than blocking the calendar.
         """
         import os as _os
         import subprocess
