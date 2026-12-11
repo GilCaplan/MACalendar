@@ -68,6 +68,15 @@ def _stray_words(source: str, target: str, lang: str) -> bool:
     return any(w not in inside for w in FOREIGN.findall(target))
 
 
+def runaway(source: str, target: str) -> bool:
+    """Did the model get stuck repeating itself ("ישיים ישיים ישיים ...")? Five
+    of the same one to eight words in a row, where the source has no such run."""
+    loop = re.compile(r"(?<!\S)(\S+(?:\s+\S+){0,7}?)(?:\s+\1){4,}(?!\S)")
+    def words(t):
+        return any(re.search(r"\w", m.group(1)) for m in loop.finditer(t))
+    return words(markup.plain(target)) and not words(markup.plain(source))
+
+
 def problems(source: str, target: str, tgt_lang: str) -> list[str]:
     src_plain, tgt_plain = markup.plain(source), markup.plain(target)
     out = []
@@ -77,6 +86,8 @@ def problems(source: str, target: str, tgt_lang: str) -> list[str]:
         out.append("marks")
     if not _in_language(src_plain, tgt_plain, tgt_lang):
         out.append("script")
+    if runaway(source, target):
+        out.append("repeats")
     if tgt_lang == "he" and BROKEN.search(tgt_plain) and not BROKEN.search(src_plain):
         out.append("spelling")
     if _stray_words(src_plain, tgt_plain, tgt_lang):

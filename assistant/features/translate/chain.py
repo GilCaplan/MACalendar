@@ -110,10 +110,10 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         if not probs:
             continue
         fix = "kept"
-        if probs == ["marks"] or ("marks" in probs and "empty" not in probs):
+        if probs == ["marks"] or ("marks" in probs and not {"empty", "repeats"} & set(probs)):
             done[s] = markup.strip_to_atoms(done[s])      # words kept in base look; atoms re-added at rebuild
             fix = "formatting dropped"
-        if "empty" in probs:
+        if "empty" in probs or "repeats" in probs:     # nonsense is worse than the original
             done[s] = s
             fix = "source kept"
         flagged.append({"i": segs.index(s), "source": markup.plain(s),

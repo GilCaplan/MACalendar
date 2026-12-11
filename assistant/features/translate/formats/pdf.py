@@ -69,6 +69,7 @@ class Char:
     italic: bool
     color: tuple
     under: bool = False
+    seen: bool = False         # a space read from a gap, not stored in the file
 
     @property
     def style(self) -> str:
@@ -138,6 +139,7 @@ def read_chars(page) -> list[Char]:
             continue
         u = raw.FPDFText_GetUnicode(tp.raw, i)
         c = chr(u) if u else ""
+        c = "-" if c == "\x02" else c         # pdfium's mark for a hyphen that breaks a word over two lines
         if not c or c in "\r\n":
             out.append(None)
             continue
@@ -157,7 +159,7 @@ def read_chars(page) -> list[Char]:
         last = out[-2] if gap and len(out) > 1 else None
         if last and last.c.strip() and c.strip() and abs(last.y - oy.value) < 0.3 * size:
             at = (last.box[2] + box[0]) / 2 if box[0] >= last.box[2] else (last.box[0] + box[2]) / 2
-            out[-1] = replace(last, c=" ", x=at, box=(at, last.y, at, last.y))
+            out[-1] = replace(last, c=" ", x=at, box=(at, last.y, at, last.y), seen=True)
         gap = False
         out.append(Char(c, box, ox.value, oy.value, size, name,
                         bool(re.search(r"bold|black|heavy|semibold", name, re.I)) or weight >= 600,
@@ -231,6 +233,85 @@ def top_colour(page, bk) -> tuple:
     return best
 
 
+def _respace(row: list) -> list:
+    """Spaces where the eye sees them. Some Hebrew producers write a space with
+    no width on the wrong side of a letter, so every other word came out with
+    its neighbour's first letter. Where a stored space stands in no gap, that
+    line's spaces are read from the gaps instead."""
+    ink = [c for c in row if c.c.strip()]
+    if not ink:
+        return row
+    size = statistics.median(c.size for c in ink)
+    edge = [(-1e9, ink[0].box[0])] + [(a.box[2], b.box[0]) for a, b in zip(ink, ink[1:])] + [(ink[-1].box[2], 1e9)]
+    wide = [0.0] + [b - a for a, b in edge[1:-1]] + [0.0]
+    for j, (a, b) in enumerate(zip(ink, ink[1:]), 1):
+        if a.c.isdigit() and b.c.isdigit():            # "11": thin digits stand wide apart
+            wide[j] -= 0.25 * size
+    held = [0] * len(edge)                             # stored or seen spaces, per gap
+    where = {}
+    for c in row:
+        if not c.c.strip():
+            k = sum(o.box[0] <= c.box[0] for o in ink)
+            where[id(c)] = k
+            held[k] += 1
+    wrong = set()
+    for c in row:
+        if c.c.strip() or c.seen or c.box[2] - c.box[0] > 0.05 * size or wide[where[id(c)]] >= 0.15 * size:
+            continue
+        k = where[id(c)]
+        near = [j for j in (k - 1, k + 1) if 0 < j < len(edge) - 1 and wide[j] > max(0.2 * size, wide[k] + 0.1 * size)]
+        if near:
+            j = max(near, key=lambda j: wide[j])
+            held[k], held[j] = held[k] - 1, held[j] + 1
+            wrong.add(id(c))
+    if not wrong:
+        return row
+    # the line is one of those: its other spaces in no gap go too
+    wrong |= {id(c) for c in row if id(c) in where and not c.seen and c.box[2] - c.box[0] <= 0.05 * size
+              and wide[where[id(c)]] < 0.15 * size}
+    out = [c for c in row if id(c) not in wrong]
+    old = {where[id(c)] for c in out if id(c) in where}
+    for j in range(1, len(edge) - 1):
+        if j not in old and (held[j] or wide[j] > 0.22 * size):
+            x = sum(edge[j]) / 2
+            out.append(replace(ink[j - 1], c=" ", x=x, box=(x, ink[j - 1].y, x, ink[j - 1].y), seen=True))
+    return sorted(out, key=lambda c: c.box[0] if c.c.strip() else c.x)
+
+
+def _gutters(rows: list[list]) -> list[set]:
+    """For each row, where a gutter between two columns cuts it. A paper's
+    gutter is two characters wide, less than the gap that splits a line, and
+    its two columns were read across as one sentence. What tells it from a
+    wide space is the rows above and below: five in a row open at one place,
+    with words on both sides (a clause's number is not a column)."""
+    ink = [[c for c in row if c.c.strip()] for row in rows]
+    gaps = [[(a.box[2], b.box[0]) for a, b in zip(r, r[1:]) if b.box[0] - a.box[2] > 0.9 * max(a.size, b.size)]
+            for r in ink]
+    cuts: list[set] = [set() for _ in rows]
+    tried: list[float] = []
+    for l, r in (g for gs in gaps for g in gs):
+        x = (l + r) / 2
+        if any(abs(x - t) < 1 for t in tried):
+            continue
+        tried.append(x)
+        run: list[int] = []
+        for i in range(len(rows) + 1):
+            open_here = i < len(rows) and any(a <= x <= b for a, b in gaps[i])
+            if open_here and (not run or ink[run[-1]][0].y - ink[i][0].y < 8 * ink[i][0].size):
+                run.append(i)
+                continue
+            if i < len(rows) and not any(c.box[0] < x < c.box[2] for c in ink[i]) \
+                    and (not ink[i] or ink[i][0].box[0] > x or ink[i][-1].box[2] < x):
+                continue                               # only one of the columns has a line here
+            words = [k for k in run if min(sum(c.c.isalpha() for c in ink[k] if c.x < x),
+                                           sum(c.c.isalpha() for c in ink[k] if c.x >= x)) >= 8]
+            if len(words) >= 5 and len(words) >= len(run) / 2:
+                for k in run:
+                    cuts[k].add(x)
+            run = [i] if open_here else []
+    return cuts
+
+
 def group_lines(chars: list) -> list[Line]:
     """Characters -> VISUAL lines: same baseline, left to right, split where
     the gap is wider than three characters (a tab stop or another column).
@@ -246,18 +327,38 @@ def group_lines(chars: list) -> list[Line]:
             rows[-1].append(ch)
         else:
             rows.append([ch])
-    lines = []
-    for row in rows:
+    for i, row in enumerate(rows):
         row.sort(key=lambda c: c.box[0] if c.c.strip() else c.x)
+        rows[i] = _respace(row)
+    cuts = _gutters(rows)
+    lines = []
+    for row, xs in zip(rows, cuts):
         cur = [row[0]]
         for ch in row[1:]:
             last = next((c for c in reversed(cur) if c.c.strip()), cur[-1])
-            if ch.c.strip() and ch.box[0] - last.box[2] > 3 * max(ch.size, 1):
+            if ch.c.strip() and (ch.box[0] - last.box[2] > 3 * max(ch.size, 1)
+                                 or any(last.box[2] <= x <= ch.box[0] for x in xs)):
                 lines.append(cur)
                 cur = []
             cur.append(ch)
         lines.append(cur)
     return [Line(c) for c in lines if any(x.c.strip() for x in c)]
+
+
+def turn_brackets(pages: list[list[Line]]) -> None:
+    """Most Hebrew PDFs hold each bracket as it LOOKS, and `_logical` swaps it.
+    Some hold it as it is read, and came out as ")Government decision(". A file
+    does one or the other, so its Hebrew lines vote; in the second kind the
+    brackets are turned to what is on the page, as every later step expects."""
+    lines = [ln for page in pages for ln in page if _is_rtl(ln)]
+    votes = 0
+    for ln in lines:
+        t = re.sub(r"[^()]", "", "".join(c.c for c in _logical(ln)))
+        if t:
+            votes += (t[0] == "(" and t[-1] == ")") - (t[0] == ")" and t[-1] == "(")
+    if votes < -2:
+        for ln in lines:
+            ln.chars = [replace(c, c=c.c.translate(MIRROR)) for c in ln.chars]
 
 
 def _is_rtl(ln: Line) -> bool:
@@ -691,8 +792,11 @@ def block_segment(bk: Block) -> str:
         chars = _logical(ln)
         if i:
             prev = "".join(buf) if buf else (out[-1] if out else "")
-            if prev.endswith("-") and chars and chars[0].c.islower():
-                if buf:
+            if prev.rstrip().endswith("-") and chars and chars[0].c.islower():
+                while buf and not buf[-1].strip():
+                    buf.pop()
+                word = re.split(r"\s", prev.rstrip())[-1]
+                if buf and "-" not in word[:-1]:      # "left-to-" / "right" keeps its own hyphen
                     buf.pop()
             else:
                 buf.append(" ")
@@ -910,11 +1014,12 @@ class PdfDoc:
             self.page_count = len(doc)
             read = [read_chars(doc[i]) for i in range(self.page_count)]
             liars = lying_digits(read)
-            fixed = 0
+            fixed = sum(read_digits(doc[i], read[i], liars) for i in range(self.page_count))
+            drawn = [group_lines(chars) if any(chars) else [] for chars in read]
+            turn_brackets(drawn)
             for i in range(self.page_count):
                 page = doc[i]
                 chars = read[i]
-                fixed += read_digits(page, chars, liars)
                 if not any(chars):
                     self.notes.append(f"page {i + 1}: no text layer (scanned?) — not translated")
                     continue
@@ -923,7 +1028,7 @@ class PdfDoc:
                 self.edges[i] = (x0, x1)
                 for font, h in _seen_height(chars).items():
                     self.heights.setdefault(font, []).append(h)
-                lines = group_lines(chars)
+                lines = drawn[i]
                 self.unders[i] = underline(lines, self.rules[i])
                 gone = set(self.unders[i])
                 self.rules[i] = [q for q in self.rules[i] if q not in gone]
