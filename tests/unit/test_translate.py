@@ -221,3 +221,17 @@ def test_a_look_is_chosen_at_upload_and_changed_without_translating_again(client
     assert len(calls) == n and xml()
     assert client.patch(f"/translate/jobs/{jid}", json={"font_he": "comic"}).status_code == 400
     assert _upload(client, b"hello there", "x.txt", size="9").status_code == 400
+
+
+def test_the_phone_offers_the_same_fonts_and_sizes():
+    import pathlib
+    import re
+
+    from assistant.features.translate import style
+    swift = (pathlib.Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS/Features/Translate"
+             / "TranslateAPI.swift").read_text()
+    def ids(name):
+        block = swift[swift.index(f"static let {name}"):]
+        return tuple(re.findall(r'\("(\w+)", "', block[:block.index("]")]))
+    assert ids("hebrewFonts") == style.HEBREW_FONTS and ids("englishFonts") == style.ENGLISH_FONTS
+    assert str(list(style.SIZES)) in swift

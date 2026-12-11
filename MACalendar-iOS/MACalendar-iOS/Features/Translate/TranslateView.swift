@@ -18,6 +18,9 @@ struct TranslateView: View {
     @State private var mode: Mode = .document
     @State private var direction = 0
     @State private var output = 0
+    @AppStorage("translate.fontHebrew") private var fontHe = "david"
+    @AppStorage("translate.fontEnglish") private var fontEn = "times"
+    @AppStorage("translate.size") private var size = 1.0
     @State private var jobs: [TranslateJob] = []
     @State private var message = ""
     @State private var picking = false
@@ -43,7 +46,14 @@ struct TranslateView: View {
                         }
                     }
                 }
-                if mode == .document { documents } else { textBox }
+                if mode == .document {
+                    DisclosureGroup("Fonts and text size") {
+                        TranslateLookPicker(fontHe: $fontHe, fontEn: $fontEn, size: $size)
+                    }
+                    documents
+                } else {
+                    textBox
+                }
                 if !message.isEmpty {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -112,7 +122,8 @@ struct TranslateView: View {
             let data = try Data(contentsOf: url)
             let d = Self.directions[direction]
             _ = try await api.startTranslation(filename: url.lastPathComponent, data: data,
-                                               src: d.src, tgt: d.tgt, out: Self.outputs[output].value)
+                                               src: d.src, tgt: d.tgt, out: Self.outputs[output].value,
+                                               look: TranslateLook(font_he: fontHe, font_en: fontEn, size: size))
             message = ""
             await refresh()
         } catch {
@@ -185,6 +196,41 @@ struct TranslateView: View {
     }
 }
 
+/// Hebrew font, English font and text size, for a file about to be sent or one already translated.
+struct TranslateLookPicker: View {
+    @Binding var fontHe: String
+    @Binding var fontEn: String
+    @Binding var size: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            row("Hebrew font") {
+                Picker("Hebrew font", selection: $fontHe) {
+                    ForEach(TranslateLook.hebrewFonts, id: \.0) { Text($0.1).tag($0.0) }
+                }
+            }
+            row("English font") {
+                Picker("English font", selection: $fontEn) {
+                    ForEach(TranslateLook.englishFonts, id: \.0) { Text($0.1).tag($0.0) }
+                }
+            }
+            row("Text size") {
+                Picker("Text size", selection: $size) {
+                    ForEach(TranslateLook.sizes, id: \.self) { Text(TranslateLook.sizeLabel($0)).tag($0) }
+                }
+            }
+        }
+    }
+
+    private func row<P: View>(_ name: String, @ViewBuilder _ picker: () -> P) -> some View {
+        HStack {
+            Text(name)
+            Spacer()
+            picker().labelsHidden()
+        }
+    }
+}
+
 /// One translation: the source and translated page, page by page; share the
 /// file; every sentence with its translation, and a correction rebuilds the
 /// file. It follows the job while it runs (it held a snapshot and never knew
@@ -203,9 +249,11 @@ struct TranslateJobView: View {
     @State private var editing: TranslateSegment?
     @State private var draft = ""
     @State private var message = ""
+    @State private var look: TranslateLook
 
     init(job: TranslateJob) {
         _job = State(initialValue: job)
+        _look = State(initialValue: job.style ?? TranslateLook())
         _side = State(initialValue: job.status == "done" ? "result" : "source")
     }
 
@@ -248,6 +296,15 @@ struct TranslateJobView: View {
             }
             if let shareURL {
                 ShareLink(item: shareURL) { Label("Share the translation", systemImage: "square.and.arrow.up") }
+            }
+            if job.status == "done" && job.result_ext != "txt" {
+                Section {
+                    DisclosureGroup("Fonts and text size") {
+                        TranslateLookPicker(fontHe: $look.font_he, fontEn: $look.font_en, size: $look.size)
+                        Button("Apply") { Task { await restyle() } }
+                            .disabled(look == (job.style ?? TranslateLook()))
+                    }
+                }
             }
             if !message.isEmpty {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
@@ -337,6 +394,16 @@ struct TranslateJobView: View {
         if message.hasPrefix("Rebuilding") { message = "" }
         segments = (try? await api.translateSegments(job.id)) ?? []
         shareURL = try? await api.translateResult(job)
+    }
+
+    private func restyle() async {
+        do {
+            try await api.restyleTranslation(job.id, look: look)
+            message = "Rebuilding the document in this look…"
+            if let now = try? await api.translateJob(job.id) { job = now }
+        } catch {
+            message = translateMessage(error)
+        }
     }
 
     private func correct(_ s: TranslateSegment, _ text: String) async {

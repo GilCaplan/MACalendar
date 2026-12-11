@@ -1675,10 +1675,14 @@ back the SAME document (2026-12-10): a PDF, Word, PowerPoint, Excel or text file
 in, the same kind of file out (or PDF / Word / text), every block where it was,
 Hebrew right to left. A text box translates pasted text at once. The source and
 translated pages show side by side; each sentence is listed with its
-translation, and a correction rebuilds the file with your words.
+translation, and a correction rebuilds the file with your words. The Hebrew
+font (David by default), the English font (Times New Roman) and the text size
+(matched to the original by eye, or 80% to 150%) are chosen before sending and
+can be changed on a finished translation without translating it again.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
-`checks.py`, `translators.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `text`,
+`checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
+are in `fonts/`), `translators.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `text`,
 shared `runs.py`), `jobs.py` (job store + background worker; its own per-user
 `translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
@@ -1686,17 +1690,19 @@ shared `runs.py`), `jobs.py` (job store + background worker; its own per-user
 `translate:` in config.yaml.
 **How:** One step is a model; the rest are deterministic. Detect the format
 from the bytes and the language from the alphabet → extract every paragraph as
-one segment with its formatting marked inline → translate in batches (local
-ollama LLM, seeded, background priority so voice commands go first; replies
-are numbered lines, not JSON, because Hebrew's `ד"ר` closes a JSON string) →
+one segment with its formatting marked inline → translate one segment per call,
+its neighbours as context (local ollama LLM, gemma4 by the board and a blind
+review; seeded, background priority so voice commands go first; a batch of
+numbered segments came back shifted by one) →
 check each segment (marks, numbers, script, length; a failure is retried once
 with the problem named, then repaired or kept and REPORTED) → write each one
 back where it came from. Into Hebrew, Word paragraphs get `w:bidi` and their
 runs the complex-script twins of their look (`bCs`, `iCs`, `szCs`: Word draws
 Hebrew with those); PowerPoint paragraphs get `rtl="1"` and mirrored alignment
 (DrawingML alignment is absolute); PDF blocks are re-drawn in the same box
-(pypdfium2 reads, pikepdf removes the old text, fpdf2 + HarfBuzz writes, shrunk
-to fit) and read back to verify. A cache keyed by segment makes a rerun
+(pypdfium2 reads, pikepdf removes the old text, fpdf2 + HarfBuzz writes), laid
+out as columns at one size, and read back to verify. Digits whose stored value
+disagrees with their shape are read from the page, and the notes say so. A cache keyed by segment makes a rerun
 identical and free. No AGPL code (PyMuPDF was avoided on purpose: the repo is
 PolyForm Noncommercial). Translated PDFs read right but copy as visual order
 (a hidden logical text layer is a later step); scanned PDFs are reported, not

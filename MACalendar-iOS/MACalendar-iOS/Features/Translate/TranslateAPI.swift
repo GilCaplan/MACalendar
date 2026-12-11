@@ -25,9 +25,26 @@ struct TranslateJob: Decodable, Identifiable, Equatable {
     let error: String
     let notes: [String]
     let updated: Double?
+    let style: TranslateLook?
 
     var busy: Bool { status == "queued" || status == "running" }
     var progress: Double { total > 0 ? Double(done) / Double(total) : 0 }
+}
+
+/// How a translated file looks. The ids are `assistant/features/translate/style.py`'s.
+struct TranslateLook: Codable, Equatable {
+    var font_he = "david"
+    var font_en = "times"
+    var size = 1.0
+
+    static let hebrewFonts = [("david", "David"), ("frank", "Frank Ruehl"), ("heebo", "Heebo"),
+                              ("arial", "Arial"), ("times", "Times New Roman"),
+                              ("original", "Same as the original")]
+    static let englishFonts = [("times", "Times New Roman"), ("arial", "Arial"), ("calibri", "Calibri"),
+                               ("georgia", "Georgia"), ("courier", "Courier New"),
+                               ("original", "Same as the original")]
+    static let sizes = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5]
+    static func sizeLabel(_ s: Double) -> String { s == 1 ? "Match the original" : "\(Int((s * 100).rounded()))%" }
 }
 
 struct TranslateSegment: Decodable, Identifiable, Equatable {
@@ -74,13 +91,21 @@ extension APIClient {
 
     /// Send a document to be translated. `src`/`tgt` "auto" lets the Mac read the alphabet.
     func startTranslation(filename: String, data: Data, src: String, tgt: String,
-                          out: String) async throws -> TranslateJob {
+                          out: String, look: TranslateLook) async throws -> TranslateJob {
         struct R: Decodable { let job: TranslateJob }
         // a 50 MB file over a phone link needs more than the default minute
         let reply = try await uploadFile("/translate/jobs", filename: filename, data: data,
                                          mime: "application/octet-stream",
-                                         fields: ["src": src, "tgt": tgt, "out": out], timeout: 300)
+                                         fields: ["src": src, "tgt": tgt, "out": out, "font_he": look.font_he,
+                                                  "font_en": look.font_en, "size": String(look.size)],
+                                         timeout: 300)
         return try JSONDecoder().decode(R.self, from: reply).job
+    }
+
+    /// The same translation set again in other fonts or another size; nothing is translated again.
+    func restyleTranslation(_ id: String, look: TranslateLook) async throws {
+        try await mutate("/translate/jobs/\(id)", method: "PATCH",
+                         body: ["font_he": look.font_he, "font_en": look.font_en, "size": look.size])
     }
 
     func translateText(_ text: String, src: String, tgt: String) async throws -> TranslatedText {
