@@ -88,6 +88,11 @@ class Char:
     bold: bool
     italic: bool
     color: tuple
+    under: bool = False
+
+    @property
+    def style(self) -> str:
+        return ("B" if self.bold else "") + ("I" if self.italic else "") + ("U" if self.under else "")
 
 
 @dataclass
@@ -348,6 +353,28 @@ def read_direction(lines: list[Line]) -> bool:
     return rtl
 
 
+def underline(lines: list[Line], rules: list[tuple]) -> list[tuple]:
+    """Mark the characters an underline runs under, and return those rules. A
+    PDF's underline is a thin line of its own: left in place it stood under
+    whatever words the translation put there."""
+    used = []
+    for q in rules:
+        if q[3] - q[1] > 1.6 or q[2] - q[0] < 4:
+            continue
+        for ln in lines:
+            size = _size(ln)
+            base = statistics.median(c.y for c in ln.chars if c.c.strip())
+            hit = [c for c in ln.chars if q[0] - 1 <= (c.box[0] + c.box[2]) / 2 <= q[2] + 1]
+            ink = [c for c in hit if c.c.strip() and c.c != "_"]
+            if -0.02 * size <= base - q[3] <= 0.28 * size and ink \
+                    and q[0] >= ln.box[0] - 0.3 * size and q[2] <= ln.box[2] + 0.3 * size:
+                for c in hit:
+                    c.under = True
+                used.append(q)
+                break
+    return used
+
+
 def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
     """Cut a line where a ruled border runs through it (two table cells closer
     than a tab stop read as one sentence) and before each symbol inside it
@@ -489,9 +516,9 @@ def _describe(bk: Block) -> None:
         bk.pitch = statistics.median(abs(a - b) for a, b in zip(bases, bases[1:]))
     else:
         bk.pitch = bk.size * 1.2
-    fonts = statistics.mode((c.font, c.bold, c.italic) for c in chars)
+    fonts = statistics.mode((c.font, c.style) for c in chars)
     bk.family = _family(fonts[0])
-    bk.style = ("B" if fonts[1] else "") + ("I" if fonts[2] else "")
+    bk.style = fonts[1]
     bk.color = statistics.mode(c.color for c in chars)
     lefts = [ln.box[0] for ln in bk.lines]
     rights = [ln.box[2] for ln in bk.lines]
@@ -549,8 +576,7 @@ def _logical(line: Line) -> list[Char]:
         out.append(c)
     flush()
     if _is_rtl(line):
-        out = [Char(c.c.translate(MIRROR), c.box, c.x, c.y, c.size, c.font, c.bold, c.italic,
-                    c.color) for c in out]
+        out = [replace(c, c=c.c.translate(MIRROR)) for c in out]
     return out
 
 
@@ -570,7 +596,9 @@ def block_segment(bk: Block) -> str:
         else:
             sn += 1
             bk.spans[sn] = cur_style
-            out.append(f"<{sn}>{t}</{sn}>")
+            core = t.strip()                         # spaces stay outside the mark
+            a = t.index(core)
+            out.append(f"{t[:a]}<{sn}>{core}</{sn}>{t[a + len(core):]}")
         buf.clear()
 
     for i, ln in enumerate(bk.lines):
@@ -583,7 +611,7 @@ def block_segment(bk: Block) -> str:
             else:
                 buf.append(" ")
         for c in chars:
-            style = ("B" if c.bold else "") + ("I" if c.italic else "")
+            style = c.style
             if style != cur_style and c.c.strip():
                 flush()
                 cur_style = style
@@ -601,22 +629,23 @@ def _mul(m, n):
             e * A + f * C + E, e * B + f * D + F)
 
 
-def strip_text(pdf, page_index: int, boxes: list[tuple], pad: float | list[float]) -> int:
+def strip_text(pdf, page_index: int, boxes: list[tuple], pad: float | list[float],
+               unders: list[tuple] = ()) -> int:
     """Drop the text-showing operators on one page whose start point falls in
     one of `boxes` (page space, padded), including inside form XObjects the
     page draws (a form is copied before it is changed, so another page that
     shares it keeps its text). Returns how many operators were dropped."""
     page = pdf.pages[page_index]
     pads = pad if isinstance(pad, list) else [pad] * len(boxes)
-    new_ops, dropped = _filter(pdf, page.obj, (1, 0, 0, 1, 0, 0), list(zip(boxes, pads)), 0, depth=0)
+    new_ops, dropped = _filter(pdf, page.obj, (1, 0, 0, 1, 0, 0), list(zip(boxes, pads)), unders, depth=0)
     import pikepdf
     page.Contents = pdf.make_stream(pikepdf.unparse_content_stream(new_ops))
     return dropped
 
 
-def _filter(pdf, holder, ctm0, boxes, pad, depth):
+def _filter(pdf, holder, ctm0, boxes, unders, depth):
     """One content stream (a page, or a form XObject) with its text in `boxes`
-    removed: (new operator list, dropped count)."""
+    and the underlines in `unders` removed: (new operator list, dropped count)."""
     import pikepdf
     I = (1, 0, 0, 1, 0, 0)
     ctm, stack = ctm0, []
@@ -631,8 +660,31 @@ def _filter(pdf, holder, ctm0, boxes, pad, depth):
         return any(b[0] - p <= x <= b[2] + p and b[1] - p <= y <= b[3] + p for b, p in boxes)
 
     src = holder if isinstance(holder, pikepdf.Stream) else pikepdf.Page(holder)
-    for operands, op in pikepdf.parse_content_stream(src):
+    def is_under(*pts):
+        pts = [_mul((1, 0, 0, 1, x, y), ctm)[4:6] for x, y in pts]
+        x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+        y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+        return y1 - y0 < 1.6 and any(abs(x0 - q[0]) < 1.5 and abs(x1 - q[2]) < 1.5
+                                     and q[1] - 1 <= (y0 + y1) / 2 <= q[3] + 1 for q in unders)
+
+    stream = list(pikepdf.parse_content_stream(src))
+    skip = 0
+    for k, (operands, op) in enumerate(stream):
         o = str(op)
+        if skip:
+            skip -= 1
+            continue
+        if unders and o == "re":
+            x, y, rw, rh = (float(v) for v in operands)
+            if is_under((x, y), (x + rw, y + rh)):
+                dropped += 1
+                continue
+        if unders and o == "m" and k + 2 < len(stream) and str(stream[k + 1][1]) == "l" \
+                and str(stream[k + 2][1]) not in ("l", "c", "v", "y", "h"):
+            if is_under(tuple(float(v) for v in operands), tuple(float(v) for v in stream[k + 1][0])):
+                dropped += 1
+                skip = 1
+                continue
         if o == "q":
             stack.append(ctm)
         elif o == "Q":
@@ -671,7 +723,7 @@ def _filter(pdf, holder, ctm0, boxes, pad, depth):
             xo = xobjects.get(name)
             if xo is not None and xo.get("/Subtype") == "/Form":
                 m = tuple(float(v) for v in xo.get("/Matrix", [1, 0, 0, 1, 0, 0]))
-                sub_ops, n = _filter(pdf, xo, _mul(m, ctm), boxes, pad, depth + 1)
+                sub_ops, n = _filter(pdf, xo, _mul(m, ctm), boxes, unders, depth + 1)
                 if n:
                     copy_ = pdf.make_stream(pikepdf.unparse_content_stream(sub_ops))
                     for k, v in xo.items():
@@ -697,26 +749,25 @@ def _font_path(family: str, style: str) -> str | None:
     return None
 
 
-def _md(marked: str, spans: dict) -> tuple[str, bool]:
-    """The translation as fpdf2 markdown (**bold**, __italic__) when that is
-    safe; plain text otherwise (fpdf2's markdown has no escape, so text that
-    holds `**`, `__`, `--` or `~~` itself is drawn in the base style)."""
+def _md(marked: str, spans: dict, base: str = "") -> tuple[str, bool]:
+    """The translation as fpdf2 markdown when that is safe; plain text
+    otherwise (fpdf2's markdown has no escape, so text that holds `**`, `__`,
+    `--` or `~~` itself is drawn in the base style). Each mark TOGGLES, so a
+    span marks only where it differs from the block."""
     pieces = markup.parse(marked)
     plain = "".join(p.text for p in pieces)
     if not spans or re.search(r"\*\*|__|--|~~", plain):
         return plain, False
     out = []
     for p in pieces:
-        st = spans.get(p.span, "") if p.span else ""
-        t = p.text
-        if "B" in st:
-            t = f"**{t}**"
-        if "I" in st:
-            t = f"__{t}__"
-        out.append(t)
+        st = spans.get(p.span, base) if p.span else base
+        core = p.text.strip()
+        t = core
+        for flag, mark in (("U", "--"), ("I", "__"), ("B", "**")):
+            if core and (flag in st) != (flag in base):
+                t = f"{mark}{t}{mark}"
+        out.append(p.text.replace(core, t, 1) if core else p.text)
     return "".join(out), True
-
-
 
 
 class PdfDoc:
@@ -730,6 +781,7 @@ class PdfDoc:
         self.kept: dict[int, list[Line]] = {}          # lines left as they are, per page
         self.boxes: dict[int, list[tuple]] = {}        # every line's box, per page (room to grow)
         self.rules: dict[int, list[tuple]] = {}        # ruled lines, cells and bars, per page
+        self.unders: dict[int, list[tuple]] = {}       # underlines: part of the text, not the page
         with PDFIUM_LOCK:
             try:
                 doc = pdfium.PdfDocument(data)
@@ -744,7 +796,11 @@ class PdfDoc:
                     self.notes.append(f"page {i + 1}: no text layer (scanned?) — not translated")
                     continue
                 self.rules[i] = read_rules(page)
-                lines = split_lines(group_lines(chars), self.rules[i])
+                lines = group_lines(chars)
+                self.unders[i] = underline(lines, self.rules[i])
+                gone = set(self.unders[i])
+                self.rules[i] = [q for q in self.rules[i] if q not in gone]
+                lines = split_lines(lines, self.rules[i])
                 self.boxes[i] = [ln.box for ln in lines]
                 rtl = read_direction(lines)
                 lines, marks = take_markers(lines, self.rules[i])
@@ -794,7 +850,8 @@ class PdfDoc:
         for pno, items in by_page.items():
             mk = [bk.marker for bk, _ in items if bk.marker]
             strip_text(pdf, pno, [bk.box for bk, _ in items] + [m.box for m in mk],
-                       [bk.size * 0.8 for bk, _ in items] + [_size(m) * 0.5 for m in mk])
+                       [bk.size * 0.8 for bk, _ in items] + [_size(m) * 0.5 for m in mk],
+                       self.unders.get(pno, []))
         left = self._left_behind(pdf, by_page)
         for pno, bks in left.items():                     # second pass, wider, where it showed
             strip_text(pdf, pno, [bk.box for bk in bks], [bk.size * 2.5 for bk in bks])
@@ -948,7 +1005,7 @@ class PdfDoc:
             m = _text(bk.marker)
             m = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
             marked = f"{m} {marked}"
-        text, rich = _md(marked, bk.spans)
+        text, rich = _md(marked, bk.spans, bk.style)
         align = {("he", "L"): "R", ("en", "R"): "L"}.get((tgt, bk.align), bk.align)
         x0, x1 = self._room(bk, align)
         # The paragraph's direction is the LANGUAGE's, not its first letter's:

@@ -167,3 +167,41 @@ def test_a_shadowed_heading_is_read_once_in_its_dark_colour():
         p.text(30, 50, "Application form")
     doc = PdfDoc(_pdf(draw))
     assert doc.segments == ["Application form"] and doc.blocks[0].color == (0, 0, 0)
+
+
+@needs_fonts
+def test_an_underline_follows_its_word():
+    """It is a line of its own in a PDF, and stayed where the old word was."""
+    def draw(p):
+        p.text(30, 50, "You must not sign here")
+        x = 30 + p.get_string_width("You must ")
+        p.line(x, 52, x + p.get_string_width("not"), 52)
+        p.line(30, 120, 390, 120)                       # a rule of the page: stays
+
+    class He:
+        name = "he"
+
+        def translate(self, batch, src, tgt, notes=None):
+            assert batch == ["You must <1>not</1> sign here"]
+            return ["<1>אין</1> לחתום כאן"]
+    src = _pdf(draw)
+    out = translate_document(src, He(), src="en", tgt="he").data
+    from assistant.features.translate.formats.pdf import read_rules
+    thin = [r for r in read_rules(pdfium.PdfDocument(out)[0]) if r[3] - r[1] < 1.6]
+    assert len(thin) == 1 and thin[0][2] - thin[0][0] > 300    # old underline gone, page rule kept
+    doc = PdfDoc(out)
+    assert "<1>אין</1>" in doc.segments[0] or doc.blocks, doc.segments
+
+
+def test_a_hand_wrapped_text_is_translated_by_paragraph_and_wrapped_again():
+    import textwrap
+
+    from assistant.features.translate.formats.text import TextDoc
+    para = ("Four score and seven years ago our fathers brought forth on this continent a new "
+            "nation, conceived in liberty, and dedicated to the proposition that all men are equal.")
+    src = "\n".join(["SPEECH", "", *textwrap.wrap(para, 64), "", *textwrap.wrap(para[5:], 64), "", "- one", "- two"])
+    doc = TextDoc(src.encode())
+    assert doc.segments == ["SPEECH", para, para[5:], "- one", "- two"]
+    out = doc.rebuild(doc.segments, "en").decode()
+    assert out == src                                         # wrapped again at the same width
+    assert TextDoc(b"Milk\nEggs\nBread for Sunday\nTea").segments == ["Milk", "Eggs", "Bread for Sunday", "Tea"]
