@@ -45,12 +45,14 @@ JOB_ID = re.compile(r"^[0-9a-f]{12}$")
 KEEP_TEXTS = 20
 MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for ever
 _UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?, done=?, total=?,"
-               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?, parts=?"
+               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?, parts=?, terms=?"
                " WHERE id=?")
 _ADD_EDITS = "ALTER TABLE jobs ADD COLUMN edits INTEGER DEFAULT 0"
 _ADD_KIND = "ALTER TABLE jobs ADD COLUMN kind TEXT DEFAULT 'file'"
 _ADD_STYLE = "ALTER TABLE jobs ADD COLUMN style TEXT DEFAULT ''"
 _ADD_PARTS = "ALTER TABLE jobs ADD COLUMN parts TEXT DEFAULT ''"
+_ADD_TERMS = "ALTER TABLE jobs ADD COLUMN terms TEXT DEFAULT '[]'"
+_ADD_MEANT = "ALTER TABLE jobs ADD COLUMN meant TEXT DEFAULT '{}'"
 _ADD_ATTEMPTS = "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0"
 
 
@@ -105,6 +107,10 @@ class JobStore:
                 db.execute(_ADD_ATTEMPTS)
             if "parts" not in have:
                 db.execute(_ADD_PARTS)
+            if "terms" not in have:
+                db.execute(_ADD_TERMS)
+            if "meant" not in have:
+                db.execute(_ADD_MEANT)
 
     def _db(self):
         db = sqlite3.connect(str(self.path), timeout=30)
@@ -158,7 +164,7 @@ class JobStore:
         return [_job(r) for r in rows]
 
     _COLUMNS = ("name", "fmt", "out_fmt", "src", "tgt", "status", "done", "total", "error",
-                "flagged", "notes", "engine", "result_ext", "updated", "edits", "attempts", "parts")
+                "flagged", "notes", "engine", "result_ext", "updated", "edits", "attempts", "parts", "terms")
 
     def update(self, jid: str, **fields) -> None:
         """Merge `fields` into the job and write the whole row with one fixed
@@ -166,7 +172,7 @@ class JobStore:
         unknown = set(fields) - set(self._COLUMNS)
         if unknown:
             raise ValueError(f"no such job field: {sorted(unknown)}")
-        for k in ("flagged", "notes", "parts"):
+        for k in ("flagged", "notes", "parts", "terms"):
             if k in fields:
                 fields[k] = json.dumps(fields[k], ensure_ascii=False)
         fields["updated"] = time.time()
@@ -267,6 +273,19 @@ class JobStore:
             db.execute("UPDATE jobs SET style=?, out_fmt=?, status='queued', edits=edits+1, attempts=0, updated=?"
                        " WHERE id=?", (style.dump(), out_fmt, time.time(), jid))
 
+    def set_meaning(self, jid: str, short: str, meaning: str) -> None:
+        """What an abbreviation stands for in this document, said by the user.
+        Only the sentences it is in are translated again; "" = do not explain it."""
+        with self._lock, self._db() as db:
+            row = db.execute("SELECT status, terms, meant FROM jobs WHERE id=?", (jid,)).fetchone()
+            if row is None or row["status"] == "draft":
+                raise JobError("Press Translate first.")
+            if short not in {t["short"] for t in json.loads(row["terms"] or "[]")}:
+                raise JobError("That abbreviation is not in this document's list.")
+            meant = {**json.loads(row["meant"] or "{}"), short: meaning.strip()}
+            db.execute("UPDATE jobs SET meant=?, status='queued', edits=edits+1, attempts=0, updated=? WHERE id=?",
+                       (json.dumps(meant, ensure_ascii=False), time.time(), jid))
+
     def overrides(self, jid: str) -> dict[str, str]:
         with self._db() as db:
             return {r["source"]: r["target"] for r in db.execute(
@@ -278,6 +297,8 @@ def _job(r) -> dict:
     d["flagged"] = json.loads(d["flagged"] or "[]")
     d["notes"] = json.loads(d["notes"] or "[]")
     d["parts"] = json.loads(d.get("parts") or "[]")
+    d["terms"] = json.loads(d.get("terms") or "[]")
+    d["meant"] = json.loads(d.get("meant") or "{}")
     d["style"] = json.loads(Style.load(d.get("style") or "").dump())
     return d
 
@@ -409,7 +430,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
             batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style.load(json.dumps(j["style"])),
             among=languages.active(cfg), fmt=fmt, progress=progress,
-            reading=reading)
+            reading=reading, meant=j["meant"])
         if not res.unique:
             # handing the same pages back as "done" said a scan had been translated
             why = next((m.group(1) for n in res.notes if (m := re.search(r"a scan, not translated \((.+)\)", n))), "")
@@ -436,7 +457,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         now = store.get(jid)
         again = (now.get("edits") or 0) != edits_at_start      # corrected while we ran
         store.update(jid, status="queued" if again else "done", src=res.src, tgt=res.tgt,
-                     result_ext=ext, flagged=res.flagged, notes=res.notes, engine=translator.name,
+                     result_ext=ext, flagged=res.flagged, notes=res.notes, terms=res.terms, engine=translator.name,
                      done=res.unique, total=res.unique, attempts=0)
     except _Deleted:
         return

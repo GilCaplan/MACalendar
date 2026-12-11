@@ -109,6 +109,12 @@ class FakeClient:
         self.calls.append(("edit", i, text))
         return self.job
 
+    def set_meaning(self, jid, short, meaning):
+        self.calls.append(("mean", short, meaning))
+        self.job = dict(self.job, updated=self.job["updated"] + 1, status="running", terms=[
+            {**t, "meaning": meaning, "why": "you", "options": [t["meaning"]]} for t in self.job["terms"]])
+        return self.job
+
     def text(self, text, src, tgt):
         self.calls.append(("text", text, src, tgt))
         self.pasted = {"job": {"status": "running", "error": "", "src": "en", "tgt": "he", "flagged": []},
@@ -424,3 +430,36 @@ def test_a_text_sent_before_the_window_closed_is_there_when_it_opens(qapp):
     v.show()
     _settle(qapp, lambda: v.text_out.toPlainText() == "בוקר טוב")
     assert v.text_in.toPlainText() == "Good morning" and v.text_go.isEnabled()
+
+
+def test_what_an_abbreviation_stands_for_is_shown_and_can_be_changed(qapp):
+    fake = FakeClient()
+    fake.job["terms"] = [{"short": "PM", "meaning": "prime minister", "gloss": "", "why": "list", "count": 2,
+                          "told": True, "options": ["project manager"]}]
+    v = _open(fake)
+    _settle(qapp, lambda: v.job_list.count() == 1)
+    v.job_list.setCurrentRow(0)
+    _settle(qapp, lambda: v.table.rowCount() == 2)
+    assert v.list_btns[1].isVisible() and v.list_btns[1].text() == "Abbreviations (1)"
+    QTest.mouseClick(v.list_btns[1], Qt.MouseButton.LeftButton)
+    t = v.terms_table
+    assert t.isVisible() and not v.table.isVisible()
+    assert [t.item(0, k).text() for k in range(3)] == ["PM", "prime minister", "from the word lists"]
+    QTest.mouseClick(t.viewport(), Qt.MouseButton.LeftButton, pos=t.visualItemRect(t.item(0, 1)).center())
+    offered = {a.text(): a for a in v._menu.actions() if a.text()}
+    assert list(offered) == ["prime minister", "project manager", "Something else…", "Leave it to the translator"]
+    assert offered["prime minister"].isChecked()
+    offered["project manager"].trigger()
+    v._menu.close()
+    _settle(qapp, lambda: t.item(0, 1).text() == "project manager")
+    assert ("mean", "PM", "project manager") in fake.calls and t.item(0, 2).text() == "your choice"
+    v.close()
+
+
+def test_a_document_without_abbreviations_shows_only_its_sentences(qapp):
+    v = _open(FakeClient())
+    _settle(qapp, lambda: v.job_list.count() == 1)
+    v.job_list.setCurrentRow(0)
+    _settle(qapp, lambda: v.table.rowCount() == 2)
+    assert not v.list_btns[1].isVisible() and v.table.isVisible()
+    v.close()

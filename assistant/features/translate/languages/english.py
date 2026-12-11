@@ -11,4 +11,6 @@ LANGUAGE = Language(
     months=("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
             "November", "December"),
     date=lambda d, m, y: " ".join(x for x in (d, m, y) if x),
+    # no `abbreviation`: its short forms stay as they are in a translation ("ה-IRS"), and explaining
+    # them made 181 sentences worse more often than better
     signing=("signature", "signed", "sign here", "sincerely", "regards", "initials"))

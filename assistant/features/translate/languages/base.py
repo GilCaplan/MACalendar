@@ -57,6 +57,10 @@ class Language:
     date: Callable[[str, str, str], str] | None = None       # (day or "", month, year or "") -> the date written out
     money: tuple[tuple[str, str], ...] = ()      # (its currency's foreign name, its own name for it)
     length: float = 1.0                # how long its text runs, English being 1
+    abbreviation: str = ""             # what an abbreviation looks like in it (a regex); "" = leave them to the translator
+    everyday: frozenset[str] = frozenset()      # abbreviations any translator knows: explaining them only upsets the sentence
+    glued: str = ""                    # letters that may be joined to the front of a word ("ה" = the)
+    fold: Callable[[str], str] = field(default=str.casefold)      # one spelling for letters and signs that count as the same
 
     @property
     def rtl(self) -> bool:

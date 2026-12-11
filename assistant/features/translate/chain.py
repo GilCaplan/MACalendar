@@ -19,6 +19,8 @@ from assistant.features.translate.formats import open_document
 from assistant.features.translate.languages import dates
 from assistant.features.translate.lists import split_letter
 from assistant.features.translate.style import ORIGINAL, Style
+from assistant.features.translate.terms.lists import Lists
+from assistant.features.translate.terms.settle import Terms, settle
 
 
 @dataclass
@@ -33,17 +35,20 @@ class Result:
     notes: list[str] = field(default_factory=list)      # what the output check found (pdf: fit, leftovers)
     pairs: list[tuple[str, str]] = field(default_factory=list)   # (source, translation) per unique segment
     ordered: list[str] = field(default_factory=list)   # every segment's translation, document order
+    terms: list[dict] = field(default_factory=list)    # what each abbreviation was taken to mean
 
 
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
                        batch: int = 12, progress: Callable[[int, int], None] | None = None,
                        overrides: dict[str, str] | None = None, fmt: str | None = None,
                        style: Style = ORIGINAL, among: tuple[str, ...] = languages.DEFAULT,
-                       reading: Callable[[int, int], None] | None = None) -> Result:
+                       reading: Callable[[int, int], None] | None = None,
+                       lists: Lists | None = None, meant: dict[str, str] | None = None) -> Result:
     """`overrides` maps a source segment to the translation the USER wrote for
     it: used as is, never sent to the model, never second-guessed by a check. `style`
     is how the result looks: the fonts and the text size. `among` are the
-    languages the document may be in, when `src` does not say. `reading` is told which scanned page is being read."""
+    languages the document may be in, when `src` does not say. `reading` is told which scanned page is being read. `lists` are the word
+    lists, and `meant` what the user said an abbreviation stands for here."""
     overrides = overrides or {}
     fmt = fmt or detect_format(data)
     among = tuple(dict.fromkeys((*among, *(c for c in (src, tgt) if c))))
@@ -80,6 +85,12 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     letter = {s: split_letter(asked[s], tgt) for s in todo}
     if hasattr(translator, "use_document"):
         translator.use_document([letter[s][1] if s in letter else s for s in segs])
+
+    terms = Terms(src, tgt)
+    if hasattr(translator, "use_terms") and getattr(translator, "ask", None) and src != tgt:
+        terms = settle([markup.plain(asked[s]) if s in asked else markup.plain(s) for s in segs],
+                       src, tgt, lists or Lists(), translator.ask, meant)
+        translator.use_terms(lambda item: terms.told(markup.plain(item)))
 
     def ask(chunk: list[str], notes: list[str] | None = None) -> list[str]:
         send = [(s, letter[s][1]) for s in chunk if letter[s][1]]
@@ -141,4 +152,5 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             if core:                                   # cached as it was asked: without its letter
                 translator.put(core, src, tgt, done[s][len(lead):] if done[s].startswith(lead) else done[s])
     return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes,
-                  pairs=[(s, done[s]) for s in unique], ordered=[done[s] for s in segs])
+                  pairs=[(s, done[s]) for s in unique], ordered=[done[s] for s in segs],
+                  terms=terms.dump())

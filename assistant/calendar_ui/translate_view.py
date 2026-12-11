@@ -26,7 +26,7 @@ import os
 import threading
 
 from PyQt6.QtCore import QEvent, QObject, QRect, QSettings, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QGuiApplication, QPixmap, QTextOption
+from PyQt6.QtGui import QColor, QFontMetrics, QGuiApplication, QPixmap, QTextOption
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -36,9 +36,11 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -60,6 +62,7 @@ from assistant.features.translate import languages
 from assistant.features.translate.jobs import LEGACY, allowed_outputs
 
 SAID_FOR = 9000                # how long a message stays before the usual line comes back, in ms
+LEFT_ALONE = "Leave it to the translator"
 OUTPUTS = [("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt")]
 STATUS = {"draft": "not translated yet", "queued": "waiting", "running": "translating", "done": "done", "failed": "failed"}
 FILTER = "Documents (*.pdf *.docx *.pptx *.xlsx *.txt *.doc *.odt *.rtf *.odp *.ods);;All files (*)"
@@ -145,6 +148,9 @@ class TranslateClient:
 
     def edit(self, jid, i, text):
         return self._call("PATCH", f"/translate/jobs/{jid}/segments/{i}", json={"text": text})["job"]
+
+    def set_meaning(self, jid, short, meaning):
+        return self._call("PATCH", f"/translate/jobs/{jid}/terms", json={"short": short, "meaning": meaning})["job"]
 
     def page(self, jid, n, side, width=700):
         r = self._call("GET", f"/translate/jobs/{jid}/page/{n}", raw=True, timeout=180,
@@ -352,6 +358,7 @@ class TranslateView(FeaturePanel):
         self._page = 0
         self._filling = False
         self._shown: tuple | None = None          # (job, status) whose pages were last loaded
+        self._terms_of: tuple[str, list] = ("", [])        # the job the abbreviations belong to, and they
         self._table_job: str | None = None        # the job the sentence table belongs to
         self._list_sig: tuple | None = None       # what the job list shows, to skip redraws
         self._steady = {0: "", 1: ""}             # per screen: the line below when there is no news
@@ -719,10 +726,23 @@ class TranslateView(FeaturePanel):
         low = QVBoxLayout(lower)
         low.setContentsMargins(0, 0, 0, 0)
 
-        cap = QLabel("Sentences — double-click a translation to correct it; the file is rebuilt with your words")
-        cap.setObjectName("translateCaption")
-        cap.setWordWrap(True)
-        low.addWidget(cap)
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        self.list_btns = []
+        for k, name in enumerate(("Sentences", "Abbreviations")):
+            b = QPushButton(name)
+            b.setObjectName("translateSegButton")
+            b.setCheckable(True)
+            b.setAutoExclusive(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _c=False, k=k: self._show_list(k))
+            head.addWidget(b)
+            self.list_btns.append(b)
+        self.list_hint = QLabel()
+        self.list_hint.setObjectName("translateMuted")
+        self.list_hint.setWordWrap(True)
+        head.addWidget(self.list_hint, 1)
+        low.addLayout(head)
         self.table = QTableWidget(0, 2)
         self.table.setObjectName("translateTable")
         self.table.setHorizontalHeaderLabels(["Original", "Translation"])
@@ -736,7 +756,26 @@ class TranslateView(FeaturePanel):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
                                    | QAbstractItemView.EditTrigger.EditKeyPressed)
         self.table.itemChanged.connect(self._edited)
-        low.addWidget(self.table, 1)
+        self.terms_table = QTableWidget(0, 3)
+        self.terms_table.setObjectName("translateTable")
+        self.terms_table.setHorizontalHeaderLabels(["Abbreviation", "Stands for here", "How it was settled"])
+        for k, how in enumerate((QHeaderView.ResizeMode.ResizeToContents, QHeaderView.ResizeMode.Stretch,
+                                 QHeaderView.ResizeMode.ResizeToContents)):
+            self.terms_table.horizontalHeader().setSectionResizeMode(k, how)
+        self.terms_table.verticalHeader().hide()
+        self.terms_table.setShowGrid(False)
+        self.terms_table.setAlternatingRowColors(True)
+        self.terms_table.setItemDelegate(RtlDelegate(self.terms_table))
+        self.terms_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.terms_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.terms_table.cellClicked.connect(lambda row, _col: self._offer_meanings(row))
+        self.lists = QStackedWidget()
+        self.lists.addWidget(self.table)
+        self.lists.addWidget(self.terms_table)
+        low.addWidget(self.lists, 1)
+        self._show_list(0)
+        for b in self.list_btns:
+            b.hide()
         tall = QSplitter(Qt.Orientation.Vertical)      # drag the line between them for a taller page
         tall.setChildrenCollapsible(True)
         tall.addWidget(upper)
@@ -1256,6 +1295,7 @@ class TranslateView(FeaturePanel):
         for preview, what, code in ((self.src_img, "Original", j.get("src")), (self.dst_img, "Translation", j.get("tgt"))):
             preview.caption.setText(f"{what} · {languages.name(code)}" if code else what)
         if refresh:
+            self._fill_terms(j)
             self.prev_btn.setEnabled(False)
             self.next_btn.setEnabled(False)
             self._load_pages()
@@ -1338,6 +1378,70 @@ class TranslateView(FeaturePanel):
             self.table.setItem(r, 1, b)
         self.table.resizeRowsToContents()
         self._filling = False
+
+    # ------------------------------------------------------ abbreviations
+    def _show_list(self, which: int) -> None:
+        self.lists.setCurrentIndex(which)
+        self.list_btns[which].setChecked(True)
+        self.list_hint.setText(("Double-click a sentence's translation to correct it; the file is rebuilt with your words.",
+                                "Click one to say what it stands for here; its sentences are translated again.")[which])
+
+    def _fill_terms(self, j: dict) -> None:
+        terms = j.get("terms") or []
+        self._terms_of = (j["id"], terms)
+        self.list_btns[1].setText(f"Abbreviations ({len(terms)})" if terms else "Abbreviations")
+        for b in self.list_btns:                       # one list needs no switch
+            b.setVisible(bool(terms))
+            bold = b.font()
+            bold.setBold(True)                         # the chosen one is bold: room for it either way
+            b.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(b.text()) + 36)
+        if not terms and self.lists.currentIndex():
+            self._show_list(0)
+        self.terms_table.setRowCount(len(terms))
+        for r, t in enumerate(terms):
+            gloss = t["gloss"] if t["gloss"] != t["meaning"] else ""
+            how = {"document": "explained in the document", "you": "your choice"}.get(
+                t["why"], "from the word lists" if t["told"] else "the translator knows it")
+            for k, text in enumerate((t["short"], (t["meaning"] or LEFT_ALONE) + f" ({gloss})" * bool(gloss), how)):
+                it = QTableWidgetItem(text)
+                it.setToolTip(f"In {t['count']} sentence{'s' * (t['count'] != 1)}")
+                self.terms_table.setItem(r, k, it)
+
+    def _offer_meanings(self, row: int) -> None:
+        jid, terms = self._terms_of
+        if not 0 <= row < len(terms) or jid != self._current:
+            return
+        t = terms[row]
+        menu = QMenu(self)
+        for text in dict.fromkeys((t["meaning"], *t["options"])):
+            if text:
+                a = menu.addAction(text.replace("&", "&&"))
+                a.setCheckable(True)
+                a.setChecked(text == t["meaning"])
+                a.triggered.connect(lambda _c=False, m=text: self._mean(jid, t, m))
+        menu.addSeparator()
+        menu.addAction("Something else…").triggered.connect(lambda: self._ask_meaning(jid, t))
+        a = menu.addAction(LEFT_ALONE)
+        a.setCheckable(True)
+        a.setChecked(not t["meaning"])
+        a.triggered.connect(lambda: self._mean(jid, t, ""))
+        box = self.terms_table.visualItemRect(self.terms_table.item(row, 1))
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.popup(self.terms_table.viewport().mapToGlobal(box.bottomLeft()))
+        self._menu = menu
+
+    def _ask_meaning(self, jid: str, t: dict) -> None:
+        text, ok = QInputDialog.getText(self, t["short"], f"What does {t['short']} stand for in this document?",
+                                        text=t["meaning"])
+        if ok and text.strip():
+            self._mean(jid, t, text.strip())
+
+    def _mean(self, jid: str, t: dict, meaning: str) -> None:
+        if meaning == t["meaning"] and (t["told"] or not meaning):      # nothing new to say
+            return
+        self._say(f"Translating the sentences with {t['short']} again…")
+        self._bg(lambda: self.client().set_meaning(jid, t["short"], meaning),
+                 lambda r, e: self._say(str(e)) if e else self.reload())
 
     def _edited(self, item: QTableWidgetItem) -> None:
         if self._filling or item.column() != 1 or not self._table_job:
