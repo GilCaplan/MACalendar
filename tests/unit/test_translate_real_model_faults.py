@@ -1,0 +1,373 @@
+"""Faults only a REAL model on real documents showed (2026-12-11: a Hebrew
+government form into English, a US form into Hebrew). The pseudo translator
+keeps every mark and letter, so none of these could fail with it."""
+from __future__ import annotations
+
+import io
+
+import pytest
+
+from assistant.features.translate import checks, markup
+from assistant.features.translate.chain import translate_document
+from assistant.features.translate.lists import split_letter
+from assistant.features.translate.translators import Cached, Ollama, Pseudo
+
+fpdf = pytest.importorskip("fpdf")
+pdfium = pytest.importorskip("pypdfium2")
+
+from assistant.features.translate.formats.pdf import PdfDoc, _font_path  # noqa: E402
+
+needs_fonts = pytest.mark.skipif(not _font_path("sans", ""), reason="no font with Hebrew")
+
+
+def test_marks_the_model_invents_are_removed():
+    assert markup.tidy("Fill one copy.", "<1/>Fill one copy.") == "Fill one copy."
+    assert markup.tidy("From the rules", "From the <x1/>rules<x1/>") == "From the rules"
+    assert markup.tidy("a <x1/> b", "א <x1/> ב <x1/>") == "א <x1/> ב"          # an atom comes back once
+    assert markup.tidy("<1>35.221 </1>one", "<1>35.221</1>A") == "<1>35.221</1> A"   # its space too
+    assert markup.tidy("a <1>b</1> c", "א <1>ב</1> ג") == "א <1>ב</1> ג"
+
+
+def test_list_letters_are_mapped_by_table_not_by_the_model():
+    assert split_letter("(ב) רופא שירות המדינה", "en") == ("(b) ", "רופא שירות המדינה")
+    assert split_letter("c) third point", "he") == ("ג) ", "third point")
+    assert split_letter("(i) roman one", "he") == ("", "(i) roman one")
+    sent = []
+
+    class Rec(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            sent.extend(batch)
+            return super().translate(batch, src, tgt, notes)
+    res = translate_document("(ב) רופא שירות המדינה\n".encode(), Rec(), src="he", tgt="en")
+    assert sent == ["רופא שירות המדינה"] and res.data.decode().startswith("(b) ")
+
+
+def test_tags_are_explained_only_to_a_text_that_has_some(monkeypatch):
+    from assistant import model_protocol
+    prompts = []
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": "ok"}}
+    monkeypatch.setattr(model_protocol, "route_post",
+                        lambda path, payload, *a, **k: prompts.append(payload["messages"]) or R())
+    Ollama("m").translate(["plain words", "a <1>bold</1> word"], "en", "he")
+    assert "tags" not in prompts[0][0]["content"] and "tags" in prompts[1][0]["content"]
+
+
+def test_neighbours_come_from_the_document_and_a_retry_has_none(monkeypatch, tmp_path):
+    """Taken from the batch they were wrong for a retry, and for the misses of a
+    partly cached run; and at temperature 0 the same question repeats itself."""
+    seen = {}
+    monkeypatch.setattr(Ollama, "_ask_one", lambda self, x, before, after, s, t, note:
+                        seen.update({(x, bool(note)): (before, after)}) or "תשובה")
+    t = Cached(Ollama("m"), tmp_path / "c.db")
+    t.put("two", "en", "he", "שתיים")
+    t.use_document(["one", "two", "three"])
+    t.translate(["one", "two", "three"], "en", "he")
+    assert seen[("one", False)] == ("", "two") and seen[("three", False)] == ("two", "")
+    t.translate(["three"], "en", "he", ["script"])
+    assert seen[("three", True)] == ("", "")
+
+
+def test_names_kept_from_the_source_do_not_fail_the_alphabet_check():
+    assert checks.problems("Grants.gov Form Instructions", "הוראות טופס Grants.gov", "he") == []
+    assert checks.problems("OMB Number: 4040-0004", "מספר OMB: 4040-0004", "he") == []
+    assert "script" in checks.problems("BC: Decrease Award, Increase Duration",
+                                       "BC: Decrease Award, Increase Duration", "he")
+
+
+# ---------------------------------------------------------------- pages
+
+def _pdf(draw, w=420, h=300) -> bytes:
+    pdf = fpdf.FPDF(unit="pt", format=(w, h))
+    pdf.set_auto_page_break(False)
+    pdf.add_page()
+    pdf.add_font("S", "", _font_path("sans", ""))
+    pdf.set_font("S", "", 11)
+    pdf.set_text_shaping(True)
+    draw(pdf)
+    return bytes(pdf.output())
+
+
+def _text(data: bytes) -> str:
+    with io.BytesIO(data) as f:
+        return pdfium.PdfDocument(f)[0].get_textpage().get_text_range()
+
+
+@needs_fonts
+def test_a_bullet_or_letter_beside_a_paragraph_does_not_break_it():
+    def draw(p):
+        p.text(30, 50, "•")
+        p.text(45, 50, "The first line of this paragraph runs to the far edge of it")
+        p.text(45, 64, "and the second line goes on until the sentence is finished.")
+        p.text(30, 90, "(a)")
+        p.text(45, 90, "Another item that also runs all the way to the far edge, ok")
+        p.text(45, 104, "and also wraps once.")
+    doc = PdfDoc(_pdf(draw))
+    assert len(doc.segments) == 2, doc.segments
+    assert all(b.marker for b in doc.blocks) and "•" not in doc.segments[0]
+
+
+@needs_fonts
+def test_text_in_neighbouring_cells_is_never_joined():
+    def draw(p):
+        for x in (30, 110, 190):
+            p.line(x, 30, x, 90)
+        for y in (30, 60, 90):
+            p.line(30, y, 190, y)
+        p.text(34, 50, "House number")
+        p.text(114, 50, "Entrance")
+        p.text(34, 72, "Required")
+    assert sorted(PdfDoc(_pdf(draw)).segments) == ["Entrance", "House number", "Required"]
+
+
+@needs_fonts
+def test_each_checkbox_keeps_its_own_label():
+    def draw(p):
+        p.text(30, 50, "□ Yes   □ No")
+    doc = PdfDoc(_pdf(draw))
+    assert sorted(doc.segments) == ["No", "Yes"] and all(b.marker for b in doc.blocks)
+
+
+@needs_fonts
+def test_a_hebrew_line_opening_with_a_latin_letter_still_runs_right_to_left():
+    """"A: …" took the line's direction from its first letter, so the A stood at
+    the wrong end."""
+    class He:
+        name = "he"
+
+        def translate(self, batch, src, tgt, notes=None):
+            return ["A: הגדלת מענק" for _ in batch]
+    out = translate_document(_pdf(lambda p: p.text(30, 50, "A: Increase the award")), He(),
+                             src="en", tgt="he").data
+    tp = pdfium.PdfDocument(out)[0].get_textpage()
+    at = {tp.get_text_range(i, 1): tp.get_charbox(i)[0] for i in range(tp.count_chars())}
+    assert at["A"] > max(x for c, x in at.items() if "א" <= c <= "ת")
+
+
+@needs_fonts
+def test_digits_on_a_hebrew_page_are_read_its_way():
+    """";1969" and "%40" for "1969;" and "40%"."""
+    def draw(p):
+        p.set_text_shaping(True, direction="rtl")
+        p.set_xy(30, 40)
+        p.multi_cell(360, 14, "נכות של 40% לפחות לפי תקנות הנכים (מבחנים לקביעת דרגות נכות) משנת 1956 או\n"
+                     "1969; וכן הלאה", align="R")
+    seg = " ".join(PdfDoc(_pdf(draw)).segments)
+    assert "40%" in seg and "1969;" in seg, seg
+
+
+@needs_fonts
+def test_a_shadowed_heading_is_read_once_in_its_dark_colour():
+    def draw(p):
+        p.set_text_color(190, 190, 190)
+        p.text(31, 51, "Application form")
+        p.set_text_color(0, 0, 0)
+        p.text(30, 50, "Application form")
+    doc = PdfDoc(_pdf(draw))
+    assert doc.segments == ["Application form"] and doc.blocks[0].color == (0, 0, 0)
+
+
+@needs_fonts
+def test_an_underline_follows_its_word():
+    """It is a line of its own in a PDF, and stayed where the old word was."""
+    def draw(p):
+        p.text(30, 50, "You must not sign here")
+        x = 30 + p.get_string_width("You must ")
+        p.line(x, 52, x + p.get_string_width("not"), 52)
+        p.line(30, 120, 390, 120)                       # a rule of the page: stays
+
+    class He:
+        name = "he"
+
+        def translate(self, batch, src, tgt, notes=None):
+            assert batch == ["You must <1>not</1> sign here"]
+            return ["<1>אין</1> לחתום כאן"]
+    src = _pdf(draw)
+    out = translate_document(src, He(), src="en", tgt="he").data
+    from assistant.features.translate.formats.pdf import read_rules
+    thin = [r for r in read_rules(pdfium.PdfDocument(out)[0]) if r[3] - r[1] < 1.6]
+    assert len(thin) == 1 and thin[0][2] - thin[0][0] > 300    # old underline gone, page rule kept
+    doc = PdfDoc(out)
+    assert "<1>אין</1>" in doc.segments[0] or doc.blocks, doc.segments
+
+
+def test_a_hand_wrapped_text_is_translated_by_paragraph_and_wrapped_again():
+    import textwrap
+
+    from assistant.features.translate.formats.text import TextDoc
+    para = ("Four score and seven years ago our fathers brought forth on this continent a new "
+            "nation, conceived in liberty, and dedicated to the proposition that all men are equal.")
+    src = "\n".join(["SPEECH", "", *textwrap.wrap(para, 64), "", *textwrap.wrap(para[5:], 64), "", "- one", "- two"])
+    doc = TextDoc(src.encode())
+    assert doc.segments == ["SPEECH", para, para[5:], "- one", "- two"]
+    out = doc.rebuild(doc.segments, "en").decode()
+    assert out == src                                         # wrapped again at the same width
+    assert TextDoc(b"Milk\nEggs\nBread for Sunday\nTea").segments == ["Milk", "Eggs", "Bread for Sunday", "Tea"]
+
+
+def test_made_up_hebrew_and_stray_foreign_words_are_caught():
+    """From the blind review: final letters inside a word (9 of 9 hits in 1,012
+    sentences were real mistakes), words left untranslated or from a third
+    language."""
+    assert "spelling" in checks.problems("The flags were torn.", "הדגלים ונדלףם אתמול.", "he")
+    assert checks.problems("Peace to all, he said.", "שלום לכולם, אמר הוא.", "he") == []
+    assert "foreign" in checks.problems("It is two inches wide.", "רוחבו שני inches בלבד.", "he")
+    assert checks.problems("Write to info@site.org or see www.site.org", "כתבו אל info@site.org או ראו www.site.org",
+                           "he") == []
+
+
+def test_a_file_already_in_the_target_language_is_refused_not_returned_as_done():
+    from assistant.features.translate.errors import TranslateError
+    with pytest.raises(TranslateError, match="already in English"):
+        translate_document(b"All of this is English.\nEvery line.\n", Pseudo(), src="he", tgt="en")
+
+
+@needs_fonts
+def test_a_letterhead_is_two_lines_and_a_wrapped_title_is_one():
+    def draw(p):
+        p.text(30, 40, "National Institute")
+        p.text(30, 54, "Human Resources Dept")
+        p.text(30, 250, "A full line of text at the foot of the page to show how wide its text can run")
+        for y, s in ((120, "A title that goes on"), (134, "to a second")):
+            p.text(210 - p.get_string_width(s) / 2, y, s)
+    assert PdfDoc(_pdf(draw)).segments[:3] == ["National Institute", "Human Resources Dept",
+                                               "A title that goes on to a second"]
+
+
+# ---------------------------------------------------------------- how it looks
+
+class _Long:
+    """Every paragraph comes back half as long again."""
+    name = "long"
+
+    def translate(self, batch, src, tgt, notes=None):
+        return [markup.escape((markup.plain(s) + " ") * 2)[: int(len(s) * 1.5)].strip() for s in batch]
+
+
+def _sizes(data: bytes) -> list[float]:
+    from assistant.features.translate.formats.pdf import read_chars
+    return [c.size for c in read_chars(pdfium.PdfDocument(data)[0]) if c and c.c.strip()]
+
+
+@needs_fonts
+def test_longer_paragraphs_push_down_and_keep_one_size():
+    """Each block used to shrink alone into its old box: five sizes on a page."""
+    from assistant.features.translate.style import Style
+    words = "A paragraph of ordinary words that fills its line and wraps on to the next one, "
+
+    def draw(p):
+        p.set_xy(30, 30)
+        for n in (3, 1, 2):
+            p.set_x(30)
+            p.multi_cell(360, 14, words * n)
+            p.ln(8)
+    out = translate_document(_pdf(draw, h=500), _Long(), src="en", tgt="en", style=Style.chosen()).data
+    sizes = _sizes(out)
+    assert max(sizes) - min(sizes) < 0.2 and min(sizes) > 10.5, (min(sizes), max(sizes))
+
+
+@needs_fonts
+def test_the_size_is_matched_by_eye_and_the_fonts_are_the_chosen_ones():
+    """Arial's letters are 14% taller than David's: the same number looks small."""
+    from assistant.features.translate.formats.pdf import read_chars
+    from assistant.features.translate.style import Style
+    src = _pdf(lambda p: p.text(30, 50, "Some ordinary words seen on a line"))     # Liberation Sans = Arial
+    res = translate_document(src, Pseudo(), src="en", tgt="he", style=Style.chosen())
+    cs = [c for c in read_chars(pdfium.PdfDocument(res.data)[0]) if c and "א" <= c.c <= "ת"]
+    assert all("David" in c.font for c in cs) and 12 < cs[0].size < 13.3
+    res = translate_document(src, Pseudo(), src="en", tgt="he", style=Style.chosen({"he": "arial"}, 1.5))
+    cs = [c for c in read_chars(pdfium.PdfDocument(res.data)[0]) if c and "א" <= c.c <= "ת"]
+    assert all("Liberation" in c.font for c in cs) and cs[0].size > 13.8
+
+
+@needs_fonts
+@pytest.mark.parametrize("font", ["david", "frank", "heebo", "arial", "times"])
+def test_every_hebrew_font_can_be_embedded(font):
+    from assistant.features.translate.style import Style
+    res = translate_document(_pdf(lambda p: p.text(30, 50, "A short line")), Pseudo(), src="en", tgt="he",
+                             style=Style.chosen({"he": font}))
+    assert any("א" <= c <= "ת" for c in _text(res.data))
+
+
+@needs_fonts
+def test_a_pdf_whose_stored_digits_lie_is_read_from_the_page():
+    """A government PDF showed "Section 24" and stored "Section 21"."""
+    from dataclasses import replace
+
+    from assistant.features.translate.formats.pdf import lying_digits, read_chars, read_digits
+    page = pdfium.PdfDocument(_pdf(lambda p: p.text(30, 50, "Sections 24 and 13 of 1411")))[0]
+    cs = read_chars(page)
+    assert lying_digits([cs]) == set()
+    one = next(c for c in cs if c and c.c == "1")
+    thin = replace(one, box=(one.box[0], one.box[1], one.box[0] + 0.26 * one.size, one.box[3]))
+    assert lying_digits([[thin, thin, one]]) == {(one.font, "1")}        # one digit, two shapes
+    for c in cs:
+        if c and c.c in "34":
+            c.c = "1"                                  # what the broken file says
+    assert read_digits(page, cs, {(one.font, "1")}) == 3
+    assert "".join(c.c for c in cs if c).replace(" ", "") == "Sections24and13of1411"
+
+
+def test_a_decade_in_two_digits_or_four_is_the_same_number():
+    assert checks.problems("בשנות ה־20 נבנתה העיר", "The city was built in the 1920s", "en") == []
+    assert checks.problems("Through the 1950s it grew", "היא גדלה בשנות ה-50", "he") == []
+    assert "numbers" in checks.problems("It has 20 rooms here", "The house has 25 rooms here", "en")
+
+
+@needs_fonts
+def test_words_parted_by_a_gap_alone_are_not_glued():
+    def draw(p):
+        x = 30
+        for w in ("a", "resident", "alien", "of", "Israel"):
+            p.text(x, 50, w)
+            x += p.get_string_width(w) + 3
+    assert PdfDoc(_pdf(draw)).segments == ["a resident alien of Israel"]
+
+
+def _table(title: str, cell: list[str], side: list[str], step: int = 14) -> bytes:
+    def draw(p):
+        p.rect(30, 30, 340, 20)                         # a title row the whole table wide
+        p.rect(30, 50, 100, 80)
+        p.rect(130, 50, 240, 80)
+        p.text(34, 44, title)
+        for i, (a, b) in enumerate(zip(cell, side)):
+            p.text(34, 64 + step * i, a)
+            p.text(136, 64 + step * i, b)
+    return _pdf(draw)
+
+
+@needs_fonts
+def test_a_narrow_cell_under_a_wide_title_is_one_paragraph():
+    """Measured against the title's far edge every line of the cell looked cut
+    short, and each became a paragraph printed over the next."""
+    doc = PdfDoc(_table("Ministry of Social Services and of Welfare for all", ["Manager of the", "programme for",
+                        "children at risk"], ["1 May", "2 May", "3 May"]))
+    assert "Manager of the programme for children at risk" in doc.segments
+
+
+@needs_fonts
+def test_text_that_grows_stops_at_what_stands_under_it_and_beside_it():
+    """Labels in a row kept their place but not their height: two lines of one
+    were printed over the next (198 such places in 16 real PDFs, 32 after)."""
+    from assistant.features.translate.style import Style
+    src = _table("Plan", ["Port", "Harbour", "Airport"], ["1 May", "2 May", "3 May"], step=24)
+    placed = []
+    put = PdfDoc._put
+
+    def watch(self, over, plan, mb):
+        placed.append((plan["x0"], plan["top"], plan["x0"] + plan["width"],
+                       plan["top"] - self._tall(over, plan, plan["size"], plan["tight"])))
+        put(self, over, plan, mb)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(PdfDoc, "_put", watch)
+        doc = PdfDoc(src)
+        doc.rebuild([s + " and all of the land around it on every side" if s.isalpha() and s != "Plan" else s for s in doc.segments],
+                    "en", Style.chosen(), "en")
+    assert len(placed) >= 6
+    for i, a in enumerate(placed):
+        for b in placed[:i]:
+            across = min(a[2], b[2]) - max(a[0], b[0])
+            down = min(a[1], b[1]) - max(a[3], b[3])
+            assert across <= 3 or down <= 4, (a, b)

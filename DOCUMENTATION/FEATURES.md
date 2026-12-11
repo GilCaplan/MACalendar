@@ -600,6 +600,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | UI | [How it runs: Mac + phone, or phone only](#how-it-runs--mac--phone-or-phone-only) | a setup guide in the phone's Settings; a phone-only mode with no Mac and no offline banner | `SetupGuideView.swift`, `DefaultRules.swift` |
 | hybrid | [Coursework](#coursework) | courses + assignments tab | db `courses*`, `playground/builtin/coursework.json` |
 | hybrid | [Flashcards](#flashcards) | subjects → sets → cards, seven card types, study one set / some / all mixed, FSRS review; cards made by hand, imported, or dropped in by an agent | `assistant/features/flashcards/`, `flashcards_view.py`, `Features/Flashcards/` |
+| hybrid | [Translate](#translate) | a PDF, Word, PowerPoint, Excel or text file into Hebrew or English, the same layout out; every model call local | `assistant/features/translate/`, `translate_view.py`, `Features/Translate/` |
 | hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker_view.py`, `Features/Ranker/` |
 | hybrid | [Jude](#jude--the-judaic-study-assistant) | Torah/Talmud/halacha study assistant — a separate repo, hosted as an integration | `assistant/jude/`, `assistant/integrations/`, `MACalendar-iOS/.../Jude/` |
 | hybrid | [iOS app & offline](#ios-app--offline-queues) | full client, 3 offline queues, Tailscale | `MACalendar-iOS/` |
@@ -1667,6 +1668,55 @@ on both apps the tab is drawn from its shipped description,
 and iOS `CourseworkView.swift` / `CourseStore.swift` retired 2026-12-02,
 `catalog.RETIRED`).
 **How:** Toggleable tab (settings); feeds tags ("Coursework").
+
+### Translate
+**What:** A tab that translates a document between English and Hebrew and gives
+back the SAME document (2026-12-10): a PDF, Word, PowerPoint, Excel or text file
+in, the same kind of file out (or PDF / Word / text), every block where it was,
+Hebrew right to left. A text box translates pasted text at once. The source and
+translated pages show side by side; each sentence is listed with its
+translation, and a correction rebuilds the file with your words. A font for each
+language (David for Hebrew, Times New Roman for English) and the text size
+(matched to the original by eye, or 80% to 150%) are chosen before sending and
+can be changed on a finished translation without translating it again.
+**Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
+(inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
+`languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
+are in `fonts/`), `translators.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `text`,
+shared `runs.py`), `jobs.py` (job store + background worker; its own per-user
+`translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
+(`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
+`calendar_ui/translate_view.py`; iOS `Features/Translate/`. Settings:
+`translate:` in config.yaml.
+**How:** Every translation, a file or a pasted text, is a job on the main
+computer: the clients hand it over and look in on it, so it goes on with the
+tab, the window or the app closed, and a restart picks it up by itself
+(`Feature.start_background`). Pasted texts have a lane of their own.
+Nothing outside `languages/` names a language: the chain, the checks, each format
+and both screens ask a `Language` (its alphabet and direction, fonts, commonest
+words, old encodings) or read `GET /translate/options`. Adding one is one file
+there plus its code in `translate.languages`. Arabic, French and Russian are
+registered and run through every format in the tests, but are not offered: how
+well the model translates them has not been measured.
+One step is a model; the rest are deterministic. Detect the format
+from the bytes and the language from the alphabet → extract every paragraph as
+one segment with its formatting marked inline → translate one segment per call,
+its neighbours as context (local ollama LLM, gemma4 by the board and a blind
+review; seeded, background priority so voice commands go first; a batch of
+numbered segments came back shifted by one) →
+check each segment (marks, numbers, script, length; a failure is retried once
+with the problem named, then repaired or kept and REPORTED) → write each one
+back where it came from. Into Hebrew, Word paragraphs get `w:bidi` and their
+runs the complex-script twins of their look (`bCs`, `iCs`, `szCs`: Word draws
+Hebrew with those); PowerPoint paragraphs get `rtl="1"` and mirrored alignment
+(DrawingML alignment is absolute); PDF blocks are re-drawn in the same box
+(pypdfium2 reads, pikepdf removes the old text, fpdf2 + HarfBuzz writes), laid
+out as columns at one size, and read back to verify. Digits whose stored value
+disagrees with their shape are read from the page, and the notes say so. A cache keyed by segment makes a rerun
+identical and free. No AGPL code (PyMuPDF was avoided on purpose: the repo is
+PolyForm Noncommercial). Translated PDFs read right but copy as visual order
+(a hidden logical text layer is a later step); scanned PDFs are reported, not
+read.
 
 ### Flashcards
 **What:** An Anki-style study tab for any subject (2026-10-11). A subject holds

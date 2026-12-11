@@ -1,0 +1,191 @@
+"""The translator is not about Hebrew and English: every registered language,
+in every pair, goes through every format. A new file in `languages/` joins
+these tests by being there."""
+import ast
+import io
+import itertools
+import pathlib
+import re
+from types import SimpleNamespace
+
+import pytest
+
+from assistant.features.translate import checks, languages
+from assistant.features.translate.chain import translate_document
+from assistant.features.translate.detect import decode_text
+from assistant.features.translate.languages.base import Language
+from assistant.features.translate.lists import split_letter
+from assistant.features.translate.style import FONTS, Style
+from assistant.features.translate.translators import Pseudo
+
+SAID = {
+    "en": "The committee meets on Sunday and this is the first item of the plan.",
+    "he": "הוועדה תתכנס ביום ראשון וזהו הסעיף הראשון של התוכנית.",
+    "fr": "Le comité se réunit dimanche et c'est le premier point du plan pour les élèves.",
+    "ru": "Комитет собирается в воскресенье, и это первый пункт плана на этот год.",
+    "ar": "تجتمع اللجنة يوم الأحد وهذا هو البند الأول من الخطة على جدول الأعمال.",
+}
+ALL = tuple(languages.registry())
+PAIRS = list(itertools.permutations(ALL, 2))
+
+
+def settings(*codes, fonts=None, size=1.0):
+    return SimpleNamespace(translate=SimpleNamespace(languages=list(codes), fonts=fonts or {}, size=size))
+
+
+def said(code):
+    """A sentence in the language; one made of its own alphabet when none is written above."""
+    lang = languages.get(code)
+    a = lang.script.alphabet
+    return SAID.get(code) or " ".join([a[:5], a[5:9], a[2:8], *sorted(lang.common)[:4]]) + "."
+
+
+# ------------------------------------------------------------ the definitions
+
+@pytest.mark.parametrize("code", ALL)
+def test_a_definition_is_complete(code):
+    lang = languages.get(code)
+    assert isinstance(lang, Language) and lang.name and "-" in lang.tag
+    assert lang.fonts and all(f in FONTS for f in lang.fonts)
+    s = lang.script
+    assert s.has(s.probe) and all(s.has(c) for c in s.alphabet + s.items + s.plain)
+    assert s.slot in ("latin", "cs", "ea")
+    assert all(b"".join([said(code).encode(e, "ignore")]) for e in lang.encodings)
+
+
+def test_nothing_outside_the_package_names_a_language():
+    """The point of the package. A literal "he" in the chain is how two lists drift."""
+    root = pathlib.Path(languages.__file__).parent.parent
+    view = root.parents[1] / "calendar_ui" / "translate_view.py"
+    for f in [*root.glob("*.py"), *(root / "formats").glob("*.py"), view]:
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                assert node.value not in languages.registry(), f"{f.name}:{node.lineno} names {node.value!r}"
+
+
+# ------------------------------------------------------------ telling them apart
+
+@pytest.mark.parametrize("code", ALL)
+def test_each_language_is_recognised_among_all_of_them(code):
+    assert languages.identify(said(code), ALL) == code
+    assert languages.get(code).rtl == languages.reads_rtl(said(code))
+
+
+def test_a_shared_alphabet_is_only_sure_with_enough_words():
+    assert languages.surely(SAID["fr"], "fr", ("en", "fr"))
+    assert not languages.surely("Paris 2024", "fr", ("en", "fr"))
+    assert languages.surely("שלום", "he", ("en", "he"))
+
+
+@pytest.mark.parametrize("code", [c for c in ALL if languages.get(c).encodings])
+def test_an_old_text_file_is_read_in_its_code_page(code):
+    for enc in languages.get(code).encodings:
+        if not said(code).isascii():
+            assert decode_text(said(code).encode(enc)) == said(code)
+
+
+# ------------------------------------------------------------ every pair
+
+@pytest.mark.parametrize("src, tgt", PAIRS)
+def test_every_pair_translates_text(src, tgt):
+    res = translate_document(said(src).encode(), Pseudo(), src=src, tgt=tgt, among=ALL)
+    out = res.data.decode()
+    assert languages.get(tgt).script.has(out) and out != said(src)
+
+
+@pytest.mark.parametrize("src, tgt", PAIRS)
+def test_every_pair_runs_the_right_way_in_word(src, tgt):
+    from lxml import etree
+
+    from tests.unit.test_translate_core import make_docx, parts, r
+    body = "<w:p>" + r(said(src), '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/>') + "</w:p>"
+    out = parts(translate_document(make_docx(body), Pseudo(), src=src, tgt=tgt, style=Style.chosen(), among=ALL).data)
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    doc, lang = etree.fromstring(out["word/document.xml"]), languages.get(tgt)
+    bidi = doc.find(f".//{ns}pPr/{ns}bidi")
+    assert (bidi is not None and bidi.get(f"{ns}val") is None) == lang.rtl
+    rpr = doc.find(f".//{ns}r/{ns}rPr")
+    cs = lang.script.slot == "cs"
+    assert rpr.find(f"{ns}{'bCs' if cs else 'b'}") is not None                          # still bold
+    attr = {"latin": "ascii", "cs": "cs", "ea": "eastAsia"}[lang.script.slot]
+    assert rpr.find(f"{ns}rFonts").get(f"{ns}{attr}") == FONTS[lang.fonts[0]][1]
+
+
+@pytest.mark.parametrize("src, tgt", PAIRS)
+def test_every_pair_runs_the_right_way_in_powerpoint(src, tgt):
+    pptx = pytest.importorskip("pptx")
+    prs = pptx.Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[5])
+    s.shapes.title.text = said(src)
+    buf = io.BytesIO()
+    prs.save(buf)
+    out = pptx.Presentation(io.BytesIO(translate_document(
+        buf.getvalue(), Pseudo(), src=src, tgt=tgt, style=Style.chosen(), among=ALL).data))
+    p = out.slides[0].shapes.title.text_frame.paragraphs[0]
+    assert (p._p.pPr.get("rtl") == "1") == languages.get(tgt).rtl
+    assert p.runs[0]._r.rPr.get("lang") == languages.get(tgt).tag
+
+
+@pytest.mark.parametrize("tgt", ALL)
+def test_every_language_is_drawn_in_a_pdf(tgt):
+    fpdf = pytest.importorskip("fpdf")
+    pdfium = pytest.importorskip("pypdfium2")
+    from assistant.features.translate.formats.pdf import PdfDoc, _font_path
+    lang = languages.get(tgt)
+    if not _font_path(lang.fonts[0], "", lang.script.probe):
+        pytest.skip(f"no font with {lang.name} letters here")
+    src = languages.partner(tgt)
+    pdf = fpdf.FPDF(unit="pt", format=(420, 300))
+    pdf.add_page()
+    pdf.add_font("S", "", _font_path("sans", "", languages.get(src).script.probe))
+    pdf.set_font("S", "", 11)
+    pdf.set_text_shaping(True)
+    pdf.text(30, 60, "A short line of text" if src == "en" else said(src))
+    data = bytes(pdf.output())
+    out = translate_document(data, Pseudo(), src=src, tgt=tgt, style=Style.chosen(), among=ALL).data
+    text = pdfium.PdfDocument(out)[0].get_textpage().get_text_range()
+    assert lang.script.has(text)
+    box = PdfDoc(out).blocks[0].box
+    flips = languages.get(src).rtl != lang.rtl
+    assert (box[2] > 100) if flips else (box[0] < 40), box          # a line that changes direction changes sides
+
+
+# ------------------------------------------------------------ lists, checks, choices
+
+def test_list_letters_go_between_any_two_alphabets():
+    assert split_letter("(b) the rest", "he") == ("(ב) ", "the rest")
+    assert split_letter("(b) the rest", "ru") == ("(б) ", "the rest")
+    assert split_letter("(ג) השאר", "ar")[0] == "(ج) "
+    assert split_letter("(b) the rest", "fr") == ("", "(b) the rest")        # one alphabet: nothing to map
+    assert split_letter("(i) the rest", "ru") == ("", "(i) the rest")        # a roman one
+
+
+def test_an_answer_left_in_the_source_is_caught_even_in_one_alphabet():
+    assert "script" in checks.problems(SAID["en"], SAID["en"], "fr", "en")
+    assert checks.problems(SAID["en"], SAID["fr"], "fr", "en") == []
+    assert "script" in checks.problems(SAID["ru"], SAID["ru"], "en", "ru")
+
+
+def test_what_is_offered_follows_the_settings():
+    two = languages.options(settings("en", "he", fonts={"he": "frank"}))
+    assert [d["label"] for d in two["directions"]] == ["Auto", "English → Hebrew", "Hebrew → English"]
+    assert two["defaults"]["fonts"] == {"en": "times", "he": "frank"}
+    more = languages.options(settings("he", "en", "ru"))
+    assert [(d["label"], d["tgt"]) for d in more["directions"]] == [
+        ("To Hebrew", "he"), ("To English", "en"), ("To Russian", "ru")]
+    with pytest.raises(ValueError, match="Unknown language"):
+        languages.active(settings("en", "xx"))
+
+
+def test_a_language_is_added_by_its_definition_alone(monkeypatch):
+    """Spanish, from nothing but a Language: no other code is told."""
+    from assistant.features.translate.languages.scripts import LATIN
+    es = Language(code="es", name="Spanish", script=LATIN, tag="es-ES", fonts=("times",),
+                  common=frozenset("el la los las de que y en un una es por con para".split()), marks="ñ¿¡")
+    known = {**languages.registry(), "es": es}
+    monkeypatch.setattr(languages, "registry", lambda: known)
+    text = "El comité se reúne el domingo y es el primer punto de la reunión."
+    assert languages.identify(text, ("en", "fr", "es")) == "es"
+    res = translate_document(text.encode(), Pseudo(), tgt="he", among=("en", "he", "es"))
+    assert (res.src, res.tgt) == ("es", "he") and re.search("[א-ת]", res.data.decode())
+    assert languages.options(settings("en", "es"))["directions"][1]["label"] == "English → Spanish"

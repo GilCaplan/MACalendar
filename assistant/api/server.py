@@ -1942,6 +1942,8 @@ def create_app() -> Flask:
     # See assistant/features/CONVENTION.md.
     from assistant.features import registry as _features
     _features.register(app)
+    if not _no_bg and not _is_reload_watcher:
+        _features.start_background()
 
     # ------------------------------------------------------------------
     # Connected calendars (ICS subscriptions, Outlook and Google two-way)

@@ -1,0 +1,258 @@
+"""PowerPoint and Excel through the Translate chain, without a model.
+
+The fixtures are built here with python-pptx / openpyxl from invented text."""
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+
+import pytest
+
+pptx = pytest.importorskip("pptx")
+openpyxl = pytest.importorskip("openpyxl")
+
+from pptx.util import Emu, Inches, Pt  # noqa: E402
+
+from assistant.features.translate.chain import translate_document  # noqa: E402
+from assistant.features.translate.detect import detect_format  # noqa: E402
+from assistant.features.translate.languages import identify  # noqa: E402
+from assistant.features.translate.translators import Identity, Pseudo  # noqa: E402
+
+BOX = (Inches(1), Inches(2), Inches(4), Inches(1.5))
+
+
+def make_pptx() -> bytes:
+    prs = pptx.Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[5])          # title only
+    s.shapes.title.text = "Quarterly plan"
+    tb = s.shapes.add_textbox(*BOX)
+    tf = tb.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    r1 = p.add_run()
+    r1.text = "Ship the "
+    r2 = p.add_run()
+    r2.text = "new tab"
+    r2.font.bold = True
+    r3 = p.add_run()
+    r3.text = " by March 3"
+    p2 = tf.add_paragraph()
+    r4 = p2.add_run()
+    r4.text = "See the report"
+    r4.hyperlink.address = "https://example.org/report"
+    p2.add_line_break()
+    r5 = p2.add_run()
+    r5.text = "second line"
+    rows = s.shapes.add_table(2, 2, Inches(1), Inches(4), Inches(4), Inches(1)).table
+    rows.cell(0, 0).text = "Owner"
+    rows.cell(0, 1).text = "Due"
+    rows.cell(1, 0).text = "Dana"
+    rows.cell(1, 1).text = "2026"
+    s.notes_slide.notes_text_frame.text = "Say hello first"
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+def texts(data: bytes) -> list[list[str]]:
+    prs = pptx.Presentation(io.BytesIO(data))
+    out = []
+    for slide in prs.slides:
+        for sh in slide.shapes:
+            if sh.has_text_frame:
+                out.append([p.text for p in sh.text_frame.paragraphs])
+            if sh.has_table:
+                out.append([c.text for row in sh.table.rows for c in row.cells])
+        out.append([slide.notes_slide.notes_text_frame.text])
+    return out
+
+
+def test_pptx_identity_round_trip():
+    src = make_pptx()
+    assert detect_format(src) == "pptx"
+    res = translate_document(src, Identity(), src="en", tgt="en")
+    assert res.flagged == []
+    assert texts(res.data) == texts(src)
+    prs = pptx.Presentation(io.BytesIO(res.data))
+    box = [sh for sh in prs.slides[0].shapes if sh.has_text_frame and "Ship" in sh.text_frame.text][0]
+    runs = box.text_frame.paragraphs[0].runs
+    assert [(r.text, r.font.bold) for r in runs] == [("Ship the ", None), ("new tab", True), (" by March 3", None)]
+    link = box.text_frame.paragraphs[1].runs[0]
+    assert link.hyperlink.address == "https://example.org/report"
+
+
+def test_pptx_to_hebrew_mirrors_alignment_and_keeps_boxes():
+    src = make_pptx()
+    res = translate_document(src, Pseudo(), src="en", tgt="he")
+    assert res.flagged == [] and res.segments == 7     # title, 2 box lines, 3 cells, notes
+    prs_in = pptx.Presentation(io.BytesIO(src))
+    prs = pptx.Presentation(io.BytesIO(res.data))
+    for a, b in zip(prs_in.slides[0].shapes, prs.slides[0].shapes):
+        assert (a.left, a.top, a.width, a.height) == (b.left, b.top, b.width, b.height)
+    box = [sh for sh in prs.slides[0].shapes if sh.has_text_frame and sh.left == BOX[0]][0]
+    for p in box.text_frame.paragraphs:
+        ppr = p._p.pPr
+        assert ppr.get("rtl") == "1" and ppr.get("algn") == "r"
+    assert "<a:br" in box.text_frame._txBody.xml                    # the line break survived
+    assert "3" in box.text_frame.paragraphs[0].text
+    assert box.text_frame.paragraphs[1].runs[0].hyperlink.address == "https://example.org/report"
+    a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    assert box.text_frame._txBody.bodyPr.find(a + "spAutoFit") is not None      # grows itself: left alone
+    assert box.text_frame._txBody.bodyPr.find(a + "normAutofit") is None
+    title = prs.slides[0].shapes.title.text_frame._txBody.bodyPr                # a fixed box: asked to shrink
+    fit = title.find(a + "normAutofit")
+    assert fit is not None and 50000 <= int(fit.get("fontScale")) < 100000
+    assert identify(prs.slides[0].notes_slide.notes_text_frame.text) == "he"
+    assert texts(res.data)[2][3] == "2026"                          # a number cell untouched
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice not installed")
+def test_rendered_hebrew_slide_text_sits_on_the_right_of_its_box(tmp_path):
+    pdfium = pytest.importorskip("pypdfium2")
+    prs = pptx.Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])                  # blank
+    tb = s.shapes.add_textbox(*BOX)
+    tb.text_frame.text = "Short line"
+    tb.text_frame.paragraphs[0].runs[0].font.size = Pt(18)
+    buf = io.BytesIO()
+    prs.save(buf)
+    he = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data
+    (tmp_path / "he.pptx").write_bytes(he)
+    subprocess.run(["soffice", "--headless", f"-env:UserInstallation=file://{tmp_path}/lo",
+                    "--convert-to", "pdf", "--outdir", str(tmp_path), str(tmp_path / "he.pptx")],
+                   check=True, capture_output=True, timeout=120)
+    page = pdfium.PdfDocument(str(tmp_path / "he.pdf"))[0]
+    scale = page.get_width() / Emu(prs.slide_width).pt
+    tp = page.get_textpage()
+    boxes = [tp.get_charbox(i) for i in range(tp.count_chars()) if tp.get_text_range(i, 1).strip()]
+    box_left = Emu(BOX[0]).pt * scale
+    box_right = Emu(BOX[0] + BOX[2]).pt * scale
+    inset = 0.1 * 72 * scale                                        # default text inset 0.1"
+    right = max(b[2] for b in boxes)
+    left = min(b[0] for b in boxes)
+    assert abs((box_right - inset) - right) < 6, (left, right, box_left, box_right)
+    assert left > box_left + inset + 20
+
+
+def make_xlsx() -> bytes:
+    from openpyxl.cell.rich_text import CellRichText, TextBlock
+    from openpyxl.cell.text import InlineFont
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Budget"
+    ws["A1"] = "Item"
+    ws["B1"] = "Cost"
+    ws["A2"] = "Office chairs"
+    ws["B2"] = 1200
+    ws["A3"] = "Total"
+    ws["B3"] = "=SUM(B2:B2)"
+    ws["A4"] = CellRichText(["Note: ", TextBlock(InlineFont(b=True), "approved"), " today"])
+    ws["A5"] = "Item"                                               # repeated string
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_xlsx_translates_text_cells_only():
+    src = make_xlsx()
+    assert detect_format(src) == "xlsx"
+    same = openpyxl.load_workbook(io.BytesIO(translate_document(src, Identity(), src="en", tgt="en").data),
+                                  rich_text=True)["Budget"]
+    assert str(same["A4"].value) == "Note: approved today"
+    res = translate_document(src, Pseudo(), src="en", tgt="he")
+    assert res.flagged == []
+    ws = openpyxl.load_workbook(io.BytesIO(res.data), rich_text=True)["Budget"]
+    assert ws["B2"].value == 1200 and ws["B3"].value == "=SUM(B2:B2)"
+    for ref in ("A1", "A2", "A3", "A5"):
+        assert identify(str(ws[ref].value)) == "he"
+    assert ws["A1"].value == ws["A5"].value
+    rich = ws["A4"].value
+    assert any(getattr(b, "font", None) is not None and b.font.b for b in rich)   # bold kept
+
+
+
+def test_an_inherited_centre_stays_centred_and_footers_on_layouts_translate():
+    """QA C11: a title inheriting 'ctr' from its layout came out right-aligned
+    (a missing algn was read as left and mirrored). QA C12: text that is not a
+    placeholder on a layout (a footer on every slide) stayed English."""
+    prs = pptx.Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[0])          # title slide: centred title
+    s.shapes.title.text = "Annual review"
+    layout = prs.slide_layouts[0]
+    scratch = prs.slides.add_slide(prs.slide_layouts[6])     # build the box, then move it
+    tb = scratch.shapes.add_textbox(Inches(0.5), Inches(7), Inches(4), Inches(0.4))
+    tb.text_frame.text = "Shared footer line"
+    layout.shapes._spTree.append(tb._element)
+    buf = io.BytesIO()
+    prs.save(buf)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he")
+    out = pptx.Presentation(io.BytesIO(res.data))
+    title_p = out.slides[0].shapes.title.text_frame.paragraphs[0]._p
+    assert title_p.pPr.get("algn") in (None, "ctr")
+    foot = [sh for sh in out.slide_layouts[0].shapes if sh.has_text_frame and not sh.is_placeholder]
+    assert foot and identify(foot[0].text_frame.text) == "he"
+    # the layout's own placeholder prompts are left alone
+    ph = [sh for sh in out.slide_layouts[0].placeholders]
+    assert all(identify(sh.text_frame.text) != "he" for sh in ph if sh.has_text_frame)
+
+
+def test_a_translated_table_header_renames_its_column_and_formulas_follow():
+    """QA C13: the header cell was translated but the table's column name was
+    not, so Excel would drop the table and structured references broke."""
+    from openpyxl.worksheet.table import Table
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Year", "Amount"])
+    ws.append([2025, 10])
+    ws.append([2026, 20])
+    ws.add_table(Table(displayName="Sales", ref="A1:B3"))
+    ws["D1"] = "=SUM(Sales[Amount])"
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he")
+    out = openpyxl.load_workbook(io.BytesIO(res.data))
+    ws2 = out.active
+    table = ws2.tables["Sales"]
+    names = [c.name for c in table.tableColumns]
+    assert names == [ws2["A1"].value, ws2["B1"].value] and identify(names[1]) == "he"
+    assert ws2["D1"].value == f"=SUM(Sales[{names[1]}])"
+
+
+def _office(data: bytes, part: str) -> str:
+    import zipfile
+    return zipfile.ZipFile(io.BytesIO(data)).read(part).decode()
+
+
+def test_word_gets_the_fonts_and_hebrew_takes_the_size_that_was_seen():
+    """Word sizes Hebrew by szCs alone: a heading style with only `sz` drew its
+    Hebrew at 10 pt, not bold."""
+    import zipfile
+
+    from assistant.features.translate.style import Style
+    from tests.unit.test_translate_core import NS, make_docx, r
+    styles = (f'<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" '
+              'w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/><w:sz w:val="22"/><w:szCs w:val="20"/></w:rPr>'
+              '</w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Heading1"><w:rPr><w:b/>'
+              '<w:sz w:val="32"/></w:rPr></w:style></w:styles>')
+    buf = io.BytesIO(make_docx("<w:p>" + r("A heading") + r("\uf0b7", '<w:rFonts w:ascii="Symbol"/>') + "</w:p>"))
+    with zipfile.ZipFile(buf, "a") as z:
+        z.writestr("word/styles.xml", styles)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he", style=Style.chosen())
+    out = _office(res.data, "word/styles.xml")
+    assert 'w:cs="David"' in out and 'w:ascii="Times New Roman"' in out and "Theme" not in out
+    assert '<w:szCs w:val="22"/>' in out and '<w:szCs w:val="32"/>' in out and "<w:bCs" in out
+    assert 'w:ascii="Symbol"' in _office(res.data, "word/document.xml")          # a bullet's font stays
+    big = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he", style=Style.chosen(size=1.5))
+    assert '<w:szCs w:val="48"/>' in _office(big.data, "word/styles.xml")
+
+
+def test_powerpoint_and_excel_get_the_fonts():
+    from assistant.features.translate.style import Style
+    deck = translate_document(make_pptx(), Pseudo(), src="en", tgt="he", style=Style.chosen({"he": "arial"}))
+    theme = _office(deck.data, "ppt/theme/theme1.xml")
+    assert '<a:latin typeface="Times New Roman"' in theme and '<a:cs typeface="Arial"' in theme
+    pptx.Presentation(io.BytesIO(deck.data))
+    sheet = translate_document(make_xlsx(), Pseudo(), src="en", tgt="he", style=Style.chosen(size=1.5))
+    wb = openpyxl.load_workbook(io.BytesIO(sheet.data))
+    assert wb.active["A1"].font.name == "David" and wb.active["A1"].font.sz == 16.5

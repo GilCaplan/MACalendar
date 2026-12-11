@@ -106,6 +106,11 @@ NOT_QUEUEABLE = {
     # phone's to deliver. Import and picture upload send a FILE, and the queue
     # holds JSON; both say in a sentence that they need the Mac.
     "flashcardInbox", "uploadFlashMedia", "importFlashcards", "uploadFile",
+    # Translate (2026-12-10). Starting a translation sends a FILE (the queue
+    # holds JSON) and the tab waits for the job it starts; the text box asks a
+    # question whose answer is wanted now and writes nothing. Both say plainly
+    # that they need the Mac. A correction and a delete DO queue.
+    "startTranslation", "translateText",
     # (Ranker has none: the phone ranks by itself, and every write it sends
     # the Mac — the list, a recipe, the table, a new search — is an overwrite
     # that queues; a stale table replay is ignored by its stamp.)

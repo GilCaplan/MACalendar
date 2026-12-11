@@ -178,6 +178,19 @@ photos:
   max_pixels: 90000000     # decompression-bomb limit
   refresh_minutes: 60      # read new photos and look inside them on its own (0 = only when photos arrive)
 
+translate:
+  # The Translate tab (assistant/features/translate/). Everything runs locally.
+  model: "gemma4:12b"      # the LLM that translates (keeps bold/links in place)
+  nmt_dir: null            # optional CTranslate2 model dir for plain segments (fast)
+  nmt_device: cuda
+  nmt_gpu: 1
+  batch: 12                # segments per model call
+  max_upload_mb: 50
+  soffice: soffice         # LibreOffice: old formats in, PDF out
+  languages: [en, he]      # offered, in order; also known: ar, fr, ru (quality not measured)
+  fonts: {}                # per language, e.g. {he: frank, en: arial}; "original" keeps the document's
+  size: 1.0                # text size; 1.0 looks as big as the original
+
 history:
   # Account > History keeps what was done by hand or by upload this many days
   # (7 to 3650). Commands are kept by the command memory.

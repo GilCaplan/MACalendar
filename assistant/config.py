@@ -717,6 +717,25 @@ class PhotosConfig(BaseModel):
         return max(0, int(v))
 
 
+class TranslateConfig(BaseModel):
+    """The Translate tab (assistant/features/translate/). Engines are local:
+    the LLM is the ollama model below; `nmt_dir`, when set, is a CTranslate2
+    model that takes the segments with no inline formatting (fast)."""
+    model: str = "gemma4:12b"
+    nmt_dir: str | None = None
+    nmt_device: str = "cuda"
+    nmt_gpu: int = 1                 # the second card (power-capped) does NMT
+    batch: int = 12                  # segments per model call
+    max_upload_mb: int = 50
+    soffice: str = "soffice"         # LibreOffice, for legacy formats and to-PDF
+    # How a translated file looks unless the tab says otherwise (translate/style.py)
+    # The languages offered, by code, in order: files in translate/languages/.
+    # With more than two, the tab asks which one to translate INTO.
+    languages: list[str] = ["en", "he"]
+    fonts: dict[str, str] = {}       # code -> font id; a language left out gets its own default
+    size: float = 1.0                # 1.0 matches the original by eye
+
+
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
     stt_engine: Literal["whisper", "mlx", "google"] = "whisper"
@@ -765,6 +784,7 @@ class AppConfig(BaseModel):
     history: HistoryConfig = HistoryConfig()
     playground: PlaygroundConfig = PlaygroundConfig()
     photos: PhotosConfig = PhotosConfig()
+    translate: TranslateConfig = TranslateConfig()
 
     @field_validator("confirmation_level")
     @classmethod

@@ -36,11 +36,13 @@ def all_features() -> list:
         from assistant.features.tasks import TasksFeature
         from assistant.features.teach import TeachFeature
         from assistant.features.timer import TimerFeature
+        from assistant.features.translate import TranslateFeature
         from assistant.features.workout import WorkoutFeature
 
         for factory in (CalendarFeature, TasksFeature, CourseworkFeature,
                         FlashcardsFeature, WorkoutFeature, TimerFeature,
-                        TeachFeature, JudeFeature, AccountFeature, RankerFeature):
+                        TeachFeature, JudeFeature, AccountFeature, RankerFeature,
+                        TranslateFeature):
             try:
                 inst = factory()
                 _cache[inst.name] = inst
@@ -56,6 +58,20 @@ def get(name: str):
 
 def visible() -> list:
     return [f for f in all_features() if f.visible()]
+
+
+def start_background() -> None:
+    """Every feature's `start_background`, in one thread, so a slow or broken
+    one holds up neither the API nor the others."""
+    import threading
+
+    def go() -> None:
+        for feature in all_features():
+            try:
+                feature.start_background()
+            except Exception:                 # noqa: BLE001
+                logger.exception("feature %s could not start its background work", feature.name)
+    threading.Thread(target=go, name="features-background", daemon=True).start()
 
 
 def register(app) -> None:

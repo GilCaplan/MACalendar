@@ -1,0 +1,330 @@
+"""Translate: the tab's registration and its HTTP surface, end to end with the
+pseudo translator (no model). Files are invented in the test."""
+
+from __future__ import annotations
+
+import io
+import shutil
+import time
+import zipfile
+
+import pytest
+from flask import Flask
+
+from assistant.features import registry
+from assistant.features.translate.translators import Pseudo
+from tests.unit.test_translate_core import SAMPLE, make_docx
+
+
+def test_translate_is_registered():
+    f = registry.get("translate")
+    assert f is not None and f.label == "Translate" and f.order == 55
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACALENDAR_TRANSLATE", str(tmp_path / "api" / "translations.db"))
+    from assistant.features.translate import jobs
+    monkeypatch.setattr(jobs, "make_translator", lambda cfg, cache: Pseudo())
+    from assistant.features.translate.routes import blueprint
+    app = Flask(__name__)
+    app.register_blueprint(blueprint)
+    return app.test_client()
+
+
+def _upload(client, data: bytes, name: str, **form):
+    return client.post("/translate/jobs", data={"file": (io.BytesIO(data), name), **form},
+                       content_type="multipart/form-data")
+
+
+def _wait(client, jid, until=("done", "failed"), timeout=20):
+    t0 = time.time()
+    j = None
+    while time.time() - t0 < timeout:
+        j = client.get(f"/translate/jobs/{jid}").json["job"]
+        if j["status"] in until:
+            return j
+        time.sleep(0.05)
+    raise AssertionError(f"job stuck: {j}")
+
+
+def test_a_word_file_goes_in_and_a_hebrew_one_comes_out(client):
+    r = _upload(client, make_docx(SAMPLE), "plan.docx")
+    assert r.status_code == 202, r.json
+    jid = r.json["id"]
+    j = _wait(client, jid)
+    assert j["status"] == "done", j
+    assert (j["src"], j["tgt"], j["result_ext"]) == ("en", "he", "docx")
+    assert j["done"] == j["total"] == 5
+    res = client.get(f"/translate/jobs/{jid}/result")
+    assert res.status_code == 200 and res.data[:2] == b"PK"
+    assert "plan (he).docx" in res.headers["Content-Disposition"]
+    assert [x["id"] for x in client.get("/translate/jobs").json["jobs"]] == [jid]
+
+
+def test_correcting_a_sentence_rerenders_with_it(client):
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
+    _wait(client, jid)
+    segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
+    assert len(segs) == 5 and segs[0]["source"].startswith("The meeting")
+    r = client.patch(f"/translate/jobs/{jid}/segments/0", json={"text": "הפגישה ביום שלישי"})
+    assert r.status_code == 200
+    j = _wait(client, jid)
+    assert j["status"] == "done"
+    segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
+    assert segs[0]["target"] == "הפגישה ביום שלישי" and segs[0]["edited"]
+    body = client.get(f"/translate/jobs/{jid}/result").data
+    xml = zipfile.ZipFile(io.BytesIO(body)).read("word/document.xml").decode()
+    assert "הפגישה ביום שלישי" in xml
+
+
+def _paste(client, **body):
+    """Post a text and wait for its job: (status of the post, job, translation)."""
+    r = client.post("/translate/text", json=body)
+    if r.status_code != 202:
+        return r.status_code, r.json, ""
+    j = _wait(client, r.json["job"]["id"])
+    return 202, j, client.get("/translate/text").json["translation"]
+
+
+def test_a_pasted_text_is_a_job_the_screen_can_leave(client):
+    code, j, out = _paste(client, text="Good morning\n\nSee you at 10")
+    assert code == 202 and j["status"] == "done"
+    assert j["src"] == "en" and j["tgt"] == "he"
+    assert client.get("/translate/text").json["text"].startswith("Good morning")
+    assert client.get("/translate/jobs").json["jobs"] == []          # not among the documents
+    lines = out.split("\n")
+    assert lines[1] == "" and "10" in lines[2]
+
+
+def test_refusals_say_why(client):
+    assert _upload(client, b"\x00\x01binary", "x.bin").status_code == 415
+    assert _upload(client, b"", "x.txt").status_code == 400
+    assert _upload(client, b"hello there", "x.txt", src="en", tgt="en").status_code == 400
+    assert _upload(client, b"hello there", "x.txt", src="fr").json["error"].startswith("Languages")
+    assert client.get("/translate/jobs/nope").status_code == 404
+    assert client.post("/translate/text", json={"text": "x" * 6000}).status_code == 413
+    jid = _upload(client, b"hello there", "x.txt").json["id"]
+    _wait(client, jid)
+    assert client.delete(f"/translate/jobs/{jid}").json == {"ok": True}
+    assert client.get(f"/translate/jobs/{jid}").status_code == 404
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice not installed")
+def test_pages_preview_both_sides_and_pdf_output(client):
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx", out="pdf").json["id"]
+    j = _wait(client, jid, timeout=120)
+    assert j["status"] == "done" and j["result_ext"] == "pdf", j
+    for side in ("source", "result"):
+        r = client.get(f"/translate/jobs/{jid}/page/0?side={side}&width=400")
+        assert r.status_code == 200 and r.data[:4] == b"\x89PNG" and r.headers["X-Pages"] == "1"
+    assert client.get(f"/translate/jobs/{jid}/page/3").status_code == 400
+
+
+# ---------------------------------------------------------------- QA phase 1 regressions
+
+def test_a_job_id_is_never_a_path(client, tmp_path):
+    """QA C1: DELETE /translate/jobs/.. removed the user's whole data folder."""
+    import os
+    folder = os.path.dirname(os.environ["MACALENDAR_TRANSLATE"])
+    canary = os.path.join(folder, "canary.txt")
+    os.makedirs(folder, exist_ok=True)
+    open(canary, "w").write("keep me")
+    for bad in ("..", ".", "../..", "%2e%2e"):
+        assert client.delete(f"/translate/jobs/{bad}").status_code in (404, 405)
+    from assistant.features.translate.jobs import JobStore
+    store = JobStore(os.environ["MACALENDAR_TRANSLATE"])
+    assert store.delete("..") is False and store.delete(".") is False
+    assert os.path.exists(canary)
+
+
+def test_an_edit_during_a_render_is_not_lost(client, monkeypatch):
+    """QA C15: a correction made while the file was being rebuilt was dropped,
+    because the running render finished as `done` over it."""
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
+    _wait(client, jid)
+
+    from assistant.features.translate import chain
+    orig = chain.translate_document
+    fired = {"n": 0}
+
+    def slow(*a, **kw):
+        if fired["n"] == 0:                 # while the first re-render runs, correct again
+            fired["n"] = 1
+            client.patch(f"/translate/jobs/{jid}/segments/1", json={"text": "EDIT-TWO"})
+        return orig(*a, **kw)
+    monkeypatch.setattr(chain, "translate_document", slow)
+    client.patch(f"/translate/jobs/{jid}/segments/0", json={"text": "EDIT-ONE"})
+    import time
+    time.sleep(0.2)
+    j = _wait(client, jid)
+    assert j["status"] == "done", j
+    xml = zipfile.ZipFile(io.BytesIO(client.get(f"/translate/jobs/{jid}/result").data)) \
+        .read("word/document.xml").decode()
+    assert "EDIT-ONE" in xml and "EDIT-TWO" in xml
+
+
+def test_the_output_choice_is_checked_before_translating(client):
+    """QA C18: out=docx for a PDF failed only after the whole translation ran."""
+    r = _upload(client, b"%PDF-1.4\n", "x.pdf", out="docx")
+    assert r.status_code == 400 and "PDF" in r.json["error"]
+    assert _upload(client, b"hello there", "x.txt", out="docx").status_code == 202
+
+
+def test_pasted_text_is_text_whatever_it_starts_with(client):
+    """QA C17: text starting %PDF, <html or PK, or with a control byte, gave 500."""
+    for t in ("%PDF is a format", "<html> tags are fine", "PK is my initials",
+              "1\n00:00:01,000 --> 00:00:02,000\nhello"):
+        code, j, out = _paste(client, text=t)
+        assert code == 202 and j["status"] == "done" and out, (t, j)
+
+
+def test_naming_only_the_target_never_translates_into_itself(client):
+    """QA C20: tgt=en alone on an English file ran English -> English."""
+    _, j, _ = _paste(client, text="Good morning", tgt="en")
+    assert j["status"] == "failed" and "already in English" in j["error"]
+    _, j, _ = _paste(client, text="Good morning", tgt="he")
+    assert j["status"] == "done" and j["src"] == "en"
+
+
+def test_a_file_that_keeps_crashing_is_set_aside(tmp_path):
+    """QA S1: a job left `running` by a crash was retried for ever."""
+    from assistant.features.translate import jobs
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", b"hello there", "txt")
+    store.update(jid, attempts=jobs.MAX_ATTEMPTS)
+
+    class Cfg:
+        class translate:
+            soffice = "soffice"
+            batch = 4
+    jobs.run_job(store, jid, Pseudo(), Cfg)
+    j = store.get(jid)
+    assert j["status"] == "failed" and "set aside" in j["error"]
+
+
+def test_a_look_is_chosen_at_upload_and_changed_without_translating_again(client, monkeypatch):
+    from assistant.features.translate import jobs
+    calls = []
+
+    class Counting(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            calls.extend(batch)
+            return super().translate(batch, src, tgt, notes)
+    import tempfile
+
+    from assistant.features.translate.translators import Cached
+    cache = tempfile.mkdtemp() + "/c.db"
+    monkeypatch.setattr(jobs, "make_translator", lambda cfg, c: Cached(Counting(), cache))
+    o = client.get("/translate/options").json
+    assert o["defaults"] == {"fonts": {"en": "times", "he": "david"}, "size": 1.0}
+    assert {"id": "david", "label": "David"} in next(x for x in o["languages"] if x["code"] == "he")["fonts"]
+    r = _upload(client, make_docx(SAMPLE), "plan.docx", fonts='{"he": "arial"}')
+    jid = r.json["id"]
+    assert _wait(client, jid)["style"] == {"fonts": {"he": "arial"}, "size": 1.0}
+
+    def xml():
+        z = zipfile.ZipFile(io.BytesIO(client.get(f"/translate/jobs/{jid}/result").data))
+        return z.read("word/document.xml").decode()
+    n = len(calls)
+    assert client.patch(f"/translate/jobs/{jid}", json={"fonts": {"he": "frank"}, "size": 1.5}).status_code == 200
+    assert _wait(client, jid)["style"] == {"fonts": {"he": "frank"}, "size": 1.5}
+    assert len(calls) == n and xml()
+    assert client.patch(f"/translate/jobs/{jid}", json={"fonts": {"he": "comic"}}).status_code == 400
+    assert _upload(client, b"hello there", "x.txt", size="9").status_code == 400
+
+
+def test_the_phone_names_no_language_and_no_font():
+    """It had its own copy of both lists; now it shows what /translate/options says."""
+    import pathlib
+
+    from assistant.features.translate import languages, style
+    folder = pathlib.Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS/Features/Translate"
+    for f in folder.glob("*.swift"):
+        code = "\n".join(line.split("//")[0] for line in f.read_text().splitlines())
+        for lang in languages.registry().values():
+            assert lang.name not in code and f'"{lang.code}"' not in code, (f.name, lang.name)
+        assert not [i for i in style.FONTS if f'"{i}"' in code], f.name
+        assert "/translate/options" in code or f.name != "TranslateAPI.swift"
+
+
+# ---------------------------------------------------------------- it goes on without you
+
+class _Cfg:
+    class translate:
+        languages = ["en", "he"]
+        soffice = "soffice"
+        batch = 1
+
+
+def test_a_restart_goes_on_with_what_it_interrupted(tmp_path, monkeypatch):
+    """A job left running waited until somebody opened the tab again."""
+    monkeypatch.setenv("MACALENDAR_TRANSLATE", str(tmp_path / "t.db"))
+    from assistant.features.translate import jobs, routes
+    monkeypatch.setattr(jobs, "make_translator", lambda cfg, cache: Pseudo())
+    assert routes.resume_all() == 0 and not (tmp_path / "t.db").exists()     # never used: nothing made
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", b"hello there", "txt")
+    store.update(jid, status="running")                        # the process died here
+    assert routes.resume_all() == 1
+    t0 = time.time()
+    while store.get(jid)["status"] != "done" and time.time() - t0 < 10:
+        time.sleep(0.02)
+    assert store.get(jid)["status"] == "done"
+
+
+def test_restarts_do_not_set_aside_a_long_document_that_is_getting_on(tmp_path):
+    from assistant.features.translate import jobs
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", "\n".join(f"line number {w} here" for w in "abcdefgh").encode(), "txt")
+
+    class Dies(Pseudo):
+        def __init__(self, after):
+            self.left = after
+
+        def translate(self, batch, src, tgt, notes=None):
+            self.left -= 1
+            if self.left < 0:
+                raise KeyboardInterrupt                        # the API restarted
+            return super().translate(batch, src, tgt, notes)
+    for after in (1, 2, 3, 4, 5):                             # further each time
+        with pytest.raises(KeyboardInterrupt):
+            jobs.run_job(store, jid, Dies(after), _Cfg)
+    jobs.run_job(store, jid, Pseudo(), _Cfg)
+    assert store.get(jid)["status"] == "done"
+
+
+def test_deleting_a_running_translation_stops_it(tmp_path):
+    from assistant.features.translate import jobs
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", "\n".join(f"line number {w} here" for w in "abcdefgh").encode(), "txt")
+    asked = []
+
+    class Watch(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            asked.extend(batch)
+            if len(asked) == 2:
+                store.delete(jid)
+            return super().translate(batch, src, tgt, notes)
+    jobs.run_job(store, jid, Watch(), _Cfg)
+    assert len(asked) == 2 and store.get(jid) is None
+
+
+def test_a_pasted_text_does_not_wait_for_a_long_document(client, monkeypatch):
+    import threading
+
+    from assistant.features.translate import jobs
+    gate = threading.Event()
+
+    class Slow(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            if any("document" in s for s in batch):
+                gate.wait(10)
+            return super().translate(batch, src, tgt, notes)
+    monkeypatch.setattr(jobs, "make_translator", lambda cfg, cache: Slow())
+    doc = _upload(client, b"A long document text", "x.txt").json["id"]
+    _, j, out = _paste(client, text="Good morning")
+    assert j["status"] == "done" and out
+    assert client.get(f"/translate/jobs/{doc}").json["job"]["status"] == "running"
+    gate.set()
+    assert _wait(client, doc)["status"] == "done"

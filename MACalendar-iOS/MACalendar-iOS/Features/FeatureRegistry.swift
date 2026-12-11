@@ -124,6 +124,9 @@ enum FeatureRegistry {
                 order: 50, needsMac: true,
                 // drawn from its shipped description (T9: the hand-built screen retired)
                 make: { AnyView(PlaygroundTabView(name: "teach")) }),
+        Feature(name: "translate", label: "Translate", icon: "character.book.closed",
+                order: 55,
+                make: { AnyView(TranslateView()) }),
         // A tab on the phone, ON by default with a Mac paired; on the Mac it
         // is a separate app, so its switch is this phone's alone (perDevice).
         // The tab says how to install Jude on the Mac if it isn't.

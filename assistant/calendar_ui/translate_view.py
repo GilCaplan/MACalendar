@@ -1,0 +1,1084 @@
+"""Translate — the Mac/PC panel. Contract: `calendar_ui/feature_panel.py`.
+
+A client of the API like every other surface: it uploads, polls, previews and
+downloads through `/translate*` on the hub (or this machine's own API), and
+never translates in the window's process: what was sent goes on there with the
+tab, or the whole window, closed. Every request runs off the UI
+thread; the answer comes back through a signal.
+
+    [ Document | Text ]   direction: Auto / English → Hebrew / Hebrew → English
+                          output:    Same format / PDF / Word / Text
+                          look:      Hebrew font, English font, text size
+    Document: drop a file or Choose…; the jobs on the left; on the right the
+              source and translated page side by side, page by page, Save as…,
+              and every sentence with its translation — edit one and the file
+              is rebuilt with your words (no model call).
+    Text:     paste, Translate, the answer beside it (right to left for Hebrew).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+
+from PyQt6.QtCore import QObject, QSettings, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QGuiApplication, QPixmap, QTextOption
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QButtonGroup,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSplitter,
+    QStackedWidget,
+    QStyledItemDelegate,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from assistant.calendar_ui import styles
+from assistant.calendar_ui.feature_panel import FeaturePanel
+from assistant.calendar_ui.scrollbars import own_scrollbars
+from assistant.features.translate import languages
+
+OUTPUTS = [("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt")]
+STATUS = {"queued": "waiting", "running": "translating", "done": "done", "failed": "failed"}
+FILTER = "Documents (*.pdf *.docx *.pptx *.xlsx *.txt *.doc *.odt *.rtf *.odp *.ods);;All files (*)"
+
+
+class TranslateClient:
+    """The `/translate*` routes, over HTTP. Raises RuntimeError with a sentence."""
+
+    def __init__(self, base: str, api_key: str = "") -> None:
+        self.base = base.rstrip("/")
+        self.headers = {"X-API-Key": api_key} if api_key else {}
+
+    @classmethod
+    def for_this_machine(cls) -> TranslateClient:
+        from assistant.client_route import hub_for_commands
+        from assistant.config import load_config
+        cfg = load_config()
+        hub = hub_for_commands(cfg)
+        if hub:
+            return cls(hub, getattr(cfg.sync, "api_key", "") or "")
+        return cls(f"http://127.0.0.1:{cfg.api.port}", cfg.api.key or "")
+
+    def _call(self, method, path, *, raw=False, timeout=60, **kw):
+        import requests
+        try:
+            r = requests.request(method, self.base + path, headers=self.headers,
+                                 timeout=(3, timeout), **kw)
+        except requests.exceptions.RequestException as e:
+            raise RuntimeError("The main computer isn't reachable right now.") from e
+        if r.status_code >= 400:
+            try:
+                msg = r.json().get("error", "")
+            except ValueError:
+                msg = ""
+            raise RuntimeError(msg or f"The main computer answered {r.status_code}.")
+        return r if raw else r.json()
+
+    def jobs(self):
+        return self._call("GET", "/translate/jobs")["jobs"]
+
+    def options(self) -> dict:
+        """The languages, directions, fonts and sizes the main computer offers."""
+        return self._call("GET", "/translate/options")
+
+    def restyle(self, jid, look: dict):
+        return self._call("PATCH", f"/translate/jobs/{jid}", json=look)["job"]
+
+    def upload(self, path, src, tgt, out, look=None):
+        with open(path, "rb") as f:
+            return self._call("POST", "/translate/jobs", timeout=120,
+                              files={"file": (os.path.basename(path), f)},
+                              data={"src": src or "auto", "tgt": tgt or "auto", "out": out,
+                                    **({**look, "fonts": json.dumps(look["fonts"])} if look else {})})["job"]
+
+    def delete(self, jid):
+        return self._call("DELETE", f"/translate/jobs/{jid}")
+
+    def result(self, jid) -> bytes:
+        return self._call("GET", f"/translate/jobs/{jid}/result", raw=True, timeout=120).content
+
+    def segments(self, jid):
+        return self._call("GET", f"/translate/jobs/{jid}/segments")["segments"]
+
+    def edit(self, jid, i, text):
+        return self._call("PATCH", f"/translate/jobs/{jid}/segments/{i}", json={"text": text})["job"]
+
+    def page(self, jid, n, side, width=700):
+        r = self._call("GET", f"/translate/jobs/{jid}/page/{n}", raw=True, timeout=180,
+                       params={"side": side, "width": width})
+        return r.content, int(r.headers.get("X-Pages", "1"))
+
+    def text(self, text, src, tgt):
+        """Hand the text over; the answer is read with `latest_text`."""
+        return self._call("POST", "/translate/text",
+                          json={"text": text, "src": src or "auto", "tgt": tgt or "auto"})
+
+    def latest_text(self):
+        return self._call("GET", "/translate/text")
+
+
+class _Bridge(QObject):
+    """Carries a background answer back to the UI thread."""
+    answered = pyqtSignal(object, object, object)     # callback, result, error
+
+
+def _palette(dark: bool) -> dict:
+    """The panel's colours, from the app's own tokens (styles.py)."""
+    acc = styles.get_accent()
+    t = styles.accent_tokens(acc)
+    return {
+        "accent": acc, "on_accent": t["on_accent"],
+        "soft": t["accent_soft_dark" if dark else "accent_soft_light"],
+        "card": styles.D_GRAY_LIGHT if dark else styles.WHITE,
+        "bg": styles.D_WHITE if dark else styles.GRAY_LIGHT,
+        "well": styles.D_GRAY_LIGHT if dark else styles.GRAY_BG,     # behind a white page
+        "line": styles.D_GRAY_BORDER if dark else styles.GRAY_BORDER,
+        "muted": styles.D_GRAY_TEXT if dark else styles.GRAY_TEXT,
+        "text": styles.D_GRAY_DARK if dark else styles.GRAY_DARK,
+        "ok": "#3fb27f" if dark else "#1f8a5b",
+        "bad": styles.DESTRUCTIVE_DARK if dark else styles.DESTRUCTIVE,
+        "warn_bg": "rgba(245, 165, 36, 0.16)" if dark else "rgba(245, 165, 36, 0.20)",
+    }
+
+
+def _local_options() -> dict:
+    """What this computer's own settings offer, until the main one has answered."""
+    from assistant.config import load_config
+    return languages.options(load_config())
+
+
+class RtlDelegate(QStyledItemDelegate):
+    """Lays a right-to-left cell (Hebrew, Arabic) out that way, so its full stop and brackets land
+    on the right side; an item view otherwise draws every cell left to right."""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        rtl = languages.reads_rtl(index.data() or "")
+        option.direction = Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight
+        # LEADING edge: Qt mirrors a non-absolute AlignLeft to the right in a
+        # right-to-left cell (and AlignRight to the left — the first try put
+        # Hebrew back on the left this way).
+        option.displayAlignment = Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter
+
+    def createEditor(self, parent, option, index):
+        ed = super().createEditor(parent, option, index)
+        if ed is not None and languages.reads_rtl(index.data() or ""):
+            ed.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        return ed
+
+
+class DropZone(QFrame):
+    """The drop target, with the Choose button inside it; lights up while a
+    file is dragged over it."""
+    dropped = pyqtSignal(list)
+
+    def __init__(self, choose: QPushButton):
+        super().__init__()
+        self.setObjectName("translateDrop")
+        self.setAcceptDrops(True)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+        self.title = QLabel("Drop documents here")
+        self.title.setObjectName("translateDropTitle")
+        self.hint = QLabel("PDF, Word, PowerPoint, Excel or text. The layout is kept.")
+        self.hint.setObjectName("translateMuted")
+        self.hint.setWordWrap(True)
+        for w in (self.title, self.hint):
+            w.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(w)
+        lay.addWidget(choose, 0, Qt.AlignmentFlag.AlignHCenter)
+
+    def _hot(self, on: bool) -> None:
+        self.setProperty("hot", on)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+            self._hot(True)
+
+    def dragLeaveEvent(self, e):
+        self._hot(False)
+
+    def dropEvent(self, e):
+        self._hot(False)
+        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if paths:
+            self.dropped.emit(paths)
+
+
+FORMAT_NAME = {"docx": "Word", "pptx": "PowerPoint", "xlsx": "Excel", "pdf": "PDF", "txt": "Text",
+               "doc": "Word", "odt": "Writer", "rtf": "RTF", "odp": "Impress", "ods": "Calc"}
+
+
+class JobCard(QWidget):
+    """One job in the list: its name, a coloured status, progress while it runs."""
+
+    def __init__(self, job: dict, colors: dict):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(4)
+        name = QLabel(job["name"])
+        name.setObjectName("translateJobName")
+        name.setToolTip(job["name"])
+        lay.addWidget(name)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        status = QLabel(STATUS.get(job["status"], job["status"]))
+        color = {"done": colors["ok"], "failed": colors["bad"], "running": colors["accent"]}.get(
+            job["status"], colors["muted"])
+        status.setStyleSheet(f"color: {color}; font-weight: 600;")
+        row.addWidget(status)
+        bits = []
+        if job.get("src") and job.get("tgt"):
+            bits.append(f"{languages.name(job['src'])} → {languages.name(job['tgt'])}")
+        fmt = os.path.splitext(job["name"])[1].lstrip(".").lower()
+        if fmt in FORMAT_NAME:
+            bits.append(FORMAT_NAME[fmt])
+        meta = QLabel(" · ".join(bits))
+        meta.setObjectName("translateMuted")
+        row.addWidget(meta, 1)
+        lay.addLayout(row)
+        if job["status"] == "running":
+            bar = QProgressBar()
+            bar.setTextVisible(False)
+            bar.setFixedHeight(4)
+            bar.setMaximum(max(1, job["total"]))
+            bar.setValue(job["done"])
+            lay.addWidget(bar)
+
+
+class PagePreview(QFrame):
+    """A captioned page image that keeps its aspect ratio as the panel resizes."""
+
+    def __init__(self, caption: str):
+        super().__init__()
+        self.setObjectName("translatePage")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self.caption = QLabel(caption)
+        self.caption.setObjectName("translateCaption")
+        lay.addWidget(self.caption)
+        self.image = QLabel()
+        self.image.setObjectName("translatePageImage")
+        self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image.setMinimumSize(QSize(160, 220))
+        lay.addWidget(self.image, 1)
+        self._pm: QPixmap | None = None
+
+    # the old API the tests and callers use
+    def pixmap(self):
+        return self.image.pixmap()
+
+    def clear(self):
+        self._pm = None
+        self.image.clear()
+
+    def setText(self, text: str):
+        self._pm = None
+        self.image.setText(text)
+
+    def setPixmap(self, pm: QPixmap):
+        self._pm = pm
+        self._fit()
+
+    def _fit(self):
+        if self._pm is not None and not self._pm.isNull():
+            self.image.setPixmap(self._pm.scaled(
+                max(50, self.image.width() - 8), max(50, self.image.height() - 8),
+                Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+
+class TranslateView(FeaturePanel):
+    feature_name = "translate"
+
+    def __init__(self, db=None, config=None, dark: bool = True, client=None) -> None:
+        super().__init__()
+        self._db = db
+        self._client = client
+        self._asked_options = False                    # the main computer's, asked once
+        self._dark = dark
+        self._bridge = _Bridge()
+        self._bridge.answered.connect(lambda cb, res, err: cb(res, err))
+        self._jobs: dict[str, dict] = {}
+        self._current: str | None = None
+        self._page = 0
+        self._pages = 1
+        self._filling = False
+        self._shown: tuple | None = None          # (job, status) whose pages were last loaded
+        self._table_job: str | None = None        # the job the sentence table belongs to
+        self._list_sig: tuple | None = None       # what the job list shows, to skip redraws
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 16, 20, 16)
+        root.setSpacing(12)
+
+        bar = QHBoxLayout()
+        bar.setSpacing(10)
+        title = QLabel("Translate")
+        title.setObjectName("translateTitle")
+        bar.addWidget(title)
+        bar.addSpacing(8)
+        seg = QFrame()
+        seg.setObjectName("translateSegment")
+        sl = QHBoxLayout(seg)
+        sl.setContentsMargins(3, 3, 3, 3)
+        sl.setSpacing(2)
+        self.mode_doc = QPushButton("Documents")
+        self.mode_text = QPushButton("Text")
+        self._modes = QButtonGroup(self)
+        for i, b in enumerate((self.mode_doc, self.mode_text)):
+            b.setCheckable(True)
+            b.setObjectName("translateSegButton")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._modes.addButton(b, i)
+            sl.addWidget(b)
+        self.mode_doc.setChecked(True)
+        self.mode_doc.clicked.connect(lambda: self._mode(0))
+        self.mode_text.clicked.connect(lambda: self._mode(1))
+        bar.addWidget(seg)
+        bar.addStretch(1)
+        self.direction = QComboBox()
+        self.direction.setToolTip("The language of the original is read from the document unless you name it")
+        self.direction.currentIndexChanged.connect(self._direction_changed)
+        self.output = QComboBox()
+        self.output.addItems([o[0] for o in OUTPUTS])
+        self.output.setToolTip("Which kind of file the translation comes back as")
+        self._dir_label = QLabel("Direction")
+        self._out_label = QLabel("Output")
+        for w in (self._dir_label, self._out_label):
+            w.setObjectName("translateMuted")
+        bar.addWidget(self._dir_label)
+        bar.addWidget(self.direction)
+        bar.addWidget(self._out_label)
+        bar.addWidget(self.output)
+        root.addLayout(bar)
+        root.addWidget(self._build_look())
+        self._options: dict = {}
+        self._offer(_local_options())
+
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self._build_document())
+        self.stack.addWidget(self._build_text())
+        root.addWidget(self.stack, 1)
+
+        self.status = QLabel("")
+        self.status.setObjectName("translateStatus")
+        self.status.setWordWrap(True)
+        root.addWidget(self.status)
+
+        self._poll = QTimer(self)
+        self._poll.setInterval(1000)
+        self._poll.timeout.connect(self.reload)
+        self._text_poll = QTimer(self)
+        self._text_poll.setInterval(700)
+        self._text_poll.timeout.connect(self._load_text)
+        self.apply_theme(dark)
+
+    # ------------------------------------------------------------ building
+    def _build_look(self) -> QWidget:
+        """Fonts and text size for the files sent next; remembered on this
+        computer. "Apply look" sets a finished translation again with them."""
+        self.look = QWidget()
+        row = QHBoxLayout(self.look)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        row.addStretch(1)
+        self.look_fields = QHBoxLayout()               # filled by `_offer`
+        self.look_fields.setSpacing(10)
+        row.addLayout(self.look_fields)
+        self.font_boxes: dict[str, QComboBox] = {}     # language code -> its font
+        self.size = QComboBox()
+        return self.look
+
+    def _offer(self, options: dict) -> None:
+        """Build the choices from what is on offer: no language, font or size is
+        named in this file. What was chosen before stays chosen."""
+        if not options or options == self._options:
+            return
+        was = self.direction.currentData()
+        self._options = options
+        self.direction.blockSignals(True)
+        self.direction.clear()
+        for d in options["directions"]:
+            self.direction.addItem(d["label"], [d["src"], d["tgt"]])
+        self.direction.setCurrentIndex(max(0, self.direction.findData(was)))
+        self.direction.blockSignals(False)
+
+        while self.look_fields.count():
+            self.look_fields.takeAt(0).widget().deleteLater()
+        self.font_boxes = {}
+        saved, defaults = QSettings("MACalendar", "translate"), options["defaults"]
+
+        def field(text: str, key: str, items: list, default, tip: str) -> QComboBox:
+            name, box = QLabel(text), QComboBox()
+            name.setObjectName("translateMuted")
+            box.setToolTip(tip)
+            for shown, value in items:
+                box.addItem(shown, value)
+            i = box.findData(type(default)(saved.value(key, default)))
+            box.setCurrentIndex(i if i >= 0 else max(0, box.findData(default)))
+            box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._look_changed(k, b))
+            box.label = name
+            self.look_fields.addWidget(name)
+            self.look_fields.addWidget(box)
+            return box
+        for lang in options["languages"]:
+            code, name = lang["code"], lang["name"]
+            self.font_boxes[code] = field(
+                f"{name} font", f"font/{code}", [(f["label"], f["id"]) for f in lang["fonts"]],
+                defaults["fonts"][code], f"The font {name} text is set in")
+        self.size = field("Text size", "size",
+                          [("Match the original" if k == 1 else f"{round(k * 100)}%", k) for k in options["sizes"]],
+                          float(defaults["size"]),
+                          "Match the original: the letters look as big as they did, whatever the font")
+        self._direction_changed()
+
+    def _direction_changed(self, _i: int = 0) -> None:
+        """Two languages: both fonts, since each text holds words of the other.
+        More: only the font of the language being translated into."""
+        tgt = (self.direction.currentData() or [None, None])[1]
+        for code, box in self.font_boxes.items():
+            shown = len(self.font_boxes) <= 2 or code == tgt
+            box.setVisible(shown)
+            box.label.setVisible(shown)
+
+    def _options_done(self, options, err) -> None:
+        if not err:
+            self._offer(options)
+
+    def _look(self) -> dict:
+        return {"fonts": {code: box.currentData() for code, box in self.font_boxes.items()},
+                "size": self.size.currentData()}
+
+    def _look_changed(self, key: str, box: QComboBox) -> None:
+        QSettings("MACalendar", "translate").setValue(key, box.currentData())
+        self._offer_look()
+
+    def _offer_look(self) -> None:
+        """Apply look is offered when the translation on show has another look."""
+        j, look = self._jobs.get(self._current), self._look()
+        other = False
+        if j and j["status"] == "done" and j.get("result_ext") != "txt" and j.get("style"):
+            used = {c: f for c, f in look["fonts"].items() if c in (j["src"], j["tgt"])}
+            other = j["style"]["size"] != look["size"] or any(
+                j["style"]["fonts"].get(c, self._options["defaults"]["fonts"][c]) != f for c, f in used.items())
+        self.look_btn.setVisible(other)
+
+    def _apply_look(self) -> None:
+        jid, look = self._current, self._look()
+        if not jid:
+            return
+        self.look_btn.setEnabled(False)
+        self._say("Setting the document again in this look…")
+
+        def then(_res, err):
+            self.look_btn.setEnabled(True)
+            if err:
+                self._say(str(err))
+            else:
+                self.reload()
+        self._bg(lambda: self.client().restyle(jid, look), then)
+
+    def _build_document(self) -> QWidget:
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        split = QSplitter(Qt.Orientation.Horizontal)
+        split.setChildrenCollapsible(False)
+
+        left = QWidget()
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 8, 0)
+        ll.setSpacing(10)
+        self.choose = QPushButton("Choose files…")
+        self.choose.setObjectName("translatePrimary")
+        self.choose.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.choose.clicked.connect(self._choose)
+        self.drop = DropZone(self.choose)
+        self.drop.dropped.connect(self._upload_paths)
+        ll.addWidget(self.drop)
+        lab = QLabel("Translations")
+        lab.setObjectName("translateCaption")
+        ll.addWidget(lab)
+        self.job_list = QListWidget()
+        self.job_list.setObjectName("translateJobs")
+        own_scrollbars(self.job_list)
+        self.job_list.setMinimumWidth(240)
+        self.job_list.setSpacing(2)
+        self.job_list.currentItemChanged.connect(self._picked)
+        ll.addWidget(self.job_list, 1)
+        self.jobs_empty = QLabel("Nothing translated yet. Drop a document above to start.")
+        self.jobs_empty.setObjectName("translateMuted")
+        self.jobs_empty.setWordWrap(True)
+        ll.addWidget(self.jobs_empty)
+        split.addWidget(left)
+
+        self.detail = QStackedWidget()
+        intro = QLabel("Pick a translation on the left to see the original and the translated "
+                       "pages side by side, and every sentence with its translation.")
+        intro.setObjectName("translateMuted")
+        intro.setWordWrap(True)
+        intro.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.detail.addWidget(intro)
+
+        detail = QWidget()
+        d = QVBoxLayout(detail)
+        d.setContentsMargins(8, 0, 0, 0)
+        d.setSpacing(10)
+        head = QHBoxLayout()
+        self.job_title = QLabel("")
+        self.job_title.setObjectName("translateJobTitle")
+        head.addWidget(self.job_title, 1)
+        self.progress = QProgressBar()
+        self.progress.setMaximumWidth(180)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(6)
+        self.progress.hide()
+        head.addWidget(self.progress)
+        self.look_btn = QPushButton("Apply look")
+        self.look_btn.setToolTip("Set this translation again in the fonts and size chosen above. "
+                                 "Nothing is translated again.")
+        self.look_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.look_btn.clicked.connect(self._apply_look)
+        self.look_btn.hide()
+        head.addWidget(self.look_btn)
+        self.save_btn = QPushButton("Save as…")
+        self.save_btn.setObjectName("translatePrimary")
+        self.save_btn.clicked.connect(self._save)
+        self.delete_btn = QPushButton("Delete")
+        self.delete_btn.clicked.connect(self._delete)
+        for b in (self.save_btn, self.delete_btn):
+            b.setEnabled(False)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            head.addWidget(b)
+        d.addLayout(head)
+
+        pages = QHBoxLayout()
+        pages.setSpacing(12)
+        self.src_img = PagePreview("Original")
+        self.dst_img = PagePreview("Translation")
+        pages.addWidget(self.src_img, 1)
+        pages.addWidget(self.dst_img, 1)
+        d.addLayout(pages, 3)
+        nav = QHBoxLayout()
+        self.prev_btn = QPushButton("‹ Previous")
+        self.next_btn = QPushButton("Next ›")
+        self.page_label = QLabel("")
+        self.page_label.setObjectName("translateMuted")
+        self.prev_btn.clicked.connect(lambda: self._turn(-1))
+        self.next_btn.clicked.connect(lambda: self._turn(1))
+        nav.addStretch(1)
+        for x in (self.prev_btn, self.page_label, self.next_btn):
+            nav.addWidget(x)
+        nav.addStretch(1)
+        d.addLayout(nav)
+
+        cap = QLabel("Sentences — double-click a translation to correct it; the file is rebuilt with your words")
+        cap.setObjectName("translateCaption")
+        cap.setWordWrap(True)
+        d.addWidget(cap)
+        self.table = QTableWidget(0, 2)
+        self.table.setObjectName("translateTable")
+        self.table.setHorizontalHeaderLabels(["Original", "Translation"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().hide()
+        self.table.setWordWrap(True)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.setItemDelegate(RtlDelegate(self.table))
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
+                                   | QAbstractItemView.EditTrigger.EditKeyPressed)
+        self.table.itemChanged.connect(self._edited)
+        d.addWidget(self.table, 2)
+        self.detail.addWidget(detail)
+        split.addWidget(self.detail)
+        split.setStretchFactor(1, 1)
+        split.setSizes([290, 900])
+        lay.addWidget(split)
+        return w
+
+    def _build_text(self) -> QWidget:
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(10)
+        cols = QHBoxLayout()
+        cols.setSpacing(12)
+
+        def card(caption_attr: str, caption: str):
+            f = QFrame()
+            f.setObjectName("translateCard")
+            v = QVBoxLayout(f)
+            v.setContentsMargins(12, 10, 12, 12)
+            v.setSpacing(6)
+            lab = QLabel(caption)
+            lab.setObjectName("translateCaption")
+            setattr(self, caption_attr, lab)
+            v.addWidget(lab)
+            return f, v
+
+        left, lv = card("text_in_caption", "Original")
+        self.text_in = QPlainTextEdit()
+        self.text_in.setObjectName("translateEditor")
+        self.text_in.setPlaceholderText("Paste or type text to translate (up to 5,000 characters)")
+        self.text_in.textChanged.connect(self._text_changed)
+        lv.addWidget(self.text_in, 1)
+        right, rv = card("text_out_caption", "Translation")
+        self.text_out = QPlainTextEdit()
+        self.text_out.setObjectName("translateEditor")
+        self.text_out.setReadOnly(True)
+        self.text_out.setPlaceholderText("The translation appears here")
+        rv.addWidget(self.text_out, 1)
+        cols.addWidget(left, 1)
+        cols.addWidget(right, 1)
+        outer.addLayout(cols, 1)
+
+        row = QHBoxLayout()
+        self.text_count = QLabel("")
+        self.text_count.setObjectName("translateMuted")
+        row.addWidget(self.text_count)
+        row.addStretch(1)
+        self.text_swap = QPushButton("⇄ Swap")
+        self.text_swap.setToolTip("Put the translation on the left and translate it back")
+        self.text_swap.clicked.connect(self._swap)
+        self.text_copy = QPushButton("Copy translation")
+        self.text_copy.clicked.connect(self._copy)
+        self.text_go = QPushButton("Translate")
+        self.text_go.setObjectName("translatePrimary")
+        self.text_go.clicked.connect(self._translate_text)
+        for b in (self.text_swap, self.text_copy, self.text_go):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            row.addWidget(b)
+        self.text_copy.setEnabled(False)
+        outer.addLayout(row)
+        return w
+
+    # ------------------------------------------------------------ plumbing
+    def client(self) -> TranslateClient:
+        if self._client is None:
+            self._client = TranslateClient.for_this_machine()
+        return self._client
+
+    def _bg(self, fn, then) -> None:
+        """Run `fn()` off the UI thread; `then(result, error)` back on it."""
+        def work():
+            try:
+                res, err = fn(), None
+            except Exception as e:                      # noqa: BLE001 — shown to the user
+                res, err = None, e
+            self._bridge.answered.emit(then, res, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _say(self, text: str) -> None:
+        self.status.setText(text)
+
+    def _choice(self):
+        src, tgt = self.direction.currentData()
+        return src, tgt, OUTPUTS[self.output.currentIndex()][1]
+
+    @staticmethod
+    def _align(edit: QPlainTextEdit) -> None:
+        """Right-to-left text from the right, any other from the left."""
+        rtl = languages.reads_rtl(edit.toPlainText())
+        direction = Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight
+        if edit.layoutDirection() != direction:
+            edit.setLayoutDirection(direction)
+        opt = edit.document().defaultTextOption()
+        if opt.textDirection() != direction:
+            opt.setTextDirection(direction)
+            opt.setAlignment(Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft)
+            opt.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+            edit.document().setDefaultTextOption(opt)
+
+    def _mode(self, i: int) -> None:
+        self.stack.setCurrentIndex(i)
+        self.mode_doc.setChecked(i == 0)
+        self.mode_text.setChecked(i == 1)
+        self.output.setVisible(i == 0)
+        self._out_label.setVisible(i == 0)
+        self.look.setVisible(i == 0)
+
+    # ------------------------------------------------------------ text
+    def _text_changed(self) -> None:
+        self._align(self.text_in)
+        n = len(self.text_in.toPlainText())
+        lang = languages.identify(self.text_in.toPlainText(), self.font_boxes)
+        self.text_in_caption.setText(f"Original · {languages.name(lang)}" if lang else "Original")
+        self.text_count.setText(f"{n:,} / 5,000 characters" if n else "")
+
+    def _translate_text(self) -> None:
+        text = self.text_in.toPlainText()
+        if not text.strip():
+            return
+        src, tgt, _ = self._choice()
+        self.text_go.setEnabled(False)
+        self.text_go.setText("Translating…")
+        self._say("")
+        self._bg(lambda: self.client().text(text, src, tgt), self._text_state)
+
+    def _load_text(self) -> None:
+        """The last text and its answer, from the main computer: what was sent
+        before the tab, the window or the other device was closed."""
+        self._bg(lambda: self.client().latest_text(), self._text_state)
+
+    def _text_state(self, res, err) -> None:
+        job = (res or {}).get("job")
+        if err:
+            self._text_poll.stop()
+            self._text_idle()
+            self._say(str(err))
+            return
+        if not job:
+            return
+        here = self.text_in.toPlainText()
+        if not here.strip():                         # opened again: put the text back
+            self.text_in.setPlainText(res["text"])
+        elif here.strip() != res["text"].strip() and not self._text_poll.isActive() \
+                and self.text_go.isEnabled():
+            return                                   # something newer is being typed
+        if job["status"] in ("queued", "running"):
+            self.text_go.setEnabled(False)
+            self.text_go.setText("Translating…")
+            if not self._text_poll.isActive():
+                self._text_poll.start()
+            return
+        self._text_poll.stop()
+        self._text_idle()
+        if job["status"] == "failed":
+            self._say(job["error"])
+            return
+        res = {"translation": res["translation"], "tgt": job["tgt"], "flagged": job["flagged"]}
+        self.text_out.setPlainText(res["translation"])
+        self._align(self.text_out)
+        self.text_out_caption.setText(f"Translation · {languages.name(res['tgt'])}")
+        self.text_copy.setEnabled(True)
+        n = len(res.get("flagged") or [])
+        self._say(f"{n} line(s) were repaired after a check; read them before using the text." if n else "")
+
+    def _text_idle(self) -> None:
+        self.text_go.setEnabled(True)
+        self.text_go.setText("Translate")
+
+    def _copy(self) -> None:
+        QGuiApplication.clipboard().setText(self.text_out.toPlainText())
+        self._say("Copied.")
+
+    def _swap(self) -> None:
+        out = self.text_out.toPlainText()
+        if not out:
+            return
+        self.text_in.setPlainText(out)
+        self.text_out.clear()
+        self.text_copy.setEnabled(False)
+        i = self.direction.currentIndex()
+        if i in (1, 2):
+            self.direction.setCurrentIndex(3 - i)
+
+    # ------------------------------------------------------------ documents
+    def _choose(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(self, "Translate documents", "", FILTER)
+        if paths:
+            self._upload_paths(paths)
+
+    def _upload_paths(self, paths: list) -> None:
+        src, tgt, out = self._choice()
+        look = self._look()
+        self._say(f"Sending {len(paths)} file(s)…")
+
+        def send():
+            return [self.client().upload(p, src, tgt, out, look) for p in paths]
+        self._bg(send, self._uploaded)
+
+    def _uploaded(self, jobs, err) -> None:
+        if err:
+            self._say(str(err))
+            return
+        self._say("")
+        self._current = jobs[-1]["id"]
+        self.reload()
+
+    def reload(self) -> None:
+        """THE contract verb: re-read the jobs and redraw."""
+        if not self._asked_options:
+            self._asked_options = True
+            self._bg(lambda: self.client().options(), self._options_done)
+        self._bg(lambda: self.client().jobs(), self._jobs_done)
+
+    def _jobs_done(self, jobs, err) -> None:
+        if err:
+            # keep trying, slowly: one dropped answer used to stop polling for
+            # good, and the panel never noticed the main computer came back (QA C21)
+            self._say(str(err))
+            self._poll.setInterval(5000)
+            if not self._poll.isActive():
+                self._poll.start()
+            return
+        self._jobs = {j["id"]: j for j in jobs}
+        sig = tuple((j["id"], j["status"], j["done"], j["total"]) for j in jobs) + (self._current,)
+        if sig != self._list_sig:                 # rebuilt only when it changed: keeps the scroll
+            self._list_sig = sig
+            colors = _palette(self._dark)
+            bar = self.job_list.verticalScrollBar().value()
+            self.job_list.blockSignals(True)
+            self.job_list.clear()
+            for j in jobs:
+                item = QListWidgetItem()
+                item.setData(Qt.ItemDataRole.UserRole, j["id"])
+                card = JobCard(j, colors)
+                item.setSizeHint(card.sizeHint())
+                self.job_list.addItem(item)
+                self.job_list.setItemWidget(item, card)
+                if j["id"] == self._current:
+                    self.job_list.setCurrentItem(item)
+            self.job_list.blockSignals(False)
+            self.job_list.verticalScrollBar().setValue(bar)
+        self.jobs_empty.setVisible(not jobs)
+        busy = any(j["status"] in ("queued", "running") for j in jobs)
+        self._poll.setInterval(1000)
+        if busy and not self._poll.isActive():
+            self._poll.start()
+        elif not busy:
+            self._poll.stop()
+        cur = self._jobs.get(self._current)
+        if cur:
+            # pages reload when the job's STATE changes, not on every progress
+            # tick (a render a second while a job ran: QA C21)
+            self._show_job(cur, refresh=self._shown != (cur["id"], cur["status"]))
+        else:
+            self.detail.setCurrentIndex(0)
+
+    def _picked(self, item, _prev=None) -> None:
+        if item is None:
+            return
+        self._current = item.data(Qt.ItemDataRole.UserRole)
+        self._page = 0
+        self._pages = 1
+        self._show_job(self._jobs[self._current], refresh=True)
+
+    def _show_job(self, j: dict, refresh: bool) -> None:
+        if refresh:
+            self._shown = (j["id"], j["status"])
+        self.detail.setCurrentIndex(1)
+        self.job_title.setText(j["name"])
+        self._offer_look()
+        done = j["status"] == "done"
+        self.save_btn.setEnabled(done)
+        self.delete_btn.setEnabled(True)
+        if j["status"] in ("queued", "running"):
+            self.progress.show()
+            self.progress.setMaximum(max(1, j["total"]))
+            self.progress.setValue(j["done"])
+        else:
+            self.progress.hide()
+        if j["status"] == "failed":
+            self._say(j["error"])
+        elif done:
+            notes = list(j["notes"])
+            if j["flagged"]:
+                notes.append(f"{len(j['flagged'])} sentence(s) were repaired after a check; "
+                             "they are marked in the list.")
+            self._say(" ".join(notes))
+        else:
+            self._say("")
+        if j.get("tgt"):
+            self.dst_img.caption.setText(f"Translation · {languages.name(j['tgt'])}")
+            self.src_img.caption.setText(f"Original · {languages.name(j['src'])}")
+        if refresh:
+            self.prev_btn.setEnabled(False)
+            self.next_btn.setEnabled(False)
+            self._load_pages()
+            if done:
+                jid = j["id"]
+                self._bg(lambda: self.client().segments(jid),
+                         lambda segs, e: self._segments_done(segs, e, jid))
+            else:
+                # another job's sentences must not stay on screen, editable
+                # (an edit there was sent to the NEW job with the old row's index)
+                self._filling = True
+                self.table.setRowCount(0)
+                self._table_job = None
+                self._filling = False
+
+    def _load_pages(self) -> None:
+        j = self._jobs.get(self._current)
+        if not j:
+            return
+        jid, n = j["id"], self._page
+        self._bg(lambda: self.client().page(jid, n, "source"),
+                 lambda r, e: self._page_done(self.src_img, r, e, (jid, n)))
+        if j["status"] == "done":
+            self._bg(lambda: self.client().page(jid, n, "result"),
+                     lambda r, e: self._page_done(self.dst_img, r, e, (jid, n)))
+        elif j["status"] == "failed":
+            self.dst_img.setText("No translation: " + (j["error"] or "it failed."))
+        else:
+            self.dst_img.setText("The translation appears here when it is ready.")
+
+    def _page_done(self, preview: PagePreview, res, err, asked=None) -> None:
+        if asked is not None and asked != (self._current, self._page):
+            return                     # an answer for a page no longer on screen (QA C21)
+        if err:
+            preview.setText(str(err))
+            return
+        png, self._pages = res
+        pm = QPixmap()
+        pm.loadFromData(png)
+        preview.setPixmap(pm)
+        self.page_label.setText(f"Page {self._page + 1} of {self._pages}")
+        self.prev_btn.setEnabled(self._page > 0)
+        self.next_btn.setEnabled(self._page + 1 < self._pages)
+
+    def _turn(self, step: int) -> None:
+        self._page = max(0, min(self._pages - 1, self._page + step))
+        self._load_pages()
+
+    def _segments_done(self, segs, err, jid=None) -> None:
+        if err:
+            self._say(str(err))
+            return
+        if jid is not None and jid != self._current:
+            return
+        self._table_job = jid or self._current
+        colors = _palette(self._dark)
+        warn = QColor(245, 165, 36, 50 if self._dark else 60)
+        self._filling = True
+        self.table.setRowCount(len(segs))
+        for r, s in enumerate(segs):
+            a = QTableWidgetItem(s["source"])
+            a.setFlags(a.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            b = QTableWidgetItem(s["target"])
+            b.setData(Qt.ItemDataRole.UserRole, s["i"])
+            if s["problems"]:
+                b.setToolTip("Repaired after a check (" + ", ".join(s["problems"]) + "). "
+                             "Double-click to correct it.")
+                b.setBackground(warn)
+            if s["edited"]:
+                b.setToolTip("Your correction")
+                b.setForeground(QColor(colors["ok"]))
+            self.table.setItem(r, 0, a)
+            self.table.setItem(r, 1, b)
+        self.table.resizeRowsToContents()
+        self._filling = False
+
+    def _edited(self, item: QTableWidgetItem) -> None:
+        if self._filling or item.column() != 1 or not self._table_job:
+            return
+        # the job the TABLE belongs to, never merely the one selected now
+        jid, i, text = self._table_job, item.data(Qt.ItemDataRole.UserRole), item.text()
+        self._say("Rebuilding the document with your correction…")
+        self._bg(lambda: self.client().edit(jid, i, text),
+                 lambda r, e: self._say(str(e)) if e else self.reload())
+
+    def _save(self) -> None:
+        j = self._jobs.get(self._current)
+        if not j or j["status"] != "done":
+            return
+        stem = os.path.splitext(j["name"])[0]
+        suggested = f"{stem} ({j['tgt']}).{j['result_ext']}"
+        path, _ = QFileDialog.getSaveFileName(self, "Save the translation",
+                                              os.path.join(os.path.expanduser("~"), suggested))
+        if not path:
+            return
+        jid = j["id"]
+
+        def fetch():
+            data = self.client().result(jid)
+            with open(path, "wb") as f:
+                f.write(data)
+            return path
+        self._bg(fetch, lambda p, e: self._say(str(e) if e else f"Saved {p}."))
+
+    def _delete(self) -> None:
+        j = self._jobs.get(self._current)
+        if not j:
+            return
+        if QMessageBox.question(self, "Delete", f"Delete the translation of {j['name']}?") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        jid = j["id"]
+        self._current = None
+        self._shown = None
+        self.table.setRowCount(0)
+        self.src_img.clear()
+        self.dst_img.clear()
+        self.detail.setCurrentIndex(0)
+        self._bg(lambda: self.client().delete(jid),
+                 lambda r, e: self._say(str(e)) if e else self.reload())
+
+    # ------------------------------------------------------------ contract
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self.reload()
+        self._load_text()
+
+    def apply_theme(self, dark: bool) -> None:
+        """The panel's own pieces, from the app's tokens; standard widgets
+        follow the app stylesheet."""
+        self._dark = dark
+        c = _palette(dark)
+        self.setStyleSheet(f"""
+            QLabel#translateTitle {{ font-size: 22px; font-weight: 700; }}
+            QLabel#translateMuted {{ color: {c['muted']}; }}
+            QLabel#translateCaption {{ color: {c['muted']}; font-size: 12px; font-weight: 600;
+                                      letter-spacing: 0.3px; }}
+            QLabel#translateJobTitle {{ font-size: 15px; font-weight: 600; }}
+            QLabel#translateJobName {{ font-weight: 600; }}
+            QLabel#translateStatus {{ color: {c['muted']}; }}
+            QLabel#translateDropTitle {{ font-size: 14px; font-weight: 600; }}
+            QFrame#translateSegment {{ background: {c['card']}; border: 1px solid {c['line']};
+                                      border-radius: 8px; }}
+            QPushButton#translateSegButton {{ border: none; border-radius: 6px; padding: 5px 14px;
+                                             background: transparent; color: {c['muted']}; }}
+            QPushButton#translateSegButton:checked {{ background: {c['accent']}; color: {c['on_accent']};
+                                                     font-weight: 600; }}
+            QPushButton#translatePrimary {{ background: {c['accent']}; color: {c['on_accent']};
+                                           border: none; border-radius: 6px; padding: 6px 16px;
+                                           font-weight: 600; }}
+            QPushButton#translatePrimary:disabled {{ background: {c['line']}; color: {c['muted']}; }}
+            QFrame#translateDrop {{ border: 2px dashed {c['line']}; border-radius: 10px;
+                                   background: {c['card']}; }}
+            QFrame#translateDrop[hot="true"] {{ border-color: {c['accent']}; background: {c['soft']}; }}
+            QFrame#translateCard {{ border: 1px solid {c['line']}; border-radius: 10px;
+                                   background: {c['card']}; }}
+            QPlainTextEdit#translateEditor {{ border: none; background: transparent; font-size: 14px; }}
+            QLabel#translatePageImage {{ background: {c['well']}; border: 1px solid {c['line']};
+                                        border-radius: 8px; color: {c['muted']}; }}
+            QListWidget#translateJobs {{ border: none; background: transparent; }}
+            QListWidget#translateJobs::item {{ border-radius: 8px; }}
+            QListWidget#translateJobs::item:selected {{ background: {c['soft']}; }}
+            QTableWidget#translateTable {{ border: 1px solid {c['line']}; border-radius: 8px;
+                                         background: {c['bg']}; alternate-background-color: {c['card']};
+                                         color: {c['text']}; }}
+            QFrame#translateDrop QLabel, QListWidget#translateJobs QLabel {{ background: transparent; }}
+        """)
+        if self._jobs:
+            self._jobs_done(list(self._jobs.values()), None)
+
+    def apply_ui_config(self, ui) -> None:
+        pass
