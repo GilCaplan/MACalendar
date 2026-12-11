@@ -381,7 +381,9 @@ def _slack(lines: list[Line], rules: list[tuple] = ()) -> list[float]:
     """How far each line stops short of its column's far edge: the right for
     English, the left for Hebrew. The column is the lines sharing this line's
     near edge, give or take an indent, within a few lines of it: an indented
-    list is its own column, not the page's. One or two lines make no column:
+    list is its own column, not the page's, and so is each cell of a table (a
+    wide title row over a narrow cell made every line of the cell look cut
+    short, a paragraph of its own). One or two lines make no column:
     there the edge is the free space itself, up to the next text, border or
     the page's text edge (a letterhead's two lines read as one sentence, "The
     Institute manages human resources")."""
@@ -391,14 +393,15 @@ def _slack(lines: list[Line], rules: list[tuple] = ()) -> list[float]:
     for ln in lines:
         b, size, r = ln.box, _size(ln), _is_rtl(ln)
         near, far = (2, 0) if r else (0, 2)
+        mid = (b[1] + b[3]) / 2
+        sides = [x for q in rules if q[1] <= mid <= q[3] and q[3] - q[1] > 0.8 * size for x in (q[0], q[2])]
+        cell = any(x <= b[0] + 1 for x in sides) and any(x >= b[2] - 1 for x in sides)
         col = [o.box[far] for o in lines if _is_rtl(o) == r and abs(o.box[near] - b[near]) < 4 * size
-               and abs(o.box[1] - b[1]) < 8 * size]
+               and abs(o.box[1] - b[1]) < 8 * size and not (cell and _walled(rules, o.box, b))]
         if len(col) > 2:
             out.append(b[0] - min(col) if r else max(col) - b[2])
             continue
-        mid = (b[1] + b[3]) / 2
-        stops = [o.box[near] for o in lines if o is not ln and o.box[1] < mid < o.box[3]]
-        stops += [x for q in rules if q[1] <= mid <= q[3] and q[3] - q[1] > 0.8 * size for x in (q[0], q[2])]
+        stops = [o.box[near] for o in lines if o is not ln and o.box[1] < mid < o.box[3]] + sides
         if r:
             out.append(b[0] - max([x for x in stops if x <= b[0] + 1] + [page_l]))
         else:
@@ -1016,6 +1019,7 @@ class PdfDoc:
         self.follow: list[Block] = []                  # untranslated, but moved with the text
         self.kept: dict[int, list[Line]] = {}          # lines left as they are, per page
         self.boxes: dict[int, list[tuple]] = {}        # every line's box, per page (room to grow)
+        self.taken: dict[int, dict[int, tuple]] = {}   # where each block stands while a page is laid out
         self.rules: dict[int, list[tuple]] = {}        # ruled lines, cells and bars, per page
         self.unders: dict[int, list[tuple]] = {}       # underlines: part of the text, not the page
         with PDFIUM_LOCK:
@@ -1124,6 +1128,7 @@ class PdfDoc:
             mb = [float(v) for v in pdf.pages[pno].mediabox]
             boxes[pno] = mb
             over.add_page(format=(mb[2] - mb[0], mb[3] - mb[1]))
+            self.taken[pno] = {id(bk): bk.box for bk, _ in by_page.get(pno, [])}
             plans = [self._plan(over, bk, t, tgt, loaded, style) for bk, t in by_page.get(pno, [])]
             self._flow(over, plans, pno, mb)
             for plan in plans:
@@ -1212,7 +1217,10 @@ class PdfDoc:
         nearest text beside it, the cell border or bar it sits in, or the
         page's text edge — on ONE side only, so that two cells side by side
         never grow into each other: kept alignment grows away from its anchor;
-        a flipped one moves its anchor to the free edge."""
+        a flipped one moves its anchor to the free edge. `self.taken` holds the
+        other blocks whole, and as widened so far: a block beside a ragged
+        paragraph saw only the line next to it, and two columns each took the
+        space between them."""
         x0, y0, x1, y1 = bk.box
         if bk.marker:
             x0, x1 = min(x0, bk.marker.box[0]), max(x1, bk.marker.box[2])
@@ -1224,7 +1232,8 @@ class PdfDoc:
             near, far = self.edges[bk.page]
             page_l, page_r = min(page_l, near + far - page_r), max(page_r, near + far - page_l)
         own = {ln.box for ln in bk.lines} | ({bk.marker.box} if bk.marker else set())
-        band = [b for b in boxes if b[1] < y1 - 1 and b[3] > y0 + 1 and b not in own]
+        around = boxes + [b for k, b in self.taken.get(bk.page, {}).items() if k != id(bk)]
+        band = [b for b in around if b[1] < y1 - 1 and b[3] > y0 + 1 and b not in own]
         lefts = [b[2] + bk.size for b in band if b[2] <= x0 + 1]
         rights = [b[0] - bk.size for b in band if b[0] >= x1 - 1]
         mid, inset = (y0 + y1) / 2, 0.3 * bk.size
@@ -1257,6 +1266,7 @@ class PdfDoc:
         if self.turns:
             align = {(True, "L"): "R", (False, "R"): "L"}.get((lang.rtl, align), align)
         x0, x1 = self._room(bk, align)
+        self.taken[bk.page][id(bk)] = (x0, bk.box[1], x1, bk.box[3])
         # The paragraph's direction is the LANGUAGE's, not its first letter's:
         # "A: הגדלת מענק" otherwise ran left to right, its A on the wrong side.
         own, usual = lang.script, lang.script.height
@@ -1328,7 +1338,7 @@ class PdfDoc:
             for q in reversed(plans[:i]):
                 a = q["bk"].box
                 if p["fixed"] or q["fixed"]:
-                    if p["fixed"] and not q["fixed"] and a[1] >= b[3] - 2 \
+                    if a[1] >= b[3] - 2 \
                             and min(q["x0"] + q["width"], p["x0"] + p["width"]) - max(q["x0"], p["x0"]) > 4:
                         q["stop"] = max(q["stop"], b[3] + 2)
                     continue

@@ -324,3 +324,50 @@ def test_words_parted_by_a_gap_alone_are_not_glued():
             p.text(x, 50, w)
             x += p.get_string_width(w) + 3
     assert PdfDoc(_pdf(draw)).segments == ["a resident alien of Israel"]
+
+
+def _table(title: str, cell: list[str], side: list[str], step: int = 14) -> bytes:
+    def draw(p):
+        p.rect(30, 30, 340, 20)                         # a title row the whole table wide
+        p.rect(30, 50, 100, 80)
+        p.rect(130, 50, 240, 80)
+        p.text(34, 44, title)
+        for i, (a, b) in enumerate(zip(cell, side)):
+            p.text(34, 64 + step * i, a)
+            p.text(136, 64 + step * i, b)
+    return _pdf(draw)
+
+
+@needs_fonts
+def test_a_narrow_cell_under_a_wide_title_is_one_paragraph():
+    """Measured against the title's far edge every line of the cell looked cut
+    short, and each became a paragraph printed over the next."""
+    doc = PdfDoc(_table("Ministry of Social Services and of Welfare for all", ["Manager of the", "programme for",
+                        "children at risk"], ["1 May", "2 May", "3 May"]))
+    assert "Manager of the programme for children at risk" in doc.segments
+
+
+@needs_fonts
+def test_text_that_grows_stops_at_what_stands_under_it_and_beside_it():
+    """Labels in a row kept their place but not their height: two lines of one
+    were printed over the next (198 such places in 16 real PDFs, 32 after)."""
+    from assistant.features.translate.style import Style
+    src = _table("Plan", ["Port", "Harbour", "Airport"], ["1 May", "2 May", "3 May"], step=24)
+    placed = []
+    put = PdfDoc._put
+
+    def watch(self, over, plan, mb):
+        placed.append((plan["x0"], plan["top"], plan["x0"] + plan["width"],
+                       plan["top"] - self._tall(over, plan, plan["size"], plan["tight"])))
+        put(self, over, plan, mb)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(PdfDoc, "_put", watch)
+        doc = PdfDoc(src)
+        doc.rebuild([s + " and all of the land around it on every side" if s.isalpha() and s != "Plan" else s for s in doc.segments],
+                    "en", Style.chosen(), "en")
+    assert len(placed) >= 6
+    for i, a in enumerate(placed):
+        for b in placed[:i]:
+            across = min(a[2], b[2]) - max(a[0], b[0])
+            down = min(a[1], b[1]) - max(a[3], b[3])
+            assert across <= 3 or down <= 4, (a, b)
