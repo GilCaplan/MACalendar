@@ -18,6 +18,7 @@ from assistant.features.translate.errors import TranslateError  # noqa: F401 —
 from assistant.features.translate.formats import open_document
 from assistant.features.translate.lists import split_letter
 from assistant.features.translate.style import ORIGINAL, Style
+from assistant.features.translate.years import to_digits
 
 OTHER = {"en": "he", "he": "en"}
 LANG_NAME = {"en": "English", "he": "Hebrew"}
@@ -69,8 +70,10 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         # every line was already in the target language: handing the file back
         # unchanged as "done" would say it had been translated
         raise TranslateError(f"This is already in {LANG_NAME[tgt]}. Choose the other direction.")
-    # A list letter is mapped by table and the rest goes to the model without it.
-    letter = {s: split_letter(s, tgt) for s in todo}
+    # Years written in letters are worked out here, and the checks then hold the
+    # model to them. A list letter is mapped by table; the rest goes without it.
+    asked = {s: to_digits(s) if src == "he" else s for s in todo}
+    letter = {s: split_letter(asked[s], tgt) for s in todo}
     if hasattr(translator, "use_document"):
         translator.use_document([letter[s][1] if s in letter else s for s in segs])
 
@@ -91,7 +94,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             progress(min(b + batch, len(todo)), len(todo))
 
     # check, retry once with the complaint, then repair or keep-and-report
-    bad = {s: checks.problems(s, done[s], tgt) for s in todo}
+    bad = {s: checks.problems(asked[s], done[s], tgt) for s in todo}
     bad = {s: p for s, p in bad.items() if p}
     if bad:
         retry = list(bad)
@@ -99,11 +102,11 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             chunk = retry[b:b + batch]
             again = ask(chunk, [",".join(bad[s]) for s in chunk])
             for s, t in zip(chunk, again):
-                if t and len(checks.problems(s, t, tgt)) < len(bad[s]):
+                if t and len(checks.problems(asked[s], t, tgt)) < len(bad[s]):
                     done[s] = t
     flagged = []
     for s in todo:
-        probs = checks.problems(s, done[s], tgt)
+        probs = checks.problems(asked[s], done[s], tgt)
         if not probs:
             continue
         fix = "kept"
