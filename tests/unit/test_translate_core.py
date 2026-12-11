@@ -362,3 +362,19 @@ def test_lines_already_in_the_target_language_are_not_sent():
     res = translate_document(data, Rec(), src="he", tgt="en")
     assert "Already English line" not in seen
     assert "Already English line" in res.data.decode()
+
+
+def test_each_segment_is_its_own_model_call_with_neighbours_as_context(monkeypatch):
+    """The first real document came back shifted: with 12 numbered segments a
+    call, block 14 got block 15's translation and one block vanished, and
+    every check passed. One segment per call cannot land on the wrong one."""
+    from assistant.features.translate.translators import Ollama
+    seen = []
+
+    def fake(self, item, before, after, src, tgt, note):
+        seen.append((before, item, after))
+        return f"T({item})"
+    monkeypatch.setattr(Ollama, "_ask_one", fake)
+    out = Ollama("m").translate(["a one", "b two", "c three"], "en", "he")
+    assert out == ["T(a one)", "T(b two)", "T(c three)"]
+    assert seen[1] == ("a one", "b two", "c three") and seen[0][0] == "" and seen[2][2] == ""
