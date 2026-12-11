@@ -62,6 +62,10 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                 and detect_language(markup.plain(s)) == tgt:
             done[s] = s
     todo = [s for s in unique if s not in done]
+    if unique and not todo and not overrides and src != tgt:
+        # every line was already in the target language: handing the file back
+        # unchanged as "done" would say it had been translated
+        raise TranslateError(f"This is already in {LANG_NAME[tgt]}. Choose the other direction.")
     # A list letter is mapped by table and the rest goes to the model without it.
     letter = {s: split_letter(s, tgt) for s in todo}
     if hasattr(translator, "use_document"):

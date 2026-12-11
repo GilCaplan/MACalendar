@@ -205,3 +205,20 @@ def test_a_hand_wrapped_text_is_translated_by_paragraph_and_wrapped_again():
     out = doc.rebuild(doc.segments, "en").decode()
     assert out == src                                         # wrapped again at the same width
     assert TextDoc(b"Milk\nEggs\nBread for Sunday\nTea").segments == ["Milk", "Eggs", "Bread for Sunday", "Tea"]
+
+
+def test_made_up_hebrew_and_stray_foreign_words_are_caught():
+    """From the blind review: final letters inside a word (9 of 9 hits in 1,012
+    sentences were real mistakes), words left untranslated or from a third
+    language."""
+    assert "spelling" in checks.problems("The flags were torn.", "הדגלים ונדלףם אתמול.", "he")
+    assert checks.problems("Peace to all, he said.", "שלום לכולם, אמר הוא.", "he") == []
+    assert "foreign" in checks.problems("It is two inches wide.", "רוחבו שני inches בלבד.", "he")
+    assert checks.problems("Write to info@site.org or see www.site.org", "כתבו אל info@site.org או ראו www.site.org",
+                           "he") == []
+
+
+def test_a_file_already_in_the_target_language_is_refused_not_returned_as_done():
+    from assistant.features.translate.errors import TranslateError
+    with pytest.raises(TranslateError, match="already in English"):
+        translate_document(b"All of this is English.\nEvery line.\n", Pseudo(), src="he", tgt="en")

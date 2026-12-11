@@ -44,7 +44,7 @@ class Identity:
 
 
 _EN = "abcdefghijklmnopqrstuvwxyz"
-_HE = "אבגדהוזחטיכלמנסעפצקרשתםןץף"
+_HE = "אבגדהוזחטיכלמנסעפצקרשת" + "אבגד"      # no final letters: they cannot stand inside a word
 
 
 class Pseudo:
@@ -105,6 +105,8 @@ _NOTE = {
     "numbers": "Keep every number exactly as written in the source.",
     "script": "Write the translation in {tgt}, not in {src}.",
     "length": "Translate the whole item, no more and no less.",
+    "spelling": "Use only real, correctly spelled {tgt} words.",
+    "foreign": "Translate every ordinary word into {tgt}; leave only names and acronyms as they are.",
     "empty": "Do not leave the item empty.",
 }
 

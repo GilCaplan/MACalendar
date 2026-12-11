@@ -44,6 +44,23 @@ def _in_language(source: str, target: str, lang: str) -> bool:
     return is_target_script(" ".join(w for w in words if w not in kept), lang)
 
 
+# ך ם ן ף ץ stand only at a word's end; inside one the model made the word up
+# ("ונדלףם"). An apostrophe or gershayim ends nothing.
+BROKEN = re.compile(r"[א-ת][ךםןףץ][א-ת]")
+FOREIGN = re.compile(r"(?<![\w.@/:+-])[a-z\u00DF-\u00FF]{3,}(?![\w@/]|\.\w)")
+
+
+def _stray_words(source: str, target: str, lang: str) -> bool:
+    """A Hebrew answer holding an ordinary foreign word: one left untranslated
+    ("inches") or from a third language ("traités"). Small letters only: names,
+    acronyms, addresses and units keep their form."""
+    if lang != "he" or not HEBREW.search(target):
+        return False
+    quoted = re.findall(r"[\"“”'‘’«][^\"“”'‘’»]*[\"“”'‘’»]|\([^)]*\)", target)
+    inside = " ".join(quoted)
+    return any(w not in inside for w in FOREIGN.findall(target))
+
+
 def problems(source: str, target: str, tgt_lang: str) -> list[str]:
     src_plain, tgt_plain = markup.plain(source), markup.plain(target)
     out = []
@@ -53,6 +70,10 @@ def problems(source: str, target: str, tgt_lang: str) -> list[str]:
         out.append("marks")
     if not _in_language(src_plain, tgt_plain, tgt_lang):
         out.append("script")
+    if tgt_lang == "he" and BROKEN.search(tgt_plain) and not BROKEN.search(src_plain):
+        out.append("spelling")
+    if _stray_words(src_plain, tgt_plain, tgt_lang):
+        out.append("foreign")
     missing = _numbers(src_plain) - _numbers(tgt_plain)
     if missing:
         out.append("numbers")
