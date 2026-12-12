@@ -494,8 +494,11 @@ def _glyph(text: str) -> str:
 
 LIST_MARK = re.compile(rf"^\s*(\d{{1,3}}[.)]\s|\(?[{item_letters()}][.)]\s|[•●▪◦\-–]\s)")
 NUMBERED = re.compile(r"^\s*\d+(\.\d+)+[.)]?\s")
-MARKER = re.compile(rf"^(\(?[{item_letters()}\d]{{1,2}}[.)]|[•●▪◦■□➢➤\uf000-\uf0ff])$")
-OPENS = re.compile(rf"\s*(\([{item_letters()}\d]{{1,2}}\)|[{item_letters()}\d]{{1,2}}[.)](?!\d))")
+# A section number, "1.4." or "1.4.1": a dot at its end, or two inside it, so
+# a measure ("3.5 kg") and a date ("23.06.2020") are not taken for one.
+SECTION = r"\d{1,2}(?:\.\d{1,2})+\.(?!\d)|\d{1,2}(?:\.\d{1,2}){2,}(?![.\d])"
+MARKER = re.compile(rf"^(\(?[{item_letters()}\d]{{1,2}}[.)]|{SECTION}|[•●▪◦■□➢➤\uf000-\uf0ff])$")
+OPENS = re.compile(rf"\s*(\([{item_letters()}\d]{{1,2}}\)|{SECTION}|[{item_letters()}\d]{{1,2}}[.)](?!\d))")
 
 
 def _starts_item(ln: Line, prev: Line) -> bool:
@@ -1191,6 +1194,8 @@ class PdfDoc:
         self.leads: dict[int, dict[tuple, float]] = {}    # where the spaces before a letter start
         self.boxes: dict[int, list[tuple]] = {}        # every line's box, per page (room to grow)
         self.taken: dict[int, dict[int, tuple]] = {}   # where each block stands while a page is laid out
+        self.depths: dict[int, list[float]] = {}       # list numbers' depths per page, and their hangs (`_hang`)
+        self.hangs: dict[tuple, list[float]] = {}
         self.rules: dict[int, list[tuple]] = {}        # ruled lines, cells and bars, per page
         self.unders: dict[int, list[tuple]] = {}       # underlines: part of the text, not the page
         self.solid: dict[int, list[tuple]] = {}        # logos, stamps, signatures: nothing is set over them
@@ -1373,6 +1378,7 @@ class PdfDoc:
             boxes[pno] = mb
             over.add_page(format=(mb[2] - mb[0], mb[3] - mb[1]))
             self.taken[pno] = {id(bk): bk.box for bk, _ in by_page.get(pno, [])}
+            self.depths[pno] = []
             plans = [self._plan(over, bk, t, tgt, loaded, style) for bk, t in by_page.get(pno, [])]
             self._flow(over, plans, pno, mb)
             for plan in plans:
@@ -1553,10 +1559,10 @@ class PdfDoc:
         chosen = style.font(tgt)
         font = bk.family if chosen == ORIGINAL_FONT or bk.family == "mono" else chosen
         self._fonts(over, font, loaded)
+        mark = None
         if bk.marker:
             m = _text(bk.marker)
-            m = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
-            marked = f"{m} {marked}"
+            mark = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
         text, rich = _md(marked, bk.spans, bk.style)
         lang = languages.get(tgt)
         align = bk.align                        # text that changes direction changes sides
@@ -1564,15 +1570,22 @@ class PdfDoc:
             align = {(True, "L"): "R", (False, "R"): "L"}.get((lang.rtl, align), align)
         x0, x1 = self._room(bk, align)
         self.taken[bk.page][id(bk)] = (x0, bk.box[1], x1, bk.box[3])
+        hung = None
         # The paragraph's direction is the LANGUAGE's, not its first letter's:
         # "A: הגדלת מענק" otherwise ran left to right, its A on the wrong side.
         own, usual = lang.script, lang.script.height
         looked = statistics.median(self.heights.get(bk.font) or [1.0])
         scale = looked / (_letter_height(_font_path(font, "", own.probe), own) / usual)
         size = bk.size * min(1.2, max(1 / 1.2, scale)) * style.size
+        if mark:
+            hung = self._hang(over, bk, mark, font, size, lang.rtl, x0, x1)
+            if hung is None:                     # nowhere to hang it: it leads the text, as before
+                text, rich = _md(f"{mark} {marked}", bk.spans, bk.style)
+            else:
+                x0, x1 = hung["x0"], hung["x1"]
         plan = {"bk": bk, "plain": markup.plain(marked), "text": text, "rich": rich, "align": align,
                 "dir": ("rtl" if lang.rtl else "ltr") if own.has(text) else None, "font": font,
-                "x0": x0, "width": x1 - x0 + 2, "top": bk.box[3], "want": size, "size": size,
+                "x0": x0, "width": x1 - x0 + 2, "top": bk.box[3], "want": size, "size": size, "hung": hung,
                 # the original's line spacing, in lines of its own type; looser than
                 # 1.6 is a form's ruled lines, and those are kept as they are
                 "lead": max(1.08, bk.pitch / bk.size) if len(bk.lines) > 1 else 1.2}
@@ -1582,6 +1595,46 @@ class PdfDoc:
                     plan["want"] = plan["size"] = size * k
                     break
         return plan
+
+    def _hang(self, over, bk: Block, mark: str, font: str, size: float, rtl: bool,
+              x0: float, x1: float) -> dict | None:
+        """A list number in a column of its own, the text hanging beside it:
+        "1.4.1." then its words, and the lines under them start under the
+        words, not under the number. It keeps the original's depth — how far
+        the number stood in from the margin its reader starts at — measured
+        on the other side when the text changes sides, so a sub-item stays
+        deeper than its item. (Written into the line, the numbers ran down
+        the margin and every level looked the same.)"""
+        boxes = self.boxes.get(bk.page, [])
+        if not boxes:
+            return None
+        mb, tb = bk.marker.box, bk.box
+        page_l, page_r = min(b[0] for b in boxes), max(b[2] for b in boxes)
+        was_rtl = mb[0] >= tb[2] - 1                  # the number stood right of its text
+        depth = page_r - mb[2] if was_rtl else mb[0] - page_l
+        gap = mb[0] - tb[2] if was_rtl else tb[0] - mb[2]
+        if depth < 0 or depth > 0.25 * (page_r - page_l) or gap < 0:
+            depth = 0.0                               # a second column, or not beside it: no depth to keep
+        seen = self.depths.setdefault(bk.page, [])
+        near = [d for d in seen if abs(d - depth) < 0.6 * bk.size]
+        if near:                                      # one level, one column: a scan's few points of wobble
+            depth = near[0]
+        else:
+            seen.append(depth)
+        over.set_font(f"T{font}", bk.style, size)
+        wide = over.get_string_width(mark)
+        hang = max(wide + 0.35 * size, (mb[2] - mb[0]) + gap)
+        level = self.hangs.setdefault((bk.page, round(depth)), [])
+        hang = next((h for h in level if abs(h - hang) < 0.6 * bk.size), None) or level.append(hang) or hang
+        if rtl:
+            end = min(x1, page_r - depth)
+            out = {"x0": x0, "x1": end - hang, "mark_x": end - wide}
+        else:
+            start = max(x0, page_l + depth)
+            out = {"x0": start + hang, "x1": x1, "mark_x": start}
+        if out["x1"] - out["x0"] < 6 * size:          # too narrow to hang in
+            return None
+        return {**out, "mark": mark, "wide": wide}
 
     def _tall(self, over, plan: dict, size: float, tight: float = 1.0) -> float:
         """Height of the block set at `size` (infinite: narrower than a letter).
@@ -1732,6 +1785,10 @@ class PdfDoc:
         # a cell centres its line: lift it so the first line's top is the box's
         top = mb[3] - plan["top"] - (lead - size) / 2 - 0.12 * size
         over.set_font(f"T{plan['font']}", bk.style, size)
+        if plan.get("hung"):
+            h = plan["hung"]
+            over.set_xy(h["mark_x"] - mb[0], top)
+            over.cell(over.get_string_width(h["mark"]) + 1, lead, h["mark"])
         over.set_xy(left, top)
         try:
             over.multi_cell(plan["width"], lead, plan["text"],

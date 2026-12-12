@@ -258,6 +258,19 @@ def start(jid):
     return jsonify({"jobs": [store.get(i) for i in ids]}), 202
 
 
+@blueprint.post("/translate/jobs/<jid>/retry")
+def retry(jid):
+    """Try a failed translation again, with everything as it was."""
+    store = _store()
+    j = store.get(jid)
+    if j is None:
+        return _bad("No such translation.", 404)
+    if not store.retry(jid):
+        return _bad("Only a translation that failed can be tried again.", 409)
+    _worker(store).poke()
+    return jsonify({"job": store.get(jid)}), 202
+
+
 @blueprint.get("/translate/jobs")
 def list_jobs():
     return jsonify({"jobs": _store().list()})

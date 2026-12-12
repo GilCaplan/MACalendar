@@ -493,3 +493,63 @@ def test_a_date_or_a_sum_left_in_english_is_written_in_hebrew():
     for same in ("גברת May הגיעה", "November 1–3, 1973", "ארגון NIS"):     # a name, a range, another NIS
         assert settle(same, en, he) == same
     assert settle("signed on 3 June 2024", he, en) == "signed on 3 June 2024"
+
+
+def test_a_failed_translation_can_be_tried_again_as_it_was(client):
+    """The Try again button: a job that failed (the model went away mid-run)
+    goes back in the queue with its own direction and look, and only a failed
+    one can."""
+    from assistant.features.translate.jobs import JobStore
+    from assistant.features.translate.routes import store_path
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
+    assert _wait(client, jid)["status"] == "done"
+    assert client.post(f"/translate/jobs/{jid}/retry").status_code == 409     # not failed
+    JobStore(store_path()).update(jid, status="failed", error="Translation failed: ConnectionError")
+    r = client.post(f"/translate/jobs/{jid}/retry")
+    assert r.status_code == 202 and r.json["job"]["error"] == ""
+    j = _wait(client, jid)
+    assert (j["status"], j["src"], j["tgt"]) == ("done", "en", "he")
+    assert client.post("/translate/jobs/nope/retry").status_code == 404
+
+
+def test_a_translation_waits_while_the_pause_file_is_there(tmp_path, monkeypatch):
+    """The GPU watchdog's file: between two passages the job waits, says so,
+    and goes on by itself when the file goes. Deleting it ends the wait."""
+    import threading
+    from types import SimpleNamespace
+
+    from assistant.calendar_ui.translate_trail import bar_text
+    from assistant.features.translate import jobs
+    monkeypatch.setattr(jobs, "PAUSE_POLL", 0.02)
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("a.txt", b"hello", "txt")
+    flag = tmp_path / "PAUSED"
+    cfg = SimpleNamespace(translate=SimpleNamespace(pause_file=str(flag)))
+    jobs.hold(store, jid, cfg)                                   # no file: straight on
+    flag.write_text("hot")
+    t = threading.Thread(target=jobs.hold, args=(store, jid, cfg))
+    t.start()
+    for _ in range(200):
+        if jobs.PAUSED in store.get(jid)["notes"]:
+            break
+        time.sleep(0.01)
+    j = store.get(jid)
+    assert t.is_alive() and bar_text(dict(j, status="running")).startswith("Paused")
+    flag.unlink()
+    t.join(2)
+    assert not t.is_alive() and jobs.PAUSED not in store.get(jid)["notes"]
+    flag.write_text("hot")                                        # deleted while it waits
+    ended = []
+
+    def wait():
+        try:
+            jobs.hold(store, jid, cfg)
+        except jobs._Deleted:
+            ended.append("deleted")
+    t = threading.Thread(target=wait)
+    t.start()
+    time.sleep(0.05)
+    store.delete(jid)
+    t.join(2)
+    assert not t.is_alive() and ended == ["deleted"]
+    jobs.hold(store, jid, SimpleNamespace(translate=SimpleNamespace(pause_file="")))   # off: never waits

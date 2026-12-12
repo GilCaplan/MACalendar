@@ -1717,6 +1717,18 @@ second try the moment it answers, an abbreviation's meaning once settled, and a
 scanned page once read (`<store>.scans/`, 30 days); a model call that does not
 get through is asked again after 5, 20 and 60 s, and if the model is still not
 answering the job goes back in the queue (at most three times) instead of failing.
+One that failed anyway has a "Try again" button (`POST /translate/jobs/<id>/retry`):
+the same documents, direction and look, going on from what was kept.
+The layout holds when the translation is longer (2026-12-12): a slide's text box
+shrinks its text to the box it had (`normAutofit`), never grows over the box below
+it; a Word file whose translation runs onto more pages than the original is
+rebuilt a step smaller (to 80% at most) until it has the original's pages, counted
+by LibreOffice, when the size is "match the original"; and a PDF or scan's section
+numbers ("1.4.1.") stand in a column of their own with the text hanging beside them,
+each level as deep as it was, on the other side when the text changes sides.
+While `translate.pause_file` exists (on the PC, the GPU watchdog's `PAUSED`, written
+when the cards run hot or flat out) a running job waits between passages and says
+so on its bar, and goes on by itself.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds

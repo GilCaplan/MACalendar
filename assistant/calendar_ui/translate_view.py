@@ -142,6 +142,9 @@ class TranslateClient:
         return self._call("POST", f"/translate/jobs/{jid}/start", timeout=120,
                           json={"src": src or "auto", "tgt": tgt or "auto", "out": out, "join": join, **look})["jobs"]
 
+    def retry(self, jid):
+        return self._call("POST", f"/translate/jobs/{jid}/retry")["job"]
+
     def delete(self, jid):
         return self._call("DELETE", f"/translate/jobs/{jid}")
 
@@ -716,6 +719,13 @@ class TranslateView(FeaturePanel):
         self.pages_btn.setToolTip("Leave pages out, or add documents, and translate it again. "
                                   "What was translated already is not translated twice.")
         self.pages_btn.clicked.connect(self._reopen)
+        self.retry_btn = QPushButton("Try again")
+        self.retry_btn.setObjectName("translatePrimary")
+        self.retry_btn.setToolTip("Translate it again with the same settings. "
+                                  "What was translated already is not translated twice.")
+        self.retry_btn.clicked.connect(self._retry)
+        self.retry_btn.hide()
+        head.addWidget(self.retry_btn)
         self.save_btn = QPushButton("Save as…")
         self.save_btn.setObjectName("translatePrimary")
         self.save_btn.clicked.connect(self._save)
@@ -1186,6 +1196,16 @@ class TranslateView(FeaturePanel):
             self.reload()
         self._bg(send, then)
 
+    def _retry(self) -> None:
+        jid = self._current
+        self.retry_btn.setEnabled(False)
+
+        def then(_job, err):
+            self.retry_btn.setEnabled(True)
+            self._say(str(err) if err else "Trying again. It goes on from where it stopped.")
+            self.reload()
+        self._bg(lambda: self.client().retry(jid), then)
+
     def _reopen(self) -> None:
         """Back to choosing pages, for a translation that has finished."""
         j = self._jobs.get(self._current)
@@ -1332,6 +1352,8 @@ class TranslateView(FeaturePanel):
         self.save_btn.setEnabled(ready)
         self.delete_btn.setEnabled(True)
         self.pages_btn.setEnabled(j["status"] in ("done", "failed"))
+        self.retry_btn.setVisible(j["status"] == "failed")
+        self.retry_btn.setEnabled(True)
         steps = j.get("steps") or []
         self.steps_label.setVisible(bool(steps))
         if steps:

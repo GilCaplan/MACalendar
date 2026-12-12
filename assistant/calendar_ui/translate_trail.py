@@ -69,6 +69,8 @@ def bar_text(job: dict, now: float | None = None) -> str:
     """What the progress bar says: where it is, and the time left."""
     if job.get("status") == "queued":
         return "Waiting its turn"
+    if any(n.startswith("Paused") for n in job.get("notes") or []):
+        return "Paused: the graphics cards are under strain"
     running = next((s for s in job.get("steps") or [] if s["state"] == "running"), None)
     if running and running["id"] == "translate" and job.get("total"):
         what = f"Translating {job.get('done') or 0:,} of {job['total']:,}"

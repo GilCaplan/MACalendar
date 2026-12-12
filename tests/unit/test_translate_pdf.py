@@ -246,3 +246,40 @@ def test_a_mac_without_liberation_fonts_still_writes(monkeypatch, tmp_path):
     assert pdfmod._font_path("serif", "B") == str(only / "DejaVuSans.ttf")
     res = translate_document(make_pdf(), Pseudo(), src="en", tgt="he")
     assert len(HEBREW.findall("".join(c for c, _ in chars(res.data)))) > 30
+
+
+def test_section_numbers_hang_and_keep_their_depth_when_text_changes_sides():
+    """A procedure's "1.4.1." went into the sentence, flush with the margin,
+    and its levels all looked alike. Now the number stands in a column of its
+    own, as far in from the reading edge as it was (mirrored), and the text
+    hangs beside it."""
+    pdf = fpdf.FPDF(unit="pt", format=(W, H))
+    pdf.set_auto_page_break(False)
+    pdf.add_page()
+    pdf.add_font("S", "", _font_path("sans", ""))
+    pdf.set_font("S", "", 11)
+    rows = [(40, 70, "1.1.", "The office opens at nine on every working day."),
+            (62, 98, "1.1.1.", "Bring the old card and a recent photograph."),
+            (40, 70, "1.2.", "Pay the fee at the front desk before noon.")]
+    for i, (xn, xt, n, text) in enumerate(rows):
+        pdf.set_xy(xn, 60 + 20 * i)
+        pdf.cell(24, 14, n)
+        pdf.set_xy(xt, 60 + 20 * i)
+        pdf.cell(280, 14, text)
+    out = translate_document(bytes(pdf.output()), Pseudo(), src="en", tgt="he").data
+    lines: dict[int, list] = {}
+    for c, box in chars(out):
+        if c.strip():
+            lines.setdefault(round((box[1] + box[3]) / 2 / 4), []).append((c, box))
+    got = []
+    for ln in sorted(lines.values(), key=lambda cs: -cs[0][1][1]):
+        digits = [b for c, b in ln if c.isdigit()]
+        words = [b for c, b in ln if HEBREW.match(c)]
+        if digits and words:
+            got.append((max(b[2] for b in digits), min(b[0] for b in digits), max(b[2] for b in words)))
+    assert len(got) == 3, got
+    (r1, l1, t1), (r2, l2, t2), (r3, l3, t3) = got
+    assert abs(r1 - r3) < 1.5                          # one level, one column
+    assert 12 < r1 - r2 < 32                           # the sub-item stays ~22pt deeper
+    for r, left, t in got:                             # the words hang beside the number
+        assert t < left - 2

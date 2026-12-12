@@ -8,6 +8,7 @@ nothing wrong goes back into the document silently.
 """
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -41,13 +42,49 @@ class Result:
     trails: list[dict] = field(default_factory=list)   # per unique segment, beside `pairs`: how it got its translation
 
 
+FLOWING = ("docx",)               # text that flows onto the next page as it grows
+SMALLER = (0.95, 0.9, 0.85, 0.8)  # the steps tried, never below 80%
+
+
+def _keep_pages(data: bytes, out: bytes, fmt: str, pages: Callable[[bytes, str], int],
+                again: Callable[[float], bytes]) -> tuple[bytes, str]:
+    """A translation is often longer than its source, and in a flowing document
+    that pushes text onto a page the original did not have. Count the pages of
+    both (rendered, not estimated) and, while the translation has more, rebuild
+    it a step smaller. Only when the size is "match the original": a size the
+    user chose is theirs. A page count that cannot be made leaves it as it was."""
+    try:
+        want, got = pages(data, fmt), pages(out, fmt)
+        if got <= want:
+            return out, ""
+        for k in SMALLER:
+            tried = again(k)
+            got = pages(tried, fmt)
+            out = tried
+            if got <= want:
+                return out, (f"set {round((1 - k) * 100)}% smaller to keep it on "
+                             f"{plural(want, 'page')}, like the original")
+        return out, (f"set 20% smaller, and still {plural(got, 'page')} "
+                     f"where the original has {want}")
+    except Exception:                                   # a measure, never a reason to fail
+        return out, ""
+
+
+def _fresh(doc, data: bytes, fmt: str):
+    """The document opened again: a rebuild writes into the one it was given."""
+    again = open_document(fmt, data)
+    again.eye = getattr(doc, "eye", None)
+    return again
+
+
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
                        batch: int = 12, progress: Callable[[int, int], None] | None = None,
                        overrides: dict[str, str] | None = None, fmt: str | None = None,
                        style: Style = ORIGINAL, among: tuple[str, ...] = languages.DEFAULT,
                        reading: Callable[[int, int], None] | None = None,
                        lists: Lists | None = None, meant: dict[str, str] | None = None,
-                       steps: Callable[[list[dict]], None] | None = None) -> Result:
+                       steps: Callable[[list[dict]], None] | None = None,
+                       pages: Callable[[bytes, str], int] | None = None) -> Result:
     """`overrides` maps a source segment to the translation the USER wrote for
     it: used as is, never sent to the model, never second-guessed by a check. `style`
     is how the result looks: the fonts and the text size. `among` are the
@@ -205,7 +242,12 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     doc.eye = getattr(translator, "eye", None)
     log.start("rebuild", fmt.upper())
     out = doc.rebuild([done[s] for s in segs], tgt, style, src)
-    log.done("rebuild", fmt.upper())
+    smaller = ""
+    if pages and fmt in FLOWING and style.size == 1:
+        out, smaller = _keep_pages(data, out, fmt, pages,
+                                   lambda k: _fresh(doc, data, fmt).rebuild(
+                                       [done[s] for s in segs], tgt, dataclasses.replace(style, size=k), src))
+    log.done("rebuild", fmt.upper() + (f", {smaller}" if smaller else ""))
     if hasattr(doc, "verify"):
         log.start("verify")
         notes = doc.verify(out, tgt)
@@ -213,6 +255,8 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     else:
         notes = []
         log.skip("verify", f"no check for {fmt.upper()}")
+    if smaller:
+        notes.append(smaller)
     if both:
         notes.insert(0, f"much of this was already in {languages.name(tgt)} and was left as it is; "
                         f"to translate it into {languages.name(src)}, choose that direction")

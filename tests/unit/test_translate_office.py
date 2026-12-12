@@ -98,8 +98,9 @@ def test_pptx_to_hebrew_mirrors_alignment_and_keeps_boxes():
     assert "3" in box.text_frame.paragraphs[0].text
     assert box.text_frame.paragraphs[1].runs[0].hyperlink.address == "https://example.org/report"
     a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
-    assert box.text_frame._txBody.bodyPr.find(a + "spAutoFit") is not None      # grows itself: left alone
-    assert box.text_frame._txBody.bodyPr.find(a + "normAutofit") is None
+    grows = box.text_frame._txBody.bodyPr                       # grew itself: growing down overlaps
+    assert grows.find(a + "spAutoFit") is None                  # the box below, so it shrinks instead
+    assert 50000 <= int(grows.find(a + "normAutofit").get("fontScale")) < 100000
     title = prs.slides[0].shapes.title.text_frame._txBody.bodyPr                # a fixed box: asked to shrink
     fit = title.find(a + "normAutofit")
     assert fit is not None and 50000 <= int(fit.get("fontScale")) < 100000
@@ -256,3 +257,37 @@ def test_powerpoint_and_excel_get_the_fonts():
     sheet = translate_document(make_xlsx(), Pseudo(), src="en", tgt="he", style=Style.chosen(size=1.5))
     wb = openpyxl.load_workbook(io.BytesIO(sheet.data))
     assert wb.active["A1"].font.name == "David" and wb.active["A1"].font.sz == 16.5
+
+
+def test_a_word_translation_that_grows_a_page_is_set_smaller_until_it_fits():
+    """he→en ran a one-page worksheet onto two: the pages are COUNTED (here a
+    stand-in; LibreOffice in the app) and it is rebuilt a step smaller until
+    it has the original's pages, never below 80%."""
+    from assistant.features.translate.chain import _keep_pages
+    tried = []
+
+    def again(k):
+        tried.append(k)
+        return f"k={k}".encode()
+    count = {b"src": 1, b"out": 2, b"k=0.95": 2, b"k=0.9": 1}
+    out, note = _keep_pages(b"src", b"out", "docx", lambda b, ext: count[b], again)
+    assert (out, tried) == (b"k=0.9", [0.95, 0.9]) and "10% smaller" in note and "1 page" in note
+    # already fits: nothing rebuilt; can't be counted: left as it was, no note
+    assert _keep_pages(b"src", b"src", "docx", lambda b, ext: 1, again) == (b"src", "")
+    assert _keep_pages(b"src", b"out", "docx", lambda b, ext: 1 / 0, again) == (b"out", "")
+    # still too long at 80%: the smallest is kept and the note says so
+    out, note = _keep_pages(b"src", b"out", "docx", lambda b, ext: 1 if b == b"src" else 3, again)
+    assert out == b"k=0.8" and "still 3 pages" in note
+
+
+def test_a_size_the_user_chose_is_never_changed_to_keep_pages():
+    from assistant.features.translate.style import Style
+    from tests.unit.test_translate_core import SAMPLE, make_docx
+    seen = []
+    pages = lambda b, ext: seen.append(ext) or 1                      # noqa: E731
+    translate_document(make_docx(SAMPLE), Pseudo(), src="en", tgt="he",
+                       style=Style.chosen(size=1.25), pages=pages)
+    assert seen == []
+    res = translate_document(make_docx(SAMPLE), Pseudo(), src="en", tgt="he",
+                             style=Style.chosen(), pages=pages)
+    assert seen == ["docx", "docx"] and res.data[:2] == b"PK"

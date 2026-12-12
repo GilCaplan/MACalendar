@@ -218,6 +218,14 @@ class JobStore:
                 shutil.rmtree(folder, ignore_errors=True)
         return bool(n)
 
+    def retry(self, jid: str) -> bool:
+        """A failed job back in the queue as it was: same documents, direction and
+        look. What it translated before is in the cache, so it goes on from there."""
+        with self._lock, self._db() as db:
+            n = db.execute("UPDATE jobs SET status='queued', error='', attempts=0, updated=?"
+                           " WHERE id=? AND status='failed'", (time.time(), jid)).rowcount
+        return bool(n)
+
     def next_queued(self, kind: str = "file") -> str | None:
         with self._db() as db:
             r = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running') AND kind=?"
@@ -355,6 +363,17 @@ def preview_pdf(store: JobStore, jid: str, side: str, soffice: str = "soffice") 
     return cached
 
 
+def page_count(pdf: bytes) -> int:
+    import pypdfium2 as pdfium
+
+    from assistant.features.translate.formats.pdf import PDFIUM_LOCK
+    with PDFIUM_LOCK:
+        doc = pdfium.PdfDocument(pdf)
+        n = len(doc)
+        doc.close()
+    return n
+
+
 def render_page(pdf_path: pathlib.Path, page: int, width: int = 900) -> tuple[bytes, int]:
     """(PNG of one page, number of pages)."""
     import io
@@ -414,6 +433,28 @@ def _unreachable() -> tuple[type, ...]:
     return (requests.ConnectionError, requests.Timeout)
 
 
+PAUSED = "Paused: the graphics cards are under strain. It goes on by itself when they calm down"
+PAUSE_POLL = 5.0
+
+
+def hold(store: JobStore, jid: str, cfg) -> None:
+    """Wait, between two passages, while the pause file exists. Its note is up
+    while it waits and gone after; deleting the job ends the wait."""
+    path = getattr(cfg.translate, "pause_file", "") or ""
+    flag = pathlib.Path(path).expanduser() if path else None
+    if flag is None or not flag.exists():
+        return
+    was = (store.get(jid) or {}).get("notes") or []
+    store.update(jid, notes=[PAUSED, *[n for n in was if n != PAUSED]])
+    logger.info("translate %s: paused while %s exists", jid, flag)
+    while flag.exists():
+        if store.get(jid) is None:
+            raise _Deleted
+        time.sleep(PAUSE_POLL)
+    now = (store.get(jid) or {}).get("notes") or []
+    store.update(jid, notes=[n for n in now if n != PAUSED])
+
+
 def run_job(store: JobStore, jid: str, translator, cfg) -> None:
     from assistant.features.translate.chain import TranslateError, translate_document
     j = store.get(jid)
@@ -428,11 +469,13 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         # a long document can live through any number of restarts.
         more = {"attempts": 0} if done > before else {}
         store.update(jid, done=done, total=total, **more)
+        hold(store, jid, cfg)
 
     def reading(page: int, of: int) -> None:
         if store.get(jid) is None:
             raise _Deleted
         store.update(jid, notes=[f"Reading the scan: page {page} of {of}"])
+        hold(store, jid, cfg)
 
     attempts = (j.get("attempts") or 0) + 1
     if attempts > MAX_ATTEMPTS:
@@ -454,7 +497,8 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
             batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style.load(json.dumps(j["style"])),
             among=languages.active(cfg), fmt=fmt, progress=progress,
-            reading=reading, meant=j["meant"], steps=steps)
+            reading=reading, meant=j["meant"], steps=steps,
+            pages=lambda b, ext: page_count(convert(b, ext, "pdf", soffice)) if shutil.which(soffice) else 0)
         if not res.unique:
             # handing the same pages back as "done" said a scan had been translated
             why = next((m.group(1) for n in res.notes if (m := re.search(r"a scan, not translated \((.+)\)", n))), "")
