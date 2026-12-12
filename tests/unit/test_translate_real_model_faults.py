@@ -371,3 +371,59 @@ def test_text_that_grows_stops_at_what_stands_under_it_and_beside_it():
             across = min(a[2], b[2]) - max(a[0], b[0])
             down = min(a[1], b[1]) - max(a[3], b[3])
             assert across <= 3 or down <= 4, (a, b)
+
+
+def test_ordinary_words_left_in_english_are_caught_and_names_are_not():
+    """A loan contract came back with "Loan Date" and "Credit Act" inside its
+    Hebrew: capitalised, so the lower-case check passed them as names."""
+    if not checks._ordinary():
+        pytest.skip("no system word list (CI installs wamerican)")
+    caught = ['1.8. "Loan Date" פירושו התאריך שבו סכום ההלוואה מועבר.',
+              "הלווה לא יהיה זכאי לפי Credit Act החל.",
+              "ראו Standard Deduction בטופס."]
+    for t in caught:
+        assert checks.left_untranslated(t, "he"), t
+        assert "untranslated" in checks.problems("x " * 20, t, "he", "en")
+    kept = ["דירה 12 בבניין Velmont Tower 3.", "מתוך Project Gutenberg.", "הערת אזהרה (caveat) נרשמה.",
+            "לווה: dana.orvik@example.org", "שם: Tamsin Orvik", "המודל Transformer-XL", "ראו www.example.org/Loan"]
+    for t in kept:
+        assert not checks.left_untranslated(t, "he"), t
+    assert checks.left_untranslated("The Loan Date is set.", "en") == []          # English into English
+    assert "untranslated" in checks.SOFT
+
+
+def test_a_soft_problem_earns_one_retry_and_is_never_reported():
+    from assistant.features.translate.chain import translate_document
+    if not checks._ordinary():
+        pytest.skip("no system word list (CI installs wamerican)")
+
+    class Stubborn:
+        name = "stubborn"
+
+        def __init__(self, fixes):
+            self.fixes, self.asked = fixes, []
+
+        def translate(self, batch, src, tgt, notes=None):
+            self.asked.append(list(notes or [None] * len(batch)))
+            again = notes and any(notes)
+            return ["התשלום לפי חוק האשראי." if again and self.fixes else "התשלום לפי Credit Act."
+                    for _ in batch]
+    for fixes in (True, False):
+        t = Stubborn(fixes)
+        res = translate_document(b"The payment follows the Credit Act.", t, src="en", tgt="he", fmt="txt")
+        assert any(n == ["untranslated"] for n in t.asked)              # told, once
+        assert res.flagged == []                                       # never a mark for you to read
+        assert ("Credit Act" in res.ordered[0]) is not fixes
+
+
+def test_the_model_is_told_what_stays_and_the_names_choice_keys_the_cache(tmp_path):
+    from assistant.features.translate.translators import Cached, Pseudo, name_rule
+    keep, target = name_rule("keep", "Hebrew"), name_rule("target", "Hebrew")
+    assert "defined term in quotes" in keep and "title of a law" in keep and "names of people" in keep
+    assert "in Hebrew letters" in target and "in Hebrew letters" not in keep
+    c = Cached(Pseudo(), tmp_path / "c.db")
+    k = c.key("The Credit Act", "en", "he")
+    c.use_names("target")
+    assert c.key("The Credit Act", "en", "he") != k
+    c.use_names("keep")
+    assert c.key("The Credit Act", "en", "he") == k                 # the default adds nothing to the key

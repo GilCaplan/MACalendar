@@ -739,6 +739,7 @@ class TranslateConfig(BaseModel):
     # between scan pages): a GPU watchdog writes it when the cards are under
     # strain. Empty: never waits.
     pause_file: str = ""
+    names: Literal["keep", "target"] = "keep"   # names as written, or in the translation's letters
 
 
 class AppConfig(BaseModel):

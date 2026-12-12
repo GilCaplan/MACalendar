@@ -191,6 +191,7 @@ translate:
   fonts: {}                # per language, e.g. {he: frank, en: arial}; "original" keeps the document's
   size: 1.0                # text size; 1.0 looks as big as the original
   signatures: keep         # handwritten signatures in the translation: keep | remove
+  names: keep              # people, companies, brands, products: keep (as written) | target (its letters)
   pause_file: ""           # while this file exists, a running translation waits between
                            # passages (a GPU watchdog's "paused" file); empty: never waits
 
