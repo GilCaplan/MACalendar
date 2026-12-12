@@ -35,6 +35,7 @@ import zipfile
 from lxml import etree
 
 from assistant.features.translate import languages
+from assistant.features.translate.formats import charts
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, look_key, place, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
@@ -96,6 +97,8 @@ class DocxDoc:
                 self.parts[name] = root
                 for p in root.iter(w("p")):
                     self._take(p)
+        self.charts = charts.Words(self.zin, "word/")    # a chart's titles and labels, after the text
+        self.segments += self.charts.segments
 
     # ---------------------------------------------------------------- extract
 
@@ -150,7 +153,9 @@ class DocxDoc:
 
     def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
                 src: str | None = None) -> bytes:
-        assert len(translations) == len(self.paras)
+        assert len(translations) == len(self.paras) + len(self.charts.bits)
+        self.charts.put(translations[len(self.paras):], languages.get(tgt).tag)
+        translations = translations[:len(self.paras)]
         for (p, flat), marked in zip(self.paras, translations):
             for child in list(p):
                 if etree.QName(child).localname != "pPr":
@@ -172,7 +177,7 @@ class DocxDoc:
                     p.append(self._run(it[1], it[2], tgt))
             self._direction(p, tgt)
         looks.word(self.zin, self.parts, style, src or languages.source_of(self.segments, tgt), tgt, RPR_ORDER)
-        return write_zip(self.zin, self.parts)
+        return write_zip(self.zin, {**self.parts, **self.charts.parts})
 
     @staticmethod
     def _run(text: str, rpr, tgt: str):

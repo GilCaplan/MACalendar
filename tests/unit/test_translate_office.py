@@ -4,6 +4,7 @@ The fixtures are built here with python-pptx / openpyxl from invented text."""
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import subprocess
 
@@ -310,3 +311,76 @@ def test_a_box_hanging_off_the_slide_is_never_aligned_to_the_side_cut_off():
     got = pptx.Presentation(io.BytesIO(res.data)).slides[0].shapes
     algn = [sh.text_frame.paragraphs[0]._p.pPr.get("algn") for sh in got]
     assert algn == ["l", "r"]                     # runs off the right: stays left; the other mirrors
+
+
+def _chart_deck() -> bytes:
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    prs = pptx.Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[5])
+    s.shapes.title.text = "Visits by season"
+    data = CategoryChartData()
+    data.categories = ["Spring", "Summer", "Winter"]
+    data.add_series("Morning visits", (5, 7, 3))
+    chart = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *BOX, data).chart
+    chart.has_title = True
+    chart.chart_title.text_frame.text = "Visits in hundreds"
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+def _chart_words(data: bytes, part: str) -> set[str]:
+    import zipfile
+    xml = zipfile.ZipFile(io.BytesIO(data)).read(part).decode()
+    return set(re.findall(r"<(?:a:t|c:v)>([^<]*)</", xml))
+
+
+def test_a_charts_category_labels_and_series_names_are_translated():
+    """The title was translated and "Spring", "Summer", "Morning visits" stayed
+    English under it: they are cached values, not paragraphs."""
+    src = _chart_deck()
+    out = translate_document(src, Pseudo(), src="en", tgt="he").data
+    words = _chart_words(out, "ppt/charts/chart1.xml")
+    assert not any(re.search("[A-Za-z]", w) for w in words), words
+    assert {"5", "7", "3"} <= words                      # the numbers stay as they are
+    back = translate_document(src, Identity(), src="en", tgt="he").data
+    assert {"Spring", "Morning visits", "Visits in hundreds"} <= _chart_words(back, "ppt/charts/chart1.xml")
+
+
+def test_a_chart_in_a_word_file_is_translated_too():
+    """Word's reader knew only its own paragraphs: a chart's title and labels
+    were left as they were."""
+    import zipfile
+
+    from tests.unit.test_translate_core import make_docx, r
+    deck = zipfile.ZipFile(io.BytesIO(_chart_deck()))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(make_docx("<w:p>" + r("The chart below shows the visits.") + "</w:p>"))) as z, \
+            zipfile.ZipFile(buf, "w") as out:
+        for info in z.infolist():
+            out.writestr(info, z.read(info))
+        out.writestr("word/charts/chart1.xml", deck.read("ppt/charts/chart1.xml"))
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data
+    words = _chart_words(res, "word/charts/chart1.xml")
+    assert words and not any(re.search("[A-Za-z]", w) for w in words), words
+    assert 'lang="he-IL"' in zipfile.ZipFile(io.BytesIO(res)).read("word/charts/chart1.xml").decode()
+
+
+def test_an_excel_charts_title_is_translated():
+    """Its labels come from the cells, which were translated; its title is
+    the chart's own and stayed English."""
+    from openpyxl.chart import BarChart, Reference
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for row in (["Season", "Morning visits"], ["Spring", 5], ["Summer", 7]):
+        ws.append(row)
+    chart = BarChart()
+    chart.title = "Visits in hundreds"
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=3), titles_from_data=True)
+    ws.add_chart(chart, "D2")
+    buf = io.BytesIO()
+    wb.save(buf)
+    out = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data
+    words = _chart_words(out, "xl/charts/chart1.xml")
+    assert words and not any(re.search("[A-Za-z]", w) for w in words), words
