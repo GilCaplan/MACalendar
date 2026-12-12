@@ -291,3 +291,22 @@ def test_a_size_the_user_chose_is_never_changed_to_keep_pages():
     res = translate_document(make_docx(SAMPLE), Pseudo(), src="en", tgt="he",
                              style=Style.chosen(), pages=pages)
     assert seen == ["docx", "docx"] and res.data[:2] == b"PK"
+
+
+def test_a_box_hanging_off_the_slide_is_never_aligned_to_the_side_cut_off():
+    """A banner drawn half past the slide's left edge showed its right-aligned
+    Hebrew; mirrored, the English started off the slide and was cut."""
+    from pptx.enum.text import PP_ALIGN
+    prs = pptx.Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    off = slide.shapes.add_textbox(prs.slide_width - Inches(1), Inches(1), Inches(3), Inches(1))
+    on = slide.shapes.add_textbox(Inches(1), Inches(3), Inches(3), Inches(1))
+    for box in (off, on):
+        box.text_frame.text = "The office opens at nine every morning."
+        box.text_frame.paragraphs[0].alignment = PP_ALIGN.LEFT
+    buf = io.BytesIO()
+    prs.save(buf)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he")
+    got = pptx.Presentation(io.BytesIO(res.data)).slides[0].shapes
+    algn = [sh.text_frame.paragraphs[0]._p.pPr.get("algn") for sh in got]
+    assert algn == ["l", "r"]                     # runs off the right: stays left; the other mirrors
