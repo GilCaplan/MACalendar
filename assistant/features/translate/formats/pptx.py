@@ -32,6 +32,7 @@ import zipfile
 from lxml import etree
 
 from assistant.features.translate import languages, markup
+from assistant.features.translate.formats import charts
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, place, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
@@ -69,6 +70,7 @@ class PptxDoc:
         self.zin = zipfile.ZipFile(io.BytesIO(data))
         self.parts: dict[str, object] = {}
         self.paras: list = []                    # (a:p, Flat)
+        self.labels: list = []                   # a chart's cached category / series names (c:v)
         self.segments: list[str] = []
         self._roots: dict[str, object] = {}      # any part read, for inheritance lookups
         self._algn: dict = {}                    # a:p -> the alignment it inherits
@@ -84,6 +86,9 @@ class PptxDoc:
                     if design and _in_placeholder(p):
                         continue
                     self._take(p, name)
+                if charts.PARTS.match(name):
+                    self.labels.extend(charts.labels(root))
+        self.segments += [v.text for v in self.labels]   # after the paragraphs, so their places hold
 
     # ------------------------------------------------------------ inheritance
     def _root(self, name: str):
@@ -183,7 +188,10 @@ class PptxDoc:
 
     def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
                 src: str | None = None) -> bytes:
-        assert len(translations) == len(self.paras)
+        assert len(translations) == len(self.paras) + len(self.labels)
+        translations, named = translations[:len(self.paras)], translations[len(self.paras):]
+        for v, text in zip(self.labels, named):
+            v.text = markup.plain(text)
         grown: dict[object, list[int]] = {}           # bodyPr -> [source chars, target chars]
         for (p, flat), marked in zip(self.paras, translations):
             end = p.find(a("endParaRPr"))

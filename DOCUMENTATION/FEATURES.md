@@ -1742,10 +1742,14 @@ the surest kept), so a word printed with a gap or misread as a number is transla
 instead of showing through; a list number beside it keeps its first reading. Two full,
 edge-to-edge lines of a scanned paragraph stay one paragraph, measured baseline to
 baseline (a scan's word boxes stop at the x-height).
+Charts are translated whole (2026-12-13): besides their titles, a chart's category
+labels and series names (the cached values it is drawn with) in PowerPoint and Word,
+and an Excel chart's own title; numbers stay, and the workbook behind a chart keeps
+its original cells.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
-are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `scan`, `text`,
+are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `scan`, `text`, `charts`,
 shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (job store + background worker; its own per-user
 `translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC

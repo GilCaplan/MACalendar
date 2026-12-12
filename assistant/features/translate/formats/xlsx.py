@@ -19,6 +19,8 @@ import zipfile
 
 from lxml import etree
 
+from assistant.features.translate import languages
+from assistant.features.translate.formats import charts
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
@@ -50,6 +52,8 @@ class XlsxDoc:
                     found = True
             if found:
                 self.parts[name] = root
+        self.charts = charts.Words(self.zin, "xl/")       # a chart's title, and its cache of the cells
+        self.segments += self.charts.segments
 
     def _take(self, holder) -> bool:
         items = []
@@ -69,7 +73,9 @@ class XlsxDoc:
 
     def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
                 src: str | None = None) -> bytes:
-        assert len(translations) == len(self.items)
+        assert len(translations) == len(self.items) + len(self.charts.bits)
+        self.charts.put(translations[len(self.items):], languages.get(tgt).tag)
+        translations = translations[:len(self.items)]
         for (holder, flat), marked in zip(self.items, translations):
             keep = [c for c in holder if etree.QName(c).localname in ("rPh", "phoneticPr")]
             for c in list(holder):
@@ -91,7 +97,7 @@ class XlsxDoc:
                 holder.append(c)
         self._rename_table_columns(translations)
         looks.excel(self.zin, self.parts, style, tgt)
-        return write_zip(self.zin, self.parts)
+        return write_zip(self.zin, {**self.parts, **self.charts.parts})
 
     def _rename_table_columns(self, translations: list[str]) -> None:
         """A table's column NAME must equal its header cell's text, or Excel
