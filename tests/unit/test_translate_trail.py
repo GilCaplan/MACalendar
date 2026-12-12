@@ -107,3 +107,117 @@ def test_the_strip_shows_every_step_and_the_trail_names_the_problem_in_words():
     assert "a number changed or went missing" in out and "second try was better" in out
     assert "dir='rtl'" in out                                       # the Hebrew lines run right to left
     assert "before the tab kept a history" in trail_html({**seg, "trail": {}}, "en", "he", COLORS)
+
+
+# ---------------------------------------------------------------- checkpoints
+class _Cfg:
+    class translate:
+        languages = ["en", "he"]
+        soffice = "soffice"
+        batch = 1
+
+
+class _Answer:
+    def __init__(self, code=200):
+        self.status_code = code
+
+    def raise_for_status(self):
+        import requests
+        if self.status_code >= 400:
+            e = requests.HTTPError(str(self.status_code))
+            e.response = self
+            raise e
+
+
+def test_a_model_call_that_does_not_get_through_is_asked_again(monkeypatch):
+    import pytest
+    import requests
+
+    from assistant import model_protocol
+    from assistant.features.translate import translators
+    seen = []
+
+    def post(path, payload, timeout, url):
+        seen.append(1)
+        if len(seen) < 3:
+            raise requests.ConnectionError("the server is restarting")
+        return _Answer()
+    monkeypatch.setattr(model_protocol, "route_post", post)
+    assert translators.post_with_retries({}, 1, None, waits=(0, 0, 0)).status_code == 200 and len(seen) == 3
+    seen.clear()
+    monkeypatch.setattr(model_protocol, "route_post", lambda *a: (seen.append(1), _Answer(400))[1])
+    with pytest.raises(requests.HTTPError):                     # the request's own fault: not again
+        translators.post_with_retries({}, 1, None, waits=(0, 0, 0))
+    assert len(seen) == 1
+    seen.clear()
+    monkeypatch.setattr(model_protocol, "route_post", lambda *a: (seen.append(1), _Answer(503))[1])
+    with pytest.raises(requests.HTTPError):                     # every wait spent: it goes up
+        translators.post_with_retries({}, 1, None, waits=(0, 0))
+    assert len(seen) == 3
+
+
+def test_a_second_try_is_kept_at_once_and_never_answered_with_the_first(tmp_path):
+    from assistant.features.translate.translators import Cached
+
+    class Counting(Pseudo):
+        name = "counting"
+        asked = 0
+
+        def translate(self, batch, src, tgt, notes=None):
+            Counting.asked += len(batch)
+            return [("again " if notes and notes[0] else "") + t for t in super().translate(batch, src, tgt, notes)]
+    c = Cached(Counting(), tmp_path / "c.db")
+    first = c.translate(["Hello there"], "en", "he")
+    again = c.translate(["Hello there"], "en", "he", ["numbers"])
+    assert again != first and again[0].startswith("again") and Counting.asked == 2
+    c2 = Cached(Counting(), tmp_path / "c.db")                  # after a restart
+    assert c2.translate(["Hello there"], "en", "he", ["numbers"]) == again and Counting.asked == 2
+    assert "Hello there" in c2.remembered
+
+
+def test_a_job_whose_model_stops_answering_goes_back_in_the_queue(tmp_path, monkeypatch):
+    import requests
+
+    from assistant.features.translate import jobs
+    monkeypatch.setattr(jobs, "RESUME_WAIT", 0)
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("x.txt", b"hello there friend", "txt")
+
+    class Down(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            raise requests.ConnectionError("refused")
+    jobs.run_job(store, jid, Down(), _Cfg)
+    j = store.get(jid)
+    assert j["status"] == "queued" and "will go on from where it stopped" in j["notes"][0]
+    for _ in range(jobs.MAX_ATTEMPTS):
+        jobs.run_job(store, jid, Down(), _Cfg)
+    assert store.get(jid)["status"] == "failed"                 # not for ever
+    store.update(jid, status="queued", attempts=0)
+    jobs.run_job(store, jid, Pseudo(), _Cfg)
+    assert store.get(jid)["status"] == "done"
+
+
+def test_a_job_that_resumes_says_what_was_already_done(tmp_path):
+    from assistant.features.translate.translators import Cached
+    doc = "First line of the letter here.\n\nSecond line of the letter here.".encode()
+    translate_document(doc, Cached(Pseudo(), tmp_path / "c.db"), src="en", tgt="he", fmt="txt")
+    r = translate_document(doc, Cached(Pseudo(), tmp_path / "c.db"), src="en", tgt="he", fmt="txt")
+    assert "2 already done before (saved)" in {s["id"]: s for s in r.steps}["translate"]["detail"]
+    assert all(t.get("remembered") for t in r.trails)
+
+
+def test_a_scan_page_read_once_is_not_read_again_after_a_restart(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from assistant.features.translate.formats import scan
+    reads = []
+    monkeypatch.setattr(scan, "_look", lambda key, held, *a: (reads.append(key), {"page": key})[1])
+    monkeypatch.setattr(scan, "DISK", None)
+    scan.keep_on_disk(tmp_path / "scans")
+    pil = Image.new("L", (20, 20), 255)
+    first = scan.look(pil, 1.0, 10, 10, ("eng",))
+    assert scan.look(pil, 1.0, 10, 10, ("eng",)) == first and len(reads) == 1      # from the disk
+    assert len(list((tmp_path / "scans").glob("*.page"))) == 1
+    scan.look(pil, 1.0, 10, 10, ("heb",))                       # read as another language: read again
+    assert len(reads) == 2
+    monkeypatch.setattr(scan, "DISK", None)

@@ -44,6 +44,7 @@ STATUSES = ("draft", "queued", "running", "done", "failed")
 JOB_ID = re.compile(r"^[0-9a-f]{12}$")
 KEEP_TEXTS = 20
 MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for ever
+RESUME_WAIT = 30        # seconds before a job whose model stopped answering is taken up again
 _UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?, done=?, total=?,"
                " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?, parts=?, terms=?, steps=?"
                " WHERE id=?")
@@ -408,6 +409,11 @@ class _Deleted(Exception):
     """The job was deleted while it ran: stop, there is nobody to finish it for."""
 
 
+def _unreachable() -> tuple[type, ...]:
+    import requests
+    return (requests.ConnectionError, requests.Timeout)
+
+
 def run_job(store: JobStore, jid: str, translator, cfg) -> None:
     from assistant.features.translate.chain import TranslateError, translate_document
     j = store.get(jid)
@@ -481,6 +487,12 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         return
     except (JobError, TranslateError) as e:
         store.update(jid, status="failed", error=str(e), attempts=0)
+    except _unreachable() as e:
+        # the model stopped answering even after its own retries: back in the
+        # queue, to resume from the saved answers; `attempts` caps it
+        store.update(jid, status="queued", error="", notes=[
+            f"The translator was not answering ({type(e).__name__}); it will go on from where it stopped"])
+        time.sleep(RESUME_WAIT)
     except Exception as e:                               # noqa: BLE001 — a job never kills the worker
         store.update(jid, status="failed", attempts=0,
                      error=f"Translation failed: {type(e).__name__}: {e}"[:400])
@@ -498,6 +510,8 @@ class Worker:
 
     def __init__(self, store: JobStore, translator_factory, cfg):
         self.store, self.factory, self.cfg = store, translator_factory, cfg
+        from assistant.features.translate.formats import scan
+        scan.keep_on_disk(store.path.with_suffix(".scans"))     # a restart does not read a scan again
         self.lanes = {}
         for kind in ("file", "text"):
             wake = threading.Event()

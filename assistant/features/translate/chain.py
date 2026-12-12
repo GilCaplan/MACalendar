@@ -145,12 +145,14 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             done[s] = t
         if progress:
             progress(min(b + batch, len(todo)), len(todo))
+    remembered = getattr(translator, "remembered", set())
+    saved = sum(bool(letter[s][1]) and letter[s][1] in remembered for s in todo)
     if todo:
         log.done("translate", plural(len(todo), "passage") + (
+            f", {saved:,} already done before (saved)" if saved else "") + (
             f", {len(said):,} with a date or sum set right by code" if said else ""))
     else:
         log.skip("translate", "nothing to translate")
-    remembered = getattr(translator, "remembered", set())
     for s in todo:
         trail[s]["first"] = markup.plain(done[s])
         if s in said:

@@ -1711,7 +1711,12 @@ own pace: passages translated, or scanned pages read), and clicking a sentence
 shows its trail beside the list: what the translator was told, its first
 answer, each check in words, the second try and whether it was used, any date
 or sum set right by code, and what went into the file. The fonts are one menu
-with a section per language offered, the language being translated into first.
+with a section per language offered, the language being translated into first. A job that stops part-way
+goes on from where it was (2026-12-12): each passage is kept as it comes back, a
+second try the moment it answers, an abbreviation's meaning once settled, and a
+scanned page once read (`<store>.scans/`, 30 days); a model call that does not
+get through is asked again after 5, 20 and 60 s, and if the model is still not
+answering the job goes back in the queue (at most three times) instead of failing.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds

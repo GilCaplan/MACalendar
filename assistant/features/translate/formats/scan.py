@@ -11,8 +11,12 @@ from __future__ import annotations
 import functools
 import hashlib
 import io
+import os
+import pathlib
+import pickle
 import re
 import statistics
+import time
 from dataclasses import dataclass
 
 from assistant.features.translate import languages, ocr
@@ -21,6 +25,26 @@ DPI = 300
 MOST = 5000          # pixels on the long side: a poster is not read at 300 dpi
 SURE = 60            # a line read with less confidence than this is left as it is
 WORD_SURE = 35
+KEEP_DAYS = 30       # a page read is kept on disk this long, then read again if asked
+READING = 1          # raise when how a page is read changes: pages kept on disk are read again
+
+# Where pages already read are kept, so a job that stopped (a restart, a crash)
+# does not read its scan again. Set by the job worker to a folder beside its
+# store; None (tests, scripts) keeps them in memory only.
+DISK: pathlib.Path | None = None
+
+
+def keep_on_disk(folder: pathlib.Path | None) -> None:
+    """Pages read go to `folder` too; old ones are cleared out."""
+    global DISK
+    DISK = folder
+    if folder is None:
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    old = time.time() - KEEP_DAYS * 86400
+    for f in folder.glob("*.page"):
+        if f.stat().st_mtime < old:
+            f.unlink(missing_ok=True)
 
 
 @dataclass
@@ -77,7 +101,25 @@ def look(pil, scale: float, w: float, h: float, langs: tuple[str, ...]) -> Scan:
     """Read one page. What was read is kept, so the same page asked for again
     (a new font, a corrected sentence) is not read again."""
     key = hashlib.sha256(pil.tobytes()).hexdigest()
-    return _look(key, _Held(pil), scale, w, h, langs)
+    disk = None
+    if DISK is not None:
+        # a new reading file (another language, a better model) reads the page again
+        files = tuple(os.path.getmtime(f) if os.path.exists(f) else 0
+                      for f in (os.path.join(ocr.data_dir(), f"{c}.traineddata") for c in langs))
+        disk = DISK / (hashlib.sha256(repr((READING, key, scale, w, h, langs, files)).encode()).hexdigest() + ".page")
+    if disk is not None and disk.exists():
+        try:
+            with open(disk, "rb") as f:
+                return pickle.load(f)      # our own file, written below, in the user's own folder
+        except Exception:                  # noqa: BLE001 — a torn file is read again
+            disk.unlink(missing_ok=True)
+    scan = _look(key, _Held(pil), scale, w, h, langs)
+    if disk is not None:
+        part = disk.with_suffix(f".{os.getpid()}.part")
+        with open(part, "wb") as f:
+            pickle.dump(scan, f)
+        os.replace(part, disk)             # whole or not at all
+    return scan
 
 
 class _Held:
