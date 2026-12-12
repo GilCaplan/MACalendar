@@ -199,7 +199,7 @@ def test_a_job_whose_model_stops_answering_goes_back_in_the_queue(tmp_path, monk
 
 def test_a_job_that_resumes_says_what_was_already_done(tmp_path):
     from assistant.features.translate.translators import Cached
-    doc = "First line of the letter here.\n\nSecond line of the letter here.".encode()
+    doc = b"First line of the letter here.\n\nSecond line of the letter here."
     translate_document(doc, Cached(Pseudo(), tmp_path / "c.db"), src="en", tgt="he", fmt="txt")
     r = translate_document(doc, Cached(Pseudo(), tmp_path / "c.db"), src="en", tgt="he", fmt="txt")
     assert "2 already done before (saved)" in {s["id"]: s for s in r.steps}["translate"]["detail"]
