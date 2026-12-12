@@ -193,6 +193,7 @@ def _read(im, langs, scale) -> tuple[list, list[tuple]]:
     words += _apart_numbers(pil, clean, words, langs, dpi)
     _numbers(pil, clean, words, langs, dpi)
     _weak_lines(pil, words, langs, dpi)
+    _weak_words(pil, words, langs, dpi)
     words = _one_each(words)
     words += _missed(pil, clean, words, langs, dpi)
     return words, lines + ticks + bars
@@ -259,6 +260,67 @@ def _weak_lines(pil, words: list, langs, dpi: int) -> None:
             _move(got, x0, y0, k)
             gone = {id(w) for w in ws}
             words[:] = [w for w in words if id(w) not in gone] + got
+
+
+def _weak_words(pil, words: list, langs, dpi: int) -> None:
+    """A word read as nonsense on a line read well, read again on its own with
+    the doubtful words beside it: "agree ment", printed with a gap at the
+    start of a line, came out as one "a" across both halves at 20%, was cut as
+    a speck, and so was neither translated nor taken off the page, and the
+    English showed through the translation; "the Buyer" came out "8." + "ee";
+    "ככל" opening a paragraph came out ")79" at 56%, a list number that broke
+    the paragraph in two.
+    Read alone, in the line's whole height, they were right."""
+    lines: dict[int, list] = {}
+    for w in words:
+        lines.setdefault(w.line, []).append(w)
+    for k, ws in lines.items():
+        ws = sorted(ws, key=lambda w: w.box[0])
+        good = [w for w in ws if w.sure >= 80 and _letters(w.text) > 1]
+        if len(good) < 3:
+            continue
+        # the line's middle height, with half a line of room above and below:
+        # cut at the middle exactly, the crop clipped the f and the l ("fore"
+        # read "106"); cut at its tallest word, it took in the line under it
+        top = statistics.median(w.box[1] for w in good)
+        bottom = statistics.median(w.box[3] for w in good)
+        tall = bottom - top
+        done: set[int] = set()
+        for i, w in enumerate(ws):
+            if w.sure >= SURE or id(w) in done or w.box[2] - w.box[0] < 1.5 * tall:
+                continue                                  # sure enough, or a speck's width
+            lo, hi = i, i
+            while lo > 0 and ws[lo - 1].sure < 90 and w.box[0] - ws[lo - 1].box[2] < 2 * tall:
+                lo -= 1
+            while hi + 1 < len(ws) and ws[hi + 1].sure < 90 and ws[hi + 1].box[0] - w.box[2] < 2 * tall:
+                hi += 1
+            span = ws[lo:hi + 1]
+            done.update(id(x) for x in span)
+            x0, x1 = max(0, int(span[0].box[0]) - 6), int(span[-1].box[2]) + 6
+            # a few pixels decide a lone line ("the Buyer" read "nk" six pixels
+            # higher), so three bands are read and the surest one kept
+            reads = []
+            for up, down in ((0.5, 0.5), (0.3, 0.7), (0.7, 0.3)):
+                y0 = max(0, int(top - up * tall))
+                reads.append((ocr.read(pil.crop((x0, y0, x1, int(bottom + down * tall))), langs, dpi,
+                                       one_line=True), y0))
+            got, y0 = max(reads, key=lambda r: _trust(r[0]) if r[0] else -1)
+            letters = sum(_letters(g.text) for g in got)
+            if not got or _trust(got) < max(WORD_SURE + 15, _trust(span) + 15) or letters < 3 \
+                    or letters < 0.7 * sum(len(g.text) for g in got):
+                continue
+            _move(got, x0, y0, k)
+            # a number BESIDE the doubtful word, read again as a number, is the
+            # first reading's: "3.5.1." beside a misread word came back "1.";
+            # the doubtful word itself goes, even when it looked like a number
+            # (")79" for "ככל", "8." for "the")
+            number = re.compile(r"[\d.()\-/]+")
+            kept = [x for x in span if x is not w and number.fullmatch(x.text)]
+            if kept and any(number.fullmatch(g.text) for g in got):
+                got = [g for g in got if not number.fullmatch(g.text)]
+                span = [x for x in span if x not in kept]
+            gone = {id(x) for x in span}
+            words[:] = [x for x in words if id(x) not in gone] + got
 
 
 def _missed(pil, grey, words: list, langs, dpi: int) -> list:

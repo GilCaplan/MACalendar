@@ -1736,6 +1736,12 @@ form's title included; a "Names" choice writes names in the translation's own le
 instead ("in its letters"). An answer in another alphabet that still holds a run of
 ordinary capitalised English words is asked once more, and not marked if the model
 keeps them (it is then most likely a title): a soft check.
+A scan's doubtful words are read again (2026-12-12): on a line read well, a wide word
+read with doubt is read once more on its own, in the line's whole height (three cuts,
+the surest kept), so a word printed with a gap or misread as a number is translated
+instead of showing through; a list number beside it keeps its first reading. Two full,
+edge-to-edge lines of a scanned paragraph stay one paragraph, measured baseline to
+baseline (a scan's word boxes stop at the x-height).
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
