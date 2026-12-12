@@ -8,13 +8,16 @@ thread; the answer comes back through a signal.
 
     [ Document | Text ]   direction: Auto / English → Hebrew / Hebrew → English
                           output:    Same format / PDF / Word / Text
-                          look:      Hebrew font, English font, text size
+                          look:      Fonts (a menu, one section per language offered,
+                                     the translation's first), text size, signatures
     Document: drop files or Choose…: they make a project, shown page by page
               (`translate_pages.py`). Leave pages out, add or reorder documents,
               press Translate. The projects are on the left; on the right the
               source and translated page side by side, zoomed together, Save as…,
               and every sentence with its translation — edit one and the file
-              is rebuilt with your words (no model call).
+              is rebuilt with your words (no model call). Above them the chain's
+              steps, live, and the progress bar with the time left; beside them
+              the chosen sentence's trail (`translate_trail.py`).
     Text:     paste, Translate, the answer beside it (right to left for Hebrew).
 """
 
@@ -50,6 +53,7 @@ from PyQt6.QtWidgets import (
     QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -58,6 +62,7 @@ from assistant.calendar_ui import styles
 from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.scrollbars import own_scrollbars
 from assistant.calendar_ui.translate_pages import ZOOMS, DraftPanel, PagePreview
+from assistant.calendar_ui.translate_trail import bar_text, problems, strip_html, time_left, trail_html
 from assistant.features.translate import languages
 from assistant.features.translate.jobs import LEGACY, allowed_outputs
 
@@ -349,6 +354,8 @@ class TranslateView(FeaturePanel):
         self._db = db
         self._client = client
         self._filling_look = False                     # the boxes are being set, not chosen
+        self._segs: list[dict] = []                    # the sentences on show, for their trails
+        self._lang_names: dict[str, str] = {}
         self._asked_options = False                    # the main computer's, asked once
         self._dark = dark
         self._bridge = _Bridge()
@@ -451,7 +458,13 @@ class TranslateView(FeaturePanel):
         self.look_fields = QHBoxLayout()               # filled by `_offer`
         self.look_fields.setSpacing(10)
         row.addLayout(self.look_fields)
-        self.font_boxes: dict[str, QComboBox] = {}     # language code -> its font
+        self.font_boxes: dict[str, QComboBox] = {}     # language code -> its font (kept off screen: the menu sets them)
+        self.fonts_btn = QPushButton("Fonts")
+        self.fonts_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fonts_btn.setToolTip("The font each language is set in, in the translated file")
+        self.fonts_menu = QMenu(self.fonts_btn)
+        self.fonts_menu.aboutToShow.connect(self._fill_fonts)
+        self.fonts_btn.setMenu(self.fonts_menu)
         self.size, self.signatures = QComboBox(), QComboBox()
         return self.look
 
@@ -470,28 +483,38 @@ class TranslateView(FeaturePanel):
         self.direction.blockSignals(False)
 
         while self.look_fields.count():
-            self.look_fields.takeAt(0).widget().deleteLater()
+            w = self.look_fields.takeAt(0).widget()
+            if w is not self.fonts_btn:                # kept: it lives as long as the panel
+                w.deleteLater()
+        for box in self.font_boxes.values():           # off screen, so not in the layout
+            box.deleteLater()
         self.font_boxes = {}
         saved, defaults = QSettings("MACalendar", "translate"), options["defaults"]
 
-        def field(text: str, key: str, items: list, default, tip: str) -> QComboBox:
-            name, box = QLabel(text), QComboBox()
+        def field(text: str, key: str, items: list, default, tip: str, shown: bool = True) -> QComboBox:
+            name, box = QLabel(text), QComboBox(self.look)
             name.setObjectName("translateMuted")
             box.setToolTip(tip)
-            for shown, value in items:
-                box.addItem(shown, value)
+            for label, value in items:
+                box.addItem(label, value)
             i = box.findData(type(default)(saved.value(key, default)))
             box.setCurrentIndex(i if i >= 0 else max(0, box.findData(default)))
             box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._look_changed(k, b))
             box.label = name
-            self.look_fields.addWidget(name)
-            self.look_fields.addWidget(box)
+            if shown:
+                self.look_fields.addWidget(name)
+                self.look_fields.addWidget(box)
+            else:
+                box.hide()
+                name.deleteLater()
             return box
+        self._lang_names = {lang["code"]: lang["name"] for lang in options["languages"]}
         for lang in options["languages"]:
             code, name = lang["code"], lang["name"]
             self.font_boxes[code] = field(
                 f"{name} font", f"font/{code}", [(f["label"], f["id"]) for f in lang["fonts"]],
-                defaults["fonts"][code], f"The font {name} text is set in")
+                defaults["fonts"][code], f"The font {name} text is set in", shown=False)
+        self.look_fields.addWidget(self.fonts_btn)
         self.size = field("Text size", "size",
                           [("Match the original" if k == 1 else f"{round(k * 100)}%", k) for k in options["sizes"]],
                           float(defaults["size"]),
@@ -503,14 +526,34 @@ class TranslateView(FeaturePanel):
                                 "they are, or take them out")
         self._direction_changed()
 
+    def _font_order(self) -> list[str]:
+        """The language being translated into first, then the one it comes
+        from (its names and quotes stay in the text), then the rest."""
+        src, tgt = self.direction.currentData() or [None, None]
+        return sorted(self.font_boxes, key=lambda c: (c != tgt, c != src, list(self.font_boxes).index(c)))
+
     def _direction_changed(self, _i: int = 0) -> None:
-        """Two languages: both fonts, since each text holds words of the other.
-        More: only the font of the language being translated into."""
-        tgt = (self.direction.currentData() or [None, None])[1]
-        for code, box in self.font_boxes.items():
-            shown = len(self.font_boxes) <= 2 or code == tgt
-            box.setVisible(shown)
-            box.label.setVisible(shown)
+        """The Fonts button names the font of each language, in `_font_order`."""
+        self.fonts_btn.setText("Fonts: " + " · ".join(
+            self.font_boxes[c].currentText() for c in self._font_order()[:2]))
+        self.fonts_btn.setToolTip("The font each language is set in, in the translated file:\n" + "\n".join(
+            f"{self._lang_names.get(c, c)}: {self.font_boxes[c].currentText()}" for c in self._font_order()))
+
+    def _fill_fonts(self) -> None:
+        """One section per language, its fonts to choose from."""
+        self.fonts_menu.clear()
+        src, tgt = self.direction.currentData() or [None, None]
+        for code in self._font_order():
+            box, name = self.font_boxes[code], self._lang_names.get(code, code)
+            role = " · the translation" if code == tgt else " · words kept from the original" if code == src else ""
+            self.fonts_menu.addSection(name + role)
+            for i in range(box.count()):
+                a = self.fonts_menu.addAction(box.itemText(i))
+                a.setCheckable(True)
+                a.setChecked(i == box.currentIndex())
+                # by code, not the box: a new answer from the main computer replaces the boxes
+                a.triggered.connect(lambda _c=False, c=code, k=i: self.font_boxes[c].setCurrentIndex(k)
+                                    if c in self.font_boxes else None)
 
     def _options_done(self, options, err) -> None:
         if not err:
@@ -538,6 +581,7 @@ class TranslateView(FeaturePanel):
         self._filling_look = True
         for code, box in self.font_boxes.items():
             box.setCurrentIndex(max(0, box.findData((style.get("fonts") or {}).get(code) or usual["fonts"][code])))
+        self._direction_changed()
         self.size.setCurrentIndex(max(0, self.size.findData(style.get("size", usual["size"]))))
         self.signatures.setCurrentIndex(max(0, self.signatures.findData(style.get("signatures", "keep"))))
         if j["status"] != "draft":
@@ -571,6 +615,8 @@ class TranslateView(FeaturePanel):
         if self._filling_look:
             return
         QSettings("MACalendar", "translate").setValue(key, box.currentData())
+        if key.startswith("font/"):
+            self._direction_changed()
         self._offer_look()
 
     def _offer_look(self) -> None:
@@ -652,9 +698,11 @@ class TranslateView(FeaturePanel):
         self.job_title.setObjectName("translateJobTitle")
         head.addWidget(self.job_title, 1)
         self.progress = QProgressBar()
-        self.progress.setMaximumWidth(180)
-        self.progress.setTextVisible(False)
-        self.progress.setFixedHeight(6)
+        self.progress.setObjectName("translateProgress")
+        self.progress.setMinimumWidth(320)
+        self.progress.setTextVisible(True)           # where it is, and the time left (translate_trail.bar_text)
+        self.progress.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.progress.setFixedHeight(20)
         self.progress.hide()
         head.addWidget(self.progress)
         self.look_btn = QPushButton("Apply changes")
@@ -678,6 +726,12 @@ class TranslateView(FeaturePanel):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             head.addWidget(b)
         d.addLayout(head)
+        self.steps_label = QLabel()                  # what the chain did, step by step (translate_trail.strip_html)
+        self.steps_label.setObjectName("translateSteps")
+        self.steps_label.setWordWrap(True)
+        self.steps_label.setTextFormat(Qt.TextFormat.RichText)
+        self.steps_label.hide()
+        d.addWidget(self.steps_label)
 
         upper = QWidget()
         up = QVBoxLayout(upper)
@@ -772,7 +826,19 @@ class TranslateView(FeaturePanel):
         self.lists = QStackedWidget()
         self.lists.addWidget(self.table)
         self.lists.addWidget(self.terms_table)
-        low.addWidget(self.lists, 1)
+        self.trail_view = QTextBrowser()             # how the chosen sentence was translated
+        self.trail_view.setObjectName("translateTrail")
+        self.trail_view.setOpenLinks(False)
+        self.trail_view.setMinimumWidth(260)
+        self.trail_view.setPlaceholderText("Click a sentence to see how it was translated, step by step.")
+        self.table.currentCellChanged.connect(lambda row, *_: self._show_trail(row))
+        beside = QSplitter(Qt.Orientation.Horizontal)
+        beside.setChildrenCollapsible(True)
+        beside.addWidget(self.lists)
+        beside.addWidget(self.trail_view)
+        beside.setStretchFactor(0, 3)
+        beside.setStretchFactor(1, 2)
+        low.addWidget(beside, 1)
         self._show_list(0)
         for b in self.list_btns:
             b.hide()
@@ -1266,17 +1332,25 @@ class TranslateView(FeaturePanel):
         self.save_btn.setEnabled(ready)
         self.delete_btn.setEnabled(True)
         self.pages_btn.setEnabled(j["status"] in ("done", "failed"))
+        steps = j.get("steps") or []
+        self.steps_label.setVisible(bool(steps))
+        if steps:
+            self.steps_label.setText(strip_html(steps, _palette(self._dark)))
         if j["status"] in ("queued", "running"):
             self.progress.show()
-            self.progress.setMaximum(j["total"] if j["status"] == "running" else 1)       # 0: busy, no end known
-            self.progress.setValue(j["done"])
+            translating = any(s["id"] == "translate" and s["state"] != "waiting" for s in steps)
+            busy = j["status"] == "running" and not (j["total"] and (translating or not steps))
+            self.progress.setMaximum(0 if busy else (j["total"] or 1))       # 0: busy, no end known
+            self.progress.setValue(j["done"] if not busy else 0)
+            self.progress.setFormat(bar_text(j))
         if j["status"] in ("queued", "running") and not ready:
             self.dst_img.setText(
-                (f"Translating: {j['done']:,} of {j['total']:,} paragraphs." if j["total"] else
+                (f"Translating: {j['done']:,} of {j['total']:,} paragraphs."
+                 + (f" {left[:1].upper()}{left[1:]}." if (left := time_left(j)) else "") if j["total"] else
                  "Waiting its turn." if j["status"] == "queued" else
                  next((n + "." for n in j["notes"] if n.startswith("Reading")), "Reading the document…"))
                 + "\nYou can leave this tab or close the window; it goes on.")
-        else:
+        if j["status"] not in ("queued", "running"):
             self.progress.hide()
         if j["status"] == "failed":
             self._state(j["error"])
@@ -1309,6 +1383,8 @@ class TranslateView(FeaturePanel):
                 self._filling = True
                 self.table.setRowCount(0)
                 self._table_job = None
+                self._segs = []
+                self.trail_view.clear()
                 self._filling = False
 
     def _load_pages(self) -> None:
@@ -1358,6 +1434,8 @@ class TranslateView(FeaturePanel):
         if jid is not None and jid != self._current:
             return
         self._table_job = jid or self._current
+        self._segs = segs
+        self.trail_view.clear()
         colors = _palette(self._dark)
         warn = QColor(245, 165, 36, 50 if self._dark else 60)
         self._filling = True
@@ -1368,8 +1446,8 @@ class TranslateView(FeaturePanel):
             b = QTableWidgetItem(s["target"])
             b.setData(Qt.ItemDataRole.UserRole, s["i"])
             if s["problems"]:
-                b.setToolTip("Repaired after a check (" + ", ".join(s["problems"]) + "). "
-                             "Double-click to correct it.")
+                b.setToolTip("Did not pass a check: " + problems(s["problems"]) + ". "
+                             "Click it to see what happened; double-click to correct it.")
                 b.setBackground(warn)
             if s["edited"]:
                 b.setToolTip("Your correction")
@@ -1378,6 +1456,13 @@ class TranslateView(FeaturePanel):
             self.table.setItem(r, 1, b)
         self.table.resizeRowsToContents()
         self._filling = False
+
+    def _show_trail(self, row: int) -> None:
+        j = self._jobs.get(self._current) or {}
+        if self._filling or not 0 <= row < len(self._segs):
+            return
+        self.trail_view.setHtml(trail_html(self._segs[row], j.get("src"), j.get("tgt"),
+                                           {**_palette(self._dark), "warn": "#f5a524"}))
 
     # ------------------------------------------------------ abbreviations
     def _show_list(self, which: int) -> None:
@@ -1534,6 +1619,8 @@ class TranslateView(FeaturePanel):
             QTableWidget#translateTable {{ border: 1px solid {c['line']}; border-radius: 8px;
                                          background: {c['bg']}; alternate-background-color: {c['card']};
                                          color: {c['text']}; }}
+            QTextBrowser#translateTrail {{ border: 1px solid {c['line']}; border-radius: 8px;
+                                         background: {c['bg']}; color: {c['text']}; padding: 4px; }}
             QFrame#translateDrop QLabel, QFrame#translateCard QLabel, QListWidget#translateJobs QLabel {{ background: transparent; }}
         """)
         if self._jobs:

@@ -91,6 +91,7 @@ def reader(monkeypatch):
     monkeypatch.setattr(ocr, "read", read)
     monkeypatch.setattr(ocr, "missing", lambda codes: page.get("missing", ""))
     scan._look.cache_clear()
+    monkeypatch.setattr(scan, "DISK", None)      # a job worker started by another test turns it on
     return page
 
 

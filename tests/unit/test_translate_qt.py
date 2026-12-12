@@ -285,7 +285,7 @@ def test_a_job_shows_both_pages_and_its_sentences(qapp, tmp_path):
     assert opt.direction == Qt.LayoutDirection.RightToLeft      # the full stop lands on the right
     v.table.itemDelegate().initStyleOption(opt, v.table.model().index(0, 0))
     assert opt.direction == Qt.LayoutDirection.LeftToRight
-    assert "Repaired" in v.table.item(1, 1).toolTip()
+    assert "Did not pass a check" in v.table.item(1, 1).toolTip()
     QTest.mouseClick(v.next_btn, Qt.MouseButton.LeftButton)
     _settle(qapp, lambda: ("page", "result", 1) in fake.calls)
     _settle(qapp, lambda: v.page_label.text() == "Page 2 of 2")
@@ -463,3 +463,65 @@ def test_a_document_without_abbreviations_shows_only_its_sentences(qapp):
     _settle(qapp, lambda: v.table.rowCount() == 2)
     assert not v.list_btns[1].isVisible() and v.table.isVisible()
     v.close()
+
+
+def test_the_fonts_menu_lists_each_language_the_translation_first(qapp):
+    from PyQt6.QtCore import QTimer
+    fake = FakeClient()
+    v = _open(fake)
+    v.direction.setCurrentIndex(2)                            # Hebrew -> English
+    assert v.fonts_btn.text().startswith("Fonts: Times New Roman · ")
+    assert v.fonts_btn.isVisible() and not any(b.isVisible() for b in v.font_boxes.values())
+    seen = {}
+
+    def pick():
+        m = v.fonts_menu
+        seen["sections"] = [a.text() for a in m.actions() if a.isSeparator() and a.text()]
+        arial = next(a for a in m.actions() if a.text() == "Arial" and not a.isSeparator()
+                     and m.actions().index(a) > [x.text() for x in m.actions()].index(seen["sections"][1]))
+        QTest.mouseClick(m, Qt.MouseButton.LeftButton, pos=m.actionGeometry(arial).center())
+    QTimer.singleShot(150, pick)
+    QTest.mouseClick(v.fonts_btn, Qt.MouseButton.LeftButton)  # opens the menu; `pick` clicks in it
+    _settle(qapp, lambda: v._look()["fonts"]["he"] == "arial")
+    assert seen["sections"] == ["English · the translation", "Hebrew · words kept from the original"]
+    assert "Arial" in v.fonts_btn.text()
+    v.font_boxes["he"].setCurrentIndex(v.font_boxes["he"].findData("david"))
+    v._offer({**v._options, "sizes": [*v._options["sizes"], 3.0]})   # the main computer's answer rebuilds them
+    qapp.processEvents()
+    assert v.fonts_btn.isVisible() and not any(b.isVisible() for b in v.font_boxes.values())
+    assert v.fonts_btn.text().startswith("Fonts: Times New Roman · David")
+
+
+def test_clicking_a_sentence_shows_how_it_was_translated(qapp):
+    fake = FakeClient()
+    fake.segs = [dict(fake.segs[0], trail={"how": "already"}),
+                 dict(fake.segs[1], trail={"how": "model", "first": "נתראה ב-", "problems": ["numbers"],
+                                           "retry": "נתראה ב-10", "retry_problems": [], "used": "retry"})]
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.table.rowCount() == 2)
+    at = v.table.visualItemRect(v.table.item(1, 0)).center()
+    QTest.mouseClick(v.table.viewport(), Qt.MouseButton.LeftButton, pos=at)
+    text = v.trail_view.toPlainText()
+    assert "a number changed or went missing" in text and "Second try" in text and "was used" in text
+    at = v.table.visualItemRect(v.table.item(0, 0)).center()
+    QTest.mouseClick(v.table.viewport(), Qt.MouseButton.LeftButton, pos=at)
+    assert "Already in Hebrew" in v.trail_view.toPlainText()
+
+
+def test_a_running_job_shows_its_steps_and_the_time_left(qapp):
+    from assistant.features.translate.trail import Steps
+    fake = FakeClient()
+    steps = Steps().dump()
+    for s in steps[:4]:
+        s["state"] = "done"
+    steps[4].update(state="running", started=time.time() - 60)
+    fake.job = dict(fake.job, status="running", done=10, total=40, result_ext="", steps=steps)
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.progress.isVisible())
+    assert v.progress.format().startswith("Translating 10 of 40 · about")
+    assert "min left" in v.progress.format()
+    assert v.steps_label.isVisible() and "Translate" in v.steps_label.text()

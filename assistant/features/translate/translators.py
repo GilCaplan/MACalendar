@@ -22,6 +22,7 @@ import pathlib
 import re
 import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from typing import Protocol
 
@@ -79,6 +80,32 @@ class Pseudo:
             res.append("".join(c * 2 if c.isalpha() and i % 3 == 2 else c
                                for i, c in enumerate(t)))
         return "".join(res)
+
+
+# How long to wait before asking the model again after a call failed (a
+# timeout, the server restarting, a 5xx). Then the error goes up and the job
+# goes back in the queue (jobs.run_job), resuming from its saved answers.
+RETRY_WAITS = (5, 20, 60)
+
+
+def post_with_retries(payload: dict, timeout, url: str | None, waits=None):
+    """`model_protocol.route_post`, asked again after each of `waits` when the
+    call did not get through. A 4xx is the request's own fault and is not retried."""
+    import requests
+
+    from assistant import model_protocol
+    waits = RETRY_WAITS if waits is None else waits
+    for k in range(len(waits) + 1):
+        try:
+            r = model_protocol.route_post("/api/chat", payload, timeout, url)
+            r.raise_for_status()
+            return r
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as e:
+            client = isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code < 500
+            if client or k == len(waits):
+                raise
+            time.sleep(waits[k])
+    raise AssertionError("unreachable")
 
 
 def parse_numbered(text: str, n: int) -> list[str]:
@@ -176,8 +203,7 @@ class Ollama:
                    # one card with 1 GB on the CPU while the other card sat free
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
                                **model_protocol.seed_options()}}
-        r = model_protocol.route_post("/api/chat", payload, 600, self.url)
-        r.raise_for_status()
+        r = post_with_retries(payload, 600, self.url)
         return parse_numbered(r.json().get("message", {}).get("content", ""), len(batch))
 
     def _ask_one(self, item: str, before: str, after: str, src, tgt, note) -> str:
@@ -213,8 +239,7 @@ class Ollama:
                                 {"role": "user", "content": user}],
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
                                **model_protocol.seed_options()}}
-        r = model_protocol.route_post("/api/chat", payload, 600, self.url)
-        r.raise_for_status()
+        r = post_with_retries(payload, 600, self.url)
         text = (r.json().get("message", {}).get("content") or "").strip()
         text = re.sub(r"^(TEXT|Translation)\s*:\s*", "", text, flags=re.I)
         return " ".join(text.splitlines()).strip()
@@ -227,8 +252,7 @@ class Ollama:
                    "messages": [{"role": "user", "content": question}],
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
                                "num_predict": 120, **model_protocol.seed_options()}}
-        r = model_protocol.route_post("/api/chat", payload, 600, self.url)
-        r.raise_for_status()
+        r = post_with_retries(payload, 600, self.url)
         return (r.json().get("message", {}).get("content") or "").strip()
 
     def translate(self, batch, src, tgt, notes=None):
@@ -300,7 +324,8 @@ class Cached:
     """Every answer is kept, keyed by (engine, pair, segment). A rerun of the same
     document is byte-identical and makes no model call; an edit the user makes
     to a translated segment is stored the same way, so the re-render keeps it.
-    A retry (`notes` set) is never answered from the cache."""
+    A retry (`notes` set) is kept under its own key (the sentence and the
+    complaint), never answered with the first answer."""
 
     def __init__(self, inner: Translator, path: str | os.PathLike):
         self.inner = inner
@@ -308,6 +333,7 @@ class Cached:
         self.name = inner.name
         self.eye = getattr(inner, "eye", None)
         self._told: Callable[[str], str] = lambda item: ""
+        self.remembered: set[str] = set()      # sentences answered from an earlier run, not asked again
         if hasattr(inner, "ask"):
             self.ask = self._asked
         self._lock = threading.Lock()
@@ -347,11 +373,31 @@ class Cached:
             self.db.execute("INSERT OR REPLACE INTO seg VALUES (?, ?)", (self.key(s, src, tgt), value))
             self.db.commit()
 
+    def _again(self, s: str, src: str, tgt: str, note: str) -> str:
+        """A retry's own key: the same sentence told the same complaint. Never the
+        first answer's key, so a retry is not answered with what failed."""
+        return hashlib.sha256(json.dumps([self.key(s, src, tgt), "again", note]).encode()).hexdigest()
+
     def translate(self, batch, src, tgt, notes=None):
         if notes and any(notes):
-            out = self.inner.translate(batch, src, tgt, notes)
+            # each answer kept as it comes, so a restart mid-retry asks only
+            # what it had not asked yet
+            out = []
+            for s, n in zip(batch, notes):
+                k = self._again(s, src, tgt, n or "")
+                got = self._get(k)
+                if got is None:
+                    got = self.inner.translate([s], src, tgt, [n])[0]
+                    if got:
+                        with self._lock:
+                            self.db.execute("INSERT OR REPLACE INTO seg VALUES (?, ?)", (k, got))
+                            self.db.commit()
+                else:
+                    self.remembered.add(s)
+                out.append(got)
         else:
             hit = {i: v for i, s in enumerate(batch) if (v := self._get(self.key(s, src, tgt))) is not None}
+            self.remembered.update(batch[i] for i in hit)
             miss = [i for i in range(len(batch)) if i not in hit]
             got = self.inner.translate([batch[i] for i in miss], src, tgt) if miss else []
             out = [hit[i] if i in hit else "" for i in range(len(batch))]

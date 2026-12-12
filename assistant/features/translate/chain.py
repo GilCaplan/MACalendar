@@ -21,6 +21,7 @@ from assistant.features.translate.lists import split_letter
 from assistant.features.translate.style import ORIGINAL, Style
 from assistant.features.translate.terms.lists import Lists
 from assistant.features.translate.terms.settle import Terms, settle
+from assistant.features.translate.trail import Steps, plural
 
 
 @dataclass
@@ -36,6 +37,8 @@ class Result:
     pairs: list[tuple[str, str]] = field(default_factory=list)   # (source, translation) per unique segment
     ordered: list[str] = field(default_factory=list)   # every segment's translation, document order
     terms: list[dict] = field(default_factory=list)    # what each abbreviation was taken to mean
+    steps: list[dict] = field(default_factory=list)    # what the chain did, step by step (trail.py)
+    trails: list[dict] = field(default_factory=list)   # per unique segment, beside `pairs`: how it got its translation
 
 
 def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
@@ -43,17 +46,23 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                        overrides: dict[str, str] | None = None, fmt: str | None = None,
                        style: Style = ORIGINAL, among: tuple[str, ...] = languages.DEFAULT,
                        reading: Callable[[int, int], None] | None = None,
-                       lists: Lists | None = None, meant: dict[str, str] | None = None) -> Result:
+                       lists: Lists | None = None, meant: dict[str, str] | None = None,
+                       steps: Callable[[list[dict]], None] | None = None) -> Result:
     """`overrides` maps a source segment to the translation the USER wrote for
     it: used as is, never sent to the model, never second-guessed by a check. `style`
     is how the result looks: the fonts and the text size. `among` are the
     languages the document may be in, when `src` does not say. `reading` is told which scanned page is being read. `lists` are the word
-    lists, and `meant` what the user said an abbreviation stands for here."""
+    lists, and `meant` what the user said an abbreviation stands for here. `steps` is
+    told the chain's steps each time one starts or ends."""
     overrides = overrides or {}
+    log = Steps(steps)
     fmt = fmt or detect_format(data)
     among = tuple(dict.fromkeys((*among, *(c for c in (src, tgt) if c))))
+    log.start("read", fmt.upper())
     doc = open_document(fmt, data, among, reading)
     segs = doc.segments
+    log.done("read", f"{fmt.upper()}, {plural(len(segs), 'passage')}")
+    log.start("language")
     text = " ".join(markup.plain(s) for s in segs)
     seen = languages.identify(text, among)
     if not src and tgt and seen == tgt:
@@ -62,7 +71,9 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     guessed = not src
     src = src or seen or (languages.partner(tgt, among) if tgt else among[0])
     tgt = tgt or languages.partner(src, among)
+    log.done("language", f"{languages.name(src)} → {languages.name(tgt)}" + (" (recognised)" if guessed else ""))
 
+    log.start("keep")
     unique = list(dict.fromkeys(segs))               # the same line twice is translated once
     done: dict[str, str] = {s: overrides[s] for s in unique if s in overrides}
     for s in unique:
@@ -72,6 +83,11 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                 and languages.surely(markup.plain(s), tgt, (src, tgt)):
             done[s] = s
     todo = [s for s in unique if s not in done]
+    trail: dict[str, dict] = {s: {"how": "yours"} if s in overrides else {"how": "already"} for s in done}
+    mine, kept = sum(s in overrides for s in done), sum(s not in overrides for s in done)
+    why = [w for w in (plural(mine, "your correction") if mine else "",
+                       f"{plural(kept, 'passage')} already in {languages.name(tgt)}" if kept else "") if w]
+    (log.done if why else log.skip)("keep", ", ".join(why) or "nothing")
     here = sum(len(markup.plain(s)) for s in unique)
     both = guessed and sum(len(s) for s in done if done[s] == s) > here * 0.3      # nobody said which way
     if unique and not todo and not overrides and src != tgt:
@@ -88,38 +104,88 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
 
     terms = Terms(src, tgt)
     if hasattr(translator, "use_terms") and getattr(translator, "ask", None) and src != tgt:
+        log.start("terms")
         terms = settle([markup.plain(asked[s]) if s in asked else markup.plain(s) for s in segs],
                        src, tgt, lists or Lists(), translator.ask, meant)
         translator.use_terms(lambda item: terms.told(markup.plain(item)))
+        found = terms.dump()
+        log.done("terms", (f"{plural(len(found), 'found')}, {sum(t['told'] for t in found):,} explained"
+                           if found else "none found"))
+    else:
+        log.skip("terms", "not needed")
+    for s in todo:
+        trail[s] = {"how": "model"}
+        if markup.plain(asked[s]) != markup.plain(s):
+            trail[s]["prepared"] = markup.plain(asked[s])
+        if letter[s][0]:
+            trail[s]["letter"] = letter[s][0].strip()
+        told = terms.told(markup.plain(letter[s][1])) if letter[s][1] else ""
+        if told:
+            trail[s]["told"] = told
 
     def ask(chunk: list[str], notes: list[str] | None = None) -> list[str]:
         send = [(s, letter[s][1]) for s in chunk if letter[s][1]]
         by = {s: n for s, n in zip(chunk, notes)} if notes else {}
         got = translator.translate([c for _, c in send], src, tgt,
                                    [by[s] for s, _ in send] if notes else None) if send else []
-        ans = {s: dates.settle(markup.tidy(c, t or ""), languages.get(src), languages.get(tgt))
-               for (s, c), t in zip(send, got)}
+        ans = {}
+        for (s, c), t in zip(send, got):
+            raw = markup.tidy(c, t or "")
+            ans[s] = dates.settle(raw, languages.get(src), languages.get(tgt))
+            if ans[s] != raw:
+                said[s] = markup.plain(raw)
         return [letter[s][0] + ans[s] if ans.get(s) else (letter[s][0] if not letter[s][1] else "")
                 for s in chunk]
 
+    said: dict[str, str] = {}                        # what the model wrote, where code then fixed a date or sum
+    log.start("translate", plural(len(todo), "passage"))
     for b in range(0, len(todo), batch):
         chunk = todo[b:b + batch]
         for s, t in zip(chunk, ask(chunk)):
             done[s] = t
         if progress:
             progress(min(b + batch, len(todo)), len(todo))
+    remembered = getattr(translator, "remembered", set())
+    saved = sum(bool(letter[s][1]) and letter[s][1] in remembered for s in todo)
+    if todo:
+        log.done("translate", plural(len(todo), "passage") + (
+            f", {saved:,} already done before (saved)" if saved else "") + (
+            f", {len(said):,} with a date or sum set right by code" if said else ""))
+    else:
+        log.skip("translate", "nothing to translate")
+    for s in todo:
+        trail[s]["first"] = markup.plain(done[s])
+        if s in said:
+            trail[s]["model_wrote"] = said.pop(s)
+        if letter[s][1] and letter[s][1] in remembered:
+            trail[s]["remembered"] = True
 
     # check, retry once with the complaint, then repair or keep-and-report
+    log.start("check")
     bad = {s: checks.problems(asked[s], done[s], tgt, src) for s in todo}
     bad = {s: p for s, p in bad.items() if p}
+    for s, p in bad.items():
+        trail[s]["problems"] = p
+    log.done("check", f"{len(todo) - len(bad):,} of {len(todo):,} passed" if todo else "nothing to check")
     if bad:
+        log.start("retry", plural(len(bad), "passage"))
         retry = list(bad)
+        better = 0
         for b in range(0, len(retry), batch):
             chunk = retry[b:b + batch]
             again = ask(chunk, [",".join(bad[s]) for s in chunk])
             for s, t in zip(chunk, again):
-                if t and len(checks.problems(asked[s], t, tgt, src)) < len(bad[s]):
+                still = checks.problems(asked[s], t, tgt, src) if t else ["empty"]
+                trail[s].update(retry=markup.plain(t), retry_problems=still)
+                if t and len(still) < len(bad[s]):
                     done[s] = t
+                    trail[s]["used"] = "retry"
+                    better += 1
+                if s in said:
+                    trail[s]["retry_model_wrote"] = said.pop(s)
+        log.done("retry", f"{better:,} of {len(bad):,} better the second time")
+    else:
+        log.skip("retry", "nothing failed")
     flagged = []
     for s in todo:
         probs = checks.problems(asked[s], done[s], tgt, src)
@@ -134,10 +200,19 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             fix = "source kept"
         flagged.append({"i": segs.index(s), "source": markup.plain(s),
                         "target": markup.plain(done[s]), "problems": probs, "fix": fix})
+        trail[s].update(fix=fix, left=probs)
 
     doc.eye = getattr(translator, "eye", None)
+    log.start("rebuild", fmt.upper())
     out = doc.rebuild([done[s] for s in segs], tgt, style, src)
-    notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
+    log.done("rebuild", fmt.upper())
+    if hasattr(doc, "verify"):
+        log.start("verify")
+        notes = doc.verify(out, tgt)
+        log.done("verify", plural(len(notes), "note") if notes else "all good")
+    else:
+        notes = []
+        log.skip("verify", f"no check for {fmt.upper()}")
     if both:
         notes.insert(0, f"much of this was already in {languages.name(tgt)} and was left as it is; "
                         f"to translate it into {languages.name(src)}, choose that direction")
@@ -153,4 +228,4 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                 translator.put(core, src, tgt, done[s][len(lead):] if done[s].startswith(lead) else done[s])
     return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes,
                   pairs=[(s, done[s]) for s in unique], ordered=[done[s] for s in segs],
-                  terms=terms.dump())
+                  terms=terms.dump(), steps=log.dump(), trails=[trail.get(s, {}) for s in unique])
