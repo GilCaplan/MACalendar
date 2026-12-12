@@ -525,3 +525,22 @@ def test_a_running_job_shows_its_steps_and_the_time_left(qapp):
     assert v.progress.format().startswith("Translating 10 of 40 · about")
     assert "min left" in v.progress.format()
     assert v.steps_label.isVisible() and "Translate" in v.steps_label.text()
+
+
+def test_a_failed_translation_has_a_try_again_button(qapp):
+    fake = FakeClient()
+    fake.job = dict(fake.job, status="failed", error="Translation failed: ConnectionError")
+
+    def retry(jid):
+        fake.calls.append(("retry", jid))
+        fake.job = dict(fake.job, status="queued", error="", updated=fake.job["updated"] + 1)
+        return fake.job
+    fake.retry = retry
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.retry_btn.isVisible())
+    QTest.mouseClick(v.retry_btn, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: ("retry", "j1") in fake.calls)
+    _settle(qapp, lambda: not v.retry_btn.isVisible())               # queued again: the button goes
+    v.close()

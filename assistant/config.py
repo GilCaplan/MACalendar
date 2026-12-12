@@ -735,6 +735,10 @@ class TranslateConfig(BaseModel):
     fonts: dict[str, str] = {}       # code -> font id; a language left out gets its own default
     size: float = 1.0                # 1.0 matches the original by eye
     signatures: Literal["keep", "remove"] = "keep"      # handwritten ones, in the translation
+    # While this file exists a running translation waits between passages (and
+    # between scan pages): a GPU watchdog writes it when the cards are under
+    # strain. Empty: never waits.
+    pause_file: str = ""
 
 
 class AppConfig(BaseModel):

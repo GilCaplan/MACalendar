@@ -14,10 +14,13 @@ box; centred and justified stay. Runs get `lang="he-IL"` and a complex-script
 font (`a:cs`) matching their Latin one. To English the same, reversed.
 
 The box does not move (Gil, 2026-12-10). When the translation is longer than
-the source and the box does not already shrink its text, `a:normAutofit` with
-a font scale is set from the length ratio, so the text is asked to fit the
-box rather than spill out of it. That is an estimate; the rendered check is
-what measures it.
+the source, `a:normAutofit` with a font scale (and a little less line spacing
+when the cut is deep) is set from the length ratio, so the text is asked to
+fit the box rather than spill out of it. A box that grows itself
+(`a:spAutoFit`) is switched to shrinking too: its stored height was sized to
+the source text, and growing it down for a longer translation laid it over
+whatever sits under it (a parents' letter, every box on the slide). That is an
+estimate; the rendered check is what measures it.
 """
 from __future__ import annotations
 
@@ -245,19 +248,19 @@ def _fit(body, src_chars: int, tgt_chars: int) -> None:
     """Ask a fixed box to shrink its text when the translation is longer."""
     if not src_chars or tgt_chars <= src_chars * 1.1:
         return
-    if body.find(a("spAutoFit")) is not None:      # the box grows itself; nothing to do
-        return
     scale = max(0.5, (src_chars / tgt_chars) ** 0.5)  # area grows with the square of size
     old = body.find(a("normAutofit"))
     if old is not None:
         prev = int(old.get("fontScale", "100000")) / 100000
         scale = min(scale, prev) if old.get("fontScale") else scale
         body.remove(old)
-    for n in ("noAutofit",):
+    for n in ("noAutofit", "spAutoFit"):           # growing down overlaps the box below
         el = body.find(a(n))
         if el is not None:
             body.remove(el)
     fit = etree.Element(a("normAutofit"), fontScale=str(int(scale * 100000 // 2500 * 2500)))
+    if scale < 0.9:
+        fit.set("lnSpcReduction", "10000" if scale >= 0.75 else "20000")
     place(body, fit, BODYPR_ORDER)
 
 

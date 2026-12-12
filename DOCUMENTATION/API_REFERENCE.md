@@ -565,6 +565,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/translate/jobs/<jid>/parts` |  |
 | `GET` | `/translate/jobs/<jid>/parts/<int:part>/page/<int:n>` |  |
 | `GET` | `/translate/jobs/<jid>/result` |  |
+| `POST` | `/translate/jobs/<jid>/retry` | Try a failed translation again, with everything as it was. |
 | `GET` | `/translate/jobs/<jid>/segments` |  |
 | `PATCH` | `/translate/jobs/<jid>/segments/<int:i>` |  |
 | `POST` | `/translate/jobs/<jid>/start` |  |
