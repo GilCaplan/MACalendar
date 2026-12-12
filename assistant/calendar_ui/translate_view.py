@@ -468,7 +468,7 @@ class TranslateView(FeaturePanel):
         self.fonts_menu = QMenu(self.fonts_btn)
         self.fonts_menu.aboutToShow.connect(self._fill_fonts)
         self.fonts_btn.setMenu(self.fonts_menu)
-        self.size, self.signatures = QComboBox(), QComboBox()
+        self.size, self.signatures, self.names = QComboBox(), QComboBox(), QComboBox()
         return self.look
 
     def _offer(self, options: dict) -> None:
@@ -527,6 +527,11 @@ class TranslateView(FeaturePanel):
                                 defaults.get("signatures", "keep"),
                                 "Handwritten signatures are never translated. Keep them in the translation as "
                                 "they are, or take them out")
+        self.names = field("Names", "names", [(o["label"], o["id"]) for o in options.get(
+                           "names") or [{"label": "As written", "id": "keep"}]],
+                           defaults.get("names", "keep"),
+                           "Names of people, companies, brands and products: as the original writes them, or "
+                           "in the translation's own letters. Every other word is translated either way")
         self._direction_changed()
 
     def _font_order(self) -> list[str]:
@@ -565,7 +570,8 @@ class TranslateView(FeaturePanel):
     def _look(self) -> dict:
         return {"fonts": {code: box.currentData() for code, box in self.font_boxes.items()},
                 "size": self.size.currentData(),
-                **({"signatures": self.signatures.currentData()} if self.signatures.count() else {})}
+                **({"signatures": self.signatures.currentData()} if self.signatures.count() else {}),
+                **({"names": self.names.currentData()} if self.names.count() else {})}
 
     def _usual_look(self) -> dict:
         """The look a new document starts with: what was last chosen."""
@@ -576,7 +582,8 @@ class TranslateView(FeaturePanel):
             return v if box.findData(v) >= 0 else default
         return {"fonts": {c: was(f"font/{c}", b, d["fonts"][c]) for c, b in self.font_boxes.items()},
                 "size": was("size", self.size, float(d["size"])),
-                "signatures": was("signatures", self.signatures, d.get("signatures", "keep"))}
+                "signatures": was("signatures", self.signatures, d.get("signatures", "keep")),
+                "names": was("names", self.names, d.get("names", "keep"))}
 
     def _show_look(self, j: dict) -> None:
         """The boxes show the look of the document that is open."""
@@ -587,6 +594,7 @@ class TranslateView(FeaturePanel):
         self._direction_changed()
         self.size.setCurrentIndex(max(0, self.size.findData(style.get("size", usual["size"]))))
         self.signatures.setCurrentIndex(max(0, self.signatures.findData(style.get("signatures", "keep"))))
+        self.names.setCurrentIndex(max(0, self.names.findData(style.get("names", "keep"))))
         if j["status"] != "draft":
             self._offer_outputs([("pdf" if len(j.get("parts") or []) > 1 or any(
                 p["pages"] is not None for p in j.get("parts") or []) else j["fmt"])], j.get("out_fmt"))
@@ -631,7 +639,7 @@ class TranslateView(FeaturePanel):
         elif j and j["status"] == "done" and j.get("result_ext") != "txt" and j.get("style"):
             used = {c: f for c, f in look["fonts"].items() if c in (j["src"], j["tgt"])}
             other = j["style"]["size"] != look["size"] or j["style"].get("signatures", "keep") != look.get(
-                "signatures", "keep") or any(
+                "signatures", "keep") or j["style"].get("names", "keep") != look.get("names", "keep") or any(
                 j["style"]["fonts"].get(c, self._options["defaults"]["fonts"][c]) != f for c, f in used.items())
         self.look_btn.setVisible(other)
 

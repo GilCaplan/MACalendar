@@ -163,6 +163,7 @@ def options(cfg) -> dict:
         "directions": directions(codes),
         "sizes": list(SIZES),
         "defaults": {"fonts": {c: style.font(c) for c in codes}, "size": style.size,
-                     "signatures": style.signatures},
+                     "signatures": style.signatures, "names": style.names},
         "signatures": [{"id": "keep", "label": "Keep as they are"}, {"id": "remove", "label": "Remove"}],
+        "names": [{"id": "keep", "label": "As written"}, {"id": "target", "label": "In its letters"}],
     }

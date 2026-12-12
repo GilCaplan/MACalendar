@@ -1729,6 +1729,13 @@ each level as deep as it was, on the other side when the text changes sides.
 While `translate.pause_file` exists (on the PC, the GPU watchdog's `PAUSED`, written
 when the cards run hot or flat out) a running job waits between passages and says
 so on its bar, and goes on by itself.
+Names (2026-12-12): the model is told what stays as written (the names of people,
+companies, brands, products and publications; numbers, links, codes) and that every
+other word is translated, a defined term in quotes ("Loan Date") and a law's or a
+form's title included; a "Names" choice writes names in the translation's own letters
+instead ("in its letters"). An answer in another alphabet that still holds a run of
+ordinary capitalised English words is asked once more, and not marked if the model
+keeps them (it is then most likely a title): a soft check.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds

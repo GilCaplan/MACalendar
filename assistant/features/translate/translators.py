@@ -132,11 +132,28 @@ _NOTE = {
     "length": "Translate the whole item, no more and no less.",
     "spelling": "Use only real, correctly spelled {tgt} words.",
     "foreign": "Translate every ordinary word into {tgt}; leave only names and acronyms as they are.",
+    "untranslated": "Some ordinary words were left in {src}: translate them into {tgt}, a defined term in "
+                    "quotes and the title of a law or a form included. Leave only the names of people, "
+                    "companies, brands, products and publications as they are.",
     "empty": "Do not leave the item empty.",
 }
 
 
-PROMPT_VERSION = 3          # raise it whenever `_ask_one`'s wording changes
+PROMPT_VERSION = 4          # raise it whenever `_ask_one`'s wording changes
+
+
+def name_rule(names: str, t: str) -> str:
+    """What stays as written and what is translated. A defined term in quotes
+    ("Loan Date"), a law's title ("Credit Act") and a form's labels are ordinary
+    words, and came back in English inside Hebrew sentences while the rule said
+    only "keep names"."""
+    every = (f"Translate every other word into {t}, including a defined term in quotes, the title of "
+             "a law, form, section or document, a job or role, and units.")
+    if names == "target":
+        return ("Keep numbers, URLs, e-mail addresses and codes as written. Write the names of people, "
+                f"places, companies, brands and products in {t} letters, as {t} writers spell them. " + every)
+    return ("Keep numbers, URLs, e-mail addresses, codes and the names of people, companies, brands, "
+            "products and publications as written. " + every)
 
 
 class Ollama:
@@ -159,6 +176,7 @@ class Ollama:
         self.per_item = per_item
         self._near: dict[str, tuple[str, str]] = {}
         self._told: Callable[[str], str] = lambda item: ""      # what its abbreviations mean here
+        self.names = "keep"                              # Style.names: how names are written
         self.eye = signatures.Eye(model, self.url)       # tells a signature from a logo
 
     def use_document(self, segments: list[str]) -> None:
@@ -173,12 +191,15 @@ class Ollama:
     def use_terms(self, told: Callable[[str], str]) -> None:
         self._told = told
 
+    def use_names(self, names: str) -> None:
+        self.names = names
+
     def _messages(self, batch, src, tgt, notes):
         s, t = languages.name(src), languages.name(tgt)
         rules = [
             f"You are a professional translator. Translate each numbered item from {s} into {t}.",
             "Translate faithfully and completely; do not summarise, explain or add anything.",
-            "Keep numbers, names, URLs and units as written, in natural target-language order.",
+            name_rule(self.names, t),
             "Items may contain tags: <1>…</1> marks words with their own formatting, <xN/> marks "
             "something that is not text. Keep every tag exactly once, around or at the words "
             "that translate the tagged ones. &lt; &gt; &amp; are literal characters; keep them.",
@@ -212,7 +233,7 @@ class Ollama:
         rules = [
             f"You are a professional translator. Translate the TEXT from {s} into {t}.",
             "Translate faithfully and completely; do not summarise, explain or add anything.",
-            f"Keep numbers, names and URLs as written; translate units and every other word into {t}.",
+            name_rule(self.names, t),
             "BEFORE and AFTER are the neighbouring text in the document, for context only: "
             "do not translate them.",
             "Answer with the translation of TEXT only, on one line, and nothing else.",
@@ -303,6 +324,7 @@ class Hybrid:
         self.use_document = lambda segs: [e.use_document(segs) for e in (plain, marked)
                                           if hasattr(e, "use_document")]
         self.use_terms = lambda told: [e.use_terms(told) for e in (plain, marked) if hasattr(e, "use_terms")]
+        self.use_names = lambda names: [e.use_names(names) for e in (plain, marked) if hasattr(e, "use_names")]
         self.ask = getattr(marked, "ask", None)
         self.name = f"hybrid({plain.name}|{marked.name})"
 
@@ -345,6 +367,11 @@ class Cached:
         if hasattr(self.inner, "use_terms"):
             self.inner.use_terms(told)
 
+    def use_names(self, names: str) -> None:
+        self.names = names
+        if hasattr(self.inner, "use_names"):
+            self.inner.use_names(names)
+
     def _get(self, k: str) -> str | None:
         with self._lock:
             r = self.db.execute("SELECT v FROM seg WHERE k=?", (k,)).fetchone()
@@ -366,7 +393,9 @@ class Cached:
         """What a sentence was told is part of the question: another meaning
         for one abbreviation asks again for the sentences it is in, and no others."""
         told = self._told(s)
-        return hashlib.sha256(json.dumps([self.name, src, tgt, s] + ([told] if told else [])).encode()).hexdigest()
+        names = getattr(self, "names", "keep")          # the default keeps the keys a run already has
+        return hashlib.sha256(json.dumps([self.name, src, tgt, s] + ([told] if told else [])
+                                         + ([f"names:{names}"] if names != "keep" else [])).encode()).hexdigest()
 
     def put(self, s: str, src: str, tgt: str, value: str) -> None:
         with self._lock:

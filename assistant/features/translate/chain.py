@@ -136,6 +136,8 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     # letter is mapped by table; the rest goes without it.
     asked = {s: languages.get(src).prepare(s) for s in todo}
     letter = {s: split_letter(asked[s], tgt) for s in todo}
+    if hasattr(translator, "use_names"):          # before any answer is looked up: it is in the key
+        translator.use_names(style.names)
     if hasattr(translator, "use_document"):
         translator.use_document([letter[s][1] if s in letter else s for s in segs])
 
@@ -225,7 +227,9 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         log.skip("retry", "nothing failed")
     flagged = []
     for s in todo:
-        probs = checks.problems(asked[s], done[s], tgt, src)
+        # a soft problem bought a second try and is not reported: what the model
+        # still keeps after being told is most likely a name or a title
+        probs = [p for p in checks.problems(asked[s], done[s], tgt, src) if p not in checks.SOFT]
         if not probs:
             continue
         fix = "kept"

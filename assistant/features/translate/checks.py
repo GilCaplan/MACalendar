@@ -75,6 +75,53 @@ def _stray_words(source: str, target: str, lang: str) -> bool:
     return any(w not in inside for w in FOREIGN.findall(target))
 
 
+SOFT = ("untranslated",)     # retried once, never reported
+_DICT = ("/usr/share/dict/words", "/usr/dict/words")
+_words: frozenset[str] | None = None
+LATIN_RUN = re.compile(r"(?<![\w.@/:+-])[A-Za-z][\w'’.&/-]*(?:\s+[A-Za-z][\w'’.&/-]*)*")
+
+
+def _ordinary() -> frozenset[str]:
+    """The system's English word list, lower-case entries only (so a surname,
+    a building's name or "July" are not in it). None on this machine: the rule is off,
+    and only a retry is lost by that; CI installs `wamerican`."""
+    global _words
+    if _words is None:
+        found: set[str] = set()
+        for path in _DICT:
+            try:
+                with open(path, encoding="utf-8", errors="ignore") as f:
+                    found = {w.strip() for w in f if w.strip().islower()}
+                break
+            except OSError:
+                continue
+        _words = frozenset(found)
+    return _words
+
+
+def left_untranslated(target: str, lang: str) -> list[str]:
+    """Runs of capitalised English words left in an answer in another alphabet
+    that are ALL ordinary words: "Loan Date", "Credit Act", "Standard
+    Deduction". A run with a name in it ("Velmont Tower", "Project Gutenberg")
+    is a name, and a run in brackets is a gloss ("(caveat)"). On 8,896 lab
+    answers this found 87 runs the lower-case check missed, about two in five
+    of them real misses and the rest titles and products: hence SOFT."""
+    script = languages.get(lang).script
+    if script.id == "latin" or not script.has(target):
+        return []
+    words = _ordinary()
+    inside = " ".join(re.findall(r"\([^)]*\)", target))
+    out = []
+    for m in LATIN_RUN.finditer(target):
+        run = m.group(0)
+        toks = [w.strip(".,;:!?'’") for w in run.split()]          # "Act." ends a sentence
+        if not any(re.fullmatch(r"[A-Z][a-z]{2,}", w) for w in toks) or run in inside:
+            continue
+        if all(re.fullmatch(r"[A-Za-z][a-z]+", w) and w.lower() in words for w in toks):
+            out.append(run)
+    return out
+
+
 def runaway(source: str, target: str) -> bool:
     """Did the model get stuck repeating itself ("ישיים ישיים ישיים ...")? Five
     of the same one to eight words in a row, where the source has no such run."""
@@ -101,6 +148,8 @@ def problems(source: str, target: str, tgt_lang: str, src_lang: str | None = Non
         out.append("spelling")
     if _stray_words(src_plain, tgt_plain, tgt_lang):
         out.append("foreign")
+    elif left_untranslated(tgt_plain, tgt_lang):
+        out.append("untranslated")
     here = _numbers(tgt_plain)
     missing = [n for n in _numbers(src_plain) - here if not _decade(n, here)]
     if missing:

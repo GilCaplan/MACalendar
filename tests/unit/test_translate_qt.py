@@ -38,7 +38,7 @@ class FakeClient:
         self.job = {"id": "j1", "name": "plan.docx", "status": "done", "done": 2, "total": 2,
                     "src": "en", "tgt": "he", "fmt": "docx", "result_ext": "docx", "flagged": [], "notes": [],
                     "error": "", "updated": 1.0,
-                    "style": {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep"}}
+                    "style": {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep", "names": "keep"}}
         self.segs = [{"i": 0, "source": "Weekly plan", "target": "תוכנית שבועית",
                       "problems": [], "edited": False},
                      {"i": 1, "source": "See you at 10", "target": "נתראה ב-10",
@@ -396,7 +396,8 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     v = TranslateView(client=fake)
     v.resize(1100, 700)
     v.show()
-    assert v._look() == {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep"}     # the defaults
+    assert v._look() == {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep",
+                         "names": "keep"}                                                    # the defaults
     doc = tmp_path / "plan.docx"
     doc.write_bytes(b"PK")
     v.drop.dropped.emit([str(doc)])
@@ -407,7 +408,8 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     v.size.setCurrentIndex(v.size.findData(1.25))
     assert v.look_btn.isVisible()                             # the document on show has another look
     QTest.mouseClick(v.look_btn, Qt.MouseButton.LeftButton)
-    look = {"fonts": {"en": "times", "he": "arial"}, "size": 1.25, "signatures": "keep", "out": "same"}
+    look = {"fonts": {"en": "times", "he": "arial"}, "size": 1.25, "signatures": "keep", "names": "keep",
+            "out": "same"}
     _settle(qapp, lambda: ("restyle", "j1", look) in fake.calls)
     _settle(qapp, lambda: not v.look_btn.isVisible())
     v.signatures.setCurrentIndex(v.signatures.findData("remove"))
@@ -415,6 +417,14 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     QTest.mouseClick(v.look_btn, Qt.MouseButton.LeftButton)
     _settle(qapp, lambda: ("restyle", "j1", {**look, "signatures": "remove"}) in fake.calls)
     _settle(qapp, lambda: not v.look_btn.isVisible())
+    names = v.names.findData("target")                        # names in the translation's letters
+    assert names >= 0 and v.names.isVisible()
+    v.names.setCurrentIndex(names)
+    assert v.look_btn.isVisible()
+    QTest.mouseClick(v.look_btn, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: ("restyle", "j1", {**look, "signatures": "remove", "names": "target"}) in fake.calls)
+    _settle(qapp, lambda: not v.look_btn.isVisible())
+    v.names.setCurrentIndex(0)
     assert TranslateView(client=fake)._look()["fonts"]["he"] == "arial"               # remembered
     v.font_boxes["he"].setCurrentIndex(0)
     v.size.setCurrentIndex(v.size.findData(1.0))

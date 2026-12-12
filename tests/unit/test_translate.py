@@ -217,19 +217,26 @@ def test_a_look_is_chosen_at_upload_and_changed_without_translating_again(client
     cache = tempfile.mkdtemp() + "/c.db"
     monkeypatch.setattr(jobs, "make_translator", lambda cfg, c: Cached(Counting(), cache))
     o = client.get("/translate/options").json
-    assert o["defaults"] == {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep"}
+    assert o["defaults"] == {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep",
+                             "names": "keep"}
     assert {"id": "david", "label": "David"} in next(x for x in o["languages"] if x["code"] == "he")["fonts"]
     r = _upload(client, make_docx(SAMPLE), "plan.docx", fonts='{"he": "arial"}')
     jid = r.json["id"]
-    assert _wait(client, jid)["style"] == {"fonts": {"he": "arial"}, "size": 1.0, "signatures": "keep"}
+    assert _wait(client, jid)["style"] == {"fonts": {"he": "arial"}, "size": 1.0, "signatures": "keep",
+                             "names": "keep"}
 
     def xml():
         z = zipfile.ZipFile(io.BytesIO(client.get(f"/translate/jobs/{jid}/result").data))
         return z.read("word/document.xml").decode()
     n = len(calls)
     assert client.patch(f"/translate/jobs/{jid}", json={"fonts": {"he": "frank"}, "size": 1.5}).status_code == 200
-    assert _wait(client, jid)["style"] == {"fonts": {"he": "frank"}, "size": 1.5, "signatures": "keep"}
+    assert _wait(client, jid)["style"] == {"fonts": {"he": "frank"}, "size": 1.5, "signatures": "keep",
+                                           "names": "keep"}
     assert len(calls) == n and xml()
+    # names in the translation's letters change the WORDS: asked again, and only then
+    assert client.patch(f"/translate/jobs/{jid}", json={"names": "target"}).status_code == 200
+    assert _wait(client, jid)["style"]["names"] == "target" and len(calls) > n
+    assert client.patch(f"/translate/jobs/{jid}", json={"names": "latin"}).status_code == 400
     assert client.patch(f"/translate/jobs/{jid}", json={"fonts": {"he": "comic"}}).status_code == 400
     assert _upload(client, b"hello there", "x.txt", size="9").status_code == 400
 

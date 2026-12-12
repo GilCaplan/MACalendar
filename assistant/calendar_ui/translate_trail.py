@@ -19,6 +19,7 @@ PROBLEMS = {
     "repeats": "repeated itself",
     "spelling": "broken spelling",
     "foreign": "left a word untranslated",
+    "untranslated": "left ordinary words in the original language",
     "numbers": "a number changed or went missing",
     "length": "far shorter or longer than the original",
 }
