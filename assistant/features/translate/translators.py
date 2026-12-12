@@ -308,6 +308,7 @@ class Cached:
         self.name = inner.name
         self.eye = getattr(inner, "eye", None)
         self._told: Callable[[str], str] = lambda item: ""
+        self.remembered: set[str] = set()      # sentences answered from an earlier run, not asked again
         if hasattr(inner, "ask"):
             self.ask = self._asked
         self._lock = threading.Lock()
@@ -352,6 +353,7 @@ class Cached:
             out = self.inner.translate(batch, src, tgt, notes)
         else:
             hit = {i: v for i, s in enumerate(batch) if (v := self._get(self.key(s, src, tgt))) is not None}
+            self.remembered.update(batch[i] for i in hit)
             miss = [i for i in range(len(batch)) if i not in hit]
             got = self.inner.translate([batch[i] for i in miss], src, tgt) if miss else []
             out = [hit[i] if i in hit else "" for i in range(len(batch))]

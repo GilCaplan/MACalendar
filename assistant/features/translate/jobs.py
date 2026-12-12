@@ -45,13 +45,15 @@ JOB_ID = re.compile(r"^[0-9a-f]{12}$")
 KEEP_TEXTS = 20
 MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for ever
 _UPDATE_JOB = ("UPDATE jobs SET name=?, fmt=?, out_fmt=?, src=?, tgt=?, status=?, done=?, total=?,"
-               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?, parts=?, terms=?"
+               " error=?, flagged=?, notes=?, engine=?, result_ext=?, updated=?, edits=?, attempts=?, parts=?, terms=?, steps=?"
                " WHERE id=?")
 _ADD_EDITS = "ALTER TABLE jobs ADD COLUMN edits INTEGER DEFAULT 0"
 _ADD_KIND = "ALTER TABLE jobs ADD COLUMN kind TEXT DEFAULT 'file'"
 _ADD_STYLE = "ALTER TABLE jobs ADD COLUMN style TEXT DEFAULT ''"
 _ADD_PARTS = "ALTER TABLE jobs ADD COLUMN parts TEXT DEFAULT ''"
 _ADD_TERMS = "ALTER TABLE jobs ADD COLUMN terms TEXT DEFAULT '[]'"
+_ADD_STEPS = "ALTER TABLE jobs ADD COLUMN steps TEXT DEFAULT '[]'"
+_ADD_TRAIL = "ALTER TABLE segments ADD COLUMN trail TEXT DEFAULT '{}'"
 _ADD_MEANT = "ALTER TABLE jobs ADD COLUMN meant TEXT DEFAULT '{}'"
 _ADD_ATTEMPTS = "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0"
 
@@ -111,6 +113,10 @@ class JobStore:
                 db.execute(_ADD_TERMS)
             if "meant" not in have:
                 db.execute(_ADD_MEANT)
+            if "steps" not in have:
+                db.execute(_ADD_STEPS)
+            if "trail" not in {r[1] for r in db.execute("PRAGMA table_info(segments)")}:
+                db.execute(_ADD_TRAIL)
 
     def _db(self):
         db = sqlite3.connect(str(self.path), timeout=30)
@@ -164,7 +170,7 @@ class JobStore:
         return [_job(r) for r in rows]
 
     _COLUMNS = ("name", "fmt", "out_fmt", "src", "tgt", "status", "done", "total", "error",
-                "flagged", "notes", "engine", "result_ext", "updated", "edits", "attempts", "parts", "terms")
+                "flagged", "notes", "engine", "result_ext", "updated", "edits", "attempts", "parts", "terms", "steps")
 
     def update(self, jid: str, **fields) -> None:
         """Merge `fields` into the job and write the whole row with one fixed
@@ -172,7 +178,7 @@ class JobStore:
         unknown = set(fields) - set(self._COLUMNS)
         if unknown:
             raise ValueError(f"no such job field: {sorted(unknown)}")
-        for k in ("flagged", "notes", "parts", "terms"):
+        for k in ("flagged", "notes", "parts", "terms", "steps"):
             if k in fields:
                 fields[k] = json.dumps(fields[k], ensure_ascii=False)
         fields["updated"] = time.time()
@@ -186,7 +192,7 @@ class JobStore:
     def set_parts(self, jid: str, parts: list[dict]) -> None:
         """The project's documents changed: it waits to be started again."""
         self.update(jid, parts=parts, fmt=parts[0]["fmt"], status="draft", error="", flagged=[], notes=[],
-                    done=0, total=0, result_ext="")
+                    done=0, total=0, result_ext="", steps=[])
         with self._lock:
             (self.dir(jid) / "joined.pdf").unlink(missing_ok=True)
 
@@ -235,17 +241,23 @@ class JobStore:
         with self._db() as db:
             rows = db.execute("SELECT * FROM segments WHERE job=? ORDER BY i", (jid,)).fetchall()
         return [{"i": r["i"], "source": markup.plain(r["source"]), "target": markup.plain(r["target"]),
-                 "problems": [p for p in r["problems"].split(",") if p], "edited": bool(r["edited"])}
+                 "problems": [p for p in r["problems"].split(",") if p], "edited": bool(r["edited"]),
+                 "trail": json.loads(r["trail"] or "{}")}
                 for r in rows]
 
-    def save_segments(self, jid: str, pairs: list[tuple[str, str]], flagged: dict[str, list]) -> None:
+    def save_segments(self, jid: str, pairs: list[tuple[str, str]], flagged: dict[str, list],
+                      trails: list[dict] | None = None) -> None:
+        """`trails`, beside `pairs`: how each one got its translation (chain.Result.trails)."""
+        trails = trails or [{}] * len(pairs)
         with self._lock, self._db() as db:
             edited = {r["source"]: r["target"] for r in db.execute(
                 "SELECT source, target FROM segments WHERE job=? AND edited=1", (jid,))}
             db.execute("DELETE FROM segments WHERE job=?", (jid,))
-            db.executemany("INSERT INTO segments VALUES (?,?,?,?,?,?)", [
-                (jid, i, s, edited.get(s, t), ",".join(flagged.get(s, [])), int(s in edited))
-                for i, (s, t) in enumerate(pairs)])
+            db.executemany("INSERT INTO segments (job, i, source, target, problems, edited, trail)"
+                           " VALUES (?,?,?,?,?,?,?)", [
+                (jid, i, s, edited.get(s, t), ",".join(flagged.get(s, [])), int(s in edited),
+                 json.dumps(tr, ensure_ascii=False))
+                for i, ((s, t), tr) in enumerate(zip(pairs, trails))])
 
     def edit_segment(self, jid: str, i: int, text: str) -> None:
         """The user's own translation for one segment. Stored marked: the words
@@ -298,6 +310,7 @@ def _job(r) -> dict:
     d["notes"] = json.loads(d["notes"] or "[]")
     d["parts"] = json.loads(d.get("parts") or "[]")
     d["terms"] = json.loads(d.get("terms") or "[]")
+    d["steps"] = json.loads(d.get("steps") or "[]")
     d["meant"] = json.loads(d.get("meant") or "{}")
     d["style"] = json.loads(Style.load(d.get("style") or "").dump())
     return d
@@ -421,7 +434,12 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
                      "times, so it was set aside. Try exporting it again as PDF or Word.")
         return
     edits_at_start = j.get("edits") or 0
-    store.update(jid, status="running", error="", done=0, total=0, attempts=attempts)
+    store.update(jid, status="running", error="", done=0, total=0, attempts=attempts, steps=[])
+
+    def steps(now: list[dict]) -> None:
+        if store.get(jid) is None:
+            raise _Deleted
+        store.update(jid, steps=now)
     try:
         from assistant.features.translate.projects import assemble
         soffice = cfg.translate.soffice
@@ -430,7 +448,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
             batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style.load(json.dumps(j["style"])),
             among=languages.active(cfg), fmt=fmt, progress=progress,
-            reading=reading, meant=j["meant"])
+            reading=reading, meant=j["meant"], steps=steps)
         if not res.unique:
             # handing the same pages back as "done" said a scan had been translated
             why = next((m.group(1) for n in res.notes if (m := re.search(r"a scan, not translated \((.+)\)", n))), "")
@@ -453,7 +471,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             s = plain_to_src.get(f_["source"])
             if s:
                 flagged_by_src[s] = f_["problems"]
-        store.save_segments(jid, res.pairs, flagged_by_src)
+        store.save_segments(jid, res.pairs, flagged_by_src, res.trails)
         now = store.get(jid)
         again = (now.get("edits") or 0) != edits_at_start      # corrected while we ran
         store.update(jid, status="queued" if again else "done", src=res.src, tgt=res.tgt,

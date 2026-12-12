@@ -16,7 +16,7 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 | `GET /translate/jobs/<id>` | one job: status, progress, what was flagged |
 | `DELETE /translate/jobs/<id>` | remove a job and its files |
 | `GET /translate/jobs/<id>/result` | the translated file |
-| `GET /translate/jobs/<id>/segments` | each sentence and its translation |
+| `GET /translate/jobs/<id>/segments` | each sentence and its translation, and its `trail`: how it got it (`trail.py`) |
 | `PATCH /translate/jobs/<id>/terms` | `{short, meaning}`: what an abbreviation stands for here; its sentences are translated again |
 | `PATCH /translate/jobs/<id>/segments/<i>` | `{text}`: your own translation; the file is re-rendered |
 | `GET /translate/jobs/<id>/page/<n>?side=source|result` | one page as PNG, `X-Pages` = page count |

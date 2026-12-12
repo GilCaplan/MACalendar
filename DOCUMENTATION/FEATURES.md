@@ -1703,6 +1703,15 @@ translation, and a correction rebuilds the file with your words. A font for each
 language (David for Hebrew, Times New Roman for English) and the text size
 (matched to the original by eye, or 80% to 150%) are chosen before sending and
 can be changed on a finished translation without translating it again.
+How it was translated is shown (2026-12-12): the chain's steps run across the
+top as they happen (read, language, already done, abbreviations, translate,
+check, try again, rebuild, check the file; each with what it found and how long
+it took), the progress bar says where it is and the time left (from this job's
+own pace: passages translated, or scanned pages read), and clicking a sentence
+shows its trail beside the list: what the translator was told, its first
+answer, each check in words, the second try and whether it was used, any date
+or sum set right by code, and what went into the file. The fonts are one menu
+with a section per language offered, the language being translated into first.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
@@ -1710,7 +1719,8 @@ are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx
 shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (job store + background worker; its own per-user
 `translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
-`calendar_ui/translate_view.py` and `translate_pages.py` (zoom, page picker); iOS `Features/Translate/`. Settings:
+`calendar_ui/translate_view.py`, `translate_pages.py` (zoom, page picker) and `translate_trail.py`
+(the steps strip, time left, a sentence's trail; the chain keeps them in `trail.py`); iOS `Features/Translate/`. Settings:
 `translate:` in config.yaml.
 **How:** Every translation, a file or a pasted text, is a job on the main
 computer: the clients hand it over and look in on it, so it goes on with the
