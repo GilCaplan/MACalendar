@@ -72,6 +72,9 @@ class PptxDoc:
         self.segments: list[str] = []
         self._roots: dict[str, object] = {}      # any part read, for inheritance lookups
         self._algn: dict = {}                    # a:p -> the alignment it inherits
+        size = re.search(rb'<p:sldSz[^>]*\bcx="(\d+)"', self.zin.read("ppt/presentation.xml")) \
+            if "ppt/presentation.xml" in self.zin.namelist() else None
+        self.slide_w = int(size.group(1)) if size else 0
         for name in sorted(self.zin.namelist(), key=_natural):
             if TEXT_PARTS.match(name):
                 root = self._root(name)
@@ -192,7 +195,7 @@ class PptxDoc:
                 el = it[1] if it[0] == "atom" else self._run(it[1], it[2], tgt)
                 p.insert(at, el)
                 at += 1
-            self._direction(p, tgt, self._algn.get(p, "l"))
+            self._direction(p, tgt, self._algn.get(p, "l"), self._off_slide(p))
             body = p.getparent().find(a("bodyPr")) if p.getparent() is not None else None
             if body is not None:
                 g = grown.setdefault(body, [0, 0])
@@ -219,8 +222,21 @@ class PptxDoc:
         etree.SubElement(r, a("t")).text = text
         return r
 
+    def _off_slide(self, p) -> str:
+        """Which side of the slide the paragraph's box runs past: "l", "r" or "".
+        A banner drawn half off the left edge showed its right-aligned Hebrew;
+        mirrored to the left, the English started off the slide and was cut."""
+        sp = next((anc for anc in p.iterancestors() if etree.QName(anc).localname == "sp"), None)
+        if sp is None or not self.slide_w or etree.QName(sp.getparent()).localname != "spTree":
+            return ""                                    # in a group its place is the group's
+        off, ext = sp.find(f"{p_('spPr')}/{a('xfrm')}/{a('off')}"), sp.find(f"{p_('spPr')}/{a('xfrm')}/{a('ext')}")
+        if off is None or ext is None:
+            return ""
+        x, w = int(off.get("x", "0")), int(ext.get("cx", "0"))
+        return "l" if x < 0 else "r" if x + w > self.slide_w else ""
+
     @staticmethod
-    def _direction(p, tgt: str, inherited: str = "l") -> None:
+    def _direction(p, tgt: str, inherited: str = "l", off: str = "") -> None:
         ppr = p.find(a("pPr"))
         if ppr is None:
             ppr = etree.Element(a("pPr"))
@@ -229,7 +245,7 @@ class PptxDoc:
         now_rtl = languages.get(tgt).rtl
         if was_rtl != now_rtl:
             algn = ppr.get("algn") or inherited
-            if algn in MIRROR:
+            if algn in MIRROR and MIRROR[algn] != off:      # never anchored to the side cut off
                 ppr.set("algn", MIRROR[algn])
         if now_rtl:
             ppr.set("rtl", "1")
