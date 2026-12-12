@@ -746,6 +746,13 @@ def group_blocks(lines: list[Line], page_no: int, marks: dict[int, Line] | None 
             pb, psize = prev.box, _size(prev)
             gap = pb[1] - lb[3]                      # space between prev bottom and this top
             overlap = min(pb[2], lb[2]) - max(pb[0], lb[0])
+            if gap > 1.0 * size and ln.chars and prev.chars and ln.chars[0].font == prev.chars[0].font == "scan" \
+                    and abs(pb[0] - lb[0]) < 0.6 * size and abs(pb[2] - lb[2]) < 0.6 * size \
+                    and lb[2] - lb[0] > 20 * size:
+                # two full lines of one justified paragraph: a scan's word boxes stop
+                # at the x-height (Hebrew has few ascenders), so measure baseline to baseline
+                gap = min(gap, statistics.median(c.y for c in prev.chars)
+                          - statistics.median(c.y for c in ln.chars) - size)
             if abs(size - psize) <= 0.15 * psize and -0.3 * size <= gap <= 1.0 * size \
                     and overlap > 0.3 * min(pb[2] - pb[0], lb[2] - lb[0]) and not _walled(rules, pb, lb) \
                     and not any(_before(b, pb, r) and min(b[2], lb[2]) - max(b[0], lb[0]) > size for b, r in row):

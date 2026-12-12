@@ -359,3 +359,54 @@ def test_a_name_under_a_signature_line_stays_under_it_and_a_title_in_the_middle(
     assert names and all(38 <= b[0] and b[2] <= 162 or 238 <= b[0] and b[2] <= 362 for b in names)
     title = [b for b in boxes if b[1] > H - 48]
     assert abs(min(b[0] for b in title) + max(b[2] for b in title) - 391) < 10      # the middle of the text
+
+
+def _word(text, x0, x1, sure, line=0):
+    return ocr.Word(text, (x0, 100, x1, 120), sure, line, 118)
+
+
+def _reads(monkeypatch, got):
+    """The reader, asked again about one crop, says `got` (at the crop's own place)."""
+    seen = []
+    def read(crop, langs, dpi, one_line=False):
+        seen.append(crop.size)
+        return [ocr.Word(t, (x0, 4, x1, 24), sure, 0, 22) for t, x0, x1, sure in got]
+    monkeypatch.setattr(ocr, "read", read)
+    return seen
+
+
+def test_a_doubtful_word_on_a_good_line_is_read_again_and_its_number_beside_it_kept(monkeypatch):
+    """A paragraph's first word came out ")79" at 56%, a list number that broke
+    the paragraph in two; read alone it was a word. The real number beside it
+    ("3.5.1.") came back from the second look cut short, and keeps its first reading."""
+    words = [_word("3.5.1.", 10, 60, 70), _word(")79", 70, 140, 56),
+             *(_word(t, 150 + 60 * i, 200 + 60 * i, 95) for i, t in enumerate(("when", "consent", "was", "given")))]
+    _reads(monkeypatch, [("1.", 4, 30, 80), ("When", 66, 134, 92)])
+    scan._weak_words(Image.new("L", (500, 200), 255), words, ("eng",), 200)
+    texts = [w.text for w in sorted(words, key=lambda w: w.box[0])]
+    assert texts == ["3.5.1.", "When", "when", "consent", "was", "given"]
+
+
+def test_a_doubtful_word_stays_when_the_second_look_is_no_surer(monkeypatch):
+    words = [_word("qx", 10, 80, 40), *(_word(t, 100 + 60 * i, 150 + 60 * i, 95) for i, t in enumerate(("one", "two", "three")))]
+    _reads(monkeypatch, [("ab", 4, 70, 45)])
+    scan._weak_words(Image.new("L", (400, 200), 255), words, ("eng",), 200)
+    assert sorted(w.text for w in words) == sorted(["qx", "one", "two", "three"])
+
+
+def _scan_line(text, y, size=12.5, x0=72, width=367, font="scan"):
+    ln = _line(text, x0, y, size, width)
+    for c in ln.chars:
+        c.font = font
+    return ln
+
+
+def test_two_full_lines_of_a_scanned_paragraph_stay_one_paragraph():
+    """A scan's word boxes stop at the x-height, so two lines of one Hebrew
+    paragraph at an ordinary pitch looked a line apart and were split."""
+    first = "the first full line of a paragraph that runs to the edge"
+    second = "and the second one goes on with it to the same far edge"
+    assert len(pdf.group_blocks([_scan_line(first, 600), _scan_line(second, 576.5)], 0)) == 1
+    # the same gap in a typed file, or under a short heading, is a real gap
+    assert len(pdf.group_blocks([_scan_line(first, 600, font="f"), _scan_line(second, 576.5, font="f")], 0)) == 2
+    assert len(pdf.group_blocks([_scan_line("A heading", 600, width=80), _scan_line(second, 576.5)], 0)) == 2
