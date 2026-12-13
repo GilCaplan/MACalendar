@@ -5,7 +5,9 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 
 | Route | What |
 |---|---|
-| `GET /translate/options` | the languages, directions, fonts and sizes to choose from, and the defaults |
+| `GET /translate/options` | the languages, directions, fonts and sizes to choose from; `defaults` = the usual look, `usual` = its direction and output |
+| `GET /translate/usual` | what every new translation starts with: `defaults` (fonts, size, signatures, names), `src`, `tgt`, `out` |
+| `PUT /translate/usual` | `{fonts?, size?, signatures?, names?, src?, tgt?, out?}`: change it, for every screen |
 | `POST /translate/jobs` | multipart `file` (+ `src`, `tgt`, `out`: same/pdf/docx/txt, `fonts`: JSON `{"he": "david"}`, `size`, `signatures`: keep/remove, `names`: keep/target, `start`: 0 keeps it a draft) -> 202 `{id}` |
 | `PATCH /translate/jobs/<id>` | `{fonts?: {lang: font}, size?, signatures?, names?, out?}`: the same translation, set again in another look or kind of file; `{parts: [{id, pages}]}`: its documents in this order, with these pages (from 0; null = all); `{name}` |
 | `GET /translate/jobs/<id>/parts` | its documents, each with its page count |
@@ -35,7 +37,7 @@ import re
 from flask import Blueprint, Response, jsonify, request, send_file
 
 from assistant.features.translate import languages, projects
-from assistant.features.translate.jobs import JobError, JobStore, Worker, allowed_outputs
+from assistant.features.translate.jobs import OUT_FORMATS, JobError, JobStore, Worker, allowed_outputs
 from assistant.features.translate.style import Style
 
 blueprint = Blueprint("translate", __name__)
@@ -108,16 +110,64 @@ def _style(got, base: dict | None = None) -> Style:
     except ValueError:
         raise JobError('Send `fonts` as {"language code": "font"}.') from None
     was = Style.chosen(base["fonts"], base["size"], base["signatures"], base.get("names")) \
-        if base else Style.of(_cfg())
+        if base else _usual_style(_store())
     try:
         return was.over(fonts, got.get("size"), got.get("signatures"), got.get("names"))
     except ValueError as e:
         raise JobError(str(e)) from e
 
 
+def _usual_style(store: JobStore) -> Style:
+    """config.yaml's look with the usual choices over it; a font no longer
+    offered falls back to config's."""
+    saved, look = store.usual(), Style.of(_cfg())
+    try:
+        return look.over(saved.get("fonts"), saved.get("size"), saved.get("signatures"), saved.get("names"))
+    except (ValueError, TypeError):
+        return look
+
+
+def _usual(store: JobStore) -> dict:
+    """The usual choices, each one valid today: `defaults` (the look, every
+    language's font filled in) and `src`, `tgt`, `out`."""
+    saved, look, offered = store.usual(), _usual_style(store), languages.active(_cfg())
+    src, tgt = (saved.get(k) if saved.get(k) in offered else None for k in ("src", "tgt"))
+    return {"defaults": {"fonts": {c: look.font(c) for c in offered}, "size": look.size,
+                         "signatures": look.signatures, "names": look.names},
+            "src": src, "tgt": tgt if tgt != src else None,
+            "out": saved.get("out") if saved.get("out") in OUT_FORMATS else "same"}
+
+
 @blueprint.get("/translate/options")
 def options():
-    return jsonify(languages.options(_cfg()))
+    """What to choose from; `defaults` are the USUAL choices (config.yaml's
+    until something is chosen), and `usual` the direction and output."""
+    got, usual = languages.options(_cfg()), _usual(_store())
+    return jsonify({**got, "defaults": usual["defaults"],
+                    "usual": {k: usual[k] for k in ("src", "tgt", "out")}})
+
+
+@blueprint.get("/translate/usual")
+def get_usual():
+    return jsonify(_usual(_store()))
+
+
+@blueprint.put("/translate/usual")
+def set_usual():
+    """`{fonts?, size?, signatures?, names?, src?, tgt?, out?}`: what every new
+    translation starts with, on every screen, from now on."""
+    store, body = _store(), request.get_json(silent=True) or {}
+    look = _style(body)                                   # raises with a sentence; over the usual
+    keep = {"fonts": look.fonts, "size": look.size, "signatures": look.signatures, "names": look.names}
+    if "src" in body or "tgt" in body:
+        src, tgt = _direction(body)
+        keep.update(src=src, tgt=tgt)
+    if "out" in body:
+        if body["out"] not in OUT_FORMATS:
+            raise JobError("The output is one of: " + ", ".join(OUT_FORMATS) + ".")
+        keep["out"] = body["out"]
+    store.set_usual(keep)
+    return jsonify(_usual(store))
 
 
 @blueprint.patch("/translate/jobs/<jid>")

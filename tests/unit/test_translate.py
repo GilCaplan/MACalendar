@@ -241,6 +241,29 @@ def test_a_look_is_chosen_at_upload_and_changed_without_translating_again(client
     assert _upload(client, b"hello there", "x.txt", size="9").status_code == 400
 
 
+def test_the_usual_choices_are_kept_on_the_main_computer_for_every_screen(client):
+    """They lived in the PC window's own settings, so the phone always started
+    from config.yaml. Now any screen saves them and every screen starts there."""
+    first = client.get("/translate/usual").json
+    assert first == {"defaults": {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep",
+                                  "names": "keep"}, "src": None, "tgt": None, "out": "same"}
+    r = client.put("/translate/usual", json={"fonts": {"he": "frank"}, "size": 1.2, "names": "target",
+                                             "src": "en", "tgt": "he", "out": "pdf"})
+    assert r.status_code == 200
+    assert r.json == {"defaults": {"fonts": {"en": "times", "he": "frank"}, "size": 1.2, "signatures": "keep",
+                                   "names": "target"}, "src": "en", "tgt": "he", "out": "pdf"}
+    o = client.get("/translate/options").json
+    assert o["defaults"] == r.json["defaults"] and o["usual"] == {"src": "en", "tgt": "he", "out": "pdf"}
+    # one choice at a time: the others stay
+    assert client.put("/translate/usual", json={"size": 1.0}).json["defaults"]["fonts"]["he"] == "frank"
+    # a new document with no look given starts from the usual one
+    jid = _upload(client, b"hello there", "x.txt", start="0").json["id"]
+    assert client.get(f"/translate/jobs/{jid}").json["job"]["style"]["fonts"] == {"he": "frank"}
+    for bad in ({"fonts": {"he": "comic"}}, {"out": "png"}, {"src": "en", "tgt": "en"}, {"names": "latin"}):
+        assert client.put("/translate/usual", json=bad).status_code == 400, bad
+    assert client.get("/translate/usual").json["out"] == "pdf"
+
+
 def test_the_phone_names_no_language_and_no_font():
     """It had its own copy of both lists; now it shows what /translate/options says."""
     import pathlib

@@ -98,6 +98,7 @@ class JobStore:
                 CREATE TABLE IF NOT EXISTS segments (
                     job TEXT, i INTEGER, source TEXT, target TEXT, problems TEXT DEFAULT '',
                     edited INTEGER DEFAULT 0, PRIMARY KEY (job, i));
+                CREATE TABLE IF NOT EXISTS usual (key TEXT PRIMARY KEY, value TEXT);
             """)
             have = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
             if "edits" not in have:
@@ -200,6 +201,27 @@ class JobStore:
     def copy_look(self, jid: str, to: str) -> None:
         with self._lock, self._db() as db:
             db.execute("UPDATE jobs SET style=(SELECT style FROM jobs WHERE id=?) WHERE id=?", (jid, to))
+
+    # ------------------------------------------------------------ the usual choices
+    def usual(self) -> dict:
+        """What a new translation starts with, as last chosen on any screen:
+        `fonts`, `size`, `signatures`, `names`, `src`, `tgt`, `out` (each only
+        once chosen). Kept here, on the main computer, so the phone starts
+        where the PC left off."""
+        with self._db() as db:
+            out = {}
+            for r in db.execute("SELECT key, value FROM usual"):
+                try:
+                    out[r["key"]] = json.loads(r["value"])
+                except ValueError:
+                    continue
+            return out
+
+    def set_usual(self, values: dict) -> None:
+        with self._lock, self._db() as db:
+            db.executemany("INSERT INTO usual (key, value) VALUES (?, ?) "
+                           "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                           [(k, json.dumps(v)) for k, v in values.items()])
 
     def set_style(self, jid: str, style: Style) -> None:
         """The look of a translation that has not been started yet."""

@@ -34,10 +34,12 @@ struct TranslateJob: Decodable, Identifiable, Equatable {
     var progress: Double { total > 0 ? Double(done) / Double(total) : 0 }
 }
 
-/// How a translated file looks: a font per language code, and the text size.
+/// How a translated file looks: a font per language code, the text size, and
+/// how names are written (nil = the main computer's usual).
 struct TranslateLook: Codable, Equatable {
     var fonts: [String: String] = [:]
     var size = 1.0
+    var names: String?
 
     var fontsJSON: String {
         (try? JSONEncoder().encode(fonts)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
@@ -53,10 +55,16 @@ struct TranslateOptions: Codable, Equatable {
     struct Language: Codable, Equatable { let code: String, name: String, rtl: Bool, fonts: [Font] }
     struct Direction: Codable, Equatable { let label: String, src: String?, tgt: String? }
 
+    /// The direction and kind of file a new translation starts with, as last
+    /// chosen on any screen (`PUT /translate/usual`).
+    struct Usual: Codable, Equatable { let src: String?, tgt: String?, out: String? }
+
     var languages: [Language]
     var directions: [Direction]
     var sizes: [Double]
-    var defaults: TranslateLook
+    var defaults: TranslateLook             // the USUAL look: chosen on the PC or here
+    var names: [Font]? = nil                // how names can be written
+    var usual: Usual? = nil
 
     /// Before the first answer: the main computer decides everything.
     static let unknown = TranslateOptions(languages: [], directions: [Direction(label: "Auto", src: nil, tgt: nil)],
@@ -127,15 +135,28 @@ extension APIClient {
         let reply = try await uploadFile("/translate/jobs", filename: filename, data: data,
                                          mime: "application/octet-stream",
                                          fields: ["src": src, "tgt": tgt, "out": out, "fonts": look.fontsJSON,
-                                                  "size": String(look.size)],
+                                                  "size": String(look.size), "names": look.names ?? ""],
                                          timeout: 300)
         return try JSONDecoder().decode(R.self, from: reply).job
     }
 
     /// The same translation set again in other fonts or another size; nothing is translated again.
     func restyleTranslation(_ id: String, look: TranslateLook) async throws {
-        try await mutate("/translate/jobs/\(id)", method: "PATCH",
-                         body: ["fonts": look.fonts, "size": look.size])
+        var body: [String: Any] = ["fonts": look.fonts, "size": look.size]
+        if let n = look.names { body["names"] = n }
+        try await mutate("/translate/jobs/\(id)", method: "PATCH", body: body)
+    }
+
+    /// What every new translation starts with, here and on the PC.
+    func setUsualTranslation(look: TranslateLook, src: String, tgt: String, out: String) async throws {
+        var body: [String: Any] = ["fonts": look.fonts, "size": look.size, "src": src, "tgt": tgt, "out": out]
+        if let n = look.names { body["names"] = n }
+        try await mutate("/translate/usual", method: "PUT", body: body)
+    }
+
+    /// A translation that failed, again, going on from what was kept.
+    func retryTranslation(_ id: String) async throws {
+        try await mutate("/translate/jobs/\(id)/retry", method: "POST")
     }
 
     func translateText(_ text: String, src: String, tgt: String) async throws -> TranslatedText {

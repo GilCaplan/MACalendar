@@ -1746,6 +1746,13 @@ Charts are translated whole (2026-12-13): besides their titles, a chart's catego
 labels and series names (the cached values it is drawn with) in PowerPoint and Word,
 and an Excel chart's own title; numbers stay, and the workbook behind a chart keeps
 its original cells.
+The usual choices live on the main computer (2026-12-13, `GET/PUT /translate/usual`):
+fonts, size, signatures, names, direction and output, as last chosen on the PC (the
+window's old settings move there once) or saved from the phone with "Make this my usual";
+every screen and every new document start from them. The phone's tab is its own,
+simpler design: one line sums up the choices and opens them on a tap; a finished
+translation shows its page, Share, Try again when it failed, and its sentences folded
+under a count. Projects, pages and abbreviations stay on the PC.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds

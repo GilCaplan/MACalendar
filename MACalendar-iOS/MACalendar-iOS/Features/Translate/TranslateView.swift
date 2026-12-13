@@ -17,8 +17,9 @@ struct TranslateView: View {
     @State private var direction = 0
     @State private var output = 0
     @State private var options = TranslateOptions.last
-    @AppStorage("translate.fonts") private var fontsJSON = ""       // {language: font}; "" = the defaults
-    @AppStorage("translate.size") private var size = 0.0            // 0 = the default
+    @State private var look = TranslateOptions.last.defaults        // starts as the usual one, kept on the main computer
+    @State private var choosing = false                             // the choices opened under their summary
+    @State private var startedFromUsual = false
     @State private var jobs: [TranslateJob] = []
     @State private var message = ""
     @State private var picking = false
@@ -35,20 +36,8 @@ struct TranslateView: View {
                     ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                HStack {
-                    Picker("Direction", selection: $direction) {
-                        ForEach(options.directions.indices, id: \.self) { Text(options.directions[$0].label).tag($0) }
-                    }
-                    if mode == .document {
-                        Picker("Output", selection: $output) {
-                            ForEach(Self.outputs.indices, id: \.self) { Text(Self.outputs[$0].label).tag($0) }
-                        }
-                    }
-                }
+                choices
                 if mode == .document {
-                    DisclosureGroup("Fonts and text size") {
-                        TranslateLookPicker(options: options, look: look)
-                    }
                     documents
                 } else {
                     textBox
@@ -79,20 +68,104 @@ struct TranslateView: View {
         if now.directions != options.directions { direction = 0 }
         options = now
         now.remember()
+        startFromUsual()
     }
 
-    /// The fonts and size chosen here, over the main computer's defaults. A font
-    /// kept for a language that is no longer offered is left out.
-    private var look: Binding<TranslateLook> {
-        Binding(get: {
-            let kept = (try? JSONDecoder().decode([String: String].self, from: Data(fontsJSON.utf8))) ?? [:]
-            var v = options.defaults
-            for lang in options.languages {
-                if let f = kept[lang.code], lang.fonts.contains(where: { $0.id == f }) { v.fonts[lang.code] = f }
+    /// Everything chosen, in one line; tapped, the choices open under it. The
+    /// usual ones come from the main computer (set on the PC or here), so
+    /// most of the time there is nothing to open.
+    private var choices: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation { choosing.toggle() }
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(directionLabel)
+                        Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: choosing ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
             }
-            if size > 0 { v.size = size }
-            return v
-        }, set: { fontsJSON = $0.fontsJSON; size = $0.size })
+            .buttonStyle(.plain)
+            if choosing {
+                row("Direction") {
+                    Picker("Direction", selection: $direction) {
+                        ForEach(options.directions.indices, id: \.self) { Text(options.directions[$0].label).tag($0) }
+                    }
+                }
+                if mode == .document {
+                    row("Comes back as") {
+                        Picker("Output", selection: $output) {
+                            ForEach(Self.outputs.indices, id: \.self) { Text(Self.outputs[$0].label).tag($0) }
+                        }
+                    }
+                    TranslateLookPicker(options: options, look: $look)
+                }
+                Button("Make this my usual") { Task { await saveUsual() } }
+                    .font(.footnote)
+                    .disabled(isUsual)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+    }
+
+    private func row<P: View>(_ name: String, @ViewBuilder _ picker: () -> P) -> some View {
+        HStack { Text(name); Spacer(); picker().labelsHidden() }
+    }
+
+    private var directionLabel: String {
+        options.directions.indices.contains(direction) ? options.directions[direction].label : "Auto"
+    }
+
+    /// "Same format · David · Match the original": what a new document gets.
+    private var summary: String {
+        var parts: [String] = []
+        if mode == .document { parts.append(Self.outputs[output].label) }
+        let tgt = chosen.tgt
+        if mode == .document, let lang = options.languages.first(where: { $0.code == tgt }),
+           let font = lang.fonts.first(where: { $0.id == (look.fonts[tgt] ?? options.defaults.fonts[tgt]) }) {
+            parts.append(font.label)
+        }
+        if mode == .document { parts.append(TranslateLook.sizeLabel(look.size)) }
+        if mode == .document, let n = look.names ?? options.defaults.names,
+           let label = options.names?.first(where: { $0.id == n })?.label, n != "keep" {
+            parts.append("names \(label.lowercased())")
+        }
+        return parts.isEmpty ? "Tap to choose" : parts.joined(separator: " · ")
+    }
+
+    private var isUsual: Bool {
+        let u = options.usual
+        let d = chosen
+        return look == options.defaults && (u?.src ?? "auto") == d.src && (u?.tgt ?? "auto") == d.tgt
+            && (u?.out ?? "same") == Self.outputs[output].value
+    }
+
+    /// The first answer of the main computer sets the choices to the usual ones;
+    /// later answers leave what was chosen here alone.
+    private func startFromUsual() {
+        guard !startedFromUsual else { return }
+        startedFromUsual = true
+        look = options.defaults
+        if let u = options.usual {
+            if let i = options.directions.firstIndex(where: { $0.src == u.src && $0.tgt == u.tgt }) { direction = i }
+            if let i = Self.outputs.firstIndex(where: { $0.value == (u.out ?? "same") }) { output = i }
+        }
+    }
+
+    private func saveUsual() async {
+        let d = chosen
+        do {
+            try await api.setUsualTranslation(look: look, src: d.src, tgt: d.tgt, out: Self.outputs[output].value)
+            if let now = try? await api.translateOptions() { options = now; now.remember() }
+            message = "Saved: new documents start this way, here and on the PC."
+        } catch {
+            message = translateMessage(error)
+        }
     }
 
     private var chosen: (src: String, tgt: String) {
@@ -154,7 +227,7 @@ struct TranslateView: View {
             let d = chosen
             _ = try await api.startTranslation(filename: url.lastPathComponent, data: data,
                                                src: d.src, tgt: d.tgt, out: Self.outputs[output].value,
-                                               look: look.wrappedValue)
+                                               look: look)
             message = ""
             await refresh()
         } catch {
@@ -274,6 +347,14 @@ struct TranslateLookPicker: View {
                     ForEach(options.sizes, id: \.self) { Text(TranslateLook.sizeLabel($0)).tag($0) }
                 }
             }
+            if let names = options.names, !names.isEmpty {
+                row("Names") {
+                    Picker("Names", selection: Binding(get: { look.names ?? options.defaults.names ?? names[0].id },
+                                                       set: { look.names = $0 })) {
+                        ForEach(names, id: \.id) { Text($0.label).tag($0.id) }
+                    }
+                }
+            }
         }
     }
 
@@ -310,6 +391,7 @@ struct TranslateJobView: View {
     @State private var draft = ""
     @State private var message = ""
     @State private var look: TranslateLook
+    @State private var showSentences = false        // folded: the page is what a phone screen is for
 
     init(job: TranslateJob) {
         _job = State(initialValue: job)
@@ -352,14 +434,17 @@ struct TranslateJobView: View {
                 }
             }
             if job.status == "failed" {
-                Text(job.error).font(.footnote).foregroundStyle(.red)
+                Section {
+                    Text(job.error).font(.footnote).foregroundStyle(.red)
+                    Button { Task { await retry() } } label: { Label("Try again", systemImage: "arrow.clockwise") }
+                }
             }
             if let shareURL {
                 ShareLink(item: shareURL) { Label("Share the translation", systemImage: "square.and.arrow.up") }
             }
             if job.status == "done" && job.result_ext != "txt" {
                 Section {
-                    DisclosureGroup("Fonts and text size") {
+                    DisclosureGroup("Look: fonts, size, names") {
                         TranslateLookPicker(options: .last, look: $look)
                         Button("Apply") { Task { await restyle() } }
                             .disabled(look == (job.style ?? TranslateLook()))
@@ -369,26 +454,11 @@ struct TranslateJobView: View {
             if !message.isEmpty {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
             }
-            Section("Sentences — tap one to correct it") {
-                ForEach(segments) { s in
-                    Button {
-                        draft = s.target
-                        editing = s
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(s.source).font(.caption).foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity,
-                                       alignment: TranslateView.readsRTL(s.source) ? .trailing : .leading)
-                            Text(s.target)
-                                .frame(maxWidth: .infinity,
-                                       alignment: TranslateView.readsRTL(s.target) ? .trailing : .leading)
-                            if !s.problems.isEmpty {
-                                Text("repaired: \(s.problems.joined(separator: ", "))")
-                                    .font(.caption2).foregroundStyle(.orange)
-                            }
-                        }
+            if !segments.isEmpty {
+                Section {
+                    DisclosureGroup("Sentences (\(segments.count)) — tap one to correct it", isExpanded: $showSentences) {
+                        sentences
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -397,28 +467,63 @@ struct TranslateJobView: View {
         .task(id: "\(side)-\(page)-\(job.status)") { await loadPage() }
         .task(id: job.status) { await loadRest() }
         .task { await follow() }
-        .sheet(item: $editing) { s in
-            NavigationStack {
-                Form {
-                    Section("Original") { Text(s.source) }
-                    Section("Your translation") {
-                        TextEditor(text: $draft)
-                            .environment(\.layoutDirection,
-                                         TranslateView.readsRTL(draft) ? .rightToLeft : .leftToRight)
-                            .frame(minHeight: 100)
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editing = nil } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
-                            let text = draft
-                            editing = nil
-                            Task { await correct(s, text) }
-                        }
+        .sheet(item: $editing) { s in editor(s) }
+    }
+
+    private var sentences: some View {
+        ForEach(segments) { s in
+            Button {
+                draft = s.target
+                editing = s
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(s.source).font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity,
+                               alignment: TranslateView.readsRTL(s.source) ? .trailing : .leading)
+                    Text(s.target)
+                        .frame(maxWidth: .infinity,
+                               alignment: TranslateView.readsRTL(s.target) ? .trailing : .leading)
+                    if !s.problems.isEmpty {
+                        Text("repaired: \(s.problems.joined(separator: ", "))")
+                            .font(.caption2).foregroundStyle(.orange)
                     }
                 }
             }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func editor(_ s: TranslateSegment) -> some View {
+        NavigationStack {
+            Form {
+                Section("Original") { Text(s.source) }
+                Section("Your translation") {
+                    TextEditor(text: $draft)
+                        .environment(\.layoutDirection,
+                                     TranslateView.readsRTL(draft) ? .rightToLeft : .leftToRight)
+                        .frame(minHeight: 100)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editing = nil } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let text = draft
+                        editing = nil
+                        Task { await correct(s, text) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func retry() async {
+        do {
+            try await api.retryTranslation(job.id)
+            message = ""
+            if let now = try? await api.translateJob(job.id) { job = now }
+        } catch {
+            message = translateMessage(error)
         }
     }
 
