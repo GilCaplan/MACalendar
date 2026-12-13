@@ -87,7 +87,12 @@ def _feed(cal, uid, title, start="00:00", end="23:59", day=DAY):
 
 
 def _pills(widget):
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
     from assistant.calendar_ui.allday_pill import AllDayPill, MorePill
+    # a refresh retires its old chips with deleteLater(); until the loop runs
+    # them findChildren still counts them (CI timing showed 4 chips, not 2)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     return (widget.findChildren(AllDayPill), widget.findChildren(MorePill))
 
 
