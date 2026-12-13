@@ -47,7 +47,22 @@ class FakeClient:
     def options(self):
         from assistant.features.translate import languages
         from tests.unit.test_translate_languages import settings
-        return languages.options(settings(*self.offered))
+        got = languages.options(settings(*self.offered))
+        u = getattr(self, "usual", {})
+        d = got["defaults"]
+        return {**got, "defaults": {**d, **{k: u[k] for k in ("size", "signatures", "names") if k in u},
+                                    "fonts": {**d["fonts"], **u.get("fonts", {})}},
+                "usual": {"src": u.get("src"), "tgt": u.get("tgt"), "out": "same"}}
+
+    def set_usual(self, values):
+        """The main computer keeps the usual choices (PUT /translate/usual)."""
+        self.calls.append(("usual", values))
+        u = getattr(self, "usual", {})
+        self.usual = {**u, **values, "fonts": {**u.get("fonts", {}), **values.get("fonts", {})}}
+        for k in ("src", "tgt"):
+            if self.usual.get(k) == "auto":
+                self.usual[k] = None
+        return self.usual
 
     offered = ("en", "he")
 
@@ -425,7 +440,10 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     _settle(qapp, lambda: ("restyle", "j1", {**look, "signatures": "remove", "names": "target"}) in fake.calls)
     _settle(qapp, lambda: not v.look_btn.isVisible())
     v.names.setCurrentIndex(0)
-    assert TranslateView(client=fake)._look()["fonts"]["he"] == "arial"               # remembered
+    again = _open(fake)                                       # remembered, by the main computer
+    again.reload()
+    _settle(qapp, lambda: again._look()["fonts"]["he"] == "arial")
+    again.close()
     v.font_boxes["he"].setCurrentIndex(0)
     v.size.setCurrentIndex(v.size.findData(1.0))
     v.signatures.setCurrentIndex(0)
@@ -554,3 +572,26 @@ def test_a_failed_translation_has_a_try_again_button(qapp):
     _settle(qapp, lambda: ("retry", "j1") in fake.calls)
     _settle(qapp, lambda: not v.retry_btn.isVisible())               # queued again: the button goes
     v.close()
+
+
+def test_a_choice_made_on_the_pc_is_kept_on_the_main_computer_for_the_phone(qapp):
+    """The usual look lived in this window's own settings, so the phone never
+    saw it. A choice is sent to the main computer and a new window starts there."""
+    from PyQt6.QtCore import QTimer
+    fake = FakeClient()
+    v = _open(fake)
+
+    def pick():
+        m = v.fonts_menu
+        frank = next(a for a in m.actions() if a.text() == "Frank Ruehl" and not a.isSeparator())
+        QTest.mouseClick(m, Qt.MouseButton.LeftButton, pos=m.actionGeometry(frank).center())
+    QTimer.singleShot(150, pick)
+    QTest.mouseClick(v.fonts_btn, Qt.MouseButton.LeftButton)
+    _settle(qapp, lambda: ("usual", {"fonts": {"he": "frank"}}) in fake.calls)
+    v.direction.setCurrentIndex(v.direction.findData(["he", "en"]))
+    _settle(qapp, lambda: ("usual", {"src": "he", "tgt": "en"}) in fake.calls)
+    w = _open(fake)
+    w.reload()
+    _settle(qapp, lambda: w._look()["fonts"]["he"] == "frank" and w.direction.currentData() == ["he", "en"])
+    v.close()
+    w.close()

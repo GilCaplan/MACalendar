@@ -112,6 +112,10 @@ class TranslateClient:
         """The languages, directions, fonts and sizes the main computer offers."""
         return self._call("GET", "/translate/options")
 
+    def set_usual(self, values: dict) -> dict:
+        """What every new translation starts with, on every screen."""
+        return self._call("PUT", "/translate/usual", json=values)
+
     def restyle(self, jid, look: dict):
         return self._call("PATCH", f"/translate/jobs/{jid}", json=look)["job"]
 
@@ -409,7 +413,7 @@ class TranslateView(FeaturePanel):
         bar.addStretch(1)
         self.direction = QComboBox()
         self.direction.setToolTip("The language of the original is read from the document unless you name it")
-        self.direction.currentIndexChanged.connect(self._direction_changed)
+        self.direction.currentIndexChanged.connect(self._direction_picked)
         self.output = QComboBox()
         for shown, value in OUTPUTS:
             self.output.addItem(shown, value)
@@ -426,6 +430,7 @@ class TranslateView(FeaturePanel):
         root.addLayout(bar)
         root.addWidget(self._build_look())
         self._options: dict = {}
+        self._usual_seen = self._direction_set = False
         self._offer(_local_options())
 
         self.stack = QStackedWidget()
@@ -477,6 +482,11 @@ class TranslateView(FeaturePanel):
         if not options or options == self._options:
             return
         was = self.direction.currentData()
+        if options.get("usual") and not self._usual_seen:   # the main computer's first answer
+            self._usual_seen = True
+            if not self._direction_set:                             # one picked meanwhile stays
+                was = [options["usual"].get("src"), options["usual"].get("tgt")]
+            options = self._moved_from_window(options)
         self._options = options
         self.direction.blockSignals(True)
         self.direction.clear()
@@ -492,7 +502,7 @@ class TranslateView(FeaturePanel):
         for box in self.font_boxes.values():           # off screen, so not in the layout
             box.deleteLater()
         self.font_boxes = {}
-        saved, defaults = QSettings("MACalendar", "translate"), options["defaults"]
+        defaults = options["defaults"]                 # the usual look, kept on the main computer
 
         def field(text: str, key: str, items: list, default, tip: str, shown: bool = True) -> QComboBox:
             name, box = QLabel(text), QComboBox(self.look)
@@ -500,8 +510,7 @@ class TranslateView(FeaturePanel):
             box.setToolTip(tip)
             for label, value in items:
                 box.addItem(label, value)
-            i = box.findData(type(default)(saved.value(key, default)))
-            box.setCurrentIndex(i if i >= 0 else max(0, box.findData(default)))
+            box.setCurrentIndex(max(0, box.findData(default)))
             box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._look_changed(k, b))
             box.label = name
             if shown:
@@ -574,16 +583,50 @@ class TranslateView(FeaturePanel):
                 **({"names": self.names.currentData()} if self.names.count() else {})}
 
     def _usual_look(self) -> dict:
-        """The look a new document starts with: what was last chosen."""
-        saved, d = QSettings("MACalendar", "translate"), self._options["defaults"]
+        """The look a new document starts with: the usual one, which the main
+        computer keeps for every screen (the phone starts there too)."""
+        d = self._options["defaults"]
 
-        def was(key, box, default):
-            v = type(default)(saved.value(key, default))
-            return v if box.findData(v) >= 0 else default
-        return {"fonts": {c: was(f"font/{c}", b, d["fonts"][c]) for c, b in self.font_boxes.items()},
-                "size": was("size", self.size, float(d["size"])),
-                "signatures": was("signatures", self.signatures, d.get("signatures", "keep")),
-                "names": was("names", self.names, d.get("names", "keep"))}
+        def was(box, default):
+            return default if box.findData(default) >= 0 else box.itemData(0)
+        return {"fonts": {c: was(b, d["fonts"][c]) for c, b in self.font_boxes.items()},
+                "size": was(self.size, float(d["size"])),
+                "signatures": was(self.signatures, d.get("signatures", "keep")),
+                "names": was(self.names, d.get("names", "keep"))}
+
+    def _moved_from_window(self, options: dict) -> dict:
+        """Once: the look this window used to keep in its own settings goes to
+        the main computer, so nothing chosen before is lost."""
+        saved = QSettings("MACalendar", "translate")
+        if saved.value("moved_to_hub", False, type=bool):
+            return options
+        d = options["defaults"]
+        mine = {"fonts": {c: saved.value(f"font/{c}") for c in d["fonts"] if saved.value(f"font/{c}")}}
+        for key in ("signatures", "names"):
+            if saved.value(key):
+                mine[key] = saved.value(key)
+        if saved.value("size"):
+            mine["size"] = float(saved.value("size"))
+        saved.setValue("moved_to_hub", True)
+        if not mine["fonts"]:
+            mine.pop("fonts")
+        if not mine:
+            return options
+        self._bg(lambda: self.client().set_usual(mine), lambda _r, _e: None)
+        return {**options, "defaults": {**d, **mine, "fonts": {**d["fonts"], **mine.get("fonts", {})}}}
+
+    def _save_usual(self, values: dict) -> None:
+        """A choice made here becomes the usual one, here and on the phone."""
+        d = self._options["defaults"]
+        self._options = {**self._options, "defaults": {**d, **{k: v for k, v in values.items() if k != "fonts"},
+                                                       "fonts": {**d["fonts"], **values.get("fonts", {})}}}
+        self._bg(lambda: self.client().set_usual(values), lambda _r, err: err and self._say(str(err)))
+
+    def _direction_picked(self, _i: int = 0) -> None:
+        self._direction_set = True
+        src, tgt = self.direction.currentData() or [None, None]
+        self._save_usual({"src": src or "auto", "tgt": tgt or "auto"})
+        self._direction_changed()
 
     def _show_look(self, j: dict) -> None:
         """The boxes show the look of the document that is open."""
@@ -625,7 +668,8 @@ class TranslateView(FeaturePanel):
     def _look_changed(self, key: str, box: QComboBox) -> None:
         if self._filling_look:
             return
-        QSettings("MACalendar", "translate").setValue(key, box.currentData())
+        v = box.currentData()
+        self._save_usual({"fonts": {key[5:]: v}} if key.startswith("font/") else {key: v})
         if key.startswith("font/"):
             self._direction_changed()
         self._offer_look()
