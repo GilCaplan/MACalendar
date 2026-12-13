@@ -156,6 +156,15 @@ def claim(name: str, do: str = "show", **extra) -> Instance | None:
         time.sleep(0.1)
 
 
+def tell(name: str, message: dict) -> bool:
+    """Hand `message` (a dict, `do` saying what is asked) to the open copy of
+    `name` WITHOUT becoming it — `claim` would take the lock if nobody were
+    listening, which is wrong for an app that only wants to talk to the
+    calendar (the thinking card's "go to" buttons). False when none is open.
+    Needs a QApplication."""
+    return _tell(name, json.dumps(message).encode())
+
+
 def activate_app() -> None:
     """An accessory app's windows open BEHIND the frontmost app on macOS."""
     if platform.system() != "Darwin":

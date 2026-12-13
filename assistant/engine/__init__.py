@@ -539,6 +539,15 @@ class Engine(Component):
                           for ex in state.executed
                           if ex.ok and ex.record and ex.record[1] is not None],
         }
+        # An event that is ALSO a to-do (DEVQA Q50/Q51/Q61): both rows and the
+        # reason for each, so the card can say why it is two things, not one.
+        linked = [it.slots["linked"] for it in state.items if it.slots.get("linked")]
+        if linked:
+            resp["linked"] = linked
+        # WHERE the rows are, for the card's "go to" buttons (2026-12-13).
+        go_to = _go_to_rows(state)
+        if go_to:
+            resp["go_to"] = go_to
         if state.memory_id is not None:
             resp["memory_id"] = state.memory_id
         if state.verify_token:
@@ -574,6 +583,95 @@ def run_transcript(text: str, trace: Any = None, source: str = "ios",
 # ---------------------------------------------------------------------------
 # Commit — the only place the engine touches the database, via the actions
 # ---------------------------------------------------------------------------
+
+def _why_linked(item) -> str:
+    """Why the to-do rides with the event, in the speaker's terms. The rule that
+    set `linked_todo` says so in `slots["linked_todo_why"]`; an item whose rule
+    did not (a reading from before this note existed) gets the honest general
+    reason — it repeats, or it is both a thing at a time and a thing to do."""
+    said = item.slots.get("linked_todo_why")
+    if said:
+        return said
+    if getattr(item.intent, "recurrence", None):
+        return ("it repeats, so one rolling to-do stands for the series and "
+                "moves on when you tick it (Q61)")
+    return "it happens at a set time and is also something to do"
+
+
+def _note_linked_todo(state: EngineState, item, record) -> None:
+    """When an event was filed with its linked to-do, say so in the trace with
+    the reason for BOTH readings, and keep the pair for the response.
+
+    Until 2026-12-13 the card showed one row — "Created event …" — and the
+    to-do appeared only as a clause in the reply, so a thing that was an event
+    AND a to-do looked like it had been read as one. Reads the row back rather
+    than trusting the flag: the to-do is reported only if it exists."""
+    if not (record and record[0] == "event" and getattr(item.intent, "linked_todo", False)):
+        return
+    try:
+        from assistant.db import get_db
+        todo = get_db().linked_todo(record[1])
+    except Exception:  # noqa: BLE001 — the note is a courtesy, never a failure
+        return
+    if not todo:
+        return
+    why = _why_linked(item)
+    title = getattr(item.intent, "title", "") or ""
+    item.slots["linked"] = {"event_id": record[1], "todo_id": todo["id"],
+                            "title": title, "why": why}
+    if state.trace:
+        from assistant.trace import EXECUTE
+        state.trace.step(EXECUTE, "Event and to-do",
+                         f"Filed as an event (it has a time) and as a to-do: {why}.",
+                         item_id=item.id)
+
+
+_GO_TO_MAX = 12
+
+
+def _go_to_rows(state: EngineState) -> list[dict]:
+    """The rows this command wrote and left standing, as a client can open them.
+
+    `committed` says WHAT was written, for the phone to compare readings with;
+    a "go to" button needs WHERE — a title and the day — and a row that a
+    delete just removed is nowhere. So each id is read back from the calendar
+    and a row that is gone is left out. An event comes before its to-do, in
+    the order the commands were said; a long command's list is capped, because
+    the card shows the first few and a menu has to stay readable.
+
+    Additive on purpose: a client that does not know `go_to` ignores it, and
+    `committed` (which the offline protocol pins) is unchanged."""
+    out: list[dict] = []
+    seen: set = set()
+
+    def _add(kind: str, row_id, row: dict | None) -> None:
+        if row is None or (kind, row_id) in seen or len(out) >= _GO_TO_MAX:
+            return
+        seen.add((kind, row_id))
+        out.append({"kind": kind, "id": row_id,
+                    "title": row.get("title") or "",
+                    "date": (row.get("date") if kind == "event" else row.get("due_date")) or "",
+                    "start_time": row.get("start_time") or "" if kind == "event" else ""})
+
+    try:
+        from assistant.db import get_db
+        db = get_db()
+        for it in state.items:
+            for ex in state.executed:
+                if ex.item_id != it.id or not ex.ok or not ex.record or ex.record[1] is None:
+                    continue
+                if "delete" in ex.action:
+                    continue
+                kind, row_id = ex.record[0], ex.record[1]
+                _add(kind, row_id, db.get_event(row_id) if kind == "event" else db.get_todo(row_id))
+            pair = it.slots.get("linked")
+            if pair:
+                _add("todo", pair["todo_id"], db.get_todo(pair["todo_id"]))
+    except Exception:  # noqa: BLE001 — a button is a courtesy, the answer stands without it
+        logger.warning("Could not read back the rows for the go-to buttons", exc_info=True)
+        return []
+    return out
+
 
 def _commit_ready(state: EngineState, cfg) -> None:
     """Write, before the model is called, every object already built and clean.
@@ -764,6 +862,7 @@ def _commit(state: EngineState, cfg) -> None:
                 ok=True, record=record))
             if state.trace:
                 state.trace.step(EXECUTE, pretty, result or "done")
+            _note_linked_todo(state, item, record)
             if "event" in item.action:
                 refresh_set.add("events")
             elif "todo" in item.action:

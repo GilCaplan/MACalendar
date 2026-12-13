@@ -40,6 +40,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLayout,
     QLineEdit,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -1121,12 +1122,17 @@ class _ResultCard(QFrame):
     fix_word = pyqtSignal(str)
     feedback = pyqtSignal(str)
     retry = pyqtSignal(int)
+    open_item = pyqtSignal(dict)    # a "go to" button: {kind, id, title, date}
+
+    #: Buttons drawn in full; the rest of a long command go in one menu.
+    GO_VISIBLE = 3
 
     def __init__(self, result: dict, theme: _Theme, parent=None) -> None:
         super().__init__(parent)
         self._theme = theme
         self._labels: list[tuple[QLabel, str]] = []
         self._chips: list[_WordChip] = []
+        self._go_buttons: list[QPushButton] = []
         self._feedback_sent: str | None = None
 
         lay = QVBoxLayout(self)
@@ -1245,7 +1251,64 @@ class _ResultCard(QFrame):
             self._fb_row.addWidget(self._fb_thanks)
             lay.addLayout(self._fb_row)
 
+        # AT THE BOTTOM, after the question (Gil, 2026-12-13): one button to
+        # open what the command made. See `_add_go_to` for several.
+        self._add_go_to(lay, result.get("go_to") or [])
+
         self.apply_theme(theme)
+
+    @staticmethod
+    def _go_label(row: dict, only: bool) -> str:
+        """The button's words. One row: "Go to event · Tue 15 Dec". Several:
+        each says WHICH ("Call the plumber · Tue 15 Dec", "To-do · call the
+        plumber") — "Go to event" twice would not tell them apart."""
+        import datetime as _dt
+        is_todo = row.get("kind") == "todo"
+        when = ""
+        try:
+            when = _dt.date.fromisoformat(row.get("date") or "").strftime("%a %-d %b")
+        except ValueError:
+            pass
+        title = (row.get("title") or "").strip()
+        if len(title) > 26:
+            title = title[:25].rstrip() + "…"
+        if only:
+            head = "Go to to-do" if is_todo else "Go to event"
+        else:
+            head = f"To-do · {title}" if is_todo else (title or "Event")
+        return f"{head} · {when}" if when and not is_todo else head
+
+    def _add_go_to(self, lay: QVBoxLayout, rows: list) -> None:
+        """One button per row the command wrote, so a spoken list of three
+        events gets three ways in, not one that guesses. Past GO_VISIBLE the
+        rest sit in a single "N more" menu — a card the width of a phone cannot
+        stack twelve buttons — and every row is still one click away."""
+        rows = [r for r in rows if isinstance(r, dict) and r.get("id") is not None]
+        if not rows:
+            return
+        only = len(rows) == 1
+        shown, rest = rows[:self.GO_VISIBLE], rows[self.GO_VISIBLE:]
+        for row in shown:
+            btn = QPushButton(self._go_label(row, only))
+            btn.setIcon(icons.icon("calendar" if row.get("kind") != "todo" else "clipboard_check",
+                                   self._theme.text2, 14))
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setObjectName("go_to_button")
+            btn.setToolTip("Open it in the calendar")
+            btn.clicked.connect(lambda _=False, r=row: self.open_item.emit(dict(r)))
+            self._go_buttons.append(btn)
+            lay.addWidget(btn)
+        if rest:
+            more = QPushButton(f"{len(rest)} more…")
+            more.setObjectName("go_to_more")
+            more.setCursor(Qt.CursorShape.PointingHandCursor)
+            menu = QMenu(more)
+            for row in rest:
+                act = menu.addAction(self._go_label(row, False))
+                act.triggered.connect(lambda _=False, r=row: self.open_item.emit(dict(r)))
+            more.setMenu(menu)
+            self._go_buttons.append(more)
+            lay.addWidget(more)
 
     def _send_feedback(self, value: str) -> None:
         if self._feedback_sent:
@@ -1278,6 +1341,15 @@ class _ResultCard(QFrame):
                 f"QPushButton {{ background-color: {theme.accent}; color: {theme.on_accent};"
                 f" border: 1px solid {theme.accent}; border-radius: {_styles.RADIUS_MD}px;"
                 f" padding: 6px 14px; font-weight: 700; }}"
+            )
+        for btn in self._go_buttons:
+            # Quiet, outlined: a way out of the card, not its main answer.
+            btn.setStyleSheet(
+                f"QPushButton {{ background-color: transparent; color: {theme.text};"
+                f" border: 1px solid {theme.border}; border-radius: {_styles.RADIUS_MD}px;"
+                f" padding: 5px 10px; text-align: left; font-size: 12px; }}"
+                f"QPushButton:hover {{ border-color: {theme.accent}; }}"
+                f"QPushButton::menu-indicator {{ image: none; }}"
             )
 
 
@@ -1512,6 +1584,7 @@ class ThinkingPanel(QFrame):
 
     closed = pyqtSignal()
     retry_requested = pyqtSignal(int)
+    open_requested = pyqtSignal(dict)     # a "go to" button on a result card
     revert_requested = pyqtSignal(list)   # undo a destructive background patch
     resized = pyqtSignal()          # so the window can re-anchor it to its corner
 
@@ -1956,6 +2029,7 @@ class ThinkingPanel(QFrame):
             card.fix_word.connect(self._on_fix_word)
             card.feedback.connect(lambda v, r=result: self._on_feedback(r, v))
             card.retry.connect(self.retry_requested)
+            card.open_item.connect(self.open_requested)
             self._result_card = card
             self._body_lay.insertWidget(self._body_lay.count() - 1, card)
         self._update_count()

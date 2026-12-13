@@ -1975,10 +1975,11 @@ def create_app() -> Flask:
             return jsonify({"error": "kind must be 'ics_url' or 'outlook'", "code": 400}), 400
         if kind == "ics_url" and not data.get("url", "").strip():
             return jsonify({"error": "Missing 'url'", "code": 400}), 400
+        from assistant.calendar_sync.ics_subscription import normalize_calendar_link
         source_id = get_db().create_calendar_source(
             kind=kind,
             label=data.get("label", ""),
-            url=data.get("url", ""),
+            url=normalize_calendar_link(data.get("url", "")) if kind == "ics_url" else data.get("url", ""),
             color=data.get("color", "#0078d4"),
             two_way=bool(data.get("two_way", False)),
         )

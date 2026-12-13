@@ -68,7 +68,20 @@ def main() -> None:
     app.aboutToQuit.connect(instance.release)
     window = None
 
+    # A "go to this row" from the thinking card can arrive while the window is
+    # still being built (the card launched this copy to answer it): it waits.
+    pending_shows: list[dict] = []
+
+    def _show_item(message: dict) -> None:
+        window.show_item(message.get("kind", ""), message.get("id"),
+                         message.get("date", ""), message.get("title", ""))
+
     def _opened_again(message: dict) -> None:
+        if message.get("do") == "show_item":
+            if window is None:
+                pending_shows.append(message)
+            else:
+                _show_item(message)
         single_instance.bring_forward(window, message)
         # A dialog holding the window — or the sign-in, before there is one.
         single_instance.bring_forward(QApplication.activeModalWidget(), message)
@@ -126,6 +139,8 @@ def main() -> None:
 
     window = CalendarWindow(pipeline, config=config)
     window.show()
+    for _msg in pending_shows:
+        _show_item(_msg)
 
     # The Easter egg's helper (DEVQA Q75): magic words animate over this Mac.
     # Started after sign-in so its settings are this user's; best effort.

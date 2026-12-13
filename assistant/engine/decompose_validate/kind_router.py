@@ -272,6 +272,9 @@ def run(state, cfg):
             # Q61) — the ruling the tagger applies when its own rules read a
             # to-do, applied to the model's reading too.
             item.slots["linked_todo"] = True
+            item.slots["linked_todo_why"] = (
+                "it repeats, so one rolling to-do stands for the series and "
+                "moves on when you tick it (Q61)")
             continue
         if kind != item.kind and why.startswith("model:"):
             state.add_fix("decompose_validate", "kind_router", item.kind, kind,

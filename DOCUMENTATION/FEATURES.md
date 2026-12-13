@@ -564,6 +564,10 @@ The editor reads the block types and each one's properties off `spec.py`
 
 | layer | feature | in one line | mainly lives in |
 |---|---|---|---|
+| UI | [Other people's calendars sit behind yours](#other-peoples-calendars-sit-behind-yours) | link-feed and shared events draw muted under your own; their all-day items are chips in the strip | `feed_events.py`, `allday_pill.py`, `stack_layout.py` |
+| hybrid | [Go to what a command made](#go-to-what-a-command-made) | buttons at the bottom of the result card open the event or to-do the command wrote | `engine/__init__.py` (`go_to`), `thinking_panel.py`, `thinking_hud.py`, `window.show_item` |
+| backend | [An event that is also a to-do says why](#an-event-that-is-also-a-to-do-says-why) | the trace names both readings and the reason; the reply carries `linked` | `engine/__init__.py` (`_note_linked_todo`) |
+| backend | [Paste any share link](#paste-any-share-link) | "Add link" takes an embed link, iframe code, calendar id or iCal address | `calendar_sync/ics_subscription.py` |
 | hybrid | [Tab playground](#tab-playground-tabs-made-from-a-description) | tabs made from a description over shared blocks; the user's are data, not code | `assistant/playground/`, `calendar_ui/playground/`, `Features/Playground/` |
 | UI | [Navigation chrome](#navigation-chrome) | sidebar, mini calendar, tabs, Today | `sidebar.py`, `window.py` |
 | hybrid | [Device names](#device-names) | each machine by its own name; rename from Account or Settings | `device_identity.py`, `device_list.py`, `Hub.swift` |
@@ -3396,6 +3400,62 @@ only — a manual add in the event editor is deliberate. `test_duplicate_event.p
 (`PendingVoiceCommand.response`); one still running shows how long it has been
 running, ticking; a failed one shows why.
 
+
+### Other people's calendars sit behind yours
+
+**What.** Events from a read-only link feed (a team calendar) or from someone
+who shared theirs draw UNDER your own, translucent and flat, with text chosen
+for the colour they really show. A feed's all-day items (the importers'
+00:00–23:59 convention) are small chips in the all-day strip — two per day in
+the week, six in the day, the rest under "+N more" — not full-height slabs;
+they no longer stretch the visible hours to 24. Your own all-day events keep
+their block. (Gil, 2026-12-13.)
+
+**Where.** `calendar_ui/feed_events.py` (`behind`, `split_all_day`, `muted`,
+`ink`), `allday_pill.py`, `stack_layout.py`, `day_view.py`, `week_view.py`.
+
+**How.** `behind` is `shared` OR `source == "ics"`; the stacker sorts by it so
+both overlap layouts put these first (bottom). Read-only is the database's rule
+(`_is_externally_locked`), unchanged. Tests: `test_feed_events_views.py`.
+
+### Go to what a command made
+
+**What.** At the bottom of the result card, one button per row the command
+wrote: "Go to event · Tue 15 Dec" for one, a labelled button each for up to
+three, the rest under "N more…". A click opens the event on its day (Day view)
+or the to-do in Tasks; a closed calendar is started first.
+
+**Where.** `engine/__init__.py` (`_go_to_rows` → `go_to` in the response),
+`thinking_panel.py` (`_ResultCard._add_go_to`), `thinking_hud.py`
+(`_on_open_item`), `single_instance.tell`, `main.py`, `window.show_item`.
+
+**How.** `go_to` is read back from the calendar, so a deleted row gets no
+button; additive, `committed` is untouched. The HUD tells the calendar over
+its local socket (`{"do": "show_item", …}`). Tests: `test_linked_reasoning.py`,
+`test_result_card_go_to.py`, `test_show_item_message.py`.
+
+### An event that is also a to-do says why
+
+**What.** When one thing is filed as an event AND a to-do (a chained to-do,
+Q51; a repeating one, Q61), the trace gets an "Event and to-do" step giving the
+reason for both, and the reply carries `linked` (event id, to-do id, why).
+
+**Where.** `engine/__init__.py` (`_note_linked_todo`, `_why_linked`); the rules
+that ask for the companion set `slots["linked_todo_why"]` (`chain.py`,
+`kind_router.py`, `segmentation/__init__.py`).
+
+**How.** The to-do is read back before it is claimed.
+
+### Paste any share link
+
+**What.** "Add link" (Mac and phone) accepts a Google embed link, the whole
+`<iframe>`, a bare calendar id or an iCal address and subscribes to the
+calendar's feed. Public calendars only; the guide says what to do otherwise.
+
+**Where.** `calendar_sync/ics_subscription.py` (`normalize_calendar_link`),
+applied in `POST /calendar_sources` and the Mac's dialog; guide in
+`calendar_sync/guide.py` and `CALENDAR_SYNC.md`. Tests:
+`test_calendar_link_normalize.py`.
 
 ## Request protocol
 

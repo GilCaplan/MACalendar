@@ -1520,6 +1520,33 @@ class CalendarWindow(QMainWindow):
         if panel is None or not panel.reveal(todo_id, missing=lambda: self.show_toast(hidden)):
             self.show_toast(hidden)
 
+    def show_item(self, kind: str, item_id, date: str = "", title: str = "") -> None:
+        """Go to a row a command just wrote — the thinking card's "go to"
+        buttons land here (2026-12-13). A to-do opens in Tasks; an event opens
+        on its day, in the Day view, and says what it is looking at.
+
+        The row is read here first: on a replica the id the card was given is
+        the hub's, so the title is the fallback when it names nothing local,
+        and the day the card said is the last resort."""
+        if not str(item_id).isdigit():
+            return
+        item_id = int(item_id)
+        if kind == "todo":
+            self.show_todo(item_id)
+            return
+        event = self._db.get_event(item_id)
+        if event is not None and title and event.get("title") != title:
+            event = None                     # that id is some other event on this copy
+        target = _vp.iso_date((event or {}).get("date") or date)
+        if target is None:
+            self.show_toast("I couldn't find that event on this calendar")
+            return
+        self._set_view("day")
+        self._go_to(target)
+        self._navigate()
+        self.show_toast(f"Showing \"{title or (event or {}).get('title', 'the event')}\" on "
+                        f"{target.strftime('%A %-d %B')}")
+
     def _on_event_rescheduled(self, event_id: int, updates: dict) -> None:
         event = self._db.get_event(event_id)
         if event and self._db.is_event_locked(event):
@@ -2188,7 +2215,7 @@ class CalendarWindow(QMainWindow):
         remove_btn.clicked.connect(remove_selected)
         layout.addWidget(remove_btn)
 
-        layout.addWidget(QLabel("Add a calendar link (ICS / webcal URL):"))
+        layout.addWidget(QLabel("Add a calendar link (paste any share link, embed code or calendar ID):"))
         add_row = QHBoxLayout()
         label_edit = QLineEdit()
         label_edit.setPlaceholderText("Label (e.g. \"My Gmail\")")
@@ -2199,7 +2226,8 @@ class CalendarWindow(QMainWindow):
         add_btn = QPushButton("Add")
 
         def add_ics() -> None:
-            url = url_edit.text().strip()
+            from assistant.calendar_sync.ics_subscription import normalize_calendar_link
+            url = normalize_calendar_link(url_edit.text())
             if not url:
                 return
             self._db.create_calendar_source(kind="ics_url", label=label_edit.text().strip(), url=url)

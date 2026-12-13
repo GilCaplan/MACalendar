@@ -19,6 +19,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui.allday_pill import add_pills
+from assistant.calendar_ui.feed_events import behind, muted, split_all_day
+from assistant.calendar_ui.feed_events import ink as feed_ink
 from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
@@ -159,7 +162,7 @@ class EventBlock(QLabel):
         from assistant.calendar_ui.stack_layout import paint_band
         paint_band(self, self._title_raw,
                    f"{_vp.fmt_hhmm(self._start, compact=True)}–{_vp.fmt_hhmm(self._end, compact=True)}",
-                   _styles.on_color(self._color))
+                   feed_ink(self.event, self._color, _styles.on_color, _styles._dark))
 
     def set_strip(self, strip: int) -> None:
         self._strip = max(0, int(strip))
@@ -180,8 +183,8 @@ class EventBlock(QLabel):
         self.setStyleSheet(
             f"""
             QLabel {{
-                background-color: {self._color};
-                color: {_styles.on_color(self._color)};
+                background-color: {muted(self._color) if behind(self.event) else self._color};
+                color: {feed_ink(self.event, self._color, _styles.on_color, _styles._dark)};
                 border-radius: 4px;
                 font-size: {self._font_size}px;
                 font-weight: 700;
@@ -268,7 +271,7 @@ class EventBlock(QLabel):
     def _icon_html(self) -> str:
         """The title's icons as rich text, in the block's text colour."""
         from assistant.calendar_ui import icons as _icons
-        ink = _styles.on_color(self._color)
+        ink = feed_ink(self.event, self._color, _styles.on_color, _styles._dark)
         return "".join(_icons.html(n, ink, self._font_size) + "&nbsp;" for n in self._icons)
 
     def resizeEvent(self, event):
@@ -513,11 +516,12 @@ class DayColumn(QWidget):
             block.set_strip(pl.strip)
             block._marks = (pl.label_top, pl.band)
             block.set_layout_marks(*block._marks)
-            shadow = QGraphicsDropShadowEffect()
-            shadow.setBlurRadius(6)
-            shadow.setOffset(0, 2)
-            shadow.setColor(QColor(0, 0, 0, 55))
-            block.setGraphicsEffect(shadow)
+            if not behind(ev):          # a card behind lies flat; yours lifts off the page
+                shadow = QGraphicsDropShadowEffect()
+                shadow.setBlurRadius(6)
+                shadow.setOffset(0, 2)
+                shadow.setColor(QColor(0, 0, 0, 55))
+                block.setGraphicsEffect(shadow)
             block.show()
             self._event_widgets.append(block)
         self._raise_overlays()
@@ -597,8 +601,7 @@ class DayColumn(QWidget):
     def mouseReleaseEvent(self, event):
         if self._press_y >= 0 and abs(event.pos().y() - self._press_y) < 10:
             y = self._press_y
-            hour = min(y // self.hour_height, 23)
-            minute = (y % self.hour_height) // (self.hour_height // 4) * 15
+            hour, minute = _vp.slot_time(y, self.hour_height)
             self._pending_click_dt = datetime.datetime.combine(
                 self.date, datetime.time(hour, minute)
             )
@@ -909,11 +912,19 @@ class WeekView(QWidget):
         self._week_start = week_start
         self._rebuild_columns()
 
+    #: all-day chips a day's cell draws before the rest go in "+N more" — a
+    #: week cell is narrow and a row of them would grow the whole strip
+    ALLDAY_CHIPS = 2
+
     def refresh(self) -> None:
         events = self._db.get_events_for_week(self._week_start)
         by_date: dict[str, list] = {}
-        for ev in events:
+        chips_by_date: dict[str, list] = {}
+        timed, chips = split_all_day(events)      # a team calendar's all-day items are chips (feed_events)
+        for ev in timed:
             by_date.setdefault(ev["date"], []).append(ev)
+        for ev in chips:
+            chips_by_date.setdefault(ev["date"], []).append(ev)
 
         week_end = self._week_start + datetime.timedelta(days=6)
         todos_by_date: dict[str, list] = {}
@@ -954,7 +965,9 @@ class WeekView(QWidget):
             todos = todos_by_date.get(date_str, [])
             holidays = holidays_by_date.get(date_str, [])
             occ = occasions.get(date_str, [])
-            max_items = max(max_items, len(todos) + len(holidays) + len(occ))
+            day_chips = chips_by_date.get(date_str, [])
+            shown_chips = min(len(day_chips), self.ALLDAY_CHIPS) + (1 if len(day_chips) > self.ALLDAY_CHIPS else 0)
+            max_items = max(max_items, len(todos) + len(holidays) + len(occ) + shown_chips)
             cell = self._allday_cells[i]
             cell_layout = cell.layout()
             while cell_layout.count():
@@ -970,6 +983,7 @@ class WeekView(QWidget):
                 banner = HolidayBanner(h.name_en, h.category, is_erev, font_size=pill_fs)
                 banner.setFixedHeight(pill_h)
                 cell_layout.addWidget(banner)
+            add_pills(cell_layout, day_chips, self.ALLDAY_CHIPS, self.event_clicked.emit, pill_fs, pill_h)
             for todo in todos:
                 pill = _TodoPill(todo, font_size=pill_fs)
                 pill.setFixedHeight(pill_h)

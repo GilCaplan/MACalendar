@@ -149,6 +149,9 @@ def chain(items: list, dicts: list) -> list:
             # something to do: the linked to-do beside it (Q51, like Q50's).
             item.kind = "event"
             item.slots["linked_todo"] = True
+            item.slots["linked_todo_why"] = (
+                f"it follows {prev.text!r} in a sequence, so it gets a time, "
+                "and it is still something to do (Q51)")
         fixes.append(_checks.Fix("sequence_chain", "start_time", None, d["start_time"],
                                  f"follows {prev.text!r}, which ends at {_hhmm(end_prev)}"))
     return fixes

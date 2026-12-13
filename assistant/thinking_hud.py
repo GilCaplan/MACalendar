@@ -171,6 +171,7 @@ class ThinkingHUD(QWidget):
         self.panel = ThinkingPanel(self, dark=self._dark)
         self.panel.closed.connect(self._on_panel_closed)
         self.panel.retry_requested.connect(self._on_retry)
+        self.panel.open_requested.connect(self._on_open_item)
         self.panel.revert_requested.connect(self._on_revert)
         self.panel.resized.connect(self._fit)
         lay.addWidget(self.panel)
@@ -615,6 +616,46 @@ class ThinkingHUD(QWidget):
         self._follow_every_space()
         self._order_front_without_activating()
         self._fade_to(IDLE_OPACITY)
+
+    #: How long a "go to" waits for a calendar it had to start, and how often
+    #: it knocks. The window builds in a few seconds; 30 is generous.
+    _OPEN_TRIES = 30
+
+    def _on_open_item(self, row: dict) -> None:
+        """A "go to" button on a result card: tell the calendar window to show
+        that row. The card is a separate process that talks to nothing, so this
+        is the one thing it says, over the calendar's own local socket
+        (`single_instance.tell`). A closed calendar is started first and asked
+        again once it listens — the card floats over full-screen apps with the
+        calendar closed, which is exactly when the button gets pressed."""
+        from assistant import single_instance
+        msg = {"do": "show_item", "kind": row.get("kind"), "id": row.get("id"),
+               "date": row.get("date", ""), "title": row.get("title", "")}
+        if single_instance.tell(single_instance.CALENDAR, msg):
+            return
+        import platform
+        import subprocess
+        if platform.system() != "Darwin":
+            logger.info("The calendar is not open; start it to see %s", row.get("title"))
+            return
+        try:
+            # The launcher app's bundle id (scripts/build_apps.sh), wherever the
+            # person chose to put the apps.
+            subprocess.Popen(["open", "-b", "com.macalendar.app.launcher"])
+        except OSError as exc:
+            logger.warning("Could not start the calendar: %s", exc)
+            return
+        tries = {"n": 0}
+        timer = QTimer(self)
+
+        def _knock() -> None:
+            tries["n"] += 1
+            if single_instance.tell(single_instance.CALENDAR, msg) or tries["n"] >= self._OPEN_TRIES:
+                timer.stop()
+                timer.deleteLater()
+
+        timer.timeout.connect(_knock)
+        timer.start(1000)
 
     def _on_retry(self, pending_id: int) -> None:
         """Re-run a command that was queued while the assistant was offline.

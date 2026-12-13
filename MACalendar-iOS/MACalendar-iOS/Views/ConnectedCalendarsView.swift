@@ -221,7 +221,7 @@ struct ConnectedCalendarsView: View {
                     }
                 }
                 TextField("Label (e.g. My Gmail)", text: $newLabel)
-                TextField("Secret iCal address (https://… or webcal://…)", text: $newURL)
+                TextField("Paste a calendar link, embed code or calendar ID", text: $newURL)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Add link") { Task { await addLink() } }
                     .disabled(newURL.trimmingCharacters(in: .whitespaces).isEmpty)

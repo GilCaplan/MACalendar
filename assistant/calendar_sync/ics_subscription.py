@@ -11,6 +11,8 @@ VEVENT UID, and removes local copies of anything no longer present upstream.
 from __future__ import annotations
 
 import logging
+import re
+import urllib.parse
 
 import requests
 
@@ -20,11 +22,51 @@ from assistant.db import CalendarDB, _utcnow_iso
 logger = logging.getLogger(__name__)
 
 
+_GOOGLE_ID = re.compile(r"[A-Za-z0-9._%+\-]+(?:@|%40)(?:group\.calendar\.google\.com|gmail\.com|googlemail\.com)",
+                        re.I)
+
+
+def normalize_calendar_link(text: str) -> str:
+    """Whatever a person pastes to share a calendar, as the feed to subscribe to.
+
+    Gil, 2026-12-13: a shared team calendar came as an EMBED link, an iframe
+    and a bare calendar id, and "Add link" wanted none of them — only the
+    iCal address, which is the one thing people do not copy. So the box takes
+    all of these and finds the calendar in them:
+
+    - an `.ics` / `webcal://` address — kept, as https;
+    - a Google embed or embedhelper link, or the whole `<iframe …>` code —
+      the calendar id is in its `src=`;
+    - a bare calendar id (`…@group.calendar.google.com`, or an address).
+
+    A Google calendar becomes its PUBLIC iCal address, which works only when
+    the calendar is shared publicly; a private one needs its secret address
+    (or the two-way Google connection), and the refresh says so when Google
+    answers 404. Anything unrecognised comes back unchanged, so a feed from
+    another provider is never mangled."""
+    raw = (text or "").strip()
+    if raw.startswith("webcal://"):
+        return "https://" + raw[len("webcal://"):]
+    if ".ics" in raw.lower() or "/ical/" in raw.lower():
+        return raw
+    cal_id = ""
+    src = re.search(r"[?&;]src=([^&\"'\s>]+)", raw)      # an embed link or iframe
+    if src:
+        cal_id = urllib.parse.unquote(src.group(1)).strip()
+    else:                                                # a bare id or address
+        bare = _GOOGLE_ID.search(raw)
+        if bare:
+            cal_id = urllib.parse.unquote(bare.group(0)).strip()
+    if "@" in cal_id:
+        return ("https://calendar.google.com/calendar/ical/"
+                f"{urllib.parse.quote(cal_id, safe='')}/public/basic.ics")
+    return raw
+
+
 def _normalize_url(url: str) -> str:
-    """webcal:// links point at the same feed as https://."""
-    if url.startswith("webcal://"):
-        return "https://" + url[len("webcal://"):]
-    return url
+    """webcal:// links point at the same feed as https://; a shared-calendar
+    link of any kind becomes its feed (see `normalize_calendar_link`)."""
+    return normalize_calendar_link(url)
 
 
 def fetch_ics(url: str) -> bytes:

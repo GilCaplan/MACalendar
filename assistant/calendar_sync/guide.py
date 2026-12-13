@@ -23,18 +23,23 @@ GUIDES: list[dict] = [
         "key": "ics",
         "title": "Gmail, read-only",
         "time": "1 minute",
-        "summary": "See your Google Calendar here. No sign-in; edits stay on Google's side.",
+        "summary": "See a Google Calendar here, yours or one shared with you. Paste a link, "
+                   "no sign-in. Events stay read-only.",
         "steps": [
             _step("On a computer, open Google Calendar's settings.",
                   "https://calendar.google.com/calendar/r/settings", "Open settings"),
-            _step("In the left column, under “Settings for my calendars”, click your calendar."),
-            _step("Scroll to “Integrate calendar” and copy “Secret address in iCal format”. "
-                  "Treat it like a password: anyone with it can read that calendar."),
+            _step("In the left column, click the calendar: under “Settings for my calendars”, "
+                  "or “Settings for other calendars” if it was shared with you."),
+            _step("Scroll to “Integrate calendar” and copy any ONE of: “Secret address in iCal "
+                  "format” (your own calendars; treat it like a password), or, for a shared one, "
+                  "the Calendar ID, the Public URL, or the Embed code. Any of them works."),
             _step("Back here, paste it under “Read-only calendar links”, give it a name, "
-                  "and press Add link."),
+                  "and press Add link. The app finds the calendar in whatever you pasted."),
         ],
-        "done": "Events appear within a few minutes. Google refreshes the link every few "
-                "hours, so for instant updates and editing use Google two-way below.",
+        "done": "Events appear within a few minutes and refresh every 15 minutes. A shared "
+                "calendar needs its owner to share it publicly; if it says not found, ask for "
+                "the secret address, or use Google two-way below. If this Mac uses a hub, add "
+                "the link on the hub.",
     },
     {
         "key": "google",
@@ -43,14 +48,17 @@ GUIDES: list[dict] = [
         "summary": "Edit here or in Google, and each side keeps up. You register a small "
                    "free app with Google once; after that it is one Connect button.",
         "steps": [
-            _step("Create a project called MACalendar, signed in with the Google account "
-                  "whose calendar you want.",
+            _step("Sign in with the Google account whose calendar you want and create a "
+                  "project called MACalendar. Already have one (even “My First Project”)? "
+                  "Use it. It is free: you never need to press Upgrade or add a card.",
                   "https://console.cloud.google.com/projectcreate", "Create project"),
             _step("Turn on the Google Calendar API: open it and press Enable.",
                   "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
                   "Open the API"),
             _step("Open Google Auth Platform and press Get started. App name MACalendar, "
-                  "your e-mail, Audience External, then Create.",
+                  "your e-mail, Audience External, then Create. (Internal only exists for "
+                  "Google Workspace accounts and blocks everyone outside your organization "
+                  "with “Error 403: org_internal”; choose External.)",
                   "https://console.cloud.google.com/auth/overview", "Open"),
             _step("Under Data Access, press Add or remove scopes, tick “calendar.events”, "
                   "then Update and Save.",
@@ -59,12 +67,17 @@ GUIDES: list[dict] = [
                   "out every 7 days.",
                   "https://console.cloud.google.com/auth/audience", "Open Audience"),
             _step("Under Clients, press Create client, choose Desktop app, then Create and "
-                  "Download JSON.",
+                  "Download JSON. Keep that file private: it is your app's key.",
                   "https://console.cloud.google.com/auth/clients", "Open Clients"),
             _step("On the Mac: Settings → Connected Calendars → Google Calendar → Set up… → "
                   "Choose client JSON…, and pick the file you downloaded."),
             _step("Press Connect…. Google says the app isn't verified: it is your own, so "
-                  "press Advanced → Go to MACalendar, then Allow."),
+                  "press Advanced → Go to MACalendar, then Allow. If Google says “Error 403: "
+                  "org_internal”, open Audience, press Make external, then Connect… again; "
+                  "the JSON stays valid. If it says "
+                  "“Error 403: access_denied … developer-approved testers”, the app is still in "
+                  "Testing: on the same page press Publish app, then Connect… again.",
+                  "https://console.cloud.google.com/auth/audience", "Open Audience"),
             _step("Optional, to sign in from the iPhone as well: Create client again, choose "
                   "iOS, bundle ID com.macalendar.app, then copy the Client ID and paste it "
                   "in Set up… on either app.",

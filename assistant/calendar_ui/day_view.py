@@ -19,6 +19,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui.allday_pill import add_pills
+from assistant.calendar_ui.feed_events import behind, muted, split_all_day
+from assistant.calendar_ui.feed_events import ink as feed_ink
 from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
@@ -63,7 +66,7 @@ class EventBlock(QLabel):
 
         from assistant.calendar_ui import icons as _icons
         from assistant.calendar_ui.merged_db import done_prefix, owner_prefix
-        ink = _styles.on_color(color)
+        ink = feed_ink(event, color, _styles.on_color, _styles._dark)
         art = "".join(_icons.html(n, ink, self._font_size) + "&nbsp;"
                       for n in _vp.title_icons(event.get("title", "")))
         # the lines, chosen to fit the block's height when it is laid out
@@ -113,7 +116,7 @@ class EventBlock(QLabel):
         self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, opt, p, self)
         p.end()
         from assistant.calendar_ui.stack_layout import paint_band
-        paint_band(self, self._title_text, self._when, _styles.on_color(self._color))
+        paint_band(self, self._title_text, self._when, feed_ink(self.event, self._color, _styles.on_color, _styles._dark))
 
     def _fit(self) -> None:
         """Title, time and place when they fit; title and time; else one
@@ -168,8 +171,8 @@ class EventBlock(QLabel):
             right += col_w - self._strip
         self.setStyleSheet(f"""
             QLabel {{
-                background-color: {self._color};
-                color: {_styles.on_color(self._color)};
+                background-color: {muted(self._color) if behind(self.event) else self._color};
+                color: {feed_ink(self.event, self._color, _styles.on_color, _styles._dark)};
                 border-radius: 6px;
                 font-size: {fs}px;
                 padding: {5 + self._label_top}px {right}px 4px {4 if self._band else 10}px;
@@ -483,11 +486,12 @@ class DayTimeline(QWidget):
             block.resized.connect(self.event_rescheduled)
             block.setGeometry(x, top, w, h)
             block.set_layout_marks(*block._marks)
-            shadow = QGraphicsDropShadowEffect()
-            shadow.setBlurRadius(8)
-            shadow.setOffset(0, 2)
-            shadow.setColor(QColor(0, 0, 0, 55))
-            block.setGraphicsEffect(shadow)
+            if not behind(ev):          # a card behind lies flat; yours lifts off the page
+                shadow = QGraphicsDropShadowEffect()
+                shadow.setBlurRadius(8)
+                shadow.setOffset(0, 2)
+                shadow.setColor(QColor(0, 0, 0, 55))
+                block.setGraphicsEffect(shadow)
             block.show()
             self._event_widgets.append(block)
         self._raise_overlays()
@@ -567,8 +571,7 @@ class DayTimeline(QWidget):
     def mouseReleaseEvent(self, event):
         if self._press_y >= 0 and abs(event.pos().y() - self._press_y) < 10:
             y = self._press_y
-            hour = min(y // self.hour_height, 23)
-            minute = (y % self.hour_height) // (self.hour_height // 4) * 15
+            hour, minute = _vp.slot_time(y, self.hour_height)
             self._pending_click_dt = datetime.datetime.combine(
                 self.date, datetime.time(hour, minute)
             )
@@ -839,8 +842,11 @@ class DayView(QWidget):
 
     def refresh(self) -> None:
         events = self._db.get_events_for_day(self._date)
+        # A team calendar's all-day items are chips in the strip, not 24-hour
+        # slabs over your own events (feed_events).
+        timed, self._allday_events = split_all_day(events)
         if self._timeline:
-            self._timeline.load_events(events)
+            self._timeline.load_events(timed)
         self._update_count(len(events))
         self._refresh_allday()
         self._refresh_holy()
@@ -866,6 +872,9 @@ class DayView(QWidget):
                                        getattr(self._hebrew_config, "israel_holidays", True)).get(self._date, "")
         self._timeline.set_day_tint(tint)
 
+    #: all-day chips drawn in the strip before the rest go in "+N more"
+    ALLDAY_CHIPS = 6
+
     def _refresh_allday(self) -> None:
         layout = self._allday_strip_layout
         while layout.count():
@@ -887,7 +896,8 @@ class DayView(QWidget):
 
         from assistant.calendar_ui.occasion_ui import OccasionBanner, banners_between
         occasions = banners_between(self._date, self._date).get(date_str, [])
-        if todos or holidays or occasions:
+        chips = getattr(self, "_allday_events", [])
+        if todos or holidays or occasions or chips:
             # Scale with the user's configured Day font size like every
             # other element in this view already does, instead of a
             # hardcoded small size that ignores it.
@@ -902,6 +912,7 @@ class DayView(QWidget):
                 banner = HolidayBanner(h.name_en, h.category, is_erev, font_size=pill_fs)
                 banner.setFixedHeight(pill_h)
                 layout.addWidget(banner)
+            add_pills(layout, chips, self.ALLDAY_CHIPS, self.event_clicked.emit, pill_fs, pill_h)
             for todo in todos:
                 pill = _TodoPill(todo, font_size=pill_fs, pill_height=pill_h)
                 layout.addWidget(pill)
