@@ -151,3 +151,29 @@ def test_go_to_is_capped_and_never_repeats_a_row(db):
     rows = engine._go_to_rows(state)
     assert len(rows) == engine._GO_TO_MAX
     assert len({(r["kind"], r["id"]) for r in rows}) == len(rows)
+
+
+def test_the_card_on_the_bus_gets_the_go_to_rows_and_the_pair(monkeypatch):
+    """The floating card reads ONLY the trace bus, never the HTTP response. The
+    first cut put `go_to` on the response and the card's tests fed it straight
+    in, so every test passed and the real card drew no buttons."""
+    from assistant import trace_bus
+    seen = []
+    monkeypatch.setattr(trace_bus, "publish",
+                        lambda source, steps, result=None, run=None: seen.append(result))
+    monkeypatch.setattr(trace_bus, "publish_result", lambda run, result=None: seen.append(result))
+    rows = [{"kind": "event", "id": 7, "title": "call the plumber", "date": "2026-12-15",
+             "start_time": "09:00"}]
+    pair = [{"event_id": 7, "todo_id": 3, "title": "call the plumber", "why": "it repeats"}]
+    resp = {"message": "Done", "actions": [], "go_to": rows, "linked": pair}
+    engine._publish(_state(), resp, "run-1")
+    assert seen and all(p["go_to"] == rows and p["linked"] == pair for p in seen)
+
+
+def test_a_command_that_wrote_nothing_puts_no_go_to_on_the_bus(monkeypatch):
+    from assistant import trace_bus
+    seen = []
+    monkeypatch.setattr(trace_bus, "publish",
+                        lambda source, steps, result=None, run=None: seen.append(result))
+    engine._publish(_state(), {"message": "Nothing to do", "actions": []}, None)
+    assert seen and "go_to" not in seen[0] and "linked" not in seen[0]

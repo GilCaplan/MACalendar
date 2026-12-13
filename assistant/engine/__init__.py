@@ -651,7 +651,7 @@ def _go_to_rows(state: EngineState) -> list[dict]:
         out.append({"kind": kind, "id": row_id,
                     "title": row.get("title") or "",
                     "date": (row.get("date") if kind == "event" else row.get("due_date")) or "",
-                    "start_time": row.get("start_time") or "" if kind == "event" else ""})
+                    "start_time": (row.get("start_time") or "") if kind == "event" else ""})
 
     try:
         from assistant.db import get_db
@@ -1665,6 +1665,11 @@ def _publish(state: EngineState, resp: dict, trace_run: str | None) -> None:
             "memory_id": state.memory_id,
             "brain": _brain_version(),
         }
+        # The card's "go to" buttons and its event-and-to-do note read these;
+        # the HUD sees only this payload, never the HTTP response.
+        for key in ("go_to", "linked"):
+            if resp.get(key):
+                payload[key] = resp[key]
         if trace_run:
             trace_bus.publish_result(trace_run, payload)
         # ALWAYS the durable line too. `read_history` returns only `trace`

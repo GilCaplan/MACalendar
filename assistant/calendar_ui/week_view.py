@@ -19,10 +19,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.allday_pill import add_pills
 from assistant.calendar_ui.feed_events import behind, muted, split_all_day
 from assistant.calendar_ui.feed_events import ink as feed_ink
-from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
 logger = logging.getLogger(__name__)
