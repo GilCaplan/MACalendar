@@ -21,7 +21,7 @@ calendar service you connected.
 
 | | What you get | One-time set-up |
 |---|---|---|
-| **A. Gmail / any calendar, read-only link** | Their events on your calendar, refreshed every sync. No editing. | None — copy one link (2 min) |
+| **A. Gmail / any calendar, read-only link** | Their events on your calendar, refreshed every sync. Edits are yours only. | None — copy one link (2 min) |
 | **B. Google Calendar, two-way** | Pull + push: edits and deletes flow both ways, new local events optionally mirrored up | A free Google Cloud project (~10 min) |
 | **C. Outlook / Microsoft 365, two-way** | Pull + push for Outlook events | A free Entra app registration (~10 min) |
 
@@ -51,8 +51,11 @@ the **Public URL** or **Embed code** under **Integrate calendar**, the
 link or the whole `<iframe …>`. MACalendar turns it into the calendar's
 **public** iCal address, which works only if the calendar is shared publicly;
 if Google answers *not found*, ask the owner for the secret address, or use B.
-These events are **read-only**, always: a link has no way to write back, and the
-database refuses edits and deletes of them from every app, voice included.
+A link has no way to write back, so nothing you do reaches the shared calendar.
+But you can change these events **for yourself** (since 2026-12-13): an edit
+or a delete, from any app or by voice, is kept in your calendar through every
+refresh (`feed_edits`). Fields you did not touch still follow the feed; an
+event the feed drops takes your edit with it.
 Google's public feeds carry no author, so the app cannot show who wrote an
 event; B (signed in) can.
 

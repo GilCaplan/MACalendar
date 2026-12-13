@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime
+import json
+import sqlite3
 
 from assistant.db.common import _utcnow_iso
 from assistant.db.schema import TWO_WAY_SOURCES
@@ -116,6 +118,12 @@ class SourcesMixin:
             "color": data.get("color", "#0078d4"),
         }
         with self._conn() as conn:
+            # Your own changes to a feed's event win over the feed, field by
+            # field, and one you deleted stays deleted (feed_edits).
+            mine, hidden = _feed_edit(conn, external_source, external_id)
+            if hidden:
+                return 0
+            fields.update({k: v for k, v in mine.items() if k in fields})
             row = conn.execute(
                 "SELECT id FROM events WHERE external_source = ? AND external_id = ?",
                 (external_source, external_id),
@@ -158,11 +166,24 @@ class SourcesMixin:
                     f"AND external_id NOT IN ({placeholders})",
                     (external_source, *keep_external_ids),
                 )
+                # An event the feed dropped takes your edits with it.
+                conn.execute(
+                    f"DELETE FROM feed_edits WHERE external_source = ? "
+                    f"AND external_id NOT IN ({placeholders})",
+                    (external_source, *keep_external_ids),
+                )
             else:
                 cur = conn.execute(
                     "DELETE FROM events WHERE external_source = ?", (external_source,)
                 )
+                conn.execute("DELETE FROM feed_edits WHERE external_source = ?",
+                             (external_source,))
             return cur.rowcount
+
+    def feed_edit(self, external_source: str, external_id: str) -> tuple[dict, bool]:
+        """(the fields you changed, whether you deleted it) for one feed event."""
+        with self._conn() as conn:
+            return _feed_edit(conn, external_source, external_id)
 
     def get_dirty_outlook_events(self) -> list[dict]:
         """Non-recurring local events pending push to Outlook (created or edited)."""
@@ -288,3 +309,56 @@ class SourcesMixin:
                 "VALUES (?, ?, ?)",
                 (external_source, external_id, _utcnow_iso()),
             )
+
+
+#: The fields a feed writes and you may change for yourself; anything else
+#: (category, reminder) the feed never touches, so it needs no protecting.
+FEED_FIELDS = ("title", "date", "start_time", "end_time", "attendees",
+               "location", "description", "color")
+
+
+def _feed_edit(conn: sqlite3.Connection, external_source: str,
+               external_id: str) -> tuple[dict, bool]:
+    """Every feed_edits row for one feed event, merged oldest first: a replica
+    and the hub may each hold a row for it (the table has no UNIQUE, so a push
+    can never fail on one), and the later change wins a field."""
+    fields: dict = {}
+    hidden = False
+    for row in conn.execute(
+            "SELECT fields, hidden FROM feed_edits WHERE external_source = ? "
+            "AND external_id = ? ORDER BY updated_at, id",
+            (external_source, external_id)):
+        try:
+            got = json.loads(row["fields"] or "{}")
+        except ValueError:
+            got = {}
+        if isinstance(got, dict):
+            fields.update(got)
+        hidden = hidden or bool(row["hidden"])
+    return fields, hidden
+
+
+def record_feed_edit(conn: sqlite3.Connection, event_id: int, *,
+                     fields: dict | None = None, hide: bool = False) -> None:
+    """Remember, for a feed event you edited or deleted, what you did, so the
+    next refresh keeps it. A row that is not from a read-only feed is ignored."""
+    row = conn.execute("SELECT source, external_source, external_id FROM events "
+                       "WHERE id = ?", (event_id,)).fetchone()
+    if not row or row["source"] != "ics" or not row["external_id"]:
+        return
+    changed = {k: v for k, v in (fields or {}).items() if k in FEED_FIELDS}
+    if not changed and not hide:
+        return
+    key = (row["external_source"], row["external_id"])
+    mine, hidden = _feed_edit(conn, *key)
+    mine.update(changed)
+    existing = conn.execute("SELECT id FROM feed_edits WHERE external_source = ? "
+                            "AND external_id = ? ORDER BY id DESC LIMIT 1", key).fetchone()
+    values = (json.dumps(mine, ensure_ascii=False), 1 if (hide or hidden) else 0, _utcnow_iso())
+    if existing:
+        conn.execute("UPDATE feed_edits SET fields = ?, hidden = ?, updated_at = ? "
+                     "WHERE id = ?", (*values, existing["id"]))
+    else:
+        conn.execute("INSERT INTO feed_edits (fields, hidden, updated_at, external_source, "
+                     "external_id) VALUES (?, ?, ?, ?, ?)", (*values, *key))
+

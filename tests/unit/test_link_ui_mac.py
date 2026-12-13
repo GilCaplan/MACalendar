@@ -115,9 +115,11 @@ def test_the_event_dialog_links_an_existing_todo_through_the_picker(app, db):
 
 
 def test_a_read_only_event_offers_no_link(app, db):
+    # One-way Outlook is still locked; a calendar link's event is editable for
+    # you since 2026-12-13 (test_feed_edits.py), so it is no longer the example.
     ev = _event(db)
     with db._conn() as conn:
-        conn.execute("UPDATE events SET source = 'ics' WHERE id = ?", (ev,))
+        conn.execute("UPDATE events SET source = 'outlook' WHERE id = ?", (ev,))
     dlg = EventDialog(event=db.get_event(ev), db=db)
     assert dlg.findChild(QPushButton, "add_linked_todo") is None
 

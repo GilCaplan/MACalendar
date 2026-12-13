@@ -1252,7 +1252,7 @@ tokens. Sign-in: Outlook by device code (same on both); Google by
 authorization code + PKCE — a loopback listener on 127.0.0.1 for the Mac's
 Desktop client, `ASWebAuthenticationSession` + the iOS client on the phone,
 which posts the code back for the brain to exchange. Synced rows are marked
-by source; ICS rows render read-only with a banner.
+by source; an ICS row is editable for you alone, with a banner saying so (`feed_edits`).
 
 ### Workout & training scheduling
 **What:** Workout templates, live sessions with set logging, stats, and an
@@ -3422,8 +3422,31 @@ their block. (Gil, 2026-12-13.)
 `ink`), `allday_pill.py`, `stack_layout.py`, `day_view.py`, `week_view.py`.
 
 **How.** `behind` is `shared` OR `source == "ics"`; the stacker sorts by it so
-both overlap layouts put these first (bottom). Read-only is the database's rule
-(`_is_externally_locked`), unchanged. Tests: `test_feed_events_views.py`.
+both overlap layouts put these first (bottom). Whether one can be edited is the
+database's rule (`_is_externally_locked`); see "A linked calendar's events are
+yours to change". Tests: `test_feed_events_views.py`.
+
+### A linked calendar's events are yours to change
+
+**What.** An event from a calendar link (a team calendar) can be edited,
+moved or deleted like your own, from the calendar, the phone or by voice. The
+change is yours alone: nothing reaches the shared calendar. It survives every
+refresh (every 15 minutes); fields you did not touch keep following the feed,
+a deleted one stays deleted, and an event the feed drops takes your edit with
+it. (Gil, 2026-12-13.)
+
+**Where.** `db/sources.py` (`record_feed_edit`, `_feed_edit`, the overlay in
+`upsert_external_event`), `db/events.py` (no lock on `ics`; `update_event` and
+`delete_event` record), the `feed_edits` table in `db/schema.py`;
+`event_dialog.py`'s banner; iOS `Models.swift` (`isReadOnly` is `can_edit`
+only).
+
+**How.** `feed_edits` is keyed by the feed's own id and holds the fields you
+changed (JSON) and whether you deleted it. It replicates like any table, so an
+edit on the Mac reaches the hub, where the feed is read; it has no UNIQUE so a
+push can never fail on a clash, and rows for one event merge oldest first.
+Only what the caller changed is recorded, never the colour a rename refills.
+Tests: `test_feed_edits.py`.
 
 ### Go to what a command made
 
