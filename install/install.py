@@ -192,8 +192,33 @@ class Installer:
                                   "Replace them with the new version?", False):
             print("   Kept your changed files — the program was NOT updated.")
             return
-        self.run(["git", "-C", self.repo, "fetch", "--depth", "1", "origin"])
-        self.run(["git", "-C", self.repo, "reset", "--hard", "FETCH_HEAD"])
+        # Fetch the repository's DEFAULT branch by name, never `fetch origin`
+        # alone: that leaves FETCH_HEAD on whatever branch the copy happens to
+        # be on, so a copy left on a merged feature branch "updated" to that
+        # branch and stayed behind main (2026-12-13, the Mac). And only a copy
+        # that is already shallow is fetched at depth 1 — that turned the
+        # Mac's full working copy shallow, and the phone build after it could
+        # no longer fast-forward to main.
+        branch = self.default_branch()
+        shallow = self.a.dry_run or subprocess.run(
+            ["git", "-C", str(self.repo), "rev-parse", "--is-shallow-repository"],
+            capture_output=True, text=True).stdout.strip() != "false"
+        depth = ["--depth", "1"] if shallow else []
+        self.run(["git", "-C", self.repo, "fetch", *depth, "origin", branch])
+        # -B moves the default branch to what was fetched and puts the copy on
+        # it; a feature branch it was left on keeps its commits.
+        self.run(["git", "-C", self.repo, "checkout", "-q", "-f", "-B", branch, "FETCH_HEAD"])
+
+    def default_branch(self) -> str:
+        """The branch `origin` names as its HEAD (main), asked of the remote."""
+        if self.a.dry_run:
+            return "main"
+        out = subprocess.run(["git", "-C", str(self.repo), "ls-remote", "--symref", "origin", "HEAD"],
+                             capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            if line.startswith("ref: refs/heads/"):
+                return line.split("\t")[0].removeprefix("ref: refs/heads/")
+        return "main"
 
     def reinstall_code(self) -> None:
         """Delete the program and fetch it fresh. Only this install's own

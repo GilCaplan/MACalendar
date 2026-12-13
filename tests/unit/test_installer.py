@@ -439,6 +439,49 @@ def test_an_update_moves_a_shallow_clone_to_the_newest_commit(tmp_path):
     assert (root / "MACalendar" / "config.yaml").read_text() == "mine\n"
 
 
+def test_an_update_of_a_full_copy_left_on_a_branch_lands_on_main_and_stays_full(tmp_path):
+    """2026-12-13, the Mac: its working copy sat on a merged feature branch.
+    `fetch --depth 1 origin` + `reset --hard FETCH_HEAD` "updated" it to that
+    branch (main had moved on) and made the copy shallow, so the phone build
+    after it could not fast-forward to main. Update must land on main, keep
+    the history, and leave the feature branch's commits where they were."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mc_install3", INSTALL / "install.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    git = lambda *a, cwd=None: subprocess.run(["git", *a], cwd=cwd, check=True,
+                                              capture_output=True, text=True).stdout.strip()
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git("init", "-q", "-b", "main", cwd=origin)
+    git("config", "user.email", "t@t", cwd=origin)
+    git("config", "user.name", "t", cwd=origin)
+
+    def commit(text):
+        (origin / "f.txt").write_text(text)
+        git("add", "f.txt", cwd=origin)
+        git("commit", "-q", "-m", text.strip(), cwd=origin)
+
+    commit("v0\n")
+    git("checkout", "-q", "-b", "feature", cwd=origin)
+    commit("feature\n")
+    git("checkout", "-q", "main", cwd=origin)
+    git("merge", "-q", "--no-ff", "-m", "merge feature", "feature", cwd=origin)
+    root = tmp_path / "root"
+    repo = root / "MACalendar"
+    git("clone", "-q", f"file://{origin}", str(repo))
+    git("checkout", "-q", "feature", cwd=repo)                 # left on the merged branch
+    feature_tip = git("rev-parse", "HEAD", cwd=repo)
+    commit("v2\n")                                             # main moves on
+    args = mod.parse(["--root", str(root), "--yes"])
+    mod.Installer(args, system="Linux").update_code()
+    assert (repo / "f.txt").read_text() == "v2\n"
+    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=repo) == "main"
+    assert git("rev-parse", "--is-shallow-repository", cwd=repo) == "false"
+    assert git("rev-parse", "feature", cwd=repo) == feature_tip
+    git("merge-base", "--is-ancestor", feature_tip, "HEAD", cwd=repo)  # history is all there
+
+
 def test_an_update_that_did_not_happen_does_not_hand_over(inst, tmp_path, monkeypatch):
     """The old copy's installer must never take over."""
     repo = tmp_path / "root" / "MACalendar"
