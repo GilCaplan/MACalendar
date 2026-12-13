@@ -44,8 +44,24 @@ MACalendar company holding a shared key.
    (Mac: the "Read-only calendar links (ICS)…" button; iPhone: the section at
    the bottom), paste it, give it a label, **Add**.
 
+**A calendar someone shared with you (a team calendar)** — paste whatever you
+have, the box finds the calendar in it. Any of these work in **Add link**:
+the **Public URL** or **Embed code** under **Integrate calendar**, the
+**Calendar ID** (`…@group.calendar.google.com`), a `calendar.google.com/…embed…`
+link or the whole `<iframe …>`. MACalendar turns it into the calendar's
+**public** iCal address, which works only if the calendar is shared publicly;
+if Google answers *not found*, ask the owner for the secret address, or use B.
+These events are **read-only**, always: a link has no way to write back, and the
+database refuses edits and deletes of them from every app, voice included.
+Google's public feeds carry no author, so the app cannot show who wrote an
+event; B (signed in) can.
+
 Google refreshes that feed on its side only every few hours, so a change can
-take a while to appear. For instant updates and editing, use B.
+take a while to appear. MACalendar re-reads every link every 15 minutes
+(`calendar_sync.interval_minutes`) while the Server is running. **If this
+computer syncs with a hub** (`sync.hub` in config.yaml), add the link on the
+hub: a replica never imports links itself, and links are not copied between
+computers. For instant updates and editing, use B.
 
 **Outlook.com**: outlook.live.com → gear → **Calendar → Shared calendars →
 Publish a calendar** → pick the calendar, "Can view all details" → **Publish**
@@ -72,7 +88,8 @@ You need only one to connect — the account stays connected for both apps.
 4. **☰ → APIs & Services → OAuth consent screen** (it may be called
    **Google Auth Platform**) → **Get started**.
    - App name `MACalendar`, your e-mail as support e-mail → **Next**.
-   - Audience: **External** → **Next**.
+   - Audience: **External** → **Next**. (**Internal** is offered only to
+     Google Workspace accounts; a personal Gmail account must use External.)
    - Contact e-mail: yours → **Next** → agree → **Create**.
 5. **Data Access → Add or remove scopes** → tick
    `.../auth/calendar.events`, `openid` and `.../auth/userinfo.email` (filter
@@ -108,6 +125,18 @@ You need only one to connect — the account stays connected for both apps.
     pick the account → *"Google hasn't verified this app"* → **Advanced → Go
     to MACalendar (unsafe)** — it is your own app → allow calendar access.
     The Mac says *Connected.* and the first sync starts at once.
+
+    **Google says "Error 403: org_internal"?** The consent screen's audience
+    is **Internal**, which only admits accounts inside your own Google
+    organization. Open **Google Auth Platform → Audience → Make external**
+    (then **Publish app**, step 6) and press **Connect…** again. The client
+    JSON stays valid; nothing needs downloading again.
+
+    **"Error 403: access_denied … can only be accessed by developer-approved
+    testers"?** The app is still in **Testing**. Open **Audience → Publish
+    app → Confirm** (step 6) so it reads **In production**, then **Connect…**
+    again. (Adding yourself under Test users also works, but the sign-in then
+    expires every 7 days.)
 
 What syncs: your **primary** calendar (`google_calendar.calendar_id`), from 30
 days back. Google events arrive as editable rows; edit or delete one and the

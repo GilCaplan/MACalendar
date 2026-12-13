@@ -12,7 +12,8 @@ buried three reduced to slivers): each buried card steps right far enough that
 its own title and time can be READ in the strip it keeps (`read_step`, capped so
 the buried strips never take more than half the column — the card's text wraps
 inside `strip`), and the viewer's OWN events go on top of the stack, other
-people's shared ones underneath.
+people's shared ones underneath. "Other people's" is `feed_events.behind`: a
+shared row OR one from a read-only link feed (2026-12-13).
 
 How a cluster is drawn is the user's choice since 2026-12-06 (Settings ▸
 Appearance ▸ Overlapping events, `ui.overlap_layout`; Gil picked C and asked for
@@ -27,6 +28,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from assistant.calendar_ui.feed_events import behind
 
 
 @dataclass
@@ -109,7 +112,7 @@ def stacked_layout(events: list[dict], avail_w: int, hour_height: float, min_h: 
         n = len(grp)
         # Other people's shared events at the bottom, the viewer's own on top;
         # time order within each (stable sort keeps the start-time order).
-        grp = sorted(grp, key=lambda b: 0 if b[0].get("shared") else 1)
+        grp = sorted(grp, key=lambda b: 0 if behind(b[0]) else 1)
         want = max(step, read_step)
         eff_step = want if n < 2 else max(4, min(want, int(usable * buried_share / (n - 1))))
         for depth, (ev, top, h) in enumerate(grp):
@@ -130,7 +133,7 @@ def _placed(grp: list[tuple], mode: str, usable: int, left: int, hour_height: fl
         return [Placed(ev, left, full_w, top + 1, h - 2, 0, 1, left, full_w)]
     out: list[Placed] = []
     if mode == "indent":
-        grp = sorted(grp, key=lambda b: 0 if b[0].get("shared") else 1)
+        grp = sorted(grp, key=lambda b: 0 if behind(b[0]) else 1)
         for depth, (ev, top, h) in enumerate(grp):
             x = left + depth * INDENT
             # the name starts below any card drawn over this one's start

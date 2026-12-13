@@ -191,6 +191,9 @@ def run(state, cfg):
                 from assistant.engine.segmentation.fastseg.fastseg import tag_path
                 if tag_path(action, when)[1] == "repeating_task":
                     items[-1].slots["linked_todo"] = True
+                    items[-1].slots["linked_todo_why"] = (
+                        "it repeats, so one rolling to-do stands for the series "
+                        "and moves on when you tick it (Q61)")
             if kind == "other":
                 # WHY it was thrown out, so the trace and the review can say
                 # (Gil, 2026-09-25: "just mark so we can see why").

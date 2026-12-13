@@ -69,6 +69,31 @@ def first_weekday() -> int:
     return _first
 
 
+def iso_date(text) -> datetime.date | None:
+    """`YYYY-MM-DD` as a date, or None for anything else — so a caller reading a
+    day off a message does not need a handler of its own."""
+    try:
+        return datetime.date.fromisoformat(str(text or ""))
+    except ValueError:
+        return None
+
+
+def slot_time(y: int, hour_height: int) -> tuple[int, int]:
+    """(hour, minute) of a click `y` pixels down a timeline, snapped to the
+    quarter hour it fell in.
+
+    The two views had this inline as `(y % hh) // (hh // 4) * 15`. With an hour
+    height that is not a multiple of 4 (26 px) the last pixels of an hour land
+    in "quarter 4", minute 60 — `datetime.time(h, 60)` raised inside a Qt
+    handler, and PyQt aborts the whole app on that: the calendar closed itself
+    on a click in an empty week slot (crash report, 2026-12-13)."""
+    hh = max(int(hour_height), 4)
+    y = max(int(y), 0)
+    hour = min(y // hh, 23)
+    quarter = min((y % hh) // (hh // 4), 3)
+    return hour, quarter * 15
+
+
 def week_start(d: datetime.date) -> datetime.date:
     """The first day of the week holding ``d``."""
     return d - datetime.timedelta(days=(d.weekday() - _first) % 7)
