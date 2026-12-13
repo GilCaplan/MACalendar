@@ -14,6 +14,7 @@ from assistant.db.like import LIKE_ESCAPE, like_pattern
 from assistant.db.observance import _skip_for_observance, _skip_user_day
 from assistant.db.schema import TWO_WAY_SOURCES
 from assistant.db.series import _next_date, _SeriesSeed, dates_before
+from assistant.db.sources import record_feed_edit
 
 logger = logging.getLogger(__name__)
 
@@ -478,8 +479,10 @@ class EventsMixin:
     def _is_externally_locked(self, conn: sqlite3.Connection, event_id: int) -> bool:
         """True if *event_id* must not be edited/deleted locally right now.
 
-        ICS-subscribed events are always locked — there is no write path
-        behind a webcal/ICS link. Outlook-sourced events are locked unless
+        Events from a read-only calendar link are NOT locked (Gil, 2026-12-13:
+        "editable in my calendar just for me"): there is no way to write back
+        to the feed, so an edit or delete is yours alone, and `feed_edits`
+        keeps it through the next refresh. Outlook-sourced events are locked unless
         two-way sync is currently on: editing one while it's off would mark
         the row dirty with no push ever happening, silently and permanently
         diverging it from the real Outlook event (see `pull()`'s dirty-row
@@ -489,8 +492,6 @@ class EventsMixin:
         if not row:
             return False
         source = row["source"]
-        if source == "ics":
-            return True
         if source in TWO_WAY_SOURCES:
             two_way = conn.execute(
                 "SELECT two_way FROM calendar_sources WHERE kind = ? LIMIT 1", (source,)
@@ -502,8 +503,6 @@ class EventsMixin:
         """UI-facing check: can *event* (a dict, e.g. from get_event()) be
         edited/deleted right now? See `_is_externally_locked` for policy."""
         source = event.get("source")
-        if source == "ics":
-            return True
         if source in TWO_WAY_SOURCES:
             with self._conn() as conn:
                 row = conn.execute(
@@ -592,6 +591,9 @@ class EventsMixin:
             # Only ever fills in what nobody chose: a caller passing `category`
             # has decided, and `auto_category_and_color` still refuses to
             # overwrite a colour picked by hand.
+            # What the caller changed, not what relabelling filled in: a
+            # rename must not pin a feed event's colour against its calendar's.
+            record_feed_edit(conn, event_id, fields=updates)
             updates = self._relabelled(conn, event_id, updates)
             set_clause = ", ".join(f"{k} = ?" for k in updates)
             values = list(updates.values()) + [_utcnow_iso(), event_id]
@@ -800,8 +802,11 @@ class EventsMixin:
         with self._conn() as conn:
             if self._is_externally_locked(conn, event_id):
                 return
+            # A feed's event you delete stays deleted: the feed still has it,
+            # and the next refresh would bring it back.
+            record_feed_edit(conn, event_id, hide=True)
 
-            # Reaching here means this isn't an ICS event and, if it's an
+            # Reaching here means, if it's an
             # Outlook event, two-way sync is on — queue a tombstone so the
             # periodic sync worker deletes it on the Outlook side too. The
             # row (and its external_id) won't exist to retry from once the

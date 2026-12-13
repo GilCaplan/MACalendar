@@ -164,8 +164,9 @@ class EventDialog(QDialog):
         #: (from, to) when only part of a series is to go (DEVQA Q98).
         self.delete_range: tuple[str, str] | None = None
 
-        # ICS-subscribed events are always read-only (no write endpoint
-        # behind a webcal/ICS link). Outlook-synced events are read-only
+        # Events from a calendar link are yours to change, for you only: the
+        # change is kept through every refresh (db feed_edits) and never sent
+        # anywhere. Outlook-synced events are read-only
         # too unless two-way sync is currently on — editing one while it's
         # off would silently and permanently diverge from the real Outlook
         # event. CalendarDB.is_event_locked() is the single source of truth
@@ -223,8 +224,8 @@ class EventDialog(QDialog):
         source = (self._event or {}).get("source", "local")
         if source == "ics":
             banner_text = _styles.D_GRAY_TEXT if _styles._dark else GRAY_TEXT
-            banner = QLabel(icons.html("link", banner_text, 12) + "&nbsp;Synced from a subscribed "
-                            "calendar — read-only. Unsubscribe in Connected Calendars to remove it.")
+            banner = QLabel(icons.html("link", banner_text, 12) + "&nbsp;From a linked calendar. "
+                            "Your changes are kept for you only; the shared calendar is not changed.")
             banner.setWordWrap(True)
             banner.setStyleSheet(f"color: {banner_text}; font-size: 12px; padding-bottom: 4px;")
             layout.addWidget(banner)

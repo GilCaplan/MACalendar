@@ -24,7 +24,7 @@ GUIDES: list[dict] = [
         "title": "Gmail, read-only",
         "time": "1 minute",
         "summary": "See a Google Calendar here, yours or one shared with you. Paste a link, "
-                   "no sign-in. Events stay read-only.",
+                   "no sign-in. You can change its events for yourself; the shared calendar is never changed.",
         "steps": [
             _step("On a computer, open Google Calendar's settings.",
                   "https://calendar.google.com/calendar/r/settings", "Open settings"),

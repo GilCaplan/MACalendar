@@ -126,7 +126,7 @@ struct EventDetailView: View {
             Form {
                 if isReadOnly {
                     Section {
-                        Label("Synced from a subscribed calendar — read-only.", systemImage: "link")
+                        Label("Shared with you — read-only.", systemImage: "person.2")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }

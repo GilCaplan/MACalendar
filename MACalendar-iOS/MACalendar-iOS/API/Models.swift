@@ -89,7 +89,10 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
         return endTime.isEmpty ? startTime : "\(startTime) – \(endTime)"
     }
 
-    var isReadOnly: Bool { source == "ics" || canEdit == false }
+    // A linked calendar's event is editable for you alone: the server keeps the
+    // change through every refresh (feed_edits). Someone else's shared calendar
+    // still says can_edit.
+    var isReadOnly: Bool { canEdit == false }
 
     /// "Dana · " before someone else's row — display only.
     var ownerPrefix: String {

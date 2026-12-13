@@ -235,11 +235,12 @@ def test_delete_series_from_reroots_to_latest_past_instance(db):
 
 
 # ---------------------------------------------------------------------------
-# Locking — external sources (ics, one-way outlook) can't be edited/deleted
+# Locking — one-way outlook can't be edited/deleted; a calendar link's event
+# can, for you only (feed_edits keeps the change; test_feed_edits.py)
 # ---------------------------------------------------------------------------
 
-def test_ics_sourced_event_is_always_locked(db):
-    assert db.is_event_locked({"source": "ics"}) is True
+def test_a_calendar_links_event_is_editable_for_you(db):
+    assert db.is_event_locked({"source": "ics"}) is False
 
 
 def test_manual_event_is_never_locked(db):
@@ -258,7 +259,7 @@ def test_update_event_silently_no_ops_on_locked_event(db):
         "title": "Imported", "date": "2026-01-05", "start_time": "09:00", "end_time": "10:00",
     })
     with db._conn() as conn:
-        conn.execute("UPDATE events SET source = 'ics' WHERE id = ?", (event_id,))
+        conn.execute("UPDATE events SET source = 'outlook' WHERE id = ?", (event_id,))
 
     db.update_event(event_id, title="Should not apply")
     assert db.get_event(event_id)["title"] == "Imported"
@@ -269,7 +270,7 @@ def test_delete_event_silently_no_ops_on_locked_event(db):
         "title": "Imported", "date": "2026-01-05", "start_time": "09:00", "end_time": "10:00",
     })
     with db._conn() as conn:
-        conn.execute("UPDATE events SET source = 'ics' WHERE id = ?", (event_id,))
+        conn.execute("UPDATE events SET source = 'outlook' WHERE id = ?", (event_id,))
 
     db.delete_event(event_id)
     assert db.get_event(event_id) is not None  # not deleted

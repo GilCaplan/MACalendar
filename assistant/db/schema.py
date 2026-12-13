@@ -177,6 +177,26 @@ CREATE TABLE IF NOT EXISTS calendar_sync_deletes (
 )
 """
 
+#: Your own changes to events from a read-only calendar link (Gil, 2026-12-13:
+#: "the shared calendar should be editable in my calendar just for me"). The
+#: feed is re-read every few minutes and rewrites its rows, so an edit kept on
+#: the event row alone would be gone at the next refresh. Keyed by the feed's
+#: own id; `fields` is the JSON of the fields you changed, `hidden` that you
+#: deleted it. Replicated like any table, so an edit on the Mac reaches the hub,
+#: which is where the feed is read. No UNIQUE on the key on purpose: a replica's
+#: row and the hub's for the same event must never fail a push, so the code
+#: reads every row for a key and merges them oldest first (`feed_edit`).
+_CREATE_FEED_EDITS_TABLE = """
+CREATE TABLE IF NOT EXISTS feed_edits (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    external_source TEXT    NOT NULL,
+    external_id     TEXT    NOT NULL,
+    fields          TEXT    NOT NULL DEFAULT '{}',
+    hidden          INTEGER NOT NULL DEFAULT 0,
+    updated_at      TEXT    NOT NULL DEFAULT ''
+)
+"""
+
 _CREATE_TIMERS_TABLE = """
 CREATE TABLE IF NOT EXISTS timers (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

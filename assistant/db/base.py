@@ -27,6 +27,7 @@ from assistant.db.schema import (
     _CREATE_COURSES_TABLE,
     _CREATE_CUSTOM_TABS_TABLE,
     _CREATE_DAY_OVERRIDES_TABLE,
+    _CREATE_FEED_EDITS_TABLE,
     _CREATE_FILE_IMPORTS_TABLE,
     _CREATE_INDEXES,
     _CREATE_OCCASIONS_TABLE,
@@ -144,6 +145,9 @@ and the client-token lookups every area's creates share."""
             conn.execute(_CREATE_CALENDAR_SOURCES_TABLE)
             self._add_columns(conn, "calendar_sources", _CALENDAR_SOURCE_MIGRATIONS)
             conn.execute(_CREATE_SYNC_DELETES_TABLE)
+            conn.execute(_CREATE_FEED_EDITS_TABLE)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_feed_edits_key "
+                         "ON feed_edits(external_source, external_id)")
             conn.execute(_CREATE_WORKOUT_EXERCISES_TABLE)
             conn.execute(_CREATE_WORKOUT_TEMPLATES_TABLE)
             conn.execute(_CREATE_WORKOUT_TEMPLATE_BLOCKS_TABLE)
