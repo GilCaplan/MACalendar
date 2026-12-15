@@ -106,13 +106,13 @@ def _mib(path: str):
 
 
 def _pci_name(slot: str, kind: str, integrated: bool) -> str:
-    """'AMD Raphael' from lspci's line, or a plain description without it."""
+    """'AMD <model>' from lspci's line, or a plain description without it."""
     exe = shutil.which("lspci")
     if exe:
         try:
             out = subprocess.run([exe, "-s", slot], capture_output=True, text=True,
                                  timeout=2).stdout
-            # "11:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Raphael (rev cb)"
+            # "0a:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Model (rev c1)"
             name = out.split(": ", 1)[1].split(" (rev")[0].strip() if ": " in out else ""
             if "]" in name:
                 name = name.rsplit("]", 1)[1].strip()

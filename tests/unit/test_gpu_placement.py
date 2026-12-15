@@ -18,10 +18,10 @@ BIG = {"index": 0, "id": "GPU-aaaa", "uuid": "GPU-aaaa", "kind": "nvidia", "name
 SMALL = {"index": 1, "id": "GPU-bbbb", "uuid": "GPU-bbbb", "kind": "nvidia", "name": "Card B",
          "total_mib": 8000, "free_mib": 7000}
 #: an integrated GPU: its memory is the computer's RAM
-IGPU = {"index": 0, "id": "amd-0000:11:00.0", "kind": "amd", "name": "AMD iGPU", "integrated": True,
+IGPU = {"index": 0, "id": "amd-0000:0a:00.0", "kind": "amd", "name": "AMD iGPU", "integrated": True,
         "total_mib": 30000, "free_mib": 30000, "usable": True}
 URLS = {"GPU-aaaa": "http://127.0.0.1:11440", "GPU-bbbb": "http://127.0.0.1:11441",
-        "amd-0000:11:00.0": "http://127.0.0.1:11442"}
+        "amd-0000:0a:00.0": "http://127.0.0.1:11442"}
 GB = 2**30
 
 
@@ -206,13 +206,13 @@ def test_auto_prefers_a_card_then_a_split_then_the_integrated_gpu():
     assert go(size=4 * GB, cards_=devs).where == "GPU-aaaa"
     assert go(size=16 * GB, cards_=devs).where == "all"
     r = go(size=22 * GB, cards_=devs)              # ~26 GiB: too big for the cards together
-    assert r.where == "amd-0000:11:00.0" and "shares the computer's memory" in r.why
+    assert r.where == "amd-0000:0a:00.0" and "shares the computer's memory" in r.why
     assert go(size=40 * GB, cards_=devs).where == "ollama"
 
 
 def test_with_a_card_switched_off_a_big_model_goes_to_the_integrated_gpu_not_a_split():
     r = go(size=16 * GB, cards_=(BIG, SMALL, IGPU), off=["GPU-bbbb"])
-    assert r.where == "amd-0000:11:00.0"
+    assert r.where == "amd-0000:0a:00.0"
 
 
 def test_a_device_ollama_cannot_drive_is_never_chosen():
@@ -277,15 +277,15 @@ def _drm(tmp_path, slot, vendor, vram_mib, gtt_mib=0, temp=None):
 def test_the_kernel_files_list_amd_and_intel_gpus_with_how_to_pin_each(tmp_path):
     _drm(tmp_path, "0000:01:00.0", "0x10de", 16000)                 # NVIDIA: nvidia-smi's
     _drm(tmp_path, "0000:03:00.0", "0x1002", 16368, temp=50)        # discrete AMD
-    _drm(tmp_path, "0000:11:00.0", "0x1002", 512, gtt_mib=31000)    # AMD APU
+    _drm(tmp_path, "0000:0a:00.0", "0x1002", 512, gtt_mib=31000)    # AMD APU
     _drm(tmp_path, "0000:00:02.0", "0x8086", None)                  # Intel integrated
     lib = tmp_path / "lib"
     (lib / "vulkan").mkdir(parents=True)
     got = cards.sysfs(str(tmp_path / "drm"), lib=str(lib),
                       icd=lambda kind: f"/icd/{kind}.json", ram=lambda: 20000)
     by = {d["id"]: d for d in got}
-    assert set(by) == {"amd-0000:03:00.0", "amd-0000:11:00.0", "intel-0000:00:02.0"}
-    disc, apu, intel = by["amd-0000:03:00.0"], by["amd-0000:11:00.0"], by["intel-0000:00:02.0"]
+    assert set(by) == {"amd-0000:03:00.0", "amd-0000:0a:00.0", "intel-0000:00:02.0"}
+    disc, apu, intel = by["amd-0000:03:00.0"], by["amd-0000:0a:00.0"], by["intel-0000:00:02.0"]
     assert not disc["integrated"] and disc["free_mib"] == 16368 - 256 and disc["temp_c"] == 50
     assert apu["integrated"] and apu["total_mib"] == 31512 and apu["free_mib"] == 20000
     assert intel["integrated"]
@@ -299,11 +299,11 @@ def test_the_kernel_files_list_amd_and_intel_gpus_with_how_to_pin_each(tmp_path)
     got = {d["id"]: d for d in cards.sysfs(str(tmp_path / "drm"), lib=str(lib),
                                             icd=lambda kind: f"/icd/{kind}.json", ram=lambda: 1)}
     assert got["amd-0000:03:00.0"]["backend"] == "rocm"
-    assert got["amd-0000:11:00.0"]["backend"] == "vulkan"
+    assert got["amd-0000:0a:00.0"]["backend"] == "vulkan"
 
 
 def test_without_vulkan_a_gpu_is_listed_with_the_reason_and_not_usable(tmp_path):
-    _drm(tmp_path, "0000:11:00.0", "0x1002", 512, gtt_mib=31000)
+    _drm(tmp_path, "0000:0a:00.0", "0x1002", 512, gtt_mib=31000)
     got = cards.sysfs(str(tmp_path / "drm"), lib=str(tmp_path), icd=lambda k: None,
                       ram=lambda: 1)
     assert got[0]["usable"] is False and "no Vulkan support" in got[0]["why"]
@@ -312,3 +312,17 @@ def test_without_vulkan_a_gpu_is_listed_with_the_reason_and_not_usable(tmp_path)
 def test_the_processor_is_always_a_device():
     c = cards.cpu()
     assert c["id"] == "cpu" and c["cores"] >= 1 and c["name"]
+
+
+def test_a_test_run_never_starts_a_real_device_server(monkeypatch):
+    """A suite once started an ollama on a real card through a leaked mode
+    and left it there for hours: under pytest, ensure() refuses."""
+    import os
+
+    from assistant.gpu import servers
+    assert os.environ.get("MACALENDAR_GPU_NO_START") == "1"
+    monkeypatch.setattr(servers, "up", lambda url, max_age=0: False)
+    started = []
+    monkeypatch.setattr(servers.subprocess, "Popen", lambda *a, **k: started.append(a))
+    assert servers.ensure(dict(BIG, env={}), "http://127.0.0.1:11440") is False
+    assert started == []

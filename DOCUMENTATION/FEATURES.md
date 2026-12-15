@@ -186,7 +186,7 @@ detached, sharing the model folder; each device keeps the port it was first
 given, so a card dropping off never sends one device's models to another's
 server. An Apple chip is the ordinary ollama's own; "off the GPUs" adds
 `num_gpu: 0`. Any failure falls back to the ordinary ollama. Verified on the PC
-2026-12-15: llama3.2 placed on the integrated Radeon ran 29/29 layers there
+2026-12-15: a small model placed on an integrated AMD GPU ran 29/29 layers there
 (~17 tokens/s) with the NVIDIA card's processes unchanged. Tests:
 `test_gpu_placement.py`, `test_gpu_panel_qt.py`. The guard
 (`.delegation/bin/gpu_guard.py`: recording, pausing, faults) moves in next.

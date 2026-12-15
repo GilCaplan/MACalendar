@@ -22,7 +22,7 @@ CARDS = [
     {"id": "GPU-bbbb", "kind": "nvidia", "index": 1, "name": "Card B", "integrated": False,
      "backend": "cuda", "usable": True, "total_mib": 8000, "free_mib": 3000,
      "temp_c": 35, "power_w": 10, "util": 0, "on": True},
-    {"id": "amd-0000:11:00.0", "kind": "amd", "index": 0, "name": "AMD iGPU", "integrated": True,
+    {"id": "amd-0000:0a:00.0", "kind": "amd", "index": 0, "name": "AMD iGPU", "integrated": True,
      "backend": "vulkan", "usable": True, "total_mib": 30000, "free_mib": 20000, "on": True},
 ]
 CPU = {"id": "cpu", "kind": "cpu", "name": "Test CPU", "cores": 16, "total_mib": 64000,
@@ -109,7 +109,7 @@ def test_a_device_without_room_is_greyed_out_and_cannot_be_picked(qapp):
     box.setFocus()
     QTest.keyClick(box, Qt.Key.Key_Down)
     box = p.table.cellWidget(0, 2)
-    assert box.currentData() == "amd-0000:11:00.0"
+    assert box.currentData() == "amd-0000:0a:00.0"
     assert all(s != {"models": {"small": "GPU-bbbb"}} for s in hub.sent)
     p.close()
 
@@ -118,9 +118,9 @@ def test_choosing_the_integrated_gpu_for_a_model_saves_it(qapp):
     hub = FakeHub()
     p = make(qapp, hub)
     pick(p.mode, "manual")
-    pick(p.table.cellWidget(0, 2), "amd-0000:11:00.0")
-    assert hub.sent[-1] == {"models": {"small": "amd-0000:11:00.0"}}
-    assert p.table.cellWidget(0, 2).currentData() == "amd-0000:11:00.0"
+    pick(p.table.cellWidget(0, 2), "amd-0000:0a:00.0")
+    assert hub.sent[-1] == {"models": {"small": "amd-0000:0a:00.0"}}
+    assert p.table.cellWidget(0, 2).currentData() == "amd-0000:0a:00.0"
     p.close()
 
 
@@ -130,7 +130,7 @@ def test_unticking_a_device_keeps_models_off_it(qapp):
     cb = p.tiles[2].use
     # on the tick box itself: a click past the label's end is not on it
     QTest.mouseClick(cb, Qt.MouseButton.LeftButton, pos=QPoint(8, cb.height() // 2))
-    assert hub.sent[-1] == {"off": ["amd-0000:11:00.0"]}
+    assert hub.sent[-1] == {"off": ["amd-0000:0a:00.0"]}
     assert not p.tiles[2].use.isChecked() and p.tiles[0].use.isChecked()
     p.close()
 
