@@ -36,6 +36,10 @@ _os.environ["MACALENDAR_NO_DISCOVERY"] = "1"
 # pin above exists for. A test that builds the app wants the routes, never the
 # models.
 _os.environ.setdefault("MACALENDAR_NO_WARMUP", "1")
+# Settings ▸ GPU starts an ollama per device the first time a model is placed
+# there. A suite must never: one did, through a mode leaked between tests, and
+# the server sat on a real card for hours (2026-12-15).
+_os.environ.setdefault("MACALENDAR_GPU_NO_START", "1")
 # Unit tests must never reach a live model, even on a dev machine where Ollama
 # happens to be up: the engine's LLM stages (segment, decompose, repair) are
 # self-skipping and treat transport failure as "keep the deterministic

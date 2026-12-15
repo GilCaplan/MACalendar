@@ -102,6 +102,10 @@ def ensure(card: dict, url: str, cfg=None) -> bool:
     it (nothing declared) and it is not running."""
     if up(url):
         return True
+    # A test never starts a real one: a suite that did (2026-12-15) left an
+    # ollama holding a CUDA context on a card someone was using, for hours.
+    if os.environ.get("MACALENDAR_GPU_NO_START"):
+        return False
     cfg = cfg or _gpu_cfg()
     if cfg.servers or not cfg.start_servers:
         return False
