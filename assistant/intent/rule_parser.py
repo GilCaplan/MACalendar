@@ -3034,6 +3034,19 @@ _NAMES_ANOTHER_DAY_RE = re.compile(
     r"|\b\d{1,2}(?:st|nd|rd|th)\b|\bin (?:a|an|one|two|three|four|five|six|\d+) "
     r"(?:days?|weeks?|months?)\b", re.I)
 
+def _without_today(text: str, today: datetime.date) -> str:
+    """The words with today's own date taken out: "the 15th", "december 15th",
+    "15th of dec" said on the 15th NAME today, so a reading that landed on today
+    is right. Without this, "dentist on the 15th at 4" was refused every 15th
+    of the month and went to the model (found 2026-12-15, by the date)."""
+    n = today.day
+    suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    month = today.strftime("%B").lower()
+    mon = rf"(?:{month}|{month[:3]}|{month[:4]})\.?"
+    day = rf"{n}{suffix}"
+    return re.sub(rf"\b(?:{mon}\s+(?:the\s+)?{day}|(?:the\s+)?{day}(?:\s+of\s+{mon})?)\b", " ", text, flags=re.I)
+
+
 #: Imperatives spaCy sometimes tags as nouns at the head of a short sentence.
 _BARE_LEAD_VERBS = frozenset(
     "take do go get call pick walk clean pay buy cook wash finish send email "
@@ -3076,7 +3089,7 @@ def _bare_noun_event(span, temporal: dict) -> bool:
     from assistant.intent import recurrence as _recur
     if (not _recur.detect(text)          # a series takes its start from the cadence
             and temporal.get("date") in (None, "", _clock.today().isoformat())
-            and _NAMES_ANOTHER_DAY_RE.search(text)
+            and _NAMES_ANOTHER_DAY_RE.search(_without_today(text, _clock.today()))
             and not re.search(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", text, re.I)):
         return False
     if toks[0].lower_ in ("what", "when", "which", "who", "where", "how", "it", "this", "that"):
