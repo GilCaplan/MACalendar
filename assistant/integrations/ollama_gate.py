@@ -49,6 +49,7 @@ synthesis for no reason at all.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import urllib.error
@@ -83,6 +84,29 @@ _servers: dict[int, ThreadingHTTPServer] = {}
 _lock = threading.Lock()
 
 
+def _placed(upstream: str, path: str, body: bytes | None, place: bool = True):
+    """(url, body, lanes) for one gated call: the device Settings ▸ GPU puts its
+    model on, the body with the route's options (``num_gpu: 0`` off the GPUs),
+    and the queues it waits in. Anything unreadable — no JSON, no model, an
+    endpoint with no options — is the ordinary ollama, unchanged."""
+    from assistant.gpu import placement
+    model = ""
+    data = None
+    if body:
+        try:
+            data = json.loads(body)
+            model = str(data.get("model") or "") if isinstance(data, dict) else ""
+        except ValueError:
+            data = None
+    if not place or not model:
+        r = placement.Route(upstream, "ollama", "")
+        return upstream + path, body, placement.lanes(r)
+    r = placement.route(model, upstream)
+    if r.options and isinstance(data, dict) and path.startswith("/api/"):
+        body = json.dumps(placement.apply(r, data)).encode()
+    return r.url + path, body, placement.lanes(r)
+
+
 def _handler_for(upstream: str, priority: str, authorize=None,
                  priority_header: bool = False, extra=None):
     """The proxy handler. The three optional hooks are what a MODEL HELPER
@@ -109,6 +133,7 @@ def _handler_for(upstream: str, priority: str, authorize=None,
                 return
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else None
+            self._original = body
             path = self.path
             gated = any(path.startswith(p) for p in GATED_PATHS)
             kind = priority
@@ -120,22 +145,44 @@ def _handler_for(upstream: str, priority: str, authorize=None,
             headers = {k: v for k, v in self.headers.items()
                        if k.lower() not in _HOP_BY_HOP
                        and k.lower() not in ("authorization", "x-macalendar-priority")}
-            req = urllib.request.Request(
-                upstream + path, data=body, method=method, headers=headers)
 
             if gated:
+                # Where this model runs on THIS computer (Settings ▸ GPU), and
+                # the device's own queue: everything that reaches the model
+                # through the gate — Jude, another computer borrowing this
+                # one's model — is placed like the app's own calls.
+                url, body, lanes = _placed(upstream, path, body)
+                req = urllib.request.Request(url, data=body, method=method, headers=headers)
                 # The hold spans the WHOLE response, because for a streaming
                 # generate that IS the call — releasing at the first token
                 # would hand the model over mid-answer.
-                with model_protocol.hold(kind) as waited_ms:
+                with model_protocol.hold(kind, lanes=lanes) as waited_ms:
                     if waited_ms > 250:
                         logger.info("ollama-gate: %s waited %dms for the model",
                                     path, waited_ms)
-                    self._forward(req)
+                    if self._forward(req, fallback=url != upstream + path) is False:
+                        from assistant.gpu import servers
+                        servers.mark_down(url.split("/api/")[0].split("/v1/")[0])
+                        retry = True
+                    else:
+                        retry = False
+                if retry:
+                    # The device's server did not answer: the ordinary ollama,
+                    # in ITS queue, with the call as it was sent.
+                    _, body0, lanes0 = _placed(upstream, path, self._original, place=False)
+                    req = urllib.request.Request(upstream + path, data=body0, method=method,
+                                                 headers=headers)
+                    with model_protocol.hold(kind, lanes=lanes0):
+                        self._forward(req)
             else:
+                req = urllib.request.Request(
+                    upstream + path, data=body, method=method, headers=headers)
                 self._forward(req)
 
-        def _forward(self, req) -> None:
+        def _forward(self, req, fallback: bool = False):
+            """Relay one request. With ``fallback``, a server that cannot be
+            CONNECTED to returns False before anything is sent back, so the
+            caller can try the ordinary ollama instead."""
             try:
                 with urllib.request.urlopen(req, timeout=900) as upstream_resp:
                     self.send_response(upstream_resp.status)
@@ -159,6 +206,10 @@ def _handler_for(upstream: str, priority: str, authorize=None,
                 self.end_headers()
                 self.wfile.write(payload)
             except Exception as exc:              # noqa: BLE001
+                if fallback and isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
+                    logger.warning("ollama-gate: %s not answering; using the ordinary ollama",
+                                   req.full_url)
+                    return False
                 logger.warning("ollama-gate: %s %s failed: %s",
                                req.get_method(), req.full_url, exc)
                 self._fail(str(exc))

@@ -187,8 +187,13 @@ given, so a card dropping off never sends one device's models to another's
 server. An Apple chip is the ordinary ollama's own; "off the GPUs" adds
 `num_gpu: 0`. Any failure falls back to the ordinary ollama. Verified on the PC
 2026-12-15: a small model placed on an integrated AMD GPU ran 29/29 layers there
-(~17 tokens/s) with the NVIDIA card's processes unchanged. Tests:
-`test_gpu_placement.py`, `test_gpu_panel_qt.py`. The guard
+(~17 tokens/s) with the NVIDIA card's processes unchanged. **One queue per device** (`model_protocol.hold(lanes=…)`, `placement.lanes`):
+a call on one card does not wait for a call on another; a model split across
+cards takes all their lanes; "Ollama decides" is one queue, as before. The gate
+in front of ollama (`integrations/ollama_gate.py`) places Jude's calls and a
+borrowing computer's the same way; Jude's `macalendar` branch reads
+`OLLAMA_HOST` (assistant/jude/ARCHITECTURE.md). Tests:
+`test_gpu_placement.py`, `test_gpu_panel_qt.py`, `test_gpu_lanes.py`. The guard
 (`.delegation/bin/gpu_guard.py`: recording, pausing, faults) moves in next.
 
 
