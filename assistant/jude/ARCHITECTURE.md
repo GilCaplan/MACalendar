@@ -55,11 +55,28 @@ We cannot put the lock inside Jude, so it goes in front of ollama:
 `integrations/ollama_gate.py` takes `hold()` around every generating call and
 forwards. `OLLAMA_HOST` points Jude at it.
 
-`OLLAMA_HOST` alone is not enough — Jude hardcodes ollama's address for its
-ChromaDB embedding function (`backend/retriever.py:37`), so the retrieval path
-would stay ungated. Since we do not edit Jude, the patch rides in as a
-`sitecustomize` on the child's `PYTHONPATH`: `integrations/shim/`. With both in
-place the gate sees 100% of Jude's ollama traffic.
+`OLLAMA_HOST` alone was not enough — Jude's `main` writes ollama's address out
+in five places: the embedding function (`backend/retriever.py`, `indexer.py`,
+`migrate_he_text.py`) and, since its model chain moved to an OpenAI-compatible
+client, `backend/llm.py` twice (`localhost:11434/v1`), so even its chat went
+around the gate. The `sitecustomize` patch (`integrations/shim/`) covers the
+embedding function; **Jude's `macalendar` branch** (Gil, 2026-12-15: "on the
+jude code can be its own thing, perhaps have a branch on that repo that is for
+macalendar") reads `OLLAMA_HOST` everywhere instead (`backend/ollama_url.py`),
+unset meaning the old default, so Jude on its own is unchanged. Run beside
+MACalendar, check out that branch.
+
+**When Jude runs as its own service** (the PC: `jude.service`, `autostart:
+false`) MACalendar never starts it, so nothing sets `OLLAMA_HOST` for it: the
+service sets `OLLAMA_HOST=127.0.0.1:<gate_port>` itself, and the API starts
+the gate at startup (`integrations/registry.register` → `before_request`),
+not only when a Jude page is opened.
+
+**The gate places every call like the app's own** (Settings ▸ GPU): it reads
+the model from the body and sends the call to the device that model is on, in
+that device's queue (`placement.lanes`), falling back to the ordinary ollama
+if the device's server does not answer. A computer borrowing this one's model
+(`host/helper.py`) goes through the same gate and is placed the same way.
 
 Priority is **background** by default, which makes Jude YIELD the model to
 voice commands. `hold()` is asymmetric — live waits 50ms then goes anyway — so

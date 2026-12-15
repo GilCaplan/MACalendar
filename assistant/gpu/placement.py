@@ -262,6 +262,30 @@ def fits(model: str, size: int, cards: list[dict], cpu: dict,
     return no
 
 
+def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
+    """The queues a call on route ``r`` waits in (``model_protocol.hold``).
+
+    A device's OWN server is its own lane: calls on two different cards run
+    side by side. The ORDINARY ollama is the main lane, plus every card it
+    can put a model on (the CUDA and ROCm ones; an Apple chip is its own) —
+    a model it runs may be split across them, so it waits for and holds each
+    (Gil, 2026-12-15: "if a model is split across two gpu's then one queue for
+    it"). Off the GPUs it uses no card: the main lane only. "Ollama decides"
+    sends everything to the one server, so everything is in one queue, as
+    before Settings ▸ GPU existed."""
+    from assistant.model_protocol import MAIN_LANE
+    if r.where == "cpu" or r.where == "ollama" and load()["mode"] == "ollama":
+        return [MAIN_LANE]
+    if r.where not in ("ollama", "all") and not any(
+            c["id"] == r.where and c.get("base") for c in (cards or [])):
+        return [r.where]
+    if cards is None:
+        from assistant.gpu import cards as _cards
+        cards = _cards.read()
+    return [MAIN_LANE] + sorted(c["id"] for c in cards
+                                if c.get("backend") in ("cuda", "rocm", "metal"))
+
+
 def route(model: str, base_url: str) -> Route:
     """``decide``, never raising: any failure is the ordinary ollama."""
     try:

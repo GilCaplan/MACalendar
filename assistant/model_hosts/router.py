@@ -199,7 +199,9 @@ def _here(sess, path: str, payload: dict, timeout, base_url: str):
     from assistant import model_protocol
     from assistant.gpu import placement, servers
     r = placement.route(str(payload.get("model") or ""), base_url)
-    with model_protocol.hold():
+    # The queue is the device's (placement.lanes): a call on one card does not
+    # wait for a call on another.
+    with model_protocol.hold(lanes=placement.lanes(r)):
         if r.url == base_url:
             return sess.post(f"{base_url}{path}", json=placement.apply(r, payload), timeout=timeout)
         try:
@@ -207,4 +209,7 @@ def _here(sess, path: str, payload: dict, timeout, base_url: str):
         except requests.ConnectionError:
             servers.mark_down(r.url)
             logger.warning("card server %s not answering; using %s", r.url, base_url)
-            return sess.post(f"{base_url}{path}", json=payload, timeout=timeout)
+    # The ordinary ollama instead — in ITS queue, not the card's.
+    fallback = placement.Route(base_url, "ollama", "the card's server did not answer")
+    with model_protocol.hold(lanes=placement.lanes(fallback)):
+        return sess.post(f"{base_url}{path}", json=payload, timeout=timeout)

@@ -99,7 +99,7 @@ def test_the_call_inherits_the_callers_priority(monkeypatch):
     seen = []
 
     @contextlib.contextmanager
-    def spy(kind=None):
+    def spy(kind=None, lanes=None):
         seen.append(kind)
         yield 0
     monkeypatch.setattr(model_protocol, "hold", spy)

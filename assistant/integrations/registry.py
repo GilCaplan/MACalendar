@@ -15,6 +15,7 @@ now `assistant/jude/routes.py`.
 from __future__ import annotations
 
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,17 @@ def register(app) -> None:
             continue
         if blueprint is not None:
             app.register_blueprint(blueprint)
+        # Once at startup too, not only before a proxied request: a program
+        # run as its own service (Jude under jude.service on the PC) talks to
+        # its gate without ever passing through our routes, and found nothing
+        # listening until someone opened its tab (2026-12-15). Skipped when the
+        # app is built by a test, which must not bind a real port.
+        if not os.environ.get("MACALENDAR_NO_WARMUP"):
+            try:
+                integration.before_request()
+            except Exception:             # noqa: BLE001
+                logger.warning("integration %s could not get ready at startup",
+                               integration.name, exc_info=True)
 
     @app.get("/integrations")
     def list_integrations():

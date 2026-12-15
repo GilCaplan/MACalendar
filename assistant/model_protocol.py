@@ -536,17 +536,41 @@ def local_busy() -> bool:
         os.close(fd)
 
 
-def _open_lock():
+#: The lane of the ORDINARY ollama — the one lock everything took before
+#: Settings ▸ GPU gave a device its own server. A call with no lanes takes it.
+MAIN_LANE = "main"
+
+
+def lane_path(lane: str = MAIN_LANE) -> pathlib.Path:
+    """The lock file of one lane: the main one is ``LOCK_PATH`` itself, so a
+    caller that never heard of lanes queues exactly as before."""
+    if lane == MAIN_LANE:
+        return LOCK_PATH
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in lane)
+    return LOCK_PATH.with_name(f"{LOCK_PATH.stem}.{safe}{LOCK_PATH.suffix}")
+
+
+def _open_lock(lane: str = MAIN_LANE):
+    path = lane_path(lane)
     try:
-        LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
-        return os.open(str(LOCK_PATH), os.O_CREAT | os.O_RDWR, 0o644)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return os.open(str(path), os.O_CREAT | os.O_RDWR, 0o644)
     except OSError:
         return None                   # unwritable path: never block on it
 
 
 @contextlib.contextmanager
-def hold(kind: str | None = None):
+def hold(kind: str | None = None, lanes: list[str] | None = None):
     """Serialise ONE model call against every other process on this machine.
+
+    ``lanes`` are the queues it waits in — one per graphics device that runs
+    it (``gpu.placement.lanes``; Gil, 2026-12-15: a queue "for each separate
+    gpu ... if a model is split across two gpu's then one queue for it"). A
+    call on one card does not wait for a call on another; a model split over
+    two cards takes BOTH their lanes, so it waits for both and holds both.
+    They are taken in sorted order, so two calls wanting the same two lanes
+    cannot each hold one and wait for the other. None = the main lane, which
+    is the one lock this always was.
 
     Yields the milliseconds spent waiting, so a caller can subtract it from its
     own timeout: `_estimate_timeout` is computed before the POST and covers the
@@ -567,10 +591,13 @@ def hold(kind: str | None = None):
             time.sleep(0.25)
     else:
         note_live()
-    fd = _open_lock()
-    held = False
-    if fd is not None:
-        deadline = t0 + limit
+    deadline = t0 + limit
+    taken: list[tuple[int, bool]] = []          # (fd, held), in the order taken
+    for lane in sorted(set(lanes or [MAIN_LANE])):
+        fd = _open_lock(lane)
+        if fd is None:
+            continue
+        held = False
         while True:
             try:
                 _lock_nb(fd)
@@ -582,11 +609,13 @@ def hold(kind: str | None = None):
                 if time.monotonic() >= deadline:
                     break             # go anyway; see the docstring
                 time.sleep(0.02)
+        taken.append((fd, held))
+    held = any(h for _, h in taken)
     try:
         yield int((time.monotonic() - t0) * 1000)
     finally:
-        if fd is not None:
-            if held:
+        for fd, h in reversed(taken):
+            if h:
                 try:
                     _unlock(fd)
                 except OSError:

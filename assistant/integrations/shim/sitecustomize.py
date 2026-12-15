@@ -9,11 +9,12 @@ ollama's address in two places rather than reading `OLLAMA_HOST`:
     backend/retriever.py:37   OllamaEmbeddingFunction(url="http://localhost:11434/api/embeddings")
     backend/indexer.py:69     the same, for the one-time index build
 
-Its LLM calls go through `ollama.Client()`, which DOES honour `OLLAMA_HOST`, so
-pointing that at `integrations.ollama_gate` catches routing, filtering,
-summarisation, synthesis and tools. It does not catch the embedding call on the
-retrieval path — and a gate with a hole in it is worse than no gate, because it
-reads as covered.
+Its LLM calls went through `ollama.Client()`, which honours `OLLAMA_HOST`; its
+`main` now calls `localhost:11434/v1` through an OpenAI-compatible client, which
+this file does not patch — Jude's `macalendar` branch reads `OLLAMA_HOST` there
+and for the embeddings too (assistant/jude/ARCHITECTURE.md). This patch still
+covers the embedding call on the retrieval path for a Jude without that branch
+— a gate with a hole in it is worse than no gate, because it reads as covered.
 
 ## How it gets in
 

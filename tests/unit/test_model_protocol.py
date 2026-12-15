@@ -191,7 +191,7 @@ def test_the_gate_never_raises_when_it_cannot_lock(tmp_path, monkeypatch):
     """A command must not fail because its traffic warden could not start.
     Every failure path falls through to running the call."""
     monkeypatch.setattr(mp, "LOCK_PATH", tmp_path / "no" / "such" / "dir" / "x.lock")
-    monkeypatch.setattr(mp, "_open_lock", lambda: None)
+    monkeypatch.setattr(mp, "_open_lock", lambda lane="main": None)
     with mp.hold() as waited:
         assert waited >= 0
 
@@ -261,7 +261,7 @@ def test_every_door_to_the_model_goes_through_the_gate():
             window = "\n".join(lines[max(0, i - 14):i + 4])
             # route_post IS the gate: hold() for this machine, a helper's own
             # gate otherwise (assistant/model_hosts/router.py).
-            if "model_protocol.hold()" not in window and "model_protocol.route_post(" not in window:
+            if "model_protocol.hold(" not in window and "model_protocol.route_post(" not in window:
                 missed.append(f"{rel}:{i + 1}  {line.strip()[:64]}")
     assert not missed, (
         "these reach the model outside the gate:\n  " + "\n  ".join(missed))
@@ -318,6 +318,10 @@ def test_every_board_declares_itself_background():
         # The daily log clean-up reads the flag only to stay off under the
         # test suite; it never touches a model.
         "assistant/host/logs.py",
+        # The integrations registry runs inside the API server and reads the
+        # flag only to skip starting an integration's ollama gate under the
+        # test suite; the gate itself defaults its callers to background.
+        "assistant/integrations/registry.py",
     }
     missed = []
     for base in ("assistant", "scripts"):
