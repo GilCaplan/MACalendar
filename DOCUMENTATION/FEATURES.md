@@ -149,37 +149,46 @@ login, not per checkout. On Wayland the click's activation token is passed
 along, without which the desktop may only announce the window rather than
 raise it. Tests: `tests/unit/test_single_instance.py`.
 
-## GPU: which card each model runs on
+## GPU: which device each model runs on
 
-**What.** Settings ▸ GPU (the calendar window, on the computer whose cards they
-are) lists the NVIDIA cards it finds — free memory, temperature, power — and
-every ollama model, with where each runs now and why. Four modes: **Ollama
-decides** (the default: the app touches nothing, as before); **Keep models off
-the cards** (every call runs on the processor, leaving the cards to other
-work); **Automatic** (a model goes to the card already holding it, else the
-card with the most room, else split across all cards when it fits on none
-alone); **I choose per model** (a card, all cards, the processor, or
-Automatic, for each). Unticking a card keeps every model off it. A computer
-with no NVIDIA card, or a Mac, gets one sentence and nothing to choose. (Gil,
-2026-12-15; written for any machine, not his: "not every person who uses this
-app has the same specs as me".)
+**What.** Settings ▸ GPU (the calendar window) is a small dashboard of THIS
+computer's devices — every GPU, discrete or integrated, NVIDIA, AMD, Intel or
+an Apple chip, and the processor — one tile each with a memory bar, free/total,
+temperature, power and load, and a "Use" switch per GPU. Below it, every ollama
+model with where it runs now and why. Four modes: **Ollama decides** (the
+default: the app touches nothing, as before); **Keep models off the GPUs**
+(everything on the processor); **Automatic** (the device already holding it,
+else the discrete card with the most room, else split across the cards, else an
+integrated GPU, else the processor); **I choose per model**. A device without
+room for a model is greyed out in that model's list, says how much it needs and
+has, and the server refuses it too (409). Each computer chooses for its own
+hardware; none of it changes which device reads a command. (Gil, 2026-12-15:
+"not every person who uses this app has the same specs as me"; "also support
+the integrated cpu and other types of gpu's".)
 
-**Where.** `assistant/gpu/` (`cards` — nvidia-smi; `servers` — one ollama per
-card; `placement` — the store and the decision; `routes` — `GET/PUT /gpu`),
-`model_hosts/router.py` (`_here`: the door every call on this machine goes
-through asks `placement.route`), `intent/parser.py` (warm-up loads the model
-where its calls will go), `calendar_ui/gpu_panel.py`, `settings_dialog.py`,
-`config.py` `GpuConfig`.
+**Where.** `assistant/gpu/` (`cards` — nvidia-smi, the kernel's
+`/sys/class/drm` files for AMD and Intel, Apple, the processor; `servers` —
+one ollama per device, ports kept per device; `placement` — the store, the
+decision, `fits`; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
+(`_here`: the door every call on this machine goes through asks
+`placement.route`), `intent/parser.py` (warm-up loads where calls will go),
+`calendar_ui/gpu_panel.py`, `settings_dialog.py`, `config.py` `GpuConfig`.
 
-**How.** Ollama cannot pin a model to a card inside one server, so a card has
-its own ollama that sees only it (`CUDA_VISIBLE_DEVICES=<uuid>`): declared in
-`gpu.servers`, or started by the app on `card_port_base + index` the first time
-a model is placed there, detached, sharing the model folder. "All cards" is
-the ordinary ollama; "off the cards" adds `num_gpu: 0`. Cards are remembered
-by UUID, since the numbering changes when one drops off. Any failure — a card
-gone, its server not answering — falls back to the ordinary ollama, and the
-page says why. The choices are machine-wide (`MACALENDAR_GPU_PLACEMENT`).
-Tests: `test_gpu_placement.py`, `test_gpu_panel_qt.py`. The guard
+**How.** Ollama cannot pin a model to a device inside one server, so each
+device gets its own ollama that sees only it: NVIDIA by
+`CUDA_VISIBLE_DEVICES=<uuid>`; a discrete AMD card by ROCm when the installed
+ollama has it; anything else through Vulkan with only that vendor's driver file
+loaded (`VK_DRIVER_FILES`) and `GGML_VK_VISIBLE_DEVICES`, CUDA hidden, and for
+an integrated GPU `OLLAMA_IGPU_ENABLE=1` — without it ollama drops the iGPU and
+runs on the processor without a word (found on the first real run). Started by
+the app the first time a model is placed there (or declared in `gpu.servers`),
+detached, sharing the model folder; each device keeps the port it was first
+given, so a card dropping off never sends one device's models to another's
+server. An Apple chip is the ordinary ollama's own; "off the GPUs" adds
+`num_gpu: 0`. Any failure falls back to the ordinary ollama. Verified on the PC
+2026-12-15: llama3.2 placed on the integrated Radeon ran 29/29 layers there
+(~17 tokens/s) with the NVIDIA card's processes unchanged. Tests:
+`test_gpu_placement.py`, `test_gpu_panel_qt.py`. The guard
 (`.delegation/bin/gpu_guard.py`: recording, pausing, faults) moves in next.
 
 

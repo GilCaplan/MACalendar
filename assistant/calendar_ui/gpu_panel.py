@@ -1,24 +1,34 @@
-"""Settings ▸ GPU: which graphics card each model runs on (assistant/gpu/).
+"""Settings ▸ GPU: where each model runs, on THIS computer (assistant/gpu/).
 
 Gil, 2026-12-15: "choose what its using and which models through ollama
 models and match which gpu each model uses given whats connected ... an auto
-mode if i dont want to and let it decide itself."
+mode if i dont want to and let it decide itself"; "also support the
+integrated cpu and other types of gpu's or cpu's"; "split by device";
+"if certain gpu/cpu doesnt have enough space/ram to run the model then dont
+let user press it and show mini dashboard of whats available in each gpu/cpu
+... similar to resource tab".
 
-It shows what THIS computer's API reports (``GET /gpu``) and saves each change
-as it is made (``PUT /gpu``), like the Servers panel; ``api`` is injectable so
-tests hand it a fake and never reach the live server. A computer with no
-NVIDIA card gets one sentence saying so, and nothing to choose.
+So: one TILE per device — every GPU, discrete or integrated, and the
+processor — with a memory bar and its temperature, power and load; then each
+model with a device list in which a device without room for it is greyed out
+and says why. Every reading is this computer's own (``GET /gpu`` on its own
+API); each change is saved as it is made (``PUT /gpu``). ``api`` is
+injectable: tests hand it a fake and never reach the live server.
 """
 from __future__ import annotations
 
 import html
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QProgressBar,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -28,26 +38,81 @@ from PyQt6.QtWidgets import (
 
 from assistant.host.servers_panel import Api, http_api
 
-NO_CARDS = {
-    "apple": "This Mac has one graphics chip, shared with the processor, and Ollama "
-             "always uses it — there are no cards to choose between.",
-    "none": "No NVIDIA graphics card was found on this computer, so models run on "
-            "the processor. (A card that dropped off is not listed until it is back.)",
-}
+NO_GPU = ("No graphics processor that Ollama can use was found, so models run on "
+          "the processor. (A card that dropped off is not listed until it is back.)")
+KIND = {"nvidia": "NVIDIA", "amd": "AMD", "intel": "Intel", "apple": "Apple", "cpu": "Processor"}
 
 
 def gb(mib) -> str:
     return "?" if mib is None else f"{mib / 1024:.1f} GB"
 
 
-def card_line(c: dict) -> str:
-    bits = [f"{c['name']} (card {c['index']})",
-            f"{gb(c.get('free_mib'))} free of {gb(c.get('total_mib'))}"]
-    if c.get("temp_c") is not None:
-        bits.append(f"{c['temp_c']}°C")
-    if c.get("power_w") is not None:
-        bits.append(f"{c['power_w']} W")
+def stats_line(d: dict) -> str:
+    """'8.3 GB free of 16.0 GB · 62°C · 77 W · 12% busy' — what it has."""
+    bits = [f"{gb(d.get('free_mib'))} free of {gb(d.get('total_mib'))}"]
+    if d.get("cores"):
+        bits.append(f"{d['cores']} threads")
+    if d.get("temp_c") is not None:
+        bits.append(f"{d['temp_c']}°C")
+    if d.get("power_w") is not None:
+        bits.append(f"{d['power_w']} W")
+    if d.get("util") is not None:
+        bits.append(f"{d['util']}% busy")
     return " · ".join(bits)
+
+
+def badge(d: dict) -> str:
+    if d.get("kind") == "cpu":
+        return "processor · always available"
+    bits = [KIND.get(d.get("kind"), d.get("kind", "")),
+            "integrated, shares the computer's memory" if d.get("integrated") else "graphics card",
+            {"cuda": "CUDA", "rocm": "ROCm", "vulkan": "Vulkan", "metal": "Metal"}.get(
+                d.get("backend"), d.get("backend") or "")]
+    return " · ".join(b for b in bits if b)
+
+
+class DeviceTile(QFrame):
+    """One device's mini dashboard. A GPU's tile has a 'Use' switch; the
+    processor's has none — it is always there to fall back on."""
+
+    def __init__(self, d: dict, on_toggle=None, parent=None):
+        super().__init__(parent)
+        self.device = d
+        self.setObjectName(f"gpu_tile_{d['id']}")
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        g = QGridLayout(self)
+        g.setContentsMargins(10, 8, 10, 8)
+        g.setVerticalSpacing(4)
+        g.addWidget(QLabel(f"<b>{html.escape(d.get('name') or '')}</b>"), 0, 0)
+        self.use = None
+        if d.get("kind") != "cpu":
+            self.use = QCheckBox("Use")
+            self.use.setObjectName(f"gpu_use_{d['id']}")
+            self.use.setChecked(bool(d.get("on", True)) and bool(d.get("usable", True)))
+            self.use.setEnabled(bool(d.get("usable", True)))
+            self.use.setToolTip("Untick to keep every model off this device.")
+            if on_toggle:
+                self.use.toggled.connect(lambda _on: on_toggle())
+            g.addWidget(self.use, 0, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        sub = QLabel(badge(d))
+        sub.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+        g.addWidget(sub, 1, 0, 1, 2)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(8)
+        total, free = d.get("total_mib"), d.get("free_mib")
+        self.bar.setRange(0, max(int(total or 1), 1))
+        self.bar.setValue(int(total - free) if total and free is not None else 0)
+        self.bar.setAccessibleName(f"{d.get('name')} memory in use")
+        g.addWidget(self.bar, 2, 0, 1, 2)
+        self.stats = QLabel(stats_line(d))
+        self.stats.setStyleSheet("font-size: 11px;")
+        g.addWidget(self.stats, 3, 0, 1, 2)
+        if not d.get("usable", True):
+            why = QLabel(f"Can't be used: {html.escape(d.get('why') or '')}")
+            why.setStyleSheet("color: #e5484d; font-size: 11px;")
+            why.setWordWrap(True)
+            g.addWidget(why, 4, 0, 1, 2)
 
 
 class GpuPanel(QWidget):
@@ -56,6 +121,7 @@ class GpuPanel(QWidget):
         self._api = api or http_api(port)
         self.state: dict = {}
         self._filling = False
+        self.tiles: list[DeviceTile] = []
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -64,9 +130,9 @@ class GpuPanel(QWidget):
         self.summary.setWordWrap(True)
         lay.addWidget(self.summary)
 
-        self.cards_box = QVBoxLayout()
-        lay.addLayout(self.cards_box)
-        self.card_checks: list[QCheckBox] = []
+        self.tiles_box = QGridLayout()
+        self.tiles_box.setSpacing(8)
+        lay.addLayout(self.tiles_box)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("Models run:"))
@@ -74,12 +140,13 @@ class GpuPanel(QWidget):
         self.mode.setObjectName("gpu_mode")
         self.mode.setToolTip(
             "Ollama decides: as before, the app touches nothing.\n"
-            "Keep models off the cards: everything runs on the processor, "
-            "leaving the cards free for other work.\n"
-            "Automatic: each model goes to the card already holding it, else the "
-            "card with the most room; one too big for any card is split across them.\n"
-            "I choose per model: pick a card for each below; one left on "
-            "Automatic is placed as above.")
+            "Keep models off the GPUs: everything runs on the processor, leaving "
+            "the GPUs free for other work.\n"
+            "Automatic: each model goes to the device already holding it, else the "
+            "graphics card with the most room, else split across the cards, else an "
+            "integrated GPU, else the processor.\n"
+            "I choose per model: pick a device for each below. One without room "
+            "for the model is greyed out.")
         self.mode.currentIndexChanged.connect(lambda _i: self._mode_picked())
         row.addWidget(self.mode, 1)
         self.refresh_btn = QPushButton("Refresh")
@@ -93,11 +160,10 @@ class GpuPanel(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         hh = self.table.horizontalHeader()
-        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        for col in (0, 1, 2):
+            hh.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.table.setMinimumHeight(180)
+        self.table.setMinimumHeight(200)
         lay.addWidget(self.table, 1)
 
         self.error = QLabel("")
@@ -112,37 +178,43 @@ class GpuPanel(QWidget):
         self.show_state(self._api("GET", "/gpu"))
 
     def show_state(self, got: dict) -> None:
+        """Draw what the server said. A refused change keeps the last good
+        state on screen and says why."""
         if got.get("error") or "mode" not in got:
             self.error.setText(got.get("error") or "The server isn't answering.")
             self.error.show()
-            return
-        self.error.hide()
+            if not self.state:
+                return
+            got = self.state
+        else:
+            self.error.hide()
         self.state = got
         self._filling = True
         try:
-            self._fill_cards(got)
+            self._fill_tiles(got)
             self._fill_mode(got)
             self._fill_models(got)
         finally:
             self._filling = False
 
-    def _fill_cards(self, got: dict) -> None:
-        for cb in self.card_checks:
-            cb.setParent(None)
-        self.card_checks = []
-        cards = got.get("cards") or []
-        if not cards:
-            self.summary.setText(NO_CARDS.get(got.get("kind"), NO_CARDS["none"]))
-            return
-        self.summary.setText(f"{len(cards)} graphics card{'s' if len(cards) > 1 else ''} "
-                             "connected. Untick one to keep models off it.")
-        for c in cards:
-            cb = QCheckBox(card_line(c))
-            cb.setObjectName(f"gpu_card_{c['index']}")
-            cb.setChecked(bool(c.get("on")))
-            cb.toggled.connect(lambda _on: self._cards_picked())
-            self.cards_box.addWidget(cb)
-            self.card_checks.append(cb)
+    @property
+    def card_checks(self) -> list[QCheckBox]:
+        return [t.use for t in self.tiles if t.use is not None]
+
+    def _fill_tiles(self, got: dict) -> None:
+        for t in self.tiles:
+            t.setParent(None)
+            t.deleteLater()
+        self.tiles = []
+        gpus = got.get("cards") or []
+        self.summary.setText(
+            f"{len(gpus)} graphics processor{'s' if len(gpus) != 1 else ''} on this computer. "
+            "Each tile is what that device has free now." if gpus else NO_GPU)
+        devices = gpus + ([got["cpu"]] if got.get("cpu") else [])
+        for i, d in enumerate(devices):
+            tile = DeviceTile(d, on_toggle=self._cards_picked, parent=self)
+            self.tiles_box.addWidget(tile, i // 2, i % 2)
+            self.tiles.append(tile)
 
     def _fill_mode(self, got: dict) -> None:
         self.mode.clear()
@@ -151,9 +223,30 @@ class GpuPanel(QWidget):
         self.mode.setCurrentIndex(max(0, self.mode.findData(got["mode"])))
 
     def _where(self, where: str) -> str:
-        names = {c["uuid"]: c["name"] for c in self.state.get("cards", [])}
+        names = {c["id"]: c["name"] for c in self.state.get("cards", [])}
         return {"ollama": "Ollama decides", "cpu": "the processor",
                 "all": "all cards"}.get(where) or names.get(where, where)
+
+    def _choices(self, got: dict, m: dict) -> QComboBox:
+        """The model's device list; one it will not fit on cannot be picked."""
+        pick = QComboBox()
+        pick.addItem("Automatic", "auto")
+        for c in got.get("cards", []):
+            pick.addItem(c["name"], c["id"])
+        if got.get("split"):
+            pick.addItem("All cards (split)", "all")
+        pick.addItem("Processor", "cpu")
+        cannot = m.get("cannot") or {}
+        model = pick.model()
+        for i in range(pick.count()):
+            why = cannot.get(pick.itemData(i))
+            if why and pick.itemData(i) != m.get("choice"):
+                item = model.item(i)
+                item.setEnabled(False)
+                item.setToolTip(f"Won't fit: {why}")
+                pick.setItemText(i, f"{pick.itemText(i)} — won't fit")
+        pick.setCurrentIndex(max(0, pick.findData(m.get("choice", "auto"))))
+        return pick
 
     def _fill_models(self, got: dict) -> None:
         manual = got["mode"] == "manual"
@@ -164,24 +257,15 @@ class GpuPanel(QWidget):
             size = QTableWidgetItem(gb(m.get("size_mib")))
             size.setToolTip(f"needs about {gb(m.get('need_mib'))} with its working memory")
             self.table.setItem(r, 1, size)
-            pick = QComboBox()
-            pick.addItem("Automatic", "auto")
-            for c in got.get("cards", []):
-                pick.addItem(f"{c['name']} (card {c['index']})", c["uuid"])
-            if len(got.get("cards", [])) > 1:
-                pick.addItem("All cards (split)", "all")
-            pick.addItem("Processor (no card)", "cpu")
-            i = pick.findData(m.get("choice", "auto"))
-            pick.setCurrentIndex(max(0, i))
-            pick.setEnabled(manual and bool(got.get("cards")))
+            pick = self._choices(got, m)
+            pick.setEnabled(manual)
             pick.currentIndexChanged.connect(
                 lambda _i, name=m["name"], box=pick: self._model_picked(name, box.currentData()))
             self.table.setCellWidget(r, 2, pick)
             now = QTableWidgetItem(self._where(m["where"]))
             loaded = ", ".join(self._where(w) for w in m.get("loaded", []))
-            now.setToolTip(html.escape(m.get("why", "")) + (f"\nloaded now: {loaded}" if loaded else ""))
+            now.setToolTip(m.get("why", "") + (f"\nloaded now: {loaded}" if loaded else ""))
             self.table.setItem(r, 3, now)
-        self.table.setColumnHidden(2, not got.get("cards"))
 
     # -- changing ------------------------------------------------------------------
     def _put(self, body: dict) -> None:
@@ -194,8 +278,8 @@ class GpuPanel(QWidget):
     def _cards_picked(self) -> None:
         if self._filling:
             return
-        cards = self.state.get("cards", [])
-        self._put({"off": [c["uuid"] for c, cb in zip(cards, self.card_checks) if not cb.isChecked()]})
+        self._put({"off": [t.device["id"] for t in self.tiles
+                           if t.use is not None and not t.use.isChecked()]})
 
     def _model_picked(self, name: str, choice: str) -> None:
         if not self._filling:

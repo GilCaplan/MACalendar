@@ -2,10 +2,12 @@
 
     GET  /gpu    the cards, the mode, every model with its choice and where
                  it would run now (and why)
-    PUT  /gpu    {mode?, models?: {model: choice}, off?: [card uuid]}
+    PUT  /gpu    {mode?, models?: {model: choice}, off?: [device id]}
 
-Changing it is done on the computer whose cards they are (loopback), like the
-model helpers: a phone may read where its commands run, not move them.
+Every reading is THIS computer's: each computer's Settings asks its own API,
+and changing it is done on that computer (loopback), like the model helpers.
+None of it touches which device reads a command (the phone first, the hub's
+reading replacing it) — it only says where this computer's own model calls run.
 """
 from __future__ import annotations
 
@@ -22,8 +24,8 @@ logger = logging.getLogger(__name__)
 
 MODE_TEXT = {
     "ollama": "Ollama decides (as before)",
-    "cpu": "Keep models off the cards",
-    "auto": "Automatic: the app picks a card per model",
+    "cpu": "Keep models off the GPUs (processor only)",
+    "auto": "Automatic: the app picks a device per model",
     "manual": "I choose per model",
 }
 
@@ -38,6 +40,8 @@ def _base() -> str:
 
 
 def snapshot() -> dict:
+    """What Settings ▸ GPU draws: THIS computer's devices, each with its own
+    section, and every model with where it would run now and why."""
     base = _base()
     data = placement.load()
     cards = _cards.read()
@@ -46,32 +50,42 @@ def snapshot() -> dict:
     sizes = placement.sizes(base)
     held_by: dict[str, list[str]] = {}
     for c in cards:
-        url = urls.get(c["uuid"])
+        url = urls.get(c["id"])
         if url and servers.up(url):
             for m in placement.holding(url):
-                held_by.setdefault(m, []).append(c["uuid"])
+                held_by.setdefault(m, []).append(c["id"])
     for m in placement.holding(base):
         held_by.setdefault(m, []).append("ollama")
+    cpu = _cards.cpu()
     models = []
     for m, size in sorted(sizes.items()):
         # Reading where it WOULD go must not start a server — that is for a
-        # call — so a card's server counts as there; the card list says
+        # call — so a device's server counts as there; the device list says
         # whether it is running.
         r = (placement.decide(m, base, data=data, cards=cards, urls=urls,
                               ensure=lambda _c, _u: True)
              if cards else placement.route(m, base))
         models.append({"name": m, "size_mib": size // 2**20, "need_mib": placement.need_mib(size),
                        "choice": data["models"].get(m, "auto"), "where": r.where, "why": r.why,
-                       "loaded": held_by.get(m, [])})
+                       "loaded": held_by.get(m, []),
+                       "cannot": placement.fits(m, size, cards, cpu, held_by)})
+    devices = []
+    for c in cards:
+        url = urls.get(c["id"])
+        devices.append({k: c.get(k) for k in (
+            "id", "kind", "name", "index", "integrated", "backend", "usable", "why",
+            "total_mib", "free_mib", "temp_c", "power_w", "util")}
+            | {"on": c["id"] not in off, "server": url,
+               "server_up": bool(url) and servers.up(url), "base": bool(c.get("base"))})
     return {
         "kind": _cards.kind(cards),
-        "cards": [dict(c, on=c["uuid"] not in off, server=urls.get(c["uuid"]),
-                       server_up=bool(urls.get(c["uuid"])) and servers.up(urls[c["uuid"]]))
-                  for c in cards],
+        "cards": devices,
+        "cpu": cpu,
         "mode": data["mode"],
         "modes": [{"id": k, "text": v} for k, v in MODE_TEXT.items()],
         "models": models,
         "base_url": base,
+        "split": sum(1 for c in cards if c["kind"] == "nvidia") > 1,
     }
 
 
@@ -91,19 +105,25 @@ def register(app) -> None:
             if body["mode"] not in placement.MODES:
                 return _err(f"mode must be one of {', '.join(placement.MODES)}", 400)
             data["mode"] = body["mode"]
-        known = {c["uuid"] for c in _cards.read()}
+        known = {c["id"] for c in _cards.read()}
         if "off" in body:
             off = body["off"]
             if not isinstance(off, list) or not all(isinstance(u, str) for u in off):
-                return _err("off is a list of card ids", 400)
+                return _err("off is a list of device ids", 400)
             data["off"] = sorted(set(off))
         if "models" in body:
             got = body["models"]
             if not isinstance(got, dict):
                 return _err("models is {model: choice}", 400)
+            snap = {x["name"]: x for x in snapshot()["models"]}
             for m, choice in got.items():
                 if choice not in placement.SPECIAL and choice not in known:
-                    return _err(f"{choice!r} is not auto, all, cpu or a connected card", 400)
+                    return _err(f"{choice!r} is not auto, all, cpu or a connected device", 400)
+                # The page greys these out; the server refuses them too, so a
+                # stale page or another client cannot pick one either.
+                why = (snap.get(placement.name(str(m))) or {}).get("cannot", {}).get(choice)
+                if why:
+                    return _err(f"{m} won't fit there: {why}", 409)
                 data["models"][placement.name(str(m))] = choice
         placement.save(data)
         moved = [m for m, c in data["models"].items() if before.get(m, "auto") != c]
