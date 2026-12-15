@@ -528,6 +528,10 @@ def create_app() -> Flask:
     from assistant.model_hosts import routes as _servers_routes
     _servers_routes.register(app)
 
+    # Which card each model runs on (Settings ▸ GPU). HTTP only; assistant/gpu/.
+    from assistant.gpu import routes as _gpu_routes
+    _gpu_routes.register(app)
+
     # ------------------------------------------------------------------
     # Health
     # ------------------------------------------------------------------

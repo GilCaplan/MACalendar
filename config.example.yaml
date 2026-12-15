@@ -34,6 +34,15 @@ ollama:
   temperature: 0.1
   timeout_seconds: 180
 
+# Settings ▸ GPU: which graphics card each model runs on (assistant/gpu/). The
+# choices themselves are made in Settings; this only says where the per-card
+# ollama servers are. Leave it as is and the app starts them itself, and only
+# once a mode that uses them is chosen (the default leaves the cards alone).
+gpu:
+  servers: {}              # already running? {"<card uuid or index>": "http://127.0.0.1:PORT"}
+  start_servers: true
+  card_port_base: 11440    # the app's own: this + the card's index
+
 openai:
   api_key: null
   model: "gpt-4o"

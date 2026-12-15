@@ -146,6 +146,13 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/calendar_sync/status` | Everything Settings shows: providers, accounts, last sync, errors, ICS links. |
 | `POST` | `/calendar_sync/sync` | Sync every connected calendar now. {"wait": true} blocks and returns the results. |
 
+## /gpu
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/gpu` |  |
+| `PUT` | `/gpu` |  |
+
 ## /jude
 
 | Method | Path | What it does |

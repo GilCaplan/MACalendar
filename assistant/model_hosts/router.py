@@ -171,8 +171,7 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None):
         if hid == store.LOCAL:
             if more_after and model_protocol.local_busy():
                 continue                               # overflow to a helper
-            with model_protocol.hold():
-                return sess.post(f"{url}{path}", json=payload, timeout=timeout)
+            return _here(sess, path, payload, timeout, url)
         read_s = timeout if isinstance(timeout, (int, float)) else 120
         try:
             r = sess.post(f"{url}{path}", json=payload,
@@ -186,5 +185,26 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None):
             continue
         return r
     # Every helper failed after this machine was skipped as busy: wait for it.
+    return _here(sess, path, payload, timeout, base_url)
+
+
+def _here(sess, path: str, payload: dict, timeout, base_url: str):
+    """This machine's call, on the card Settings ▸ GPU puts the model on
+    (assistant/gpu/; the default sends it to ``base_url`` untouched). A card
+    server that cannot be reached is set aside and the ordinary ollama takes
+    the call, so a placement can slow a command but never lose one. Holds the
+    gate (``model_protocol.hold()``) for the call, as before."""
+    import requests
+
+    from assistant import model_protocol
+    from assistant.gpu import placement, servers
+    r = placement.route(str(payload.get("model") or ""), base_url)
     with model_protocol.hold():
-        return sess.post(f"{base_url}{path}", json=payload, timeout=timeout)
+        if r.url == base_url:
+            return sess.post(f"{base_url}{path}", json=placement.apply(r, payload), timeout=timeout)
+        try:
+            return sess.post(f"{r.url}{path}", json=placement.apply(r, payload), timeout=timeout)
+        except requests.ConnectionError:
+            servers.mark_down(r.url)
+            logger.warning("card server %s not answering; using %s", r.url, base_url)
+            return sess.post(f"{base_url}{path}", json=payload, timeout=timeout)

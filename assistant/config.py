@@ -62,6 +62,19 @@ class OllamaConfig(BaseModel):
     warm_up: bool = True
 
 
+class GpuConfig(BaseModel):
+    """Per-card ollama servers for Settings ▸ GPU (assistant/gpu/). The CHOICES
+    (mode, which card each model uses) are not here: they live in the
+    placement store, changed from Settings."""
+    #: Card ollama servers this computer already runs: {card uuid or index: url}.
+    #: Empty: the app starts its own when a model is placed on a card.
+    servers: dict[str, str] = {}
+    #: May the app start `ollama serve` per card (only in auto/manual mode)?
+    start_servers: bool = True
+    #: The ports it starts them on: this + the card's index.
+    card_port_base: int = 11440
+
+
 class OpenAIConfig(BaseModel):
     api_key: str | None = None
     model: str = "gpt-4o"
@@ -750,6 +763,7 @@ class AppConfig(BaseModel):
     mlx_whisper: MlxWhisperConfig = MlxWhisperConfig()
     google_stt: GoogleSTTConfig = GoogleSTTConfig()
     ollama: OllamaConfig = OllamaConfig()
+    gpu: GpuConfig = GpuConfig()
     openai: OpenAIConfig = OpenAIConfig()
     gemini: GeminiConfig = GeminiConfig()
     claude: ClaudeConfig = ClaudeConfig()

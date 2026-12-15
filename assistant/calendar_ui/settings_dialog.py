@@ -83,7 +83,7 @@ _SECTION_GROUPS = (
                   "Connected Calendars")),
     ("Notifications & tabs", ("Notifications", "Tabs")),
     ("Assistant", ("Assistant", "Voice")),
-    ("Connection", ("Server",)),
+    ("Connection", ("Server", "GPU")),
     ("Just for fun", ("Easter egg",)),
 )
 _SECTION_LABELS = {"Hebrew Calendar": "Hebrew & Shabbat",
@@ -94,7 +94,8 @@ _SECTION_TILES = {
     "Hebrew Calendar": ("#5e5ce6", "moon"), "Connected Calendars": ("#0a84ff", "refresh"),
     "Notifications": ("#ff453a", "bell"), "Tabs": ("#8e8e93", "list"),
     "Assistant": ("#bf5af2", "sparkle"), "Voice": ("#bf5af2", "soundwave"),
-    "Server": ("#8e8e93", "monitor"), "Occasions": ("#ec4899", "cake"),
+    "Server": ("#8e8e93", "monitor"), "GPU": ("#30d158", "memory"),
+    "Occasions": ("#ec4899", "cake"),
     "Easter egg": ("#ff2d55", "wizard_hat"),
 }
 
@@ -1787,6 +1788,16 @@ def open_settings(self) -> None:
     dialog.autoreload_panel = AutoreloadPanel(
         dialog, port=getattr(getattr(self._config, "api", None), "port", 8080))
     server.addWidget(dialog.autoreload_panel)
+
+    # Which graphics card each model runs on (assistant/gpu/; Gil, 2026-12-15).
+    gpu = section("GPU")
+    gpu.addWidget(hint(
+        "Choose which graphics card each model uses, keep them off the cards, or let "
+        "the app decide. The default leaves everything to Ollama, as before."))
+    from assistant.calendar_ui.gpu_panel import GpuPanel
+    dialog.gpu_panel = GpuPanel(
+        dialog, port=getattr(getattr(self._config, "api", None), "port", 8080))
+    gpu.addWidget(dialog.gpu_panel)
 
     _build_sidebar()
     # ⓘ beside every setting that explains itself (Gil, 2026-09-29: "add info

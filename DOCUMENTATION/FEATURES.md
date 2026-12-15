@@ -149,6 +149,40 @@ login, not per checkout. On Wayland the click's activation token is passed
 along, without which the desktop may only announce the window rather than
 raise it. Tests: `tests/unit/test_single_instance.py`.
 
+## GPU: which card each model runs on
+
+**What.** Settings ▸ GPU (the calendar window, on the computer whose cards they
+are) lists the NVIDIA cards it finds — free memory, temperature, power — and
+every ollama model, with where each runs now and why. Four modes: **Ollama
+decides** (the default: the app touches nothing, as before); **Keep models off
+the cards** (every call runs on the processor, leaving the cards to other
+work); **Automatic** (a model goes to the card already holding it, else the
+card with the most room, else split across all cards when it fits on none
+alone); **I choose per model** (a card, all cards, the processor, or
+Automatic, for each). Unticking a card keeps every model off it. A computer
+with no NVIDIA card, or a Mac, gets one sentence and nothing to choose. (Gil,
+2026-12-15; written for any machine, not his: "not every person who uses this
+app has the same specs as me".)
+
+**Where.** `assistant/gpu/` (`cards` — nvidia-smi; `servers` — one ollama per
+card; `placement` — the store and the decision; `routes` — `GET/PUT /gpu`),
+`model_hosts/router.py` (`_here`: the door every call on this machine goes
+through asks `placement.route`), `intent/parser.py` (warm-up loads the model
+where its calls will go), `calendar_ui/gpu_panel.py`, `settings_dialog.py`,
+`config.py` `GpuConfig`.
+
+**How.** Ollama cannot pin a model to a card inside one server, so a card has
+its own ollama that sees only it (`CUDA_VISIBLE_DEVICES=<uuid>`): declared in
+`gpu.servers`, or started by the app on `card_port_base + index` the first time
+a model is placed there, detached, sharing the model folder. "All cards" is
+the ordinary ollama; "off the cards" adds `num_gpu: 0`. Cards are remembered
+by UUID, since the numbering changes when one drops off. Any failure — a card
+gone, its server not answering — falls back to the ordinary ollama, and the
+page says why. The choices are machine-wide (`MACALENDAR_GPU_PLACEMENT`).
+Tests: `test_gpu_placement.py`, `test_gpu_panel_qt.py`. The guard
+(`.delegation/bin/gpu_guard.py`: recording, pausing, faults) moves in next.
+
+
 ## Pairing: the server as an app, devices join without typing
 
 **What.** MACalendar Server is a menu-bar app (system tray on Windows and

@@ -132,7 +132,7 @@ def _page_of(dlg, header: QToolButton) -> QWidget:
 
 
 SECTIONS = ["appearance", "tabs", "hebrew_calendar", "occasions", "events", "tasks", "notifications",
-            "voice", "assistant", "connected_calendars", "server", "easter_egg"]
+            "voice", "assistant", "connected_calendars", "server", "gpu", "easter_egg"]
 
 
 # ── the tests ────────────────────────────────────────────────────────
