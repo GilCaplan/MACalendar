@@ -9,10 +9,13 @@ the day and week views cannot drift:
   their calendar, sits UNDER the viewer's own and is drawn muted. The stacker's
   rule ("own on top, other people's underneath") only knew `shared`, so a link
   feed — nobody's `shared` row — was treated as the viewer's own.
-- **All-day goes to the strip.** An all-day item (the importers' convention:
-  00:00–23:59) from such a feed is a chip in the all-day strip beside the
-  holidays and deadlines, not a timed block. The viewer's own all-day events
-  are left exactly as they were.
+- **It goes to the strip.** Every item from such a calendar is a chip in the
+  all-day strip beside the holidays and deadlines, its title showing, not a
+  block on the hours (Gil, 2026-12-15: "a small square with the title showing
+  not tied to hour", for the team calendar). Its time is in the tooltip and
+  the chips run in time order. Until then only its all-day items (the
+  importers' 00:00–23:59) moved, and its timed ones still covered the grid.
+  The viewer's own events, all-day or not, are left exactly as they were.
 
 No Qt here, so the layout tests and the views can both import it.
 """
@@ -36,13 +39,22 @@ def is_all_day(event: dict) -> bool:
 
 
 def split_all_day(events: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(timed, all-day chips). Only events that sit BEHIND move to the strip;
-    your own all-day events keep their block."""
+    """(on the hours, chips). Every event that sits BEHIND is a chip, all-day
+    ones first, then by start; your own events keep their blocks."""
     timed: list[dict] = []
     chips: list[dict] = []
     for ev in events:
-        (chips if behind(ev) and is_all_day(ev) else timed).append(ev)
+        (chips if behind(ev) else timed).append(ev)
+    chips.sort(key=lambda e: (not is_all_day(e), e.get("start_time") or ""))
     return timed, chips
+
+
+def when(event: dict) -> str:
+    """"All day", or "10:00–11:00": a chip is not on the hours, so it says them."""
+    if is_all_day(event) or not event.get("start_time"):
+        return "All day"
+    end = event.get("end_time") or ""
+    return event["start_time"] + (f"–{end}" if end and end != event["start_time"] else "")
 
 
 def muted(color: str, alpha: float = 0.55) -> str:  # MUTE_ALPHA, defined below the helpers that use it

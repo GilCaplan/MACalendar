@@ -842,8 +842,8 @@ class DayView(QWidget):
 
     def refresh(self) -> None:
         events = self._db.get_events_for_day(self._date)
-        # A team calendar's all-day items are chips in the strip, not 24-hour
-        # slabs over your own events (feed_events).
+        # A shared or linked calendar's items are chips in the strip, not
+        # blocks over your own events on the hours (feed_events).
         timed, self._allday_events = split_all_day(events)
         if self._timeline:
             self._timeline.load_events(timed)

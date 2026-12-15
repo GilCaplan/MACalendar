@@ -1,4 +1,5 @@
-"""All-day chips for events that sit behind (see `feed_events`).
+"""Chips for events that sit behind (see `feed_events`): a shared or linked
+calendar's items, all-day or timed.
 
 A chip is the all-day strip's version of an event: one tinted, outlined line
 you can click, so a team calendar's four "on leave" days are four small chips
@@ -12,7 +13,7 @@ from PyQt6.QtGui import QBrush, QColor, QFontMetrics, QPainter, QPen
 from PyQt6.QtWidgets import QLabel, QMenu, QSizePolicy
 
 from assistant.calendar_ui import styles as _styles
-from assistant.calendar_ui.feed_events import how_it_is_shown
+from assistant.calendar_ui.feed_events import how_it_is_shown, when
 from assistant.calendar_ui.merged_db import owner_prefix
 
 
@@ -21,7 +22,7 @@ def _text_color() -> QColor:
 
 
 class AllDayPill(QLabel):
-    """One all-day event, as a chip. Click opens it, like any event."""
+    """One event from a shared or linked calendar, as a chip. Click opens it, like any event."""
 
     clicked = pyqtSignal(dict)
 
@@ -33,7 +34,7 @@ class AllDayPill(QLabel):
         self._color = QColor(event.get("color") or _styles.BLUE)
         self.setFixedHeight(pill_height)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"{self._text}\nAll day · {how_it_is_shown(event)}")
+        self.setToolTip(f"{self._text}\n{when(event)} · {how_it_is_shown(event)}")
         f = self.font()
         f.setPointSize(font_size)
         f.setBold(True)
