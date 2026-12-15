@@ -1,16 +1,30 @@
-"""The graphics cards this computer has, read live.
+"""The devices a model can run on, on THIS computer, read live.
 
-NVIDIA only, through ``nvidia-smi`` — the one tool that reports per-card free
-memory on every OS ollama runs on. A Mac (one GPU shared with the CPU) and a
-computer with no NVIDIA card get ``[]`` and a ``kind()`` saying why, and every
-caller treats ``[]`` as "nothing to choose".
+Gil, 2026-12-15: "also support the integrated cpu and other types of gpu's
+or cpu's" — and every reading is this computer's own: a phone, a Mac and a PC
+each choose for their own hardware, and none of it changes which device reads
+a command.
 
-A card that has fallen off the bus is not listed: nvidia-smi reports the ones
-it can reach and complains on stderr about the rest, and a missing card is
-exactly one that must not be sent work.
+    kind      how it was found        how one ollama is given it alone
+    nvidia    nvidia-smi              CUDA_VISIBLE_DEVICES=<uuid>
+    amd       /sys/class/drm (Linux)  ROCm build: ROCR_VISIBLE_DEVICES=<n>;
+                                      else Vulkan, the AMD driver only
+    intel     /sys/class/drm (Linux)  Vulkan, the Intel driver only
+    apple     a Mac on Apple silicon  — (one GPU; the ordinary ollama uses it)
+    cpu       always                  — (any server, with num_gpu 0)
+
+Discrete and integrated are both listed; an integrated GPU's memory is the
+computer's RAM, so its free memory is what the RAM has free. A device the
+installed ollama cannot drive (no Vulkan in this build, no driver file) is
+listed with the reason and cannot be chosen.
+
+A card that has fallen off the bus is not listed: none of the readers can
+reach it, and a missing card is exactly one that must not be sent work.
 """
 from __future__ import annotations
 
+import glob
+import os
 import platform
 import shutil
 import subprocess
@@ -23,21 +37,29 @@ FIELDS = ("index", "uuid", "name", "memory.total", "memory.used", "memory.free",
 KEYS = ("index", "uuid", "name", "total_mib", "used_mib", "free_mib",
         "temp_c", "power_w", "limit_w", "util")
 MAX_AGE_S = 5.0
+VENDORS = {"0x10de": "nvidia", "0x1002": "amd", "0x8086": "intel"}
+#: An AMD GPU with this little memory of its own is the one built into the
+#: processor (an APU's carve-out is 512 MB–2 GB; a discrete card has more).
+APU_VRAM_MIB = 2048
+ICDS = {"amd": "radeon_icd", "intel": "intel_icd"}
+ICD_DIRS = ("/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d")
 
-_cache: dict = {"at": 0.0, "cards": []}
+_cache: dict = {"at": 0.0, "devices": []}
 _lock = threading.Lock()
 
 
-def _num(text: str):
-    text = text.strip()
+def _num(text):
+    text = str(text).strip()
     try:
         return round(float(text)) if "." in text else int(text)
     except ValueError:
         return None                                # "[N/A]", "[Unknown Error]"
 
 
+# -- NVIDIA ---------------------------------------------------------------------
+
 def parse(out: str) -> list[dict]:
-    """nvidia-smi's csv (noheader, nounits) -> one dict per card it reached."""
+    """nvidia-smi's csv (noheader, nounits) -> one device per card it reached."""
     cards = []
     for line in out.splitlines():
         cells = [c.strip() for c in line.split(",")]
@@ -49,6 +71,8 @@ def parse(out: str) -> list[dict]:
                 card[k] = _num(card[k])
         if card["index"] is None or not card["uuid"].startswith("GPU-"):
             continue
+        card.update(id=card["uuid"], kind="nvidia", integrated=False, backend="cuda",
+                    env={"CUDA_VISIBLE_DEVICES": card["uuid"]}, usable=True, why="")
         cards.append(card)
     return cards
 
@@ -66,26 +90,224 @@ def _smi() -> str:
     return got.stdout or ""
 
 
+# -- AMD and Intel, from the kernel's own files (Linux) -------------------------
+
+def _read(path: str) -> str:
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _mib(path: str):
+    v = _num(_read(path))
+    return None if v is None else v // 2**20
+
+
+def _pci_name(slot: str, kind: str, integrated: bool) -> str:
+    """'AMD Raphael' from lspci's line, or a plain description without it."""
+    exe = shutil.which("lspci")
+    if exe:
+        try:
+            out = subprocess.run([exe, "-s", slot], capture_output=True, text=True,
+                                 timeout=2).stdout
+            # "11:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Raphael (rev cb)"
+            name = out.split(": ", 1)[1].split(" (rev")[0].strip() if ": " in out else ""
+            if "]" in name:
+                name = name.rsplit("]", 1)[1].strip()
+            if name:
+                return f"{'AMD' if kind == 'amd' else 'Intel'} {name}"
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return f"{'AMD' if kind == 'amd' else 'Intel'} {'integrated ' if integrated else ''}graphics"
+
+
+def ram_available_mib() -> int | None:
+    for line in _read("/proc/meminfo").splitlines():
+        if line.startswith("MemAvailable:"):
+            return int(line.split()[1]) // 1024
+    return None
+
+
+def ollama_lib() -> str | None:
+    """The folder holding the installed ollama's GPU backends (cuda_*, rocm,
+    vulkan), found next to its binary."""
+    from assistant.host.supervisor import ollama_path
+    exe = ollama_path()
+    if not exe:
+        return None
+    real = os.path.realpath(exe)
+    for cand in (os.path.join(os.path.dirname(os.path.dirname(real)), "lib", "ollama"),
+                 os.path.join(os.path.dirname(real), "lib", "ollama")):
+        if os.path.isdir(cand):
+            return cand
+    return None
+
+
+def _icd(kind: str) -> str | None:
+    for d in ICD_DIRS:
+        got = sorted(glob.glob(os.path.join(d, ICDS[kind] + "*.json")))
+        if got:
+            return got[0]
+    return None
+
+
+def sysfs(root: str = "/sys/class/drm", lib: str | None = "", icd=None,
+          ram=None) -> list[dict]:
+    """AMD and Intel GPUs, discrete and integrated (NVIDIA is nvidia-smi's).
+    ``lib``, ``icd`` and ``ram`` are tests' stand-ins for the ollama install,
+    the Vulkan driver files and the free RAM."""
+    lib = ollama_lib() if lib == "" else lib
+    icd = icd or _icd
+    ram = ram or ram_available_mib
+    seen, found = set(), []
+    for card in sorted(glob.glob(os.path.join(root, "card[0-9]*"))):
+        dev = os.path.join(card, "device")
+        kind = VENDORS.get(_read(os.path.join(dev, "vendor")))
+        slot = os.path.basename(os.path.realpath(dev))
+        if kind not in ("amd", "intel") or slot in seen:
+            continue
+        seen.add(slot)
+        vram = _mib(os.path.join(dev, "mem_info_vram_total"))
+        hint = _read(os.path.join(dev, "product_name"))
+        if kind == "amd":
+            integrated = vram is None or vram <= APU_VRAM_MIB
+        else:
+            integrated = not any(w in hint for w in ("Arc", "DG2", "Battlemage"))
+        d = {"id": f"{kind}-{slot}", "uuid": f"{kind}-{slot}", "kind": kind, "slot": slot,
+             "integrated": integrated, "name": hint or _pci_name(slot, kind, integrated),
+             "temp_c": None, "power_w": None}
+        if integrated:
+            gtt = _mib(os.path.join(dev, "mem_info_gtt_total"))
+            d["total_mib"] = ((vram or 0) + (gtt or 0)) or None
+            free = ram()
+            d["free_mib"] = (min(free, d["total_mib"]) if free is not None and d["total_mib"]
+                             else free)
+        else:
+            used = _mib(os.path.join(dev, "mem_info_vram_used"))
+            d["total_mib"] = vram
+            d["free_mib"] = None if vram is None or used is None else vram - used
+        hw = sorted(glob.glob(os.path.join(dev, "hwmon", "hwmon*")))
+        if hw:
+            t = _num(_read(os.path.join(hw[0], "temp1_input")))
+            p = _num(_read(os.path.join(hw[0], "power1_average"))
+                     or _read(os.path.join(hw[0], "power1_input")))
+            d["temp_c"] = None if t is None else t // 1000
+            # An integrated GPU's sensor reads the whole processor package
+            # (57 W "on the iGPU" while it idled, 2026-12-15): not its own.
+            d["power_w"] = None if p is None or integrated else round(p / 1e6)
+        d["util"] = _num(_read(os.path.join(dev, "gpu_busy_percent")))
+        found.append(d)
+    # Which of its vendor's devices it is, in PCI order: Vulkan and ROCm both
+    # number a vendor's devices that way.
+    for kind in ("amd", "intel"):
+        for n, d in enumerate(x for x in found if x["kind"] == kind):
+            d["index"] = n
+    for d in found:
+        _how(d, lib, icd)
+    return found
+
+
+def _how(d: dict, lib: str | None, icd) -> None:
+    """How an ollama is given only this device, or why it cannot be."""
+    backends = set(os.listdir(lib)) if lib and os.path.isdir(lib) else set()
+    if d["kind"] == "amd" and not d["integrated"] and any(b.startswith("rocm") for b in backends):
+        d.update(backend="rocm", usable=True, why="",
+                 env={"CUDA_VISIBLE_DEVICES": "-1", "ROCR_VISIBLE_DEVICES": str(d["index"])})
+        return
+    driver = icd(d["kind"])
+    if "vulkan" not in backends:
+        d.update(backend="vulkan", usable=False, env={},
+                 why="the installed Ollama has no Vulkan support")
+    elif not driver:
+        d.update(backend="vulkan", usable=False, env={},
+                 why=f"no Vulkan driver for {d['kind'].upper()} is installed")
+    else:
+        # Only this vendor's Vulkan driver is loaded, so the other vendors'
+        # cards are invisible to this server, and of the vendor's own the
+        # n-th; CUDA and ROCm are switched off for it.
+        d.update(backend="vulkan", usable=True, why="", env={
+            "CUDA_VISIBLE_DEVICES": "-1", "ROCR_VISIBLE_DEVICES": "-1",
+            "OLLAMA_VULKAN": "1", "VK_DRIVER_FILES": driver, "VK_ICD_FILENAMES": driver,
+            "GGML_VK_VISIBLE_DEVICES": str(d["index"]),
+            # ollama drops an integrated GPU unless told to keep it, and then
+            # runs on the processor without a word (found 2026-12-15, the
+            # first real run on one: 0 MB in GPU memory)
+            **({"OLLAMA_IGPU_ENABLE": "1"} if d["integrated"] else {})})
+
+
+# -- Apple and the processor -------------------------------------------------------
+
+def _sysctl(key: str) -> str:
+    try:
+        return subprocess.run(["sysctl", "-n", key], capture_output=True, text=True,
+                              timeout=2).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def apple() -> list[dict]:
+    """A Mac on Apple silicon: one GPU, sharing the computer's memory, which
+    the ordinary ollama always uses — so it is chosen, never pinned."""
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        return []
+    total = _num(_sysctl("hw.memsize"))
+    return [{"id": "apple", "uuid": "apple", "kind": "apple", "integrated": True, "index": 0,
+             "name": (_sysctl("machdep.cpu.brand_string") or "Apple silicon") + " GPU",
+             "total_mib": None if total is None else total // 2**20, "free_mib": None,
+             "temp_c": None, "power_w": None,
+             "backend": "metal", "usable": True, "why": "", "env": {}, "base": True}]
+
+
+def cpu() -> dict:
+    """The processor: every model can run on it (slowly), on any computer."""
+    name = ""
+    for line in _read("/proc/cpuinfo").splitlines():
+        if line.startswith("model name"):
+            name = line.split(":", 1)[1].strip()
+            break
+    if not name and platform.system() == "Darwin":
+        name = _sysctl("machdep.cpu.brand_string")
+    total = None
+    for line in _read("/proc/meminfo").splitlines():
+        if line.startswith("MemTotal:"):
+            total = int(line.split()[1]) // 1024
+    if total is None and platform.system() == "Darwin":
+        b = _num(_sysctl("hw.memsize"))
+        total = None if b is None else b // 2**20
+    try:
+        load = round(os.getloadavg()[0] / (os.cpu_count() or 1) * 100)
+    except (OSError, AttributeError):                 # Windows has no load average
+        load = None
+    return {"id": "cpu", "kind": "cpu", "name": name or platform.processor() or "Processor",
+            "cores": os.cpu_count(), "total_mib": total, "free_mib": ram_available_mib(),
+            "util": None if load is None else min(load, 100)}
+
+
+# -- all of them -----------------------------------------------------------------------
+
 def read(max_age: float = MAX_AGE_S, runner: Callable[[], str] | None = None) -> list[dict]:
-    """The cards now, at most ``max_age`` seconds old. ``runner`` is a test's
-    stand-in for nvidia-smi."""
+    """Every GPU this computer has, at most ``max_age`` seconds old: NVIDIA,
+    AMD, Intel, Apple. ``runner`` is a test's stand-in for nvidia-smi (and
+    then only NVIDIA is read)."""
     if runner is not None:
         return parse(runner())
     with _lock:
         if time.time() - _cache["at"] < max_age:
-            return [dict(c) for c in _cache["cards"]]
-    cards = parse(_smi())
+            return [dict(c) for c in _cache["devices"]]
+    devices = parse(_smi())
+    if platform.system() == "Linux":
+        try:
+            devices += sysfs()
+        except Exception:
+            pass
+    devices += apple()
     with _lock:
-        _cache.update(at=time.time(), cards=cards)
-    return [dict(c) for c in cards]
+        _cache.update(at=time.time(), devices=devices)
+    return [dict(c) for c in devices]
 
 
 def kind(cards: list[dict] | None = None) -> str:
-    """'nvidia' with cards to choose from; 'apple' on a Mac, whose one GPU
-    ollama always uses; 'none' otherwise (the model runs on the CPU, or on a
-    card nvidia-smi cannot see)."""
-    if cards:
-        return "nvidia"
-    if platform.system() == "Darwin":
-        return "apple"
-    return "none"
+    """'gpu' when this computer has a GPU to choose; 'none' otherwise."""
+    return "gpu" if cards else "none"

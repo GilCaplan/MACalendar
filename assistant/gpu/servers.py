@@ -36,17 +36,43 @@ def _gpu_cfg():
 
 
 def urls(cards: list[dict], cfg=None) -> dict[str, str]:
-    """{card uuid: its ollama's URL} for every card listed."""
+    """{device id: its ollama's URL} for every device that can have one: a
+    usable GPU that is not the ordinary ollama's own (an Apple chip is)."""
     cfg = cfg or _gpu_cfg()
     declared = {str(k): v for k, v in (cfg.servers or {}).items()}
     out = {}
-    for c in cards:
-        url = declared.get(c["uuid"]) or declared.get(str(c["index"]))
+    want = [c for c in cards if c.get("usable", True) and not c.get("base")]
+    for c in want:
+        url = declared.get(c["id"]) or (declared.get(str(c["index"])) if c["kind"] == "nvidia" else None)
         if url:
-            out[c["uuid"]] = url.rstrip("/")
-        elif not declared and cfg.start_servers:
-            out[c["uuid"]] = f"http://127.0.0.1:{cfg.card_port_base + c['index']}"
+            out[c["id"]] = url.rstrip("/")
+    if not declared and cfg.start_servers:
+        ports = port_for([c["id"] for c in want], cfg.card_port_base)
+        for c in want:
+            out[c["id"]] = f"http://127.0.0.1:{ports[c['id']]}"
     return out
+
+
+def port_for(ids: list[str], base: int) -> dict[str, int]:
+    """Each device keeps the port it was first given (in the placement
+    store), so a card dropping off and the rest renumbering never sends one
+    device's models to a server that sees another."""
+    from assistant.gpu import placement
+    data = placement.load()
+    ports = dict(data.get("ports") or {})
+    taken = set(ports.values())
+    changed = False
+    for i in ids:
+        if i not in ports:
+            p = base
+            while p in taken:
+                p += 1
+            ports[i], changed = p, True
+            taken.add(p)
+    if changed:
+        data["ports"] = ports
+        placement.save(data)
+    return ports
 
 
 def up(url: str, max_age: float = UP_MAX_AGE_S) -> bool:
@@ -87,14 +113,14 @@ def ensure(card: dict, url: str, cfg=None) -> bool:
         if up(url, max_age=0):
             return True
         port = url.rsplit(":", 1)[-1]
-        env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{port}",
-                   CUDA_VISIBLE_DEVICES=card["uuid"], OLLAMA_NUM_PARALLEL="1",
-                   OLLAMA_MAX_LOADED_MODELS="1")
+        # The device's own env (cards.py) makes it the only one this server sees.
+        env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{port}", OLLAMA_NUM_PARALLEL="1",
+                   OLLAMA_MAX_LOADED_MODELS="1", **card.get("env", {}))
         os.makedirs(_run_dir(), exist_ok=True)
-        log = open(os.path.join(_run_dir(), f"ollama-card{card['index']}.log"), "ab")
+        log = open(os.path.join(_run_dir(), f"ollama-{card['id'].replace(':', '_')}.log"), "ab")
         subprocess.Popen([exe, "serve"], env=env, stdout=log, stderr=subprocess.STDOUT,
                          start_new_session=True)
-        logger.info("started ollama for card %s (%s) on %s", card["index"], card["name"], url)
+        logger.info("started ollama for %s (%s) on %s", card["name"], card["id"], url)
         end = time.time() + START_WAIT_S
         while time.time() < end:
             if up(url, max_age=0):
