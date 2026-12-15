@@ -1,0 +1,125 @@
+"""GPU routes — HTTP only, for Settings ▸ GPU.
+
+    GET  /gpu    the cards, the mode, every model with its choice and where
+                 it would run now (and why)
+    PUT  /gpu    {mode?, models?: {model: choice}, off?: [card uuid]}
+
+Changing it is done on the computer whose cards they are (loopback), like the
+model helpers: a phone may read where its commands run, not move them.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+
+from flask import jsonify, request
+
+from assistant.gpu import cards as _cards
+from assistant.gpu import placement, servers
+from assistant.pairing.routes import is_local
+
+logger = logging.getLogger(__name__)
+
+MODE_TEXT = {
+    "ollama": "Ollama decides (as before)",
+    "cpu": "Keep models off the cards",
+    "auto": "Automatic: the app picks a card per model",
+    "manual": "I choose per model",
+}
+
+
+def _err(msg: str, code: int):
+    return jsonify({"error": msg, "code": code}), code
+
+
+def _base() -> str:
+    from assistant.config import load_config
+    return load_config().ollama.base_url.rstrip("/")
+
+
+def snapshot() -> dict:
+    base = _base()
+    data = placement.load()
+    cards = _cards.read()
+    urls = servers.urls(cards) if cards else {}
+    off = set(data["off"])
+    sizes = placement.sizes(base)
+    held_by: dict[str, list[str]] = {}
+    for c in cards:
+        url = urls.get(c["uuid"])
+        if url and servers.up(url):
+            for m in placement.holding(url):
+                held_by.setdefault(m, []).append(c["uuid"])
+    for m in placement.holding(base):
+        held_by.setdefault(m, []).append("ollama")
+    models = []
+    for m, size in sorted(sizes.items()):
+        # Reading where it WOULD go must not start a server — that is for a
+        # call — so a card's server counts as there; the card list says
+        # whether it is running.
+        r = (placement.decide(m, base, data=data, cards=cards, urls=urls,
+                              ensure=lambda _c, _u: True)
+             if cards else placement.route(m, base))
+        models.append({"name": m, "size_mib": size // 2**20, "need_mib": placement.need_mib(size),
+                       "choice": data["models"].get(m, "auto"), "where": r.where, "why": r.why,
+                       "loaded": held_by.get(m, [])})
+    return {
+        "kind": _cards.kind(cards),
+        "cards": [dict(c, on=c["uuid"] not in off, server=urls.get(c["uuid"]),
+                       server_up=bool(urls.get(c["uuid"])) and servers.up(urls[c["uuid"]]))
+                  for c in cards],
+        "mode": data["mode"],
+        "modes": [{"id": k, "text": v} for k, v in MODE_TEXT.items()],
+        "models": models,
+        "base_url": base,
+    }
+
+
+def register(app) -> None:
+    @app.get("/gpu")
+    def gpu_get():
+        return jsonify(snapshot())
+
+    @app.put("/gpu")
+    def gpu_put():
+        if not is_local():
+            return _err("choose the cards on the computer they are in", 403)
+        body = request.get_json(silent=True) or {}
+        data = placement.load()
+        before = dict(data["models"])
+        if "mode" in body:
+            if body["mode"] not in placement.MODES:
+                return _err(f"mode must be one of {', '.join(placement.MODES)}", 400)
+            data["mode"] = body["mode"]
+        known = {c["uuid"] for c in _cards.read()}
+        if "off" in body:
+            off = body["off"]
+            if not isinstance(off, list) or not all(isinstance(u, str) for u in off):
+                return _err("off is a list of card ids", 400)
+            data["off"] = sorted(set(off))
+        if "models" in body:
+            got = body["models"]
+            if not isinstance(got, dict):
+                return _err("models is {model: choice}", 400)
+            for m, choice in got.items():
+                if choice not in placement.SPECIAL and choice not in known:
+                    return _err(f"{choice!r} is not auto, all, cpu or a connected card", 400)
+                data["models"][placement.name(str(m))] = choice
+        placement.save(data)
+        moved = [m for m, c in data["models"].items() if before.get(m, "auto") != c]
+        if moved:
+            threading.Thread(target=_free_old, args=(moved,), daemon=True).start()
+        return jsonify(snapshot())
+
+
+def _free_old(models: list[str]) -> None:
+    """A model moved to another card is unloaded wherever it no longer
+    belongs, so the old copy does not sit in memory beside the new one."""
+    base = _base()
+    cards = _cards.read(max_age=0)
+    urls = list(servers.urls(cards).values()) if cards else []
+    for m in models:
+        target = placement.route(m, base).url
+        for url in [base, *urls]:
+            if url != target and m in placement.holding(url):
+                servers.unload(url, m)

@@ -108,6 +108,9 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     # decides who may use its model, host.json is this
                     # machine's role, and logs/ is what the Servers pages read.
                     ("MACALENDAR_MODEL_HOSTS", "model_hosts.json"),
+                    # Settings ▸ GPU's choices: a suite must never move the
+                    # real models between cards or keep them off them.
+                    ("MACALENDAR_GPU_PLACEMENT", "gpu_placement.json"),
                     ("MACALENDAR_HELPER_TOKENS", "helper_tokens.json"),
                     ("MACALENDAR_HOST_STATE", "host.json"),
                     # Occasions (Q73): birthdays, yahrzeits … a person entered.

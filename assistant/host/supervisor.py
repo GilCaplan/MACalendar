@@ -44,7 +44,10 @@ def ollama_path() -> str | None:
     if found:
         return found
     candidates = ["/opt/homebrew/bin/ollama", "/usr/local/bin/ollama",
-                  "/Applications/Ollama.app/Contents/Resources/ollama"]
+                  "/Applications/Ollama.app/Contents/Resources/ollama",
+                  # Linux installs without root put it under the home folder
+                  os.path.expanduser("~/.local/bin/ollama"),
+                  os.path.expanduser("~/.local/ollama/bin/ollama")]
     if platform.system() == "Windows":
         local = os.environ.get("LOCALAPPDATA", "")
         candidates.append(os.path.join(local, "Programs", "Ollama", "ollama.exe"))
