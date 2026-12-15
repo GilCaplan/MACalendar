@@ -50,3 +50,19 @@ def test_a_bare_noun_with_a_day_or_clock_is_an_event(rp, text, title, clock):
 def test_what_the_rule_leaves_to_the_model(rp, text):
     with pytest.raises(RuleParserSkip):
         rp.analyze(text, current_view="month")
+
+
+def test_todays_own_date_names_today(rp):
+    """ "Dentist on the 15th at 4" was refused every 15th of the month: the
+    guard against a LOST day ("the words name a day, the reading landed on
+    today") counted today's own date as another day (found 2026-12-15, when the
+    test above failed in CI on the date). Run on whatever day it is."""
+
+    from assistant import clock
+    today = clock.today()
+    n = today.day
+    nth = f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+    for text in (f"Dentist on the {nth} at 11:58pm", f"Dentist on {today.strftime('%B')} {nth} at 11:58pm"):
+        action, intent = _one(rp, text)
+        assert action == "create_event" and intent.title == "dentist", text
+        assert intent.date == today.isoformat() and intent.start_time == "23:58", text

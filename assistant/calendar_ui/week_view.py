@@ -914,13 +914,13 @@ class WeekView(QWidget):
 
     #: all-day chips a day's cell draws before the rest go in "+N more" — a
     #: week cell is narrow and a row of them would grow the whole strip
-    ALLDAY_CHIPS = 2
+    ALLDAY_CHIPS = 3
 
     def refresh(self) -> None:
         events = self._db.get_events_for_week(self._week_start)
         by_date: dict[str, list] = {}
         chips_by_date: dict[str, list] = {}
-        timed, chips = split_all_day(events)      # a team calendar's all-day items are chips (feed_events)
+        timed, chips = split_all_day(events)      # a shared or linked calendar's items are chips (feed_events)
         for ev in timed:
             by_date.setdefault(ev["date"], []).append(ev)
         for ev in chips:

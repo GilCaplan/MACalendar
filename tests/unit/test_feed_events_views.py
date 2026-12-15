@@ -34,12 +34,19 @@ def test_all_day_is_the_importers_convention():
     assert not fe.is_all_day({"start_time": "09:00", "end_time": "23:59"})
 
 
-def test_only_events_behind_move_to_the_strip():
+def test_every_event_behind_is_a_chip_and_yours_stay_on_the_hours():
+    """Gil, 2026-12-15: a team calendar's items are "a small square with the
+    title showing not tied to hour" — its timed ones too, not only all-day."""
     feed = {"source": "ics", "start_time": "00:00", "end_time": "23:59", "title": "leave"}
     own = {"source": "local", "start_time": "00:00", "end_time": "23:59", "title": "travel"}
+    late = {"source": "ics", "start_time": "14:00", "end_time": "15:00", "title": "review"}
     timed_feed = {"source": "ics", "start_time": "09:00", "end_time": "10:00", "title": "sync"}
-    timed, chips = fe.split_all_day([feed, own, timed_feed])
-    assert chips == [feed] and timed == [own, timed_feed]
+    mine = {"source": "local", "start_time": "09:00", "end_time": "10:00", "title": "dentist"}
+    shared = {"shared": 1, "start_time": "11:00", "end_time": "12:00", "title": "lunch"}
+    timed, chips = fe.split_all_day([late, feed, own, timed_feed, mine, shared])
+    assert timed == [own, mine]
+    assert chips == [feed, timed_feed, shared, late]          # all-day first, then by time
+    assert fe.when(timed_feed) == "09:00–10:00" and fe.when(feed) == "All day"
 
 
 def test_muted_colour():
@@ -111,9 +118,11 @@ def test_day_view_makes_chips_of_the_all_day_items_and_keeps_the_grid_yours(app,
     day.navigate(DAY)
 
     blocks = day._timeline._event_widgets
-    assert sorted(b.event["title"] for b in blocks) == ["Dentist", "Team sync"]    # no slabs
+    assert [b.event["title"] for b in blocks] == ["Dentist"]        # no slabs, and no team block on the hours
     chips, more = _pills(day._allday_strip)
-    assert sorted(c.event["title"] for c in chips) == ["Alan on leave", "Aviv on leave", "Ben on duty"]
+    assert sorted(c.event["title"] for c in chips[:3]) == ["Alan on leave", "Aviv on leave", "Ben on duty"]
+    assert chips[3].event["title"] == "Team sync"                    # timed: after the all-day ones
+    assert "14:00–15:00" in chips[3].toolTip() and "All day" in chips[0].toolTip()
     assert not more and day._allday_strip.isVisible()
     assert day._span == tuple(day._hours)            # the day was NOT stretched to 24 hours
 
@@ -123,7 +132,8 @@ def test_day_view_makes_chips_of_the_all_day_items_and_keeps_the_grid_yours(app,
     assert got and got[0]["title"] == chips[0].event["title"]
 
 
-def test_a_feed_block_is_muted_flat_and_below_yours(app, cal):
+def test_a_team_event_at_your_hour_is_a_chip_and_your_block_stays_whole(app, cal):
+    """It used to be a muted block under yours, sharing the hour's width."""
     from assistant.calendar_ui.day_view import DayView
     _own(cal, "Mine", "09:00", "10:00")
     _feed(cal, "t", "Team sync", "09:00", "10:00")
@@ -131,14 +141,9 @@ def test_a_feed_block_is_muted_flat_and_below_yours(app, cal):
     day.resize(900, 700)
     day.show()
     day.navigate(DAY)
-    mine, team = (next(b for b in day._timeline._event_widgets if b.event["title"] == t)
-                  for t in ("Mine", "Team sync"))
-    import re
-    fill = lambda b: re.search(r"background-color:\s*([^;]+);", b.styleSheet()).group(1)   # noqa: E731
-    assert fill(team).startswith("rgba(") and not fill(mine).startswith("rgba(")
-    assert team.graphicsEffect() is None and mine.graphicsEffect() is not None
-    order = day._timeline._event_widgets
-    assert order.index(team) < order.index(mine)       # drawn first = underneath
+    assert [b.event["title"] for b in day._timeline._event_widgets] == ["Mine"]
+    chips, _more = _pills(day._allday_strip)
+    assert [c.event["title"] for c in chips] == ["Team sync"]
 
 
 def test_your_own_all_day_event_keeps_its_block(app, cal):
@@ -158,8 +163,9 @@ def test_week_view_caps_a_days_chips_and_every_item_stays_reachable(app, cal):
 
     from assistant.calendar_ui.week_view import WeekView
     _own(cal)
-    for i in range(5):
+    for i in range(4):
         _feed(cal, f"w{i}", f"On leave {i}")
+    _feed(cal, "w4", "On leave 4", "13:00", "14:00")       # timed: a chip too
     week = WeekView(cal)
     week.resize(1100, 700)
     week.show()
@@ -167,7 +173,7 @@ def test_week_view_caps_a_days_chips_and_every_item_stays_reachable(app, cal):
     assert [b.event["title"] for c in week._day_columns for b in c._event_widgets] == ["Dentist"]
     chips, more = _pills(week._allday_row)
     assert len(chips) == WeekView.ALLDAY_CHIPS and len(more) == 1
-    assert more[0]._text == "+3 more"
+    assert more[0]._text == f"+{5 - WeekView.ALLDAY_CHIPS} more"
     assert week._allday_row.isVisible()
 
     got = []
