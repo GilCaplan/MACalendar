@@ -25,8 +25,13 @@ struct DayView: View {
     @State private var viewportH: CGFloat = 0
     private var span: (Int, Int) {
         CalendarPrefs.shownSpan(from: settings.hoursFrom, to: settings.hoursTo,
-                                times: events.map { ($0.startTime, $0.endTime) })
+                                times: timed.map { ($0.startTime, $0.endTime) })
     }
+    /// Your own events go on the hours; a shared or linked calendar's are
+    /// chips above them (FeedChips), so they neither cover the day nor
+    /// stretch the hours shown to a full 24.
+    private var timed: [CalendarEvent] { FeedChips.split(events).timed }
+    private var chips: [CalendarEvent] { FeedChips.split(events).chips }
     private var hourHeight: CGFloat {
         CalendarPrefs.hourHeight(viewport: viewportH - 8, from: span.0, to: span.1,
                                  minH: 24, maxH: 110, fallback: 56)
@@ -37,7 +42,7 @@ struct DayView: View {
     var body: some View {
         VStack(spacing: 0) {
             if settings.hebrewDisplayMode != "english" || !holidays.isEmpty || !occasions.isEmpty
-                || !dueTodos.isEmpty {
+                || !dueTodos.isEmpty || !chips.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     if settings.hebrewDisplayMode != "english" {
                         Text(HebrewDateFormatting.fullString(for: date))
@@ -68,6 +73,13 @@ struct DayView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint(o.editable ? "Opens it to edit" : "")
+                    }
+                    ForEach(chips) { ev in
+                        Button { selected = ev } label: {
+                            FeedChip(event: ev, fontSize: max(settings.fontDay - 3, 11), showTime: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens it")
                     }
                     ForEach(dueTodos) { t in
                         Button { CalendarTodos.open(t) } label: {
@@ -136,7 +148,7 @@ struct DayView: View {
                         let titleLine: CGFloat = settings.fontDay * 1.3 + 8
                         let band: (StackedEvent) -> CGFloat = { (_: StackedEvent) -> CGFloat in titleLine }
                         let items = EventStacking.clearTitles(
-                            EventStacking.layout(events, hourHeight: hourHeight, minHeight: 24),
+                            EventStacking.layout(timed, hourHeight: hourHeight, minHeight: 24),
                             band: band, minHeight: 24)
                         let poppedCluster = items.first { $0.id == popped }?.cluster
                         ForEach(items) { it in

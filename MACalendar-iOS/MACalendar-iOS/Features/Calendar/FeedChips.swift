@@ -1,0 +1,68 @@
+import SwiftUI
+
+/// Somebody else's calendar is a row of chips, not blocks on the hours — the
+/// phone's copy of `assistant/calendar_ui/feed_events.py`, so both draw it
+/// the same way.
+///
+/// Gil, 2026-12-15, of the team calendar: "a small square with the title
+/// showing not tied to hour". Its all-day items came in as 00:00–23:59 and
+/// drew as full-height slabs over his own week; the Mac moved them to the
+/// all-day strip, and the phone kept the slabs until this file.
+///
+/// - **Behind**: a row someone shared (`shared`) or one from a read-only link
+///   feed (`source == "ics"`).
+/// - Every such row is a chip in time order, all-day ones first, its time in
+///   the chip; the viewer's own events are left exactly where they were.
+enum FeedChips {
+    static let feedSource = "ics"
+
+    static func behind(_ e: CalendarEvent) -> Bool {
+        e.shared == true || e.source == feedSource
+    }
+
+    static func isAllDay(_ e: CalendarEvent) -> Bool {
+        e.startTime == "00:00" && (e.endTime == "23:59" || e.endTime == "24:00")
+    }
+
+    /// (on the hours, chips)
+    static func split(_ events: [CalendarEvent]) -> (timed: [CalendarEvent], chips: [CalendarEvent]) {
+        let chips = events.filter(behind).sorted {
+            (isAllDay($0) ? 0 : 1, $0.startTime) < (isAllDay($1) ? 0 : 1, $1.startTime)
+        }
+        return (events.filter { !behind($0) }, chips)
+    }
+
+    /// "All day", or "10:00–11:00": a chip is not on the hours, so it says them.
+    static func when(_ e: CalendarEvent) -> String {
+        if isAllDay(e) || e.startTime.isEmpty { return "All day" }
+        return e.endTime.isEmpty || e.endTime == e.startTime ? e.startTime : "\(e.startTime)–\(e.endTime)"
+    }
+}
+
+/// One chip: a small rounded square in the event's colour, its title, and the
+/// time when it has one (the day view has room for it; the week does not).
+struct FeedChip: View {
+    @EnvironmentObject var settings: AppSettings
+    var event: CalendarEvent
+    var fontSize: CGFloat
+    var showTime: Bool = false
+
+    var body: some View {
+        let fill = Color(hex: event.color) ?? settings.accentColor
+        HStack(spacing: 3) {
+            Text(event.title)
+                .lineLimit(1)
+            if showTime && !FeedChips.isAllDay(event) {
+                Text(FeedChips.when(event)).opacity(0.75)
+            }
+        }
+        .font(.system(size: fontSize, weight: .medium))
+        .foregroundColor(Color.onColor(hex: event.color.isEmpty ? settings.accentColorHex : event.color))
+        .padding(.horizontal, 4)
+        .padding(.vertical, 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 3).fill(fill.opacity(0.85)))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(event.title), \(FeedChips.when(event))")
+    }
+}

@@ -3412,14 +3412,19 @@ running, ticking; a failed one shows why.
 
 **What.** Events from a read-only link feed (a team calendar) or from someone
 who shared theirs draw UNDER your own, translucent and flat, with text chosen
-for the colour they really show. A feed's all-day items (the importers'
-00:00–23:59 convention) are small chips in the all-day strip — two per day in
-the week, six in the day, the rest under "+N more" — not full-height slabs;
-they no longer stretch the visible hours to 24. Your own all-day events keep
-their block. (Gil, 2026-12-13.)
+for the colour they really show. Every item from such a calendar, all-day or
+timed, is a small chip with its title, not a block on the hours (Gil,
+2026-12-15: "a small square with the title showing not tied to hour"): in the
+all-day strip on the PC and Mac — three per day in the week, six in the day,
+the rest under "+N more", the time in the tooltip — and on the phone in a row
+under the week's day headers (two per day, "+N more" lists the rest) and above
+the day's hours with its time. They no longer stretch the visible hours to 24.
+Your own events, all-day or not, keep their block. (Gil, 2026-12-13/15.)
 
-**Where.** `calendar_ui/feed_events.py` (`behind`, `split_all_day`, `muted`,
-`ink`), `allday_pill.py`, `stack_layout.py`, `day_view.py`, `week_view.py`.
+**Where.** `calendar_ui/feed_events.py` (`behind`, `split_all_day`, `when`,
+`muted`, `ink`), `allday_pill.py`, `stack_layout.py`, `day_view.py`,
+`week_view.py`; iOS `Features/Calendar/FeedChips.swift`, `WeekView.swift`,
+`DayView.swift`.
 
 **How.** `behind` is `shared` OR `source == "ics"`; the stacker sorts by it so
 both overlap layouts put these first (bottom). Whether one can be edited is the
