@@ -216,3 +216,23 @@ def test_a_click_in_the_last_pixels_of_an_hour_never_makes_minute_60():
     assert vp.slot_time(25, 26) == (0, 45)                   # the pixel that crashed
     assert vp.slot_time(30, 60) == (0, 30) and vp.slot_time(75, 60) == (1, 15)
     assert vp.slot_time(-5, 60) == (0, 0)
+
+
+def test_the_phone_draws_the_same_calendars_as_chips():
+    """The phone's copy of the rule (FeedChips.swift) must name the same feed
+    source as feed_events, and both its views must go through it: until
+    2026-12-15 the phone drew the team calendar as full-height slabs while the
+    Mac drew chips, and nothing compared the two."""
+    from pathlib import Path
+
+    from assistant.calendar_ui.feed_events import FEED_SOURCE
+    cal = Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS/Features/Calendar"
+    rule = (cal / "FeedChips.swift").read_text()
+    assert f'feedSource = "{FEED_SOURCE}"' in rule
+    assert "e.shared == true || e.source == feedSource" in rule
+    for view in ("WeekView.swift", "DayView.swift"):
+        src = (cal / view).read_text()
+        assert "FeedChips.split(" in src, view
+    # the week's columns are handed eventsForDay, already the timed half
+    assert "EventStacking.layout(timed," in (cal / "DayView.swift").read_text()
+    assert "FeedChips.split(allForDay(date)).timed" in (cal / "WeekView.swift").read_text()
