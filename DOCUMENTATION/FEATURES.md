@@ -3464,9 +3464,10 @@ for the colour they really show. Every item from such a calendar, all-day or
 timed, is a small chip with its title, not a block on the hours (Gil,
 2026-12-15: "a small square with the title showing not tied to hour"): in the
 all-day strip on the PC and Mac — three per day in the week, six in the day,
-the rest under "+N more", the time in the tooltip — and on the phone in a row
-under the week's day headers (two per day, "+N more" lists the rest) and above
-the day's hours with its time. They no longer stretch the visible hours to 24.
+the rest under "+N more", the time in the tooltip — and on the phone one chip per
+line (Gil, 2026-12-16) — the whole week in a full-width list under the day
+headers, a day's own above its hours, each with its time — three lines showing and
+the rest behind "+N more" / "Show less". They no longer stretch the visible hours to 24.
 Your own events, all-day or not, keep their block. (Gil, 2026-12-13/15.)
 
 **Where.** `calendar_ui/feed_events.py` (`behind`, `split_all_day`, `when`,

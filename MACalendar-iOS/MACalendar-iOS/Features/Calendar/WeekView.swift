@@ -16,8 +16,6 @@ struct WeekView: View {
     @State private var now: Date = Date()
     @State private var popped: Int?
     @State private var selected: CalendarEvent?
-    /// The day whose "+N more" was tapped: its chips listed in a sheet.
-    @State private var moreDay: Date?
     private let timer = Timer.publish(every: 900, on: .main, in: .common).autoconnect()
 
     /// Settings ▸ Appearance ▸ Show hours: only these hours are drawn — the
@@ -89,26 +87,15 @@ struct WeekView: View {
                 .frame(height: 56)
                 .background(Color(.systemBackground))
 
-                // A shared or linked calendar's events: chips under the day
-                // headers, moved sideways with them (FeedChips). Drawn only
-                // in a week that has some.
-                if chipRows > 0 {
-                    HStack(spacing: 0) {
-                        Spacer().frame(width: labelWidth)
-                        HStack(alignment: .top, spacing: 0) {
-                            ForEach(weekDays, id: \.self) { day in
-                                WeekChipCell(chips: chipsForDay(day), shown: Self.chipsShown,
-                                             onOpen: { selected = $0 },
-                                             onMore: { moreDay = day })
-                                    .frame(width: colW)
-                            }
-                        }
-                        .offset(x: scrollX)
-                        .frame(width: max(0, outer.size.width - labelWidth), alignment: .leading)
-                        .clipped()
-                    }
-                    .frame(height: CGFloat(chipRows) * chipRowH + 4)
-                    .background(Color(.systemBackground))
+                // A shared or linked calendar's events: one chip per line, the
+                // whole week, full width so a title reads; three show, the rest
+                // expand (FeedChips). Drawn only in a week that has some.
+                if !weekChips.isEmpty {
+                    FeedChipList(chips: weekChips, fontSize: max(settings.fontWeek - 1, 11),
+                                 onOpen: { selected = $0 })
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.systemBackground))
                 }
 
                 Divider()
@@ -188,25 +175,6 @@ struct WeekView: View {
             }
         }
         .onReceive(timer) { d in now = d }
-        .sheet(isPresented: Binding(get: { moreDay != nil }, set: { if !$0 { moreDay = nil } })) {
-            if let day = moreDay {
-                NavigationView {
-                    List(chipsForDay(day)) { ev in
-                        Button {
-                            moreDay = nil
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { selected = ev }
-                        } label: {
-                            FeedChip(event: ev, fontSize: 15, showTime: true)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .listStyle(.plain)
-                    .navigationTitle(DateFormatter.localizedString(from: day, dateStyle: .medium, timeStyle: .none))
-                    .navigationBarTitleDisplayMode(.inline)
-                }
-                .presentationDetents([.medium])
-            }
-        }
     }
 
     @State private var landedWeek: Date?
@@ -249,16 +217,13 @@ struct WeekView: View {
         return events.filter { $0.date == d }
     }
 
-    /// Chips a day column shows before "+N" — the Mac's week shows 3; a
-    /// phone column is narrower and the hours need the height more.
-    static let chipsShown = 2
-    private var chipRowH: CGFloat { max(settings.fontWeek - 3, 9) + 7 }
-    /// Lines the chip row needs this week: its fullest day, capped, plus one
-    /// for "+N" when a day has more than fit.
-    private var chipRows: Int {
-        let most = weekDays.map { chipsForDay($0).count }.max() ?? 0
-        return min(most, Self.chipsShown) + (most > Self.chipsShown ? 1 : 0)
+    /// The week's chips in date order, each labelled with its day.
+    private var weekChips: [(label: String, event: CalendarEvent)] {
+        weekDays.flatMap { d in chipsForDay(d).map { (Self.dayName.string(from: d), $0) } }
     }
+    private static let dayName: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "EEE"; return f
+    }()
 
     private func holidaysForDay(_ date: Date) -> [Holiday] {
         let d = ISO8601DateFormatter.yyyyMMdd.string(from: date)
@@ -371,36 +336,6 @@ private struct WeekDayHeader: View {
                     .accessibilityLabel("\(dueTodos) to-do\(dueTodos == 1 ? "" : "s") due")
             }
         }
-    }
-}
-
-// MARK: - A day's chips (FeedChips)
-
-private struct WeekChipCell: View {
-    @EnvironmentObject var settings: AppSettings
-    var chips: [CalendarEvent]
-    var shown: Int
-    var onOpen: (CalendarEvent) -> Void
-    var onMore: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(chips.prefix(shown)) { ev in
-                FeedChip(event: ev, fontSize: max(settings.fontWeek - 3, 9))
-                    .contentShape(Rectangle())
-                    .onTapGesture { onOpen(ev) }
-            }
-            if chips.count > shown {
-                Text("+\(chips.count - shown) more")
-                    .font(.system(size: max(settings.fontWeek - 4, 8)))
-                    .foregroundColor(.secondary)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: onMore)
-            }
-        }
-        .padding(.horizontal, 1.5)
-        .padding(.top, 2)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 

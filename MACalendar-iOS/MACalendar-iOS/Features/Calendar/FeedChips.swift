@@ -39,6 +39,36 @@ enum FeedChips {
     }
 }
 
+/// The first `limit` chips one per line, the rest under an expander; shared by
+/// the day and the week so they collapse the same way (Gil, 2026-12-16: "one per
+/// line ... minimize the rest with an option to expand").
+struct FeedChipList: View {
+    @EnvironmentObject var settings: AppSettings
+    var chips: [(label: String, event: CalendarEvent)]
+    var fontSize: CGFloat
+    var limit = 3
+    var onOpen: (CalendarEvent) -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array((expanded ? chips : Array(chips.prefix(limit))).enumerated()), id: \.offset) { _, c in
+                Button { onOpen(c.event) } label: {
+                    FeedChip(event: c.event, fontSize: fontSize, showTime: true, dayLabel: c.label)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens it")
+            }
+            if chips.count > limit {
+                Button(expanded ? "Show less" : "+\(chips.count - limit) more") {
+                    withAnimation { expanded.toggle() }
+                }
+                .font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+}
+
 /// One chip: a small rounded square in the event's colour, its title, and the
 /// time when it has one (the day view has room for it; the week does not).
 struct FeedChip: View {
@@ -46,10 +76,13 @@ struct FeedChip: View {
     var event: CalendarEvent
     var fontSize: CGFloat
     var showTime: Bool = false
+    /// "Tue" before the title when a list spans days (the week's)
+    var dayLabel: String = ""
 
     var body: some View {
         let fill = Color(hex: event.color) ?? settings.accentColor
         HStack(spacing: 3) {
+            if !dayLabel.isEmpty { Text(dayLabel.uppercased()).bold().opacity(0.75) }
             Text(event.title)
                 .lineLimit(1)
             if showTime && !FeedChips.isAllDay(event) {
