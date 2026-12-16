@@ -74,13 +74,8 @@ struct DayView: View {
                         .buttonStyle(.plain)
                         .accessibilityHint(o.editable ? "Opens it to edit" : "")
                     }
-                    ForEach(chips) { ev in
-                        Button { selected = ev } label: {
-                            FeedChip(event: ev, fontSize: max(settings.fontDay - 3, 11), showTime: true)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens it")
-                    }
+                    FeedChipList(chips: chips.map { ("", $0) }, fontSize: max(settings.fontDay - 3, 11),
+                                 onOpen: { selected = $0 })
                     ForEach(dueTodos) { t in
                         Button { CalendarTodos.open(t) } label: {
                             Text("⊙ \(t.ownerPrefix)\(t.title)")
