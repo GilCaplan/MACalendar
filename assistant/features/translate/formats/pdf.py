@@ -319,7 +319,7 @@ def _respace(row: list) -> list:
         return row
     # the line is one of those: its other spaces in no gap go too
     wrong |= {id(c) for c in row if id(c) in where and not c.seen and c.box[2] - c.box[0] <= 0.05 * size
-              and wide[where[id(c)]] < SPACE_GAP * size}
+              and wide[where[id(c)]] < 0.15 * size}
     out = [c for c in row if id(c) not in wrong]
     old = {where[id(c)] for c in out if id(c) in where}
     for j in range(1, len(edge) - 1):
@@ -618,8 +618,12 @@ def underline(lines: list[Line], rules: list[tuple]) -> list[tuple]:
     return used
 
 
-#: the least gap, as a share of the font size, that a border may cut a line at
+#: the least gap, as a share of the font size, that a picture's or a shape's
+#: edge may cut a line at; a thin drawn line (a real border) cuts at THIN_GAP
 WORD_GAP = 0.25
+THIN_GAP = 0.1
+#: a rule this narrow, in points, is a drawn border rather than an edge
+THIN = 2.0
 
 
 def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
@@ -630,17 +634,23 @@ def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
     for ln in lines:
         b, size, r = ln.box, _size(ln), _is_rtl(ln)
         mid = (b[1] + b[3]) / 2
-        xs = sorted({x for q in rules if q[1] <= mid <= q[3] and q[3] - q[1] > 0.8 * size
-                     for x in (q[0], q[2]) if b[0] < x < b[2]})
+        xs: dict[float, float] = {}                    # where a border stands -> the gap it cuts at
+        for q in rules:
+            if q[1] <= mid <= q[3] and q[3] - q[1] > 0.8 * size:
+                gap = THIN_GAP if q[2] - q[0] <= THIN else WORD_GAP
+                for x in (q[0], q[2]):
+                    if b[0] < x < b[2]:
+                        xs[x] = min(gap, xs.get(x, gap))
         cur, last = [], None
         for c in ln.chars:                             # left to right, as drawn
             ink = bool(c.c.strip())
-            # between words only: a picture's edge behind a word does not cut it. A
-            # word space is ~0.3 of the size; letters inside a Hebrew word stand up
-            # to 0.15 apart, so 0.1 let a watermark's edge cut "בנתונים" into
-            # "בנתונ" and "ים", and the model invented a meaning for the fragment
-            cut = bool(last and ink and c.box[0] - last.box[2] > WORD_GAP * size
-                       and any(last.box[2] - 1 <= x <= c.box[0] + 1 for x in xs))
+            # a picture's edge behind a word does not cut it. A word space is ~0.3
+            # of the size; letters inside a Hebrew word stand up to 0.15 apart, so
+            # 0.1 let a watermark's edge cut "בנתונים" into "בנתונ" and "ים", and the
+            # model invented a meaning for the fragment. A thin drawn border is a
+            # cell wall, and two cells may sit closer than a word space
+            cut = bool(last and ink and any(last.box[2] - 1 <= x <= c.box[0] + 1
+                                            and c.box[0] - last.box[2] > g * size for x, g in xs.items()))
             if last and ink and not cut:               # a symbol starts its item on the reading side
                 cut = bool(SYMBOL.match(last.c if r else c.c)) or _other_ground(last, c)
             if cut:

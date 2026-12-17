@@ -228,6 +228,17 @@ def test_hybrid_sends_marked_segments_to_the_marked_engine():
     assert seen == {"plain": ["a b"], "marked": ["a <1>b</1>", "c <x1/>"]}
 
 
+def test_what_the_document_is_reaches_every_engine_through_the_wrappers(tmp_path):
+    """The subject was set on the outer engine only: behind Cached(Hybrid(...)),
+    the model whose prompt reads it never heard it."""
+    class Rec(Identity):
+        def __init__(self):
+            self.context, self.name = "", "rec"
+    plain, marked = Rec(), Rec()
+    Cached(Hybrid(plain, marked), tmp_path / "c.db").use_context("a league table")
+    assert plain.context == marked.context == "a league table"
+
+
 def test_text_file_keeps_lines_and_blank_lines():
     src = "﻿Title line\n\n  indented line\r\n12:00\n".encode()
     res = translate_document(src, Pseudo(), src="en", tgt="he")

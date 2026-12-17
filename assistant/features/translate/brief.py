@@ -54,13 +54,14 @@ def _has(text: str, words: str) -> bool:
     return bool(re.search(rf"(?:(?<![^\W_])|(?<![^\W_])[והבלמשכ]{{1,3}}){re.escape(words)}(?![^\W_])", text))
 
 
-def parse(answer: str, text: str, src: str, tgt: str) -> Brief:
+def parse(answer: str, text: str, src: str, tgt: str, known: set[str] = frozenset()) -> Brief:
     """The model's brief, held to the document: SUBJECT kept as one line; a TERM
     kept only when its source words are in `text`, in the source language,
-    and its translation is something else."""
+    its translation is something else, and it is not in `known` (the
+    abbreviations the terms step already settled, which keep that meaning)."""
     out = Brief()
     for line in answer.splitlines():
-        line = line.strip().strip("*-• ").strip()
+        line = line.replace("*", "").strip().strip("-• ").strip()
         m = re.match(r"(?i)subject\s*:\s*(.+)", line)
         if m and not out.subject:
             out.subject = m.group(1).strip()[:200]
@@ -69,14 +70,16 @@ def parse(answer: str, text: str, src: str, tgt: str) -> Brief:
         if not m or len(out.terms) >= MOST:
             continue
         k, v = m.group(1).strip(" \"'«»“”<>"), m.group(2).strip(" \"'«»“”<>")
-        if k and v and k != v and k not in out.terms and _has(text, k) \
+        if k and v and k != v and k not in out.terms and k not in known and _has(text, k) \
                 and languages.surely(k, src, (src, tgt)) and not languages.surely(v, src, (src, tgt)):
             out.terms[k] = v[:80]
     return out
 
 
-def make(texts: list[str], src: str, tgt: str, ask: Callable[..., str]) -> Brief:
-    """Ask once about the document's start (up to SAMPLE characters)."""
+def make(texts: list[str], src: str, tgt: str, ask: Callable[..., str],
+         known: set[str] = frozenset()) -> Brief:
+    """Ask once about the document's start (up to SAMPLE characters; a first
+    passage longer than that is cut, not skipped)."""
     sample, n = [], 0
     for t in dict.fromkeys(x.strip() for x in texts if x.strip()):
         if n + len(t) > SAMPLE:
@@ -84,7 +87,10 @@ def make(texts: list[str], src: str, tgt: str, ask: Callable[..., str]) -> Brief
         sample.append(t)
         n += len(t)
     if not sample:
-        return Brief()
+        first = next((x.strip() for x in texts if x.strip()), "")
+        if not first:
+            return Brief()
+        sample = [first[:SAMPLE]]
     whole = "\n".join(texts)
     question = PROMPT.format(s=languages.name(src), t=languages.name(tgt), most=MOST, text="\n".join(sample))
-    return parse(ask(question, length=500), whole, src, tgt)
+    return parse(ask(question, length=500), whole, src, tgt, known)

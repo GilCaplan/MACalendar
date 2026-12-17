@@ -140,3 +140,17 @@ def test_a_picture_behind_a_word_does_not_cut_it():
     between_words = 112.5 + 1.6                      # inside the space
     assert [_text(ln) for ln in split_lines(line, [(50.0, 100.0, inside_word, 300.0)])] == ["ab cd"]
     assert [_text(ln) for ln in split_lines(line, [(50.0, 100.0, between_words, 300.0)])] == ["ab", "cd"]
+
+
+def test_a_thin_drawn_border_still_cuts_two_close_cells():
+    """Only a picture's or a big shape's edge needs a word gap to cut: a thin
+    drawn line is a cell wall, and two cells may stand closer than a space."""
+    from assistant.features.translate.formats.pdf import split_lines
+    x, chars = 100.0, []
+    for c in "12":
+        chars.append(_at(c, x, x + 5.0))
+        x += 6.5                                      # 0.15 of the size apart
+    line = group_lines(chars)
+    wall = 105.75                                     # between the two digits
+    assert [_text(ln) for ln in split_lines(line, [(wall - 0.25, 100.0, wall + 0.25, 300.0)])] == ["1", "2"]
+    assert [_text(ln) for ln in split_lines(line, [(50.0, 100.0, wall, 300.0)])] == ["12"]

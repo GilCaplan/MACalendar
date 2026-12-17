@@ -316,6 +316,15 @@ class NMT:
                 for r in res]
 
 
+def _tell_context(engine, context: str) -> None:
+    """Tell an engine what the document is: through its own hook if it has one
+    (a wrapper passes it on), else into the field its prompt reads."""
+    if hasattr(engine, "use_context"):
+        engine.use_context(context)
+    elif hasattr(engine, "context"):
+        engine.context = context
+
+
 class Hybrid:
     """Segments with marks go to `marked` (an LLM keeps them); the rest to `plain`."""
 
@@ -325,6 +334,7 @@ class Hybrid:
                                           if hasattr(e, "use_document")]
         self.use_terms = lambda told: [e.use_terms(told) for e in (plain, marked) if hasattr(e, "use_terms")]
         self.use_names = lambda names: [e.use_names(names) for e in (plain, marked) if hasattr(e, "use_names")]
+        self.use_context = lambda context: [_tell_context(e, context) for e in (plain, marked)]
         self.ask = getattr(marked, "ask", None)
         self.name = f"hybrid({plain.name}|{marked.name})"
 
@@ -375,8 +385,7 @@ class Cached:
     def use_context(self, context: str) -> None:
         """What the document is, told with every passage. Not in the key: one
         document asks the same, and the brief's terms, which are, go by `told`."""
-        if hasattr(self.inner, "context"):
-            self.inner.context = context
+        _tell_context(self.inner, context)
 
     def _get(self, k: str) -> str | None:
         with self._lock:

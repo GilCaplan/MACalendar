@@ -156,7 +156,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     if todo and getattr(translator, "ask", None) and src != tgt:
         log.start("subject")
         about = brief.make([markup.plain(asked[s]) if s in asked else markup.plain(s) for s in segs],
-                           src, tgt, translator.ask)
+                           src, tgt, translator.ask, {t.short for t in terms.terms.values()})
         if hasattr(translator, "use_context"):
             translator.use_context(about.subject)
         log.done("subject", about.said() or "not clear")
