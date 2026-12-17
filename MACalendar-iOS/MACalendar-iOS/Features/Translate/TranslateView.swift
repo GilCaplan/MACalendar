@@ -421,6 +421,8 @@ struct TranslateJobView: View {
     @State private var atLastPage = false
     @State private var image: UIImage?
     @State private var segments: [TranslateSegment] = []
+    @State private var placeable = false            // a PDF, scan or picture: a sentence can be moved
+    @State private var place = ""                   // the editor's choice: "", "L", "C", "R"
     @State private var shareURL: URL?
     @State private var editing: TranslateSegment?
     @State private var draft = ""
@@ -509,6 +511,7 @@ struct TranslateJobView: View {
         ForEach(segments) { s in
             Button {
                 draft = s.target
+                place = s.place ?? ""
                 editing = s
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -521,6 +524,10 @@ struct TranslateJobView: View {
                     if !s.problems.isEmpty {
                         Text("repaired: \(s.problems.joined(separator: ", "))")
                             .font(.caption2).foregroundStyle(.orange)
+                    }
+                    if let p = s.place, let name = Self.placeNames[p] {
+                        Label("moved \(name.lowercased())", systemImage: "arrow.left.and.right")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -538,14 +545,28 @@ struct TranslateJobView: View {
                                      TranslateView.readsRTL(draft) ? .rightToLeft : .leftToRight)
                         .frame(minHeight: 100)
                 }
+                if placeable {
+                    Section {
+                        Picker("Place on the page", selection: $place) {
+                            Text("Automatic").tag("")
+                            ForEach(["L", "C", "R"], id: \.self) { Text(Self.placeNames[$0] ?? $0).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                    } header: {
+                        Text("Place on the page")
+                    } footer: {
+                        Text("Moves it to the left, the middle or the right of the page's text, as wide as it is. "
+                             + "Automatic puts it back where the translation laid it out.")
+                    }
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editing = nil } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let text = draft
+                        let text = draft, moved = place
                         editing = nil
-                        Task { await correct(s, text) }
+                        Task { await save(s, text: text, place: moved) }
                     }
                 }
             }
@@ -591,8 +612,13 @@ struct TranslateJobView: View {
 
     private func loadRest() async {
         guard job.status == "done" else { return }
-        if message.hasPrefix("Rebuilding") { message = "" }
-        segments = (try? await api.translateSegments(job.id)) ?? []
+        if message.hasPrefix("Rebuilding") || message.hasPrefix("Moving") { message = "" }
+        if let r = try? await api.translateSegments(job.id) {
+            segments = r.segments
+            placeable = r.placeable
+        } else {
+            segments = []
+        }
         shareURL = try? await api.translateResult(job)
     }
 
@@ -606,14 +632,26 @@ struct TranslateJobView: View {
         }
     }
 
-    private func correct(_ s: TranslateSegment, _ text: String) async {
+    static let placeNames = ["L": "Left", "C": "Centre", "R": "Right"]
+
+    /// The text and the place, each sent only when it changed.
+    private func save(_ s: TranslateSegment, text: String, place: String) async {
+        let moved = place != (s.place ?? "")
+        let fixed = text.trimmingCharacters(in: .whitespacesAndNewlines) != s.target
         do {
-            try await api.correctTranslation(job.id, index: s.i, text: text)
-            message = "Rebuilding the document with your correction…"
+            if moved {
+                try await api.placeSentence(job.id, index: s.i,
+                                            place: ["L": "left", "C": "centre", "R": "right"][place] ?? "auto")
+            }
+            if fixed || !moved {
+                try await api.correctTranslation(job.id, index: s.i, text: text)
+            }
+            message = moved && !fixed ? "Moving the sentence…" : "Rebuilding the document with your correction…"
             // follow() sees the job run and finish; loadRest/loadPage rerun on "done"
             if let now = try? await api.translateJob(job.id) { job = now }
         } catch {
             message = translateMessage(error)
         }
     }
+
 }

@@ -55,6 +55,8 @@ _ADD_PARTS = "ALTER TABLE jobs ADD COLUMN parts TEXT DEFAULT ''"
 _ADD_TERMS = "ALTER TABLE jobs ADD COLUMN terms TEXT DEFAULT '[]'"
 _ADD_STEPS = "ALTER TABLE jobs ADD COLUMN steps TEXT DEFAULT '[]'"
 _ADD_TRAIL = "ALTER TABLE segments ADD COLUMN trail TEXT DEFAULT '{}'"
+_ADD_PLACE = "ALTER TABLE segments ADD COLUMN place TEXT DEFAULT ''"
+PLACES = ("L", "C", "R")        # where the user put a sentence on a page; '' is where it was
 _ADD_MEANT = "ALTER TABLE jobs ADD COLUMN meant TEXT DEFAULT '{}'"
 _ADD_ATTEMPTS = "ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0"
 
@@ -117,8 +119,11 @@ class JobStore:
                 db.execute(_ADD_MEANT)
             if "steps" not in have:
                 db.execute(_ADD_STEPS)
-            if "trail" not in {r[1] for r in db.execute("PRAGMA table_info(segments)")}:
+            seg_cols = {r[1] for r in db.execute("PRAGMA table_info(segments)")}
+            if "trail" not in seg_cols:
                 db.execute(_ADD_TRAIL)
+            if "place" not in seg_cols:
+                db.execute(_ADD_PLACE)
 
     def _db(self):
         db = sqlite3.connect(str(self.path), timeout=30)
@@ -273,7 +278,7 @@ class JobStore:
             rows = db.execute("SELECT * FROM segments WHERE job=? ORDER BY i", (jid,)).fetchall()
         return [{"i": r["i"], "source": markup.plain(r["source"]), "target": markup.plain(r["target"]),
                  "problems": [p for p in r["problems"].split(",") if p], "edited": bool(r["edited"]),
-                 "trail": json.loads(r["trail"] or "{}")}
+                 "place": r["place"] or "", "trail": json.loads(r["trail"] or "{}")}
                 for r in rows]
 
     def save_segments(self, jid: str, pairs: list[tuple[str, str]], flagged: dict[str, list],
@@ -283,11 +288,12 @@ class JobStore:
         with self._lock, self._db() as db:
             edited = {r["source"]: r["target"] for r in db.execute(
                 "SELECT source, target FROM segments WHERE job=? AND edited=1", (jid,))}
+            placed = self.places(jid, db)
             db.execute("DELETE FROM segments WHERE job=?", (jid,))
-            db.executemany("INSERT INTO segments (job, i, source, target, problems, edited, trail)"
-                           " VALUES (?,?,?,?,?,?,?)", [
+            db.executemany("INSERT INTO segments (job, i, source, target, problems, edited, trail, place)"
+                           " VALUES (?,?,?,?,?,?,?,?)", [
                 (jid, i, s, edited.get(s, t), ",".join(flagged.get(s, [])), int(s in edited),
-                 json.dumps(tr, ensure_ascii=False))
+                 json.dumps(tr, ensure_ascii=False), placed.get(s, ""))
                 for i, ((s, t), tr) in enumerate(zip(pairs, trails))])
 
     def edit_segment(self, jid: str, i: int, text: str) -> None:
@@ -328,6 +334,29 @@ class JobStore:
             meant = {**json.loads(row["meant"] or "{}"), short: meaning.strip()}
             db.execute("UPDATE jobs SET meant=?, status='queued', edits=edits+1, attempts=0, updated=? WHERE id=?",
                        (json.dumps(meant, ensure_ascii=False), time.time(), jid))
+
+    def place_segment(self, jid: str, i: int, place: str) -> None:
+        """Where the user put one sentence on the page: left, centre or right of
+        its text, or '' for where the translation put it. The file is drawn again;
+        nothing is translated again."""
+        if place not in ("", *PLACES):
+            raise JobError("A sentence goes left, centre or right, or back where it was.")
+        with self._lock, self._db() as db:
+            row = db.execute("SELECT status FROM jobs WHERE id=?", (jid,)).fetchone()
+            if row and row["status"] == "draft":
+                raise JobError("Its documents were changed: press Translate first.")
+            if not db.execute("UPDATE segments SET place=? WHERE job=? AND i=?", (place, jid, i)).rowcount:
+                raise JobError("That sentence is not part of this translation.")
+            db.execute("UPDATE jobs SET status='queued', edits=edits+1, attempts=0, updated=?"
+                       " WHERE id=?", (time.time(), jid))
+
+    def places(self, jid: str, db=None) -> dict[str, str]:
+        """{source: where the user put it}."""
+        if db is None:
+            with self._db() as db:
+                return self.places(jid, db)
+        return {r["source"]: r["place"] for r in db.execute(
+            "SELECT source, place FROM segments WHERE job=? AND place != ''", (jid,))}
 
     def overrides(self, jid: str) -> dict[str, str]:
         with self._db() as db:
@@ -539,7 +568,8 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         data, fmt = assemble(store, jid, soffice)
         res = translate_document(
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
-            batch=cfg.translate.batch, overrides=store.overrides(jid), style=Style.load(json.dumps(j["style"])),
+            batch=cfg.translate.batch, overrides=store.overrides(jid), places=store.places(jid),
+            style=Style.load(json.dumps(j["style"])),
             among=languages.active(cfg), fmt=fmt, progress=progress,
             reading=reading, meant=j["meant"], steps=steps,
             pages=lambda b, ext: page_count(convert(b, ext, "pdf", soffice)) if shutil.which(soffice) else 0)

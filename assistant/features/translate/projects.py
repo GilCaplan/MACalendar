@@ -23,7 +23,7 @@ MAX_PARTS = 40
 
 def parts(job: dict) -> list[dict]:
     """The job's documents. One made before projects existed is its own only part."""
-    return job["parts"] or [{"id": 0, "name": job["name"], "fmt": job["fmt"], "pages": None}]
+    return job.get("parts") or [{"id": 0, "name": job["name"], "fmt": job["fmt"], "pages": None}]
 
 
 def whole(job: dict) -> bool:
@@ -35,6 +35,13 @@ def whole(job: dict) -> bool:
 def format_of(job: dict) -> str:
     """The format the translation starts from."""
     return parts(job)[0]["fmt"] if whole(job) else "pdf"
+
+
+def placeable(job: dict) -> bool:
+    """Can a sentence be moved on the page? Where the file is drawn as pages (a
+    PDF, a scan, a picture, joined pages); a Word, slide or sheet file keeps its
+    own layout, and text has none."""
+    return format_of(job) in ("pdf", *IMAGES) and job.get("out_fmt") != "txt"
 
 
 def part_path(store: JobStore, jid: str, part: dict) -> pathlib.Path:

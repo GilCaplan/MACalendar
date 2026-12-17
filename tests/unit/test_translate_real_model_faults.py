@@ -559,3 +559,73 @@ def test_the_model_is_told_what_stays_and_the_names_choice_keys_the_cache(tmp_pa
     assert c.key("The Credit Act", "en", "he") != k
     c.use_names("keep")
     assert c.key("The Credit Act", "en", "he") == k                 # the default adds nothing to the key
+
+
+class _Letter:
+    """English for the letter below: the title, short lines, one long paragraph."""
+    name = "letter"
+
+    def translate(self, batch, src, tgt, notes=None):
+        return ["Notice to residents" if "לתושבים" in s
+                else "The water will be turned off on Tuesday morning between eight and noon, "
+                     "and the entrance will be closed while the pipes are replaced." if "המים" in s
+                else "Building committee" for s in batch]
+
+
+def _letter(p):
+    """A letter read from the right: its lines end at x=380, a title centred on
+    the PAGE, a footer reaching further left than any line (so the text's own
+    middle is not the page's), and a paragraph of two ragged lines."""
+    p.set_text_shaping(True, direction="rtl")
+    p.set_xy(0, 60)
+    p.cell(420, 14, "הודעה לתושבים", align="C")
+    p.set_xy(140, 110)
+    p.cell(240, 14, "ועד הבית", align="R")
+    p.set_xy(160, 140)
+    p.multi_cell(220, 14, "המים ינותקו ביום שלישי בבוקר בין שמונה לצהריים, והכניסה תהיה סגורה בזמן החלפת הצינורות.",
+                 align="R")
+    p.set_xy(140, 200)
+    p.cell(240, 14, "ועד הבית", align="R")
+    p.set_text_shaping(True, direction="ltr")
+    p.text(60, 280, "Main Street 1, Town 12345, 03-0000000")
+
+
+def _drawn_lines(out: bytes) -> list[tuple[float, float, float, str]]:
+    """(left, right, baseline, text) of each drawn line, top first."""
+    from assistant.features.translate.formats.pdf import read_chars
+    rows: dict[int, list] = {}
+    for c in read_chars(pdfium.PdfDocument(out)[0]):
+        if c and c.c.strip():
+            rows.setdefault(round(c.y), []).append(c)
+    return [(min(c.box[0] for c in cs), max(c.box[2] for c in cs), y, "".join(c.c for c in cs))
+            for y, cs in sorted(rows.items(), reverse=True)]
+
+
+@needs_fonts
+def test_a_title_centred_on_the_page_stays_centred_and_a_paragraph_keeps_the_margin():
+    """Turned to English, a letter's centred title went to the left edge, taken
+    for right-aligned because the text's own middle (pulled left by the footer)
+    was not the page's; and a two-line paragraph started mid-page, held by the
+    footer's left edge, while the one-line blocks around it reached the margin."""
+    out = translate_document(_pdf(_letter, h=300), _Letter(), src="he", tgt="en").data
+    lines = [ln for ln in _drawn_lines(out) if "Main" not in ln[3]]
+    title = next(ln for ln in lines if "Notice" in ln[3])
+    assert abs((title[0] + title[1]) / 2 - 210) < 5, title
+    lefts = [ln[0] for ln in lines if ln is not title]
+    assert max(lefts) - min(lefts) < 1.5, lines                # one margin: the mirror of 40pt
+    assert abs(min(lefts) - 40) < 3, lefts
+
+
+@needs_fonts
+def test_a_sentence_moved_by_the_user_stands_where_it_was_put():
+    from assistant.features.translate.formats.pdf import PdfDoc
+    data = _pdf(_letter, h=300)
+    segs = PdfDoc(data).segments
+    title = next(s for s in segs if "לתושבים" in s)
+    para = next(s for s in segs if "המים" in s)
+    out = translate_document(data, _Letter(), src="he", tgt="en", places={title: "R", para: "C"}).data
+    lines = [ln for ln in _drawn_lines(out) if "Main" not in ln[3]]
+    t = next(ln for ln in lines if "Notice" in ln[3])
+    assert abs(t[1] - 380) < 3, t                              # against the text's right margin
+    para_lines = [ln for ln in lines if "Building" not in ln[3] and ln is not t]
+    assert all(abs((a + b) / 2 - 210) < 4 for a, b, _, _ in para_lines), para_lines

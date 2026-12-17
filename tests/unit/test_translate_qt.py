@@ -124,6 +124,10 @@ class FakeClient:
         self.calls.append(("edit", i, text))
         return self.job
 
+    def place(self, jid, i, place):
+        self.calls.append(("place", i, place))
+        return self.job
+
     def set_meaning(self, jid, short, meaning):
         self.calls.append(("mean", short, meaning))
         self.job = dict(self.job, updated=self.job["updated"] + 1, status="running", terms=[
@@ -604,3 +608,41 @@ def test_a_choice_made_on_the_pc_is_kept_on_the_main_computer_for_the_phone(qapp
     _settle(qapp, lambda: w._look()["fonts"]["he"] == "frank" and w.direction.currentData() == ["he", "en"])
     v.close()
     w.close()
+
+
+def _right_click(qapp, v, row, monkeypatch, choose):
+    """Right-click a sentence: the menu's choice `choose` is taken, as a click on it would."""
+    from PyQt6.QtGui import QContextMenuEvent
+    from PyQt6.QtWidgets import QMenu
+    shown = []
+
+    def take(menu, *_):
+        shown.append([a.text() for a in menu.actions() if a.text()])
+        next(a for a in menu.actions() if a.text() == choose).trigger()
+    monkeypatch.setattr(QMenu, "exec", take)
+    at = v.table.visualItemRect(v.table.item(row, 1)).center()
+    QApplication.sendEvent(v.table.viewport(), QContextMenuEvent(QContextMenuEvent.Reason.Mouse, at,
+                                                                  v.table.viewport().mapToGlobal(at)))
+    qapp.processEvents()
+    return shown
+
+
+def test_a_sentence_of_a_pdf_is_moved_from_its_menu(qapp, monkeypatch):
+    fake = FakeClient()
+    fake.job = dict(fake.job, name="note.pdf", fmt="pdf", result_ext="pdf", out_fmt="same")
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.table.rowCount() == 2)
+    shown = _right_click(qapp, v, 1, monkeypatch, "Centre")
+    assert shown == [["Place on the page", "Automatic", "Left", "Centre", "Right"]]
+    _settle(qapp, lambda: ("place", 1, "centre") in fake.calls)
+
+
+def test_a_word_files_sentences_have_no_place_to_move_to(qapp, monkeypatch):
+    fake = FakeClient()
+    v = _open(fake)
+    v._current = "j1"
+    v.reload()
+    _settle(qapp, lambda: v.table.rowCount() == 2)
+    assert _right_click(qapp, v, 1, monkeypatch, "Centre") == []

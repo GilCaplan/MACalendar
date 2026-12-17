@@ -609,3 +609,39 @@ def test_a_hebrew_prefix_hyphen_does_not_follow_the_word_into_english():
     assert tidy("בניית תוכנית ו<1>-Roadmap, </1>תיעדוף", "Building a plan and <1>-Roadmap, </1>, prioritizing") \
         == "Building a plan and <1>Roadmap, </1> prioritizing"
     assert tidy("a, <1>b, </1>, c", "a, <1>b, </1>, c") == "a, <1>b, </1>, c"   # the source doubles it: kept
+
+
+def _english_pdf() -> bytes:
+    fpdf = pytest.importorskip("fpdf")
+    from assistant.features.translate.formats.pdf import _font_path
+    if not _font_path("sans", ""):
+        pytest.skip("no Liberation fonts on this machine")
+    d = fpdf.FPDF(unit="pt", format=(420, 300))
+    d.add_page()
+    d.add_font("S", fname=_font_path("sans", ""))
+    d.set_font("S", size=12)
+    d.text(40, 60, "The office is open every morning.")
+    d.text(40, 120, "Please bring the signed form with you.")
+    return bytes(d.output())
+
+
+def test_a_sentence_is_moved_on_the_page_and_stays_moved(client):
+    jid = _upload(client, _english_pdf(), "note.pdf", tgt="he").json["id"]
+    assert _wait(client, jid)["status"] == "done"
+    r = client.get(f"/translate/jobs/{jid}/segments").json
+    assert r["placeable"] and [s["place"] for s in r["segments"]] == ["", ""]
+    assert client.patch(f"/translate/jobs/{jid}/segments/0", json={"place": "middle"}).status_code == 400
+    r = client.patch(f"/translate/jobs/{jid}/segments/0", json={"place": "centre"})
+    assert r.status_code == 200 and r.json["job"]["status"] == "queued"
+    assert _wait(client, jid)["status"] == "done"
+    segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
+    assert [s["place"] for s in segs] == ["C", ""]                 # kept through the rebuild
+    client.patch(f"/translate/jobs/{jid}/segments/0", json={"place": "auto"})
+    _wait(client, jid)
+    assert client.get(f"/translate/jobs/{jid}/segments").json["segments"][0]["place"] == ""
+
+
+def test_a_word_file_keeps_its_own_layout_so_nothing_is_moved(client):
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
+    _wait(client, jid)
+    assert client.get(f"/translate/jobs/{jid}/segments").json["placeable"] is False

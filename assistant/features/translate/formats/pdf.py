@@ -60,6 +60,27 @@ FAMILY_FONT = {"sans": "arial", "serif": "times", "mono": "courier"}
 MIN_SCALE = 0.6
 
 
+def _edge(xs: list[float], outward: int) -> tuple[float, int]:
+    """The outermost edge at least MARGIN_LINES lines share, and how many do;
+    else the outermost one, shared by none."""
+    xs = sorted(xs, key=lambda x: -outward * x)
+    for x in xs:
+        if (n := sum(abs(x - o) < 1.0 for o in xs)) >= MARGIN_LINES:
+            return x, n
+    return xs[0], 0
+
+
+def _margins(boxes: list[tuple]) -> tuple[float, float]:
+    """The page's text margins: the outermost edges at least MARGIN_LINES lines
+    start or end at. A footer's stamp outside a drawn frame, or a sideways
+    label down the edge, is one line, and mirroring it sent flipped text into
+    the frame or off to the edge."""
+    return _edge([b[0] for b in boxes], -1)[0], _edge([b[2] for b in boxes], 1)[0]
+
+
+MARGIN_LINES = 3
+
+
 @dataclass
 class Char:
     c: str
@@ -1233,6 +1254,7 @@ class PdfDoc:
     def __init__(self, data: bytes, among: tuple[str, ...] = (), reading=None):
         self.notes: list[str] = []
         self.eye = None                                # shown a piece of a page, says if it is a signature
+        self.places: dict[int, str] = {}               # segment -> where the user put it: "L", "C", "R"
         self.scans: dict[int, scans.Scan] = {}         # pages that are a picture of text
         self.data = self._read_scans(data, among or languages.DEFAULT, reading)
         self.blocks: list[Block] = []
@@ -1356,7 +1378,12 @@ class PdfDoc:
                     bk.align = "C"
                 return
         alone = not any(b[1] < y1 - 1 and b[3] > y0 + 1 and b != bk.lines[0].box for b in boxes)
-        if alone and min(x0 - page_l, page_r - x1) > 0.1 * wide and abs((x0 + x1) - (page_l + page_r)) < 0.04 * wide:
+        # in the middle of the text, or of the page itself: a letter's text sits
+        # right of a footer's, and its centred title was taken for right-aligned
+        near, far = self.edges.get(bk.page, (page_l, page_r))
+        middle = (abs((x0 + x1) - (page_l + page_r)) < 0.04 * wide
+                  or abs((x0 + x1) - (near + far)) < 0.04 * (far - near))
+        if alone and min(x0 - page_l, page_r - x1) > 0.1 * wide and middle:
             bk.align = "C"
 
     def _lone(self, bk: Block, pno: int, rtl: bool) -> bool:
@@ -1377,6 +1404,7 @@ class PdfDoc:
     def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
                 src: str | None = None) -> bytes:
         self.tgt = tgt
+        self._place_of = {id(b): self.places[i] for i, b in enumerate(self.blocks) if i in self.places}
         src = src or languages.source_of(self.segments, tgt)
         self.turns = languages.get(src).rtl != languages.get(tgt).rtl
         import pikepdf
@@ -1581,7 +1609,6 @@ class PdfDoc:
         if not boxes:
             return x0, x1
         page_l, page_r = min(b[0] for b in boxes), max(b[2] for b in boxes)
-        text_l, text_r = page_l, page_r
         near, far = self.edges[bk.page]
         if len(bk.lines) == 1:                       # a heading may reach the page's own margin
             page_l, page_r = min(page_l, near + far - page_r), max(page_r, near + far - page_l)
@@ -1598,17 +1625,44 @@ class PdfDoc:
         flipped = bk.align != "C" and align != bk.align
         if flipped:
             # the side it moves to keeps the margin the text kept on the side it
-            # came from: the page's leftmost text was a footer's stamp outside a
-            # drawn frame, and every line flipped there ran into the frame
+            # came from, mirrored on the page; and only that: on a page read from
+            # the right the leftmost text is ragged, and holding to it stopped a
+            # paragraph mid-page beside lines that reached the margin
+            text_l, text_r = _margins(boxes)
             lefts.append(near + far - text_r)
             rights.append(near + far - text_l)
-        lo, hi = min(max(lefts + [page_l]), x0), max(min(rights + [page_r]), x1)
+            lo, hi = min(max(lefts), x0), max(min(rights), x1)
+        else:
+            lo, hi = min(max(lefts + [page_l]), x0), max(min(rights + [page_r]), x1)
         if align in ("R", "J"):
             return (x0, hi) if flipped else (lo, x1)
         if align == "L":
             return (lo, x1) if flipped else (x0, hi)
         grow = max(0.0, min(x0 - lo, hi - x1))
         return x0 - grow, x1 + grow
+
+    def _moved(self, bk: Block, where: str, x0: float, x1: float) -> tuple[float, float]:
+        """Where the user put a block: as wide as it was going to be, against the
+        page text's left or right margin, or in the middle of the page."""
+        near, far = self.edges[bk.page]
+        boxes = self.boxes.get(bk.page) or [bk.box]
+        # the side more lines keep to is the margin; the other side is its mirror
+        # (a page read from the right has ragged left ends, and two short lines
+        # starting together there are no margin)
+        (text_l, on_l), (text_r, on_r) = _edge([b[0] for b in boxes], -1), _edge([b[2] for b in boxes], 1)
+        if on_r > on_l:
+            text_l = near + far - text_r
+        elif on_l > on_r:
+            text_r = near + far - text_l
+        if text_r - text_l < 3 * bk.size:              # nothing to go by: the page's own edges
+            text_l, text_r = near, far
+        w = min(x1 - x0, text_r - text_l)
+        if where == "L":
+            return text_l, text_l + w
+        if where == "R":
+            return text_r - w, text_r
+        mid = (near + far) / 2
+        return mid - w / 2, mid + w / 2
 
     def _plan(self, over, bk: Block, marked: str, tgt: str, loaded: set, style: Style) -> dict:
         """The block's text, font, place and the size it SHOULD have: the one
@@ -1626,6 +1680,9 @@ class PdfDoc:
         if self.turns:
             align = {(True, "L"): "R", (False, "R"): "L"}.get((lang.rtl, align), align)
         x0, x1 = self._room(bk, align)
+        moved = self._place_of.get(id(bk))
+        if moved:
+            align, (x0, x1) = moved, self._moved(bk, moved, x0, x1)
         self.taken[bk.page][id(bk)] = (x0, bk.box[1], x1, bk.box[3])
         hung = None
         # The paragraph's direction is the LANGUAGE's, not its first letter's:

@@ -86,6 +86,7 @@ struct TranslateSegment: Decodable, Identifiable, Equatable {
     let target: String
     let problems: [String]
     let edited: Bool
+    let place: String?              // "L", "C", "R" where you put it on the page; "" or nil: where it was
     var id: Int { i }
 }
 
@@ -107,9 +108,12 @@ extension APIClient {
         return try JSONDecoder().decode(R.self, from: try await request("/translate/jobs")).jobs
     }
 
-    func translateSegments(_ id: String) async throws -> [TranslateSegment] {
-        struct R: Decodable { let segments: [TranslateSegment] }
-        return try JSONDecoder().decode(R.self, from: try await request("/translate/jobs/\(id)/segments")).segments
+    /// The sentences, and whether one can be moved on the page (a PDF, scan or
+    /// picture; a Word, slide or sheet file keeps its own layout).
+    func translateSegments(_ id: String) async throws -> (segments: [TranslateSegment], placeable: Bool) {
+        struct R: Decodable { let segments: [TranslateSegment]; let placeable: Bool? }
+        let r = try JSONDecoder().decode(R.self, from: try await request("/translate/jobs/\(id)/segments"))
+        return (r.segments, r.placeable ?? false)
     }
 
     /// One page as a PNG; `side` is "source" or "result".
@@ -173,6 +177,11 @@ extension APIClient {
     /// Your own translation of one sentence; the Mac rebuilds the file with it.
     func correctTranslation(_ id: String, index: Int, text: String) async throws {
         try await mutate("/translate/jobs/\(id)/segments/\(index)", method: "PATCH", body: ["text": text])
+    }
+
+    /// Where one sentence stands on the page: "left", "centre", "right" or "auto".
+    func placeSentence(_ id: String, index: Int, place: String) async throws {
+        try await mutate("/translate/jobs/\(id)/segments/\(index)", method: "PATCH", body: ["place": place])
     }
 
     func deleteTranslation(_ id: String) async throws {
