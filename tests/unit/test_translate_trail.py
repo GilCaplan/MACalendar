@@ -173,6 +173,24 @@ def test_a_model_stuck_repeating_itself_costs_one_item_not_the_document(monkeypa
     assert eng.translate(["one", "two"], "en", "he") == ["", ""]
 
 
+def test_a_retry_of_a_loop_asks_with_a_penalty_on_repeats(monkeypatch):
+    """At temperature 0 the same question loops the same way: a retry told
+    "repeats" (or that got no answer) must not be the same request again."""
+    from assistant import model_protocol
+    from assistant.features.translate import translators
+    sent = []
+
+    class Ok(_Answer):
+        def json(self):
+            return {"message": {"content": "1\tתשובה"}}
+    monkeypatch.setattr(model_protocol, "route_post", lambda path, payload, *a: (sent.append(payload), Ok())[1])
+    eng = translators.Ollama("m")
+    eng.translate(["first try"], "en", "he")
+    eng.translate(["second try"], "en", "he", ["repeats"])
+    eng.translate(["told of tags"], "en", "he", ["marks"])
+    assert [p["options"].get("repeat_penalty") for p in sent] == [None, 1.15, None]
+
+
 def test_a_second_try_is_kept_at_once_and_never_answered_with_the_first(tmp_path):
     from assistant.features.translate.translators import Cached
 

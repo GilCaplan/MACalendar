@@ -150,7 +150,20 @@ _NOTE = {
 }
 
 
-PROMPT_VERSION = 5          # raise it whenever `_ask_one`'s wording changes (5: the document's brief)
+#: what a retry of a looping answer adds: at temperature 0 the same question
+#: loops the same way ("the world will little note" -> "ישיים ישיים ..." twice,
+#: then the English kept); a mild penalty on repeats lets it finish. A raised
+#: temperature or a presence penalty looped all the same.
+UNSTUCK = {"repeat_penalty": 1.15}
+
+
+def _unstick(notes) -> dict:
+    """The extra options for a retry whose complaint was a loop or no answer."""
+    said = {k for n in notes or () for k in (n or "").split(",")}
+    return UNSTUCK if said & {"repeats", "empty"} else {}
+
+
+PROMPT_VERSION = 6          # raise it whenever `_ask_one`'s wording changes (5: the document's brief; 6: a retry unsticks)
 
 
 def name_rule(names: str, t: str) -> str:
@@ -234,7 +247,7 @@ class Ollama:
                    # every layer on a GPU: left alone, ollama parked a 24B model on
                    # one card with 1 GB on the CPU while the other card sat free
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
-                               **model_protocol.seed_options()}}
+                               **_unstick(notes), **model_protocol.seed_options()}}
         try:
             r = post_with_retries(payload, 600, self.url)
         except Stuck:
@@ -273,7 +286,7 @@ class Ollama:
                    "messages": [{"role": "system", "content": " ".join(rules)},
                                 {"role": "user", "content": user}],
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
-                               **model_protocol.seed_options()}}
+                               **_unstick([note]), **model_protocol.seed_options()}}
         try:
             r = post_with_retries(payload, 600, self.url)
         except Stuck:
