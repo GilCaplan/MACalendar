@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,7 +12,8 @@ struct TranslateView: View {
 
     enum Mode: String, CaseIterable { case document = "Document", text = "Text" }
     static let outputs: [(label: String, value: String)] = [
-        ("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt")]
+        ("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt"),
+        ("Picture (PNG)", "png"), ("Picture (JPEG)", "jpg")]
 
     @State private var mode: Mode = .document
     @State private var direction = 0
@@ -23,6 +25,7 @@ struct TranslateView: View {
     @State private var jobs: [TranslateJob] = []
     @State private var message = ""
     @State private var picking = false
+    @State private var photo: PhotosPickerItem?                     // a picture from the photo library
     @State private var sending = false
     @State private var input = ""
     @State private var translated = ""
@@ -52,7 +55,7 @@ struct TranslateView: View {
             .task { await poll() }
             .task { await followText() }
             .fileImporter(isPresented: $picking,
-                          allowedContentTypes: [.pdf, .plainText, .data],
+                          allowedContentTypes: [.pdf, .image, .plainText, .data],
                           allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first {
                     Task { await send(url) }
@@ -185,7 +188,18 @@ struct TranslateView: View {
             }
             .accentProminent()
             .disabled(sending)
-            Text("PDF, Word, PowerPoint, Excel or text. The translation keeps the layout.")
+            PhotosPicker(selection: $photo, matching: .images) {
+                Label("Choose a photo", systemImage: "photo.badge.plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(sending)
+            .onChange(of: photo) { item in
+                guard let item else { return }
+                photo = nil
+                Task { await send(item) }
+            }
+            Text("PDF, Word, PowerPoint, Excel, text or a picture. The translation keeps the layout.")
                 .font(.caption).foregroundStyle(.secondary)
             List(jobs) { job in
                 NavigationLink {
@@ -223,16 +237,37 @@ struct TranslateView: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: url)
-            let d = chosen
-            _ = try await api.startTranslation(filename: url.lastPathComponent, data: data,
-                                               src: d.src, tgt: d.tgt, out: Self.outputs[output].value,
-                                               look: look)
-            message = ""
-            await refresh()
+            try await send(Data(contentsOf: url), named: url.lastPathComponent)
         } catch {
             message = "Couldn't send it: \(translateMessage(error))"
         }
+    }
+
+    /// A picture from the photo library, as it was shot (often HEIC: the Mac reads it).
+    private func send(_ item: PhotosPickerItem) async {
+        sending = true
+        let assertion = BackgroundAssertion()
+        assertion.begin("translate-upload")
+        defer { sending = false; assertion.end() }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                message = "Couldn't read that photo."
+                return
+            }
+            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+            try await send(data, named: "Photo \(Date().formatted(.dateTime.day().month().hour().minute())).\(ext)")
+        } catch {
+            message = "Couldn't send it: \(translateMessage(error))"
+        }
+    }
+
+    private func send(_ data: Data, named filename: String) async throws {
+        let d = chosen
+        _ = try await api.startTranslation(filename: filename, data: data,
+                                           src: d.src, tgt: d.tgt, out: Self.outputs[output].value,
+                                           look: look)
+        message = ""
+        await refresh()
     }
 
     private func refresh() async {

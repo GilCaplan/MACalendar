@@ -38,8 +38,11 @@ OPENDOC = {
 
 def detect_format(data: bytes) -> str:
     """'pdf' | 'docx' | 'pptx' | 'xlsx' | 'odt' | 'odp' | 'ods' | 'doc' | 'rtf'
-    | 'html' | 'srt' | 'txt' | 'unknown'."""
+    | 'html' | 'srt' | 'txt' | a picture ('png', 'jpg', 'heic', ...) | 'unknown'."""
+    from assistant.features.translate.formats.image import detect as picture
     head = data[:8]
+    if pic := picture(data):
+        return pic
     if head.startswith(b"%PDF"):
         return "pdf"
     if head.startswith(b"PK"):

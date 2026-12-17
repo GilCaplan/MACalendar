@@ -15,6 +15,7 @@ from __future__ import annotations
 import pathlib
 import re
 
+from assistant.features.translate.formats.image import IMAGES
 from assistant.features.translate.jobs import EXT, LEGACY, JobError, JobStore, convert, put
 
 MAX_PARTS = 40
@@ -140,6 +141,8 @@ def assemble(store: JobStore, jid: str, soffice: str) -> tuple[bytes, str]:
     ps = parts(job)
     if whole(job):
         data, fmt = part_path(store, jid, ps[0]).read_bytes(), ps[0]["fmt"]
+        if fmt in IMAGES:                       # read as a scanned page
+            data, fmt = convert(data, fmt, "pdf", soffice), "pdf"
         if fmt in LEGACY:
             data, fmt = convert(data, fmt, LEGACY[fmt], soffice), LEGACY[fmt]
         if fmt not in EXT:

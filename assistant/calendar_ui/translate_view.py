@@ -7,7 +7,7 @@ tab, or the whole window, closed. Every request runs off the UI
 thread; the answer comes back through a signal.
 
     [ Document | Text ]   direction: Auto / English → Hebrew / Hebrew → English
-                          output:    Same format / PDF / Word / Text
+                          output:    Same format / PDF / Word / Text / Picture (PNG, JPEG)
                           look:      Fonts (a menu, one section per language offered,
                                      the translation's first), text size, signatures
     Document: drop files or Choose…: they make a project, shown page by page
@@ -68,9 +68,11 @@ from assistant.features.translate.jobs import LEGACY, allowed_outputs
 
 SAID_FOR = 9000                # how long a message stays before the usual line comes back, in ms
 LEFT_ALONE = "Leave it to the translator"
-OUTPUTS = [("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt")]
+OUTPUTS = [("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt"),
+           ("Picture (PNG)", "png"), ("Picture (JPEG)", "jpg")]
 STATUS = {"draft": "not translated yet", "queued": "waiting", "running": "translating", "done": "done", "failed": "failed"}
-FILTER = "Documents (*.pdf *.docx *.pptx *.xlsx *.txt *.doc *.odt *.rtf *.odp *.ods);;All files (*)"
+FILTER = ("Documents and pictures (*.pdf *.docx *.pptx *.xlsx *.txt *.doc *.odt *.rtf *.odp *.ods"
+          " *.png *.jpg *.jpeg *.heic *.heif *.webp *.tif *.tiff *.bmp *.gif);;All files (*)")
 
 
 class TranslateClient:
@@ -270,7 +272,7 @@ class DropZone(QFrame):
         lay.setSpacing(8)
         self.title = QLabel("Drop documents here")
         self.title.setObjectName("translateDropTitle")
-        self.hint = QLabel("PDF, Word, PowerPoint, Excel or text. The layout is kept.")
+        self.hint = QLabel("PDF, Word, PowerPoint, Excel, text or a picture. The layout is kept.")
         self.hint.setObjectName("translateMuted")
         self.hint.setWordWrap(True)
         for w in (self.title, self.hint):
@@ -299,7 +301,9 @@ class DropZone(QFrame):
 
 
 FORMAT_NAME = {"docx": "Word", "pptx": "PowerPoint", "xlsx": "Excel", "pdf": "PDF", "txt": "Text",
-               "doc": "Word", "odt": "Writer", "rtf": "RTF", "odp": "Impress", "ods": "Calc"}
+               "doc": "Word", "odt": "Writer", "rtf": "RTF", "odp": "Impress", "ods": "Calc",
+               "png": "PNG picture", "jpg": "JPEG picture", "heic": "Photo", "webp": "WebP picture",
+               "tiff": "TIFF picture", "bmp": "BMP picture", "gif": "GIF picture"}
 
 
 def when(stamp: float) -> str:

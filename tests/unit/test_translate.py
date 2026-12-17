@@ -171,6 +171,18 @@ def test_the_output_choice_is_checked_before_translating(client):
     assert _upload(client, b"hello there", "x.txt", out="docx").status_code == 202
 
 
+def test_a_picture_goes_in_and_can_come_back_as_a_picture(client):
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 20), "white").save(buf, "PNG")
+    r = _upload(client, buf.getvalue(), "photo.png", out="docx")
+    assert r.status_code == 400 and "PNG picture" in r.json["error"]          # a page is not a Word file
+    r = _upload(client, buf.getvalue(), "photo.png", out="jpg")
+    assert r.status_code == 202, r.json
+    assert client.get(f"/translate/jobs/{r.json['id']}").json["job"]["fmt"] == "png"
+    assert _upload(client, b"hello there", "x.txt", out="png").status_code == 202
+
+
 def test_pasted_text_is_text_whatever_it_starts_with(client):
     """QA C17: text starting %PDF, <html or PK, or with a control byte, gave 500."""
     for t in ("%PDF is a format", "<html> tags are fine", "PK is my initials",
@@ -259,7 +271,7 @@ def test_the_usual_choices_are_kept_on_the_main_computer_for_every_screen(client
     # a new document with no look given starts from the usual one
     jid = _upload(client, b"hello there", "x.txt", start="0").json["id"]
     assert client.get(f"/translate/jobs/{jid}").json["job"]["style"]["fonts"] == {"he": "frank"}
-    for bad in ({"fonts": {"he": "comic"}}, {"out": "png"}, {"src": "en", "tgt": "en"}, {"names": "latin"}):
+    for bad in ({"fonts": {"he": "comic"}}, {"out": "gif"}, {"src": "en", "tgt": "en"}, {"names": "latin"}):
         assert client.put("/translate/usual", json=bad).status_code == 400, bad
     assert client.get("/translate/usual").json["out"] == "pdf"
 
