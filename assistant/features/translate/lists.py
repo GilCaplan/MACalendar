@@ -37,7 +37,11 @@ def split_leader(text: str) -> tuple[str, str]:
     failed; the leader goes back on, as it was, after the words are translated."""
     from assistant.features.translate import markup
     m = LEADER.search(text)
-    if not m or not m.start() or len(markup.plain(m.group("after")).strip()) > 12:
+    after = markup.plain(m.group("after")) if m else ""
+    # what follows is a line's label or amount ("2a", "4(c)", "$"), never words:
+    # "area: ____ מ"ר" would have kept its unit untranslated
+    if not m or not m.start() or len(after.strip()) > 12 \
+            or re.search(r"[^\W\d_]", re.sub(r"\d+[^\W\d_]?|\([^\W\d_]\)", "", after)):
         return text, ""
     head = text[:m.start()]
     opened = re.findall(r"<(\d+)>", head)

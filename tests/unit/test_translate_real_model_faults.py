@@ -40,6 +40,8 @@ def test_a_dot_leader_is_not_the_models_to_see():
     assert split_leader("enter that value on line 2a . . . . . . . . <2>2a</2> $") == (
         "enter that value on line 2a", " . . . . . . . . <2>2a</2> $")
     assert split_leader("Total..........4") == ("Total", "..........4")
+    assert split_leader("Enter it here . . . . . . 4(c) $")[1] == " . . . . . . 4(c) $"
+    assert split_leader("Area: __________ sq m") == ("Area: __________ sq m", "")      # a unit: words
     assert split_leader("He paused. . . and went on") == ("He paused. . . and went on", "")  # an ellipsis
     assert split_leader("<1>Enter . . . . . 1</1>")[1] == ""          # a mark runs into the leader
     assert split_leader(". . . . . . 3")[1] == ""                       # nothing before it to translate
