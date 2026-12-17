@@ -1646,6 +1646,14 @@ class PdfDoc:
                 # the original's line spacing, in lines of its own type; looser than
                 # 1.6 is a form's ruled lines, and those are kept as they are
                 "lead": max(1.08, bk.pitch / bk.size) if len(bk.lines) > 1 else 1.2}
+        # no word cut in two: a label's box narrower than its longest word set
+        # "Superviso" over "r in Chief"; the type gets smaller first (to 70%)
+        words = markup.plain(marked).split()
+        if words:
+            over.set_font(f"T{font}", bk.style, size)
+            longest = max(over.get_string_width(w) for w in words)
+            if longest > plan["width"] - 1:
+                plan["want"] = plan["size"] = size = size * max(0.7, (plan["width"] - 1) / longest)
         if len(bk.lines) == 1:                  # a heading a little too long stays one line
             for k in (1.0, 0.95, 0.9, 0.85):
                 if self._tall(over, plan, size * k) <= size * k * 1.25:

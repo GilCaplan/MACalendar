@@ -211,6 +211,36 @@ def test_a_flipped_paragraph_keeps_the_margin_it_kept_on_the_other_side():
 
 
 @needs_fonts
+def test_a_word_longer_than_its_label_is_set_smaller_not_cut_in_two():
+    """A signature's title, two short Hebrew words in a box hemmed in by the
+    signature, came out "Superviso" over "r in Chief"."""
+    import pypdfium2 as pdfium
+
+    from assistant.features.translate.formats.pdf import read_chars
+
+    class Title:
+        name = "title"
+
+        def translate(self, batch, src, tgt, notes=None):
+            return ["Supervisor in Chief" if "בכיר" in s else "Desk" for s in batch]
+
+    def draw(p):
+        p.set_text_shaping(True, direction="rtl")
+        p.set_xy(300, 90)
+        p.cell(40, 14, "רכז בכיר", align="R")
+        p.rect(250, 80, 45, 40, style="F")                 # the signature, right beside it
+        p.set_xy(100, 300)
+        p.cell(300, 14, "חתימה וחותמת של הקצין האחראי על המסמך הזה", align="R")
+    out = translate_document(_pdf(draw), Title(), src="he", tgt="en").data
+    rows: dict[int, list] = {}
+    for c in read_chars(pdfium.PdfDocument(out)[0]):
+        if c and c.c.strip() and c.box[0] > 296 and c.box[1] > 150:
+            rows.setdefault(round(c.y), []).append(c)
+    lines = ["".join(c.c for c in sorted(r, key=lambda c: c.box[0])) for _, r in sorted(rows.items(), reverse=True)]
+    assert lines[0] == "Supervisor", lines
+
+
+@needs_fonts
 def test_a_shadowed_heading_is_read_once_in_its_dark_colour():
     def draw(p):
         p.set_text_color(190, 190, 190)
