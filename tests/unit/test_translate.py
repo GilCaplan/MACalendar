@@ -583,3 +583,16 @@ def test_a_translation_waits_while_the_pause_file_is_there(tmp_path, monkeypatch
     t.join(2)
     assert not t.is_alive() and ended == ["deleted"]
     jobs.hold(store, jid, SimpleNamespace(translate=SimpleNamespace(pause_file="")))   # off: never waits
+
+
+def test_the_phone_bar_names_the_step_running():
+    """"Translating…" said nothing while one step ran for minutes (Gil,
+    2026-12-17): the phone reads the job's steps and says which one runs,
+    and during the translation itself how many passages are done."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS/Features/Translate"
+    api = (root / "TranslateAPI.swift").read_text()
+    view = (root / "TranslateView.swift").read_text()
+    assert "let steps: [TranslateStep]?" in api            # optional: an older saved answer still decodes
+    assert 'steps?.first(where: { $0.state == "running" })' in api
+    assert '"Translating – \\(job.stage)"' in view
