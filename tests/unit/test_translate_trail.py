@@ -118,8 +118,8 @@ class _Cfg:
 
 
 class _Answer:
-    def __init__(self, code=200):
-        self.status_code = code
+    def __init__(self, code=200, text=""):
+        self.status_code, self.text = code, text
 
     def raise_for_status(self):
         import requests
@@ -154,6 +154,23 @@ def test_a_model_call_that_does_not_get_through_is_asked_again(monkeypatch):
     with pytest.raises(requests.HTTPError):                     # every wait spent: it goes up
         translators.post_with_retries({}, 1, None, waits=(0, 0))
     assert len(seen) == 3
+
+
+def test_a_model_stuck_repeating_itself_costs_one_item_not_the_document(monkeypatch):
+    """ollama aborts a looping answer with a 500 ("token repeat limit reached").
+    At temperature 0 the same question loops the same way: retried three times
+    as a server fault, it failed a whole tax form. Now that item has no answer
+    and the checks deal with it."""
+    from assistant import model_protocol
+    from assistant.features.translate import translators
+    seen = []
+    stuck = _Answer(500, '{"error":"prediction aborted, token repeat limit reached"}')
+    monkeypatch.setattr(model_protocol, "route_post", lambda *a: (seen.append(1), stuck)[1])
+    eng = translators.Ollama("m")
+    assert eng.translate(["a stuck one"], "en", "he") == [""] and len(seen) == 1
+    assert eng.ask("what is it?") == ""
+    eng.per_item = False
+    assert eng.translate(["one", "two"], "en", "he") == ["", ""]
 
 
 def test_a_second_try_is_kept_at_once_and_never_answered_with_the_first(tmp_path):

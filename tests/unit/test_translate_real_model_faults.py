@@ -9,7 +9,7 @@ import pytest
 
 from assistant.features.translate import checks, markup
 from assistant.features.translate.chain import translate_document
-from assistant.features.translate.lists import split_letter
+from assistant.features.translate.lists import split_leader, split_letter
 from assistant.features.translate.translators import Cached, Ollama, Pseudo
 
 fpdf = pytest.importorskip("fpdf")
@@ -32,6 +32,30 @@ def test_list_letters_are_mapped_by_table_not_by_the_model():
     assert split_letter("(ב) רופא שירות המדינה", "en") == ("(b) ", "רופא שירות המדינה")
     assert split_letter("c) third point", "he") == ("ג) ", "third point")
     assert split_letter("(i) roman one", "he") == ("", "(i) roman one")
+
+
+def test_a_dot_leader_is_not_the_models_to_see():
+    """A tax form's item ran thirty dots out to its line number; the model
+    repeated them until the server gave up, and the document failed."""
+    assert split_leader("enter that value on line 2a . . . . . . . . <2>2a</2> $") == (
+        "enter that value on line 2a", " . . . . . . . . <2>2a</2> $")
+    assert split_leader("Total..........4") == ("Total", "..........4")
+    assert split_leader("He paused. . . and went on") == ("He paused. . . and went on", "")  # an ellipsis
+    assert split_leader("<1>Enter . . . . . 1</1>")[1] == ""          # a mark runs into the leader
+    assert split_leader(". . . . . . 3")[1] == ""                       # nothing before it to translate
+    assert split_leader("Name ______ and the rest of a long sentence")[1] == ""   # words after: a blank
+
+
+def test_the_leader_goes_back_on_as_it_was():
+    seen = []
+
+    class Rec(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            seen.extend(batch)
+            return super().translate(batch, src, tgt, notes)
+    out = translate_document(b"Enter the amount on line 3 . . . . . . . . . . 3\n", Rec(), src="en", tgt="he")
+    assert seen == ["Enter the amount on line 3"]
+    assert out.data.decode().rstrip().endswith(" . . . . . . . . . . 3")
     sent = []
 
     class Rec(Pseudo):

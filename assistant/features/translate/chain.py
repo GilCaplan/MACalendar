@@ -19,7 +19,7 @@ from assistant.features.translate.detect import detect_format
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
 from assistant.features.translate.languages import dates
-from assistant.features.translate.lists import split_letter
+from assistant.features.translate.lists import split_leader, split_letter
 from assistant.features.translate.style import ORIGINAL, Style
 from assistant.features.translate.terms.lists import Lists
 from assistant.features.translate.terms.settle import Terms, settle
@@ -137,6 +137,10 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     # letter is mapped by table; the rest goes without it.
     asked = {s: languages.get(src).prepare(s) for s in todo}
     letter = {s: split_letter(asked[s], tgt) for s in todo}
+    leader = {}                                        # a form line's dot leader, put back after
+    for s in todo:
+        core, leader[s] = split_leader(letter[s][1])
+        letter[s] = (letter[s][0], core)
     if hasattr(translator, "use_names"):          # before any answer is looked up: it is in the key
         translator.use_names(style.names)
     if hasattr(translator, "use_document"):
@@ -189,7 +193,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             ans[s] = dates.settle(raw, languages.get(src), languages.get(tgt))
             if ans[s] != raw:
                 said[s] = markup.plain(raw)
-        return [letter[s][0] + ans[s] if ans.get(s) else (letter[s][0] if not letter[s][1] else "")
+        return [letter[s][0] + ans[s] + leader[s] if ans.get(s) else (letter[s][0] if not letter[s][1] else "")
                 for s in chunk]
 
     said: dict[str, str] = {}                        # what the model wrote, where code then fixed a date or sum
@@ -288,8 +292,10 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     if hasattr(translator, "put"):
         for s in todo:
             lead, core = letter[s]
-            if core:                                   # cached as it was asked: without its letter
-                translator.put(core, src, tgt, done[s][len(lead):] if done[s].startswith(lead) else done[s])
+            if core:                                   # cached as it was asked: without its letter or leader
+                kept = done[s][len(lead):] if done[s].startswith(lead) else done[s]
+                tail = leader[s]
+                translator.put(core, src, tgt, kept[:-len(tail)] if tail and kept.endswith(tail) else kept)
     return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes,
                   pairs=[(s, done[s]) for s in unique], ordered=[done[s] for s in segs],
                   terms=terms.dump(), steps=log.dump(), trails=[trail.get(s, {}) for s in unique])
