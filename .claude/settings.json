@@ -1,4 +1,8 @@
 {
+   "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "permissions": {
     "allow": [
       "Bash(awk '{print $2, $11, $12, $13, $14}')",
