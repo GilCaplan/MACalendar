@@ -70,6 +70,9 @@ def parse(answer: str, text: str, src: str, tgt: str, known: set[str] = frozense
         if not m or len(out.terms) >= MOST:
             continue
         k, v = m.group(1).strip(" \"'«»“”<>"), m.group(2).strip(" \"'«»“”<>")
+        # a translation, not a gloss: "Final for now (provisional)" went into
+        # the text with its brackets
+        v = re.sub(r"\s*[(\[][^)\]]*[)\]]", "", v).strip(" \"'«»“”<>")
         if k and v and k != v and k not in out.terms and k not in known and _has(text, k) \
                 and languages.surely(k, src, (src, tgt)) and not languages.surely(v, src, (src, tgt)):
             out.terms[k] = v[:80]

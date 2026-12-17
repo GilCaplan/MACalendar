@@ -62,3 +62,8 @@ def test_one_long_passage_is_cut_not_skipped():
     got = brief.make(["ניקוד " * 3000], "he", "en", ask)
     assert len(asked) == 1 and len(asked[0]) < brief.SAMPLE + 2000
     assert got.subject == "league"
+
+
+def test_a_term_is_a_translation_not_a_gloss():
+    got = brief.parse("SUBJECT: league\nTERM: מחזור = round (of matches)", DOC, "he", "en")
+    assert got.terms == {"מחזור": "round"}
