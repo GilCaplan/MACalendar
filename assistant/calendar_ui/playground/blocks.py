@@ -14,10 +14,11 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from PyQt6.QtCore import QPoint, QRect, QSize, Qt
+from PyQt6.QtCore import QDate, QPoint, QRect, QSize, Qt, QTime
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDateEdit,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -27,6 +28,7 @@ from PyQt6.QtWidgets import (
     QLayout,
     QLineEdit,
     QPushButton,
+    QTimeEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -199,6 +201,72 @@ CLASSIC_COLOURS = {"blue": "#1a6fc4", "green": "#2e7d32", "orange": "#ef6c00", "
                    "brown": "#6d4c41", "grey": "#616161"}
 
 
+class WhenInput(QWidget):
+    """A day, a time or both, picked rather than typed (Gil, 2026-12-17: the
+    typed "2026-12-17 14:05" looked ugly; the phone shows the system's pills).
+    The day shows "Dec 17, 2026" with a calendar pop-up, the time "14:05".
+    `value()` is still the text the server reads ("yyyy-MM-dd", "HH:mm" or
+    "yyyy-MM-dd HH:mm"); empty stays empty, the server's own default, until
+    Set is clicked."""
+
+    def __init__(self, kind: str, parent=None):
+        super().__init__(parent)
+        self.kind = kind
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.set_btn = QPushButton("Set")
+        self.set_btn.setObjectName("pg_when_set")
+        self.set_btn.clicked.connect(self._now)
+        self.day = QDateEdit()
+        self.day.setObjectName("pg_when_day")
+        self.day.setCalendarPopup(True)
+        self.day.setDisplayFormat("MMM d, yyyy")
+        self.time = QTimeEdit()
+        self.time.setObjectName("pg_when_time")
+        self.time.setDisplayFormat("HH:mm")
+        self.clear_btn = QPushButton("\u2715")
+        self.clear_btn.setObjectName("pg_when_clear")
+        self.clear_btn.setToolTip("Clear")
+        self.clear_btn.clicked.connect(lambda: self._show(False))
+        for w in (self.set_btn, self.day, self.time, self.clear_btn):
+            row.addWidget(w)
+        row.addStretch(1)
+        self._show(False)
+
+    def _now(self) -> None:
+        """Set: start from now."""
+        from PyQt6.QtCore import QDateTime
+        now = QDateTime.currentDateTime()
+        self.day.setDate(now.date())
+        self.time.setTime(QTime(now.time().hour(), now.time().minute()))
+        self._show(True)
+
+    def _show(self, on: bool) -> None:
+        self.on = on
+        self.set_btn.setVisible(not on)
+        self.day.setVisible(on and self.kind in ("date", "datetime"))
+        self.time.setVisible(on and self.kind in ("time", "datetime"))
+        self.clear_btn.setVisible(on)
+
+    def value(self) -> str:
+        if not self.on:
+            return ""
+        d, t = self.day.date().toString("yyyy-MM-dd"), self.time.time().toString("HH:mm")
+        return d if self.kind == "date" else t if self.kind == "time" else f"{d} {t}"
+
+    def set_value(self, v) -> None:
+        text = str(v or "").strip().replace("T", " ")
+        day = QDate.fromString(text[:10], "yyyy-MM-dd")
+        clock = QTime.fromString(text[-5:] if self.kind != "date" else "", "HH:mm")
+        ok = (day.isValid() or self.kind == "time") and (clock.isValid() or self.kind == "date")
+        if ok:
+            if day.isValid():
+                self.day.setDate(day)
+            if clock.isValid():
+                self.time.setTime(clock)
+        self._show(ok)
+
+
 class ColourInput(QWidget):
     """A colour: a row of classic swatches, and Custom... for any shade. Its
     value is #rrggbb ("" when none is chosen)."""
@@ -355,6 +423,8 @@ def field_input(f: dict) -> QWidget:
         return box
     if t == "colour":
         return ColourInput(f.get("presets") or None)
+    if t in ("date", "time", "datetime"):
+        return WhenInput(t)
     if t == "bool":
         return QCheckBox()
     if t == "choice":
@@ -394,7 +464,7 @@ def field_input(f: dict) -> QWidget:
 def input_value(w: QWidget):
     if isinstance(w, (ChipsInput, DueInput)):
         return w.value()
-    if isinstance(w, ColourInput):
+    if isinstance(w, (ColourInput, WhenInput)):
         return w.value()
     if isinstance(w, QCheckBox):
         return w.isChecked()
@@ -406,7 +476,7 @@ def input_value(w: QWidget):
 def set_input(w: QWidget, value) -> None:
     if isinstance(w, (ChipsInput, DueInput)):
         w.set_value(value)
-    elif isinstance(w, ColourInput):
+    elif isinstance(w, (ColourInput, WhenInput)):
         w.set_value(value)
     elif isinstance(w, QCheckBox):
         w.setChecked(bool(value))

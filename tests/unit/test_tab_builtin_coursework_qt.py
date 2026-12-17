@@ -9,11 +9,12 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtCore import QDate, Qt  # noqa: E402
 from PyQt6.QtGui import QAction  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QComboBox, QLabel, QLineEdit, QPushButton  # noqa: E402
 
+from assistant.calendar_ui.playground import blocks  # noqa: E402
 from assistant.calendar_ui.playground.panel import TabPanel  # noqa: E402
 from assistant.playground.client import TabClient  # noqa: E402
 
@@ -60,7 +61,10 @@ def test_add_a_course_then_an_assignment_to_it(qapp, fresh_calendar):
     assert [pick.itemText(i) for i in range(pick.count())] == ["", "Algebra"]
     pick.setCurrentIndex(1)
     QTest.keyClicks(live(p, QLineEdit, "pg_input_title")[0], "Sheet 1")
-    QTest.keyClicks(live(p, QLineEdit, "pg_input_due_date")[0], "2030-05-01")
+    due = live(p, blocks.WhenInput, "pg_input_due_date")[0]       # a picker, not typed (2026-12-17)
+    assert due.value() == "" and not due.day.isVisible()
+    QTest.mouseClick(due.set_btn, Qt.MouseButton.LeftButton)
+    due.day.setDate(QDate(2030, 5, 1))
     QTest.mouseClick(live(p, QPushButton, "pg_submit")[0], Qt.MouseButton.LeftButton)
     got = api.get("/assignments").get_json()
     assert [(a["title"], a["due_date"]) for a in got] == [("Sheet 1", "2030-05-01")]
