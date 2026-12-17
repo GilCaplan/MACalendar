@@ -644,7 +644,7 @@ def _detail(db, source: str, item_id, name: str) -> dict:
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "timers":
         sessions = db.get_timer_sessions(item_id)
-        rows = [{"id": x["id"], "start": _clock(x.get("start_time")), "end": _clock(x.get("end_time")) or "running",
+        rows = [{"id": x["id"], "start": _when(x.get("start_time")), "end": _ended(x) or "running",
                  "minutes": _minutes(x.get("start_time"), x.get("end_time")) if x.get("end_time") else None,
                  "notes": str(x.get("notes") or ""),
                  "settings": {"start_time": _clock(x.get("start_time")), "end_time": _clock(x.get("end_time")),
@@ -653,7 +653,7 @@ def _detail(db, source: str, item_id, name: str) -> dict:
         from assistant.db import counter_press_amount
         counter = next((c for c in db.get_counters(include_archived=True) if c["id"] == item_id), None)
         price = float((counter or {}).get("price_per_unit") or 0)
-        rows = [{"id": x["id"], "when": _clock(x.get("pressed_at")), "delta": x.get("delta"),
+        rows = [{"id": x["id"], "when": _when(x.get("pressed_at")), "delta": x.get("delta"),
                  "label": str(x.get("label") or ""), "amount": counter_press_amount(x, price),
                  "settings": {"pressed_at": _clock(x.get("pressed_at")), "delta": x.get("delta"),
                               "label": str(x.get("label") or "")}}
@@ -666,7 +666,7 @@ def _detail(db, source: str, item_id, name: str) -> dict:
         return {"label": label, "rows": rows[:500], "currency": "", **_row_meta(source, name),
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     elif name == "payouts":
-        rows = [{"id": x["id"], "at": _clock(x.get("payout_at")), "amount": x.get("amount"),
+        rows = [{"id": x["id"], "at": _when(x.get("payout_at")), "amount": x.get("amount"),
                  "note": str(x.get("note") or ""),
                  "settings": {"payout_at": _clock(x.get("payout_at")), "amount": x.get("amount"),
                               "note": str(x.get("note") or "")}} for x in db.get_counter_payouts(item_id)]
@@ -677,6 +677,8 @@ def _detail(db, source: str, item_id, name: str) -> dict:
         price = float((counter or {}).get("price_per_unit") or 0)
         rows = press_groups.group(db.get_counter_presses(item_id), name, _week_starts(),
                                   amount_of=lambda p: counter_press_amount(p, price))
+        for r in rows:                       # one span in words, not two ISO dates
+            r["period"] = _period(r["start"], r["end"], name)
     currency = next((str(x.get("currency") or "") for x in
                      (db.get_timers(include_archived=True) if source == "timers"
                       else db.get_counters(include_archived=True)) if x["id"] == item_id), "")
@@ -712,6 +714,62 @@ def _clock(iso) -> str:
     if t.tzinfo is not None:
         t = t.astimezone()
     return t.strftime("%Y-%m-%d %H:%M")
+
+
+def _ended(session: dict) -> str:
+    """When a session ended: the time alone when it ended the day it started."""
+    end, start = session.get("end_time"), session.get("start_time")
+    if not end:
+        return ""
+    full = _when(end)
+    same = _when(start).split(", ")[0] == full.split(", ")[0]
+    return full.split(", ")[-1] if same else full
+
+
+def _day_words(d: datetime.date, today: datetime.date) -> str:
+    """A day as people say it: Today, Yesterday, Tomorrow, a weekday within the
+    last week, else "Mon 14 Dec" (the year only when it is not this one)."""
+    left = (d - today).days
+    if left in (-1, 0, 1):
+        return {-1: "Yesterday", 0: "Today", 1: "Tomorrow"}[left]
+    if -7 < left < 0:
+        return d.strftime("%A")
+    return f"{d:%a} {d.day} {d:%b}" + ("" if d.year == today.year else f" {d.year}")
+
+
+def _when(iso, today: datetime.date | None = None) -> str:
+    """A stored instant as a list row shows it: "Today, 14:05", "Mon 14 Dec,
+    08:00". Rows read "2026-12-17 14:05" (Gil, 2026-12-17: "looks ugly");
+    the Edit form keeps `_clock`'s spelling, which is what it types."""
+    if not iso:
+        return ""
+    try:
+        t = datetime.datetime.fromisoformat(str(iso))
+    except ValueError:
+        return str(iso)[:16].replace("T", " ")
+    if t.tzinfo is not None:
+        t = t.astimezone()
+    return f"{_day_words(t.date(), today or datetime.date.today())}, {t:%H:%M}"
+
+
+def _period(start: str, end: str, by: str, today: datetime.date | None = None) -> str:
+    """A history row's span in words: a day as `_day_words`, a week "14 – 20 Dec"
+    (or "28 Dec – 3 Jan"), a month "December" (the year when not this one)."""
+    today = today or datetime.date.today()
+    try:
+        a, b = datetime.date.fromisoformat(start), datetime.date.fromisoformat(end)
+    except ValueError:
+        return f"{start} – {end}" if end and end != start else start
+    year = "" if b.year == today.year else f" {b.year}"
+    if by == "day":
+        return _day_words(a, today)
+    if by == "month":
+        return f"{a:%B}{year}"
+    if a <= today <= b:
+        return "This week"
+    if a.month == b.month:
+        return f"{a.day} – {b.day} {b:%b}{year}"
+    return f"{a.day} {a:%b} – {b.day} {b:%b}{year}"
 
 
 def _week_starts() -> str:
