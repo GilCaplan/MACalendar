@@ -131,9 +131,11 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
         got = [c for c in db.get_counters(include_archived=archived) if bool(c.get("archived")) == archived]
         from assistant.db import open_presses
         # the presses a reset would discard: those no cash-out has paid
-        return [_item({**_counter_out(db, c), "presses": len(open_presses(db.get_counter_presses(c["id"])))},
-                      "counters")
-                for c in got[:limit]]
+        def card(c):
+            out = _counter_out(db, c)
+            return _item({**out, "presses": len(open_presses(db.get_counter_presses(c["id"]))),
+                          "paid_out": _plain_money(out["paid_out"], c.get("currency"))}, "counters")
+        return [card(c) for c in got[:limit]]
     if source == "timers":
         from assistant.features.timer.routes import _timer_out
         got = [t for t in db.get_timers(include_archived=archived) if bool(t.get("archived")) == archived]
@@ -305,6 +307,14 @@ def _account(source: str, limit: int) -> list[dict]:
                           "last_seen": datetime.datetime.fromtimestamp(seen).strftime("%Y-%m-%d %H:%M")
                           if seen else "never", "state": "Revoked" if d.get("revoked") else "Active"}, "devices"))
     return out[:limit]
+
+
+def _plain_money(amount, currency) -> str:
+    """Money with no who-pays words. "Paid out" is what has already changed
+    hands, so "you owe 207.50 ILS" there read as a debt still standing (Gil,
+    2026-12-17: remove it, on Paid out only). Sent as text, not as a money
+    value, because both renderers word every money value by direction."""
+    return f"{float(amount or 0):.2f} {currency or ''}".strip()
 
 
 def _item(full: dict, source: str) -> dict:

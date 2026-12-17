@@ -40,7 +40,7 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                     "end_time": ("time", "Ends"), "location": ("text", "Where")},
     "counters": {"title": ("text", "Title"), "count": ("count", "Count"),
                  "today_count": ("count", "Today"), "total_count": ("count", "All time"),
-                 "payout": ("money", "Payout"), "paid_out": ("money", "Paid out"), "presses": ("count", "Presses")},
+                 "payout": ("money", "Payout"), "paid_out": ("text", "Paid out"), "presses": ("count", "Presses")},
     "timers": {"title": ("text", "Title"), "today_seconds": ("duration", "Today"),
                "total_seconds": ("duration", "Total"), "earnings": ("money", "Earned"),
                "session_count": ("count", "Sessions")},
