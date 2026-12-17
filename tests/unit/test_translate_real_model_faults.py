@@ -308,6 +308,9 @@ def test_a_paragraph_wrapped_narrower_than_the_file_is_still_one_passage():
     assert doc.segments == [*letter.split("\n"), wide.strip(), speech, wide.strip()]
     assert TextDoc("\n".join(["Before the war", "the town was small", "and the roads were dirt"]).encode()
                    ).segments == ["Before the war", "the town was small", "and the roads were dirt"]
+    # nor does a table's row that opens in lower case
+    rows = "\n".join(["", "Program        Directory", "Google Test    lib/test", "pyyaml tests   lib/yaml"])
+    assert TextDoc((src + rows).encode()).segments[-2:] == ["Google Test    lib/test", "pyyaml tests   lib/yaml"]
     # in a wrapped file, an address, a name list and a centred heading stay lines
     rest = "\n".join(["", "Jane Doe, jane@example.org", "zlib/libz version 1.2", "", "    Ann Lee", "    Bo Ray",
                       "    Cy Dunn", "", "          Open Licence", "     http://example.org/licence/"])

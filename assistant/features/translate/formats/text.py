@@ -22,6 +22,11 @@ ITEM = re.compile(r"\s*([-*•+>|#]|\(?(?:\d{1,3}|[^\W\d_]|[ivxIVX]{1,4})[.)])\s
 LOWER = re.compile(r"([^\W\d_]+)[,;:.]?(?:\s|$)")
 
 
+#: a gap between a table's columns ("pyyaml tests        llvm/test/…"):
+#: such a row is a line of its own, however it opens
+COLUMN = re.compile(r"\S {3,}\S")
+
+
 def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
@@ -91,7 +96,8 @@ class TextDoc:
         # a line at the same indent opening on a lower-case word (not an
         # address: "http://", "name@") goes on the sentence above it
         word = LOWER.match(b.lstrip())
-        return bool(word and word.group(1).islower() and _indent(a) == _indent(b))
+        return bool(word and word.group(1).islower() and _indent(a) == _indent(b)
+                    and not COLUMN.search(a.strip()) and not COLUMN.search(b.strip()))
 
     def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
                 src: str | None = None) -> bytes:
