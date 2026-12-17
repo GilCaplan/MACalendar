@@ -30,7 +30,7 @@ import datetime
 
 from flask import Blueprint, jsonify, request
 
-from assistant.db import DIRECTIONS, counter_press_amount, open_presses
+from assistant.db import DIRECTIONS, counter_press_amount, local_day, open_presses
 from assistant.features.idempotency import idempotent_create
 
 blueprint = Blueprint("timer", __name__)
@@ -289,7 +289,7 @@ def _counter_out(db, c: dict) -> dict:
     out = dict(c)
     out["count"] = sum(int(p["delta"]) for p in in_cycle)
     out["total_count"] = sum(int(p["delta"]) for p in presses)
-    out["today_count"] = sum(int(p["delta"]) for p in presses if p["pressed_at"][:10] == today)
+    out["today_count"] = sum(int(p["delta"]) for p in presses if local_day(p["pressed_at"]) == today)
     out["cycle_started_at"] = cycle
     price = float(c.get("price_per_unit") or 0)
     out["payout"] = round(sum(counter_press_amount(p, price) for p in in_cycle), 2)
@@ -356,8 +356,18 @@ def counters_press(cid: int):
     amount = b.get("amount")
     if amount is not None and (isinstance(amount, bool) or not isinstance(amount, (int, float))):
         return jsonify({"error": "amount is a number", "code": 400}), 400
-    db.create_counter_press(cid, delta=int(b.get("delta") or 1), label=str(b.get("label") or ""),
-                            pressed_at=str(b.get("pressed_at") or "").strip() or None,
+    # no delta means one tap; a delta of 0 used to read as 1 (`0 or 1`), and
+    # anything not a whole number raised a 500
+    delta = b.get("delta", 1)
+    if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0:
+        return jsonify({"error": "delta is a whole number, not 0", "code": 400}), 400
+    pressed_at = None
+    if str(b.get("pressed_at") or "").strip():
+        pressed_at = _instant_or_none(str(b["pressed_at"]).strip())
+        if pressed_at is None:
+            return jsonify({"error": "pressed_at is an ISO date and time", "code": 400}), 400
+    db.create_counter_press(cid, delta=delta, label=str(b.get("label") or ""),
+                            pressed_at=pressed_at,
                             amount=abs(float(amount)) if amount is not None else None)
     return jsonify(_counter_out(db, next(x for x in db.get_counters(include_archived=True) if x["id"] == cid)))
 
@@ -424,8 +434,16 @@ def counters_cashout(cid: int):
     # owed up to then. Anything stamped later stays owed, on top of the new
     # cycle. Nothing owed means nothing written, so a second tap, or a replay
     # whose first reply was lost, is harmless: 200 instead of 201.
-    now = str(b.get("cashed_at") or "").strip() or datetime.datetime.now().astimezone().isoformat()
+    now = datetime.datetime.now().astimezone().isoformat()
+    if str(b.get("cashed_at") or "").strip():
+        # a stamp that is not one was stored as typed ("soon") and, compared
+        # as text, paid every press and became the next cycle's start
+        now = _instant_or_none(str(b["cashed_at"]).strip())
+        if now is None:
+            return jsonify({"error": "cashed_at is an ISO date and time", "code": 400}), 400
     amount = b.get("amount")
+    if amount is not None and (isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 0):
+        return jsonify({"error": "amount is a number, zero or more", "code": 400}), 400
     paid = db.cash_out_counter(cid, now, amount=float(amount) if amount is not None else None,
                                note=str(b.get("note") or ""))
     out = _counter_out(db, c)

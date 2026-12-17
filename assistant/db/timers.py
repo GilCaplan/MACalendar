@@ -39,6 +39,19 @@ def instant(iso: str) -> datetime.datetime:
     return dt.astimezone() if dt.tzinfo is None else dt
 
 
+def local_day(iso: str) -> str:
+    """The day, YYYY-MM-DD on THIS machine's calendar, that a stamp falls on.
+
+    The phone writes UTC (`…Z`), so its first ten characters name the wrong
+    day for a press made between local midnight and the UTC offset: a 00:30
+    press in Israel read as yesterday. Text that is not a stamp keeps its
+    first ten characters, as before."""
+    try:
+        return instant(str(iso)).astimezone().date().isoformat()
+    except ValueError:
+        return str(iso or "")[:10]
+
+
 def open_presses(presses: list[dict]) -> list[dict]:
     """The presses still owed: those no cash-out has paid (`payout_id` NULL).
 
@@ -360,13 +373,26 @@ class TimersMixin:
             return [dict(r) for r in rows]
 
     def update_counter_press(self, press_id: int, **kwargs) -> None:
-        """Update allowed fields on a counter press."""
+        """Update allowed fields on a counter press.
+
+        A new `delta` without an `amount` rescales the press's saved worth at
+        its own price per unit: a press stores what it is worth (2026-12-06),
+        so editing +1 to +3 used to leave it worth one unit and the payout
+        stopped matching the count."""
         allowed = {"delta", "label", "pressed_at", "amount"}
         fields = {k: v for k, v in kwargs.items() if k in allowed}
         if not fields:
             return
-        sets = ", ".join(f"{k} = ?" for k in fields)
         with self._conn() as conn:
+            if "delta" in fields and "amount" not in fields:
+                row = conn.execute(
+                    "SELECT p.delta, p.amount, c.price_per_unit FROM counter_presses p "
+                    "JOIN counters c ON c.id = p.counter_id WHERE p.id = ?", (press_id,)).fetchone()
+                if row is not None and row[1] is not None:
+                    old, new = abs(int(row[0] or 0)), abs(int(fields["delta"] or 0))
+                    each = abs(float(row[1])) / old if old else float(row[2] or 0)
+                    fields["amount"] = round(each * new, 2)
+            sets = ", ".join(f"{k} = ?" for k in fields)
             conn.execute(
                 f"UPDATE counter_presses SET {sets} WHERE id = ?",
                 (*fields.values(), press_id),
@@ -469,7 +495,14 @@ class TimersMixin:
             if not paid:
                 return None
             price = float(counter["price_per_unit"] or 0)
-            first = min(paid, key=lambda p: p["pressed_at"])["pressed_at"]
+            # the cycle starts where the last one ended (the previous cash-out),
+            # or when the counter was made: not at the first press after it
+            before = [r[0] for r in conn.execute(
+                "SELECT payout_at FROM counter_payouts WHERE counter_id = ?", (counter_id,))]
+            try:
+                first = max(before, key=instant) if before else counter["created_at"]
+            except ValueError:
+                first = max(before)
             row = {
                 "counter_id": counter_id,
                 "cycle_started_at": first,
