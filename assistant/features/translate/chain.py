@@ -13,8 +13,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from assistant.features.translate import brief, checks, languages, markup, signatures
-from assistant.features.translate.brief import Brief
+from assistant.features.translate import checks, languages, markup, signatures
 from assistant.features.translate.detect import detect_format
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
@@ -156,20 +155,9 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                            if found else "none found"))
     else:
         log.skip("terms", "not needed")
-    about = Brief()
-    if todo and getattr(translator, "ask", None) and src != tgt:
-        log.start("subject")
-        about = brief.make(plain, src, tgt, translator.ask, {t.short for t in terms.terms.values()})
-        if hasattr(translator, "use_context"):
-            translator.use_context(about.subject)
-        log.done("subject", about.said() or "not clear")
-    else:
-        log.skip("subject", "not needed")
-
     def told(item: str) -> str:
-        """What a passage is told: its abbreviations' meanings and the brief's terms."""
-        p = markup.plain(item)
-        return "; ".join(x for x in (terms.told(p), about.told(p)) if x)
+        """What a passage is told: the meanings of the abbreviations in it."""
+        return terms.told(markup.plain(item))
     if hasattr(translator, "use_terms"):
         translator.use_terms(told)
     for s in todo:

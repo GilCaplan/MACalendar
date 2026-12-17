@@ -163,7 +163,7 @@ def _unstick(notes) -> dict:
     return UNSTUCK if said & {"repeats", "empty"} else {}
 
 
-PROMPT_VERSION = 6          # raise it whenever `_ask_one`'s wording changes (5: the document's brief; 6: a retry unsticks)
+PROMPT_VERSION = 6          # raise it whenever `_ask_one`'s wording changes (6: a retry of a loop is asked differently)
 
 
 def name_rule(names: str, t: str) -> str:
@@ -295,14 +295,14 @@ class Ollama:
         text = re.sub(r"^(TEXT|Translation)\s*:\s*", "", text, flags=re.I)
         return " ".join(text.splitlines()).strip()
 
-    def ask(self, question: str, length: int = 120) -> str:
+    def ask(self, question: str) -> str:
         """One short question about the document (what is it about, which of
-        these meanings is it); `length` caps the answer, in tokens."""
+        these meanings is it)."""
         from assistant import model_protocol
         payload = {"model": self.model, "stream": False, "think": False, "keep_alive": "10m",
                    "messages": [{"role": "user", "content": question}],
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
-                               "num_predict": length, **model_protocol.seed_options()}}
+                               "num_predict": 120, **model_protocol.seed_options()}}
         try:
             r = post_with_retries(payload, 600, self.url)
         except Stuck:
@@ -349,15 +349,6 @@ class NMT:
                 for r in res]
 
 
-def _tell_context(engine, context: str) -> None:
-    """Tell an engine what the document is: through its own hook if it has one
-    (a wrapper passes it on), else into the field its prompt reads."""
-    if hasattr(engine, "use_context"):
-        engine.use_context(context)
-    elif hasattr(engine, "context"):
-        engine.context = context
-
-
 class Hybrid:
     """Segments with marks go to `marked` (an LLM keeps them); the rest to `plain`."""
 
@@ -366,7 +357,6 @@ class Hybrid:
         for hook in ("use_document", "use_terms", "use_names"):
             setattr(self, hook, lambda x, hook=hook: [getattr(e, hook)(x) for e in (plain, marked)
                                                       if hasattr(e, hook)])
-        self.use_context = lambda context: [_tell_context(e, context) for e in (plain, marked)]
         self.ask = getattr(marked, "ask", None)
         self.name = f"hybrid({plain.name}|{marked.name})"
 
@@ -414,23 +404,18 @@ class Cached:
         if hasattr(self.inner, "use_names"):
             self.inner.use_names(names)
 
-    def use_context(self, context: str) -> None:
-        """What the document is, told with every passage. Not in the key: one
-        document asks the same, and the brief's terms, which are, go by `told`."""
-        _tell_context(self.inner, context)
-
     def _get(self, k: str) -> str | None:
         with self._lock:
             r = self.db.execute("SELECT v FROM seg WHERE k=?", (k,)).fetchone()
         return r[0] if r else None
 
-    def _asked(self, question: str, length: int = 120) -> str:
+    def _asked(self, question: str) -> str:
         """A question already answered is not asked again, so a rerun settles
         the same meanings, and at once."""
         k = hashlib.sha256(json.dumps([self.name, "ask", question]).encode()).hexdigest()
         got = self._get(k)
         if got is None:
-            got = self.inner.ask(question, length)
+            got = self.inner.ask(question)
             with self._lock:
                 self.db.execute("INSERT OR REPLACE INTO seg VALUES (?, ?)", (k, got))
                 self.db.commit()

@@ -105,7 +105,7 @@ def test_another_meaning_translates_only_its_own_sentences_again(lists, tmp_path
         def use_terms(self, told):
             self._told = told
 
-        def ask(self, q, length=120):
+        def ask(self, q):
             return "1" if "number only" in q else "?"
 
         def translate(self, batch, src, tgt, notes=None):
