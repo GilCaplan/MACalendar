@@ -183,6 +183,34 @@ def test_digits_on_a_hebrew_page_are_read_its_way():
 
 
 @needs_fonts
+def test_a_flipped_paragraph_keeps_the_margin_it_kept_on_the_other_side():
+    """A Hebrew page inside a drawn frame, with a footer's stamp below the
+    frame at the far left: the page's leftmost text. Turned to English, every
+    paragraph moved to that stamp's edge and ran into the frame; it keeps the
+    original's right margin on the left instead."""
+    import pypdfium2 as pdfium
+
+    from assistant.features.translate.formats.pdf import read_chars
+
+    class English:
+        name = "english"
+
+        def translate(self, batch, src, tgt, notes=None):
+            return ["To whom it may concern, this line is long enough to wrap once more."] * len(batch)
+
+    def draw(p):
+        p.rect(20, 20, 380, 240)                         # the frame: a shape, not a rule
+        p.set_text_shaping(True, direction="rtl")
+        p.set_xy(120, 60)
+        p.multi_cell(260, 14, "הודעה לכל המשתתפים: הפגישה הבאה תתקיים ביום שלישי בבוקר באולם הגדול.", align="R")
+        p.set_text_shaping(True, direction="ltr")
+        p.text(4, 290, "09:15 2025")                    # the stamp, outside the frame
+    out = translate_document(_pdf(draw), English(), src="he", tgt="en").data
+    xs = [c.box[0] for c in read_chars(pdfium.PdfDocument(out)[0]) if c and c.c.isalpha() and c.box[1] > 100]
+    assert min(xs) >= 420 - 380 - 2, min(xs)             # the mirror of its 40pt right margin
+
+
+@needs_fonts
 def test_a_shadowed_heading_is_read_once_in_its_dark_colour():
     def draw(p):
         p.set_text_color(190, 190, 190)

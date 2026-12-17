@@ -1581,8 +1581,9 @@ class PdfDoc:
         if not boxes:
             return x0, x1
         page_l, page_r = min(b[0] for b in boxes), max(b[2] for b in boxes)
+        text_l, text_r = page_l, page_r
+        near, far = self.edges[bk.page]
         if len(bk.lines) == 1:                       # a heading may reach the page's own margin
-            near, far = self.edges[bk.page]
             page_l, page_r = min(page_l, near + far - page_r), max(page_r, near + far - page_l)
         own = {ln.box for ln in bk.lines} | ({bk.marker.box} if bk.marker else set())
         around = boxes + self.solid.get(bk.page, []) + [b for k, b in self.taken.get(bk.page, {}).items() if k != id(bk)]
@@ -1594,8 +1595,14 @@ class PdfDoc:
             if r[1] <= mid <= r[3] and r[3] - r[1] > 0.8 * bk.size:
                 lefts += [x + inset for x in (r[0], r[2]) if x <= x0 + 1]
                 rights += [x - inset for x in (r[0], r[2]) if x >= x1 - 1]
-        lo, hi = min(max(lefts + [page_l]), x0), max(min(rights + [page_r]), x1)
         flipped = bk.align != "C" and align != bk.align
+        if flipped:
+            # the side it moves to keeps the margin the text kept on the side it
+            # came from: the page's leftmost text was a footer's stamp outside a
+            # drawn frame, and every line flipped there ran into the frame
+            lefts.append(near + far - text_r)
+            rights.append(near + far - text_l)
+        lo, hi = min(max(lefts + [page_l]), x0), max(min(rights + [page_r]), x1)
         if align in ("R", "J"):
             return (x0, hi) if flipped else (lo, x1)
         if align == "L":
