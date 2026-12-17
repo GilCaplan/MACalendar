@@ -207,6 +207,33 @@ def test_a_hand_wrapped_text_is_translated_by_paragraph_and_wrapped_again():
     assert TextDoc(b"Milk\nEggs\nBread for Sunday\nTea").segments == ["Milk", "Eggs", "Bread for Sunday", "Tea"]
 
 
+def test_a_paragraph_wrapped_narrower_than_the_file_is_still_one_passage():
+    """A public text quoted a speech wrapped at ~65 columns inside a licence
+    wrapped at ~76: against the file's column the speech's lines ended early,
+    so a paragraph was cut into pieces starting mid-sentence, and the model
+    handed one of them back untranslated."""
+    import textwrap
+
+    from assistant.features.translate.formats.text import TextDoc
+    wide = ("Anyone may copy this text, give it away or re-use it under the terms of the licence "
+            "included with it. Check the laws of your own country before you use it. ") * 3
+    speech = ("But in a larger sense we cannot dedicate this ground. The brave men, living and dead, "
+              "who struggled here have consecrated it. The world will little note what we say here.")
+    letter = "Title: A Speech\nAuthor: Someone Famous\nRelease date: November 1, 1973\nLanguage: English"
+    src = "\n".join([letter, "", *textwrap.wrap(wide, 76), "", *textwrap.wrap(speech, 52), "",
+                     *textwrap.wrap(wide, 76)])
+    doc = TextDoc(src.encode())
+    assert doc.segments == [*letter.split("\n"), wide.strip(), speech, wide.strip()]
+    assert TextDoc("\n".join(["Before the war", "the town was small", "and the roads were dirt"]).encode()
+                   ).segments == ["Before the war", "the town was small", "and the roads were dirt"]
+    # in a wrapped file, an address, a name list and a centred heading stay lines
+    rest = "\n".join(["", "Jane Doe, jane@example.org", "zlib/libz version 1.2", "", "    Ann Lee", "    Bo Ray",
+                      "    Cy Dunn", "", "          Open Licence", "     http://example.org/licence/"])
+    assert TextDoc((src + rest).encode()).segments[-7:] == ["Jane Doe, jane@example.org", "zlib/libz version 1.2",
+                                                           "Ann Lee", "Bo Ray", "Cy Dunn", "Open Licence",
+                                                           "http://example.org/licence/"]
+
+
 def test_made_up_hebrew_and_stray_foreign_words_are_caught():
     """From the blind review: final letters inside a word (9 of 9 hits in 1,012
     sentences were real mistakes), words left untranslated or from a third
