@@ -183,8 +183,9 @@ def test_edit_cash_out_and_the_detail_lists(api, tabs):
     assert [(r["presses"], r["amount"]) for r in day["rows"]] == [(3, 30)] and day["label"] == "History by day"
     tabs.act("timer", "counter.cashout", None, counter["id"])
     after = tabs.view("timer")["data"]["counters"]["items"][0]
-    # owed since the last cash-out goes to 0; what was paid out, all time, is shown too (2026-12-05)
-    assert (after["payout"], after["paid_out"]) == (0, 30)
+    # owed since the last cash-out goes to 0; what was paid out, all time, is shown too (2026-12-05),
+    # as plain money: no "you owe" / "owed to you" on what already changed hands (2026-12-17)
+    assert (after["payout"], after["paid_out"]) == (0, f"30.00 {after['currency']}".strip())
     paid = tabs.act("timer", "block.query", {"item": counter["id"], "detail": "payouts"}, "counters")
     assert [r["amount"] for r in paid["rows"]] == [30] and paid["currency"]
     sessions = tabs.act("timer", "block.query", {"item": timer["id"], "detail": "sessions"}, "timers")
