@@ -10,8 +10,10 @@ GROUPS = ("day", "week", "month")
 
 
 def _day(p: dict) -> datetime.date | None:
+    """The press's day on this machine's calendar (a phone stamp is UTC)."""
+    from assistant.db import instant
     try:
-        return datetime.datetime.fromisoformat(str(p.get("pressed_at") or "")).date()
+        return instant(str(p.get("pressed_at") or "")).astimezone().date()
     except ValueError:
         return None
 

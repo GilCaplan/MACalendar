@@ -106,6 +106,8 @@ from assistant.db.sources import (
 from assistant.db.timers import (
     TimersMixin,
     counter_press_amount,  # noqa: F401
+    instant,  # noqa: F401
+    local_day,  # noqa: F401
     open_presses,  # noqa: F401
 )
 from assistant.db.todo_lists import TodoListsMixin

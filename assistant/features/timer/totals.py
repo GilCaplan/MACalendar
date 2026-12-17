@@ -9,7 +9,8 @@ import csv
 import datetime
 import io
 
-from assistant.features.timer.routes import _secs
+from assistant.db import local_day
+from assistant.features.timer.routes import _dt, _secs
 
 #: a CSV cell starting with one of these is read as a formula by a spreadsheet:
 #: it is written with a leading apostrophe so a title is only ever text
@@ -37,7 +38,7 @@ def rows(db, days: int, picked: set[int] | None = None,
         if picked and t["id"] not in picked:
             continue
         for s in db.get_timer_sessions(t["id"]):
-            if first is not None and str(s.get("start_time") or "")[:10] < first:
+            if first is not None and local_day(s.get("start_time") or "") < first:
                 continue
             out.append((t, s, _secs(s["start_time"], s.get("end_time"))))
     return out
@@ -93,17 +94,25 @@ def today(db, now: datetime.datetime | None = None) -> dict:
     counted today, money earned and money owed per currency (never netted:
     what you owe is its own words), and whether a timer runs."""
     from assistant.db import counter_press_amount
-    day = (now or datetime.datetime.now()).date().isoformat()
+    at = (now or datetime.datetime.now()).astimezone()
+    day = at.date().isoformat()
+    # today is local midnight to midnight: a session counts only its part
+    # inside it. It used to count a session that STARTED today whole and one
+    # still running from yesterday whole, yesterday's hours included.
+    day_start = at.replace(hour=0, minute=0, second=0, microsecond=0)
+    day_end = day_start + datetime.timedelta(days=1)
     secs, counted, running = 0.0, 0, False
     earned: dict[str, float] = {}
     owed: dict[str, float] = {}
     for t in db.get_timers(include_archived=False):
         rate, cur = _rate(t), str(t.get("currency") or "")
         for s in db.get_timer_sessions(t["id"]):
-            start, open_ = str(s.get("start_time") or "")[:10], not s.get("end_time")
+            open_ = not s.get("end_time")
             running = running or open_
-            if start == day or (open_ and start <= day):
-                x = _secs(s["start_time"], s.get("end_time"))
+            a = _dt(s["start_time"])
+            b = _dt(s["end_time"]) if s.get("end_time") else at
+            x = (min(b, day_end) - max(a, day_start)).total_seconds()
+            if x > 0:
                 secs += x
                 if rate > 0:
                     bucket = owed if t.get("direction") == "i_owe" else earned
@@ -111,7 +120,7 @@ def today(db, now: datetime.datetime | None = None) -> dict:
     for c in db.get_counters(include_archived=False):
         price, cur = float(c.get("price_per_unit") or 0), str(c.get("currency") or "")
         for p in db.get_counter_presses(c["id"]):
-            if str(p.get("pressed_at") or "")[:10] != day:
+            if local_day(p.get("pressed_at") or "") != day:
                 continue
             counted += int(p.get("delta") or 0)
             if price > 0 or p.get("amount") is not None:
