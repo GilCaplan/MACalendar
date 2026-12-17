@@ -10,6 +10,8 @@
   was made), not at its first press (Gil: "can be when the last counter paid
   out not necessarily when next click afterward").
 - Timer's today line counted a session that crossed midnight whole.
+- Reset discarded every press, paid ones too, so "Paid out" kept a total
+  whose presses were gone. It now clears the open cycle only.
 """
 from __future__ import annotations
 
@@ -133,3 +135,16 @@ def test_todays_time_is_only_the_part_of_a_session_inside_today(client, israel):
     assert got["seconds"] == (1 + 3) * 3600
     assert got["earned"] == [{"currency": "ILS", "amount": 240.0}]
     assert got["running"] is True
+
+
+def test_reset_clears_the_open_cycle_and_keeps_what_was_paid(client):
+    cid = _new(client, 5)
+    client.post(f"/counters/{cid}/press", json={"delta": 2})
+    client.post(f"/counters/{cid}/cashout", json={})
+    client.post(f"/counters/{cid}/press", json={"delta": 1})
+    client.post(f"/counters/{cid}/press", json={"delta": 1})
+    assert client.post(f"/counters/{cid}/reset").get_json() == {"discarded": 2}
+    c = _counter(client, cid)
+    assert (c["count"], c["payout"], c["total_count"], c["paid_out"]) == (0, 0.0, 2, 10.0)
+    assert len(client.get(f"/counters/{cid}/presses").get_json()["presses"]) == 1
+    assert client.post(f"/counters/{cid}/reset").get_json() == {"discarded": 0}

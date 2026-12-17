@@ -841,7 +841,8 @@ class Table(_Block):
 ACTION_HELP: dict[str, tuple[str, str]] = {
     "counter.cashout": ("Money", "Record a payment for everything owed so far and start counting what is "
                                  "owed from zero. The presses stay in History."),
-    "counter.reset": ("Manage", "Throw away every press and start the count at zero. No payment is recorded."),
+    "counter.reset": ("Manage", "Throw away the presses since the last cash-out and start the count at zero. No payment is "
+                      "recorded; cashed-out presses and their payments stay."),
     "counter.delete": ("Manage", "Delete this counter with its presses and payments."),
     "timer.delete": ("Manage", "Delete this timer with its sessions."),
     "todo.up": ("Order", "Move this task one place up its list."),
