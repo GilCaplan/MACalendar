@@ -29,9 +29,29 @@ struct TranslateJob: Decodable, Identifiable, Equatable {
     let notes: [String]
     let updated: Double?
     let style: TranslateLook?
+    /// the chain's steps as the main computer runs them (Read, Abbreviations,
+    /// Translate, Check, Rebuild...); optional, so a saved older answer decodes
+    let steps: [TranslateStep]?
 
     var busy: Bool { status == "queued" || status == "running" }
     var progress: Double { total > 0 ? Double(done) / Double(total) : 0 }
+
+    /// What the bar says it is doing (Gil, 2026-12-17: "Translating" alone said
+    /// nothing while one step ran for minutes): the step running, and during
+    /// the translation itself how far it is.
+    var stage: String {
+        if status == "queued" { return "waiting for its turn" }
+        guard let s = steps?.first(where: { $0.state == "running" }) else { return "" }
+        if s.id == "translate" && total > 0 { return "\(done) of \(total) passages" }
+        return s.label
+    }
+}
+
+/// One step of a translation's chain, as `GET /translate/jobs` sends it.
+struct TranslateStep: Decodable, Equatable {
+    let id: String
+    let label: String
+    let state: String
 }
 
 /// How a translated file looks: a font per language code, the text size, and

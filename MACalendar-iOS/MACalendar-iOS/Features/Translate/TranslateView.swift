@@ -467,7 +467,9 @@ struct TranslateJobView: View {
             }
             if job.busy {
                 Section {
-                    ProgressView(value: job.progress) { Text("Translating…").font(.caption) }
+                    ProgressView(value: job.progress) {
+                        Text(job.stage.isEmpty ? "Translating…" : "Translating – \(job.stage)").font(.caption)
+                    }
                 }
             }
             if job.status == "failed" {
