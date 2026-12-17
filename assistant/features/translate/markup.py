@@ -135,4 +135,18 @@ def tidy(source: str, target: str) -> str:
             out = re.sub(rf"(?<=\w)<{n}>(?=\w)", f" <{n}>", out)
         if (m.group(3).isspace() or m.group(2)[-1:].isspace()):
             out = re.sub(rf"(?<=\w)</{n}>(?=\w)", f"</{n}> ", out)
+    # "ה-Agile": the hyphen ties a Hebrew prefix letter to a foreign word. Left
+    # in front of the word in another language it read "in the -Agile world".
+    # Only a hyphen that starts a word goes: "ה-Agile" in Hebrew keeps it.
+    for word in set(PREFIXED.findall(source)):
+        out = re.sub(rf"(?<![\w-])((?:<\d+>)?)-(?=(?:<\d+>)?{re.escape(word)})", r"\1", out)
+    # a comma closing a span, and the model's own after it: "Roadmap, </1>, prioritizing"
+    if not DOUBLED.search(source):
+        out = DOUBLED.sub(r"\1\2", out)
     return re.sub(r" {2,}", " ", out).strip() if "  " not in source else out.strip()
+
+
+#: a Hebrew letter, a hyphen, then a foreign word, marks allowed between: the word
+PREFIXED = re.compile(r"[\u05d0-\u05ea](?:</?\d+>)?-(?:</?\d+>)?([A-Za-z][\w.+#]*)")
+#: punctuation, a span's end, then punctuation again
+DOUBLED = re.compile(r"([,;:])(\s*</\d+>\s*)[,;:]")

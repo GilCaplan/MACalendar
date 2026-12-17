@@ -203,6 +203,7 @@ class LLM:
 
     def _ask(self, batch: list[str]) -> list[str]:
         from assistant import model_protocol
+        from assistant.features.translate.translators import parse_numbered  # the app's own reader
         payload = {"model": self.model, "messages": self.prompt(batch), "stream": False,
                    "think": False, "keep_alive": "5m",
                    "options": {"temperature": 0, "num_ctx": 8192, **model_protocol.seed_options()}}
@@ -211,17 +212,6 @@ class LLM:
         return parse_numbered(r.json().get("message", {}).get("content", ""), len(batch))
 
 
-def parse_numbered(text: str, n: int) -> list[str]:
-    """`1<TAB>…` lines -> n strings ('' where a number is missing). A batch of
-    one may come back without its number; take the whole reply then."""
-    out = [""] * n
-    for line in text.splitlines():
-        m = re.match(r"\s*(\d+)\s*(?:\t|[.):]\s*)(.*)$", line)
-        if m and 1 <= int(m.group(1)) <= n and not out[int(m.group(1)) - 1]:
-            out[int(m.group(1)) - 1] = m.group(2).strip()
-    if n == 1 and not out[0]:
-        out[0] = text.strip()
-    return out
 
 
 def make_engine(arm: str, src: str, tgt: str, tagged: bool):

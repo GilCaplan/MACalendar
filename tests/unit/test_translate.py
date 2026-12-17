@@ -583,3 +583,17 @@ def test_a_translation_waits_while_the_pause_file_is_there(tmp_path, monkeypatch
     t.join(2)
     assert not t.is_alive() and ended == ["deleted"]
     jobs.hold(store, jid, SimpleNamespace(translate=SimpleNamespace(pause_file="")))   # off: never waits
+
+
+def test_a_hebrew_prefix_hyphen_does_not_follow_the_word_into_english():
+    """"ה<1>-Agile</1>" came back "in the <1>-Agile</1> world", and a comma
+    closing a span got the model's own after it: "<1>Roadmap, </1>, prioritizing"."""
+    from assistant.features.translate.markup import tidy
+    assert tidy("מבוא לניהול מוצר בעולם ה<1>-Agile</1>", "Introduction to product management in the <1>-Agile</1> world") \
+        == "Introduction to product management in the <1>Agile</1> world"
+    assert tidy("תכנון ו-MVP", "Planning and -MVP") == "Planning and MVP"
+    assert tidy("תכנון ו-MVP", "תכנון ו-MVP") == "תכנון ו-MVP"           # in Hebrew it stays
+    assert tidy("a well-known -flag", "well-known -flag") == "well-known -flag"   # no Hebrew prefix: untouched
+    assert tidy("בניית תוכנית ו<1>-Roadmap, </1>תיעדוף", "Building a plan and <1>-Roadmap, </1>, prioritizing") \
+        == "Building a plan and <1>Roadmap, </1> prioritizing"
+    assert tidy("a, <1>b, </1>, c", "a, <1>b, </1>, c") == "a, <1>b, </1>, c"   # the source doubles it: kept

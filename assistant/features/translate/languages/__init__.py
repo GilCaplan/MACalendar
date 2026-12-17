@@ -146,10 +146,6 @@ def item_letters() -> str:
     return "".join(s.lower for s in alphabets())
 
 
-def script_of(char: str) -> Script | None:
-    return next((s for s in alphabets() if s.has(char)), None)
-
-
 def options(cfg) -> dict:
     """Everything a screen needs to offer the choices, so that no screen holds
     a list of languages or fonts of its own."""

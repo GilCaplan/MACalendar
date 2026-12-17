@@ -9,7 +9,7 @@ import pytest
 
 from assistant.features.translate import checks, markup
 from assistant.features.translate.chain import translate_document
-from assistant.features.translate.lists import split_letter
+from assistant.features.translate.lists import split_leader, split_letter
 from assistant.features.translate.translators import Cached, Ollama, Pseudo
 
 fpdf = pytest.importorskip("fpdf")
@@ -32,6 +32,32 @@ def test_list_letters_are_mapped_by_table_not_by_the_model():
     assert split_letter("(ב) רופא שירות המדינה", "en") == ("(b) ", "רופא שירות המדינה")
     assert split_letter("c) third point", "he") == ("ג) ", "third point")
     assert split_letter("(i) roman one", "he") == ("", "(i) roman one")
+
+
+def test_a_dot_leader_is_not_the_models_to_see():
+    """A tax form's item ran thirty dots out to its line number; the model
+    repeated them until the server gave up, and the document failed."""
+    assert split_leader("enter that value on line 2a . . . . . . . . <2>2a</2> $") == (
+        "enter that value on line 2a", " . . . . . . . . <2>2a</2> $")
+    assert split_leader("Total..........4") == ("Total", "..........4")
+    assert split_leader("Enter it here . . . . . . 4(c) $")[1] == " . . . . . . 4(c) $"
+    assert split_leader("Area: __________ sq m") == ("Area: __________ sq m", "")      # a unit: words
+    assert split_leader("He paused. . . and went on") == ("He paused. . . and went on", "")  # an ellipsis
+    assert split_leader("<1>Enter . . . . . 1</1>")[1] == ""          # a mark runs into the leader
+    assert split_leader(". . . . . . 3")[1] == ""                       # nothing before it to translate
+    assert split_leader("Name ______ and the rest of a long sentence")[1] == ""   # words after: a blank
+
+
+def test_the_leader_goes_back_on_as_it_was():
+    seen = []
+
+    class Rec(Pseudo):
+        def translate(self, batch, src, tgt, notes=None):
+            seen.extend(batch)
+            return super().translate(batch, src, tgt, notes)
+    out = translate_document(b"Enter the amount on line 3 . . . . . . . . . . 3\n", Rec(), src="en", tgt="he")
+    assert seen == ["Enter the amount on line 3"]
+    assert out.data.decode().rstrip().endswith(" . . . . . . . . . . 3")
     sent = []
 
     class Rec(Pseudo):
@@ -159,6 +185,64 @@ def test_digits_on_a_hebrew_page_are_read_its_way():
 
 
 @needs_fonts
+def test_a_flipped_paragraph_keeps_the_margin_it_kept_on_the_other_side():
+    """A Hebrew page inside a drawn frame, with a footer's stamp below the
+    frame at the far left: the page's leftmost text. Turned to English, every
+    paragraph moved to that stamp's edge and ran into the frame; it keeps the
+    original's right margin on the left instead."""
+    import pypdfium2 as pdfium
+
+    from assistant.features.translate.formats.pdf import read_chars
+
+    class English:
+        name = "english"
+
+        def translate(self, batch, src, tgt, notes=None):
+            return ["To whom it may concern, this line is long enough to wrap once more."] * len(batch)
+
+    def draw(p):
+        p.rect(20, 20, 380, 240)                         # the frame: a shape, not a rule
+        p.set_text_shaping(True, direction="rtl")
+        p.set_xy(120, 60)
+        p.multi_cell(260, 14, "הודעה לכל המשתתפים: הפגישה הבאה תתקיים ביום שלישי בבוקר באולם הגדול.", align="R")
+        p.set_text_shaping(True, direction="ltr")
+        p.text(4, 290, "09:15 2025")                    # the stamp, outside the frame
+    out = translate_document(_pdf(draw), English(), src="he", tgt="en").data
+    xs = [c.box[0] for c in read_chars(pdfium.PdfDocument(out)[0]) if c and c.c.isalpha() and c.box[1] > 100]
+    assert min(xs) >= 420 - 380 - 2, min(xs)             # the mirror of its 40pt right margin
+
+
+@needs_fonts
+def test_a_word_longer_than_its_label_is_set_smaller_not_cut_in_two():
+    """A signature's title, two short Hebrew words in a box hemmed in by the
+    signature, came out "Superviso" over "r in Chief"."""
+    import pypdfium2 as pdfium
+
+    from assistant.features.translate.formats.pdf import read_chars
+
+    class Title:
+        name = "title"
+
+        def translate(self, batch, src, tgt, notes=None):
+            return ["Supervisor in Chief" if "בכיר" in s else "Desk" for s in batch]
+
+    def draw(p):
+        p.set_text_shaping(True, direction="rtl")
+        p.set_xy(300, 90)
+        p.cell(40, 14, "רכז בכיר", align="R")
+        p.rect(250, 80, 45, 40, style="F")                 # the signature, right beside it
+        p.set_xy(100, 300)
+        p.cell(300, 14, "חתימה וחותמת של הקצין האחראי על המסמך הזה", align="R")
+    out = translate_document(_pdf(draw), Title(), src="he", tgt="en").data
+    rows: dict[int, list] = {}
+    for c in read_chars(pdfium.PdfDocument(out)[0]):
+        if c and c.c.strip() and c.box[0] > 290 and c.box[1] > 150:
+            rows.setdefault(round(c.y), []).append(c)
+    lines = ["".join(c.c for c in sorted(r, key=lambda c: c.box[0])) for _, r in sorted(rows.items(), reverse=True)]
+    assert lines[0] == "Supervisor", lines
+
+
+@needs_fonts
 def test_a_shadowed_heading_is_read_once_in_its_dark_colour():
     def draw(p):
         p.set_text_color(190, 190, 190)
@@ -207,6 +291,36 @@ def test_a_hand_wrapped_text_is_translated_by_paragraph_and_wrapped_again():
     assert TextDoc(b"Milk\nEggs\nBread for Sunday\nTea").segments == ["Milk", "Eggs", "Bread for Sunday", "Tea"]
 
 
+def test_a_paragraph_wrapped_narrower_than_the_file_is_still_one_passage():
+    """A public text quoted a speech wrapped at ~65 columns inside a licence
+    wrapped at ~76: against the file's column the speech's lines ended early,
+    so a paragraph was cut into pieces starting mid-sentence, and the model
+    handed one of them back untranslated."""
+    import textwrap
+
+    from assistant.features.translate.formats.text import TextDoc
+    wide = ("Anyone may copy this text, give it away or re-use it under the terms of the licence "
+            "included with it. Check the laws of your own country before you use it. ") * 3
+    speech = ("But in a larger sense we cannot dedicate this ground. The brave men, living and dead, "
+              "who struggled here have consecrated it. The world will little note what we say here.")
+    letter = "Title: A Speech\nAuthor: Someone Famous\nRelease date: November 1, 1973\nLanguage: English"
+    src = "\n".join([letter, "", *textwrap.wrap(wide, 76), "", *textwrap.wrap(speech, 52), "",
+                     *textwrap.wrap(wide, 76)])
+    doc = TextDoc(src.encode())
+    assert doc.segments == [*letter.split("\n"), wide.strip(), speech, wide.strip()]
+    assert TextDoc("\n".join(["Before the war", "the town was small", "and the roads were dirt"]).encode()
+                   ).segments == ["Before the war", "the town was small", "and the roads were dirt"]
+    # nor does a table's row that opens in lower case
+    rows = "\n".join(["", "Program        Directory", "Google Test    lib/test", "pyyaml tests   lib/yaml"])
+    assert TextDoc((src + rows).encode()).segments[-2:] == ["Google Test    lib/test", "pyyaml tests   lib/yaml"]
+    # in a wrapped file, an address, a name list and a centred heading stay lines
+    rest = "\n".join(["", "Jane Doe, jane@example.org", "zlib/libz version 1.2", "", "    Ann Lee", "    Bo Ray",
+                      "    Cy Dunn", "", "          Open Licence", "     http://example.org/licence/"])
+    assert TextDoc((src + rest).encode()).segments[-7:] == ["Jane Doe, jane@example.org", "zlib/libz version 1.2",
+                                                           "Ann Lee", "Bo Ray", "Cy Dunn", "Open Licence",
+                                                           "http://example.org/licence/"]
+
+
 def test_made_up_hebrew_and_stray_foreign_words_are_caught():
     """From the blind review: final letters inside a word (9 of 9 hits in 1,012
     sentences were real mistakes), words left untranslated or from a third
@@ -234,6 +348,24 @@ def test_a_letterhead_is_two_lines_and_a_wrapped_title_is_one():
             p.text(210 - p.get_string_width(s) / 2, y, s)
     assert PdfDoc(_pdf(draw)).segments[:3] == ["National Institute", "Human Resources Dept",
                                                "A title that goes on to a second"]
+
+
+@needs_fonts
+def test_a_justified_paragraph_beside_an_answer_column_is_one_passage():
+    """A form's paragraph, justified, with a longer line below it running out
+    to the answer column: against that line every one of its lines looked
+    like it ended early, so each was translated alone, starting mid-sentence,
+    and one came back in English."""
+    para = ("Find the amount from the table on page five using the annual wages from the highest "
+            "paying job in the first row and the annual wages for your next highest paying job in "
+            "the second column, then enter the value where the two meet on the line below.")
+
+    def draw(p):
+        p.set_xy(30, 40)
+        p.multi_cell(330, 14, para, align="J")
+        p.text(30, 120, "Enter the result here, and on the second page of the form as well . . . . . . . . . . . . . 1")
+    segs = PdfDoc(_pdf(draw, w=560)).segments
+    assert segs[0] == para, segs
 
 
 # ---------------------------------------------------------------- how it looks

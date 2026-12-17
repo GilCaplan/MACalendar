@@ -542,9 +542,10 @@ def test_a_running_job_shows_its_steps_and_the_time_left(qapp):
     from assistant.features.translate.trail import Steps
     fake = FakeClient()
     steps = Steps().dump()
-    for s in steps[:4]:
+    at = next(i for i, s in enumerate(steps) if s["id"] == "translate")      # by id: steps get added
+    for s in steps[:at]:
         s["state"] = "done"
-    steps[4].update(state="running", started=time.time() - 60)
+    steps[at].update(state="running", started=time.time() - 60)
     fake.job = dict(fake.job, status="running", done=10, total=40, result_ext="", steps=steps)
     v = _open(fake)
     v._current = "j1"

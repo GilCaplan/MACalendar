@@ -278,6 +278,12 @@ def top_colour(page, bk) -> tuple:
     return best
 
 
+#: the least gap, as a share of the size, that reads as a space between words.
+#: Letters inside a Hebrew word stand up to ~0.15 apart; a stored space of no
+#: width in a 0.15 gap ("מ כונה" for "מכונה") was taken as standing in a gap.
+SPACE_GAP = 0.22
+
+
 def _respace(row: list) -> list:
     """Spaces where the eye sees them. Some Hebrew producers write a space with
     no width on the wrong side of a letter, so every other word came out with
@@ -301,7 +307,7 @@ def _respace(row: list) -> list:
             held[k] += 1
     wrong = set()
     for c in row:
-        if c.c.strip() or c.seen or c.box[2] - c.box[0] > 0.05 * size or wide[where[id(c)]] >= 0.15 * size:
+        if c.c.strip() or c.seen or c.box[2] - c.box[0] > 0.05 * size or wide[where[id(c)]] >= SPACE_GAP * size:
             continue
         k = where[id(c)]
         near = [j for j in (k - 1, k + 1) if 0 < j < len(edge) - 1 and wide[j] > max(0.2 * size, wide[k] + 0.1 * size)]
@@ -317,7 +323,7 @@ def _respace(row: list) -> list:
     out = [c for c in row if id(c) not in wrong]
     old = {where[id(c)] for c in out if id(c) in where}
     for j in range(1, len(edge) - 1):
-        if j not in old and (held[j] or wide[j] > 0.22 * size):
+        if j not in old and (held[j] or wide[j] > SPACE_GAP * size):
             x = sum(edge[j]) / 2
             out.append(replace(ink[j - 1], c=" ", x=x, box=(x, ink[j - 1].y, x, ink[j - 1].y), seen=True))
     return sorted(out, key=lambda c: c.box[0] if c.c.strip() else c.x)
@@ -451,6 +457,18 @@ def _slack(lines: list[Line], rules: list[tuple] = ()) -> list[float]:
         else:
             out.append(min([x for x in stops if x >= b[2] - 1] + [page_r]) - b[2])
     return out
+
+
+def _full(line: Line, others: list[Line]) -> bool:
+    """Does this left-to-right line end on the same edge as a wide line next to
+    it in its paragraph: a full line of justified text?"""
+    b, size = line.box, _size(line)
+    return not _is_rtl(line) and b[2] - b[0] > 25 * size and any(
+        abs(o.box[2] - b[2]) < 0.5 and o.box[2] - o.box[0] > 25 * size for o in others)
+
+
+#: a sentence ends here, and what follows may be a new paragraph
+SENTENCE_END = re.compile(r"[.!?:][)\]\"”’]?$")
 
 
 def _wraps(prev: Line, slack: float, nxt: Line) -> bool:
@@ -612,6 +630,14 @@ def underline(lines: list[Line], rules: list[tuple]) -> list[tuple]:
     return used
 
 
+#: the least gap, as a share of the font size, that a picture's or a shape's
+#: edge may cut a line at; a thin drawn line (a real border) cuts at THIN_GAP
+WORD_GAP = 0.25
+THIN_GAP = 0.1
+#: a rule this narrow, in points, is a drawn border rather than an edge
+THIN = 2.0
+
+
 def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
     """Cut a line where a ruled border runs through it (two table cells closer
     than a tab stop read as one sentence) and before each symbol inside it
@@ -620,14 +646,23 @@ def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
     for ln in lines:
         b, size, r = ln.box, _size(ln), _is_rtl(ln)
         mid = (b[1] + b[3]) / 2
-        xs = sorted({x for q in rules if q[1] <= mid <= q[3] and q[3] - q[1] > 0.8 * size
-                     for x in (q[0], q[2]) if b[0] < x < b[2]})
+        xs: dict[float, float] = {}                    # where a border stands -> the gap it cuts at
+        for q in rules:
+            if q[1] <= mid <= q[3] and q[3] - q[1] > 0.8 * size:
+                gap = THIN_GAP if q[2] - q[0] <= THIN else WORD_GAP
+                for x in (q[0], q[2]):
+                    if b[0] < x < b[2]:
+                        xs[x] = min(gap, xs.get(x, gap))
         cur, last = [], None
         for c in ln.chars:                             # left to right, as drawn
             ink = bool(c.c.strip())
-            # between words only: a picture's edge behind a word does not cut it
-            cut = bool(last and ink and c.box[0] - last.box[2] > 0.1 * size
-                       and any(last.box[2] - 1 <= x <= c.box[0] + 1 for x in xs))
+            # a picture's edge behind a word does not cut it. A word space is ~0.3
+            # of the size; letters inside a Hebrew word stand up to 0.15 apart, so
+            # 0.1 let a watermark's edge cut "בנתונים" into "בנתונ" and "ים", and the
+            # model invented a meaning for the fragment. A thin drawn border is a
+            # cell wall, and two cells may sit closer than a word space
+            cut = bool(last and ink and any(last.box[2] - 1 <= x <= c.box[0] + 1
+                                            and c.box[0] - last.box[2] > g * size for x, g in xs.items()))
             if last and ink and not cut:               # a symbol starts its item on the reading side
                 cut = bool(SYMBOL.match(last.c if r else c.c)) or _other_ground(last, c)
             if cut:
@@ -758,8 +793,16 @@ def group_blocks(lines: list[Line], page_no: int, marks: dict[int, Line] | None 
                     and not any(_before(b, pb, r) and min(b[2], lb[2]) - max(b[0], lb[0]) > size for b, r in row):
                 home = bk
                 break
+        # justified: a full line, ending on one edge with its neighbour, goes on
+        # unless a sentence ends there and a capital opens the next. A form's
+        # answer column to the right made the free space look like an early end,
+        # so each line of a paragraph was translated alone, and one came back
+        # in English. (Left to right only: a Latin item letter, "b", stands at
+        # a right-to-left line's far edge.)
+        full = home is not None and _full(home.lines[-1], home.lines[-2:-1] + [ln]) and not (
+            SENTENCE_END.search(_text(home.lines[-1])) and not _text(ln)[:1].islower())
         if home is not None and id(ln) not in marks \
-                and _wraps(home.lines[-1], slack[id(home.lines[-1])], ln) \
+                and (full or _wraps(home.lines[-1], slack[id(home.lines[-1])], ln)) \
                 and not _starts_item(ln, home.lines[-1]):
             home.lines.append(ln)
             continue
@@ -1538,8 +1581,9 @@ class PdfDoc:
         if not boxes:
             return x0, x1
         page_l, page_r = min(b[0] for b in boxes), max(b[2] for b in boxes)
+        text_l, text_r = page_l, page_r
+        near, far = self.edges[bk.page]
         if len(bk.lines) == 1:                       # a heading may reach the page's own margin
-            near, far = self.edges[bk.page]
             page_l, page_r = min(page_l, near + far - page_r), max(page_r, near + far - page_l)
         own = {ln.box for ln in bk.lines} | ({bk.marker.box} if bk.marker else set())
         around = boxes + self.solid.get(bk.page, []) + [b for k, b in self.taken.get(bk.page, {}).items() if k != id(bk)]
@@ -1551,8 +1595,14 @@ class PdfDoc:
             if r[1] <= mid <= r[3] and r[3] - r[1] > 0.8 * bk.size:
                 lefts += [x + inset for x in (r[0], r[2]) if x <= x0 + 1]
                 rights += [x - inset for x in (r[0], r[2]) if x >= x1 - 1]
-        lo, hi = min(max(lefts + [page_l]), x0), max(min(rights + [page_r]), x1)
         flipped = bk.align != "C" and align != bk.align
+        if flipped:
+            # the side it moves to keeps the margin the text kept on the side it
+            # came from: the page's leftmost text was a footer's stamp outside a
+            # drawn frame, and every line flipped there ran into the frame
+            lefts.append(near + far - text_r)
+            rights.append(near + far - text_l)
+        lo, hi = min(max(lefts + [page_l]), x0), max(min(rights + [page_r]), x1)
         if align in ("R", "J"):
             return (x0, hi) if flipped else (lo, x1)
         if align == "L":
@@ -1596,6 +1646,14 @@ class PdfDoc:
                 # the original's line spacing, in lines of its own type; looser than
                 # 1.6 is a form's ruled lines, and those are kept as they are
                 "lead": max(1.08, bk.pitch / bk.size) if len(bk.lines) > 1 else 1.2}
+        # no word cut in two: a label's box narrower than its longest word set
+        # "Superviso" over "r in Chief"; the type gets smaller first (to 70%)
+        words = markup.plain(marked).split()
+        if words:
+            over.set_font(f"T{font}", bk.style, size)
+            longest = max(over.get_string_width(w) for w in words)
+            if longest > plan["width"] - 1:
+                plan["want"] = plan["size"] = size = size * max(0.7, (plan["width"] - 1) / longest)
         if len(bk.lines) == 1:                  # a heading a little too long stays one line
             for k in (1.0, 0.95, 0.9, 0.85):
                 if self._tall(over, plan, size * k) <= size * k * 1.25:

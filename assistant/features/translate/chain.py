@@ -18,7 +18,7 @@ from assistant.features.translate.detect import detect_format
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
 from assistant.features.translate.languages import dates
-from assistant.features.translate.lists import split_letter
+from assistant.features.translate.lists import split_leader, split_letter
 from assistant.features.translate.style import ORIGINAL, Style
 from assistant.features.translate.terms.lists import Lists
 from assistant.features.translate.terms.settle import Terms, settle
@@ -136,31 +136,39 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     # letter is mapped by table; the rest goes without it.
     asked = {s: languages.get(src).prepare(s) for s in todo}
     letter = {s: split_letter(asked[s], tgt) for s in todo}
+    leader = {}                                        # a form line's dot leader, put back after
+    for s in todo:
+        core, leader[s] = split_leader(letter[s][1])
+        letter[s] = (letter[s][0], core)
     if hasattr(translator, "use_names"):          # before any answer is looked up: it is in the key
         translator.use_names(style.names)
     if hasattr(translator, "use_document"):
         translator.use_document([letter[s][1] if s in letter else s for s in segs])
 
     terms = Terms(src, tgt)
+    plain = [markup.plain(asked.get(s, s)) for s in segs]     # what the questions about the whole read
     if hasattr(translator, "use_terms") and getattr(translator, "ask", None) and src != tgt:
         log.start("terms")
-        terms = settle([markup.plain(asked[s]) if s in asked else markup.plain(s) for s in segs],
-                       src, tgt, lists or Lists(), translator.ask, meant)
-        translator.use_terms(lambda item: terms.told(markup.plain(item)))
+        terms = settle(plain, src, tgt, lists or Lists(), translator.ask, meant)
         found = terms.dump()
         log.done("terms", (f"{plural(len(found), 'found')}, {sum(t['told'] for t in found):,} explained"
                            if found else "none found"))
     else:
         log.skip("terms", "not needed")
+    def told(item: str) -> str:
+        """What a passage is told: the meanings of the abbreviations in it."""
+        return terms.told(markup.plain(item))
+    if hasattr(translator, "use_terms"):
+        translator.use_terms(told)
     for s in todo:
         trail[s] = {"how": "model"}
         if markup.plain(asked[s]) != markup.plain(s):
             trail[s]["prepared"] = markup.plain(asked[s])
         if letter[s][0]:
             trail[s]["letter"] = letter[s][0].strip()
-        told = terms.told(markup.plain(letter[s][1])) if letter[s][1] else ""
-        if told:
-            trail[s]["told"] = told
+        said = told(letter[s][1]) if letter[s][1] else ""
+        if said:
+            trail[s]["told"] = said
 
     def ask(chunk: list[str], notes: list[str] | None = None) -> list[str]:
         send = [(s, letter[s][1]) for s in chunk if letter[s][1]]
@@ -173,7 +181,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             ans[s] = dates.settle(raw, languages.get(src), languages.get(tgt))
             if ans[s] != raw:
                 said[s] = markup.plain(raw)
-        return [letter[s][0] + ans[s] if ans.get(s) else (letter[s][0] if not letter[s][1] else "")
+        return [letter[s][0] + ans[s] + leader[s] if ans.get(s) else (letter[s][0] if not letter[s][1] else "")
                 for s in chunk]
 
     said: dict[str, str] = {}                        # what the model wrote, where code then fixed a date or sum
@@ -201,8 +209,8 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
 
     # check, retry once with the complaint, then repair or keep-and-report
     log.start("check")
-    bad = {s: checks.problems(asked[s], done[s], tgt, src) for s in todo}
-    bad = {s: p for s, p in bad.items() if p}
+    left = {s: checks.problems(asked[s], done[s], tgt, src) for s in todo}     # what each still has
+    bad = {s: p for s, p in left.items() if p}
     for s, p in bad.items():
         trail[s]["problems"] = p
     log.done("check", f"{len(todo) - len(bad):,} of {len(todo):,} passed" if todo else "nothing to check")
@@ -217,7 +225,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                 still = checks.problems(asked[s], t, tgt, src) if t else ["empty"]
                 trail[s].update(retry=markup.plain(t), retry_problems=still)
                 if t and len(still) < len(bad[s]):
-                    done[s] = t
+                    done[s], left[s] = t, still
                     trail[s]["used"] = "retry"
                     better += 1
                 if s in said:
@@ -229,7 +237,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     for s in todo:
         # a soft problem bought a second try and is not reported: what the model
         # still keeps after being told is most likely a name or a title
-        probs = [p for p in checks.problems(asked[s], done[s], tgt, src) if p not in checks.SOFT]
+        probs = [p for p in left[s] if p not in checks.SOFT]
         if not probs:
             continue
         fix = "kept"
@@ -272,8 +280,10 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     if hasattr(translator, "put"):
         for s in todo:
             lead, core = letter[s]
-            if core:                                   # cached as it was asked: without its letter
-                translator.put(core, src, tgt, done[s][len(lead):] if done[s].startswith(lead) else done[s])
+            if core:                                   # cached as it was asked: without its letter or leader
+                kept = done[s][len(lead):] if done[s].startswith(lead) else done[s]
+                tail = leader[s]
+                translator.put(core, src, tgt, kept[:-len(tail)] if tail and kept.endswith(tail) else kept)
     return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes,
                   pairs=[(s, done[s]) for s in unique], ordered=[done[s] for s in segs],
                   terms=terms.dump(), steps=log.dump(), trails=[trail.get(s, {}) for s in unique])

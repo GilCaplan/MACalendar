@@ -88,9 +88,18 @@ class Pseudo:
 RETRY_WAITS = (5, 20, 60)
 
 
+class Stuck(Exception):
+    """The model repeated itself until ollama aborted the answer (a 500 that
+    says "token repeat limit reached"). At temperature 0 the same question
+    gets stuck the same way, so it is not asked again: that one item has no
+    answer, and the checks retry it or keep its source. Taken for a server
+    fault, it failed a whole tax form after three identical retries."""
+
+
 def post_with_retries(payload: dict, timeout, url: str | None, waits=None):
     """`model_protocol.route_post`, asked again after each of `waits` when the
-    call did not get through. A 4xx is the request's own fault and is not retried."""
+    call did not get through. A 4xx is the request's own fault and is not
+    retried; nor is a model stuck repeating itself (`Stuck`)."""
     import requests
 
     from assistant import model_protocol
@@ -101,6 +110,8 @@ def post_with_retries(payload: dict, timeout, url: str | None, waits=None):
             r.raise_for_status()
             return r
         except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as e:
+            if isinstance(e, requests.HTTPError) and e.response is not None and "repeat limit" in e.response.text:
+                raise Stuck(e.response.text[:200]) from e
             client = isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code < 500
             if client or k == len(waits):
                 raise
@@ -139,7 +150,20 @@ _NOTE = {
 }
 
 
-PROMPT_VERSION = 4          # raise it whenever `_ask_one`'s wording changes
+#: what a retry of a looping answer adds: at temperature 0 the same question
+#: loops the same way ("the world will little note" -> "ישיים ישיים ..." twice,
+#: then the English kept); a mild penalty on repeats lets it finish. A raised
+#: temperature or a presence penalty looped all the same.
+UNSTUCK = {"repeat_penalty": 1.15}
+
+
+def _unstick(notes) -> dict:
+    """The extra options for a retry whose complaint was a loop or no answer."""
+    said = {k for n in notes or () for k in (n or "").split(",")}
+    return UNSTUCK if said & {"repeats", "empty"} else {}
+
+
+PROMPT_VERSION = 6          # raise it whenever `_ask_one`'s wording changes (6: a retry of a loop is asked differently)
 
 
 def name_rule(names: str, t: str) -> str:
@@ -223,8 +247,11 @@ class Ollama:
                    # every layer on a GPU: left alone, ollama parked a 24B model on
                    # one card with 1 GB on the CPU while the other card sat free
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
-                               **model_protocol.seed_options()}}
-        r = post_with_retries(payload, 600, self.url)
+                               **_unstick(notes), **model_protocol.seed_options()}}
+        try:
+            r = post_with_retries(payload, 600, self.url)
+        except Stuck:
+            return [""] * len(batch)                   # each is asked alone next
         return parse_numbered(r.json().get("message", {}).get("content", ""), len(batch))
 
     def _ask_one(self, item: str, before: str, after: str, src, tgt, note) -> str:
@@ -259,8 +286,11 @@ class Ollama:
                    "messages": [{"role": "system", "content": " ".join(rules)},
                                 {"role": "user", "content": user}],
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
-                               **model_protocol.seed_options()}}
-        r = post_with_retries(payload, 600, self.url)
+                               **_unstick([note]), **model_protocol.seed_options()}}
+        try:
+            r = post_with_retries(payload, 600, self.url)
+        except Stuck:
+            return ""
         text = (r.json().get("message", {}).get("content") or "").strip()
         text = re.sub(r"^(TEXT|Translation)\s*:\s*", "", text, flags=re.I)
         return " ".join(text.splitlines()).strip()
@@ -273,7 +303,10 @@ class Ollama:
                    "messages": [{"role": "user", "content": question}],
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
                                "num_predict": 120, **model_protocol.seed_options()}}
-        r = post_with_retries(payload, 600, self.url)
+        try:
+            r = post_with_retries(payload, 600, self.url)
+        except Stuck:
+            return ""
         return (r.json().get("message", {}).get("content") or "").strip()
 
     def translate(self, batch, src, tgt, notes=None):
@@ -321,10 +354,9 @@ class Hybrid:
 
     def __init__(self, plain: Translator, marked: Translator):
         self.plain, self.marked = plain, marked
-        self.use_document = lambda segs: [e.use_document(segs) for e in (plain, marked)
-                                          if hasattr(e, "use_document")]
-        self.use_terms = lambda told: [e.use_terms(told) for e in (plain, marked) if hasattr(e, "use_terms")]
-        self.use_names = lambda names: [e.use_names(names) for e in (plain, marked) if hasattr(e, "use_names")]
+        for hook in ("use_document", "use_terms", "use_names"):
+            setattr(self, hook, lambda x, hook=hook: [getattr(e, hook)(x) for e in (plain, marked)
+                                                      if hasattr(e, hook)])
         self.ask = getattr(marked, "ask", None)
         self.name = f"hybrid({plain.name}|{marked.name})"
 
