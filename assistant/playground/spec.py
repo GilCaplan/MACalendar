@@ -175,7 +175,7 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
     "timers": {"sessions": ("Sessions", {"start": ("text", "Started"), "end": ("text", "Ended"),
                                          "minutes": ("count", "Minutes"), "notes": ("text", "Notes")})},
     "counters": {
-        **{by: (f"History by {by}", {"start": ("text", "From"), "end": ("text", "To"), "presses": ("count", "Presses"),
+        **{by: (f"History by {by}", {"period": ("text", by.capitalize()), "presses": ("count", "Presses"),
                              "total": ("count", "Net"), "amount": ("money", "Worth")})
            for by in ("day", "week", "month")},
         "payouts": ("Payments made", {"at": ("text", "Paid"), "amount": ("money", "Amount"), "note": ("text", "Note")}),

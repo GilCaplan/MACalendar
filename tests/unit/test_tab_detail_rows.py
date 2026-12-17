@@ -78,7 +78,7 @@ def test_sessions_are_added_edited_split_and_deleted(api, tabs):
                                               "notes": "chapter one"}, item)
     rows = _detail(tabs, "timers", item, "sessions")["rows"]
     assert [(r["start"], r["end"], r["minutes"], r["notes"]) for r in rows] == [
-        ("2030-05-01 09:00", "2030-05-01 11:00", 120, "chapter one")]
+        ("Wed 1 May 2030, 09:00", "11:00", 120, "chapter one")]     # in words; the end, same day, its time
     assert rows[0]["settings"]["start_time"] == "2030-05-01 09:00"
 
     tabs.act("timer", "timer_session.update", {"end_time": "2030-05-01 10:00", "notes": "short"}, rows[0]["id"])
@@ -103,7 +103,8 @@ def test_a_press_is_edited_and_deleted(api, tabs):
     tabs.act("timer", "counter_press.update", {"delta": "3", "label": "big one",
                                                "pressed_at": "2030-05-01 08:15"}, press["id"])
     row = _detail(tabs, "counters", item, "presses")["rows"][0]
-    assert (row["delta"], row["label"], row["when"]) == (3, "big one", "2030-05-01 08:15")
+    assert (row["delta"], row["label"], row["when"]) == (3, "big one", "Wed 1 May 2030, 08:15")
+    assert row["settings"]["pressed_at"] == "2030-05-01 08:15"      # the Edit form keeps what it types
     tabs.act("timer", "counter_press.delete", None, press["id"])
     assert _detail(tabs, "counters", item, "presses")["rows"] == []
     with pytest.raises(TabError):
@@ -161,3 +162,25 @@ def test_archived_items_have_their_own_cards_and_come_back(api, tabs):
     with pytest.raises(ValueError, match="keep archived items"):
         TabSpec.model_validate({"version": 1, "name": "mine", "label": "Mine", "blocks": [
             {"type": "cards", "source": "todos", "archived": True}]})
+
+
+def test_dates_in_detail_rows_read_as_words():
+    """Rows read "2026-12-17 14:05" (Gil, 2026-12-17: "looks ugly"): now a day
+    in words and the time, and a history row's span as one phrase."""
+    import datetime as dt
+
+    from assistant.playground.routes import _period, _when
+    today = dt.date(2026, 12, 17)                     # a Thursday
+    assert _when("2026-12-17T14:05:00", today) == "Today, 14:05"
+    assert _when("2026-12-16T09:12:00", today) == "Yesterday, 09:12"
+    assert _when("2026-12-14T08:00:00", today) == "Monday, 08:00"
+    assert _when("2026-11-30T08:00:00", today) == "Mon 30 Nov, 08:00"
+    assert _when("2025-11-30T08:00:00", today) == "Sun 30 Nov 2025, 08:00"
+    assert _when("", today) == "" and _when("soon", today) == "soon"
+    assert _period("2026-12-17", "2026-12-17", "day", today) == "Today"
+    assert _period("2026-12-13", "2026-12-19", "week", today) == "This week"
+    assert _period("2026-12-06", "2026-12-12", "week", today) == "6 – 12 Dec"
+    assert _period("2025-12-28", "2026-01-03", "week", today) == "28 Dec – 3 Jan"
+    assert _period("2025-12-21", "2025-12-27", "week", today) == "21 – 27 Dec 2025"
+    assert _period("2026-12-01", "2026-12-31", "month", today) == "December"
+    assert _period("2025-11-01", "2025-11-30", "month", today) == "November 2025"
