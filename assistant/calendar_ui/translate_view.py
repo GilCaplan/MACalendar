@@ -65,9 +65,11 @@ from assistant.calendar_ui.translate_pages import ZOOMS, DraftPanel, PagePreview
 from assistant.calendar_ui.translate_trail import bar_text, problems, strip_html, time_left, trail_html
 from assistant.features.translate import languages
 from assistant.features.translate.jobs import LEGACY, allowed_outputs
+from assistant.features.translate.projects import placeable
 
 SAID_FOR = 9000                # how long a message stays before the usual line comes back, in ms
 LEFT_ALONE = "Leave it to the translator"
+PLACE_NAMES = {"L": "Left", "C": "Centre", "R": "Right"}
 OUTPUTS = [("Same format", "same"), ("PDF", "pdf"), ("Word", "docx"), ("Text", "txt"),
            ("Picture (PNG)", "png"), ("Picture (JPEG)", "jpg")]
 STATUS = {"draft": "not translated yet", "queued": "waiting", "running": "translating", "done": "done", "failed": "failed"}
@@ -162,6 +164,10 @@ class TranslateClient:
 
     def edit(self, jid, i, text):
         return self._call("PATCH", f"/translate/jobs/{jid}/segments/{i}", json={"text": text})["job"]
+
+    def place(self, jid, i, place):
+        """`place`: left, centre, right or auto."""
+        return self._call("PATCH", f"/translate/jobs/{jid}/segments/{i}", json={"place": place})["job"]
 
     def set_meaning(self, jid, short, meaning):
         return self._call("PATCH", f"/translate/jobs/{jid}/terms", json={"short": short, "meaning": meaning})["job"]
@@ -876,6 +882,8 @@ class TranslateView(FeaturePanel):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
                                    | QAbstractItemView.EditTrigger.EditKeyPressed)
         self.table.itemChanged.connect(self._edited)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._offer_places)
         self.terms_table = QTableWidget(0, 3)
         self.terms_table.setObjectName("translateTable")
         self.terms_table.setHorizontalHeaderLabels(["Abbreviation", "Stands for here", "How it was settled"])
@@ -1530,10 +1538,35 @@ class TranslateView(FeaturePanel):
             if s["edited"]:
                 b.setToolTip("Your correction")
                 b.setForeground(QColor(colors["ok"]))
+            if s.get("place") in PLACE_NAMES:
+                b.setToolTip((b.toolTip() + "\n" if b.toolTip() else "")
+                             + f"Moved to the {PLACE_NAMES[s['place']].lower()} of the page")
             self.table.setItem(r, 0, a)
             self.table.setItem(r, 1, b)
         self.table.resizeRowsToContents()
         self._filling = False
+
+    def _offer_places(self, pos) -> None:
+        """Right-click a sentence: where it stands on the page. Only where the
+        file is drawn as pages; a Word, slide or sheet file keeps its own layout."""
+        row, j = self.table.rowAt(pos.y()), self._jobs.get(self._table_job) or {}
+        if not 0 <= row < len(self._segs) or not j or j.get("status") != "done" or not placeable(j):
+            return
+        seg, menu = self._segs[row], QMenu(self)
+        menu.addSection("Place on the page")
+        for code, name in (("", "Automatic"), *PLACE_NAMES.items()):
+            act = menu.addAction(name)
+            act.setCheckable(True)
+            act.setChecked((seg.get("place") or "") == code)
+            act.triggered.connect(lambda _=False, c=code: self._place(seg["i"], c))
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+
+    def _place(self, i: int, code: str) -> None:
+        jid = self._table_job                          # the job the TABLE belongs to
+        word = {"L": "left", "C": "centre", "R": "right"}.get(code, "auto")
+        self._say("Moving the sentence…")
+        self._bg(lambda: self.client().place(jid, i, word),
+                 lambda r, e: self._say(str(e)) if e else self.reload())
 
     def _show_trail(self, row: int) -> None:
         j = self._jobs.get(self._current) or {}

@@ -84,13 +84,15 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                        reading: Callable[[int, int], None] | None = None,
                        lists: Lists | None = None, meant: dict[str, str] | None = None,
                        steps: Callable[[list[dict]], None] | None = None,
-                       pages: Callable[[bytes, str], int] | None = None) -> Result:
+                       pages: Callable[[bytes, str], int] | None = None,
+                       places: dict[str, str] | None = None) -> Result:
     """`overrides` maps a source segment to the translation the USER wrote for
     it: used as is, never sent to the model, never second-guessed by a check. `style`
     is how the result looks: the fonts and the text size. `among` are the
     languages the document may be in, when `src` does not say. `reading` is told which scanned page is being read. `lists` are the word
     lists, and `meant` what the user said an abbreviation stands for here. `steps` is
-    told the chain's steps each time one starts or ends."""
+    told the chain's steps each time one starts or ends. `places`: where the user
+    put a sentence on the page ("L", "C", "R"), for a document drawn as pages."""
     overrides = overrides or {}
     log = Steps(steps)
     fmt = fmt or detect_format(data)
@@ -252,6 +254,8 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         trail[s].update(fix=fix, left=probs)
 
     doc.eye = getattr(translator, "eye", None)
+    if places and hasattr(doc, "places"):
+        doc.places = {i: places[s] for i, s in enumerate(segs) if s in places}
     log.start("rebuild", fmt.upper())
     out = doc.rebuild([done[s] for s in segs], tgt, style, src)
     smaller = ""

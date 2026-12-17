@@ -20,7 +20,7 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 | `GET /translate/jobs/<id>/result` | the translated file |
 | `GET /translate/jobs/<id>/segments` | each sentence and its translation, and its `trail`: how it got it (`trail.py`) |
 | `PATCH /translate/jobs/<id>/terms` | `{short, meaning}`: what an abbreviation stands for here; its sentences are translated again |
-| `PATCH /translate/jobs/<id>/segments/<i>` | `{text}`: your own translation; the file is re-rendered |
+| `PATCH /translate/jobs/<id>/segments/<i>` | `{text}`: your own translation; `{place}`: `left`, `centre`, `right` or `auto`, where it stands on a page (a PDF, scan or picture); the file is re-rendered |
 | `GET /translate/jobs/<id>/page/<n>?side=source|result` | one page as PNG, `X-Pages` = page count |
 | `POST /translate/text` | `{text, src?, tgt?}` -> 202 `{job, text, translation}`: a job too, in its own lane |
 | `GET /translate/text` | the last pasted text, its job and, when done, its translation |
@@ -366,7 +366,7 @@ def segments(jid):
     store = _store()
     if store.get(jid) is None:
         return _bad("No such translation.", 404)
-    return jsonify({"segments": store.segments(jid)})
+    return jsonify({"segments": store.segments(jid), "placeable": projects.placeable(store.get(jid))})
 
 
 @blueprint.patch("/translate/jobs/<jid>/terms")
@@ -383,12 +383,25 @@ def set_meaning(jid):
     return jsonify({"job": store.get(jid)})
 
 
+PLACE_NAMES = {"left": "L", "centre": "C", "center": "C", "right": "R", "auto": "", "": "",
+               "l": "L", "c": "C", "r": "R"}
+
+
 @blueprint.patch("/translate/jobs/<jid>/segments/<int:i>")
 def edit_segment(jid, i):
     store = _store()
     if store.get(jid) is None:
         return _bad("No such translation.", 404)
-    text = (request.get_json(silent=True) or {}).get("text", "")
+    body = request.get_json(silent=True) or {}
+    if "place" in body:
+        place = PLACE_NAMES.get(str(body["place"]).lower())
+        if place is None:
+            return _bad("`place` is left, centre, right or auto.")
+        store.place_segment(jid, i, place)
+        if "text" not in body:
+            _worker(store).poke()
+            return jsonify({"job": store.get(jid)})
+    text = body.get("text", "")
     if not isinstance(text, str) or not text.strip():
         return _bad("Send the new translation as `text`.")
     store.edit_segment(jid, i, text)

@@ -1805,6 +1805,14 @@ a scanned page and drawn back as a picture the size it was sent, in its own form
 (HEIC and GIF come back as PNG), or as PDF or text. Any document can come back as
 a picture too (PNG or JPEG): its pages one under the other; a TIFF keeps them as
 pages. The phone has "Choose a photo" beside "Choose a document".
+A sentence can be moved (2026-12-17): on a page drawn by the translation (a PDF,
+a scan, a picture), tap a sentence on the phone or right-click it on the Mac and
+put it Left, Centre or Right: as wide as it was, against the page text's margin
+or in the middle of the page; Automatic puts it back. The file is drawn again,
+nothing translated again (`PATCH /translate/jobs/<id>/segments/<i>` `{place}`).
+A title centred on the PAGE stays centred when the text's own middle is not the
+page's (a footer reaching further out), and a paragraph that changes sides keeps
+the margin the lines around it keep.
 The usual choices live on the main computer (2026-12-13, `GET/PUT /translate/usual`):
 fonts, size, signatures, names, direction and output, as last chosen on the PC (the
 window's old settings move there once) or saved from the phone with "Make this my usual";

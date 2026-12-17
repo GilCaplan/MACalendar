@@ -207,9 +207,10 @@ def test_cache_makes_a_rerun_free_and_identical(tmp_path):
             return super().translate(batch, src, tgt, notes)
 
     t = Cached(Counting(), tmp_path / "cache.db")
-    first = translate_document(make_docx(SAMPLE), t, src="en", tgt="he").data
+    doc = make_docx(SAMPLE)          # made once: two zips made a second apart differ in their dates
+    first = translate_document(doc, t, src="en", tgt="he").data
     n = len(calls)
-    second = translate_document(make_docx(SAMPLE), t, src="en", tgt="he").data
+    second = translate_document(doc, t, src="en", tgt="he").data
     assert len(calls) == n and first == second
 
 

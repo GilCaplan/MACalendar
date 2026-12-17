@@ -71,14 +71,15 @@ def test_pdf_to_hebrew_keeps_the_page_and_moves_text_right():
     # drawings untouched: the band is still yellow, the rule still blue
     assert pixel(out, 360, 75) == pixel(src, 360, 75) == (255, 230, 150)
     assert pixel(out, 200, 260)[2] > 200
-    # the paragraph's Hebrew hugs the right edge of its box and stays inside it
-    # (the block is where the source text actually was: its longest line's end,
-    # not the width the source program wrapped at)
+    # the paragraph's Hebrew keeps the margin the English kept, on the other
+    # side: it ends where the heading ends, not where its English lines happened
+    # to (that drew it as a narrow column standing mid-page under the heading)
     src_para = [b for c, b in chars(src) if c.strip() and H - b[3] > PARA[1] - 5]
-    src_right = max(b[2] for b in src_para)
     para = [b for c, b in chars(out) if c.strip() and H - b[3] > PARA[1] - 5]
+    head = [b for c, b in chars(out) if c.strip() and H - b[3] < PARA[1] - 5 and H - b[3] > 20]
     right, left = max(b[2] for b in para), min(b[0] for b in para)
-    assert abs(right - src_right) < 4, (left, right, src_right)
+    assert abs(right - max(b[2] for b in head)) < 4, (left, right)
+    assert abs(right - (W - min(b[0] for b in src_para))) < 4         # the mirror of its left margin
     assert left >= PARA[0] - 3
     assert min(H - b[3] for b in para) >= PARA[1] - 4     # did not climb above its box
 
