@@ -263,6 +263,24 @@ def test_a_letterhead_is_two_lines_and_a_wrapped_title_is_one():
                                                "A title that goes on to a second"]
 
 
+@needs_fonts
+def test_a_justified_paragraph_beside_an_answer_column_is_one_passage():
+    """A form's paragraph, justified, with a longer line below it running out
+    to the answer column: against that line every one of its lines looked
+    like it ended early, so each was translated alone, starting mid-sentence,
+    and one came back in English."""
+    para = ("Find the amount from the table on page five using the annual wages from the highest "
+            "paying job in the first row and the annual wages for your next highest paying job in "
+            "the second column, then enter the value where the two meet on the line below.")
+
+    def draw(p):
+        p.set_xy(30, 40)
+        p.multi_cell(330, 14, para, align="J")
+        p.text(30, 120, "Enter the result here, and on the second page of the form as well . . . . . . . . . . . . . 1")
+    segs = PdfDoc(_pdf(draw, w=560)).segments
+    assert segs[0] == para, segs
+
+
 # ---------------------------------------------------------------- how it looks
 
 class _Long:

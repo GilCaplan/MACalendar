@@ -459,6 +459,18 @@ def _slack(lines: list[Line], rules: list[tuple] = ()) -> list[float]:
     return out
 
 
+def _full(line: Line, others: list[Line]) -> bool:
+    """Does this left-to-right line end on the same edge as a wide line next to
+    it in its paragraph: a full line of justified text?"""
+    b, size = line.box, _size(line)
+    return not _is_rtl(line) and b[2] - b[0] > 25 * size and any(
+        abs(o.box[2] - b[2]) < 0.5 and o.box[2] - o.box[0] > 25 * size for o in others)
+
+
+#: a sentence ends here, and what follows may be a new paragraph
+SENTENCE_END = re.compile(r"[.!?:][)\]\"”’]?$")
+
+
 def _wraps(prev: Line, slack: float, nxt: Line) -> bool:
     """Was the break between these two lines a wrap, not a paragraph's end? A
     line ends early only when the next word did not fit: the one cue a PDF
@@ -781,8 +793,16 @@ def group_blocks(lines: list[Line], page_no: int, marks: dict[int, Line] | None 
                     and not any(_before(b, pb, r) and min(b[2], lb[2]) - max(b[0], lb[0]) > size for b, r in row):
                 home = bk
                 break
+        # justified: a full line, ending on one edge with its neighbour, goes on
+        # unless a sentence ends there and a capital opens the next. A form's
+        # answer column to the right made the free space look like an early end,
+        # so each line of a paragraph was translated alone, and one came back
+        # in English. (Left to right only: a Latin item letter, "b", stands at
+        # a right-to-left line's far edge.)
+        full = home is not None and _full(home.lines[-1], home.lines[-2:-1] + [ln]) and not (
+            SENTENCE_END.search(_text(home.lines[-1])) and not _text(ln)[:1].islower())
         if home is not None and id(ln) not in marks \
-                and _wraps(home.lines[-1], slack[id(home.lines[-1])], ln) \
+                and (full or _wraps(home.lines[-1], slack[id(home.lines[-1])], ln)) \
                 and not _starts_item(ln, home.lines[-1]):
             home.lines.append(ln)
             continue
