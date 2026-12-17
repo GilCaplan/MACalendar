@@ -455,12 +455,16 @@ def counters_cashout(cid: int):
 
 @blueprint.post("/counters/<int:cid>/reset")
 def counters_reset(cid: int):
-    """Hard reset: every press of the counter discarded, no payout logged (a
-    data-entry correction; Cash out is the way that keeps a record)."""
+    """Reset the open cycle: the presses not yet paid are discarded, no payout
+    logged (a data-entry correction; Cash out is the way that keeps a record).
+
+    Presses a cash-out paid stay, with the cash-out: reset used to discard
+    every press ever made, so "Paid out" kept its total while the presses
+    behind it were gone (Gil, 2026-12-17: the open cycle, history kept)."""
     db = get_db()
     if not any(x["id"] == cid for x in db.get_counters(include_archived=True)):
         return jsonify({"error": "Not found", "code": 404}), 404
-    presses = db.get_counter_presses(cid)
+    presses = open_presses(db.get_counter_presses(cid))
     for p in presses:
         db.delete_counter_press(p["id"])
     return jsonify({"discarded": len(presses)})

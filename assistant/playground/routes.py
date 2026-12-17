@@ -129,7 +129,10 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
     if source == "counters":
         from assistant.features.timer.routes import _counter_out
         got = [c for c in db.get_counters(include_archived=archived) if bool(c.get("archived")) == archived]
-        return [_item({**_counter_out(db, c), "presses": len(db.get_counter_presses(c["id"]))}, "counters")
+        from assistant.db import open_presses
+        # the presses a reset would discard: those no cash-out has paid
+        return [_item({**_counter_out(db, c), "presses": len(open_presses(db.get_counter_presses(c["id"])))},
+                      "counters")
                 for c in got[:limit]]
     if source == "timers":
         from assistant.features.timer.routes import _timer_out

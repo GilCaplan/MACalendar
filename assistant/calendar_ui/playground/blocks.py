@@ -3089,8 +3089,8 @@ def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
         return f"Delete all {n} completed assignment{'' if n == 1 else 's'} of \u201c{title}\u201d?"
     if action == "counter.reset":
         n = int(count or 0)
-        return (f"Discard all {n} press{'' if n == 1 else 'es'} of \u201c{title}\u201d? "
-                "No payment is logged; Cash out keeps a record.")
+        return (f"Discard the {n} unpaid press{'' if n == 1 else 'es'} of \u201c{title}\u201d? "
+                "No payment is logged; Cash out keeps a record. Cashed-out presses stay.")
     if action.endswith(".delete"):
         return f"Delete \u201c{title}\u201d? {note}".strip()
     if action == "device.revoke":

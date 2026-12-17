@@ -149,5 +149,5 @@ def test_a_hard_reset_says_how_many_presses_it_discards(qapp, api, tabs):
         click(cards.confirm_box.button(QMessageBox.StandardButton.Yes))
     later(go)
     choose(cards, "pg_card_counter.reset")
-    assert seen and seen[0].startswith("Discard all 3 presses of “Cups”?")
+    assert seen and seen[0].startswith("Discard the 3 unpaid presses of “Cups”?")
     assert api.get(f"/counters/{c}/presses").get_json()["presses"] == []
