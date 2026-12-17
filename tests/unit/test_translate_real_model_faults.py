@@ -236,7 +236,7 @@ def test_a_word_longer_than_its_label_is_set_smaller_not_cut_in_two():
     out = translate_document(_pdf(draw), Title(), src="he", tgt="en").data
     rows: dict[int, list] = {}
     for c in read_chars(pdfium.PdfDocument(out)[0]):
-        if c and c.c.strip() and c.box[0] > 296 and c.box[1] > 150:
+        if c and c.c.strip() and c.box[0] > 290 and c.box[1] > 150:
             rows.setdefault(round(c.y), []).append(c)
     lines = ["".join(c.c for c in sorted(r, key=lambda c: c.box[0])) for _, r in sorted(rows.items(), reverse=True)]
     assert lines[0] == "Supervisor", lines
