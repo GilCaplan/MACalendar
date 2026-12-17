@@ -18,6 +18,7 @@ STEPS = (
     ("language", "Language"),
     ("keep", "Already done"),
     ("terms", "Abbreviations"),
+    ("subject", "Subject"),
     ("translate", "Translate"),
     ("check", "Check"),
     ("retry", "Try again"),

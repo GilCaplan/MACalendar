@@ -139,7 +139,7 @@ _NOTE = {
 }
 
 
-PROMPT_VERSION = 4          # raise it whenever `_ask_one`'s wording changes
+PROMPT_VERSION = 5          # raise it whenever `_ask_one`'s wording changes (5: the document's brief)
 
 
 def name_rule(names: str, t: str) -> str:
@@ -265,14 +265,14 @@ class Ollama:
         text = re.sub(r"^(TEXT|Translation)\s*:\s*", "", text, flags=re.I)
         return " ".join(text.splitlines()).strip()
 
-    def ask(self, question: str) -> str:
+    def ask(self, question: str, length: int = 120) -> str:
         """One short question about the document (what is it about, which of
-        these meanings is it)."""
+        these meanings is it); `length` caps the answer, in tokens."""
         from assistant import model_protocol
         payload = {"model": self.model, "stream": False, "think": False, "keep_alive": "10m",
                    "messages": [{"role": "user", "content": question}],
                    "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_gpu": 999,
-                               "num_predict": 120, **model_protocol.seed_options()}}
+                               "num_predict": length, **model_protocol.seed_options()}}
         r = post_with_retries(payload, 600, self.url)
         return (r.json().get("message", {}).get("content") or "").strip()
 
@@ -372,18 +372,24 @@ class Cached:
         if hasattr(self.inner, "use_names"):
             self.inner.use_names(names)
 
+    def use_context(self, context: str) -> None:
+        """What the document is, told with every passage. Not in the key: one
+        document asks the same, and the brief's terms, which are, go by `told`."""
+        if hasattr(self.inner, "context"):
+            self.inner.context = context
+
     def _get(self, k: str) -> str | None:
         with self._lock:
             r = self.db.execute("SELECT v FROM seg WHERE k=?", (k,)).fetchone()
         return r[0] if r else None
 
-    def _asked(self, question: str) -> str:
+    def _asked(self, question: str, length: int = 120) -> str:
         """A question already answered is not asked again, so a rerun settles
         the same meanings, and at once."""
         k = hashlib.sha256(json.dumps([self.name, "ask", question]).encode()).hexdigest()
         got = self._get(k)
         if got is None:
-            got = self.inner.ask(question)
+            got = self.inner.ask(question, length)
             with self._lock:
                 self.db.execute("INSERT OR REPLACE INTO seg VALUES (?, ?)", (k, got))
                 self.db.commit()

@@ -13,7 +13,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from assistant.features.translate import checks, languages, markup, signatures
+from assistant.features.translate import brief, checks, languages, markup, signatures
+from assistant.features.translate.brief import Brief
 from assistant.features.translate.detect import detect_format
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
@@ -146,21 +147,37 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         log.start("terms")
         terms = settle([markup.plain(asked[s]) if s in asked else markup.plain(s) for s in segs],
                        src, tgt, lists or Lists(), translator.ask, meant)
-        translator.use_terms(lambda item: terms.told(markup.plain(item)))
         found = terms.dump()
         log.done("terms", (f"{plural(len(found), 'found')}, {sum(t['told'] for t in found):,} explained"
                            if found else "none found"))
     else:
         log.skip("terms", "not needed")
+    about = Brief()
+    if todo and getattr(translator, "ask", None) and src != tgt:
+        log.start("subject")
+        about = brief.make([markup.plain(asked[s]) if s in asked else markup.plain(s) for s in segs],
+                           src, tgt, translator.ask)
+        if hasattr(translator, "use_context"):
+            translator.use_context(about.subject)
+        log.done("subject", about.said() or "not clear")
+    else:
+        log.skip("subject", "not needed")
+
+    def told(item: str) -> str:
+        """What a passage is told: its abbreviations' meanings and the brief's terms."""
+        p = markup.plain(item)
+        return "; ".join(x for x in (terms.told(p), about.told(p)) if x)
+    if hasattr(translator, "use_terms"):
+        translator.use_terms(told)
     for s in todo:
         trail[s] = {"how": "model"}
         if markup.plain(asked[s]) != markup.plain(s):
             trail[s]["prepared"] = markup.plain(asked[s])
         if letter[s][0]:
             trail[s]["letter"] = letter[s][0].strip()
-        told = terms.told(markup.plain(letter[s][1])) if letter[s][1] else ""
-        if told:
-            trail[s]["told"] = told
+        said = told(letter[s][1]) if letter[s][1] else ""
+        if said:
+            trail[s]["told"] = said
 
     def ask(chunk: list[str], notes: list[str] | None = None) -> list[str]:
         send = [(s, letter[s][1]) for s in chunk if letter[s][1]]
@@ -201,8 +218,8 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
 
     # check, retry once with the complaint, then repair or keep-and-report
     log.start("check")
-    bad = {s: checks.problems(asked[s], done[s], tgt, src) for s in todo}
-    bad = {s: p for s, p in bad.items() if p}
+    left = {s: checks.problems(asked[s], done[s], tgt, src) for s in todo}     # what each still has
+    bad = {s: p for s, p in left.items() if p}
     for s, p in bad.items():
         trail[s]["problems"] = p
     log.done("check", f"{len(todo) - len(bad):,} of {len(todo):,} passed" if todo else "nothing to check")
@@ -217,7 +234,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                 still = checks.problems(asked[s], t, tgt, src) if t else ["empty"]
                 trail[s].update(retry=markup.plain(t), retry_problems=still)
                 if t and len(still) < len(bad[s]):
-                    done[s] = t
+                    done[s], left[s] = t, still
                     trail[s]["used"] = "retry"
                     better += 1
                 if s in said:
@@ -229,7 +246,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     for s in todo:
         # a soft problem bought a second try and is not reported: what the model
         # still keeps after being told is most likely a name or a title
-        probs = [p for p in checks.problems(asked[s], done[s], tgt, src) if p not in checks.SOFT]
+        probs = [p for p in left[s] if p not in checks.SOFT]
         if not probs:
             continue
         fix = "kept"

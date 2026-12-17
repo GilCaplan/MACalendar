@@ -278,6 +278,12 @@ def top_colour(page, bk) -> tuple:
     return best
 
 
+#: the least gap, as a share of the size, that reads as a space between words.
+#: Letters inside a Hebrew word stand up to ~0.15 apart; a stored space of no
+#: width in a 0.15 gap ("מ כונה" for "מכונה") was taken as standing in a gap.
+SPACE_GAP = 0.22
+
+
 def _respace(row: list) -> list:
     """Spaces where the eye sees them. Some Hebrew producers write a space with
     no width on the wrong side of a letter, so every other word came out with
@@ -301,7 +307,7 @@ def _respace(row: list) -> list:
             held[k] += 1
     wrong = set()
     for c in row:
-        if c.c.strip() or c.seen or c.box[2] - c.box[0] > 0.05 * size or wide[where[id(c)]] >= 0.15 * size:
+        if c.c.strip() or c.seen or c.box[2] - c.box[0] > 0.05 * size or wide[where[id(c)]] >= SPACE_GAP * size:
             continue
         k = where[id(c)]
         near = [j for j in (k - 1, k + 1) if 0 < j < len(edge) - 1 and wide[j] > max(0.2 * size, wide[k] + 0.1 * size)]
@@ -313,11 +319,11 @@ def _respace(row: list) -> list:
         return row
     # the line is one of those: its other spaces in no gap go too
     wrong |= {id(c) for c in row if id(c) in where and not c.seen and c.box[2] - c.box[0] <= 0.05 * size
-              and wide[where[id(c)]] < 0.15 * size}
+              and wide[where[id(c)]] < SPACE_GAP * size}
     out = [c for c in row if id(c) not in wrong]
     old = {where[id(c)] for c in out if id(c) in where}
     for j in range(1, len(edge) - 1):
-        if j not in old and (held[j] or wide[j] > 0.22 * size):
+        if j not in old and (held[j] or wide[j] > SPACE_GAP * size):
             x = sum(edge[j]) / 2
             out.append(replace(ink[j - 1], c=" ", x=x, box=(x, ink[j - 1].y, x, ink[j - 1].y), seen=True))
     return sorted(out, key=lambda c: c.box[0] if c.c.strip() else c.x)
@@ -612,6 +618,10 @@ def underline(lines: list[Line], rules: list[tuple]) -> list[tuple]:
     return used
 
 
+#: the least gap, as a share of the font size, that a border may cut a line at
+WORD_GAP = 0.25
+
+
 def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
     """Cut a line where a ruled border runs through it (two table cells closer
     than a tab stop read as one sentence) and before each symbol inside it
@@ -625,8 +635,11 @@ def split_lines(lines: list[Line], rules: list[tuple]) -> list[Line]:
         cur, last = [], None
         for c in ln.chars:                             # left to right, as drawn
             ink = bool(c.c.strip())
-            # between words only: a picture's edge behind a word does not cut it
-            cut = bool(last and ink and c.box[0] - last.box[2] > 0.1 * size
+            # between words only: a picture's edge behind a word does not cut it. A
+            # word space is ~0.3 of the size; letters inside a Hebrew word stand up
+            # to 0.15 apart, so 0.1 let a watermark's edge cut "בנתונים" into
+            # "בנתונ" and "ים", and the model invented a meaning for the fragment
+            cut = bool(last and ink and c.box[0] - last.box[2] > WORD_GAP * size
                        and any(last.box[2] - 1 <= x <= c.box[0] + 1 for x in xs))
             if last and ink and not cut:               # a symbol starts its item on the reading side
                 cut = bool(SYMBOL.match(last.c if r else c.c)) or _other_ground(last, c)
