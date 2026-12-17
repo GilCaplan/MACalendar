@@ -143,10 +143,10 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
         translator.use_document([letter[s][1] if s in letter else s for s in segs])
 
     terms = Terms(src, tgt)
+    plain = [markup.plain(asked.get(s, s)) for s in segs]     # what the questions about the whole read
     if hasattr(translator, "use_terms") and getattr(translator, "ask", None) and src != tgt:
         log.start("terms")
-        terms = settle([markup.plain(asked[s]) if s in asked else markup.plain(s) for s in segs],
-                       src, tgt, lists or Lists(), translator.ask, meant)
+        terms = settle(plain, src, tgt, lists or Lists(), translator.ask, meant)
         found = terms.dump()
         log.done("terms", (f"{plural(len(found), 'found')}, {sum(t['told'] for t in found):,} explained"
                            if found else "none found"))
@@ -155,8 +155,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     about = Brief()
     if todo and getattr(translator, "ask", None) and src != tgt:
         log.start("subject")
-        about = brief.make([markup.plain(asked[s]) if s in asked else markup.plain(s) for s in segs],
-                           src, tgt, translator.ask, {t.short for t in terms.terms.values()})
+        about = brief.make(plain, src, tgt, translator.ask, {t.short for t in terms.terms.values()})
         if hasattr(translator, "use_context"):
             translator.use_context(about.subject)
         log.done("subject", about.said() or "not clear")

@@ -330,10 +330,9 @@ class Hybrid:
 
     def __init__(self, plain: Translator, marked: Translator):
         self.plain, self.marked = plain, marked
-        self.use_document = lambda segs: [e.use_document(segs) for e in (plain, marked)
-                                          if hasattr(e, "use_document")]
-        self.use_terms = lambda told: [e.use_terms(told) for e in (plain, marked) if hasattr(e, "use_terms")]
-        self.use_names = lambda names: [e.use_names(names) for e in (plain, marked) if hasattr(e, "use_names")]
+        for hook in ("use_document", "use_terms", "use_names"):
+            setattr(self, hook, lambda x, hook=hook: [getattr(e, hook)(x) for e in (plain, marked)
+                                                      if hasattr(e, hook)])
         self.use_context = lambda context: [_tell_context(e, context) for e in (plain, marked)]
         self.ask = getattr(marked, "ask", None)
         self.name = f"hybrid({plain.name}|{marked.name})"
