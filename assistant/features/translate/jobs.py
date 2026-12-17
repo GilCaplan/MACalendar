@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xlsx",
           "xls": "xlsx", "ppt": "pptx"}
 EXT = {"docx": "docx", "pptx": "pptx", "xlsx": "xlsx", "pdf": "pdf", "txt": "txt"}
-OUT_FORMATS = ("same", "pdf", "docx", "txt")
+OUT_FORMATS = ("same", "pdf", "docx", "txt", "png", "jpg")
 STATUSES = ("draft", "queued", "running", "done", "failed")
 JOB_ID = re.compile(r"^[0-9a-f]{12}$")
 KEEP_TEXTS = 20
@@ -351,7 +351,13 @@ def _job(r) -> dict:
 
 def convert(data: bytes, from_ext: str, to_ext: str, soffice: str = "soffice") -> bytes:
     """LibreOffice, headless, in a throwaway profile (a shared profile makes a
-    second conversion wait on the first, or fail, while the GUI's is open)."""
+    second conversion wait on the first, or fail, while the GUI's is open).
+    A picture to or from pages is drawn here, without LibreOffice."""
+    from assistant.features.translate.formats import image
+    if from_ext in image.IMAGES and to_ext == "pdf":
+        return image.to_pdf(data)
+    if to_ext in image.IMAGES:
+        return image.from_pdf(data if from_ext == "pdf" else convert(data, from_ext, "pdf", soffice), to_ext)
     if not shutil.which(soffice):
         raise JobError("LibreOffice is not installed on the main computer, so this "
                        "format cannot be opened or made here.")
@@ -433,13 +439,28 @@ def make_translator(cfg, cache_path):
     return Cached(engine, cache_path)
 
 
+def picture_sent(store: JobStore, jid: str) -> bytes | None:
+    """The picture sent, when the job is one whole picture: what a picture
+    coming back is drawn the size of."""
+    from assistant.features.translate import projects
+    from assistant.features.translate.formats.image import IMAGES
+    j = store.get(jid)
+    if not j or not projects.whole(j) or projects.format_of(j) not in IMAGES:
+        return None
+    return projects.part_path(store, jid, projects.parts(j)[0]).read_bytes()
+
+
 def allowed_outputs(fmt: str) -> tuple[str, ...]:
     """What each input can come back as. Checked when the job is CREATED, so a
     wrong choice is refused at once instead of after the whole translation."""
+    from assistant.features.translate.formats.image import IMAGES
     base = LEGACY.get(fmt, fmt)
-    return {"docx": ("same", "pdf", "txt", "docx"), "pptx": ("same", "pdf", "txt", "pptx"),
-            "xlsx": ("same", "pdf", "txt", "xlsx"), "pdf": ("same", "txt", "pdf"),
-            "txt": ("same", "docx", "pdf", "txt")}.get(base, ("same",))
+    pictures = ("png", "jpg")
+    if base in IMAGES:
+        return ("same", "pdf", "txt", *pictures)
+    return {"docx": ("same", "pdf", "txt", "docx", *pictures), "pptx": ("same", "pdf", "txt", "pptx", *pictures),
+            "xlsx": ("same", "pdf", "txt", "xlsx", *pictures), "pdf": ("same", "txt", "pdf", *pictures),
+            "txt": ("same", "docx", "pdf", "txt", *pictures)}.get(base, ("same",))
 
 
 NO_TEXT_PDF = ("Nothing was translated: these pages are pictures (a scan or a photo), and there is "
@@ -512,6 +533,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             raise _Deleted
         store.update(jid, steps=now)
     try:
+        from assistant.features.translate import projects
         from assistant.features.translate.projects import assemble
         soffice = cfg.translate.soffice
         data, fmt = assemble(store, jid, soffice)
@@ -529,9 +551,17 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             raise JobError(NO_TEXT_PDF if fmt == "pdf" else "There is no text to translate in this document.")
         out, ext = res.data, fmt
         want = j["out_fmt"]
+        like = picture_sent(store, jid)
+        if want == "same" and like:
+            from assistant.features.translate.formats.image import SAVES
+            sent = projects.format_of(j)
+            want = sent if sent in SAVES else "png"       # a HEIC or GIF comes back as PNG
         if want == "txt" and ext != "txt":
             # document order, every paragraph (the unique pairs lost repeats: QA C18)
             out, ext = "\n\n".join(markup.plain(t) for t in res.ordered).encode(), "txt"
+        elif like and ext == "pdf" and want in ("png", "jpg", "webp", "tiff", "bmp"):
+            from assistant.features.translate.formats.image import from_pdf
+            out, ext = from_pdf(out, want, like=like), want       # the size it was sent at
         elif want not in ("same", ext):
             out, ext = convert(out, ext, want, soffice), want
         put(store.dir(jid) / f"result.{ext}", out)

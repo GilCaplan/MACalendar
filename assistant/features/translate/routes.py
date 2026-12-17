@@ -37,6 +37,7 @@ import re
 from flask import Blueprint, Response, jsonify, request, send_file
 
 from assistant.features.translate import languages, projects
+from assistant.features.translate.formats import image
 from assistant.features.translate.jobs import OUT_FORMATS, JobError, JobStore, Worker, allowed_outputs
 from assistant.features.translate.style import Style
 
@@ -49,7 +50,7 @@ MAX_TEXT = 5000
 MIME = {"pdf": "application/pdf", "txt": "text/plain; charset=utf-8",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", **image.MIME}
 
 
 def store_path() -> str:
@@ -217,7 +218,7 @@ def _document() -> tuple[str, bytes, str]:
     fmt = detect_format(data)
     if fmt in ("unknown", "html", "srt"):
         raise JobError("This kind of file cannot be translated yet: try PDF, Word, "
-                       "PowerPoint, Excel or plain text.", 415)
+                       "PowerPoint, Excel, plain text or a picture (PNG, JPEG, HEIC).", 415)
     return _filename(f.filename or f"document.{fmt}"), data, fmt
 
 
@@ -231,7 +232,8 @@ def _direction(got) -> tuple[str | None, str | None]:
 def _output(got, fmt: str) -> str:
     out = got.get("out") or "same"
     if out not in allowed_outputs(fmt):
-        names = {"same": "the same kind of file", "pdf": "PDF", "docx": "Word", "txt": "text"}
+        names = {"same": "the same kind of file", "pdf": "PDF", "docx": "Word", "txt": "text",
+                 "png": "a PNG picture", "jpg": "a JPEG picture"}
         raise JobError(f"A {fmt.upper()} file can come back as "
                        + ", ".join(names[o] for o in allowed_outputs(fmt) if o in names) + ".")
     return out

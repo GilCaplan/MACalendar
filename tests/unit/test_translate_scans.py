@@ -410,3 +410,132 @@ def test_two_full_lines_of_a_scanned_paragraph_stay_one_paragraph():
     # the same gap in a typed file, or under a short heading, is a real gap
     assert len(pdf.group_blocks([_scan_line(first, 600, font="f"), _scan_line(second, 576.5, font="f")], 0)) == 2
     assert len(pdf.group_blocks([_scan_line("A heading", 600, width=80), _scan_line(second, 576.5)], 0)) == 2
+
+
+# ---------------------------------------------------------------- a picture sent on its own
+
+def _png(data: bytes, dpi: int = 200, fmt: str = "PNG", **kw) -> bytes:
+    pil = pdfium.PdfDocument(data)[0].render(scale=dpi / 72).to_pil().convert("RGB")
+    buf = io.BytesIO()
+    pil.save(buf, fmt, **kw)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("fmt, name", [("PNG", "png"), ("JPEG", "jpg"), ("WEBP", "webp"), ("TIFF", "tiff"),
+                                       ("BMP", "bmp"), ("GIF", "gif")])
+def test_a_picture_is_known_by_its_bytes(fmt, name):
+    from assistant.features.translate.detect import detect_format
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 10), "white").save(buf, fmt)
+    assert detect_format(buf.getvalue()) == name
+
+
+def test_a_photo_from_a_phone_is_known_and_opened():
+    pillow_heif = pytest.importorskip("pillow_heif")
+    from assistant.features.translate.detect import detect_format
+    from assistant.features.translate.formats import image
+    buf = io.BytesIO()
+    pillow_heif.from_pillow(Image.new("RGB", (64, 32), "white")).save(buf, quality=90)
+    assert detect_format(buf.getvalue()) == "heic"
+    assert [f.size for f in image.frames(buf.getvalue())] == [(64, 32)]
+
+
+def test_a_picture_becomes_one_page_its_shape_and_upright():
+    from assistant.features.translate.formats import image
+    im = Image.new("RGBA", (300, 600), (0, 0, 0, 0))              # see-through: on white paper
+    exif = Image.Exif()
+    exif[0x0112] = 6                                               # shot turned: stands 600 wide
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, "JPEG", exif=exif)
+    doc = pdfium.PdfDocument(image.to_pdf(buf.getvalue()))
+    w, h = doc[0].get_size()
+    assert len(doc) == 1 and w > h and abs(w / h - 2) < 0.01
+    see = io.BytesIO()
+    im.save(see, "PNG")
+    page = pdfium.PdfDocument(image.to_pdf(see.getvalue()))[0].render(scale=0.5).to_pil().convert("L")
+    assert np.array(page).min() > 250                              # white, not black
+
+
+def test_a_small_picture_is_laid_bigger_for_the_reader_and_a_big_one_keeps_its_pixels():
+    from assistant.features.translate.formats import image
+    assert image.dpi((800, 600)) == image.LEAST_DPI                # read at three times its size
+    assert image.dpi((4032, 3024)) == image.MOST_DPI               # a phone photo as it is
+    assert image.LEAST_DPI < image.dpi((2200, 1700)) < image.MOST_DPI
+
+
+def test_a_tiff_of_several_pages_is_several_pages_and_comes_back_so():
+    from assistant.features.translate.formats import image
+    buf = io.BytesIO()
+    a, b = Image.new("RGB", (200, 100), "white"), Image.new("RGB", (200, 100), "black")
+    a.save(buf, "TIFF", save_all=True, append_images=[b])
+    pages = image.to_pdf(buf.getvalue())
+    assert len(pdfium.PdfDocument(pages)) == 2
+    back = Image.open(io.BytesIO(image.from_pdf(pages, "tiff", like=buf.getvalue())))
+    assert back.n_frames == 2 and back.size == (200, 100)
+
+
+def test_pages_come_back_as_one_picture_one_under_the_other():
+    from assistant.features.translate.formats import image
+    two = io.BytesIO()
+    d = fpdf.FPDF(unit="pt", format=(W, H))
+    d.add_page()
+    d.add_page()
+    two.write(bytes(d.output()))
+    sheet = Image.open(io.BytesIO(image.from_pdf(two.getvalue(), "jpg")))
+    k = image.OUT_DPI / 72
+    assert sheet.format == "JPEG" and abs(sheet.width - W * k) <= 1 and abs(sheet.height - 2 * H * k) <= 2
+
+
+def test_a_broken_picture_says_so():
+    from assistant.features.translate.formats import image
+    from assistant.features.translate.jobs import JobError
+    with pytest.raises(JobError, match="cannot be opened"):
+        image.to_pdf(b"\x89PNG\r\n\x1a\n" + b"\0" * 40)
+
+
+def test_what_each_kind_can_come_back_as():
+    from assistant.features.translate.jobs import allowed_outputs
+    assert set(allowed_outputs("png")) == {"same", "pdf", "txt", "png", "jpg"}
+    assert "docx" not in allowed_outputs("heic")                   # a page is not a Word file
+    for kind in ("pdf", "docx", "pptx", "xlsx", "txt", "doc"):
+        assert {"png", "jpg"} <= set(allowed_outputs(kind))
+
+
+class _Cfg:
+    class translate:
+        soffice = "soffice"
+        batch = 4
+        pause_file = ""
+        languages = ["en", "he"]
+
+
+@pytest.mark.parametrize("out, fmt", [("same", "PNG"), ("jpg", "JPEG"), ("pdf", None), ("txt", None)])
+def test_a_picture_is_translated_and_comes_back_the_size_it_was_sent(reader, tmp_path, out, fmt):
+    from assistant.features.translate import jobs
+    reader["data"] = _page(_letter)
+    sent = _png(reader["data"])
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("photo.png", sent, "png", out, "en", "he")
+    jobs.run_job(store, jid, Pseudo(), _Cfg)
+    j = store.get(jid)
+    assert j["status"] == "done", j["error"]
+    got = store.result_path(jid).read_bytes()
+    if fmt:
+        back = Image.open(io.BytesIO(got))
+        assert back.format == fmt and back.size == Image.open(io.BytesIO(sent)).size
+        before = np.array(Image.open(io.BytesIO(sent)).convert("L"))
+        assert (np.abs(np.array(back.convert("L")).astype(int) - before) > 60).mean() > 0.002   # it changed
+    elif out == "pdf":
+        assert got.startswith(b"%PDF") and LATIN.search(_text(got)) is None
+    else:
+        assert got.decode().strip() and LATIN.search(got.decode()) is None
+
+
+def test_a_photo_that_cannot_be_saved_as_itself_comes_back_as_png(reader, tmp_path):
+    from assistant.features.translate import jobs
+    reader["data"] = _page(_letter)
+    store = jobs.JobStore(tmp_path / "t.db")
+    jid = store.create("photo.gif", _png(reader["data"], fmt="GIF"), "gif", "same", "en", "he")
+    jobs.run_job(store, jid, Pseudo(), _Cfg)
+    j = store.get(jid)
+    assert j["status"] == "done" and j["result_ext"] == "png", j["error"]

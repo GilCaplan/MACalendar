@@ -356,8 +356,16 @@ def test_only_what_a_file_can_come_back_as_is_offered(qapp, tmp_path):
     v.output.setCurrentIndex(v.output.findData("docx"))
     v.drop.dropped.emit([str(tmp_path / "a.pdf")])
     _settle(qapp, lambda: len(v.draft.cards) == 1)
-    assert [v.output.itemData(i) for i in range(v.output.count())] == ["same", "txt"]
+    assert [v.output.itemData(i) for i in range(v.output.count())] == ["same", "txt", "png", "jpg"]
     assert "cannot come back as Word" in v.status.text()
+
+
+def test_a_picture_can_come_back_as_a_page_text_or_another_picture(qapp, tmp_path):
+    fake = FakeClient()
+    v = _open(fake)
+    v.drop.dropped.emit([str(tmp_path / "photo.png")])
+    _settle(qapp, lambda: len(v.draft.cards) == 1)
+    assert [v.output.itemData(i) for i in range(v.output.count())] == ["same", "pdf", "txt", "jpg"]
 
 
 def test_a_finished_file_stays_while_it_is_made_again(qapp):

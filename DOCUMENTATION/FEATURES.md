@@ -672,7 +672,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | UI | [How it runs: Mac + phone, or phone only](#how-it-runs--mac--phone-or-phone-only) | a setup guide in the phone's Settings; a phone-only mode with no Mac and no offline banner | `SetupGuideView.swift`, `DefaultRules.swift` |
 | hybrid | [Coursework](#coursework) | courses + assignments tab | db `courses*`, `playground/builtin/coursework.json` |
 | hybrid | [Flashcards](#flashcards) | subjects → sets → cards, seven card types, study one set / some / all mixed, FSRS review; cards made by hand, imported, or dropped in by an agent | `assistant/features/flashcards/`, `flashcards_view.py`, `Features/Flashcards/` |
-| hybrid | [Translate](#translate) | a PDF, Word, PowerPoint, Excel or text file into Hebrew or English, the same layout out; every model call local | `assistant/features/translate/`, `translate_view.py`, `Features/Translate/` |
+| hybrid | [Translate](#translate) | a PDF, Word, PowerPoint, Excel or text file, or a picture, into Hebrew or English, the same layout out; every model call local | `assistant/features/translate/`, `translate_view.py`, `Features/Translate/` |
 | hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker_view.py`, `Features/Ranker/` |
 | hybrid | [Jude](#jude--the-judaic-study-assistant) | Torah/Talmud/halacha study assistant — a separate repo, hosted as an integration | `assistant/jude/`, `assistant/integrations/`, `MACalendar-iOS/.../Jude/` |
 | hybrid | [iOS app & offline](#ios-app--offline-queues) | full client, 3 offline queues, Tailscale | `MACalendar-iOS/` |
@@ -1747,7 +1747,7 @@ back the SAME document (2026-12-10). Files dropped in make a PROJECT (2026-12-11
 shown page by page: leave pages out, add, reorder or remove documents, then press
 Translate. One whole document keeps its format; pages left out, or several
 documents joined, come back as one PDF (or each on its own). A finished one can be
-opened again with "Change pages…". The pages zoom together. Inputs: a PDF, Word, PowerPoint, Excel or text file
+opened again with "Change pages…". The pages zoom together. Inputs: a PDF, Word, PowerPoint, Excel or text file (or a picture: below)
 in, the same kind of file out (or PDF / Word / text), every block where it was,
 Hebrew right to left. A text box translates pasted text at once. The source and
 translated pages show side by side; each sentence is listed with its
@@ -1798,6 +1798,13 @@ Charts are translated whole (2026-12-13): besides their titles, a chart's catego
 labels and series names (the cached values it is drawn with) in PowerPoint and Word,
 and an Excel chart's own title; numbers stay, and the workbook behind a chart keeps
 its original cells.
+Pictures (2026-12-17): a PNG, JPEG, HEIC (an iPhone photo), WebP, TIFF, BMP or GIF
+goes in like a document (`formats/image.py`): it is laid on a page of its own, a
+small one enlarged up to three times so the scan reader sees its letters, read as
+a scanned page and drawn back as a picture the size it was sent, in its own format
+(HEIC and GIF come back as PNG), or as PDF or text. Any document can come back as
+a picture too (PNG or JPEG): its pages one under the other; a TIFF keeps them as
+pages. The phone has "Choose a photo" beside "Choose a document".
 The usual choices live on the main computer (2026-12-13, `GET/PUT /translate/usual`):
 fonts, size, signatures, names, direction and output, as last chosen on the PC (the
 window's old settings move there once) or saved from the phone with "Make this my usual";
