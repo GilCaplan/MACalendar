@@ -55,7 +55,10 @@ class AutoUpdatePanel(QWidget):
 
         grid = QGridLayout()
         for col, title in enumerate(("Device", "Version", "Status", "")):
-            head = QLabel(f"<b>{title}</b>")
+            head = _plain(title)
+            font = head.font()
+            font.setBold(True)
+            head.setFont(font)
             grid.addWidget(head, 0, col)
         for r, (device, label) in enumerate((("pc", "PC"), ("mac", "Mac"), ("iphone", "iPhone")),
                                             start=1):
