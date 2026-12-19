@@ -396,6 +396,8 @@ filters out by default.
 (macOS: the Swift parity tests, which skip on Linux, plus the simulator
 launch), mac. A device installs when ITS checks on main are green —
 `assistant/host/ci_gate.py` holds the map and `update_all` asks it first.
+`assistant/host/auto_update.py` (a timer on the PC, which controls every
+device) applies it on its own: each device moves to main when its checks pass.
 
 **Dependencies are LOCKED in `uv.lock`** (2026-12-19): change `pyproject.toml`,
 then run `uv lock` and commit both — CI fails a stale lock (`uv lock --check`),

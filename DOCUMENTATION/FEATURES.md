@@ -422,6 +422,11 @@ installed a stale app). Devices come from the gitignored `config.yaml`.
 **Each device waits for its own CI checks on `main`** (2026-12-19,
 `assistant/host/ci_gate.py`): red or still running skips that device only,
 naming the check; `--skip-ci` overrides.
+**Automatic, per device, from the PC** (2026-12-19,
+`assistant/host/auto_update.py`): a systemd timer on the PC updates each
+device on its own as soon as its checks on `main` are green; pause, resume
+and status per device from the PC. Fails closed; three failures per commit;
+the PC waits while in use.
 
 
 **Auto-reinstall (TASKS 66, 2026-12-01):** between updates the Mac keeps the
