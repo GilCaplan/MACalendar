@@ -450,6 +450,7 @@ class TranslateView(FeaturePanel):
 
         self._news = QTimer(self)
         self._news.setSingleShot(True)
+        self._adding = ""                 # the "Adding…" line an upload clears when done
         self._news.timeout.connect(lambda: self.status.setText(self._steady[self.stack.currentIndex()]))
         self.status = QLabel("")
         self.status.setObjectName("translateStatus")
@@ -1145,7 +1146,8 @@ class TranslateView(FeaturePanel):
         new one. A file that is refused leaves the others in."""
         look, cur = self._usual_look(), self._jobs.get(self._current)
         into = cur["id"] if cur and cur["status"] == "draft" else None
-        self._say(f"Adding {len(paths)} document{'s' * (len(paths) != 1)}…")
+        self._adding = f"Adding {len(paths)} document{'s' * (len(paths) != 1)}…"
+        self._say(self._adding)
 
         def send():
             jid, refused = into, []
@@ -1168,7 +1170,10 @@ class TranslateView(FeaturePanel):
             self._say(" ".join(refused))
         elif joined:
             self._say("Added to this project. To translate them apart, choose “A translation for each” below.")
-        else:
+        elif self.status.text() == self._adding:
+            # Only "Adding…" is cleared: a poll may already have drawn the new
+            # project and said something about it (CI, 2026-12-19: "cannot come
+            # back as Word" wiped by this line when the poll came first).
             self._quiet()
         self.reload()
 
