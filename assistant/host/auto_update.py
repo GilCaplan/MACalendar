@@ -129,9 +129,11 @@ def _say_once(s: dict, head: str, now: str, result: str, notify, title: str, bod
 
 
 def tick(state: dict, head: str, *, gate=ci_gate.gate, step=None, busy=pc_busy,
-         notify=ua.notify, cfg=None, saved=lambda state: None) -> dict:
+         notify=ua.notify, cfg=None, saved=lambda state: None,
+         paused_now=None) -> dict:
     """One round over every device. Returns the new state (also what
-    `status` prints). `saved` is called after each device, so a long phone
+    `status` prints). `paused_now(device)` is read before each device, so a
+    pause made in Settings during a long round counts at once. `saved` is called after each device, so a long phone
     build that dies does not lose the PC's result. `gate`, `step`, `busy` and
     `notify` are seams for tests."""
     if not head:
@@ -149,6 +151,8 @@ def tick(state: dict, head: str, *, gate=ci_gate.gate, step=None, busy=pc_busy,
         def say_once(result: str, title: str, body: str, s=s) -> None:
             _say_once(s, head, now, result, notify, title, body)
 
+        if paused_now is not None:
+            s["paused"] = paused_now(device)
         if s["paused"] or s["installed"] == head:
             continue
         if s["tried"] == head and s["tries"] >= MAX_TRIES:
@@ -179,6 +183,57 @@ def tick(state: dict, head: str, *, gate=ci_gate.gate, step=None, busy=pc_busy,
             say_once("needs you", f"MACalendar: {LABEL[device]} needs you", note[:240])
         saved(state)
     return state
+
+
+def _keep_pauses(state: dict) -> dict:
+    """The pause switches as they are on disk now: Settings may have flipped
+    one while this round ran, and the round must not write it back."""
+    disk = load()
+    for d in DEVICES:
+        state[d]["paused"] = disk[d]["paused"]
+    return state
+
+
+def set_paused(device: str, paused: bool) -> dict:
+    state = load()
+    for d in (DEVICES if device == "all" else (device,)):
+        state[d]["paused"] = bool(paused)
+    save(state)
+    return state
+
+
+def timer_state(run=subprocess.run) -> dict:
+    """{on, next}: whether the timer is enabled here, and its next round."""
+    try:
+        on = run(["systemctl", "--user", "is-enabled", f"{UNIT}.timer"], capture_output=True,
+                 text=True, timeout=10).stdout.strip() == "enabled"
+        nxt = run(["systemctl", "--user", "show", f"{UNIT}.timer", "-p", "NextElapseUSecRealtime",
+                   "--value"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return {"on": False, "next": ""}
+    return {"on": on, "next": nxt if on else ""}
+
+
+def run_now(run=subprocess.run) -> str:
+    """Start a round now, in the background (the timer's own service)."""
+    try:
+        r = run(["systemctl", "--user", "start", "--no-block", f"{UNIT}.service"],
+                capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"could not start a round ({type(e).__name__})"
+    return "Checking now: each device that is behind and green is updated." if r.returncode == 0 \
+        else (r.stderr.strip() or "could not start a round")
+
+
+def snapshot(head: str | None = None, timer=None) -> dict:
+    """What Settings ▸ Server ▸ Automatic updates draws."""
+    head = main_head() if head is None else head
+    state = load()
+    return {"available": sys.platform != "darwin", "main": head,
+            "timer": (timer or timer_state)(),
+            "devices": [{"device": d, "label": LABEL[d], **{k: state[d][k] for k in
+                         ("installed", "result", "at", "paused", "tries")},
+                         "current": bool(head) and state[d]["installed"] == head} for d in DEVICES]}
 
 
 def status_lines(state: dict, head: str) -> list[str]:
@@ -260,11 +315,10 @@ def main(argv=None) -> int:
                 state[d].update(installed=head, tried="", tries=0, result=f"adopted {head[:8]}")
             save(state)
         elif a.cmd in ("pause", "resume"):
-            for d in (DEVICES if a.device == "all" else (a.device,)):
-                state[d]["paused"] = a.cmd == "pause"
-            save(state)
+            state = set_paused(a.device, a.cmd == "pause")
         elif a.cmd == "tick":
-            save(tick(state, main_head(), saved=save))
+            save(_keep_pauses(tick(state, main_head(), saved=lambda st: save(_keep_pauses(st)),
+                                   paused_now=lambda d: load()[d]["paused"])))
         print("\n".join(status_lines(state, main_head())))
     return 0
 

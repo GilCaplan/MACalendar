@@ -31,7 +31,8 @@ OUT = os.path.join(ROOT, "DOCUMENTATION", "API_REFERENCE.md")
 
 
 def _sources() -> list[str]:
-    """server.py, then every integration's and every feature's routes.py.
+    """server.py, then every integration's and every feature's routes.py, then
+    every named route module (`*_routes.py`).
 
     TWO globs, not one: an integration's routes.py sits at
     `assistant/<name>/routes.py` and a feature's one level deeper at
@@ -41,6 +42,10 @@ def _sources() -> list[str]:
     found = [os.path.join(ROOT, "assistant", "api", "server.py")]
     found += sorted(glob.glob(os.path.join(ROOT, "assistant", "*", "routes.py")))
     found += sorted(glob.glob(os.path.join(ROOT, "assistant", "features", "*", "routes.py")))
+    # ...and a package's NAMED route modules (assistant/host/autoreload_routes.py,
+    # auto_update_routes.py): missed until 2026-12-19, so the auto-reinstall's
+    # three endpoints were never in the reference.
+    found += sorted(glob.glob(os.path.join(ROOT, "assistant", "*", "*_routes.py")))
     return found
 
 
@@ -72,6 +77,7 @@ def endpoint_count() -> int:
     files = [os.path.join(ROOT, "assistant", "api", "server.py")]
     files += sorted(glob.glob(os.path.join(ROOT, "assistant", "*", "routes.py")))
     files += sorted(glob.glob(os.path.join(ROOT, "assistant", "features", "*", "routes.py")))
+    files += sorted(glob.glob(os.path.join(ROOT, "assistant", "*", "*_routes.py")))
     pat = re.compile(r"@(?:app|blueprint)\.(?:get|post|patch|delete|put)\(")
     return sum(len(pat.findall(open(f, encoding="utf-8").read())) for f in files)
 

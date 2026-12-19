@@ -1788,6 +1788,13 @@ def open_settings(self) -> None:
     dialog.autoreload_panel = AutoreloadPanel(
         dialog, port=getattr(getattr(self._config, "api", None), "port", 8080))
     server.addWidget(dialog.autoreload_panel)
+    # Each device updates itself when its checks pass; the PC controls them
+    # all (Gil, 2026-12-19). On a Mac the panel says to open it on the PC.
+    server.addWidget(hint("Automatic updates:"))
+    from assistant.host.auto_update_panel import AutoUpdatePanel
+    dialog.auto_update_panel = AutoUpdatePanel(
+        dialog, port=getattr(getattr(self._config, "api", None), "port", 8080))
+    server.addWidget(dialog.auto_update_panel)
 
     # Which graphics card each model runs on (assistant/gpu/; Gil, 2026-12-15).
     gpu = section("GPU")

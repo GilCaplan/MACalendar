@@ -505,6 +505,10 @@ def create_app() -> Flask:
     # the Mac that runs it, forwarded there from anywhere else.
     from assistant.host import autoreload_routes as _autoreload_routes
     _autoreload_routes.register(app)
+    # Each device updates itself when its checks pass; the PC controls them
+    # (Settings ▸ Server ▸ Automatic updates). HTTP only; assistant/host/auto_update.py.
+    from assistant.host import auto_update_routes as _auto_update_routes
+    _auto_update_routes.register(app)
 
     # Custom tabs (T9, the tab playground): HTTP only; lives in assistant/playground/.
     from assistant.playground import routes as _tab_routes

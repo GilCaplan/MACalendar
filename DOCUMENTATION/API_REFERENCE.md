@@ -603,3 +603,19 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `DELETE` | `/workout/templates/<template_id>` |  |
 | `PATCH` | `/workout/templates/<template_id>` |  |
 | `PATCH` | `/workout/templates/<template_id>/approve` |  |
+
+## /auto_update
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/auto_update` |  |
+| `PATCH` | `/auto_update` |  |
+| `POST` | `/auto_update/run` |  |
+
+## /autoreload
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/autoreload` |  |
+| `PATCH` | `/autoreload` |  |
+| `POST` | `/autoreload/now` |  |
