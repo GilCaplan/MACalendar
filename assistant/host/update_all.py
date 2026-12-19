@@ -15,7 +15,8 @@ config.yaml (`update:`), never in the repo (TASKS 77).
 
 - **PC**: fetch and fast-forward this checkout to origin/main, refresh the
   packages only when pyproject.toml changed, restart the user services that
-  run from it, and run the installer's own `--verify`.
+  run from it, and run the installer's own `--verify`. Packages come from
+  uv.lock with `uv sync` when uv is installed, from pip when it is not.
 - **Mac** (over SSH): the installer's update (`install.py --existing update`):
   it stops the Mac's server, updates the code, rebuilds its apps in place in
   /Applications/MACalendar APPs (the no-touch rule) and starts the server.
@@ -78,6 +79,16 @@ def say(title: str) -> None:
 
 # -- the PC ------------------------------------------------------------------
 
+def find_uv() -> str | None:
+    """uv on PATH, or where its own installer puts it (~/.local/bin)."""
+    import shutil
+    found = shutil.which("uv")
+    if found:
+        return found
+    local = pathlib.Path.home() / ".local" / "bin" / "uv"
+    return str(local) if local.is_file() else None
+
+
 def update_pc(r: Run) -> None:
     say("This computer (the hub)")
     git = ["git", "-C", str(REPO)]
@@ -96,8 +107,11 @@ def update_pc(r: Run) -> None:
         print("   Already the newest main.")
     else:
         changed = r.sh(git + ["diff", "--name-only", before, after]).stdout.split()
-        if "pyproject.toml" in changed:
-            r.sh([REPO / ".venv/bin/python", "-m", "pip", "install", "-q", "-e", ".[nlp]"],
+        if "pyproject.toml" in changed or "uv.lock" in changed:
+            uv = find_uv()
+            # uv.lock's exact versions, as CI tested them; pip without uv.
+            r.sh([uv, "sync", "-q", "--frozen", "--inexact", "--extra", "nlp"] if uv
+                 else [REPO / ".venv/bin/python", "-m", "pip", "install", "-q", "-e", ".[nlp]"],
                  cwd=REPO)
     # new data files come with new code; already there, this does nothing
     r.sh([REPO / ".venv/bin/python", "-m", "assistant.features.translate.ocr"], cwd=REPO)

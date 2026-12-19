@@ -92,17 +92,20 @@ what the check reports, and what it must never touch.
 Everything the installer does, as commands you run yourself. (Windows: use
 `.venv\Scripts\python` where these say `.venv/bin/python`.)
 
-**1. Prerequisites** — git, Python 3.11+ and [Ollama](https://ollama.com/download):
+**1. Prerequisites** — git, Python 3.11+, [Ollama](https://ollama.com/download) and
+[uv](https://docs.astral.sh/uv/) (it installs the exact package versions CI
+tested, from `uv.lock`; pip works too, below):
 
 ```bash
 # macOS
 xcode-select --install                      # git
-brew install python@3.12 ollama
+brew install python@3.12 ollama uv
 # Linux (Debian/Ubuntu)
 sudo apt install git python3 python3-venv libportaudio2 libxcb-cursor0 espeak-ng
 curl -fsSL https://ollama.com/install.sh | sh
+curl -LsSf https://astral.sh/uv/install.sh | sh
 # Windows
-winget install Git.Git Python.Python.3.12 Ollama.Ollama
+winget install Git.Git Python.Python.3.12 Ollama.Ollama astral-sh.uv
 ```
 
 **2. The code and its packages:**
@@ -110,12 +113,15 @@ winget install Git.Git Python.Python.3.12 Ollama.Ollama
 ```bash
 mkdir -p ~/MACalendar && cd ~/MACalendar
 git clone https://github.com/GilCaplan/MACalendar.git && cd MACalendar
-python3.12 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -e ".[nlp]"      # on Apple Silicon: ".[nlp,mlx]"
+uv venv --seed --python 3.12 .venv
+uv sync --frozen --inexact --extra nlp           # on Apple Silicon add: --extra mlx
 .venv/bin/python -m spacy download en_core_web_sm
 cp config.example.yaml config.yaml               # then edit to taste
 ```
+
+Without uv, the same with pip (it resolves the newest versions allowed rather
+than the locked ones):
+`python3.12 -m venv .venv && .venv/bin/python -m pip install -e ".[nlp]"`.
 
 **3. The role** — `primary` for your main computer, `helper` for one that only
 lends its model:
@@ -154,7 +160,8 @@ Open at login.
 python3 install/install.py --root ~/MACalendar --verify
 ```
 
-For development (tests, boards): `pip install -e ".[nlp,dev]"` and read
+For development (tests, boards): `uv sync --frozen --inexact --extra nlp --extra dev`
+(or `pip install -e ".[nlp,dev]"`) and read
 `CLAUDE.md`.
 
 ## Keeping the installer working (developers)

@@ -28,9 +28,10 @@ def inst():
     return mod
 
 
-def _plan(inst, tmp_path, system, *extra):
+def _plan(inst, tmp_path, system, *extra, uv=None):
     args = inst.parse(["--dry-run", "--root", str(tmp_path / "root"), "--no-launch", *extra])
     i = inst.Installer(args, system=system)
+    i.find_uv = lambda: uv          # this machine's own uv must not decide the plan
     i.main()
     return i.plan
 
@@ -44,6 +45,37 @@ def test_every_os_gets_the_code_its_packages_and_a_role(inst, tmp_path, system):
     assert "-m assistant.host --role primary" in plan
     py = "Scripts/python.exe" if system == "Windows" else "bin/python"
     assert f".venv/{py} -m pip" in plan
+
+
+@pytest.mark.parametrize("system", ["Darwin", "Linux", "Windows"])
+def test_with_uv_the_packages_are_the_lock_and_pip_stays_in_the_venv(inst, tmp_path, system):
+    """uv installs uv.lock's exact versions (what CI tested). The venv is
+    seeded with pip, because spaCy's model download and the scan reader's
+    install run pip inside it, and --inexact keeps what they added."""
+    plan = "\n".join(_plan(inst, tmp_path, system, "--no-apps", uv="/opt/uv/uv"))
+    assert "/opt/uv/uv venv --seed --python" in plan
+    assert "/opt/uv/uv sync --frozen --inexact --extra nlp" in plan
+    assert "pip install -e" not in plan
+    assert "spacy download en_core_web_sm" in plan
+    assert ("--extra mlx" in plan) == (system == "Darwin" and inst.platform.machine() == "arm64")
+
+
+def test_no_uv_means_pip_even_when_uv_is_here(inst, tmp_path, monkeypatch):
+    args = inst.parse(["--dry-run", "--root", str(tmp_path / "root"), "--no-uv"])
+    monkeypatch.setattr(inst.shutil, "which", lambda name: "/opt/uv/uv")
+    assert inst.Installer(args, system="Linux").find_uv() is None
+
+
+def test_the_lock_is_committed_and_names_every_dependency():
+    """uv.lock is what installs; a dependency added to pyproject.toml without
+    re-locking would be missing from every uv install (CI's `uv lock --check`
+    catches it on a PR; this says so on a laptop)."""
+    import tomllib
+    lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    for dep in deps:
+        name = re.split(r"[<>=!~\[; ]", dep, maxsplit=1)[0].lower().replace("_", "-")
+        assert f'name = "{name}"' in lock, f"{name} is not in uv.lock: run `uv lock`"
 
 
 def test_everything_goes_in_one_folder(inst, tmp_path):

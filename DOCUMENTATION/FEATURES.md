@@ -82,7 +82,7 @@ stdlib-only stage two shared by every OS. README ▸ "Installation — one file"
 
 **How.** Stage one installs prerequisites with Homebrew, apt/dnf/pacman or
 winget, clones the repository and hands over (reading the keyboard even when
-piped from curl). Stage two: venv + `pip install -e .[nlp(,mlx)]`, the spaCy
+piped from curl). Stage two: venv + `uv sync --frozen` from `uv.lock` (pip `install -e .[nlp(,mlx)]` without uv, or with `--no-uv`), the spaCy
 model, config.yaml once, `assistant.host --role`, Jude (own venv, the 2.2 GB
 index asked separately), `ollama pull` for what config.yaml names, then apps
 (macOS `build_apps.sh --install <name>` — never repointing apps installed from

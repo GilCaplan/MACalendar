@@ -397,6 +397,13 @@ filters out by default.
 launch), mac. A device installs when ITS checks on main are green —
 `assistant/host/ci_gate.py` holds the map and `update_all` asks it first.
 
+**Dependencies are LOCKED in `uv.lock`** (2026-12-19): change `pyproject.toml`,
+then run `uv lock` and commit both — CI fails a stale lock (`uv lock --check`),
+and the installer, `update_all` and CI all install the lock
+(`uv sync --frozen --inexact --extra nlp --extra dev`; `--inexact` because
+tesserocr is added beside it). The venv is made with `--seed`, so pip is still
+in it.
+
 **Use the project venv — `./.venv/bin/python -m pytest`.** A bare `python` may
 be a pyenv shim without `astral`, `pytest` or spaCy, and the suite then reports
 collection errors and phantom failures that look like real regressions. This
