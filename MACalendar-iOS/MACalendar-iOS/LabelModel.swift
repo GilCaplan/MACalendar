@@ -231,15 +231,20 @@ final class LabelModel {
 
     /// The task's tags: the rules' tags stand when they fired at all (unless
     /// `model_first`); the model's count only as far as the palette still
-    /// holds them, in the palette's casing.
+    /// holds them, in the palette's casing. With the model on, ONE tag, as the
+    /// Mac's `tags_for` keeps since DEVQA Q100 (2026-11-30): the first, and a
+    /// second only from `todo.second_tag`, which is off by default and not on
+    /// the phone. The phone kept every rule tag until CI first ran this parity
+    /// test (2026-12-19): 28 of 19,295 titles carried a tag the Mac drops.
     static func stackTags(rule: [String], title: String, model: LabelModel?,
                           palette: [String]) -> [String] {
         guard let model, model.enabled else { return rule }
-        if !model.modelFirst && !rule.isEmpty { return rule }
-        guard let got = model.predictTags(title) else { return rule }
+        let first = Array(rule.prefix(1))
+        if !model.modelFirst && !rule.isEmpty { return first }
+        guard let got = model.predictTags(title) else { return first }
         var real: [String: String] = [:]           // later wins, as the Mac's dict does
         for name in palette where !name.isEmpty { real[name.lowercased()] = name }
         let live = got.tags.compactMap { real[$0.lowercased()] }
-        return live.isEmpty ? rule : live
+        return live.isEmpty ? first : Array(live.prefix(1))
     }
 }
