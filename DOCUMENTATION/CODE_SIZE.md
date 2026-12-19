@@ -34,7 +34,7 @@
 Not counted above, and deliberately so:
 
 - **Data** — the utterance corpus, fitted weights and fixtures: 346,661 lines across 412 files. Bigger than the code, and not written by hand.
-- **Prose** — markdown and the published HTML explainers: 56,206 lines across 135 files.
+- **Prose** — markdown and the published HTML explainers: 56,207 lines across 135 files.
 
 ### How the categories are drawn
 
