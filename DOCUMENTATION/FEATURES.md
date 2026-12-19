@@ -426,7 +426,9 @@ naming the check; `--skip-ci` overrides.
 `assistant/host/auto_update.py`): a systemd timer on the PC updates each
 device on its own as soon as its checks on `main` are green; pause, resume
 and status per device from the PC. Fails closed; three failures per commit;
-the PC waits while in use.
+the PC waits while in use. **Settings ▸ Server ▸ Automatic updates** on the PC
+shows each device's version and last outcome, a pause switch per device, the
+timer on/off and Check now (`/auto_update`, `assistant/host/auto_update_panel.py`).
 
 
 **Auto-reinstall (TASKS 66, 2026-12-01):** between updates the Mac keeps the

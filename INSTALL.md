@@ -222,6 +222,7 @@ mean wait. A device that can't be reached is tried again next round; a
 commit that fails three times waits for a newer `main`. The PC waits while
 it is in use (a command in the last 10 minutes), because updating restarts
 the brain. Each outcome arrives as one notification.
+The same controls are in the PC's **Settings ▸ Server ▸ Automatic updates**.
 
 **The shortcuts run in the background** (no terminal): a notification when
 the update starts and one with the result. The full output is in a log
