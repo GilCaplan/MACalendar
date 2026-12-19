@@ -107,6 +107,10 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     # The one-copy-per-computer locks: a suite holding a real
                     # one would stop the calendar from opening.
                     ("MACALENDAR_RUN_DIR", "run"),
+                    # Automatic updates (2026-12-19): which commit each device
+                    # runs and whether it is paused. A suite writing the real
+                    # one would mark a device updated, or pause it, for real.
+                    ("MACALENDAR_AUTO_UPDATE", "auto_update.json"),
                     # Model helpers (DEVQA Q70): the primary's helper list
                     # holds TOKENS for other machines, a helper's token file
                     # decides who may use its model, host.json is this

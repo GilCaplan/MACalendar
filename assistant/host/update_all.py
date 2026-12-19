@@ -89,7 +89,7 @@ def find_uv() -> str | None:
     return str(local) if local.is_file() else None
 
 
-def update_pc(r: Run) -> None:
+def update_pc(r: Run, target: str = "") -> None:
     say("This computer (the hub)")
     git = ["git", "-C", str(REPO)]
     branch = r.sh(git + ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip() or "main"
@@ -98,7 +98,9 @@ def update_pc(r: Run) -> None:
                       "Switch it back to main, then run Update again.")
     r.sh(git + ["fetch", "-q", "origin"])
     before = r.sh(git + ["rev-parse", "HEAD"]).stdout.strip()
-    pulled = r.sh(git + ["merge", "--ff-only", "-q", "origin/main"])
+    # `target`: the exact commit whose checks were read (auto_update), not
+    # whatever main became in between.
+    pulled = r.sh(git + ["merge", "--ff-only", "-q", target or "origin/main"])
     if pulled.returncode != 0:
         return r.done("PC", NEEDS_YOU, "main could not fast-forward (local commits?). "
                       "Nothing was changed; tell Claude.")

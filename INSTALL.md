@@ -206,6 +206,23 @@ that device is skipped with the check named, and the others go ahead.
 `python -m assistant.host.ci_gate --device iphone` asks the same question
 alone; `--skip-ci` installs anyway.
 
+**Or let each device update itself, from the PC** (the PC controls them all):
+
+```bash
+./.venv/bin/python -m assistant.host.auto_update install    # a timer: every 15 minutes
+./.venv/bin/python -m assistant.host.auto_update status     # what each device runs, and why
+./.venv/bin/python -m assistant.host.auto_update pause mac  # pc | mac | iphone | all; resume the same way
+./.venv/bin/python -m assistant.host.auto_update adopt all  # they are already on main: record it
+```
+
+Each round reads `main`'s newest commit and, for each device, that device's
+checks. Green and newer: that device alone is updated (the PC here, the Mac
+over SSH, the iPhone built by the Mac). Checks red, running or unreadable
+mean wait. A device that can't be reached is tried again next round; a
+commit that fails three times waits for a newer `main`. The PC waits while
+it is in use (a command in the last 10 minutes), because updating restarts
+the brain. Each outcome arrives as one notification.
+
 **The shortcuts run in the background** (no terminal): a notification when
 the update starts and one with the result. The full output is in a log
 (`~/.local/share/macalendar/update.log`; on the Mac
