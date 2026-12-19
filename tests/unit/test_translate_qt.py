@@ -364,6 +364,20 @@ def test_only_what_a_file_can_come_back_as_is_offered(qapp, tmp_path):
     assert "cannot come back as Word" in v.status.text()
 
 
+def test_a_finished_upload_does_not_wipe_what_the_new_project_said(qapp, tmp_path):
+    """CI, 2026-12-19: the poll drew the new project first and said it
+    cannot come back as Word; the upload finishing then cleared the line."""
+    fake = FakeClient()
+    v = _open(fake)
+    v._adding = "Adding 1 document…"
+    v._say("This cannot come back as Word; it comes back in its own format unless you choose another.")
+    v._uploaded((None, [], 0), None)
+    assert "cannot come back as Word" in v.status.text()
+    v._say(v._adding)
+    v._uploaded((None, [], 0), None)
+    assert v.status.text() != v._adding                 # "Adding…" itself is cleared
+
+
 def test_a_picture_can_come_back_as_a_page_text_or_another_picture(qapp, tmp_path):
     fake = FakeClient()
     v = _open(fake)
