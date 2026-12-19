@@ -3,6 +3,7 @@
     python -m assistant.host.update_all            # PC, then the Mac, then the iPhone
     python -m assistant.host.update_all --only mac  # one device (pc | mac | iphone)
     python -m assistant.host.update_all --dry-run   # say what would run
+    python -m assistant.host.update_all --skip-ci   # install even if main's checks are not green
     python -m assistant.host.update_all --install-shortcut   # the "Update MACalendar" icon
 
 Run on the hub (the PC) for every device. On the Mac it updates that Mac and
@@ -25,6 +26,12 @@ config.yaml (`update:`), never in the repo (TASKS 77).
 - **iPhone** (through the Mac): build from the Mac's updated checkout and
   install with devicectl. That also renews the free profile, which expires
   about weekly (TASKS 66).
+
+Each device waits for ITS checks on main to be green first (ci_gate.py:
+the iPhone needs checks + core + phone, the Mac adds the desktop UI and the
+macOS tests, the PC the desktop UI). Red or still running: that device is
+SKIPPED with the failing check named. Unreadable (no `gh`): it says so and
+goes on, as before the gate existed.
 """
 from __future__ import annotations
 
@@ -486,12 +493,34 @@ def install_shortcut() -> pathlib.Path:
     return path
 
 
+def ci_allows(r: Run, key: str, label: str, gate=None) -> bool:
+    """Is main green for this device? Red or running: the device is SKIPPED
+    with the reason. A dry run does not ask (it reaches GitHub)."""
+    if r.dry:
+        print(f"   (would check main's CI for {label})", flush=True)
+        return True
+    from assistant.host import ci_gate
+    state, lines = (gate or ci_gate.gate)(key)
+    if state == ci_gate.GREEN:
+        return True
+    why = "; ".join(lines[:3])
+    if state == ci_gate.UNKNOWN:
+        print(f"   ! main's CI unknown for {label} ({why}) — installing anyway", flush=True)
+        return True
+    word = "red" if state == ci_gate.RED else "still running"
+    r.done(label, SKIPPED, f"main's checks for the {label} are {word}: {why} "
+                           "(wait for them, or --skip-ci)")
+    return False
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Update MACalendar on every device.")
     p.add_argument("--only", default="", help="pc,mac,iphone (any of them; default: all on "
                    "the PC, this Mac and the iPhone on a Mac)")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--install-shortcut", action="store_true")
+    p.add_argument("--skip-ci", action="store_true",
+                   help="install even when main's checks for the device are not green")
     p.add_argument("--background", action="store_true",
                    help="no window: notifications and a log (what the shortcuts run)")
     a = p.parse_args(argv)
@@ -514,26 +543,31 @@ def _run(p, a) -> tuple[Run, int]:
     if unknown:
         p.error("--only takes pc, mac and iphone")
     r = Run(a.dry_run)
+    skip_ci = getattr(a, "skip_ci", False)
+
+    def ok_to_install(key: str, label: str) -> bool:
+        return skip_ci or ci_allows(r, key, label)
+
     if on_mac:
         # The Mac updates itself and the phone it builds; the hub updates itself.
         if "pc" in want:
             r.done("PC", SKIPPED, "run Update on the PC for the PC (the Mac does not reach it)")
-        if "mac" in want:
+        if "mac" in want and ok_to_install("mac", "Mac"):
             update_this_mac(r)
         if "iphone" in want:
             if any(d == "Mac" and s == FAILED for d, s, _ in r.results):
                 r.done("iPhone", SKIPPED, "the Mac step did not finish")
-            else:
+            elif ok_to_install("iphone", "iPhone"):
                 update_iphone(cfg, r, local=True)
         return r, summary(r)
-    if "pc" in want:
+    if "pc" in want and ok_to_install("pc", "PC"):
         update_pc(r)
-    if "mac" in want:
+    if "mac" in want and ok_to_install("mac", "Mac"):
         update_mac(cfg, r)
     if "iphone" in want:
         if any(d == "Mac" and s in (FAILED, NEEDS_YOU) for d, s, _ in r.results):
             r.done("iPhone", SKIPPED, "the Mac step did not finish; the phone is built by the Mac")
-        else:
+        elif ok_to_install("iphone", "iPhone"):
             update_iphone(cfg, r)
     return r, summary(r)
 

@@ -390,6 +390,12 @@ filters out by default.
     pytest tests/unit                 # fast, no model needed
     pytest tests/integration          # needs Ollama; skips without it
     scripts/run_tests.sh              # what CI runs: tests/, each Qt file in its own process
+    PART=core|ui|phone|mac scripts/run_tests.sh   # one device's slice, as CI runs it
+
+**CI is one check per device slice** (2026-12-19): core, desktop UI, phone
+(macOS: the Swift parity tests, which skip on Linux, plus the simulator
+launch), mac. A device installs when ITS checks on main are green —
+`assistant/host/ci_gate.py` holds the map and `update_all` asks it first.
 
 **Use the project venv — `./.venv/bin/python -m pytest`.** A bare `python` may
 be a pyenv shim without `astral`, `pytest` or spaCy, and the suite then reports

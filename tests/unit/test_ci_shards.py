@@ -1,11 +1,16 @@
-"""CI runs the suite on 4 machines at once (2026-12-05: on one it took 12 of
-a run's 13-15 minutes). The split must still run every test exactly once."""
+"""CI runs the suite on several machines at once (2026-12-05: on one it took
+12 of a run's 13-15 minutes), and since 2026-12-19 as one check per device
+slice (core, desktop UI, phone, mac). The split must still run every test
+exactly once, and each device's install gate must name checks that exist."""
 from __future__ import annotations
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
+
+import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -28,10 +33,51 @@ def test_the_shards_together_are_the_whole_suite_once():
     assert all(parts), "an empty shard"
 
 
-def test_ci_runs_four_shards_and_the_one_off_checks_once():
-    wf = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-    assert "shard: [1, 2, 3, 4]" in wf and "SHARD: ${{ matrix.shard }}/4" in wf
-    assert "fail-fast: false" in wf, "one red shard must not hide the others' answers"
-    assert wf.count("if: matrix.shard == 1") == 4, "lint, docs and the two CLI checks: once, not four times"
+def _workflow() -> dict:
+    return yaml.safe_load((ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8"))
+
+
+def test_each_device_slice_is_its_own_check():
+    jobs = _workflow()["jobs"]
+    for job, part in (("core", "core"), ("ui", "ui"), ("phone", "phone"), ("mac", "mac")):
+        envs = [st.get("env", {}) for st in jobs[job]["steps"]]
+        assert any(e.get("PART") == part for e in envs), f"{job} must run PART={part}"
+    for job in ("core", "ui"):
+        n = len(jobs[job]["strategy"]["matrix"]["shard"])
+        envs = [st.get("env", {}) for st in jobs[job]["steps"]]
+        assert any(e.get("SHARD") == f"${{{{ matrix.shard }}}}/{n}" for e in envs), \
+            f"{job}: SHARD's N must equal the matrix size, or tests are skipped or run twice"
+        assert jobs[job]["strategy"]["fail-fast"] is False, "one red shard must not hide the others"
+    assert jobs["phone"]["runs-on"].startswith("macos") and jobs["mac"]["runs-on"].startswith("macos"), \
+        "the phone's and the Mac's tests skip off macOS"
+
+
+def test_one_off_checks_run_once_and_nothing_filters_the_whole_workflow():
+    wf = _workflow()
+    steps = " ".join(st.get("run", "") for st in wf["jobs"]["checks"]["steps"])
+    for cmd in ("ruff check .", "gen_api_reference", "assistant.cli doctor", "assistant-cli endpoints"):
+        assert cmd in steps, f"{cmd} belongs in the checks job"
+    others = " ".join(st.get("run", "") for j, job in wf["jobs"].items() if j != "checks"
+                      for st in job["steps"])
+    assert "ruff check" not in others, "lint once, not per shard"
+    trig = wf[True] if True in wf else wf["on"]    # yaml reads a bare `on:` as True
+    for event in trig.values() or []:
+        assert not (isinstance(event, dict) and ("paths" in event or "paths-ignore" in event)), \
+            "a workflow skipped by paths leaves its checks pending for ever: filter jobs instead"
+
+
+def test_the_install_gate_names_checks_the_workflow_has():
+    from assistant.host.ci_gate import REQUIRED
+    names = set()
+    for job in _workflow()["jobs"].values():
+        names.add(re.sub(r" \(\$\{\{.*", "", job.get("name", "")))
+    for device, checks in REQUIRED.items():
+        for check in checks:
+            assert check in names, f"{device} waits on {check!r}, which no job is called"
+
+
+def test_the_runner_deals_qt_files_out_and_knows_its_parts():
     runner = (ROOT / "scripts/run_tests.sh").read_text(encoding="utf-8")
     assert 'MACALENDAR_SHARD="$SHARD"' in runner and "k % n" in runner, "Qt files dealt out too"
+    for part in ("core", "ui", "phone", "mac"):
+        assert part in runner.split("case \"$PART\" in", 1)[1].split("esac", 1)[0]
