@@ -223,7 +223,7 @@ def test_detail_rows_act_and_cards_take_their_colour_on_the_phone():
         assert f'"{a}"' in models, a
     assert "struct PlayRowFormSheet" in blocks and 'shown["row_actions"]' in blocks
     assert '"timer_session.delete", "counter_press.delete"' in blocks.split("static let confirmFirst")[1]
-    assert 'PlayFormat.colour(item["color"].string)' in blocks and 'case "datetime":' in blocks
+    assert 'PlayFormat.colour(item["color"].string)' in blocks and 'case "date", "time", "datetime":' in blocks and 'PlayWhenInput' in blocks
     assert '"/timer_sessions/\\(r)/split"' in models and "static func instant(" in models
 
 

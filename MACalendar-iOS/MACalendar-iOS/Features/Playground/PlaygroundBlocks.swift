@@ -187,6 +187,60 @@ struct PlayDueInput: View {
     }
 }
 
+/// A day, a time or both, picked as the system's pills ("Dec 17, 2026" and
+/// "14:05") rather than typed (Gil, 2026-12-17: the typed "2026-12-17 14:05"
+/// looked ugly, and a typo was a refused save). The value stays the text the
+/// server reads: "yyyy-MM-dd", "HH:mm" or "yyyy-MM-dd HH:mm". Empty stays
+/// empty (the server's own default, e.g. "now") until "Set" is tapped.
+struct PlayWhenInput: View {
+    let label: String
+    let kind: String
+    @Binding var value: String
+
+    private var format: String {
+        kind == "date" ? "yyyy-MM-dd" : kind == "time" ? "HH:mm" : "yyyy-MM-dd HH:mm"
+    }
+
+    private var formatter: DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = format
+        return f
+    }
+
+    private var components: DatePickerComponents {
+        kind == "date" ? .date : kind == "time" ? .hourAndMinute : [.date, .hourAndMinute]
+    }
+
+    private var picked: Binding<Date> {
+        Binding(get: { formatter.date(from: value.replacingOccurrences(of: "T", with: " ")
+                                          .trimmingCharacters(in: .whitespaces)) ?? Date() },
+                set: { value = formatter.string(from: $0) })
+    }
+
+    var body: some View {
+        HStack {
+            Text(verbatim: label).foregroundColor(.secondary)
+            Spacer()
+            if value.isEmpty {
+                Button { value = formatter.string(from: Date()) } label: {
+                    Text("Set").font(.subheadline)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                }
+                .buttonStyle(.plain)
+            } else {
+                DatePicker(label, selection: picked, displayedComponents: components)
+                    .datePickerStyle(.compact)
+                    .labelsHidden()
+                Button { value = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Clear \(label)"))
+            }
+        }
+    }
+}
+
 /// Tags: the person's own to tap (several), and a new one typed.
 struct PlayTagsInput: View {
     let label: String
@@ -332,12 +386,8 @@ struct PlayFieldInput: View {
             }
         case "number":
             TextField(label, text: $value).keyboardType(.decimalPad)
-        case "date":
-            TextField(label + " (YYYY-MM-DD)", text: $value).keyboardType(.numbersAndPunctuation)
-        case "time":
-            TextField(label + " (HH:MM)", text: $value).keyboardType(.numbersAndPunctuation)
-        case "datetime":
-            TextField(label + " (YYYY-MM-DD HH:MM)", text: $value).keyboardType(.numbersAndPunctuation)
+        case "date", "time", "datetime":
+            PlayWhenInput(label: label, kind: field["type"].string, value: $value)
         case "list":
             TextField(label, text: $value)
         default:

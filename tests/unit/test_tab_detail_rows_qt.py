@@ -9,7 +9,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt, QTimer  # noqa: E402
+from PyQt6.QtCore import QDate, Qt, QTime, QTimer  # noqa: E402
 from PyQt6.QtGui import QAction  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QToolButton  # noqa: E402
@@ -66,8 +66,15 @@ def fill_and_save(dlg_host, values: dict):
             QTimer.singleShot(20, go)
             return
         for key, text in values.items():
-            dlg.inputs[key].clear()
-            QTest.keyClicks(dlg.inputs[key], text)
+            w = dlg.inputs[key]
+            if isinstance(w, blocks.WhenInput):      # a picker: Set, then the day and time picked
+                if not w.on:
+                    click(w.set_btn)
+                w.day.setDate(QDate.fromString(text[:10], "yyyy-MM-dd"))
+                w.time.setTime(QTime.fromString(text[-5:], "HH:mm"))
+                continue
+            w.clear()
+            QTest.keyClicks(w, text)
         dlg.accept()
     later(go)
 
@@ -151,3 +158,26 @@ def test_a_hard_reset_says_how_many_presses_it_discards(qapp, api, tabs):
     choose(cards, "pg_card_counter.reset")
     assert seen and seen[0].startswith("Discard the 3 unpaid presses of “Cups”?")
     assert api.get(f"/counters/{c}/presses").get_json()["presses"] == []
+
+
+def test_a_day_and_time_are_picked_not_typed(qapp):
+    """The form's day and time are the pickers ("Dec 17, 2026", "14:05"), not
+    a typed "2026-12-17 14:05" (Gil, 2026-12-17). Empty stays empty until Set;
+    the clear button empties it again; a stored value loads into them."""
+    w = blocks.field_input({"type": "datetime"})
+    w.show()
+    assert w.value() == "" and not w.day.isVisible()
+    click(w.set_btn)
+    assert w.day.isVisible() and w.time.isVisible() and w.day.displayFormat() == "MMM d, yyyy"
+    assert len(w.value()) == len("2026-12-17 14:05")
+    w.day.setDate(QDate(2030, 5, 1))
+    w.time.setTime(QTime(8, 15))
+    assert w.value() == "2030-05-01 08:15"
+    click(w.clear_btn)
+    assert w.value() == "" and w.set_btn.isVisible()
+    blocks.set_input(w, "2030-05-01 09:30")
+    assert blocks.input_value(w) == "2030-05-01 09:30" and w.day.text() == "May 1, 2030"
+    day = blocks.field_input({"type": "date"})
+    blocks.set_input(day, "2030-05-01")
+    assert blocks.input_value(day) == "2030-05-01" and not day.time.isVisibleTo(day)
+    w.close()
