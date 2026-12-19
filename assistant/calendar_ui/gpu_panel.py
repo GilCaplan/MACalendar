@@ -253,7 +253,7 @@ class GpuPanel(QWidget):
         models = got.get("models", [])
         self.table.setRowCount(len(models))
         for r, m in enumerate(models):
-            self.table.setItem(r, 0, QTableWidgetItem(m["name"]))
+            self.table.setItem(r, 0, QTableWidgetItem(m.get("label") or m["name"]))
             size = QTableWidgetItem(gb(m.get("size_mib")))
             size.setToolTip(f"needs about {gb(m.get('need_mib'))} with its working memory")
             self.table.setItem(r, 1, size)

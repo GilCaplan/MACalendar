@@ -76,6 +76,7 @@ def snapshot() -> dict:
                        "choice": data["models"].get(m, "auto"), "where": r.where, "why": r.why,
                        "loaded": held_by.get(m, []),
                        "cannot": placement.fits(m, size, cards, cpu, held_by, off, swap)})
+    models += _app_rows(data, cards)
     devices = []
     for c in cards:
         url = urls.get(c["id"])
@@ -136,7 +137,10 @@ def register(app) -> None:
         # snapshot() above may have given a new device its port: keep it.
         data["ports"] = placement.load()["ports"]
         placement.save(data)
-        moved = [m for m, c in data["models"].items() if before.get(m, "auto") != c]
+        # The app's own parts (Whisper, photos, NMT) load themselves where the
+        # page says on their next use; there is no ollama copy to free.
+        moved = [m for m, c in data["models"].items()
+                 if before.get(m, "auto") != c and m not in placement.APP_JOBS]
         if was != (data["mode"], sorted(data["off"])):
             # A new mode or a card switched off moves every model that is
             # loaded somewhere: "keep off the GPUs" must free the cards now,
@@ -145,6 +149,53 @@ def register(app) -> None:
         if moved != []:
             threading.Thread(target=_free_old, args=(moved,), daemon=True).start()
         return jsonify(snapshot())
+
+
+def _app_jobs_here() -> list[str]:
+    """The parts of the app that run on a GPU without ollama and are in use
+    on THIS computer: only those get a row."""
+    from assistant.config import load_config
+    cfg = load_config()
+    here = []
+    if cfg.stt_engine == "whisper":
+        here.append("app:whisper")
+    try:
+        from assistant.photos import faces
+        if faces.available():
+            here.append("app:photos")
+    except Exception:
+        pass
+    if cfg.translate.nmt_dir:
+        here.append("app:nmt")
+    return here
+
+
+def _app_rows(data: dict, cards: list[dict]) -> list[dict]:
+    """A row per part of the app on Settings ▸ GPU, beside the models: where
+    it runs now and why. CUDA libraries only, so only NVIDIA cards fit."""
+    from assistant.config import load_config
+    cfg = load_config()
+    own = {"app:whisper": (cfg.whisper.device, 0),
+           "app:photos": (cfg.photos.face_device, int(cfg.photos.gpu_index)),
+           "app:nmt": (cfg.translate.nmt_device, int(cfg.translate.nmt_gpu))}
+    by_index = {c["index"]: c["id"] for c in cards if c.get("kind") == "nvidia"}
+    rows = []
+    for key in _app_jobs_here():
+        label, need = placement.APP_JOBS[key]
+        device, index, why = placement.device_for(key, *own[key], data=data, cards=cards)
+        cannot = {"all": "it runs on one device"}
+        for c in cards:
+            if c.get("kind") != "nvidia":
+                cannot[c["id"]] = "it runs on NVIDIA cards only (CUDA)"
+            elif c["id"] in data["off"]:
+                cannot[c["id"]] = "switched off"
+            elif (c.get("free_mib") or 0) < need:
+                cannot[c["id"]] = f"needs {need / 1024:.1f} GB, {(c.get('free_mib') or 0) / 1024:.1f} GB free"
+        rows.append({"name": key, "label": label, "app": True, "size_mib": need, "need_mib": need,
+                     "choice": data["models"].get(key, "auto"),
+                     "where": by_index.get(index, "cpu") if device == "cuda" else "cpu",
+                     "why": why, "loaded": [], "cannot": cannot})
+    return rows
 
 
 def _free_old(models: list[str] | None) -> None:

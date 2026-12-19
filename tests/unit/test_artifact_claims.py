@@ -806,7 +806,7 @@ def test_the_count_of_model_calling_stages_is_current(all_prose):
     """
     engine = ROOT / "assistant" / "engine"
     callers = [name for name, rels in _STAGE_MODEL_FILES.items()
-               if any(re.search(r"call_json\(|parser\.parse|urlopen\(", (engine / rel).read_text())
+               if any(re.search(r"call_json\(|parser\.parse|urlopen\(|route_post\(", (engine / rel).read_text())
                       for rel in rels)]
     for name, text in all_prose.items():
         if "stages may call the language model" not in text:

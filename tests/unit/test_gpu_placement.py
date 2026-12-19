@@ -136,6 +136,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(placement, "sizes", lambda base, others=(): {"small": 2 * GB, "huge": 16 * GB})
     monkeypatch.setattr(placement, "holding", lambda url: set())
     monkeypatch.setattr(routes, "_free_old", lambda models: None)
+    monkeypatch.setattr(routes, "_app_jobs_here", lambda: [])   # not this computer's Whisper
     return create_app().test_client()
 
 
@@ -568,3 +569,101 @@ def test_credit_is_the_held_models_files_and_only_for_the_apps_own_servers():
     held = {URLS["GPU-aaaa"]: {"a", "b"}}
     assert servers.credit(held, {"a": GB, "b": 2 * GB}, own) == {URLS["GPU-aaaa"]: 3072}
     assert servers.credit(held, {"a": GB}, declared) == {}
+
+
+# -- the rest of the app follows the page too (Gil, 2026-12-19: "the gpu in
+#    settings should apply everywhere"): Whisper, photos, NMT, LLMSeg
+
+def _dev(job="app:whisper", configured="cuda", index=1, *, mode="auto", models=None, off=(),
+         cards_=(BIG, SMALL, IGPU)):
+    data = {"mode": mode, "models": models or {}, "off": list(off)}
+    return placement.device_for(job, configured, index, data=data, cards=[dict(c) for c in cards_])
+
+
+def test_the_apps_own_gpu_users_follow_the_mode():
+    assert _dev(mode="ollama")[:2] == ("cuda", 1)                     # its own setting, as before
+    assert _dev(mode="ollama", configured="cpu")[:2] == ("cpu", 0)
+    assert _dev(mode="cpu")[:2] == ("cpu", 0)                         # kept off the GPUs
+    assert _dev()[:2] == ("cuda", 0)                                  # auto: the roomiest card
+    assert _dev(configured="cpu")[:2] == ("cpu", 0)                   # auto keeps a processor job there
+
+
+def test_a_switched_off_card_is_never_given_to_the_apps_own_gpu_users():
+    assert _dev(off=[BIG["id"]])[:2] == ("cuda", 1)
+    assert _dev(off=[BIG["id"], SMALL["id"]])[:2] == ("cpu", 0)
+    # its config.yaml card (index 1 = Card B) switched off: not used anyway
+    assert _dev(index=1, off=[SMALL["id"]])[:2] == ("cuda", 0)
+
+
+def test_manual_mode_puts_an_apps_gpu_user_where_it_was_chosen():
+    assert _dev(mode="manual", models={"app:nmt": "GPU-bbbb"}, job="app:nmt")[:2] == ("cuda", 1)
+    assert _dev(mode="manual", models={"app:nmt": "cpu"}, job="app:nmt")[:2] == ("cpu", 0)
+    # a non-NVIDIA device is not CUDA: it falls back to automatic
+    got = _dev(mode="manual", models={"app:nmt": IGPU["id"]}, job="app:nmt")
+    assert got[:2] == ("cuda", 0)
+
+
+def test_cuda_numbers_cards_the_way_nvidia_smi_does(monkeypatch):
+    import os
+    monkeypatch.delenv("CUDA_DEVICE_ORDER", raising=False)
+    _dev()
+    assert os.environ["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID"
+
+
+def test_photo_sessions_are_made_again_when_the_page_moves_them(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    from assistant.photos import faces
+    made = []
+
+    class Session:
+        def __init__(self, path, opts, providers):
+            made.append(providers)
+
+    fake = types.SimpleNamespace(SessionOptions=lambda: types.SimpleNamespace(),
+                                 InferenceSession=Session,
+                                 get_available_providers=lambda: ["CUDAExecutionProvider",
+                                                                  "CPUExecutionProvider"])
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    monkeypatch.setattr(faces, "_sessions", {})
+    monkeypatch.setattr(faces, "models_dir", lambda: str(tmp_path))
+    where = [("cuda", 0, "")]
+    monkeypatch.setattr(placement, "device_for", lambda *a, **k: where[0])
+    faces._session("det.onnx")
+    faces._session("det.onnx")
+    assert len(made) == 1 and made[0][0][0] == "CUDAExecutionProvider"
+    where[0] = ("cpu", 0, "")                  # the person chose "keep off the GPUs"
+    faces._session("det.onnx")
+    assert made[-1] == ["CPUExecutionProvider"]
+
+
+def test_the_page_lists_the_apps_own_gpu_users_and_takes_a_choice_for_them(client, monkeypatch):
+    from assistant.gpu import routes
+    monkeypatch.setattr(routes, "_app_jobs_here", lambda: ["app:whisper"])
+    freed = []
+    monkeypatch.setattr(routes, "_free_old", freed.append)
+    got = client.put("/gpu", json={"mode": "manual"}).get_json()
+    row = next(m for m in got["models"] if m["name"] == "app:whisper")
+    assert row["app"] and row["label"] == "Speech to text (Whisper)" and "all" in row["cannot"]
+    got = client.put("/gpu", json={"models": {"app:whisper": "GPU-bbbb"}}).get_json()
+    row = next(m for m in got["models"] if m["name"] == "app:whisper")
+    assert (row["choice"], row["where"]) == ("GPU-bbbb", "GPU-bbbb")
+    assert all(f is None for f in freed)        # no ollama copy of it to free
+
+
+def test_llmseg_goes_through_the_one_door(monkeypatch):
+    from assistant import model_protocol
+    from assistant.engine.segmentation.llmseg import llmseg
+    sent = []
+
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": " ok "}}
+    monkeypatch.setattr(model_protocol, "route_post",
+                        lambda path, payload, timeout, base: sent.append((path, base)) or R())
+    assert llmseg._call_model_impl("hi") == "ok"
+    assert sent == [("/api/chat", llmseg.BASE_URL)]
