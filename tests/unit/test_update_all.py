@@ -46,7 +46,8 @@ def test_the_pc_stops_without_changing_anything_when_main_cannot_fast_forward():
     assert not any("systemctl --user restart" in c for c in r.cmds)
 
 
-def test_the_pc_restarts_only_running_services_and_refreshes_packages_on_change():
+def test_the_pc_restarts_only_running_services_and_refreshes_packages_on_change(monkeypatch):
+    monkeypatch.setattr(ua, "find_uv", lambda: None)
     r = Fake([("rev-parse --abbrev-ref", 0, "main\n"), ("rev-parse HEAD", 0, "abc\n"),
               ("diff --name-only", 0, "pyproject.toml\n"),
               ("is-active macalendar-brain", 0, "active\n"), ("is-active jude", 0, "inactive\n")])
@@ -369,3 +370,20 @@ def test_the_iphone_is_built_from_main_as_it_is_now():
 def test_a_mac_checkout_that_cannot_reach_main_builds_nothing(tmp_path):
     got = _run_job(tmp_path, "echo SHOULD_NOT_BUILD", fake_git='[ "$1" = merge ] && exit 1; exit 0')
     assert "CODE_BEHIND" in got.stdout and "SHOULD_NOT_BUILD" not in got.stdout and got.returncode == 7
+
+
+def test_with_uv_the_pc_refreshes_packages_from_the_lock(monkeypatch):
+    """A changed uv.lock alone is a package change, and uv installs exactly it."""
+    monkeypatch.setattr(ua, "find_uv", lambda: "/opt/uv/uv")
+    r = Fake([("rev-parse --abbrev-ref", 0, "main\n"), ("diff --name-only", 0, "uv.lock\n")])
+    heads = iter(["aaa\n", "bbb\n"])
+    orig = r.sh
+
+    def sh(cmd, **kw):
+        if "rev-parse HEAD" in " ".join(map(str, cmd)):
+            return subprocess.CompletedProcess(cmd, 0, next(heads), "")
+        return orig(cmd, **kw)
+    r.sh = sh
+    ua.update_pc(r)
+    assert any("/opt/uv/uv sync -q --frozen --inexact --extra nlp" in c for c in r.cmds)
+    assert not any("pip install" in c for c in r.cmds)

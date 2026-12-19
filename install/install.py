@@ -4,13 +4,14 @@
 Stage one (``install-macalendar.sh`` — macOS and Linux, it detects which —
 its double-clickable Mac wrapper ``install-macalendar-mac.command``, or
 ``install-macalendar-windows.ps1``) installs what this needs to run — git,
-Python 3.11+ and Ollama — fetches the code if it is not there, and runs this.
+Python 3.11+, Ollama and uv — fetches the code if it is not there, and runs this.
 Everything else happens here, with the standard library only (nothing is
 installed yet when it starts):
 
     0. an existing install?  update it, delete and reinstall it, or leave it
     1. the code         ROOT/MACalendar (a git checkout)
-    2. its packages     ROOT/MACalendar/.venv
+    2. its packages     ROOT/MACalendar/.venv, from uv.lock with uv (pip if
+                        uv is missing, or with --no-uv)
     3. the settings     config.yaml from config.example.yaml, once
     4. the role         primary (the brain) or a model helper (DEVQA Q70)
     5. Jude (optional)  ROOT/JudeTheJudaicChatBot, its packages, its index
@@ -73,6 +74,21 @@ class Installer:
     def venv_python(self, checkout: Path | None = None) -> Path:
         base = (checkout or self.repo) / ".venv"
         return base / ("Scripts/python.exe" if self.system == "Windows" else "bin/python")
+
+    def find_uv(self) -> str | None:
+        """uv, if stage one installed it (or it was already here). Its own
+        installer puts it in ~/.local/bin, which a fresh shell may not have on
+        PATH yet. None means pip, as before uv (2026-12-19)."""
+        if getattr(self.a, "no_uv", False):
+            return None
+        found = shutil.which("uv")
+        if found:
+            return found
+        exe = "uv.exe" if self.system == "Windows" else "uv"
+        for d in (Path.home() / ".local" / "bin", Path.home() / ".cargo" / "bin"):
+            if (d / exe).is_file():
+                return str(d / exe)
+        return None
 
     def say(self, text: str) -> None:
         print(f"\n▸ {text}", flush=True)
@@ -264,13 +280,24 @@ class Installer:
     def packages(self) -> None:
         self.say("Its packages (a few minutes the first time)")
         py = self.venv_python()
-        if not py.exists():
-            self.run([sys.executable, "-m", "venv", self.repo / ".venv"])
-        self.run([py, "-m", "pip", "install", "--upgrade", "pip"])
-        extras = "nlp"
+        extras = ["nlp"]
         if self.system == "Darwin" and platform.machine() == "arm64":
-            extras += ",mlx"                  # Whisper on the Apple GPU
-        self.run([py, "-m", "pip", "install", "-e", f".[{extras}]"], cwd=self.repo)
+            extras.append("mlx")              # Whisper on the Apple GPU
+        uv = self.find_uv()
+        if uv:
+            # The exact versions in uv.lock, the ones CI tested. --seed keeps
+            # pip in the venv (spaCy's model download and the scan reader's
+            # install use it); --inexact leaves what was added beside the
+            # lock (tesserocr) where it is.
+            if not py.exists():
+                self.run([uv, "venv", "--seed", "--python", sys.executable, self.repo / ".venv"])
+            flags = [x for e in extras for x in ("--extra", e)]
+            self.run([uv, "sync", "--frozen", "--inexact", *flags], cwd=self.repo)
+        else:
+            if not py.exists():
+                self.run([sys.executable, "-m", "venv", self.repo / ".venv"])
+            self.run([py, "-m", "pip", "install", "--upgrade", "pip"])
+            self.run([py, "-m", "pip", "install", "-e", f".[{','.join(extras)}]"], cwd=self.repo)
         self.run([py, "-m", "spacy", "download", "en_core_web_sm"], cwd=self.repo)
 
     def settings(self) -> None:
@@ -318,9 +345,14 @@ class Installer:
         else:
             self.run(["git", "clone", "--depth", "1", JUDE_URL, self.jude])
         jpy = self.venv_python(self.jude)
+        uv = self.find_uv()
         if not jpy.exists():
-            self.run([sys.executable, "-m", "venv", self.jude / ".venv"])
-        self.run([jpy, "-m", "pip", "install", "-r", "requirements.txt"], cwd=self.jude)
+            self.run([uv, "venv", "--seed", "--python", sys.executable, self.jude / ".venv"] if uv
+                     else [sys.executable, "-m", "venv", self.jude / ".venv"])
+        # Jude is someone else's repo (a requirements.txt, no lock): uv only
+        # installs it faster.
+        self.run([uv, "pip", "install", "--python", jpy, "-r", "requirements.txt"] if uv
+                 else [jpy, "-m", "pip", "install", "-r", "requirements.txt"], cwd=self.jude)
         if not (self.jude / "chroma_db").is_dir() and self.ask(
                 "Download Jude's library index now? It is 2.2 GB (Jude can't answer "
                 "without it; you can do it later).", True):
@@ -808,7 +840,8 @@ def engine_models():
         broken.append("kind router")
     if broken:
         return False, ("these do not load: " + ", ".join(broken)
-                       + " — run: ./.venv/bin/python -m pip install -e .")
+                       + " — run: uv sync --frozen --inexact --extra nlp "
+                       "(or ./.venv/bin/python -m pip install -e .)")
     return True, ""
 def model():
     import urllib.request
@@ -923,6 +956,8 @@ def parse(argv=None):
     p.add_argument("--device-name", help="this computer's name as the phone shows it "
                    "(default: its own name; also MACALENDAR_DEVICE_NAME)")
     p.add_argument("--no-model", action="store_true")
+    p.add_argument("--no-uv", action="store_true",
+                   help="install the packages with pip even when uv is here")
     p.add_argument("--no-apps", action="store_true")
     p.add_argument("--no-autostart", action="store_true")
     p.add_argument("--no-launch", action="store_true")

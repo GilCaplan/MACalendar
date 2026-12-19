@@ -7,7 +7,7 @@
 # or download it, right-click ▸ Run with PowerShell (or:
 #   powershell -ExecutionPolicy Bypass -File install-macalendar-windows.ps1).
 #
-# It installs what the installer needs — Git, Python 3.12 and Ollama — with
+# It installs what the installer needs — Git, Python 3.12, Ollama and uv — with
 # winget (built into Windows 10/11), fetches MACalendar into
 # %USERPROFILE%\MACalendar if it is not there yet, and hands over to
 # install\install.py, which asks the rest (an existing install: update /
@@ -42,6 +42,7 @@ if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
 Need git "Git.Git" "Git"
 Need py "Python.Python.3.12" "Python 3.12"
 Need ollama "Ollama.Ollama" "Ollama (runs the assistant's model on this PC)"
+Need uv "astral-sh.uv" "uv (installs the Python packages; without it, pip does)"
 
 # The code — fetched once. An EXISTING copy is left for install.py to ask
 # about (update, reinstall, or leave it as it is).

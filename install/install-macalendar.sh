@@ -72,6 +72,12 @@ if [ $KIND = mac ]; then
     say "Installing Ollama (runs the assistant's model on this Mac)"
     brew install ollama
   fi
+  # uv installs the Python packages from uv.lock (what CI tested), fast. Not
+  # having it is not an error: install.py falls back to pip.
+  if ! command -v uv >/dev/null 2>&1; then
+    say "Installing uv (installs the Python packages)"
+    brew install uv || echo "   uv was not installed; the packages will use pip."
+  fi
 else
   SUDO=""
   [ "$(id -u)" -ne 0 ] && SUDO="sudo"
@@ -110,6 +116,13 @@ else
   if ! command -v ollama >/dev/null 2>&1; then
     say "Installing Ollama (runs the assistant's model on this computer)"
     curl -fsSL https://ollama.com/install.sh | sh
+  fi
+  # uv installs the Python packages from uv.lock; into ~/.local/bin, without
+  # editing your shell's startup files. Not having it is not an error.
+  if ! command -v uv >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/uv" ]; then
+    say "Installing uv (installs the Python packages)"
+    curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh \
+      || echo "   uv was not installed; the packages will use pip."
   fi
 fi
 
