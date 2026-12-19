@@ -47,7 +47,7 @@ def snapshot() -> dict:
     cards = _cards.read()
     urls = servers.urls(cards) if cards else {}
     off = set(data["off"])
-    sizes = placement.sizes(base)
+    sizes = placement.sizes(base, urls.values())
     held_by: dict[str, list[str]] = {}
     for c in cards:
         url = urls.get(c["id"])
@@ -57,6 +57,13 @@ def snapshot() -> dict:
     for m in placement.holding(base):
         held_by.setdefault(m, []).append("ollama")
     cpu = _cards.cpu()
+    # what each device's own server would swap out for another model, by device
+    swap = {}
+    if servers.swaps():
+        for m, where in held_by.items():
+            for d in where:
+                if d != "ollama":
+                    swap[d] = swap.get(d, 0) + sizes.get(m, 0) // 2**20
     models = []
     for m, size in sorted(sizes.items()):
         # Reading where it WOULD go must not start a server — that is for a
@@ -68,7 +75,7 @@ def snapshot() -> dict:
         models.append({"name": m, "size_mib": size // 2**20, "need_mib": placement.need_mib(size),
                        "choice": data["models"].get(m, "auto"), "where": r.where, "why": r.why,
                        "loaded": held_by.get(m, []),
-                       "cannot": placement.fits(m, size, cards, cpu, held_by)})
+                       "cannot": placement.fits(m, size, cards, cpu, held_by, off, swap)})
     devices = []
     for c in cards:
         url = urls.get(c["id"])
@@ -101,6 +108,7 @@ def register(app) -> None:
         body = request.get_json(silent=True) or {}
         data = placement.load()
         before = dict(data["models"])
+        was = (data["mode"], sorted(data["off"]))
         if "mode" in body:
             if body["mode"] not in placement.MODES:
                 return _err(f"mode must be one of {', '.join(placement.MODES)}", 400)
@@ -125,19 +133,29 @@ def register(app) -> None:
                 if why:
                     return _err(f"{m} won't fit there: {why}", 409)
                 data["models"][placement.name(str(m))] = choice
+        # snapshot() above may have given a new device its port: keep it.
+        data["ports"] = placement.load()["ports"]
         placement.save(data)
         moved = [m for m, c in data["models"].items() if before.get(m, "auto") != c]
-        if moved:
+        if was != (data["mode"], sorted(data["off"])):
+            # A new mode or a card switched off moves every model that is
+            # loaded somewhere: "keep off the GPUs" must free the cards now,
+            # not when keep_alive runs out.
+            moved = None
+        if moved != []:
             threading.Thread(target=_free_old, args=(moved,), daemon=True).start()
         return jsonify(snapshot())
 
 
-def _free_old(models: list[str]) -> None:
+def _free_old(models: list[str] | None) -> None:
     """A model moved to another card is unloaded wherever it no longer
-    belongs, so the old copy does not sit in memory beside the new one."""
+    belongs, so the old copy does not sit in memory beside the new one.
+    None = every model loaded anywhere (the mode or the cards changed)."""
     base = _base()
     cards = _cards.read(max_age=0)
     urls = list(servers.urls(cards).values()) if cards else []
+    if models is None:
+        models = sorted({m for url in [base, *urls] for m in placement.holding(url)})
     for m in models:
         target = placement.route(m, base).url
         for url in [base, *urls]:

@@ -42,6 +42,21 @@ SPECIAL = ("auto", "all", "cpu")
 HEADROOM = 0.15
 COMPUTE_MIB = 1024
 CACHE_S = 3.0
+#: a failed read of the ordinary ollama's model list is asked again this soon
+FAILED_TAGS_S = 5.0
+#: backends the ORDINARY ollama drives itself, so it can put a model on such
+#: a card whatever this page says: an integrated GPU (ollama drops one unless
+#: told to keep it) and a Vulkan-only device are out of its reach.
+REACHED = ("cuda", "rocm", "metal")
+
+
+def reached(card: dict) -> bool:
+    """True when the ordinary ollama can put a model on ``card``."""
+    if card.get("base"):
+        return True
+    if card.get("integrated"):
+        return False
+    return (card.get("backend") or ("cuda" if card.get("kind") == "nvidia" else "")) in REACHED
 
 
 def path() -> pathlib.Path:
@@ -71,11 +86,17 @@ def load() -> dict:
     except (OSError, ValueError):
         return _empty()
     data = _empty()
-    if raw.get("mode") in MODES:
-        data["mode"] = raw["mode"]
-    data["models"] = {str(k): str(v) for k, v in (raw.get("models") or {}).items()}
-    data["off"] = [str(u) for u in (raw.get("off") or [])]
-    data["ports"] = {str(k): int(v) for k, v in (raw.get("ports") or {}).items()}
+    # A hand-edited or half-written store must not stop a model call: every
+    # call reads it (lanes, decide), so anything malformed is the default.
+    try:
+        if raw.get("mode") in MODES:
+            data["mode"] = raw["mode"]
+        data["models"] = {str(k): str(v) for k, v in (raw.get("models") or {}).items()}
+        data["off"] = [str(u) for u in (raw.get("off") or [])]
+        data["ports"] = {str(k): int(v) for k, v in (raw.get("ports") or {}).items()}
+    except (AttributeError, TypeError, ValueError):
+        logger.warning("%s is malformed; using the defaults", p)
+        data = _empty()
     with _lock:
         _store.update(key=key, data=data)
     return json.loads(json.dumps(data))
@@ -113,18 +134,25 @@ _tags: dict = {}
 _ps: dict = {}
 
 
-def sizes(base_url: str) -> dict[str, int]:
-    """{model: file size in bytes}, from the ordinary ollama, cached."""
+def sizes(base_url: str, others=()) -> dict[str, int]:
+    """{model: file size in bytes}, cached: from the ordinary ollama, or —
+    when it is not running — from any card's server, which reads the same
+    model folder (found 2026-12-19: with the ordinary one stopped, every
+    size read as unknown)."""
     at, got = _tags.get(base_url, (0.0, {}))
     if time.time() - at < 30:
         return got
     import requests
-    try:
-        got = {name(m["name"]): int(m.get("size") or 0)
-               for m in requests.get(f"{base_url}/api/tags", timeout=2).json().get("models", [])}
-    except Exception:
-        pass
-    _tags[base_url] = (time.time(), got)
+    for url in dict.fromkeys([base_url, *others]):
+        try:
+            got = {name(m["name"]): int(m.get("size") or 0)
+                   for m in requests.get(f"{url}/api/tags", timeout=2).json().get("models", [])}
+        except Exception:
+            continue
+        _tags[base_url] = (time.time(), got)
+        return got
+    # Keep what was known, and ask again in a few seconds rather than 30.
+    _tags[base_url] = (time.time() - 30 + FAILED_TAGS_S, got)
     return got
 
 
@@ -141,7 +169,7 @@ def holding(url: str) -> set[str]:
 def decide(model: str, base_url: str, *, data: dict | None = None,
            cards: list[dict] | None = None, urls: dict[str, str] | None = None,
            held: dict[str, set[str]] | None = None, size: int | None = None,
-           ensure=None) -> Route:
+           ensure=None, swap: dict[str, int] | None = None) -> Route:
     """Where ``model`` runs now, on THIS computer. Everything after
     ``base_url`` is for tests; the app passes none of it and reads live.
 
@@ -167,6 +195,10 @@ def decide(model: str, base_url: str, *, data: dict | None = None,
     ensure = ensure or (lambda card, url: servers.ensure(card, url))
     m = name(model)
     off = set(data["off"])
+    # Switched off AND within the ordinary ollama's reach: only these stop it
+    # being used (a split, or "Ollama decides", would put work on them). An
+    # integrated GPU it never uses being off changes nothing for it.
+    blocked = {c["id"] for c in cards if c["id"] in off and reached(c)}
     by_id = {c["id"]: c for c in cards}
     allowed = [c for c in cards if c["id"] not in off and c.get("usable", True)
                and (c.get("base") or c["id"] in urls)]
@@ -181,9 +213,11 @@ def decide(model: str, base_url: str, *, data: dict | None = None,
     lead = ""
     if choice == "cpu":
         return Route(base_url, "cpu", "you chose the processor", {"num_gpu": 0})
-    if choice == "all":
+    if choice == "all" and not blocked:
         return Route(base_url, "all", "you chose all cards")
-    if choice not in SPECIAL:
+    if choice == "all":
+        lead = "a split would use a card you switched off, so "
+    elif choice not in SPECIAL:
         card = by_id.get(choice)
         if card and card in allowed:
             got = on(card, f"you chose {card['name']}")
@@ -205,34 +239,46 @@ def decide(model: str, base_url: str, *, data: dict | None = None,
             got = on(c, lead + f"already loaded on {c['name']}")
             if got:
                 return got
-    if m in held.get(base_url, set()) and not off:
+    if m in held.get(base_url, set()) and not blocked:
         return Route(base_url, "ollama", lead + "already loaded by the ordinary ollama")
 
-    need = need_mib(size if size is not None else sizes(base_url).get(m, 0))
-    room = lambda c: c.get("free_mib") or 0          # noqa: E731
-    discrete = [c for c in allowed if not c.get("integrated")]
-    shared = [c for c in allowed if c.get("integrated")]
+    known = sizes(base_url, urls.values()) if size is None or swap is None else {}
+    size = size if size is not None else known.get(m, 0)
+    need = need_mib(size)
+    # A device's own server holds one model and swaps it for the next, so
+    # what it holds is room too (found live: the translation model was "too
+    # big" for the card the command model sat on, and went elsewhere).
+    swap = swap if swap is not None else servers.credit(
+        {u: ms for u, ms in held.items() if u != base_url}, known)
+    room = lambda c: (c.get("free_mib") or 0) + (  # noqa: E731
+        0 if c.get("base") else swap.get(urls.get(c["id"], ""), 0))
+    # A size not known (the model list unread, a name it lacks) fits nowhere
+    # by memory: 0 bytes would "fit" a 9 GB model on any card with 1 GB free.
+    discrete = [c for c in allowed if not c.get("integrated")] if size else []
+    shared = [c for c in allowed if c.get("integrated")] if size else []
     for c in sorted((c for c in discrete if room(c) >= need), key=room, reverse=True):
         got = on(c, lead + f"{c['name']} has the most room ({room(c) // 1024} GB free)")
         if got:
             return got
     # The ordinary ollama sees every card it was started with, so a split
     # would reach one switched off: then it is not offered.
-    cards_off = any(c["id"] in off for c in cards if not c.get("integrated"))
     nvidia = [c for c in cards if c["kind"] == "nvidia"]
-    if len(nvidia) > 1 and not cards_off and sum(room(c) for c in nvidia) >= need:
+    if size and len(nvidia) > 1 and not blocked and sum(room(c) for c in nvidia) >= need:
         return Route(base_url, "all", lead + "too big for one card: split across all of them")
     for c in sorted((c for c in shared if room(c) >= need), key=room, reverse=True):
         got = on(c, lead + f"no card has room, so {c['name']} (it shares the computer's memory)")
         if got:
             return got
-    if off:
+    if blocked:
         return Route(base_url, "cpu", lead + "it fits on no GPU you allow", {"num_gpu": 0})
+    if not size:
+        return Route(base_url, "ollama", lead + "its size isn't known: Ollama decides")
     return Route(base_url, "ollama", lead + "it fits on no GPU: Ollama decides")
 
 
 def fits(model: str, size: int, cards: list[dict], cpu: dict,
-         held_by: dict[str, list[str]] | None = None) -> dict[str, str]:
+         held_by: dict[str, list[str]] | None = None, off=(),
+         swap: dict[str, int] | None = None) -> dict[str, str]:
     """{device id | "cpu" | "all": why it CANNOT take this model} — absent
     means it can. A device already holding the model can, whatever its free
     memory says (that memory is the model). Settings greys the rest out so
@@ -244,6 +290,8 @@ def fits(model: str, size: int, cards: list[dict], cpu: dict,
     no = {}
     for c in cards:
         free = c.get("free_mib")
+        if free is not None:
+            free += (swap or {}).get(c["id"], 0)        # by device id here
         if c["id"] in there:
             continue
         if not c.get("usable", True):
@@ -257,6 +305,8 @@ def fits(model: str, size: int, cards: list[dict], cpu: dict,
     together = sum(c.get("free_mib") or 0 for c in nvidia)
     if len(nvidia) < 2:
         no["all"] = "needs two or more cards"
+    elif any(c["id"] in off and reached(c) for c in cards):
+        no["all"] = "a card it would use is switched off"
     elif together < need and "ollama" not in there:
         no["all"] = f"needs {gb(need)}, {gb(together)} free on all cards together"
     return no
@@ -276,6 +326,11 @@ def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
     from assistant.model_protocol import MAIN_LANE
     if r.where == "cpu" or r.where == "ollama" and load()["mode"] == "ollama":
         return [MAIN_LANE]
+    if cards is None and r.where not in ("ollama", "all"):
+        from assistant.gpu import cards as _cards
+        cards = _cards.read()
+    # A device's own server is its own lane; an Apple chip is the ordinary
+    # ollama's own GPU, so a call there queues with everything else on it.
     if r.where not in ("ollama", "all") and not any(
             c["id"] == r.where and c.get("base") for c in (cards or [])):
         return [r.where]
@@ -284,6 +339,31 @@ def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
         cards = _cards.read()
     return [MAIN_LANE] + sorted(c["id"] for c in cards
                                 if c.get("backend") in ("cuda", "rocm", "metal"))
+
+
+def spare(base_url: str, r: Route) -> Route | None:
+    """A device server that is ALREADY running and allowed, for a call the
+    ordinary ollama refused because it is not running — the same model
+    folder, so it can serve any model. None in "Ollama decides" mode (no
+    device server is the person's choice there) or when none is up. The
+    route's options travel with it, so "keep off the GPUs" stays num_gpu 0."""
+    try:
+        data = load()
+        if data["mode"] == "ollama":
+            return None
+        from assistant.gpu import cards as _cards
+        from assistant.gpu import servers
+        found = _cards.read()
+        urls = servers.urls(found)
+        for c in found:
+            url = urls.get(c["id"])
+            if url and c["id"] not in data["off"] and c.get("usable", True) \
+                    and not c.get("base") and servers.up(url):
+                return Route(url, c["id"], f"the ordinary ollama isn't running, so {c['name']}",
+                             r.options)
+    except Exception:
+        logger.debug("no spare server", exc_info=True)
+    return None
 
 
 def route(model: str, base_url: str) -> Route:

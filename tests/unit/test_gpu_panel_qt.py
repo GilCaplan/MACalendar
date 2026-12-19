@@ -154,3 +154,17 @@ def test_a_computer_without_a_gpu_still_shows_its_processor(qapp):
     assert [t.device["id"] for t in p.tiles] == ["cpu"]
     assert p.card_checks == []
     p.close()
+
+
+def test_ticking_a_card_does_not_switch_off_a_device_that_cannot_be_used(qapp):
+    """A device the installed ollama can't drive is drawn unticked and greyed
+    out; clicking another card's box used to send it as switched off too."""
+    cards = copy.deepcopy(CARDS)
+    cards[2].update(usable=False, why="no Vulkan driver for AMD is installed")
+    hub = FakeHub(cards)
+    p = make(qapp, hub)
+    assert not p.tiles[2].use.isEnabled() and not p.tiles[2].use.isChecked()
+    cb = p.tiles[0].use
+    QTest.mouseClick(cb, Qt.MouseButton.LeftButton, pos=QPoint(8, cb.height() // 2))
+    assert hub.sent[-1] == {"off": ["GPU-aaaa"]}
+    p.close()

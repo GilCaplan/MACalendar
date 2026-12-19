@@ -216,7 +216,7 @@ class IntentParser:
                 # Warm it where Settings ▸ GPU will send its calls, or the
                 # first command loads it a second time on another card.
                 where = placement.route(model, conf.base_url)
-                with model_protocol.hold():
+                with model_protocol.hold(lanes=placement.lanes(where)):
                     self._session.post(
                         f"{where.url}/api/generate",
                         json=placement.apply(where, {"model": model, "keep_alive": conf.keep_alive,

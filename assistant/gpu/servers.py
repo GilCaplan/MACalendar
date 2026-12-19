@@ -26,7 +26,12 @@ logger = logging.getLogger(__name__)
 
 UP_MAX_AGE_S = 10.0
 START_WAIT_S = 15.0
+#: after a start that did not come up, calls go straight to the ordinary
+#: ollama for this long instead of each one waiting START_WAIT_S on another try
+START_BACKOFF_S = 120.0
 _up: dict[str, tuple[float, bool]] = {}
+_failed: dict[str, float] = {}
+_children: list[subprocess.Popen] = []
 _starting = threading.Lock()
 
 
@@ -53,6 +58,24 @@ def urls(cards: list[dict], cfg=None) -> dict[str, str]:
     return out
 
 
+def swaps(cfg=None) -> bool:
+    """True when the device servers are the app's own, started holding ONE
+    model each (OLLAMA_MAX_LOADED_MODELS=1): a call for another model swaps
+    the one there out, so its memory is room for the next."""
+    cfg = cfg or _gpu_cfg()
+    return not cfg.servers and bool(cfg.start_servers)
+
+
+def credit(held: dict[str, set[str]], sizes: dict[str, int], cfg=None) -> dict[str, int]:
+    """{server url: MiB a new model may count as free there}: the files of
+    the models it holds, when it swaps them out — their FILE size, the least
+    they occupy (gemma4 reported 1.4 GB in /api/ps while the card showed
+    9 GB in use), so a model is never told it fits when it does not."""
+    if not swaps(cfg):
+        return {}
+    return {url: sum(sizes.get(m, 0) for m in ms) // 2**20 for url, ms in held.items()}
+
+
 def port_for(ids: list[str], base: int) -> dict[str, int]:
     """Each device keeps the port it was first given (in the placement
     store), so a card dropping off and the rest renumbering never sends one
@@ -60,18 +83,22 @@ def port_for(ids: list[str], base: int) -> dict[str, int]:
     from assistant.gpu import placement
     data = placement.load()
     ports = dict(data.get("ports") or {})
+    if all(i in ports for i in ids):
+        return ports
+    # Read again just before writing and change only the ports, so a choice
+    # saved by Settings meanwhile is not written back over.
+    data = placement.load()
+    ports = dict(data.get("ports") or {})
     taken = set(ports.values())
-    changed = False
     for i in ids:
         if i not in ports:
             p = base
             while p in taken:
                 p += 1
-            ports[i], changed = p, True
+            ports[i] = p
             taken.add(p)
-    if changed:
-        data["ports"] = ports
-        placement.save(data)
+    data["ports"] = ports
+    placement.save(data)
     return ports
 
 
@@ -109,6 +136,8 @@ def ensure(card: dict, url: str, cfg=None) -> bool:
     cfg = cfg or _gpu_cfg()
     if cfg.servers or not cfg.start_servers:
         return False
+    if time.time() - _failed.get(url, 0.0) < START_BACKOFF_S:
+        return False
     from assistant.host.supervisor import ollama_path
     exe = ollama_path()
     if not exe:
@@ -121,15 +150,22 @@ def ensure(card: dict, url: str, cfg=None) -> bool:
         env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{port}", OLLAMA_NUM_PARALLEL="1",
                    OLLAMA_MAX_LOADED_MODELS="1", **card.get("env", {}))
         os.makedirs(_run_dir(), exist_ok=True)
-        log = open(os.path.join(_run_dir(), f"ollama-{card['id'].replace(':', '_')}.log"), "ab")
-        subprocess.Popen([exe, "serve"], env=env, stdout=log, stderr=subprocess.STDOUT,
-                         start_new_session=True)
+        # Reap servers that have exited (a port already taken, a card that
+        # would not start), so none is left a zombie under the API.
+        _children[:] = [c for c in _children if c.poll() is None]
+        with open(os.path.join(_run_dir(), f"ollama-{card['id'].replace(':', '_')}.log"), "ab") as log:
+            _children.append(subprocess.Popen([exe, "serve"], env=env, stdout=log,
+                                              stderr=subprocess.STDOUT, start_new_session=True))
         logger.info("started ollama for %s (%s) on %s", card["name"], card["id"], url)
         end = time.time() + START_WAIT_S
         while time.time() < end:
             if up(url, max_age=0):
+                _failed.pop(url, None)
                 return True
             time.sleep(0.5)
+        _failed[url] = time.time()
+        logger.warning("ollama for %s did not come up on %s; not trying again for %ds",
+                       card["name"], url, int(START_BACKOFF_S))
     return False
 
 
