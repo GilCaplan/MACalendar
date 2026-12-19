@@ -278,8 +278,10 @@ class GpuPanel(QWidget):
     def _cards_picked(self) -> None:
         if self._filling:
             return
-        self._put({"off": [t.device["id"] for t in self.tiles
-                           if t.use is not None and not t.use.isChecked()]})
+        # A device that can't be used is drawn unticked and greyed out; that
+        # is not the person switching it off, so it keeps what it had.
+        self._put({"off": [t.device["id"] for t in self.tiles if t.use is not None and (
+            not t.use.isChecked() if t.use.isEnabled() else not t.device.get("on", True))]})
 
     def _model_picked(self, name: str, choice: str) -> None:
         if not self._filling:

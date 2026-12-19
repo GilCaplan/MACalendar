@@ -180,7 +180,9 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None):
         except requests.RequestException as exc:
             _mark_down(hid, f"{type(exc).__name__}")
             continue
-        if r.status_code in (401, 403, 404, 502, 503):
+        # 429 and every 5xx too: a helper out of memory answers 500, and a
+        # helper's failure is never the command's failure.
+        if r.status_code in (401, 403, 404, 429) or r.status_code >= 500:
             _mark_down(hid, f"answered {r.status_code}")
             continue
         return r
@@ -192,7 +194,9 @@ def _here(sess, path: str, payload: dict, timeout, base_url: str):
     """This machine's call, on the card Settings ▸ GPU puts the model on
     (assistant/gpu/; the default sends it to ``base_url`` untouched). A card
     server that cannot be reached is set aside and the ordinary ollama takes
-    the call, so a placement can slow a command but never lose one. Holds the
+    the call — and when the ordinary ollama is the one not running, a device
+    server already up takes it — so a placement can slow a command but never
+    lose one. Holds the
     gate (``model_protocol.hold()``) for the call, as before."""
     import requests
 
@@ -202,13 +206,28 @@ def _here(sess, path: str, payload: dict, timeout, base_url: str):
     # The queue is the device's (placement.lanes): a call on one card does not
     # wait for a call on another.
     with model_protocol.hold(lanes=placement.lanes(r)):
-        if r.url == base_url:
-            return sess.post(f"{base_url}{path}", json=placement.apply(r, payload), timeout=timeout)
         try:
-            return sess.post(f"{r.url}{path}", json=placement.apply(r, payload), timeout=timeout)
+            got = sess.post(f"{r.url}{path}", json=placement.apply(r, payload), timeout=timeout)
+            # A card server that answers 5xx — out of memory because another
+            # program took the card after it was read — loses no command either.
+            if r.url == base_url or got.status_code < 500:
+                return got
+            # Not marked down: it is running, and a "down" server is one the
+            # next call would try to start again on a port it holds.
+            logger.warning("card server %s answered %s; using %s", r.url, got.status_code, base_url)
         except requests.ConnectionError:
-            servers.mark_down(r.url)
-            logger.warning("card server %s not answering; using %s", r.url, base_url)
+            if r.url == base_url:
+                # The other way round: the ordinary ollama is not running, and
+                # a device's server that is (same model folder) can take it.
+                other = placement.spare(base_url, r)
+                if other is None:
+                    raise
+            else:
+                servers.mark_down(r.url)
+            logger.warning("%s not answering", r.url)
+    if r.url == base_url:
+        with model_protocol.hold(lanes=placement.lanes(other)):
+            return sess.post(f"{other.url}{path}", json=placement.apply(other, payload), timeout=timeout)
     # The ordinary ollama instead — in ITS queue, not the card's.
     fallback = placement.Route(base_url, "ollama", "the card's server did not answer")
     with model_protocol.hold(lanes=placement.lanes(fallback)):

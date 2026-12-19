@@ -173,10 +173,16 @@ def sysfs(root: str = "/sys/class/drm", lib: str | None = "", icd=None,
         hint = _read(os.path.join(dev, "product_name"))
         if kind == "amd":
             integrated = vram is None or vram <= APU_VRAM_MIB
+            label = hint or _pci_name(slot, kind, integrated)
         else:
-            integrated = not any(w in hint for w in ("Arc", "DG2", "Battlemage"))
+            # product_name is amdgpu's file; i915 and xe have none, so an Arc
+            # card is told from its PCI name, not from a file that is never there.
+            label = hint or _pci_name(slot, kind, False)
+            integrated = not any(w in label for w in ("Arc", "DG2", "Battlemage"))
+            if integrated and label.endswith(" graphics"):
+                label = "Intel integrated graphics"
         d = {"id": f"{kind}-{slot}", "uuid": f"{kind}-{slot}", "kind": kind, "slot": slot,
-             "integrated": integrated, "name": hint or _pci_name(slot, kind, integrated),
+             "integrated": integrated, "name": label,
              "temp_c": None, "power_w": None}
         if integrated:
             gtt = _mib(os.path.join(dev, "mem_info_gtt_total"))
@@ -200,7 +206,9 @@ def sysfs(root: str = "/sys/class/drm", lib: str | None = "", icd=None,
         d["util"] = _num(_read(os.path.join(dev, "gpu_busy_percent")))
         found.append(d)
     # Which of its vendor's devices it is, in PCI order: Vulkan and ROCm both
-    # number a vendor's devices that way.
+    # number a vendor's devices that way. The cardN names follow probe order
+    # (and sort card10 before card2), so the order is the slot's.
+    found.sort(key=lambda x: x["slot"])
     for kind in ("amd", "intel"):
         for n, d in enumerate(x for x in found if x["kind"] == kind):
             d["index"] = n
