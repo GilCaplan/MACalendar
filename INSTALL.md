@@ -192,6 +192,13 @@ on this computer, the Mac and the iPhone, and says what to check on each:
 ./.venv/bin/python -m assistant.host.update_all --install-shortcut   # "Update MACalendar" in the app menu and on the Desktop
 ```
 
+**Each device waits for its own checks on `main`.** The iPhone needs
+`checks`, `core` and `phone` green; the Mac adds `desktop UI` and `mac`; the
+PC needs `checks`, `core` and `desktop UI`. If one is red or still running,
+that device is skipped with the check named, and the others go ahead.
+`python -m assistant.host.ci_gate --device iphone` asks the same question
+alone; `--skip-ci` installs anyway.
+
 **The shortcuts run in the background** (no terminal): a notification when
 the update starts and one with the result. The full output is in a log
 (`~/.local/share/macalendar/update.log`; on the Mac

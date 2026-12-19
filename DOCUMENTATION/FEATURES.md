@@ -405,6 +405,9 @@ then the iPhone) and ends with what to check on each. **Where:**
 the installer's own update and `--verify`, the Mac's logged-in runner for
 signing, and a clean phone build every time (a reused build folder once
 installed a stale app). Devices come from the gitignored `config.yaml`.
+**Each device waits for its own CI checks on `main`** (2026-12-19,
+`assistant/host/ci_gate.py`): red or still running skips that device only,
+naming the check; `--skip-ci` overrides.
 
 
 **Auto-reinstall (TASKS 66, 2026-12-01):** between updates the Mac keeps the

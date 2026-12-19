@@ -26,16 +26,24 @@ on:
   workflow_dispatch:
 
 jobs:
-  pytest:
-    # The suite is split over 4 machines that run at once (2026-12-05): on one
-    # it took 12 of a run's 13-15 minutes. Every test still runs, exactly once
-    # (scripts/run_tests.sh SHARD=i/N); the one-off checks run on shard 1.
-    name: pytest (${{ matrix.shard }}/4)
+  # ONE CHECK PER DEVICE (2026-12-19). The suite used to be one Linux job in
+  # four shards, so "main is green" was the only gate and it said nothing
+  # about the phone: every test that compiles the phone's Swift skips off a
+  # Mac, and the app itself was only built and launched by hand. Now each
+  # slice is its own check (scripts/run_tests.sh PART=…) and an install waits
+  # on the ones its device runs — scripts/install_gate.py holds the map:
+  #
+  #   phone install   checks + core + phone
+  #   Mac install     checks + core + ui + mac
+  #   PC install      checks + core + ui
+  #
+  # core is in every row on purpose: the brain is the same code everywhere,
+  # so no device may install past a red engine.
+
+  checks:
+    # Lint, the generated docs, the CLI — once, not per shard.
+    name: checks
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -67,18 +75,8 @@ jobs:
         run: cp config.example.yaml config.yaml
 
       - name: Lint
-        if: matrix.shard == 1
         # ruff.toml holds the rules and why each ignore is there.
         run: ruff check .
-
-      - name: Run test suite
-        env:
-          QT_QPA_PLATFORM: offscreen
-          SHARD: ${{ matrix.shard }}/4
-        # Integration tests skip without Ollama, which CI has none of.
-        # Each Qt UI test file runs in a process of its own — an intermittent
-        # segfault in a widget-tree walk otherwise (TASKS 53); the script says why.
-        run: scripts/run_tests.sh -v
 
       # DOCUMENTATION/API_REFERENCE.md is GENERATED, and a generated doc that
       # silently stops covering a surface is worse than one nobody wrote — it
@@ -91,7 +89,6 @@ jobs:
       # Regenerate and diff: if the committed doc differs from what the code
       # produces, whoever added the endpoint forgot to run the generator.
       - name: Generated docs are not stale
-        if: matrix.shard == 1
         env:
           QT_QPA_PLATFORM: offscreen
           MACALENDAR_NO_WARMUP: "1"
@@ -117,7 +114,6 @@ jobs:
       # the honest answer. Asserting green would mean weakening the harness
       # until it agreed with an empty machine.
       - name: CLI — the layers that do not need a running stack
-        if: matrix.shard == 1
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -130,7 +126,6 @@ jobs:
           # `assistant-cli`. Running the wrong one here would launch Qt.
 
       - name: CLI — doctor runs without raising (red layers are expected)
-        if: matrix.shard == 1
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -141,3 +136,190 @@ jobs:
             echo "::error::assistant doctor raised — a layer crashed rather than reporting red"
             exit 1
           fi
+
+  core:
+    # Everything outside the Qt files, in one process per machine: the brain,
+    # the API, storage. Every device runs this code.
+    name: core (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install native libs (PortAudio, EGL/xcb for PyQt6, word list)
+        run: |
+          # The runner image ships third-party apt lists this project never
+          # uses; one of them failing must not fail the build.
+          sudo rm -f /etc/apt/sources.list.d/google-chrome.list \
+                     /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y portaudio19-dev wamerican \
+            libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m spacy download en_core_web_sm
+
+      - name: Config
+        # config.yaml is gitignored; the suite needs one to exist.
+        run: cp config.example.yaml config.yaml
+
+      - name: Run core tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PART: core
+          SHARD: ${{ matrix.shard }}/2
+        # Integration tests skip without Ollama, which CI has none of.
+        run: scripts/run_tests.sh -v
+
+  ui:
+    # The desktop windows (Mac and PC): each Qt file in a process of its own
+    # — an intermittent segfault in a widget-tree walk otherwise (TASKS 53).
+    name: desktop UI (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install native libs (PortAudio, EGL/xcb for PyQt6, word list)
+        run: |
+          # The runner image ships third-party apt lists this project never
+          # uses; one of them failing must not fail the build.
+          sudo rm -f /etc/apt/sources.list.d/google-chrome.list \
+                     /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y portaudio19-dev wamerican \
+            libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m spacy download en_core_web_sm
+
+      - name: Config
+        # config.yaml is gitignored; the suite needs one to exist.
+        run: cp config.example.yaml config.yaml
+
+      - name: Run Qt tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PART: ui
+          SHARD: ${{ matrix.shard }}/3
+        run: scripts/run_tests.sh -v
+
+  changes:
+    # Building and launching the app takes minutes on a macOS runner; it runs
+    # when the phone's code changed, on every push to main, and on demand.
+    # Filtered here, at JOB level, never with a workflow `paths:` — a check
+    # skipped that way stays "pending" for ever instead of passing.
+    runs-on: ubuntu-latest
+    outputs:
+      ios: ${{ steps.filter.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            ios:
+              - 'MACalendar-iOS/**'
+              - 'scripts/ios_launch_check.sh'
+              - '.github/workflows/tests.yml'
+
+  phone:
+    # The phone's own check: the parity tests that compile its Swift and hold
+    # it to the Mac's lexicon, calendar and gold (Q85) — they skip on Linux,
+    # so CI never ran them before — then the app built for the simulator and
+    # LAUNCHED twice (scripts/ios_launch_check.sh): a build proves it
+    # compiles, only a launch proves it starts (#234, 2026-12-03).
+    name: phone
+    needs: changes
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          brew install portaudio
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m spacy download en_core_web_sm
+
+      - name: Config
+        run: cp config.example.yaml config.yaml
+
+      - name: Newest Xcode
+        # FoundationModels (the on-device reader) needs the iOS 26 SDK.
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$x" ] && sudo xcode-select -s "$x"
+          xcodebuild -version
+
+      - name: Phone parity tests (Swift against the Python side)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PART: phone
+        run: scripts/run_tests.sh -v
+
+      - name: Build and launch the app in the simulator
+        if: needs.changes.outputs.ios == 'true' || github.event_name != 'pull_request'
+        env:
+          WAIT: "30"
+        run: scripts/ios_launch_check.sh
+
+  mac:
+    # The tests gated on macOS that are not the phone's: the menu-bar Server,
+    # the installer, update_all, the app loader, notifications.
+    name: mac
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          brew install portaudio
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m spacy download en_core_web_sm
+
+      - name: Config
+        run: cp config.example.yaml config.yaml
+
+      - name: macOS-only tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PART: mac
+        run: scripts/run_tests.sh -v
