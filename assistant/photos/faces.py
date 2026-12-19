@@ -53,23 +53,28 @@ def available() -> bool:
 def _providers():
     import onnxruntime as ort
 
+    from assistant.gpu import placement
     from assistant.photos.consent import _config
     cfg = _config()
-    if cfg.face_device == "cuda" and "CUDAExecutionProvider" in ort.get_available_providers():
-        return [("CUDAExecutionProvider", {"device_id": int(cfg.gpu_index)}), "CPUExecutionProvider"]
+    device, index, _why = placement.device_for("app:photos", cfg.face_device, int(cfg.gpu_index))
+    if device == "cuda" and "CUDAExecutionProvider" in ort.get_available_providers():
+        return [("CUDAExecutionProvider", {"device_id": index}), "CPUExecutionProvider"]
     return ["CPUExecutionProvider"]
 
 
 def _session(name: str):
+    providers = _providers()
     with _lock:
+        if name in _sessions and _sessions[name][0] != providers:
+            del _sessions[name]                 # Settings ▸ GPU moved it
         if name not in _sessions:
             import onnxruntime as ort
             opts = ort.SessionOptions()
             opts.log_severity_level = 3
             opts.intra_op_num_threads = 2
-            _sessions[name] = ort.InferenceSession(os.path.join(models_dir(), name), opts,
-                                                   providers=_providers())
-        return _sessions[name]
+            _sessions[name] = (providers, ort.InferenceSession(
+                os.path.join(models_dir(), name), opts, providers=providers))
+        return _sessions[name][1]
 
 
 def reset() -> None:

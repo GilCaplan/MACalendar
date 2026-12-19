@@ -222,8 +222,13 @@ def build_stt(cfg):
 
 def _get_stt():
     global _stt
+    cfg = load_config()
+    if _stt is not None and cfg.stt_engine == "whisper" and hasattr(_stt, "where"):
+        # Settings ▸ GPU moved it: load it again where it now belongs.
+        from assistant.gpu import placement
+        if placement.device_for("app:whisper", cfg.whisper.device)[:2] != _stt.where:
+            _stt = None
     if _stt is None:
-        cfg = load_config()
         _stt = build_stt(cfg)
     return _stt
 

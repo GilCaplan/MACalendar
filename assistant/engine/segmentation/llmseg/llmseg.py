@@ -33,7 +33,6 @@ import json
 import os
 import re
 import sys
-import urllib.request
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
@@ -45,7 +44,7 @@ from assistant.engine.segmentation.fastseg.fastseg import fastseg  # noqa: E402
 
 TAGS = ("event", "task", "review")
 MODEL = "llama3.1:8b"
-ENDPOINT = "http://localhost:11434/api/chat"
+BASE_URL = "http://localhost:11434"
 
 #: OFF BY DEFAULT (Gil, 2026-09-08). LLMSeg is wired, tested and kept, but it
 #: does not run unless something asks for it.
@@ -255,22 +254,17 @@ def _call_model_impl(prompt: str, timeout: int = 180) -> str:
     # between calls and every request pays the reload, which is most of the
     # ~19s/row a scoring pass was showing. It changes latency only — the
     # sampled answer at temperature 0 is identical either way.
-    body = json.dumps({"model": MODEL, "stream": False,
-                       "keep_alive": "30m",
-                       "options": {"temperature": 0, **_seed_options()},
-                       "messages": [{"role": "user", "content": prompt}]}).encode()
-    req = urllib.request.Request(ENDPOINT, body, {"Content-Type": "application/json"})
-    # GATED like the parser's two doors, even though this one is INERT.
-    #
-    # This module talks to ollama through its OWN `urllib` socket rather than
-    # through `IntentParser`, so a gate placed only in the parser would have a
-    # silent hole here — and a gate with a known hole is worse than no gate,
-    # because it invites the assumption of coverage. `test_model_protocol.py`
-    # pins that every `/api/chat` in the tree sits inside a `hold()`.
+    payload = {"model": MODEL, "stream": False,
+               "keep_alive": "30m",
+               "options": {"temperature": 0, **_seed_options()},
+               "messages": [{"role": "user", "content": prompt}]}
+    # Through THE door every generating call takes (model_protocol.route_post):
+    # the gate, a helper machine, and the device Settings ▸ GPU puts the model
+    # on. It used its own urllib socket, which was gated but never placed.
     from assistant import model_protocol
-    with model_protocol.hold():
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read())["message"]["content"].strip()
+    r = model_protocol.route_post("/api/chat", payload, timeout, BASE_URL)
+    r.raise_for_status()
+    return r.json()["message"]["content"].strip()
 
 
 def parse_items(raw: str, proposal: list[dict]) -> list[dict] | None:

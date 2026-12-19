@@ -196,6 +196,20 @@ borrowing computer's the same way; Jude's `macalendar` branch reads
 `test_gpu_placement.py`, `test_gpu_panel_qt.py`, `test_gpu_lanes.py`. The guard
 (`.delegation/bin/gpu_guard.py`: recording, pausing, faults) moves in next.
 
+**The whole app, not only ollama** (Gil, 2026-12-19: "the gpu in settings
+should apply everywhere"). Speech to text (Whisper), the photo models (faces,
+search, objects) and the translation engine's NMT run on CUDA libraries of their
+own; each has a row on the page (`placement.APP_JOBS`, `device_for`).
+"Ollama decides" leaves them on their config.yaml setting; "off the GPUs" puts
+them on the processor; Automatic keeps one set to the processor there and gives
+one set to a card the allowed NVIDIA card with the most room, never one switched
+off; manual puts each where it is chosen. Only NVIDIA cards can be picked for
+them, and each reloads on the new device at its next use. LLMSeg's call goes
+through the same door as every other generating call (`route_post`).
+**Robust to a stopped ollama** (2026-12-19 review, #329): sizes are read from
+any running server, a call the stopped ordinary ollama refuses runs on a device
+server that is up, and a model a card's own server would swap out counts as room.
+
 
 ## Pairing: the server as an app, devices join without typing
 

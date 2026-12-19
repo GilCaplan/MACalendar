@@ -366,6 +366,64 @@ def spare(base_url: str, r: Route) -> Route | None:
     return None
 
 
+#: The parts of the app that run on a GPU without ollama, through CUDA
+#: libraries of their own (Gil, 2026-12-19: "the gpu in settings should apply
+#: everywhere"). Their key is their row on Settings ▸ GPU and their choice in
+#: manual mode; the MiB is roughly what each needs on a card.
+APP_JOBS = {
+    "app:whisper": ("Speech to text (Whisper)", 1024),
+    "app:photos": ("Photos: faces, search and objects", 1024),
+    "app:nmt": ("Translation engine (NMT)", 2048),
+}
+
+
+def device_for(job: str, configured: str, index: int = 0, *, data: dict | None = None,
+               cards: list[dict] | None = None) -> tuple[str, int, str]:
+    """(device, CUDA ordinal, why) for one of APP_JOBS, on THIS computer.
+
+    - "Ollama decides": the job's own config.yaml, exactly as before.
+    - "Keep off the GPUs": the processor.
+    - Automatic: a job configured for the processor stays there (whisper
+      runs int8 on it on purpose); one configured for a card gets the
+      allowed NVIDIA card with the most room — never one switched off, and
+      the processor when none is left.
+    - Manual: the device the person chose for the job's row; "auto" as above.
+
+    These libraries speak CUDA only, so only NVIDIA cards can be chosen. The
+    ordinal is the card's nvidia-smi index, which is CUDA's numbering once
+    CUDA_DEVICE_ORDER=PCI_BUS_ID (set below, before any library starts CUDA)."""
+    os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+    try:
+        data = data if data is not None else load()
+        mode = data["mode"]
+        if mode == "ollama":
+            return configured, index if configured != "cpu" else 0, "its own setting"
+        if mode == "cpu":
+            return "cpu", 0, "kept off the GPUs"
+        if cards is None:
+            from assistant.gpu import cards as _cards
+            cards = _cards.read()
+        need = APP_JOBS.get(job, ("", 1024))[1]
+        cuda = [c for c in cards if c.get("kind") == "nvidia" and c.get("usable", True)
+                and c["id"] not in data["off"]]
+        choice = data["models"].get(job, "auto") if mode == "manual" else "auto"
+        if choice == "cpu":
+            return "cpu", 0, "you chose the processor"
+        chosen = next((c for c in cuda if c["id"] == choice), None)
+        if chosen:
+            return "cuda", int(chosen["index"]), f"you chose {chosen['name']}"
+        if choice == "auto" and configured == "cpu":
+            return "cpu", 0, "set to the processor"
+        roomy = sorted((c for c in cuda if (c.get("free_mib") or 0) >= need),
+                       key=lambda c: c.get("free_mib") or 0, reverse=True)
+        if roomy:
+            return "cuda", int(roomy[0]["index"]), f"{roomy[0]['name']} has the most room"
+        return "cpu", 0, "no card you allow has room"
+    except Exception:
+        logger.warning("GPU placement failed for %s; using its own setting", job, exc_info=True)
+        return configured, index, "placement failed"
+
+
 def route(model: str, base_url: str) -> Route:
     """``decide``, never raising: any failure is the ordinary ollama."""
     try:

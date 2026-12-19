@@ -31,6 +31,10 @@ class WhisperSTT(STTProvider):
 
         self._language = config.language
         self._beam_size = config.beam_size
+        # Settings ▸ GPU decides the device (its own setting in "Ollama decides").
+        from assistant.gpu import placement
+        device, index, _why = placement.device_for("app:whisper", config.device)
+        self.where = (device, index)
         # From the local copy first. Given a model NAME, faster-whisper asks
         # huggingface.co for its latest revision on every load, so the PC
         # reached the internet at each start (seen in its log 2026-12-01; the
@@ -39,7 +43,7 @@ class WhisperSTT(STTProvider):
         try:
             self._model = WhisperModel(
                 config.model_size,
-                device=config.device,
+                device=device, device_index=index,
                 compute_type=config.compute_type,
                 local_files_only=True,
             )
@@ -49,7 +53,7 @@ class WhisperSTT(STTProvider):
             try:
                 self._model = WhisperModel(
                     config.model_size,
-                    device=config.device,
+                    device=device, device_index=index,
                     compute_type=config.compute_type,
                 )
             except Exception as e:

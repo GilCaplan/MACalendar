@@ -463,8 +463,9 @@ def make_translator(cfg, cache_path):
     llm = Ollama(tc.model, url=cfg.ollama.base_url)
     engine = llm
     if tc.nmt_dir:
-        device = tc.nmt_device
-        engine = Hybrid(NMT(tc.nmt_dir, device=device, device_index=tc.nmt_gpu), llm)
+        from assistant.gpu import placement
+        device, index, _why = placement.device_for("app:nmt", tc.nmt_device, tc.nmt_gpu)
+        engine = Hybrid(NMT(tc.nmt_dir, device=device, device_index=index), llm)
     return Cached(engine, cache_path)
 
 

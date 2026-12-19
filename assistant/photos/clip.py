@@ -71,16 +71,19 @@ def ensure_table(store: PhotoStore) -> None:
 
 
 def _session(name: str):
+    from assistant.photos.faces import _providers
+    providers = _providers()                    # Settings ▸ GPU's choice, now
     with _lock:
+        if name in _sessions and _sessions[name][0] != providers:
+            del _sessions[name]                 # the page moved it
         if name not in _sessions:
             import onnxruntime as ort
-
-            from assistant.photos.faces import _providers
             opts = ort.SessionOptions()
             opts.log_severity_level = 3
             opts.intra_op_num_threads = 4
-            _sessions[name] = ort.InferenceSession(os.path.join(models_dir(), name), opts, providers=_providers())
-        return _sessions[name]
+            _sessions[name] = (providers, ort.InferenceSession(
+                os.path.join(models_dir(), name), opts, providers=providers))
+        return _sessions[name][1]
 
 
 def _tokenizer():
