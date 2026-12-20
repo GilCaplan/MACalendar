@@ -34,16 +34,25 @@ def _cards(source):
     return next(b for b in s.blocks if b.type == "cards" and b.source == source)
 
 
-#: what the old screen does -> a check that the description covers it, or None (still missing)
+#: what the old screens do (second read, 2026-12-20: the Mac's Jude app
+#: `assistant/jude/ui/` (its own window, DEVQA Q93) and the phone's
+#: `Features/Jude/`, read whole) -> a check that the description covers it, or
+#: None (still missing)
 PARITY = {
     "whether Jude can answer here, and the sentence why not": lambda: {"state", "reason"}
     <= set(_cards("jude_status").show),
     "the past conversations, newest first": lambda: "when" in _cards("jude_chats").show,
     "read a past conversation": lambda: "messages" in _cards("jude_chats").details,
-    "ask a question and watch the answer stream in, with its sources": None,
-    "modes (answer / study / sources), language, how many sources, search again": None,
-    "clarifying questions and topic pivots": None,
     "delete a conversation (after a Yes)": lambda: "jude_chat.delete" in _cards("jude_chats").actions,
+    "ask a question (typed, or spoken on the phone) and watch the answer stream in": None,
+    "the answer's sources: match, the original text, by category, open on the source site": None,
+    "modes (Q&A / study / sources), language, how many passages, new search or not": None,
+    "which machine answers (Answer on, phone)": None,
+    "continue a past conversation; start a new one": None,
+    "clarifying questions (continue with my original question) and topic pivots (update / keep)": None,
+    "copy an answer": None,
+    "the pipeline trace (stages, tool calls, first token, total)": None,
+    "ask about a highlighted passage from elsewhere in the app (phone)": None,
 }
 MISSING = sorted(k for k, check in PARITY.items() if check is None)
 
@@ -54,7 +63,7 @@ def test_the_description_covers(what):
 
 
 def test_what_is_still_missing_is_said():
-    assert len(MISSING) == 3
+    assert len(MISSING) == 9
 
 
 def test_status_and_conversations_without_starting_jude(api, tabs):
