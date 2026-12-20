@@ -1617,11 +1617,7 @@ class DailyLineBlock(BlockView):
         self._render()
 
     def _render(self) -> None:
-        while self.inner.count():
-            item = self.inner.takeAt(0)
-            if item.widget():
-                item.widget().hide()
-                item.widget().deleteLater()
+        _clear(self.inner)
         d = self.data
         accent = _styles.BLUE
         on = _styles.on_color(accent)                   # white on a light accent (teal, amber) could not be read
@@ -2122,11 +2118,7 @@ class List(BlockView):
         self._fill()
 
     def _fill(self) -> None:
-        while self.rows_lay.count():
-            it = self.rows_lay.takeAt(0)
-            if it.widget():
-                it.widget().hide()
-                it.widget().deleteLater()
+        _clear(self.rows_lay)
         st = self._state()
         rows = [(self._text(i), i.get("data") or {}) for i in self._items]
         by = {id(r[1]): i for r, i in zip(rows, self._items)}
@@ -2357,11 +2349,7 @@ class TextPair(BlockView):
         return prefs["zoom"] >= 1.5 or 0 < self.width() < 520
 
     def _draw_texts(self):
-        while self.body_lay.count():
-            item = self.body_lay.takeAt(0)
-            if item.widget() is not None:
-                item.widget().hide()
-                item.widget().deleteLater()
+        _clear(self.body_lay)
         prefs = reading_prefs()
         for k, act in self._acts.items():
             if ":" in k:
@@ -3196,6 +3184,22 @@ def _drop(lay, held: list | None = None) -> list:
         elif it.layout() is not None:
             _drop(it.layout(), held)
     return held
+
+
+def _clear(lay, *, quiet: bool = False) -> None:
+    """Empty a layout, nested ones too: its widgets hidden now and deleted by
+    Qt later (`quiet`: their signals blocked first, for a redraw started by
+    one of them)."""
+    while lay.count():
+        it = lay.takeAt(0)
+        w = it.widget()
+        if w is not None:
+            if quiet:
+                w.blockSignals(True)
+            w.hide()
+            w.deleteLater()
+        elif it.layout() is not None:
+            _clear(it.layout(), quiet=quiet)
 
 
 @block("cards")
@@ -4097,12 +4101,7 @@ class QueryTable(BlockView):
         self.data = data or {}
         # a redraw comes from a chip's own signal: off screen now, deleted later
         for lay in (self.bar, self.grid):
-            while lay.count():
-                w = lay.takeAt(0).widget()
-                if w is not None:
-                    w.blockSignals(True)
-                    w.hide()
-                    w.deleteLater()
+            _clear(lay, quiet=True)
         self.group_by = str(self.data.get("group_by") or "")
         self.where = {str(k): str(v) for k, v in (self.data.get("where") or {}).items() if v not in (None, "")}
         info = self.data.get("info") or {}
@@ -4231,12 +4230,7 @@ class PeriodGrid(BlockView):
 
     def _draw(self, data: dict):
         self.data = data or {}
-        while self.grid.count():
-            w = self.grid.takeAt(0).widget()
-            if w is not None:
-                w.blockSignals(True)
-                w.hide()
-                w.deleteLater()
+        _clear(self.grid, quiet=True)
         self.month.setText(str(self.data.get("period") or ""))
         cur = str(self.data.get("currency") or "")
         self.currency.setText(f"Amounts in {cur}" if cur else "")
@@ -4378,11 +4372,7 @@ class PeriodGrid(BlockView):
 
     def _draw_bars(self, rows: list[dict]):
         """Per row its budget against its actual, as two bars on one scale."""
-        while self.bar_grid.count():
-            w = self.bar_grid.takeAt(0).widget()
-            if w is not None:
-                w.hide()
-                w.deleteLater()
+        _clear(self.bar_grid)
         pair = self.data.get("bars") or []
         if len(pair) != 2 or not rows:
             return
@@ -4715,17 +4705,6 @@ class PickQueue(BlockView):
         self.lay.addLayout(self.body)
         self._draw()
 
-    def _clear(self):
-        def drop(layout):
-            while layout.count():
-                it = layout.takeAt(0)
-                if it.widget() is not None:
-                    it.widget().hide()
-                    it.widget().deleteLater()
-                elif it.layout() is not None:
-                    drop(it.layout())
-        drop(self.body)
-
     def _button(self, text: str, name: str, slot) -> QPushButton:
         b = QPushButton(text)
         b.setObjectName(name)
@@ -4733,7 +4712,7 @@ class PickQueue(BlockView):
         return b
 
     def _draw(self):
-        self._clear()
+        _clear(self.body)
         items = [i for i in (self.data.get("items") or []) if isinstance(i, dict)]
         total = int(self.data.get("labelled") or 0) + self.taught
         if total and self.data.get("pick_key", "label") == "label":
