@@ -160,9 +160,24 @@ SERVER_DOWN_NOTE = (
     "Files and Folders > MACalendar Server > Desktop is on.")
 
 
+def sh_path(path: str) -> str:
+    """A path from config.yaml as ONE shell word, with a leading "~/" left
+    outside the quotes so the Mac's shell still expands it. These go into
+    scripts run on the Mac over SSH, and config.yaml can be edited from
+    another device: unquoted, "/x; anything" ran there (code review,
+    2026-12-20)."""
+    path = str(path or "")
+    if path == "~":
+        return "~"
+    if path.startswith("~/"):
+        return "~/" + shlex.quote(path[2:])
+    return shlex.quote(path)
+
+
 def server_check_job(checkout: str, python: str, wait: int = SERVER_WAIT, tick: int = 5) -> str:
     """Run on the Mac: does its server answer /health? SERVER_UP or SERVER_DOWN."""
     tries = max(1, int(wait) // max(1, int(tick)))
+    checkout, python = sh_path(checkout), sh_path(python)
     return (f"cd {checkout} || exit 3\n"
             f"P=$({python} -c 'from assistant.host.supervisor import configured_port as p; "
             "print(p())' 2>/dev/null || echo 8080)\n"
@@ -217,8 +232,9 @@ def update_mac(cfg, r: Run) -> None:
                       "Tailscale, then run Update again (only the Mac and iPhone steps: "
                       "--only mac,iphone).")
     root = cfg.mac_checkout.rstrip("/").rsplit("/", 1)[0]
-    job = (f"cd {cfg.mac_checkout} || exit 3\n"
-           f"{cfg.mac_python} install/install.py --root {root} --existing update --yes --no-model\n")
+    job = (f"cd {sh_path(cfg.mac_checkout)} || exit 3\n"
+           f"{sh_path(cfg.mac_python)} install/install.py --root {sh_path(root)} "
+           "--existing update --yes --no-model\n")
     got = _runner_job(cfg, r, job)
     tail = (got.stdout or "")[-1500:]
     if "NO_RUNNER" in tail:
@@ -252,6 +268,7 @@ def iphone_job(checkout: str, build_id: str, device_id: str,
     build (seen 2026-11-30: "Unable to find a destination", reported FAILED)."""
     log = "/tmp/mc-update-build.log"
     dev = shlex.quote(device_id)
+    checkout = sh_path(checkout)
     # Build what main is NOW, not whatever the checkout last held: --only iphone
     # skipped the Mac's own update and installed a build from before a fix
     # (2026-12-03: a launch crash that was already fixed on main, installed again).
@@ -265,7 +282,7 @@ def iphone_job(checkout: str, build_id: str, device_id: str,
             "fi\n"
             "build() {\n"
             "  xcodebuild -project MACalendar-iOS.xcodeproj -scheme MACalendar-iOS "
-            f"-configuration Debug -destination id={build_id} "
+            f"-configuration Debug -destination id={shlex.quote(build_id)} "
             f"-derivedDataPath /tmp/mc-update-dd -allowProvisioningUpdates clean build > {log} 2>&1 &\n"
             "  P=$!; last=-1; idle=0\n"
             "  while kill -0 $P 2>/dev/null; do\n"
@@ -297,7 +314,7 @@ def update_iphone(cfg, r: Run, *, local: bool = False) -> None:
     if not (cfg.iphone_build_id and cfg.iphone_device_id) or not (local or cfg.mac_host):
         return r.done("iPhone", SKIPPED, "no iPhone set in config.yaml (update.iphone_*)")
     if local:
-        got = r.sh(["bash", "-c", iphone_job(shlex.quote(str(REPO)), cfg.iphone_build_id,
+        got = r.sh(["bash", "-c", iphone_job(str(REPO), cfg.iphone_build_id,
                                             cfg.iphone_device_id)], timeout=2400)
     else:
         got = _runner_job(cfg, r, iphone_job(cfg.mac_checkout, cfg.iphone_build_id,

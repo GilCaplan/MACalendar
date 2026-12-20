@@ -26,6 +26,19 @@ import re
 
 _SCALARS = {True: "true", False: "false", None: "null"}
 
+#: A key this module will write. Anything else — above all a key carrying a
+#: newline — would be written into the file as more YAML: a code review
+#: (2026-12-20) injected `update.mac_checkout`, which reaches a shell on the
+#: Mac, through a SUB-key of an allowed block on `PATCH /config`.
+#: One exception: a playground tab's switch is `tab:<slug>` (spec._SLUG), a
+#: colon with no space after it, which YAML reads as part of the key.
+_KEY_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*|tab:[a-z][a-z0-9_]{1,31})$")
+
+
+def _check_key(key) -> None:
+    if not isinstance(key, str) or not _KEY_RE.match(key):
+        raise ValueError(f"not a setting name: {key!r}")
+
 
 def _fmt(value) -> str:
     if isinstance(value, bool) or value is None:
@@ -33,6 +46,10 @@ def _fmt(value) -> str:
     if isinstance(value, (int, float)):
         return str(value)
     text = str(value)
+    # One line, always: a line break or another control character in a value
+    # is a second line of YAML, the same hole as a bad key.
+    if re.search(r"[\x00-\x08\x0a-\x1f\x7f\u2028\u2029\x85]", text):
+        raise ValueError("a setting's value must be one line of text")
     # Quote anything that could be read back as another type, or that carries
     # a character YAML treats specially.
     if text == "" or re.search(r'[:#\[\]{}",\']|^\s|\s$', text) or text.lower() in (
@@ -47,6 +64,8 @@ def set_nested(text: str, parent: str, key: str, value) -> str:
     Creates the parent block at the end of the file if it is absent, and adds
     the key to an existing block if only that is missing.
     """
+    _check_key(parent)
+    _check_key(key)
     lines = text.split("\n")
     parent_re = re.compile(rf"^{re.escape(parent)}\s*:\s*(#.*)?$")
 
@@ -95,6 +114,7 @@ def set_nested(text: str, parent: str, key: str, value) -> str:
 
 def set_top(text: str, key: str, value) -> str:
     """Set a TOP-LEVEL scalar, preserving the rest of the file."""
+    _check_key(key)
     lines = text.split("\n")
     key_re = re.compile(rf"^{re.escape(key)}\s*:\s*(.*?)(\s+#.*)?$")
     for i, line in enumerate(lines):

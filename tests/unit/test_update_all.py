@@ -387,3 +387,18 @@ def test_with_uv_the_pc_refreshes_packages_from_the_lock(monkeypatch):
     ua.update_pc(r)
     assert any("/opt/uv/uv sync -q --frozen --inexact --extra nlp" in c for c in r.cmds)
     assert not any("pip install" in c for c in r.cmds)
+
+
+def test_the_mac_paths_are_one_shell_word_each():
+    """config.yaml can be changed from another device, and these paths go into
+    scripts run on the Mac (code review, 2026-12-20): each is quoted, with a
+    leading "~/" left outside the quotes so the shell still expands it."""
+    from assistant.host import update_all as ua
+    assert ua.sh_path("~/MACalendar/MACalendar") == "~/MACalendar/MACalendar"
+    assert ua.sh_path("~/My Code/x; rm -rf ~") == "~/'My Code/x; rm -rf ~'"
+    assert ua.sh_path("/tmp; touch pwned") == "'/tmp; touch pwned'"
+    job = ua.server_check_job("/tmp; touch pwned", "python3; id")
+    assert "cd '/tmp; touch pwned' || exit 3" in job and "P=$('python3; id' -c" in job
+    job = ua.iphone_job("/x; id", "B; id", "D")
+    assert "cd '/x; id' || exit 3" in job and "cd '/x; id'/MACalendar-iOS" in job
+    assert "id='B; id'" in job
