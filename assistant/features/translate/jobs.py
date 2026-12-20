@@ -40,7 +40,6 @@ LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xl
           "xls": "xlsx", "ppt": "pptx"}
 EXT = {"docx": "docx", "pptx": "pptx", "xlsx": "xlsx", "pdf": "pdf", "txt": "txt"}
 OUT_FORMATS = ("same", "pdf", "docx", "txt", "png", "jpg")
-STATUSES = ("draft", "queued", "running", "done", "failed")
 JOB_ID = re.compile(r"^[0-9a-f]{12}$")
 KEEP_TEXTS = 20
 MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for ever
