@@ -211,6 +211,12 @@ def _expand(state: EngineState) -> None:
     state.items = out
 
 
+def _unread(state: EngineState, item: Item, note: str) -> None:
+    """The model gave no reading of this item: noted, and said to the speaker."""
+    state.add_fix("llmjudge", "item_parse_failed", item.text[:40], "", note=note)
+    state.messages.append(f"Sorry, I couldn't read this part: “{item.text[:60]}”.")
+
+
 def rescue(state: EngineState, cfg, pending: list) -> None:
     """Consume FastRule's DEFERs. `pending` is [(item, Defer), …].
 
@@ -241,20 +247,14 @@ def rescue(state: EngineState, cfg, pending: list) -> None:
             item.slots = {}
         item.slots["built_by"] = "model"
         if model_gone:
-            state.add_fix("llmjudge", "item_parse_failed", item.text[:40], "",
-                          note="the model was unreachable for an earlier item")
-            state.messages.append(
-                f"Sorry, I couldn't read this part: “{item.text[:60]}”.")
+            _unread(state, item, "the model was unreachable for an earlier item")
             continue
         try:
             got = _ask_the_model(item, state, cfg, verdict)
         except (LLMUnavailableError, LLMTimeoutError) as e:
             model_gone = True
             logger.warning("Model unreachable on item %s: %s", item.id, e)
-            state.add_fix("llmjudge", "item_parse_failed", item.text[:40], "",
-                          note=str(e)[:120])
-            state.messages.append(
-                f"Sorry, I couldn't read this part: “{item.text[:60]}”.")
+            _unread(state, item, str(e)[:120])
             continue
         except ParseError as e:
             logger.warning("Item %s failed to parse: %s", item.id, e)
@@ -266,10 +266,7 @@ def rescue(state: EngineState, cfg, pending: list) -> None:
                                    "already resolved; reused FastRule's own "
                                    "build instead of failing the item")
                 continue
-            state.add_fix("llmjudge", "item_parse_failed", item.text[:40], "",
-                          note=str(e)[:120])
-            state.messages.append(
-                f"Sorry, I couldn't read this part: “{item.text[:60]}”.")
+            _unread(state, item, str(e)[:120])
             continue
 
         # THE KIND-PRIMED RETRY. Segmentation judged these words an EVENT; a
