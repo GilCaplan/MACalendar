@@ -1429,26 +1429,31 @@ def register(app) -> None:
             raise ValueError("that tab has no such record set")
         return rs
 
+    def _rows_target(db, name: str):
+        """(spec, record set, None) for a rows route, or (None, "", the refusal)."""
+        spec = db.custom_tab(name)
+        if spec is None:
+            return None, "", _err("no such tab", 404)
+        try:
+            return spec, _set_of(spec), None
+        except ValueError as e:
+            return None, "", _err(str(e))
+
     @app.get("/tabs/<name>/rows")
     def tabs_rows(name: str):
         db = get_db()
-        spec = db.custom_tab(name)
-        if spec is None:
-            return _err("no such tab", 404)
-        try:
-            rs = _set_of(spec)
-        except ValueError as e:
-            return _err(str(e))
+        _spec, rs, refused = _rows_target(db, name)
+        if refused:
+            return refused
         return jsonify({"rows": db.tab_rows(set_key(name, rs))})
 
     @app.post("/tabs/<name>/rows")
     def tabs_add_row(name: str):
         db = get_db()
-        spec = db.custom_tab(name)
-        if spec is None:
-            return _err("no such tab", 404)
+        spec, rs, refused = _rows_target(db, name)
+        if refused:
+            return refused
         try:
-            rs = _set_of(spec)
             data = check_row(spec, _body().get("data", {}), record_set=rs)
         except ValueError as e:
             return _err(str(e))
@@ -1457,11 +1462,10 @@ def register(app) -> None:
     @app.patch("/tabs/<name>/rows/<row_id>")
     def tabs_update_row(name: str, row_id: str):
         db = get_db()
-        spec = db.custom_tab(name)
-        if spec is None:
-            return _err("no such tab", 404)
+        spec, rs, refused = _rows_target(db, name)
+        if refused:
+            return refused
         try:
-            rs = _set_of(spec)
             data = check_row(spec, _body().get("data", {}), partial=True, record_set=rs)
         except ValueError as e:
             return _err(str(e))
@@ -1471,13 +1475,9 @@ def register(app) -> None:
     @app.delete("/tabs/<name>/rows/<row_id>")
     def tabs_delete_row(name: str, row_id: str):
         db = get_db()
-        spec = db.custom_tab(name)
-        if spec is None:
-            return _err("no such tab", 404)
-        try:
-            rs = _set_of(spec)
-        except ValueError as e:
-            return _err(str(e))
+        _spec, rs, refused = _rows_target(db, name)
+        if refused:
+            return refused
         if not db.delete_tab_row(set_key(name, rs), row_id):
             return _err("no such record", 404)
         return jsonify({"deleted": row_id})
