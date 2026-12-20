@@ -1922,9 +1922,6 @@ def _tagger_kind(text: str, whole: str = "", *, a_create: bool = True) -> tuple[
         return "", "default"
 
 
-_ONLY_PART_OF_DAY = re.compile(
-    r"(?:(?:on|for|in|to|by|until|till|at|around)\s+)?(?:this\s+|the\s+)?(?:tonight|morning|afternoon|evening|night|lunchtime)", re.I)
-
 _PART_OF_DAY_WORD = re.compile(
     r"\b(?:tonight|morning|afternoon|evening|night|lunchtime|noon)\b", re.I)
 
