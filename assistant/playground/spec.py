@@ -57,7 +57,15 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
     "workout_templates": {"title": ("text", "Routine"), "exercises": ("count", "Exercises"),
                           "sets": ("count", "Sets")},
     "workout_sessions": {"title": ("text", "Workout"), "day": ("text", "Day"), "minutes": ("count", "Minutes"),
-                         "sets": ("count", "Sets done")},
+                         "sets": ("count", "Sets done"), "notes": ("text", "Notes")},
+    # routines the assistant drafted, waiting for a person to approve or discard them
+    "workout_drafts": {"title": ("text", "Drafted routine"), "exercises": ("count", "Exercises"),
+                       "sets": ("count", "Sets")},
+    # the last 7 days, the last 30 and all time: workouts, sets done, volume (kg x reps), time
+    "workout_totals": {"title": ("text", "Period"), "workouts": ("count", "Workouts"), "sets": ("count", "Sets"),
+                       "volume": ("text", "Volume"), "time": ("text", "Training time")},
+    # per exercise: its best set and its most recent one, over every logged workout
+    "workout_records": {"title": ("text", "Exercise"), "best": ("text", "Best"), "recent": ("text", "Most recent")},
     "history": {"title": ("text", "What"), "when": ("text", "When"), "how": ("text", "How"),
                 "device": ("text", "Device"), "did": ("text", "Did"), "fixed": ("text", "Fixed")},
     "devices": {"title": ("text", "Device"), "kind": ("text", "Kind"), "last_seen": ("text", "Last seen"),
@@ -91,6 +99,7 @@ DELETE_ACTIONS: dict[str, tuple[str, str]] = {
     "assignments": ("assignment.delete", ""),
     "plans": ("plan.delete", "Weeks it was already applied to keep their events."),
     "workout_templates": ("workout_template.delete", ""),
+    "workout_drafts": ("workout_template.delete", ""),
     "workout_sessions": ("workout_session.delete", ""),
     "ranker_searches": ("ranker.delete", ""),
     "flashcard_sets": ("flashcard_set.delete", "Its cards and their progress go with it."),
@@ -104,6 +113,8 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     "timers": ("timer.toggle",),
     "counters": ("counter.add", "counter.subtract", "counter.cashout", "counter.reset"),
     "plan_applications": ("plan.unapply",),
+    # a drafted routine joins the routines
+    "workout_drafts": ("workout_template.approve",),
     "assignments": ("assignment.toggle", "assignment.to_event"),
     "courses": ("course.up", "course.down", "course.clear_completed"),
     # todo.today: onto Today from any other list ("Do it today")
@@ -158,6 +169,8 @@ ITEM_FIELDS: dict[str, dict] = {
         "partners": ("list", "Partners (commas between)", ())}},
     "assignments": {"save": "assignment.update", "fields": {
         "title": ("text", "Title", ()), "due_date": ("date", "Due", ())}},
+    # a logged workout's own words
+    "workout_sessions": {"save": "workout_session.update", "fields": {"notes": ("text", "Notes", ())}},
     "ranker_searches": {"save": "ranker.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
     # the name every surface shows for what the device did (cleaned and capped by the server)
@@ -181,6 +194,9 @@ DETAILS: dict[str, dict[str, tuple[str, dict[str, tuple[str, str]]]]] = {
         "payouts": ("Payments made", {"at": ("text", "Paid"), "amount": ("money", "Amount"), "note": ("text", "Note")}),
     },
     "jude_chats": {"messages": ("Conversation", {"who": ("text", "Who"), "text": ("text", "Said")})},
+    # a logged workout's sets in the order they were done
+    "workout_sessions": {"sets": ("Sets", {"exercise": ("text", "Exercise"), "set": ("count", "Set"),
+                                           "did": ("text", "Did")})},
     "courses": {"assignments": ("Assignments", {"title": ("text", "Assignment"), "due_date": ("due", "Due"),
                                                 "done": ("text", "Done"), "on_calendar": ("text", "Calendar")})},
     # the events a to-do may be linked to (a week back to two months on), one Link each

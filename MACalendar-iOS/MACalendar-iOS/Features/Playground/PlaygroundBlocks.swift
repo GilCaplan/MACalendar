@@ -1457,6 +1457,7 @@ struct PlayCards: View {
         case "assignment.toggle", "todo.toggle", "subtask.toggle": return "Done"
         case "attachment.open": return "Open"
         case "device.revoke": return "Revoke"
+        case "workout_template.approve": return "Approve"
         case "timer_session.split": return "Split"
         case "todo.unlink": return "Unlink"
         case "todo.link": return "Link"

@@ -427,6 +427,10 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "POST", f"/devices/{rid}/rename", {"label": label}
     if action == "device.revoke" and rid:
         return "POST", f"/devices/{rid}/revoke", {}
+    if action == "workout_template.approve" and rid:
+        return "PATCH", f"/workout/templates/{rid}/approve", {}
+    if action == "workout_session.update" and rid:
+        return "PATCH", f"/workout/sessions/{rid}", item_settings("workout_sessions", values)
     if action == "ranker.update" and rid:
         return "PATCH", f"/ranker/history/{rid}", item_settings("ranker_searches", values)
     if action == "ranker.open" and rid:
