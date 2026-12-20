@@ -3324,7 +3324,7 @@ def _clean_title(text: str) -> str:
 _ROUTING_VERBS = frozenset(v for v, _d in INTENT_MAP)
 
 
-def _fill_slots(span, action_name: str, temporal: dict, current_view: str) -> dict:
+def _fill_slots(span, action_name: str, temporal: dict) -> dict:
     """Fill action-specific slots from the span and temporal extraction."""
     temporal_spans = temporal.get("spans", [])
     slots: dict = {}
@@ -4285,7 +4285,7 @@ class RuleBasedParser:
                 _tt, re.I))
             if temporal.get("_date_from_range"):
                 range_dates.append(temporal["_date_from_range"])
-            slots = _fill_slots(span, action_name, temporal, current_view)
+            slots = _fill_slots(span, action_name, temporal)
             if "_reroute" in slots:
                 action_name = slots.pop("_reroute")
             if repeating_todo and action_name == "create_event" and slots.get("recurrence"):
@@ -4294,8 +4294,8 @@ class RuleBasedParser:
                 # knows the to-do frames — the event reader kept "task to
                 # renew the car insurance" from "add a task to renew …".
                 slots["linked_todo"] = True
-                said_as_todo = _fill_slots(span, "create_todo", dict(temporal),
-                                           current_view).get("titles") or []
+                said_as_todo = _fill_slots(span, "create_todo",
+                                           dict(temporal)).get("titles") or []
                 if len(said_as_todo) == 1:
                     slots["title"] = said_as_todo[0]
 
