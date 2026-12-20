@@ -1,7 +1,8 @@
 import Foundation
 
 // Drives `LocalEngine` from the command line, one JSON request per line:
-//   {"text": "…", "now": "2026-10-02T10:00:00", "rows": [{"id":1,"kind":"event","title":"…","date":"…","start":"…"}]}
+//   {"text": "…", "now": "2026-10-02T10:00:00", "rows": [{"id":1,"kind":"event","title":"…","date":"…","start":"…"}],
+//    "lists": ["today", "general", "ideas", "reading_list"]}
 // and prints one JSON reading per line. Built by tests/unit/test_phone_engine.py
 // and scripts/phone_engine_board.py with:
 //   swiftc -parse-as-library MACalendar-iOS/Engine/LocalEngine.swift Tools/local_engine_cli.swift
@@ -28,6 +29,9 @@ struct LocalEngineCLI {
                 d["date"] = a.date; d["start"] = a.start; d["end"] = a.end
                 d["recurrence"] = a.recurrence; d["recurrence_end"] = a.recurrenceEnd
                 d["list"] = a.list; d["target"] = a.target; d["target_date"] = a.targetDate
+                if let lists = req["lists"] as? [String], let words = a.list {
+                    d["list_name"] = LocalEngine.listName(for: words, among: lists)
+                }
                 d["shift_minutes"] = a.shiftMinutes; d["new_title"] = a.newTitle; d["range_end"] = a.rangeEnd
                 if let rows = req["rows"] as? [[String: Any]], a.target != nil || (a.op != .create && a.op != .query) {
                     let rs = rows.map { r in

@@ -931,7 +931,13 @@ to-do goes ("add pottery to my ideas", "put Dune on my reading list"; also
 "move … to my ideas list" and "what's on my ideas list"), read from the
 person's lists so a new one works at once; otherwise Q95's Today/General
 rule. Only list words name a list ("<label> list", or "my <label>" ending
-the ask), never the bare word. The phone's offline reader does not follow yet.
+the ask; "show / read me my <label> list" for a question), never the bare
+word. Since 2026-12-20 a named list also decides the KIND before anything
+else, so "put call mom on my ideas list" is a to-do, not a call, and "what's
+on my ideas list" reads that list, not the calendar; a "move" still waits for
+the model to confirm the to-do it names. The phone's offline reader matches
+the words to the stored names of the lists it knows (built-ins and the lists
+its to-dos are on); one it does not know goes where an unlisted to-do goes.
 
 ### Tasks / to-dos
 **What:** Lists (Today, General, Ideas and a person's own — above) with priorities, due dates, notes,

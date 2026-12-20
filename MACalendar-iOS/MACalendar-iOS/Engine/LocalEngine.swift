@@ -700,6 +700,28 @@ enum LocalEngine {
     }()
 
     /// The title: what is left once the verb, the time and the list are gone.
+    /// The stored name of the list the words named — "reading" is the
+    /// "reading_list", "grocery" is "groceries" — among the names this device
+    /// knows (DEVQA Q101, the Mac's `rule_parser.named_list`). nil when none
+    /// matches: a list nobody has is not a list, as on the Mac.
+    static func listName(for words: String, among names: [String]) -> String? {
+        func forms(_ s: String) -> Set<String> {
+            var a = s.lowercased().replacingOccurrences(of: "_", with: " ")
+                .trimmingCharacters(in: .whitespaces)
+            if a.hasSuffix(" list") { a = String(a.dropLast(5)) }
+            guard a.count > 1 else { return [] }
+            var out: Set<String> = [a]
+            if a.hasSuffix("ies") { out.insert(String(a.dropLast(3)) + "y") }
+            else if a.hasSuffix("y") { out.insert(String(a.dropLast()) + "ies") }
+            else if a.hasSuffix("s") { out.insert(String(a.dropLast())) }
+            else { out.insert(a + "s") }
+            return out
+        }
+        let said = forms(words)
+        guard !said.isEmpty else { return nil }
+        return names.first { !forms($0).isDisjoint(with: said) }
+    }
+
     static func cleanTitle(_ s: String) -> String {
         var t = s
         let drop = [

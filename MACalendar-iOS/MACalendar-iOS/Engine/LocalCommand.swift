@@ -152,7 +152,15 @@ enum LocalCommand {
                 }
                 return (line + ".", true)
             } else {
-                let id = try await api.createTodo(title: a.title, list: a.list ?? "today")
+                // The words named a list ("on my reading list"): its STORED name,
+                // read from the lists this phone knows; one it does not know
+                // goes where a to-do with no list goes (Q95), as on the Mac.
+                let today = DateFormatter.isoDay.string(from: Date())
+                let fallback = (a.date.map { $0 <= today } ?? false) ? "today" : "general"
+                let list = a.list.flatMap {
+                    LocalEngine.listName(for: $0, among: ["today", "general", "ideas"] + LocalStore.shared.todoListNames)
+                } ?? fallback
+                let id = try await api.createTodo(title: a.title, list: list)
                 if a.date != nil || a.quantity > 1 {
                     try await api.updateTodo(id: id, dueDate: a.date, quantity: a.quantity > 1 ? a.quantity : nil)
                 }

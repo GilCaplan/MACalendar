@@ -962,7 +962,11 @@ person — meeting, seeing, visiting, calling, eating with a named person or a
 family word — is an event (09:00 when no clock was said), on any day; the
 reader is shared with the front door (`assistant/intent/encounter.py`), and a
 written message ("email", "text"), a mention or a named to-do list stays a
-to-do. DEVQA Q50 (2026-09-25) extends it to a live call to a ROLE ("call the
+to-do. A NAMED TO-DO LIST is read first of all (2026-12-20, `kind._names_a_todo_list`,
+path `todo_destination`): "to/on my to-do list", "show me my … list", or any
+of the person's own lists by name (DEVQA Q101) — so "put call mom on my
+ideas list" is a to-do and "what's on my ideas list" is not a calendar
+review. DEVQA Q50 (2026-09-25) extends it to a live call to a ROLE ("call the
 plumber", "ring the bank"; `is_role_call`), except an operation on the list
 ("check off call the plumber"); the linked to-do such a call also gets is the
 executor's, not this tag's. And "add / make / leave / write a note to …" and "note to self" are
