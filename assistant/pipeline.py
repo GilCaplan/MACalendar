@@ -756,46 +756,6 @@ class Pipeline:
         self._set_status(STATUS_IDLE, "")
         return bool(actions)
 
-
-    @staticmethod
-    def _append_scenario_bug(
-        transcript: str,
-        issue_type: str,
-        details: str,
-        extra: dict | None = None,
-    ) -> None:
-        """Append any failure scenario to DOCUMENTATION/SCENARIO_BUG.md.
-
-        Args:
-            transcript:  The raw user transcript that triggered the issue.
-            issue_type:  Short label, e.g. "parse_error", "unknown_intent",
-                         "action_failed", "fast_path_wrong", "correction_failed".
-            details:     Human-readable description of what went wrong
-                         (error message, mismatch description, etc.).
-            extra:       Optional dict of additional key→value pairs to include.
-        """
-        try:
-            repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            path = os.path.join(repo_root, "DOCUMENTATION", "SCENARIO_BUG.md")
-            ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-            lines = [
-                f"## [{ts}] {issue_type}\n",
-                f"**Transcript:** `{transcript}`\n\n",
-                f"**Issue:** {details}\n",
-            ]
-            if extra:
-                for key, wren in extra.items():
-                    lines.append(f"\n**{key}:** `{wren}`\n")
-            lines.append("\n---\n\n")
-
-            with open(path, "a", encoding="utf-8") as f:
-                f.writelines(lines)
-
-            logger.debug("Scenario bug appended (%s): %s", issue_type, details[:80])
-        except Exception as exc:
-            logger.warning("Could not append scenario bug: %s", exc)
-
     @staticmethod
     def _append_nlu_log(
         transcript: str,
@@ -810,8 +770,7 @@ class Pipeline:
         """Append an entry to DOCUMENTATION/NLU_TRACKING.md.
 
         Covers successes and failures so the file is a complete picture of all
-        NLU attempts. Failed entries are also written to SCENARIO_BUG.md via
-        the existing _append_scenario_bug path — this just adds the NLU label.
+        NLU attempts. Called by the engine (`assistant/engine/__init__.py`).
 
         Args:
             transcript:      The cleaned user transcript.
@@ -963,15 +922,6 @@ class Pipeline:
         trace.on_step(lambda st: trace_bus.publish_step(self._trace_run, st.to_dict()))
         trace.on_boundary(lambda b: trace_bus.publish_boundary(self._trace_run, b))
         return trace
-
-    @staticmethod
-    def _uncertain_words(transcript: str) -> list:
-        """Words the vocabulary isn't sure it heard right (same helper the phone uses)."""
-        try:
-            from assistant.stt.vocab import get_vocab
-            return get_vocab().suggestions(transcript)
-        except Exception:
-            return []
 
     def _trace_result(self, **fields) -> None:
         """Close the trace with the result card payload (may be empty)."""
