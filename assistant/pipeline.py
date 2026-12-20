@@ -94,12 +94,8 @@ def _identity(port: int) -> tuple:
                      json={"source": "mac", "label": label}, timeout=5)
         r.raise_for_status()
         got = r.json()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(path), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        try:
-            os.write(fd, json.dumps(got).encode())
-        finally:
-            os.close(fd)
+        from assistant.client_route import save_identity
+        save_identity(path, got)
         logger.info("Enrolled this Mac as %s (%s)", got["device_id"], label)
         return got["device_id"], got.get("token", "")
     except Exception as e:
