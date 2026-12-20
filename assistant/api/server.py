@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import hmac
 import logging
 import os
 import re
@@ -471,7 +472,8 @@ def create_app() -> Flask:
         expected = cfg.api.key
         if expected:
             provided = request.headers.get("X-API-Key", "")
-            if provided != expected:
+            # constant time, as `model_protocol.verify` does (code review, 2026-12-20)
+            if not hmac.compare_digest(provided.encode(), str(expected).encode()):
                 return jsonify({"error": "Unauthorized", "code": 401}), 401
         return None
 
@@ -1902,20 +1904,34 @@ def create_app() -> Flask:
                 return jsonify({"error": 'title_emoji takes {"count": 0|1|2} and a true/false '
                                 f'per kind: {", ".join(_EMOJI_GROUPS)}', "code": 400}), 400
 
+        # ONLY THE BLOCK'S OWN SETTINGS (code review, 2026-12-20). The allowlist
+        # checked the top-level key and wrote any sub-key as given, so
+        # `{"ui": {"x: 1\nupdate:\n  mac_checkout: …": 1}}` wrote a block
+        # this route may never touch — and that one reaches a shell on the
+        # Mac. A sub-key must be a field of the block's own settings model;
+        # `yaml_text` refuses a multi-line key or value as well.
         for key, wren in data.items():
             if key not in _ALLOWED_PATCH_KEYS:
                 continue
-            if isinstance(wren, dict):
-                for sub, value in wren.items():
-                    if isinstance(value, (dict, list)):
-                        return jsonify({"error": f"{key}.{sub} is not a scalar; "
-                                        "edit config.yaml by hand", "code": 400}), 400
-                    text = yaml_text.set_nested(text, key, sub, value)
-            elif isinstance(wren, list):
-                return jsonify({"error": f"{key} is a list; edit config.yaml "
-                                "by hand", "code": 400}), 400
-            else:
-                text = yaml_text.set_top(text, key, wren)
+            try:
+                if isinstance(wren, dict):
+                    spec = AppConfig.model_fields.get(key)
+                    fields = getattr(getattr(spec, "annotation", None), "model_fields", None)
+                    for sub, value in wren.items():
+                        if isinstance(value, (dict, list)):
+                            return jsonify({"error": f"{key}.{sub} is not a scalar; "
+                                            "edit config.yaml by hand", "code": 400}), 400
+                        if fields is not None and sub not in fields:
+                            return jsonify({"error": f"{key}.{sub} is not a setting",
+                                            "code": 400}), 400
+                        text = yaml_text.set_nested(text, key, sub, value)
+                elif isinstance(wren, list):
+                    return jsonify({"error": f"{key} is a list; edit config.yaml "
+                                    "by hand", "code": 400}), 400
+                else:
+                    text = yaml_text.set_top(text, key, wren)
+            except ValueError as e:
+                return jsonify({"error": f"{key}: {e}", "code": 400}), 400
 
         # It must still parse, or the assistant cannot boot next time.
         try:

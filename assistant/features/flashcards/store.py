@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS reviews (
 """
 
 
+#: The most a set's .zip may unpack to: pictures for a deck, not a disk.
+MAX_UNZIPPED_BYTES = 200 * 1024 * 1024
+
 class FlashcardError(ValueError):
     """Something the caller asked for that cannot be done, said as a sentence."""
 
@@ -532,6 +535,13 @@ class FlashcardStore:
                 zf = zipfile.ZipFile(io.BytesIO(data))
             except zipfile.BadZipFile as err:
                 raise FlashcardError(f"{filename} is not a readable .zip.") from err
+            # UNPACKED SIZE, before a byte is read (code review, 2026-12-20): the
+            # upload is capped, but a few MB of zip can unpack to gigabytes in
+            # memory. `zipfile` reads no more than each entry's stated size, so
+            # summing the stated sizes is the real bound.
+            if sum(i.file_size for i in zf.infolist()) > MAX_UNZIPPED_BYTES:
+                raise FlashcardError(f"{filename} unpacks to more than "
+                                     f"{MAX_UNZIPPED_BYTES // (1024 * 1024)} MB.")
             names = [n for n in zf.namelist() if not n.endswith("/") and "__MACOSX" not in n]
             docs = [n for n in names if n.lower().endswith((".yaml", ".yml", ".json"))]
             if not docs:
