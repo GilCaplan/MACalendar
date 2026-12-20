@@ -720,6 +720,16 @@ def _commit_ready(state: EngineState, cfg) -> None:
         it.slots["committed_early"] = True
 
 
+def _report_not_found(state: EngineState, item, pretty: str, message: str) -> None:
+    """A target that could not be found: said, recorded as a failed action, traced."""
+    from assistant.trace import EXECUTE
+    state.messages.append(message)
+    state.executed.append(ExecutedAction(
+        item_id=item.id, action=item.action, message=message, ok=False))
+    if state.trace:
+        state.trace.step(EXECUTE, pretty, message, ok=False)
+
+
 def _commit(state: EngineState, cfg) -> None:
     """Write the objects, then LABEL them — one step (Gil, 2026-09-08).
 
@@ -798,11 +808,7 @@ def _commit(state: EngineState, cfg) -> None:
                 if replacement is None and len(state.items) == 1 and not state.messages:
                     replacement = _recheck_not_found(state, cfg, item)
                 if replacement is None:
-                    state.messages.append(nf.message)
-                    state.executed.append(ExecutedAction(
-                        item_id=item.id, action=item.action, message=nf.message, ok=False))
-                    if state.trace:
-                        state.trace.step(EXECUTE, pretty, nf.message, ok=False)
+                    _report_not_found(state, item, pretty, nf.message)
                     continue
                 item.action, item.intent = replacement
                 action_cls = registry.get(item.action)
@@ -815,11 +821,7 @@ def _commit(state: EngineState, cfg) -> None:
                 except TargetNotFound:
                     # The second reading found nothing either: the FIRST
                     # not-found is the honest answer, not an "Error: …".
-                    state.messages.append(nf.message)
-                    state.executed.append(ExecutedAction(
-                        item_id=item.id, action=item.action, message=nf.message, ok=False))
-                    if state.trace:
-                        state.trace.step(EXECUTE, pretty, nf.message, ok=False)
+                    _report_not_found(state, item, pretty, nf.message)
                     continue
             record = None
             if ctx.last_event_id != ev_before and ctx.last_event_id is not None:
