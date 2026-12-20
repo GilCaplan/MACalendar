@@ -172,7 +172,6 @@ _STT_EXPANSIONS: list[tuple[str, str]] = [
     (r"\bthru\b", "through"),
     (r"\bcal\b", "calendar"),
     (r"\bsched\b", "schedule"),
-    (r"\bappt\b", "appointment"),
     (r"\bwk\b", "week"),
     (r"\bmon\b(?=\s)", "monday"),
     (r"\btue\b", "tuesday"),
