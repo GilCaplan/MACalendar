@@ -1377,7 +1377,8 @@ def create_app() -> Flask:
         for w in body.get("words", []):
             w = str(w).strip()
             if w and store._find(w) is None:
-                store.add_word(w); added += 1
+                store.add_word(w)
+                added += 1
         return jsonify({"added": added, "total": len(store.entries)})
 
     @app.post("/vocab/preview")
