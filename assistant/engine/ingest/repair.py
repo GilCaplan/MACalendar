@@ -315,6 +315,16 @@ def learn_from_edit(original: str, edited: str, source: str = "test") -> list:
     o_words = original.split()
     e_words = edited.split()
     pairs: list = []
+
+    def teach(wrong: str, right: str) -> None:
+        try:
+            # add_alias creates `right` as a vocab word when it is new.
+            get_vocab().add_alias(wrong, right)
+            pairs.append((wrong, right))
+        except Exception:
+            logger.warning("Could not learn the alias %r -> %r", wrong, right,
+                           exc_info=True)
+
     sm = difflib.SequenceMatcher(None, [w.lower() for w in o_words],
                                  [w.lower() for w in e_words])
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
@@ -343,12 +353,7 @@ def learn_from_edit(original: str, edited: str, source: str = "test") -> list:
             # generous for a name, a place or a piece of shorthand.
             if (wrong and right and wrong.lower() != right.lower()
                     and (i2 - i1) <= 4 and (j2 - j1) <= 4):
-                try:
-                    get_vocab().add_alias(wrong, right)
-                    pairs.append((wrong, right))
-                except Exception:
-                    logger.warning("Could not learn the alias %r -> %r", wrong, right,
-                                   exc_info=True)
+                teach(wrong, right)
             continue
         if (i2 - i1) != (j2 - j1):
             continue                      # only clean word-for-word swaps teach
@@ -381,14 +386,7 @@ def learn_from_edit(original: str, edited: str, source: str = "test") -> list:
                 if not nxt_o or nxt_o.lower() != nxt_e.lower():
                     continue          # no confirmed context — teach nothing
                 wrong, right = f"{wrong} {nxt_o}", f"{right} {nxt_e}"
-            try:
-                # add_alias creates `right` as a vocab word when it is new.
-                get_vocab().add_alias(wrong, right)
-                pairs.append((wrong, right))
-            except Exception:
-                logger.warning("Could not learn the alias %r -> %r", wrong, right,
-                               exc_info=True)
-                continue
+            teach(wrong, right)
     return pairs
 
 
