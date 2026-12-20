@@ -6,6 +6,14 @@
   "order": 45,
   "fields": [],
   "blocks": [
+    {"type": "heading", "id": "result_head", "text": "Result"},
+    {"type": "stat", "id": "result_count", "label": "Rows ranked", "source": "ranker_result"},
+    {"type": "cards", "id": "result", "source": "ranker_result", "show": ["rank", "score", "detail"], "limit": 100},
+    {"type": "button", "id": "new_search", "label": "New search", "action": "ranker.new"},
+    {"type": "heading", "id": "numbers_head", "text": "Numbers"},
+    {"type": "cards", "id": "numbers", "source": "ranker_numbers", "show": ["count", "use", "numbers", "missing"], "edit": true},
+    {"type": "heading", "id": "recipes_head", "text": "Rank by"},
+    {"type": "cards", "id": "recipes", "source": "ranker_recipes", "show": ["criteria", "conditions", "state"], "actions": ["ranker_recipe.use", "ranker_recipe.delete"]},
     {"type": "heading", "id": "searches_head", "text": "Past searches"},
     {"type": "stat", "id": "searches_count", "label": "Searches kept", "source": "ranker_searches"},
     {"type": "cards", "id": "searches", "source": "ranker_searches", "show": ["when", "rows", "state"], "actions": ["ranker.open", "ranker.delete"], "edit": true}

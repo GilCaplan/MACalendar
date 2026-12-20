@@ -469,7 +469,8 @@ struct PlayButton: View {
     /// one that takes something away waits for its Yes (the Mac's `Button._press`)
     @State private var asking = false
     static let askFirst: [String: String] = [
-        "todo.clear_synced": "Remove the tasks the calendar sync added? Tasks you typed stay."]
+        "todo.clear_synced": "Remove the tasks the calendar sync added? Tasks you typed stay.",
+        "ranker.new": "Start a new search? This table and its numbers are kept in Past searches; saved rankings stay."]
 
     private func run() {
         ctx.act(ctx.block["action"].string, ctx.block["values"].object.mapValues(\.any), nil)
@@ -482,7 +483,7 @@ struct PlayButton: View {
         .buttonStyle(.bordered)
         .confirmationDialog(Self.askFirst[ctx.block["action"].string] ?? "", isPresented: $asking,
                             titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { run() }
+            Button(ctx.block["action"].string == "ranker.new" ? "Start over" : "Remove", role: .destructive) { run() }
             Button("No", role: .cancel) {}
         }
     }
@@ -1440,6 +1441,7 @@ struct PlayCards: View {
         case "assignment.toggle": return "Done"
         case "counter.cashout": return "Cash out"
         case "ranker.open": return "Open"
+        case "ranker_recipe.use": return "Use"
         case "todo.toggle": return "Done"
         case "todo.to_event": return "To calendar"
         default: return Self.text(action)
@@ -1869,7 +1871,7 @@ struct PlayCards: View {
                                             "todo_list.delete",
                                             "counter_payout.delete", "subtask.delete", "attachment.delete", "device.revoke",
                                             "course.delete", "event.delete", "flashcard_set.delete",
-                                            "jude_chat.delete", "plan.delete", "ranker.delete", "timer.delete",
+                                            "jude_chat.delete", "plan.delete", "ranker.delete", "ranker_recipe.delete", "ranker.new", "timer.delete",
                                             "todo.delete", "workout_session.delete", "workout_template.delete"]
 }
 

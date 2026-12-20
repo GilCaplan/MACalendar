@@ -103,7 +103,7 @@ enum PlayAction {
         "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
         "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
         "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
-        "todo_list.delete": "/todos/lists",
+        "todo_list.delete": "/todos/lists", "ranker_recipe.delete": "/ranker/presets",
     ]
 
     /// A photo search's More options, the ones set, each of its shape (the Mac's
@@ -426,6 +426,11 @@ enum PlayAction {
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/ranker/history/\(r)", body)
         case "ranker.open" where !r.isEmpty: return ("POST", "/ranker/history/\(r)/open", [:])
+        case "ranker_recipe.use" where !r.isEmpty: return ("POST", "/ranker/rank", ["preset": rowId ?? ""])  // its name, as typed
+        case "ranker.numbers":
+            guard let body = PlayItemSettings.check(values.merging(["numbers": ""] as [String: Any]) { old, _ in old }) else { return nil }
+            return ("PUT", "/ranker/numbers", body)
+        case "ranker.new": return ("POST", "/ranker/new", [:])
         case "counter.cashout" where !r.isEmpty:
             return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
         case "photo.source_add": return nil        // a folder is added on the computer that has it
@@ -489,7 +494,7 @@ enum PlayItemSettings {
     static let choices: [String: Set<String>] = ["timer_type": ["work", "personal"],
                                                   "direction": ["owed_to_me", "i_owe"],
                                                   "priority": ["none", "low", "medium", "high"]]
-    static let bools: Set<String> = ["archived", "dated", "surprise"]
+    static let bools: Set<String> = ["archived", "dated", "surprise", "use_numbers"]
     static let numbers: Set<String> = ["hourly_rate", "max_session_minutes", "price_per_unit"]
     static let texts: Set<String> = ["title", "name", "currency", "color", "number"]
 
@@ -514,6 +519,19 @@ enum PlayItemSettings {
                 continue
             }
             if k == "notes" { out[k] = String("\(v)".prefix(2000)); continue }
+            if k == "numbers" {          // a picture's numbers: whole, as many as it held (client.item_settings)
+                let parts = (v as? [Any])?.map { "\($0)" }
+                    ?? "\(v)".replacingOccurrences(of: ",", with: " ").split(separator: " ").map(String.init)
+                var nums: [Int] = []
+                for p in parts {
+                    let t = p.trimmingCharacters(in: .whitespaces)
+                    if t.isEmpty { continue }
+                    guard let n = Int(t.hasPrefix("#") ? String(t.dropFirst()) : t) else { return nil }
+                    nums.append(n)
+                }
+                out[k] = Array(nums.prefix(2000))
+                continue
+            }
             if k == "due_date" {
                 let d = "\(v)".trimmingCharacters(in: .whitespaces)
                 guard d.isEmpty || d.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil

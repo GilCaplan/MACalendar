@@ -189,10 +189,58 @@ def _source(db, spec: TabSpec, source: str, limit: int, set_: str = "", archived
                            "%Y-%m-%d %H:%M"),
                        "state": "On screen" if e["id"] == current else "Archived" if e.get("archived") else ""},
                       source) for e in (store.summary(x) for x in data.get("history", []))][:limit]
+    if source in ("ranker_recipes", "ranker_numbers", "ranker_result"):
+        return _ranker(source, limit)
     if source == "plan_applications":
         return [_item({**a, "title": a.get("plan_name")}, "plan_applications")
                 for a in db.plan_applications()[:limit]]
     return []
+
+
+def _plain(v) -> str:
+    """A table cell as a card says it: whole numbers without a point, others to two places."""
+    if isinstance(v, float):
+        return str(int(v)) if v == int(v) else f"{v:.2f}".rstrip("0").rstrip(".")
+    return str(v if v is not None else "")
+
+
+def _ranker(source: str, limit: int) -> list[dict]:
+    """Ranker's saved rankings, its number list, or the table on screen ranked
+    by the ranking in use (the same rank.py the Mac panel and the routes call)."""
+    from assistant.features.ranker import rank as ranking
+    from assistant.features.ranker import store, table
+    data = store.load()
+    if source == "ranker_recipes":
+        return [_item({"id": name, "title": name, "criteria": len(r.get("criteria") or []),
+                       "conditions": len(r.get("filters") or []),
+                       "state": "In use" if name == data.get("preset") else ""}, source)
+                for name, r in list(data.get("presets", {}).items())[:limit]]
+    nums = [int(n) for n in data.get("numbers") or []]
+    use = bool(data.get("use_numbers", True))
+    lt = data.get("last_table")
+    recipe = data.get("presets", {}).get(data.get("preset"))
+    got = None
+    if lt and recipe is not None:
+        # a column is {name, label}; a table filed by an older client may name it bare
+        cols = [(c["name"], c.get("label") or c["name"]) if isinstance(c, dict) else (str(c), str(c))
+                for c in lt.get("columns") or []]
+        try:
+            got = ranking.rank(table.Table(cols, lt.get("rows") or []), recipe, nums if use else [])
+        except (ranking.RecipeError, KeyError, TypeError, ValueError, IndexError):
+            got = None          # a table this ranking cannot read shows nothing, never an error page
+    if source == "ranker_numbers":
+        # the picture's numbers with no row in the table (only while they narrow it)
+        return [_item({"id": "numbers", "title": "Numbers", "count": len(nums),
+                       "numbers": ", ".join(map(str, nums)) or "None yet",
+                       "use": "On" if use else "Off", "use_numbers": use,
+                       "missing": ", ".join((got or {}).get("missing") or [])}, source)]
+    if got is None:
+        return []
+    key, shown = got["key"], [c for c in got["columns"] if c["name"] != got["key"]]
+    return [_item({"id": str(r["_rank"]), "title": _plain(r.get(key)), "rank": r["_rank"],
+                   "score": _plain(r["_score"]),
+                   "detail": " \u00b7 ".join(f"{c['label']} {_plain(r.get(c['name']))}" for c in shown[:8])},
+                  source) for r in got["rows"][:limit]]
 
 
 def _grouped() -> bool:

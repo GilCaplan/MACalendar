@@ -3114,7 +3114,7 @@ def due_words(day: str, today=None) -> str:
 
 #: a card's button text per item action (a running timer's says Stop)
 ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "Remove",
-               "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open",
+               "assignment.toggle": "Done", "counter.cashout": "Cash out", "ranker.open": "Open", "ranker_recipe.use": "Use",
                "todo.toggle": "Done", "subtask.toggle": "Done", "device.revoke": "Revoke", "attachment.open": "Open", "todo.to_event": "To calendar", "counter.reset": "Reset count to zero",
                "course.up": "Up", "course.down": "Down", "course.clear_completed": "Clear done",
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
@@ -3169,6 +3169,7 @@ def confirm_text(action: str, title: str, note: str = "", count=None) -> str:
 #: what a renderer asks before an item action it confirms (spec.CONFIRM_ACTIONS)
 CONFIRM_TEXT = {"plan.unapply": "Take these events off the calendar?",
                 "todo.clear_synced": "Remove the tasks the calendar sync added? Tasks you typed stay.",
+                "ranker.new": "Start a new search? This table and its numbers are kept in Past searches; saved rankings stay.",
                 "counter.cashout": "Mark everything owed on this counter as paid?"}
 
 

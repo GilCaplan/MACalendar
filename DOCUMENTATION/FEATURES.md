@@ -575,8 +575,15 @@ the Mac the game too), then an Account (`account.json`: the person's History and
 the enrolled devices, each renamed (Edit: `POST /devices/<id>/rename`) or
 revoked after a Yes (`device.revoke`: it keeps only an isolated stream of its
 own); the Account screen itself is never retired; signing in, passwords, people and sharing stay in the
-hand-built screen on purpose), then Ranker (`ranker.json`: the past searches as
-cards, opened back onto the screen, renamed or archived), then Flashcards
+hand-built screen on purpose), then Ranker (`ranker.json`: the table on screen ranked by
+the ranking in use, best first, each row's rank, score and columns
+(`ranker_result`, the same `rank.py`); the number list with how many, the
+filter switch and the picture numbers the table lacks, edited as text
+(`ranker.numbers`: `PUT /ranker/numbers`); the saved rankings, one used
+(`POST /ranker/rank` with its name) or deleted after a Yes; New search after a
+Yes; the past searches as cards, opened back onto the screen, renamed or
+archived; building a ranking, loading a table or pictures and the phone's
+Mac-free ranking (DEVQA Q90) stay on the hand-built screens), then Flashcards
 (`flashcards.json`: a study session over what is due in every set, text cards
 only, the answer revealed before the four grades, through the same
 `pick_queue`; the sets with their counts, Edit; a basic card added to a set),

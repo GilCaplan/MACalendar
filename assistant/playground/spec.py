@@ -64,6 +64,16 @@ SOURCE_KEYS: dict[str, dict[str, tuple[str, str]]] = {
                 "state": ("text", "State")},
     "ranker_searches": {"title": ("text", "Search"), "when": ("text", "Saved"), "rows": ("count", "Rows"),
                         "state": ("text", "State")},
+    # the saved rankings (recipes) and which one ranks the table now
+    "ranker_recipes": {"title": ("text", "Ranking"), "criteria": ("count", "Columns it ranks by"),
+                       "conditions": ("count", "Conditions"), "state": ("text", "State")},
+    # the number list read from pictures (one item), and whether it narrows the table
+    "ranker_numbers": {"title": ("text", "Numbers"), "count": ("count", "How many"),
+                       "numbers": ("text", "The list"), "use": ("text", "Only these numbers"),
+                       "missing": ("text", "Not in the table")},
+    # the table on screen ranked by the ranking in use, best first (features/ranker/rank.py)
+    "ranker_result": {"title": ("text", "Row"), "rank": ("count", "Rank"), "score": ("text", "Score"),
+                      "detail": ("text", "Columns")},
     "flashcard_sets": {"title": ("text", "Set"), "subject": ("text", "Subject"), "cards": ("count", "Cards"),
                        "due": ("count", "Due")},
     "jude_status": {"title": ("text", "Jude"), "state": ("text", "State"), "reason": ("text", "Why")},
@@ -93,6 +103,7 @@ DELETE_ACTIONS: dict[str, tuple[str, str]] = {
     "workout_templates": ("workout_template.delete", ""),
     "workout_sessions": ("workout_session.delete", ""),
     "ranker_searches": ("ranker.delete", ""),
+    "ranker_recipes": ("ranker_recipe.delete", "Past searches keep their rows."),
     "flashcard_sets": ("flashcard_set.delete", "Its cards and their progress go with it."),
     "jude_chats": ("jude_chat.delete", ""),
     "tags": ("tag.delete", "Tasks that carry it lose only this tag."),
@@ -109,6 +120,8 @@ ITEM_ACTIONS: dict[str, tuple[str, ...]] = {
     # todo.today: onto Today from any other list ("Do it today")
     "todos": ("todo.toggle", "todo.today", "todo.to_event", "todo.unlink", "todo.up", "todo.down"),
     "ranker_searches": ("ranker.open",),
+    # rank the table on screen by this saved ranking (it becomes the one in use)
+    "ranker_recipes": ("ranker_recipe.use",),
     # tag mode: every new task gets this tag (config todo.auto_tag), on or off
     "tags": ("tag.mode",),
     # a list's place on the Tasks switch
@@ -129,7 +142,7 @@ ARCHIVABLE = ("timers", "counters")
 #: states how many)
 COMPLETABLE: dict[str, str] = {"todos": "todo.clear_completed"}
 CONFIRM_ACTIONS = ("plan.unapply", "device.revoke", "counter.cashout", "counter.reset", "course.clear_completed",
-                   "todo.clear_completed", "todo.clear_synced",
+                   "todo.clear_completed", "todo.clear_synced", "ranker.new",
                    *sorted({a for a, _ in DELETE_ACTIONS.values()}), "timer_session.delete", "counter_press.delete", "subtask.delete", "attachment.delete",
                    "counter_payout.delete", "photo.source_remove")
 #: an item's SETTINGS a person may change from its card (an Edit button), per
@@ -160,6 +173,9 @@ ITEM_FIELDS: dict[str, dict] = {
         "title": ("text", "Title", ()), "due_date": ("date", "Due", ())}},
     "ranker_searches": {"save": "ranker.update", "fields": {
         "name": ("text", "Name", ()), "archived": ("bool", "Archived", ())}},
+    # the list as edited (empty clears it) and the filter switch, which keeps the list when off
+    "ranker_numbers": {"save": "ranker.numbers", "fields": {
+        "numbers": ("list", "Numbers (commas between)", ()), "use_numbers": ("bool", "Only these numbers", ())}},
     # the name every surface shows for what the device did (cleaned and capped by the server)
     "devices": {"save": "device.rename", "fields": {"title": ("text", "Name", ())}},
     "flashcard_sets": {"save": "flashcard_set.update", "fields": {
@@ -311,11 +327,14 @@ _SYNCED_LISTS = tuple(n for n, lst in _BUILTIN_LISTS.items() if lst.calendar_syn
 #: remove one (asked first), read new photos, find their faces
 PHOTO_ACTIONS = ("photo.source_add", "photo.source_remove", "photo.index", "photo.faces",
                  "photo.search", "photo.who", "photo.settings")
+#: Ranker's new search (`ranker.new`, asked first: the table and the numbers
+#: are filed in its history; saved rankings stay)
 #: and Surprise me (`todo.surprise`, values {"list": <a list's name>}: an
 #: empty tuple of choices means any list's name, checked by the server)
 BUTTON_ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {"todo.sync": {"list": _SYNCED_LISTS},
                                                         "todo.surprise": {"list": ()},
                                                         "todo.clear_synced": {},
+                                                        "ranker.new": {},
                                                         "todo.attachment_copies": {
                                                             "mode": ("every_device", "on_demand")}}
 #: what a cards block may order its items by on screen, per source: key -> how
