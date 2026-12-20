@@ -2,8 +2,8 @@
 
 PORTED FROM `fastrule/objects.py`, 2026-09-09 (Gil): *"before we start breaking
 FastRule code, port what's relevant to the LLMJudge folder."* Step 0 of
-`PLAN.md` §1.0. A MOVE with an import redirect, verbatim, **no behaviour
-change** — FastRule still calls these at the same branch point.
+`PLAN.md` §1.0. A MOVE, verbatim, **no behaviour change**. Since phase B the
+caller is `rescue.py`, which answers FastRule's DEFERs with the model.
 
 WHY THE PORT CAME FIRST, and is not merely tidiness. Trim FastRule first and
 these ~150 lines exist only in git history when the port happens, at which
@@ -12,11 +12,9 @@ one that would be lost first, and it exists because a model once fabricated an
 event onto the calendar (cycle 7) — nothing about its new home makes that risk
 smaller.
 
-WHAT IS **NOT** HERE, deliberately. `_parse_item` stays in `objects.py`: it is
-the per-item BRANCH POINT (rules-vs-model), not a liftable unit, and splitting
-it would be a behaviour change wearing a port's clothes. Phase B replaces it
-with a `DEFER(INCAPACITY)` consumer; that is the shape §1.2 describes, and it
-is not this step's business.
+WHAT IS **NOT** HERE, deliberately: the per-item BRANCH POINT (rules-vs-model).
+It was `objects.py::_parse_item` at the port; phase B replaced it with the
+`DEFER(INCAPACITY)` consumer in `rescue.py` (§1.2) and it was deleted 2026-09-10.
 
 THE THREE GUARDS, none of which may be dropped on the way:
 
