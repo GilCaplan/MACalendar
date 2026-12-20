@@ -75,6 +75,11 @@ struct SettingsView: View {
                             settings.agendaCardEnabled = cfg.agendaCard
                             LiveActivityManager.shared.setEnabled(cfg.agendaCard)
                         }
+                        // The card reads its shared switch offline, from here.
+                        if cfg.sharedLockScreen != LiveActivityManager.sharedOnLockScreen {
+                            UserDefaults.standard.set(cfg.sharedLockScreen, forKey: LiveActivityManager.sharedKey)
+                            LiveActivityManager.shared.sync()
+                        }
                     }
                 }
             }
@@ -865,6 +870,10 @@ struct SettingsView: View {
 
                             Divider()
 
+                            sharedSwitches
+
+                            Divider()
+
                             Toggle(isOn: Binding(
                                 get: { notifConfig?.respectObservance ?? true },
                                 set: { on in
@@ -1064,6 +1073,41 @@ struct SettingsView: View {
 
     /// Says what the switch does AND what happens if you clear the card, since
     /// "it came back straight away" was the complaint that produced both.
+    /// What people SHARE with you, kept in its own group, and where it shows
+    /// (Gil, 2026-12-20: "configurable in settings, lock screen widget as
+    /// default"). Shared with the Mac like the switches above.
+    @ViewBuilder private var sharedSwitches: some View {
+        Text("Shared calendars").font(.subheadline.weight(.semibold))
+        Toggle("On the lock screen and widget", isOn: Binding(
+            get: { notifConfig?.sharedLockScreen ?? LiveActivityManager.sharedOnLockScreen },
+            set: { on in
+                notifConfig?.sharedLockScreen = on
+                UserDefaults.standard.set(on, forKey: LiveActivityManager.sharedKey)
+                LiveActivityManager.shared.sync()
+                LocalStore.shared.refreshWidgetSnapshot()
+                Task { await api.patchNotifications(["shared_lock_screen": on]) }
+            }))
+        Toggle("In the morning panel", isOn: Binding(
+            get: { notifConfig?.sharedDayPanel ?? false },
+            set: { on in
+                notifConfig?.sharedDayPanel = on
+                Task {
+                    await api.patchNotifications(["shared_day_panel": on])
+                    await api.refreshDigests()
+                }
+            }))
+            .disabled(notifConfig == nil)
+        Toggle("Reminders before their events", isOn: Binding(
+            get: { notifConfig?.sharedReminders ?? false },
+            set: { on in
+                notifConfig?.sharedReminders = on
+                Task { await api.patchNotifications(["shared_reminders": on]) }
+            }))
+            .disabled(notifConfig == nil)
+        Text("What people share with you, always in a group of its own: a Shared page on the lock-screen card, a Shared line on the widget, a Shared section at the end of the morning panel. Reminders ring on \(Hub.the).")
+            .font(.caption).foregroundColor(.secondary)
+    }
+
     private var agendaCardBlurb: String {
         guard settings.agendaCardEnabled else {
             return "Off — no card on the lock screen. Switch it on to bring today's back now."

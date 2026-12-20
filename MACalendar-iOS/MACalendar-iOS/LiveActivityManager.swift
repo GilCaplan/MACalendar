@@ -63,6 +63,16 @@ final class LiveActivityManager {
     // MARK: - Switched off, or cleared for the day
 
     private static let enabledKey = "agendaCardEnabled"
+
+    /// Whether what people share with you shows on the card and the widget,
+    /// in its own group (`notifications.shared_lock_screen`, shared with the
+    /// Mac; mirrored here so the card can answer offline). ON by default
+    /// (Gil, 2026-12-20).
+    static let sharedKey = "sharedOnLockScreen"
+    static var sharedOnLockScreen: Bool {
+        UserDefaults.standard.object(forKey: sharedKey) == nil
+            ? true : UserDefaults.standard.bool(forKey: sharedKey)
+    }
     private static let suppressedKey = "agendaCardSuppressedUntil"
 
     /// The Settings toggle, read straight from UserDefaults so the manager
@@ -259,7 +269,9 @@ final class LiveActivityManager {
         guard let state = Self.currentCard(now: Date(),
                                            events: LocalStore.shared.ownEvents(),
                                            accentHex: Self.accentHex,
-                                           todos: LocalStore.shared.ownTodos()) else {
+                                           todos: LocalStore.shared.ownTodos(),
+                                           shared: Self.sharedOnLockScreen
+                                               ? LocalStore.shared.sharedEvents() : []) else {
             await endAll(reason: "nothing running and nothing starting within 8 h")
             return
         }
@@ -387,7 +399,8 @@ final class LiveActivityManager {
     static func currentCard(now: Date,
                             events: [CalendarEvent],
                             accentHex: String,
-                            todos: [Todo] = []) -> UpNextAttributes.ContentState? {
+                            todos: [Todo] = [],
+                            shared: [CalendarEvent] = []) -> UpNextAttributes.ContentState? {
         struct Slot { let event: CalendarEvent; let start: Date; let end: Date }
 
         let midnight = Calendar.current.startOfDay(for: now).addingTimeInterval(86_400)
@@ -430,6 +443,29 @@ final class LiveActivityManager {
                 colorHex: e.color.isEmpty ? accentHex : e.color)
         }
 
+        // What others share today, still to come or running, on its own page
+        // (Gil, 2026-12-20). An all-day row says so; whose it is travels along.
+        let today = DateFormatter.isoDay.string(from: now)
+        let sharedLines: [UpNextAttributes.ContentState.SharedLine] = shared
+            .filter { e in
+                guard e.date == today else { return false }
+                guard !e.startTime.isEmpty,
+                      let start = ReminderScheduler.parseLocal("\(e.date)T\(e.startTime)") else { return true }
+                var end = (e.endTime.isEmpty ? nil : ReminderScheduler.parseLocal("\(e.date)T\(e.endTime)"))
+                    ?? start.addingTimeInterval(assumedDuration)
+                if end <= start { end = end.addingTimeInterval(86_400) }
+                return end > now
+            }
+            .sorted { $0.startTime < $1.startTime }      // all-day ("") first
+            .map { e in
+                UpNextAttributes.ContentState.SharedLine(
+                    id: e.id,
+                    title: e.title.isEmpty ? "Untitled event" : e.title,
+                    timeLabel: e.startTime.isEmpty ? "All day" : e.displayTime,
+                    owner: e.ownerName ?? "",
+                    colorHex: (e.ownerColor ?? "").isEmpty ? accentHex : (e.ownerColor ?? accentHex))
+            }
+
         return UpNextAttributes.ContentState(
             items: Array(items),
             currentId: running?.event.id,
@@ -437,7 +473,9 @@ final class LiveActivityManager {
             todos: todoLines.isEmpty ? nil : Array(todoLines.prefix(UpNextAttributes.sentTodos)),
             todoCount: todoLines.isEmpty ? nil : todoLines.count,
             general: generalLines.isEmpty ? nil : Array(generalLines.prefix(UpNextAttributes.sentTodos)),
-            generalCount: generalLines.isEmpty ? nil : generalLines.count
+            generalCount: generalLines.isEmpty ? nil : generalLines.count,
+            shared: sharedLines.isEmpty ? nil : Array(sharedLines.prefix(UpNextAttributes.sentShared)),
+            sharedCount: sharedLines.isEmpty ? nil : sharedLines.count
         )
     }
 
@@ -495,6 +533,7 @@ final class LiveActivityManager {
         a.currentId == b.currentId && a.items == b.items && a.staleDate == b.staleDate
             && a.todos == b.todos && a.todoCount == b.todoCount
             && a.general == b.general && a.generalCount == b.generalCount
+            && a.shared == b.shared && a.sharedCount == b.sharedCount
     }
 
     /// A one-shot text summary of the WHOLE day's agenda — every event today,

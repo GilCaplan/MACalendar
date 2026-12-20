@@ -1267,6 +1267,22 @@ def open_settings(self) -> None:
     notif_agenda_cb.setChecked(bool(getattr(notif_cfg, "agenda_card", True)))
     notif.addWidget(notif_agenda_cb)
 
+    # Calendars shared WITH you (Gil, 2026-12-20, amending Q67): shown, but in
+    # their own section, and each surface is its own switch — the lock screen
+    # on by default, the day panel and per-event reminders off.
+    notif.addWidget(hint("Calendars shared with you — always kept in their own "
+                         "section, apart from your events and to-dos."))
+    notif_shared_cbs = {}
+    for _key, _label, _default in (
+            ("shared_lock_screen", "Shared on the lock screen and widgets", True),
+            ("shared_day_panel", "Shared in the day panel", False),
+            ("shared_reminders", "Reminders for shared events", False)):
+        _cb = QCheckBox(_label)
+        _cb.setObjectName(f"notif_{_key}_cb")
+        _cb.setChecked(bool(getattr(notif_cfg, _key, _default)))
+        notif.addWidget(_cb)
+        notif_shared_cbs[_key] = _cb
+
     notif_speak_cb = QCheckBox("Spoken heads-up (uses the assistant voice)")
     notif_speak_cb.setObjectName("notif_speak_cb")
     notif_speak_cb.setChecked(bool(getattr(notif_cfg, "speak", False)))
@@ -1956,6 +1972,7 @@ def open_settings(self) -> None:
                     "default_lead_minutes": int(notif_lead_combo.currentData() or 0),
                     "respect_observance": notif_observance_cb.isChecked(),
                     "agenda_card": notif_agenda_cb.isChecked(),
+                    **{k: cb.isChecked() for k, cb in notif_shared_cbs.items()},
                     "speak": notif_speak_cb.isChecked(),
                     # No widget for sound yet — round-trip the config value.
                     "sound": bool(getattr(notif_cfg, "sound", True)),
@@ -1978,6 +1995,8 @@ def open_settings(self) -> None:
                     _apply(notif_cfg, "respect_observance",
                            notif_observance_cb.isChecked())
                     _apply(notif_cfg, "agenda_card", notif_agenda_cb.isChecked())
+                    for _key, _cb in notif_shared_cbs.items():
+                        _apply(notif_cfg, _key, _cb.isChecked())
                     _apply(notif_cfg, "speak", notif_speak_cb.isChecked())
                     _apply(notif_cfg, "category_leads", cat_leads)
                 if events_cfg is not None:

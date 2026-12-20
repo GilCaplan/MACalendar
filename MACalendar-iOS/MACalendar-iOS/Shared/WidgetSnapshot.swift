@@ -81,6 +81,8 @@ struct WidgetSnapshot: Codable, Equatable {
         /// "#RRGGBB" — the event's category colour, or the accent when it has
         /// none. Already resolved by the app.
         var colorHex: String
+        /// Whose calendar, for an item in `shared`; nil for one's own.
+        var owner: String? = nil
     }
 
     /// When the app wrote this. Shown to nobody; used to notice a snapshot so
@@ -90,6 +92,15 @@ struct WidgetSnapshot: Codable, Equatable {
     var accentHex: String
     /// Today's and tomorrow's still-relevant timed events, soonest first.
     var items: [Item]
+    /// What people share with you, kept APART from `items` (Gil, 2026-12-20);
+    /// nil when its switch is off or an older app wrote the file.
+    var shared: [Item]? = nil
+
+    /// Shared events still to come or running today at `date`, soonest first.
+    func sharedToday(at date: Date) -> [Item] {
+        let cal = Calendar.current
+        return (shared ?? []).filter { $0.end > date && cal.isDate($0.start, inSameDayAs: date) }
+    }
 
     /// How many events the app mirrors. A full day of a dozen events fits;
     /// past that the "N more today" count under-reports rather than lying in

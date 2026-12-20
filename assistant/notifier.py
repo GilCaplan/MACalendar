@@ -264,7 +264,8 @@ def _consider_digest(db, cfg, now: datetime.datetime, last: datetime.datetime,
         return                                  # already delivered today
 
     from assistant.users import sharing as _sharing
-    panel = _notify.build_digest(now.date(), cfg, _sharing.digest_reader(db))
+    panel = _notify.build_digest(now.date(), cfg, _sharing.digest_reader(db),
+                                 _sharing.digest_shared(now.date(), cfg))
     _deliver_digest(panel, cfg, tts_voice)
 
 
@@ -305,6 +306,19 @@ def _tick(db, cfg, now: datetime.datetime, last: datetime.datetime, *,
     except Exception as exc:
         logger.warning("notifier: could not read events: %s", exc)
         return
+    # What people share with this person, when `shared_reminders` is on (Gil,
+    # 2026-12-20): their own group, so the banner says whose. Ids come
+    # namespaced per owner, so `reminder_log` keeps them apart from one's own.
+    try:
+        from assistant.users import sharing as _sharing
+        days = (now.date(), now.date() + datetime.timedelta(days=1))
+        events += [dict(e, title=f"{e.get('title') or ''} · {e['owner_name']}"
+                        if e.get("owner_name") else e.get("title"))
+                   for e in _sharing.shared_rows(
+                       "reminders", cfg,
+                       lambda d: [x for day in days for x in (d.get_events_for_day(day) or [])])]
+    except Exception as exc:
+        logger.warning("notifier: could not read shared events: %s", exc)
     for event in events:
         try:
             _consider(db, cfg, event, now, last,

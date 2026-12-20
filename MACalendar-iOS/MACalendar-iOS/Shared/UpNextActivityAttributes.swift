@@ -97,6 +97,25 @@ struct UpNextAttributes: ActivityAttributes {
             /// Due before today and still open.
             var overdue: Bool
         }
+
+        /// What people SHARE with you today, on its own page after your
+        /// events and before your to-dos (Gil, 2026-12-20: "the ones from the
+        /// shared calendar should be separate"). Optional so an older card
+        /// decodes; nil or empty means no page. Rides along like General: it
+        /// never brings the card up on its own.
+        var shared: [SharedLine]? = nil
+        var sharedCount: Int? = nil
+
+        struct SharedLine: Codable, Hashable, Identifiable {
+            var id: Int
+            var title: String
+            /// "14:05 – 14:35", or "All day".
+            var timeLabel: String
+            /// Whose calendar it is from.
+            var owner: String
+            /// The owner's colour, "#RRGGBB" — the card's edge on the calendar too.
+            var colorHex: String
+        }
     }
 
     /// How many to-do lines the to-do page draws before "+N more". Three
@@ -111,6 +130,10 @@ struct UpNextAttributes: ActivityAttributes {
     /// pages are bounded: nine lines a list is three pages, ~1 KB. Past that,
     /// the last page says "+N more".
     static let sentTodos = 9
+
+    /// How many shared lines the card is sent: two pages of three, inside the
+    /// 4 KB ActivityKit budget with the to-dos.
+    static let sentShared = 6
 
     /// How many agenda rows the lock-screen card draws at once.
     ///
@@ -149,30 +172,46 @@ extension UpNextAttributes.ContentState {
     var hasTodoPage: Bool { !(todos ?? []).isEmpty }
     var hasGeneralPage: Bool { !(general ?? []).isEmpty }
 
-    /// Pages of three for each to-do list — every line the card was sent.
-    private static func pages(_ lines: [TodoLine]?) -> Int {
-        let n = (lines ?? []).count
-        return n == 0 ? 0 : (n + UpNextAttributes.visibleTodos - 1) / UpNextAttributes.visibleTodos
+    /// Pages of three for each list — every line the card was sent.
+    private static func pages(_ n: Int) -> Int {
+        n == 0 ? 0 : (n + UpNextAttributes.visibleTodos - 1) / UpNextAttributes.visibleTodos
     }
-    var todayPages: Int { Self.pages(todos) }
-    var generalPages: Int { Self.pages(general) }
+    var todayPages: Int { Self.pages((todos ?? []).count) }
+    var generalPages: Int { Self.pages((general ?? []).count) }
+    var sharedPages: Int { Self.pages((shared ?? []).count) }
 
-    var pageCount: Int { eventPages + todayPages + generalPages }
+    /// Events, then what others share, then Today's to-dos, then General's.
+    var pageCount: Int { eventPages + sharedPages + todayPages + generalPages }
 
     /// The page showing now, clamped.
     var page: Int { min(max(offset ?? 0, 0), max(pageCount - 1, 0)) }
 
-    /// Which to-do page is showing — "today", "general" — or nil on an event page.
+    /// True when the shared page is the one showing.
+    var onSharedPage: Bool { page >= eventPages && page < eventPages + sharedPages }
+
+    /// Which page of three of the shared lines is showing (0-based).
+    var sharedSubpage: Int { onSharedPage ? page - eventPages : 0 }
+
+    /// The shared lines on the page showing.
+    var pageShared: [SharedLine] {
+        Array((shared ?? []).dropFirst(sharedSubpage * UpNextAttributes.visibleTodos)
+                            .prefix(UpNextAttributes.visibleTodos))
+    }
+
+    /// Which to-do page is showing — "today", "general" — or nil on an event
+    /// or shared page.
     var todoPageKind: String? {
-        guard page >= eventPages, pageCount > eventPages else { return nil }
-        return page < eventPages + todayPages ? "today" : "general"
+        let first = eventPages + sharedPages
+        guard page >= first, pageCount > first else { return nil }
+        return page < first + todayPages ? "today" : "general"
     }
 
     /// Which page of three within the to-do list showing (0-based), and how
     /// many that list has.
     var todoSubpage: Int {
         guard let kind = todoPageKind else { return 0 }
-        return kind == "today" ? page - eventPages : page - eventPages - todayPages
+        let first = eventPages + sharedPages
+        return kind == "today" ? page - first : page - first - todayPages
     }
     var todoSubpages: Int { todoPageKind == "general" ? generalPages : todayPages }
 
@@ -202,7 +241,7 @@ extension UpNextAttributes.ContentState {
     /// Where the event window starts, clamped so it never runs off the end.
     var windowStart: Int {
         let last = max(items.count - UpNextAttributes.visibleRows, 0)
-        return min(max(onTodoPage ? 0 : page, 0), last)
+        return min(max(onTodoPage || onSharedPage ? 0 : page, 0), last)
     }
 
     /// The rows the lock-screen card draws right now.
@@ -212,6 +251,9 @@ extension UpNextAttributes.ContentState {
 
     /// "1–2 of 5" on an event page, "To-do" on a to-do page.
     var positionLabel: String {
+        if onSharedPage {
+            return sharedPages > 1 ? "Shared \(sharedSubpage + 1)/\(sharedPages)" : "Shared"
+        }
         if onTodoPage {
             return todoSubpages > 1 ? "To-do \(todoSubpage + 1)/\(todoSubpages)" : "To-do"
         }

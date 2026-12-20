@@ -1777,7 +1777,8 @@ def create_app() -> Flask:
             return jsonify({"error": "date must be YYYY-MM-DD"}), 400
         cfg = load_config().notifications
         from assistant.users import sharing as _sharing
-        return jsonify(_notify.build_digest(day, cfg, _sharing.digest_reader(get_db())))
+        return jsonify(_notify.build_digest(day, cfg, _sharing.digest_reader(get_db()),
+                                            _sharing.digest_shared(day, cfg)))
 
     #: How many days ahead /digest/upcoming will build. A week covers a phone
     #: left off the tailnet over a trip; past that the content is stale enough
@@ -1809,12 +1810,13 @@ def create_app() -> Flask:
 
         cfg = load_config().notifications
         from assistant.users import sharing as _sharing
-        db = _sharing.digest_reader(get_db())      # this person's, + shared if asked
+        db = _sharing.digest_reader(get_db())      # this person's own
         today = datetime.date.today()
-        return jsonify({"days": [
-            _notify.build_digest(today + datetime.timedelta(days=i), cfg, db)
-            for i in range(days)
-        ]})
+        out = []
+        for i in range(days):
+            day = today + datetime.timedelta(days=i)
+            out.append(_notify.build_digest(day, cfg, db, _sharing.digest_shared(day, cfg)))
+        return jsonify({"days": out})
 
     @app.get("/config")
     def config_get():

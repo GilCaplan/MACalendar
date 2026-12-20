@@ -20,7 +20,7 @@ LLMSeg is wired and INERT; the judge makes no model call; the model is called by
 An admin (`gil`) plus users, each with their own stores under
 `~/.assistant_tools/users/<uid>/` (migrated 2026-09-28, backup
 `~/.assistant_tools.backup-20260928-151343`). Whole-calendar sharing view/edit,
-per-user learning; notifications are only ever your own (Q67). The
+per-user learning; shared calendars notify in their own section, one switch per surface (Q67, amended 12-20). The
 **Account tab** (both platforms, same design) is one card or row per person —
 both directions of sharing, and for the admin their account controls — then
 Tasks, Sign-in (require sign-in, auto sign-out Off / N days), Devices.

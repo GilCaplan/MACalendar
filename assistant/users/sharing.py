@@ -296,17 +296,58 @@ def release_request() -> None:
 
 # ------------------------------------------------------------------ notifications
 
-def notify_owners(viewer: str) -> list[str]:
-    """Whose items a person is NOTIFIED about: their own, only (Gil,
-    2026-09-28: "notifications should only be the main user, not include
-    shared events"). A shared calendar is something to LOOK at; it never
-    reaches the day panel, a reminder, the lock screen or the widget. This
-    replaced an opt-in ("include what others share with me") that Q65 had."""
-    return [viewer]
+#: The surfaces a shared calendar may notify on, each with its switch in
+#: `NotificationsConfig` (`shared_<surface>`).
+NOTIFY_SURFACES = ("lock_screen", "day_panel", "reminders")
+
+
+def notify_owners(viewer: str, surface: str | None = None, cfg=None) -> list[str]:
+    """Whose items a person is NOTIFIED about on `surface`: their own, and —
+    when that surface's switch is on — everyone who SHARES with them, kept
+    as its own group (Gil, 2026-12-20, amending Q67's 2026-09-28 "never").
+    The admin's "show in my calendar" switches do not count: a view is not a
+    subscription, so the admin is not sent everyone's day."""
+    if surface not in NOTIFY_SURFACES or cfg is None \
+            or not getattr(cfg, f"shared_{surface}", False) or not active():
+        return [viewer]
+    out = [viewer]
+    active_ids = set(registry.user_ids())
+    for s in registry.shares_in(viewer):
+        if s["owner"] not in out and s["owner"] in active_ids:
+            out.append(s["owner"])
+    return out
 
 
 def digest_reader(db):
-    """`db` for the day panel of whoever is bound: their own calendar and
-    to-dos, never anyone else's (`notify_owners`). Kept as the one place the
-    routes ask, so the rule lives here and not in each caller."""
+    """`db` for the day panel's OWN part: whoever is bound. What others share
+    joins as a separate group through `digest_shared`, never mixed in."""
     return db
+
+
+def shared_rows(surface: str, cfg, fetch: Callable[[Any], Iterable[dict]]) -> list[dict]:
+    """`fetch(db)` over the calendars of everyone who shares with the bound
+    person and may notify them on `surface` (its switch on), decorated with
+    whose they are; [] when the switch is off or there are no users."""
+    if not active():
+        return []
+    viewer = users.current()
+    out: list[dict] = []
+    for owner in notify_owners(viewer, surface, cfg):
+        if owner == viewer:
+            continue
+        with users.bind(owner):
+            rows = list(fetch(_get_db()))
+        out.extend(decorate(r, owner, viewer) for r in rows)
+    return out
+
+
+def digest_shared(day, cfg) -> tuple[list[dict], list[dict]]:
+    """(events, to-dos) of `day` from everyone who shares with the bound
+    person — the day panel's SHARED section, when `shared_day_panel` is on;
+    ([], []) otherwise. Only to-dos DUE that day: someone else's undated list
+    is not your day's business."""
+    events = shared_rows("day_panel", cfg, lambda db: db.get_events_for_day(day) or [])
+    todos = shared_rows("day_panel", cfg, lambda db: [
+        t for t in (db.get_todos(list_name=None, include_completed=False) or [])
+        if (t.get("due_date") or "") == day.isoformat()])
+    return events, todos

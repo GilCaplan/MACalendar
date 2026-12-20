@@ -129,7 +129,10 @@ private struct UpNextLockScreenView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             header
-            if state.onTodoPage {
+            if state.onSharedPage {
+                SharedPage(state: state)
+                    .transition(.push(from: .bottom))
+            } else if state.onTodoPage {
                 TodoPage(state: state, accent: accent)
                     .transition(.push(from: .bottom))
             } else if state.window.isEmpty {
@@ -171,6 +174,9 @@ private struct UpNextLockScreenView: View {
     }
 
     private var headline: String {
+        if state.onSharedPage {
+            return "SHARED · \(state.sharedCount ?? (state.shared ?? []).count)"
+        }
         if let kind = state.todoPageKind {
             let n = state.pageTodoCount
             return (kind == "general" ? "GENERAL" : "TODAY") + " · \(n)"
@@ -185,7 +191,7 @@ private struct UpNextLockScreenView: View {
     @ViewBuilder
     private var stepper: some View {
         let label = HStack(spacing: 4) {
-            Text(state.onTodoPage || state.items.count > UpNextAttributes.visibleRows
+            Text(state.onTodoPage || state.onSharedPage || state.items.count > UpNextAttributes.visibleRows
                  ? state.positionLabel
                  : "\(state.items.count) today")
                 .font(.system(size: 12, weight: .semibold))
@@ -204,6 +210,39 @@ private struct UpNextLockScreenView: View {
         } else {
             label
         }
+    }
+}
+
+// MARK: - The shared page
+
+/// What people share with you today, apart from your own agenda (Gil,
+/// 2026-12-20). Three lines a page, like the to-dos, in the same 160 pt
+/// budget: the owner's colour as a short bar, the title, then the time and
+/// whose it is. Read-only — nothing here can change someone else's calendar.
+private struct SharedPage: View {
+    let state: UpNextAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(state.pageShared) { line in
+                HStack(spacing: 8) {
+                    Capsule()
+                        .fill(Color(activityHex: line.colorHex) ?? .gray)
+                        .frame(width: 3, height: 16)
+                    Text(line.title)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(line.owner.isEmpty ? line.timeLabel : "\(line.timeLabel) · \(line.owner)")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
+                }
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 4)
     }
 }
 
