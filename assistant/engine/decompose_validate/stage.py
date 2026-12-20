@@ -277,6 +277,8 @@ def run_objects(state: EngineState, cfg) -> EngineState:
             carried_day = _resolve_onto_intent(state, item, intent, today,
                                                carried_day)
             _obj._rule_todo_list_by_day(state, item, intent, today)
+        elif action == "query_todos":
+            _obj._rule_todo_query_reads_the_list_named(state, item, intent)
 
     _obj._rule_question_creates_nothing(state, cfg, pairs)
     _obj._rule_question_mutates_nothing(state, cfg, pairs)

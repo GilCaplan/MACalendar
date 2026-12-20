@@ -547,3 +547,39 @@ distinct corpus transcripts: 461 carry a dotted meridiem, 136 change, and all
 reaches a time-less first piece ("buy milk and book the dentist at 3pm" gives
 the milk 3pm, which then reads as an event under Q25) — the existing
 distribution rule, the same for "3pm" without dots.
+
+## 2026-12-20 · a NAMED TO-DO LIST decides the kind, above the encounter and the review
+
+**The bug (Gil asked to finish the Tasks lists, DEVQA Q101).** With the model
+off, "put Dune on my reading list" booked an EVENT called Dune (the capital read
+as a name), "put try pottery on my ideas list" an event, "what's on my ideas
+list" (and plain "what's on my to-do list") read the CALENDAR, and "move call
+the bank to my ideas list" was tagged an event. The tagger's to-do-list reader
+(`_LIST_DEST`, inside `_TASK_RE`) ranks below the encounter, review and
+calendar-destination readers, and it knows only the generic names, never the
+person's own lists.
+
+**The change.** `kind._names_a_todo_list` runs FIRST in `_kind_of_path`: a
+to-do/task list named after to/on/in/from… or read out ("show me my … list"),
+or any of the person's lists through `rule_parser.named_list` (from their
+calendar; never the bare word). Path `todo_destination`, the name the kind
+router and the explorer already use. Downstream: `decompose_validate` now
+gives a to-do QUESTION the list it named (`_rule_todo_query_reads_the_list_named`;
+FastRule built it with "all"), and `named_list` accepts "show/read/check/open
+(me) my <label> list".
+
+**Prediction.** Neither board moves (they hold only the built-in lists, and
+the rows naming a to-do list were already tagged task by `_LIST_DEST` where
+it was reached); the negative surface is what can break.
+
+| check | data | n | result |
+|---|---|---|---|
+| negative surface: kind changed by the new reader, with Ideas + 5 invented lists (Movies, Reading list, Groceries, Work, Home) | every repo corpus minus the sealed TEST 300 (history_3000, hwu64 sample, dev100, FastRule 7,200, segmentation sets) | 13,006 distinct utterances | 32 change (23 review→task, 9 event→task); all 32 read by hand: a request to read or add to a to-do/grocery list (the 8 compound ones are split before tagging, so only their list half sees it); **0 false positives** |
+| segmentation board, fastseg | segment-tuning TRAIN / TEST | 1,051 / test aggregates | identical on every line (exact-set 91.4%, exact-row 90.1% on TRAIN); only wall clock differs |
+| FastRule product-shape board | FastRule 7,200 TRAIN and TEST | all rows, both splits | byte-identical before/after (TEST harm 158, destructive update_event 4 · delete_event 2, unchanged) |
+| unit cases | `test_engine_validate.py` | 3 create, 6 question, 7 kind-path, 3 matcher | pass |
+
+**Not changed, on purpose.** "move X to my ideas list" still DEFERS with the
+model off (`needs-target-check`: the deep track never lets a rule commit a
+change to something that exists); what changed is that it now arrives as a
+TO-DO move rather than an event one, so the model's rescue starts right.

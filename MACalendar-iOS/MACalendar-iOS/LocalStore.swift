@@ -180,6 +180,9 @@ class LocalStore: ObservableObject {
 
     private var events:   [CalendarEvent] = []
     private var todos:    [Todo]          = []
+    /// The stored names of the to-do lists this phone has rows on — what a
+    /// list named by voice is matched against offline (DEVQA Q101).
+    var todoListNames: [String] { Array(Set(todos.map(\.list))).sorted() }
     private var tags:     [TodoTag]       = []
     private var holidays: [Holiday]       = []
     /// When Shabbat / yom tov begins and ends — the Mac's answers, kept so the

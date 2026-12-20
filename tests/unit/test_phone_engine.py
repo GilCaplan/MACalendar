@@ -32,10 +32,12 @@ def engine(tmp_path_factory):
     subprocess.run(["swiftc", "-parse-as-library", str(IOS / "MACalendar-iOS/Engine/LocalEngine.swift"),
                     str(IOS / "Tools/local_engine_cli.swift"), "-o", str(exe)], check=True, capture_output=True)
 
-    def read(text: str, rows=None) -> list[dict]:
+    def read(text: str, rows=None, lists=None) -> list[dict]:
         req = {"text": text, "now": NOW}
         if rows is not None:
             req["rows"] = rows
+        if lists is not None:
+            req["lists"] = lists
         out = subprocess.run([str(exe)], input=json.dumps(req) + "\n", capture_output=True, text=True, check=True)
         return json.loads(out.stdout)["actions"]
     return read
@@ -129,3 +131,19 @@ def test_the_word_that_ended_the_recording_is_not_read(engine, said, title):
 def test_done_that_is_the_command_stays(engine):
     a = one(engine("mark pay rent as done"))
     assert a["op"] == "complete"
+
+
+@pytest.mark.parametrize("said, list_name", [
+    ("put Dune on my reading list", "reading_list"),
+    ("add milk to the grocery list", "groceries"),
+    ("add try pottery to my ideas list", "ideas"),
+    ("add a kite to my holiday list", None),       # nobody has that list: not a list (the Mac's rule)
+])
+def test_a_list_named_offline_is_the_stored_list(engine, said, list_name):
+    """DEVQA Q101 offline (2026-12-20): the phone sent the words it heard
+    ("reading") as the list, which no list is called; it now matches them to
+    the stored names it knows, singular or plural, as the Mac does."""
+    a = one(engine(said, lists=["today", "general", "ideas", "reading_list", "groceries"]))
+    assert a["kind"] == "todo"
+    assert a.get("list_name") == list_name
+

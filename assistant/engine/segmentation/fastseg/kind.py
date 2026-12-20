@@ -236,6 +236,28 @@ _CALENDAR_DEST_RE = re.compile(
     r"(?:calendar|calender|calander|schedule|diary|agenda)\b", re.I)
 
 
+#: A TO-DO LIST named as where a thing goes or what is read — the mirror of
+#: the calendar destination above, and as explicit: the speaker is saying
+#: which of the two surfaces they mean (DEVQA Q47: "a named to-do list stays a
+#: to-do"; Q101: any list of theirs, by its name). Before this, with the model
+#: off, "put Dune on my reading list" booked an EVENT called Dune (a capital
+#: read as a name), "what's on my ideas list" read the CALENDAR, and "move
+#: call the bank to my ideas list" was tagged an event and went nowhere. The
+#: generic names are here; the person's own lists come from their calendar
+#: through `rule_parser.named_list`, which never fires on the bare word ("go
+#: to the movies" with a Movies list is going to the movies).
+_TODO_LIST_DEST_RE = re.compile(
+    r"\b(?:to|on|onto|in|into|under|from|off|(?:show|read|check|open)(?:\s+me)?)\s+(?:my|the|our)\s+"
+    r"(?:to-?\s?do|task)s?\s+list\b", re.I)
+
+
+def _names_a_todo_list(text: str) -> bool:
+    if _TODO_LIST_DEST_RE.search(text):
+        return True
+    from assistant.intent.rule_parser import named_list
+    return named_list(text) is not None
+
+
 #: Arranging to be in the same place as someone — "get Blake and me TOGETHER
 #: for staff meeting", "meet up with Sage", "catch up with Jordan". These open
 #: with `get`, which the errand list claims, but nobody puts a gathering on a
@@ -252,6 +274,10 @@ def _kind_of_path(text: str) -> tuple[str, str]:
     `path == "default"` is the catch-all: no reader below matched and the
     answer is `event` because nothing said otherwise (see `fastseg.tag_path`)."""
     t = text.strip()
+    if _names_a_todo_list(t):
+        # FIRST, above the encounter: "put call mom on my ideas list" names
+        # the list it goes on, and Q47 keeps a named to-do list a to-do.
+        return "task", "todo_destination"
     # SEEING A PERSON is not looking something up (Q47): "see mom on sunday"
     # opened with the look-verb and was tagged a schedule question.
     from assistant.intent.encounter import is_encounter

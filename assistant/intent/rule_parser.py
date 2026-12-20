@@ -501,6 +501,10 @@ _SAYS_TODAY_RE = re.compile(r"\b(?:today(?:'s)?|tonight|this\s+(?:morning|aftern
 
 #: where a list is named: "to / on / in / into / onto / under"
 _LIST_PREP = r"(?:to|on|onto|in|into|under)"
+#: Reading a list out by its name — "show me my ideas list", "read my reading
+#: list" (2026-12-20). Only with the word "list" after the name, never in the
+#: "my <label>" form, so "check my groceries" is not the Groceries list.
+_LIST_READ = r"(?:(?:show|read|check|open)(?:\s+me)?|(?:go|look)\s+(?:over|through))"
 
 
 def known_lists() -> list[tuple[str, str]]:
@@ -529,7 +533,7 @@ def _list_word_patterns(name: str, label: str) -> list[re.Pattern]:
     alts = sorted((a for a in alts if len(a) > 1), key=len, reverse=True)
     words = "|".join(r"\s+".join(map(re.escape, a.split())) for a in alts)
     end = r"(?=\s*(?:[,.;!?]|$|\s+(?:and|then|also|please)\b))"
-    return [re.compile(rf"\b{_LIST_PREP}\s+(?:(?:my|the|our)\s+)?(?:{words})(?:'s)?\s+(?:to-?do\s+)?(?:list|tab)\b", re.I),
+    return [re.compile(rf"\b(?:{_LIST_PREP}|{_LIST_READ})\s+(?:(?:my|the|our)\s+)?(?:{words})(?:'s)?\s+(?:to-?do\s+)?(?:list|tab)\b", re.I),
             re.compile(rf"\b{_LIST_PREP}\s+my\s+(?:{words}){end}", re.I)]
 
 

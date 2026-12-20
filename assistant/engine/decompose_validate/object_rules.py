@@ -634,6 +634,24 @@ def _rule_todo_list_by_day(state, item, intent, today) -> None:
                   note="today only when said or due today")
 
 
+def _rule_todo_query_reads_the_list_named(state, item, intent) -> None:
+    """A question about a list NAMED in the words reads THAT list (Gil,
+    2026-12-06, DEVQA Q101). FastRule builds a to-do question with no list,
+    so "what's on my ideas list" answered with every list ("all"); the create
+    side already reads the name (`_rule_todo_list_by_day`). Any list, Today
+    and General included: naming one is the evidence."""
+    from assistant.intent.rule_parser import named_list
+
+    words = " ".join(p for p in (getattr(item, "source", "") or "", item.text or "") if p)
+    named = named_list(words)
+    if named is None or getattr(intent, "list_name", None) == named[0]:
+        return
+    was = getattr(intent, "list_name", "") or ""
+    intent.list_name = named[0]
+    state.add_fix("validate", "todo_query_list_named", was, named[0],
+                  note="the list was named")
+
+
 def _rule_bare_hour_asks_first(state, cfg, item, pairs) -> bool:
     """A bare 7 or 8 with nothing to say which half of the day: ASK (Gil,
     2026-09-20, DEVQA Q28).

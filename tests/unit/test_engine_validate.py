@@ -690,6 +690,10 @@ _MINE = [("today", "Today"), ("general", "General"), ("ideas", "Ideas"), ("movie
     ("buy ideas for the party", None),
     ("add milk to my list", None),
     ("send my reading list to Dan by email", None),
+    # read out by name, only with the word "list" (2026-12-20)
+    ("show me my reading list", ("reading_list", "show me my reading list")),
+    ("read the groceries list", ("groceries", "read the groceries list")),
+    ("check my groceries", None),
 ])
 def test_a_list_is_named_only_with_list_words(text, want):
     from assistant.intent.rule_parser import named_list
@@ -720,18 +724,34 @@ def test_today_and_general_keep_their_own_rule_unless_renamed():
     ("add milk to the groceries list", [("groceries", ["milk"])]),
     # no list named: Q95 as before, even with lists of one's own
     ("remind me to go to the movies on friday", [("general", ["go to the movies"])]),
+    # 2026-12-20, model off: these three were an EVENT — a capital read as a
+    # name ("Dune"), and a person named inside the to-do ("call mom")
+    ("put Dune on my reading list", [("reading_list", ["dune"])]),
+    ("put try pottery on my ideas list", [("ideas", ["try pottery"])]),
+    ("put call mom on my ideas list", [("ideas", ["call mom"])]),
 ])
 def test_a_named_list_is_where_the_todo_goes_on_both_tracks(text, want, fresh_calendar):
+    from assistant.db import get_db
+    for label in ("Movies", "Groceries", "Reading list"):
+        get_db().create_todo_list(label)
+    st = _read_both_tracks(text)
+    got = [(i.intent.list_name, i.intent.titles) for i in st.items
+           if i.intent is not None and i.action == "create_todo"]
+    assert got == want
+
+
+def _read_both_tracks(text):
+    """The product's order: the fast track first, the deep chain when it
+    declines; the model off (conftest). Warmed before the clock is frozen:
+    pydantic.v1 cannot subclass freezegun's `date` on a first import."""
     from freezegun import freeze_time
 
-    from assistant.db import get_db
-    from assistant.intent import rule_parser as RP
-    RP._ensure_nlp(); RP._ensure_dt()
-    for label in ("Movies", "Groceries"):
-        get_db().create_todo_list(label)
     import assistant.engine as engine
     from assistant.engine.fastrule import fast_track
+    from assistant.intent import rule_parser as RP
+    RP._ensure_nlp(); RP._ensure_dt()
     cfg = engine.load_config()
+    fast_track.fast_propose(EngineState(raw_text="buy milk", text="buy milk"), cfg)
     with freeze_time("2026-10-25 10:00:00"):
         st = EngineState(raw_text=text, text=text)
         if fast_track.fast_propose(st, cfg):
@@ -739,9 +759,44 @@ def test_a_named_list_is_where_the_todo_goes_on_both_tracks(text, want, fresh_ca
         else:
             st = EngineState(raw_text=text, text=text)
             engine.Engine().parse(st, cfg)
-    got = [(i.intent.list_name, i.intent.titles) for i in st.items
-           if i.intent is not None and i.action == "create_todo"]
-    assert got == want
+    return st
+
+
+@pytest.mark.parametrize("text,want", [
+    # 2026-12-20: with the model off all of these read the CALENDAR
+    ("what's on my ideas list", "ideas"),
+    ("what is on my reading list", "reading_list"),
+    ("show me my ideas list", "ideas"),
+    ("read my reading list", "reading_list"),
+    ("what's on my general list", "general"),
+    ("what's on my to-do list", "all"),
+])
+def test_a_question_about_a_named_list_reads_that_list(text, want, fresh_calendar):
+    from assistant.db import get_db
+    get_db().create_todo_list("Reading list")
+    st = _read_both_tracks(text)
+    assert [(i.action, i.intent.list_name) for i in st.items if i.intent is not None] \
+        == [("query_todos", want)]
+
+
+@pytest.mark.parametrize("text,named", [
+    ("move call the bank to my ideas list", True),       # a to-do moving, not an event
+    ("put call mom on my ideas list", True),             # above the encounter (Q47)
+    ("what's on my to-do list", True),                   # was a calendar review
+    ("show me my day", False),
+    ("check my groceries", False),                       # "my <label>" alone is not read out
+    ("send my reading list to Dan by email", False),
+    ("go to the movies on friday", False),
+])
+def test_the_kind_reader_names_a_todo_list_only_when_one_is_named(text, named, fresh_calendar):
+    from assistant.db import get_db
+    from assistant.engine.segmentation.fastseg.kind import kind_of_path
+    for label in ("Reading list", "Groceries", "Movies"):
+        get_db().create_todo_list(label)
+    kind, path = kind_of_path(text)
+    assert (path == "todo_destination") is named
+    if named:
+        assert kind == "task"
 
 
 def test_the_reply_names_the_list_it_went_on(fresh_calendar):
