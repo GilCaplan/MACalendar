@@ -144,7 +144,9 @@ class GpuPanel(QWidget):
             "the GPUs free for other work.\n"
             "Automatic: each model goes to the device already holding it, else the "
             "graphics card with the most room, else split across the cards, else an "
-            "integrated GPU, else the processor.\n"
+            "integrated GPU, else the processor. The app's own parts (speech, "
+            "photos, translation) go to the card your screen is on, else the "
+            "processor, else another card.\n"
             "I choose per model: pick a device for each below. One without room "
             "for the model is greyed out.")
         self.mode.currentIndexChanged.connect(lambda _i: self._mode_picked())

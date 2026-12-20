@@ -33,9 +33,9 @@ import time
 from collections.abc import Callable
 
 FIELDS = ("index", "uuid", "name", "memory.total", "memory.used", "memory.free",
-          "temperature.gpu", "power.draw", "power.limit", "utilization.gpu")
+          "temperature.gpu", "power.draw", "power.limit", "utilization.gpu", "pci.bus_id")
 KEYS = ("index", "uuid", "name", "total_mib", "used_mib", "free_mib",
-        "temp_c", "power_w", "limit_w", "util")
+        "temp_c", "power_w", "limit_w", "util", "pci")
 MAX_AGE_S = 5.0
 VENDORS = {"0x10de": "nvidia", "0x1002": "amd", "0x8086": "intel"}
 #: An AMD GPU with this little memory of its own is the one built into the
@@ -63,18 +63,48 @@ def parse(out: str) -> list[dict]:
     cards = []
     for line in out.splitlines():
         cells = [c.strip() for c in line.split(",")]
-        if len(cells) != len(FIELDS):
+        # without the bus id too: a reading taken before it was asked for
+        if len(cells) not in (len(FIELDS), len(FIELDS) - 1):
             continue
         card = dict(zip(KEYS, cells))
         for k in KEYS:
-            if k not in ("uuid", "name"):
+            if k in card and k not in ("uuid", "name", "pci"):
                 card[k] = _num(card[k])
         if card["index"] is None or not card["uuid"].startswith("GPU-"):
             continue
+        slot = _slot(card.pop("pci", ""))
+        if slot:
+            card["slot"] = slot
         card.update(id=card["uuid"], kind="nvidia", integrated=False, backend="cuda",
                     env={"CUDA_VISIBLE_DEVICES": card["uuid"]}, usable=True, why="")
         cards.append(card)
     return cards
+
+
+def _slot(bus_id: str) -> str:
+    """nvidia-smi's "00000000:02:00.0" as the kernel writes it, "0000:02:00.0"."""
+    dom, _, rest = bus_id.strip().partition(":")
+    try:
+        return f"{int(dom, 16):04x}:{rest.lower()}" if rest else ""
+    except ValueError:
+        return ""
+
+
+def displays(root: str = "/sys/class/drm") -> set[str]:
+    """The PCI slots of the cards a screen is plugged into (Linux).
+
+    Gil, 2026-12-20: the app's own work goes first to "what the dp is
+    connected to". The kernel lists every output as cardN-<connector>, a link
+    to a folder INSIDE its card's (cardN/cardN-DP-1), with a status of
+    "connected" when a screen is on it; the card's own device link is the PCI
+    slot. Empty where there are no such files (a Mac, Windows), which reads as
+    "no card known to drive the screen"."""
+    found = set()
+    for out in glob.glob(os.path.join(root, "card[0-9]*-*")):
+        if _read(os.path.join(out, "status")) == "connected":
+            card = os.path.dirname(os.path.realpath(out))
+            found.add(os.path.basename(os.path.realpath(os.path.join(card, "device"))))
+    return found
 
 
 def _smi() -> str:
@@ -311,6 +341,13 @@ def read(max_age: float = MAX_AGE_S, runner: Callable[[], str] | None = None) ->
         except Exception:
             pass
     devices += apple()
+    if platform.system() == "Linux":
+        try:
+            screen = displays()
+        except Exception:
+            screen = set()
+        for d in devices:
+            d["display"] = d.get("slot") in screen
     with _lock:
         _cache.update(at=time.time(), devices=devices)
     return [dict(c) for c in devices]

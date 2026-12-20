@@ -30,6 +30,7 @@ import os
 import pathlib
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
@@ -378,15 +379,23 @@ APP_JOBS = {
 
 
 def device_for(job: str, configured: str, index: int = 0, *, data: dict | None = None,
-               cards: list[dict] | None = None) -> tuple[str, int, str]:
+               cards: list[dict] | None = None,
+               ram: Callable[[], int | None] | None = None) -> tuple[str, int, str]:
     """(device, CUDA ordinal, why) for one of APP_JOBS, on THIS computer.
 
     - "Ollama decides": the job's own config.yaml, exactly as before.
     - "Keep off the GPUs": the processor.
     - Automatic: a job configured for the processor stays there (whisper
-      runs int8 on it on purpose); one configured for a card gets the
-      allowed NVIDIA card with the most room — never one switched off, and
-      the processor when none is left.
+      runs int8 on it on purpose). One configured for a card goes, in order
+      (Gil, 2026-12-20: "only use what the dp is connected to ... otherwise
+      cpu is preferred, otherwise gpu"):
+        1. the card the screen is plugged into, when it can run the job and
+           has room;
+        2. the processor, when the computer's RAM has room for it;
+        3. another allowed card with room, the roomiest;
+        4. the processor anyway.
+      Never a card switched off. A screen on a card these libraries can't
+      drive (an AMD or Intel GPU, the processor's own graphics) is step 2.
     - Manual: the device the person chose for the job's row; "auto" as above.
 
     These libraries speak CUDA only, so only NVIDIA cards can be chosen. The
@@ -416,8 +425,18 @@ def device_for(job: str, configured: str, index: int = 0, *, data: dict | None =
             return "cpu", 0, "set to the processor"
         roomy = sorted((c for c in cuda if (c.get("free_mib") or 0) >= need),
                        key=lambda c: c.get("free_mib") or 0, reverse=True)
+        screen = next((c for c in roomy if c.get("display")), None)
+        if screen:
+            return "cuda", int(screen["index"]), f"{screen['name']} is the card your screen is on"
+        if ram is None:
+            from assistant.gpu import cards as _cards
+            ram = _cards.ram_available_mib
+        free = ram()
+        if free is None or free >= need:
+            return "cpu", 0, "the processor, before a card the screen isn't on"
         if roomy:
-            return "cuda", int(roomy[0]["index"]), f"{roomy[0]['name']} has the most room"
+            return "cuda", int(roomy[0]["index"]), \
+                f"{roomy[0]['name']}: the processor's memory is too full"
         return "cpu", 0, "no card you allow has room"
     except Exception:
         logger.warning("GPU placement failed for %s; using its own setting", job, exc_info=True)

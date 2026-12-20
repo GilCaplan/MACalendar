@@ -575,32 +575,87 @@ def test_credit_is_the_held_models_files_and_only_for_the_apps_own_servers():
 #    settings should apply everywhere"): Whisper, photos, NMT, LLMSeg
 
 def _dev(job="app:whisper", configured="cuda", index=1, *, mode="auto", models=None, off=(),
-         cards_=(BIG, SMALL, IGPU)):
+         cards_=(BIG, SMALL, IGPU), screen=None, ram=64000):
+    """``screen``: the id of the card the screen is plugged into. ``ram``: MiB free."""
     data = {"mode": mode, "models": models or {}, "off": list(off)}
-    return placement.device_for(job, configured, index, data=data, cards=[dict(c) for c in cards_])
+    devs = [dict(c, display=c["id"] == screen) for c in cards_]
+    return placement.device_for(job, configured, index, data=data, cards=devs, ram=lambda: ram)
 
 
 def test_the_apps_own_gpu_users_follow_the_mode():
     assert _dev(mode="ollama")[:2] == ("cuda", 1)                     # its own setting, as before
     assert _dev(mode="ollama", configured="cpu")[:2] == ("cpu", 0)
     assert _dev(mode="cpu")[:2] == ("cpu", 0)                         # kept off the GPUs
-    assert _dev()[:2] == ("cuda", 0)                                  # auto: the roomiest card
     assert _dev(configured="cpu")[:2] == ("cpu", 0)                   # auto keeps a processor job there
 
 
+# Automatic, for the app's own jobs (Gil, 2026-12-20): the card the screen is
+# on, else the processor, else another card.
+
+def test_auto_puts_a_job_on_the_card_the_screen_is_on_even_the_smaller_one():
+    got = _dev(screen=SMALL["id"])
+    assert got[:2] == ("cuda", 1) and "screen" in got[2]
+
+
+def test_auto_prefers_the_processor_to_a_card_the_screen_is_not_on():
+    assert _dev()[:2] == ("cpu", 0)                                   # no screen card known
+    assert _dev(screen=IGPU["id"])[:2] == ("cpu", 0)                  # the screen is on the iGPU
+
+
+def test_a_full_screen_card_sends_the_job_to_the_processor():
+    full = dict(SMALL, free_mib=200)
+    assert _dev(screen=SMALL["id"], cards_=(BIG, full, IGPU))[:2] == ("cpu", 0)
+
+
+def test_another_card_only_when_the_processors_memory_is_too_full():
+    got = _dev(ram=300)
+    assert got[:2] == ("cuda", 0) and "memory" in got[2]              # the roomiest other card
+    assert _dev(ram=None)[:2] == ("cpu", 0)                           # RAM unknown: the processor
+
+
 def test_a_switched_off_card_is_never_given_to_the_apps_own_gpu_users():
-    assert _dev(off=[BIG["id"]])[:2] == ("cuda", 1)
-    assert _dev(off=[BIG["id"], SMALL["id"]])[:2] == ("cpu", 0)
-    # its config.yaml card (index 1 = Card B) switched off: not used anyway
-    assert _dev(index=1, off=[SMALL["id"]])[:2] == ("cuda", 0)
+    assert _dev(screen=SMALL["id"], off=[SMALL["id"]])[:2] == ("cpu", 0)
+    assert _dev(ram=300, off=[BIG["id"]])[:2] == ("cuda", 1)
+    assert _dev(ram=300, off=[BIG["id"], SMALL["id"]])[:2] == ("cpu", 0)
 
 
 def test_manual_mode_puts_an_apps_gpu_user_where_it_was_chosen():
     assert _dev(mode="manual", models={"app:nmt": "GPU-bbbb"}, job="app:nmt")[:2] == ("cuda", 1)
     assert _dev(mode="manual", models={"app:nmt": "cpu"}, job="app:nmt")[:2] == ("cpu", 0)
     # a non-NVIDIA device is not CUDA: it falls back to automatic
-    got = _dev(mode="manual", models={"app:nmt": IGPU["id"]}, job="app:nmt")
+    got = _dev(mode="manual", models={"app:nmt": IGPU["id"]}, job="app:nmt", screen=BIG["id"])
     assert got[:2] == ("cuda", 0)
+
+
+def test_the_kernel_says_which_card_the_screen_is_plugged_into(tmp_path):
+    for card, slot, status in (("card1-DP-1", "0000:01:00.0", "disconnected"),
+                               ("card1-HDMI-A-1", "0000:01:00.0", "disconnected"),
+                               ("card2-DP-3", "0000:02:00.0", "connected"),
+                               ("card4-eDP-1", "0000:0a:00.0", "disconnected")):
+        # as the kernel lays it out: drm/card2-DP-3 -> devices/.../card2/card2-DP-3,
+        # and the PCI slot is card2's own device link, not the connector's
+        pci = tmp_path / "pci" / slot
+        pci.mkdir(parents=True, exist_ok=True)
+        owner = tmp_path / "devices" / card.split("-", 1)[0]
+        if not (owner / "device").exists():
+            owner.mkdir(parents=True, exist_ok=True)
+            (owner / "device").symlink_to(pci)
+        out = owner / card
+        out.mkdir()
+        (out / "status").write_text(status + "\n")
+        (tmp_path / "drm").mkdir(exist_ok=True)
+        (tmp_path / "drm" / card).symlink_to(out)
+    assert cards.displays(str(tmp_path / "drm")) == {"0000:02:00.0"}
+    assert cards.displays(str(tmp_path / "none")) == set()
+
+
+def test_nvidia_cards_carry_the_kernels_slot_to_match_the_screen():
+    line = "1, GPU-cccc, Card C, 16000, 100, 15900, 40, 20, 300, 0, 00000000:02:00.0"
+    (card,) = cards.parse(line)
+    assert card["slot"] == "0000:02:00.0" and "pci" not in card
+    # a reading without the bus id still parses
+    (old,) = cards.parse(line.rsplit(",", 1)[0])
+    assert old["uuid"] == "GPU-cccc" and "slot" not in old
 
 
 def test_cuda_numbers_cards_the_way_nvidia_smi_does(monkeypatch):
