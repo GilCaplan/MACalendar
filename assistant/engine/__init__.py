@@ -53,7 +53,6 @@ from assistant.engine import llm as _llm
 from assistant.engine import segmentation as _segment
 from assistant.engine.component import Component, Stage
 from assistant.engine.decompose_validate import stage as _decompose_validate
-from assistant.engine.decompose_validate import stage as _dv_objects
 from assistant.engine.fastrule import fast_track as _fast_track
 from assistant.engine.fastrule import stage as _fastrule
 from assistant.engine.ingest import repair as _transcript
@@ -421,7 +420,7 @@ class Engine(Component):
             else:
                 fast = cfg.engine.fast_track and _fast_track.fast_propose(state, cfg)
             if fast:
-                _dv_objects.run_objects(state, cfg)
+                _decompose_validate.run_objects(state, cfg)
                 # THE FAST TRACK HAS NO X2 OR X3, and the panel should say so
                 # rather than showing a gap. The rules read the whole command
                 # and produced objects in one move — that IS the fast track —
