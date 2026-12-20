@@ -44,13 +44,11 @@ from dataclasses import dataclass
 #: redirect: the code moved, the call sites here did not, and behaviour is
 #: unchanged. It goes away with the call sites in phase B (see
 #: `llmjudge/PLAN.md` §1.0 and `fastrule/PLAN.md` §3).
+#: `_GENERIC_TARGET_RE` is re-exported only for the test that proves this
+#: is a move, not a copy (test_engine_llmjudge).
 from assistant.engine.llmjudge.gatekeeper import (  # noqa: F401
     _GENERIC_TARGET_RE,
-    _INTERROGATIVE_RE,
-    _POLITE_IMPERATIVE_RE,
     Gatekeeper,
-    _names_something_real,
-    _which_store_holds,
 )
 
 #: `_parse_covers_the_compound` counts asks with the intent layer's joiner
