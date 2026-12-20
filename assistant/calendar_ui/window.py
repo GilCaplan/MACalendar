@@ -1414,98 +1414,104 @@ class CalendarWindow(QMainWindow):
                                         undo_dup, redo_dup)
                 self.refresh_calendar()
                 self.show_toast(f"Duplicated \"{event['title']}\"")
-            elif dialog.event_data:
-                ev_id = dialog.event_data.pop("id", None)
-                series_id = dialog.event_data.pop("series_id", None)
-                start = dialog.event_data.pop("series_start", None)
-                if start and series_id:
-                    # Where the series starts moved (2026-12-05). Applied first, on
-                    # its own; anything else changed on the form follows as usual.
-                    if not self._move_series_start(series_id, start):
-                        return
-                    if (self._db.get_event(ev_id) is None
-                            or self._event_content_fields(dialog.event_data)
-                            == self._event_content_fields(event)):
-                        return                   # nothing else changed, or this day went
-                    # a later start can re-root the series: carry on under its id now
-                    series_id = self._db.get_event(ev_id).get("series_id") or series_id
-
-                if ev_id and series_id and not start \
-                        and self._series_date_moved(event, dialog.event_data, ev_id, series_id):
-                    return
-
-                if ev_id:
-                    if series_id and repeat_rule_changed(event, dialog.event_data):
-                        # The cadence or the end date moved. That rule belongs
-                        # to every instance, so it goes to the whole series —
-                        # the dialog's hint says so before Save. Offering "only
-                        # this instance" here used to write a new end date onto
-                        # ONE row while the rest of the series carried on.
-                        try:
-                            self._db.update_series(series_id, ev_id, **dialog.event_data)
-                        except ValueError as e:
-                            self.show_toast(f"Series not changed: {e}")
-                            return
-                        self.refresh_calendar()
-                        n = len(self._db.get_series_events(series_id))
-                        self.show_toast(f"Updated series \"{dialog.event_data['title']}\" "
-                                        f"— {n} events")
-                    elif series_id:
-                        # Just this one, back to a date, forward to a date, or
-                        # all of it (DEVQA Q98).
-                        from assistant.calendar_ui import series_scope
-                        got = series_scope.ask(self, self._db, event, "Change")
-                        scope = got[0] if got else None
-
-                        if scope == "range":
-                            fields = series_scope.range_fields(dialog.event_data,
-                                                               self._db.RANGE_FIELDS)
-                            n = self._db.update_series_range(series_id, got[1], got[2], **fields)
-                            self.refresh_calendar()
-                            self.show_toast(f"Updated {n} events of \"{dialog.event_data['title']}\"")
-                        elif scope == "this":
-                            before = self._event_content_fields(event)
-                            after = dict(dialog.event_data)
-                            self._db.update_event(ev_id, **after)
-                            self._undo_manager.push(
-                                f'Update "{after["title"]}"',
-                                lambda: self._db.update_event(ev_id, **before),
-                                lambda: self._db.update_event(ev_id, **after),
-                            )
-                            self.refresh_calendar()
-                            self.show_toast(f"Updated this instance of \"{dialog.event_data['title']}\"")
-                        elif scope == "all":
-                            # Series-wide update isn't captured for undo either.
-                            self._db.update_series(series_id, ev_id, **dialog.event_data)
-                            self.refresh_calendar()
-                            self.show_toast(f"Updated series \"{dialog.event_data['title']}\"")
-                    else:
-                        before = self._event_content_fields(event)
-                        after = dict(dialog.event_data)
-                        promotes_to_series = bool(after.get("recurrence")) and not before.get("recurrence")
-                        self._db.update_event(ev_id, **after)
-                        # If recurrence was added to a previously non-recurring event,
-                        # promote it to a series root and generate future instances.
-                        if after.get("recurrence"):
-                            self._db.promote_to_series(ev_id)
-                        if promotes_to_series:
-                            # Reverting update_event alone wouldn't clean up the
-                            # series instances promote_to_series just generated —
-                            # same undo boundary as the series-wide branches above:
-                            # don't push a record that would silently under-undo.
-                            pass
-                        else:
-                            self._undo_manager.push(
-                                f'Update "{after["title"]}"',
-                                lambda: self._db.update_event(ev_id, **before),
-                                lambda: self._db.update_event(ev_id, **after),
-                            )
-                        self.refresh_calendar()
-                        self.show_toast(f"Updated \"{dialog.event_data['title']}\"")
+            elif dialog.event_data and not self._save_event_edit(event, dialog.event_data):
+                return
         # "Show in Tasks" saved the dialog like OK, then asked to go to its to-do.
         jump = getattr(dialog, "show_todo_after", None)
         if jump and dialog.result():
             self.show_todo(jump)
+
+    def _save_event_edit(self, event: dict, data: dict) -> bool:
+        """Write what the event dialog saved. False when it stopped early (a
+        series move it handled itself, or a refusal), so the caller skips the
+        "Show in Tasks" jump exactly as the inline code used to."""
+        ev_id = data.pop("id", None)
+        series_id = data.pop("series_id", None)
+        start = data.pop("series_start", None)
+        if start and series_id:
+            # Where the series starts moved (2026-12-05). Applied first, on
+            # its own; anything else changed on the form follows as usual.
+            if not self._move_series_start(series_id, start):
+                return False
+            if (self._db.get_event(ev_id) is None
+                    or self._event_content_fields(data)
+                    == self._event_content_fields(event)):
+                return False                   # nothing else changed, or this day went
+            # a later start can re-root the series: carry on under its id now
+            series_id = self._db.get_event(ev_id).get("series_id") or series_id
+
+        if ev_id and series_id and not start \
+                and self._series_date_moved(event, data, ev_id, series_id):
+            return False
+
+        if not ev_id:
+            return True
+        if series_id and repeat_rule_changed(event, data):
+            # The cadence or the end date moved. That rule belongs
+            # to every instance, so it goes to the whole series —
+            # the dialog's hint says so before Save. Offering "only
+            # this instance" here used to write a new end date onto
+            # ONE row while the rest of the series carried on.
+            try:
+                self._db.update_series(series_id, ev_id, **data)
+            except ValueError as e:
+                self.show_toast(f"Series not changed: {e}")
+                return False
+            self.refresh_calendar()
+            n = len(self._db.get_series_events(series_id))
+            self.show_toast(f"Updated series \"{data['title']}\" "
+                            f"— {n} events")
+        elif series_id:
+            # Just this one, back to a date, forward to a date, or
+            # all of it (DEVQA Q98).
+            from assistant.calendar_ui import series_scope
+            got = series_scope.ask(self, self._db, event, "Change")
+            scope = got[0] if got else None
+
+            if scope == "range":
+                fields = series_scope.range_fields(data,
+                                                   self._db.RANGE_FIELDS)
+                n = self._db.update_series_range(series_id, got[1], got[2], **fields)
+                self.refresh_calendar()
+                self.show_toast(f"Updated {n} events of \"{data['title']}\"")
+            elif scope == "this":
+                before = self._event_content_fields(event)
+                after = dict(data)
+                self._db.update_event(ev_id, **after)
+                self._undo_manager.push(
+                    f'Update "{after["title"]}"',
+                    lambda: self._db.update_event(ev_id, **before),
+                    lambda: self._db.update_event(ev_id, **after),
+                )
+                self.refresh_calendar()
+                self.show_toast(f"Updated this instance of \"{data['title']}\"")
+            elif scope == "all":
+                # Series-wide update isn't captured for undo either.
+                self._db.update_series(series_id, ev_id, **data)
+                self.refresh_calendar()
+                self.show_toast(f"Updated series \"{data['title']}\"")
+        else:
+            before = self._event_content_fields(event)
+            after = dict(data)
+            promotes_to_series = bool(after.get("recurrence")) and not before.get("recurrence")
+            self._db.update_event(ev_id, **after)
+            # If recurrence was added to a previously non-recurring event,
+            # promote it to a series root and generate future instances.
+            if after.get("recurrence"):
+                self._db.promote_to_series(ev_id)
+            # Reverting update_event alone wouldn't clean up the series
+            # instances promote_to_series just generated — same undo
+            # boundary as the series-wide branches: don't push a record
+            # that would silently under-undo.
+            if not promotes_to_series:
+                self._undo_manager.push(
+                    f'Update "{after["title"]}"',
+                    lambda: self._db.update_event(ev_id, **before),
+                    lambda: self._db.update_event(ev_id, **after),
+                )
+            self.refresh_calendar()
+            self.show_toast(f"Updated \"{data['title']}\"")
+        return True
 
     def show_todo(self, todo_id: int) -> None:
         """Go to the Tasks panel and bring this to-do into view (TASKS 70: one
