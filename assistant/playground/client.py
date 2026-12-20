@@ -41,7 +41,7 @@ DELETE_ROUTES = {
     "flashcard_set.delete": "/flashcards/sets", "jude_chat.delete": "/jude/chats",
     "timer_session.delete": "/timer_sessions", "counter_press.delete": "/counter_presses",
     "counter_payout.delete": "/counter_payouts", "tag.delete": "/tags",
-    "todo_list.delete": "/todos/lists",
+    "todo_list.delete": "/todos/lists", "ranker_recipe.delete": "/ranker/presets",
 }
 
 
@@ -431,6 +431,13 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PATCH", f"/ranker/history/{rid}", item_settings("ranker_searches", values)
     if action == "ranker.open" and rid:
         return "POST", f"/ranker/history/{rid}/open", {}
+    # a saved ranking is named by its own name
+    if action == "ranker_recipe.use" and rid:
+        return "POST", "/ranker/rank", {"preset": str(row_id)}
+    if action == "ranker.numbers":
+        return "PUT", "/ranker/numbers", item_settings("ranker_numbers", {"numbers": "", **values})
+    if action == "ranker.new":
+        return "POST", "/ranker/new", {}
     if action == "counter.cashout" and rid:
         return "POST", f"/counters/{rid}/cashout", {"cashed_at": datetime.datetime.now().astimezone().isoformat()}
     # The instant goes WITH the request, as the phone's queued writes send it:
@@ -548,6 +555,12 @@ def item_settings(source: str, values: dict) -> dict:
                 out[key] = datetime.date.fromisoformat(str(v).strip()).isoformat() if str(v).strip() else ""
             except ValueError:
                 raise ValueError(f"{label} is a date, YYYY-MM-DD.") from None
+        elif key == "numbers":                  # a picture's numbers: whole, as many as it held
+            got = v if isinstance(v, list) else str(v).replace(",", " ").split()
+            try:
+                out[key] = [int(str(n).strip().lstrip("#")) for n in got if str(n).strip()][:2000]
+            except ValueError:
+                raise ValueError(f"{label}: whole numbers, commas between.") from None
         elif kind == "list":
             names = v if isinstance(v, list) else str(v).split(",")
             out[key] = [" ".join(str(x).split())[:80] for x in names if str(x).strip()][:20]
