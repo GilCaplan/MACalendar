@@ -90,8 +90,8 @@ different prompts, all issued from `assistant/engine/`, never from the old
 | **Escalation re-parse** | `IntentParser.parse`, again | an action matched nothing (`TargetNotFound`) — e.g. "complete X" where X isn't a task (`engine/__init__.py::_recheck_not_found`) | yes |
 
 Two jobs this table used to list, `verify_fast_path_async` and
-`verify_actions_async`, are **dead** — `grep -rn` for either name outside
-`assistant/intent/parser.py` (where they are still defined) returns nothing.
+`verify_actions_async`, were dead (no caller outside
+`assistant/intent/parser.py`) and were deleted on 2026-12-20.
 The engine's judge (`llmjudge/`) replaced both with a deterministic,
 no-model-call check; see CLAUDE.md, "And LLMJudge makes no model call at all".
 

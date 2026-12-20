@@ -266,7 +266,7 @@ Returns a tag only when the palette has it, and nothing when unsure.
 | The class | `IntentParser` |
 | Full LLM parse from scratch | `IntentParser.parse` |
 | Partial handoff (fills gaps from the rules' analysis) | `IntentParser.parse_with_context` |
-| Background judge thread | `IntentParser.verify_fast_path_async` |
+| Placeholder-title naming (background, behind a fast commit) | `IntentParser.fix_title_async` |
 
 ## Context Memory — `assistant/intent/context.py`
 
