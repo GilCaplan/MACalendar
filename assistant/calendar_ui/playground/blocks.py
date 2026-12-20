@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from PyQt6.QtCore import QDate, QPoint, QRect, QSize, Qt, QTime
 from PyQt6.QtWidgets import (
@@ -102,14 +102,11 @@ class Ctx:
 
         def ask_in_set(a, v=None, r=None, **kw):
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
-        return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
-                   ask_any=self.ask_any or ask, ask_later=self.ask_later, reading_plan=self.reading_plan,
-                   reading_sections=self.reading_sections,
-                   library_search=self.library_search, library_browse=self.library_browse,
-                   search_face=self.search_face, search_job=self.search_job,
-                   photo_thumb=self.photo_thumb, face_crop=self.face_crop, photo_full=self.photo_full,
-                   act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
-                   if a.startswith("rows.") else act(a, v, r))
+        # every other door is carried over as is; `fields` is re-read for the set
+        return replace(self, ask=ask_in_set if ask else None, record_set=record_set,
+                       ask_any=self.ask_any or ask,
+                       act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
+                       if a.startswith("rows.") else act(a, v, r))
 
     @property
     def muted(self) -> str:
@@ -2731,10 +2728,6 @@ class ReadingPlanDialog(QDialog):
         f, t = first.currentData() or "", last.currentData() or ""
         span = "all of it" if not f and not t else f"{f or 'start'} to {t or 'end'}"
         top.setText(0, f"{n}. {d['work']}" + (f"   {d['he']}" if d.get("he") else "") + f"   ({span})")
-
-    def _relabel(self):
-        for i in range(self.parts.topLevelItemCount()):
-            self._label(self.parts.topLevelItem(i))
 
     def _current(self) -> int:
         it = self.parts.currentItem()
