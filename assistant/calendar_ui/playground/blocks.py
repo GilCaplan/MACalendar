@@ -159,6 +159,18 @@ def plain(text: str, *, wrap: bool = True) -> QLabel:
     return lab
 
 
+def info_button(name: str, tip: str, on_click: Callable[[], object], style: str = "") -> QToolButton:
+    """A small "i": `tip` on hover, `on_click` when pressed."""
+    b = QToolButton()
+    b.setObjectName(name)
+    b.setText("i")
+    b.setToolTip(tip)
+    if style:
+        b.setStyleSheet(style)
+    b.clicked.connect(lambda _=False: on_click())
+    return b
+
+
 class BlockView(QWidget):
     """A block's widget. `spec` is the block's description, `data` what the
     server resolved for it (`items` for a list, `value` for a stat)."""
@@ -674,12 +686,8 @@ class PhotoSources(BlockView):
         head.addWidget(total)
         head.addStretch(1)
         if self.data.get("info"):
-            i = QToolButton()
-            i.setText("i")
-            i.setObjectName("pg_photo_info")
-            i.setToolTip(str(self.data["info"]))
-            i.clicked.connect(lambda _=False: QMessageBox.information(self, "Photo Finder", str(self.data["info"])))
-            head.addWidget(i)
+            head.addWidget(info_button("pg_photo_info", str(self.data["info"]), lambda: QMessageBox.information(
+                self, "Photo Finder", str(self.data["info"]))))
         self.lay.addLayout(head)
         for src in self.data.get("sources") or []:
             row = QHBoxLayout()
@@ -2795,15 +2803,11 @@ class DayMarks(BlockView):
         top.setStyleSheet("font-weight: 600;")
         head.addWidget(top)
         head.addStretch(1)
-        info = QToolButton()
-        info.setObjectName("pg_marks_info")
-        info.setText("i")
-        info.setToolTip(str(self.data.get("info") or ""))
-        info.setStyleSheet("QToolButton { border: 1px solid gray; border-radius: 9px; min-width: 16px; "
-                           "max-width: 16px; min-height: 16px; max-height: 16px; font-weight: 700; }")
-        info.clicked.connect(lambda _=False: QMessageBox.information(self, "How this works",
-                                                                     str(self.data.get("info") or "")))
-        head.addWidget(info)
+        head.addWidget(info_button(
+            "pg_marks_info", str(self.data.get("info") or ""),
+            lambda: QMessageBox.information(self, "How this works", str(self.data.get("info") or "")),
+            "QToolButton { border: 1px solid gray; border-radius: 9px; min-width: 16px; "
+            "max-width: 16px; min-height: 16px; max-height: 16px; font-weight: 700; }"))
         self.lay.addLayout(head)
 
         self.grid_box = QWidget()
@@ -3214,12 +3218,8 @@ class Cards(BlockView):
         actions = self.spec.get("actions") or []
         self._live: list[tuple[QLabel, str, dict]] = []
         if self.data.get("info"):                     # an "i" that says how these come about, plain text
-            info = QToolButton()
-            info.setText("i")
-            info.setObjectName("pg_cards_info")
-            info.setToolTip("How this works")
-            info.clicked.connect(lambda _=False: self._info(str(self.data["info"])))
-            self.lay.addWidget(info)
+            self.lay.addWidget(info_button("pg_cards_info", "How this works",
+                                           lambda: self._info(str(self.data["info"]))))
         clear = self.data.get("clear")
         if isinstance(clear, dict) and int(clear.get("count") or 0) > 0:
             n, act = int(clear["count"]), str(clear.get("action") or "")
@@ -3693,14 +3693,10 @@ class DetailDialog(QDialog):
         head.addWidget(count)
         head.addStretch(1)
         if got.get("info"):
-            i = QToolButton()
-            i.setObjectName("pg_steps_info")
-            i.setText("i")
-            i.setToolTip(str(got["info"]))
-            i.setStyleSheet(f"QToolButton {{ border: 1px solid {self.ctx.muted}; border-radius: 9px; "
-                            f"min-width: 16px; min-height: 16px; font-weight: 700; color: {self.ctx.muted}; }}")
-            i.clicked.connect(lambda _=False, t=str(got["info"]): self._say(t))
-            head.addWidget(i)
+            head.addWidget(info_button(
+                "pg_steps_info", str(got["info"]), lambda t=str(got["info"]): self._say(t),
+                f"QToolButton {{ border: 1px solid {self.ctx.muted}; border-radius: 9px; "
+                f"min-width: 16px; min-height: 16px; font-weight: 700; color: {self.ctx.muted}; }}"))
         grid.addLayout(head, 0, 0, 1, 4)
         flat = ("QToolButton { border: none; background: transparent; font-size: 16px; padding: 0 4px; }")
         for n, r in enumerate(rows, start=1):
@@ -4048,14 +4044,10 @@ class QueryTable(BlockView):
 
     def _info(self, title: str, text: str):
         """An i: its text as a tooltip, and in a box when clicked."""
-        b = QToolButton()
-        b.setObjectName("pg_q_info")
-        b.setText("i")
-        b.setToolTip(text)
-        b.setStyleSheet("QToolButton { border: 1px solid gray; border-radius: 8px; min-width: 14px; "
-                        "max-width: 14px; min-height: 14px; max-height: 14px; font-size: 10px; font-weight: 700; }")
-        b.clicked.connect(lambda _=False: QMessageBox.information(self, title, text))
-        return b
+        return info_button("pg_q_info", text, lambda: QMessageBox.information(self, title, text),
+                           "QToolButton { border: 1px solid gray; border-radius: 8px; min-width: 14px; "
+                           "max-width: 14px; min-height: 14px; max-height: 14px; font-size: 10px; "
+                           "font-weight: 700; }")
 
     def _chip_row(self, title: str, key: str, options: list[str], picked: str, all_label: str | None,
                   info: str = ""):
