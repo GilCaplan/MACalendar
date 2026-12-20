@@ -658,3 +658,18 @@ def test_the_phone_bar_names_the_step_running():
     assert "let steps: [TranslateStep]?" in api            # optional: an older saved answer still decodes
     assert 'steps?.first(where: { $0.state == "running" })' in api
     assert '"Translating – \\(job.stage)"' in view
+
+
+def test_the_phone_page_zooms_inside_its_box():
+    """Gil, 2026-12-20: enlarge the original or the translation on the phone
+    "without changing or affecting the rest of the tab". The page is a
+    UIScrollView zoom held to the fitted page's aspect ratio, so the box keeps
+    its size, and a new page or side starts at the whole page again."""
+    import pathlib
+    view = (pathlib.Path(__file__).resolve().parents[2]
+            / "MACalendar-iOS/MACalendar-iOS/Features/Translate/TranslateView.swift").read_text()
+    assert "ZoomablePage(image: image)" in view
+    assert ".aspectRatio(image.size, contentMode: .fit)" in view   # the box is the page, zoomed or not
+    assert "func viewForZooming(in scrollView: UIScrollView)" in view
+    assert "numberOfTapsRequired = 2" in view                      # double-tap in and back out
+    assert "scroll.setZoomScale(1, animated: false)" in view       # next page starts whole

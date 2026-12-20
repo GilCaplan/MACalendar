@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Translate. Declared in `Features/FeatureRegistry.swift`; the Mac side is
@@ -447,7 +448,11 @@ struct TranslateJobView: View {
                 .disabled(job.status != "done")
                 Group {
                     if let image {
-                        Image(uiImage: image).resizable().scaledToFit()
+                        ZoomablePage(image: image)
+                            .aspectRatio(image.size, contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel(side == "source" ? "Original page" : "Translated page")
+                            .accessibilityHint("Pinch or double-tap to zoom in")
                     } else if job.busy && side == "result" {
                         ProgressView(value: job.progress).frame(maxWidth: .infinity, minHeight: 200)
                     } else {
@@ -656,4 +661,84 @@ struct TranslateJobView: View {
         }
     }
 
+}
+
+/// A page you enlarge INSIDE its box: the box keeps the fitted page's size, so
+/// pinching never moves the rest of the screen. Pinch to zoom, drag to look
+/// around, double-tap a spot to zoom in on it or back out to the whole page.
+/// UIScrollView rather than a SwiftUI gesture: it zooms about the fingers and
+/// pans with momentum, and at the whole page it has nothing to scroll, so a
+/// drag still scrolls the list around it.
+struct ZoomablePage: UIViewRepresentable {
+    let image: UIImage
+    var maxScale: CGFloat = 6
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> PageScrollView {
+        let scroll = PageScrollView()
+        scroll.delegate = context.coordinator
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = maxScale
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.showsVerticalScrollIndicator = false
+        scroll.clipsToBounds = true
+        scroll.imageView.image = image
+        scroll.imageView.contentMode = .scaleAspectFit
+        let tap = UITapGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.doubleTap(_:)))
+        tap.numberOfTapsRequired = 2
+        scroll.addGestureRecognizer(tap)
+        return scroll
+    }
+
+    func updateUIView(_ scroll: PageScrollView, context: Context) {
+        if scroll.imageView.image !== image {     // another page or side: start whole
+            scroll.setZoomScale(1, animated: false)
+            scroll.imageView.image = image
+        }
+    }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            (scrollView as? PageScrollView)?.imageView
+        }
+
+        @objc func doubleTap(_ tap: UITapGestureRecognizer) {
+            guard let scroll = tap.view as? PageScrollView else { return }
+            if scroll.zoomScale > scroll.minimumZoomScale {
+                scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
+                return
+            }
+            let at = tap.location(in: scroll.imageView)
+            let scale = min(3, scroll.maximumZoomScale)
+            let size = CGSize(width: scroll.bounds.width / scale, height: scroll.bounds.height / scale)
+            scroll.zoom(to: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2,
+                                   width: size.width, height: size.height), animated: true)
+        }
+    }
+}
+
+/// The scroll view behind ZoomablePage: at the whole page the picture fills the
+/// box exactly; a new box size (rotation) starts whole again rather than
+/// keeping a zoom laid out for the old one.
+final class PageScrollView: UIScrollView {
+    let imageView = UIImageView()
+    private var laidOutFor: CGSize = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        addSubview(imageView)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != laidOutFor else { return }
+        laidOutFor = bounds.size
+        zoomScale = 1
+        imageView.frame = CGRect(origin: .zero, size: bounds.size)
+        contentSize = bounds.size
+    }
 }
