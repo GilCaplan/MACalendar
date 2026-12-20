@@ -312,7 +312,7 @@ class LabelModel:
         bar = self.ngram_bar()
         try:
             scores = []
-            for i, est in enumerate(self.pipeline.named_steps["clf"].estimators_):
+            for est in self.pipeline.named_steps["clf"].estimators_:
                 feats = self.pipeline.named_steps["feat"].transform([text])
                 scores.append(float(est.predict_proba(feats)[0][1]))
         except Exception:
