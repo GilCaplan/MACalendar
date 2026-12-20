@@ -25,6 +25,16 @@ def _err(msg: str, code: int = 400):
     return jsonify({"error": msg, "code": code}), code
 
 
+def _refused():
+    """The admin gate, then "only the PC": an error response, or None to go on."""
+    err = _admin_gate()
+    if err:
+        return err
+    if not auto_update.snapshot(head="", timer=lambda: {})["available"]:
+        return _err(ON_MAC, 409)
+    return None
+
+
 def _snapshot():
     snap = auto_update.snapshot()
     if not snap["available"]:
@@ -39,17 +49,18 @@ def register(app) -> None:
 
     @app.patch("/auto_update")
     def auto_update_change():
-        err = _admin_gate()
+        err = _refused()
         if err:
             return err
-        if not auto_update.snapshot(head="", timer=lambda: {})["available"]:
-            return _err(ON_MAC, 409)
         b = request.get_json(silent=True)
         b = b if isinstance(b, dict) else {}
         if "timer" in b:
             if not isinstance(b["timer"], bool):
                 return _err("timer is true or false")
-            auto_update.install() if b["timer"] else auto_update.uninstall()
+            if b["timer"]:
+                auto_update.install()
+            else:
+                auto_update.uninstall()
         if "paused" in b:
             device = b.get("device")
             if device not in (*auto_update.DEVICES, "all"):
@@ -61,11 +72,9 @@ def register(app) -> None:
 
     @app.post("/auto_update/run")
     def auto_update_run():
-        err = _admin_gate()
+        err = _refused()
         if err:
             return err
-        if not auto_update.snapshot(head="", timer=lambda: {})["available"]:
-            return _err(ON_MAC, 409)
         message = auto_update.run_now()
         snap = auto_update.snapshot()
         return jsonify({**snap, "message": message})
