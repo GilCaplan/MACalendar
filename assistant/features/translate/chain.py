@@ -168,9 +168,9 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
             trail[s]["prepared"] = markup.plain(asked[s])
         if letter[s][0]:
             trail[s]["letter"] = letter[s][0].strip()
-        said = told(letter[s][1]) if letter[s][1] else ""
-        if said:
-            trail[s]["told"] = said
+        meaning = told(letter[s][1]) if letter[s][1] else ""
+        if meaning:
+            trail[s]["told"] = meaning
 
     def ask(chunk: list[str], notes: list[str] | None = None) -> list[str]:
         send = [(s, letter[s][1]) for s in chunk if letter[s][1]]
