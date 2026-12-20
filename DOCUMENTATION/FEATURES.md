@@ -652,7 +652,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | layer | feature | in one line | mainly lives in |
 |---|---|---|---|
 | UI | [Other people's calendars sit behind yours](#other-peoples-calendars-sit-behind-yours) | link-feed and shared events draw muted under your own; their all-day items are chips in the strip | `feed_events.py`, `allday_pill.py`, `stack_layout.py` |
-| hybrid | [Go to what a command made](#go-to-what-a-command-made) | buttons at the bottom of the result card open the event or to-do the command wrote | `engine/__init__.py` (`go_to`), `thinking_panel.py`, `thinking_hud.py`, `window.show_item` |
+| hybrid | [Go to what a command made](#go-to-what-a-command-made) | buttons at the bottom of the result card open the event or to-do the command wrote | `engine/__init__.py` (`go_to`), `thinking_panel.py`, `thinking_hud.py`, `window.show_item`, iOS `ThinkingView.swift` |
 | backend | [An event that is also a to-do says why](#an-event-that-is-also-a-to-do-says-why) | the trace names both readings and the reason; the reply carries `linked` | `engine/__init__.py` (`_note_linked_todo`) |
 | backend | [Paste any share link](#paste-any-share-link) | "Add link" takes an embed link, iframe code, calendar id or iCal address | `calendar_sync/ics_subscription.py` |
 | hybrid | [Tab playground](#tab-playground-tabs-made-from-a-description) | tabs made from a description over shared blocks; the user's are data, not code | `assistant/playground/`, `calendar_ui/playground/`, `Features/Playground/` |
@@ -3569,16 +3569,22 @@ Tests: `test_feed_edits.py`.
 **What.** At the bottom of the result card, one button per row the command
 wrote: "Go to event · Tue 15 Dec" for one, a labelled button each for up to
 three, the rest under "N more…". A click opens the event on its day (Day view)
-or the to-do in Tasks; a closed calendar is started first.
+or the to-do in Tasks; a closed calendar is started first (on a Mac its
+launcher app, on Linux the window itself). The iPhone's result card has the
+same buttons with the same words (2026-12-20): a tap closes the card and lands
+on the event's day, or the to-do in Tasks.
 
 **Where.** `engine/__init__.py` (`_go_to_rows` → `go_to` in the response),
 `thinking_panel.py` (`_ResultCard._add_go_to`), `thinking_hud.py`
-(`_on_open_item`), `single_instance.tell`, `main.py`, `window.show_item`.
+(`_on_open_item`, `_start_calendar`), `single_instance.tell`, `main.py`,
+`window.show_item`; the phone: `Models.swift` (`VoiceResponse.goTo`),
+`GoTo.swift`, `ThinkingView.swift` (`goToButtons`, `openRow`).
 
 **How.** `go_to` is read back from the calendar, so a deleted row gets no
 button; additive, `committed` is untouched. The HUD tells the calendar over
 its local socket (`{"do": "show_item", …}`). Tests: `test_linked_reasoning.py`,
-`test_result_card_go_to.py`, `test_show_item_message.py`.
+`test_result_card_go_to.py`, `test_show_item_message.py`,
+`test_go_to_everywhere.py` (the phone's fields and words, the Linux start).
 
 ### An event that is also a to-do says why
 

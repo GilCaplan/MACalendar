@@ -284,6 +284,26 @@ struct VoiceResponse: Codable {
     var offline: OfflineVerdict? = nil
     /// What the command wrote, as row references (the engine's `committed`).
     var committed: [CommittedRow]? = nil
+    /// Where each row it wrote now is, for the card's "go to" buttons: the
+    /// engine's `go_to` (`_go_to_rows`), read back from the calendar, rows a
+    /// delete removed left out. Absent from an older host and from replies
+    /// made on this phone.
+    var goTo: [GoToRow]? = nil
+
+    struct GoToRow: Codable, Equatable, Identifiable {
+        let kind: String            // "event" | "todo"
+        let id: Int
+        let title: String
+        let date: String            // yyyy-MM-dd; a to-do's due date, may be ""
+        var startTime: String? = nil
+        var key: String { "\(kind)-\(id)" }
+        var isTodo: Bool { kind == "todo" }
+
+        enum CodingKeys: String, CodingKey {
+            case kind, id, title, date
+            case startTime = "start_time"
+        }
+    }
 
     struct CommittedRow: Codable, Equatable {
         let kind: String
@@ -294,6 +314,7 @@ struct VoiceResponse: Codable {
     enum CodingKeys: String, CodingKey {
         case message, actions, refresh, parse, transcript, corrections, trace, brain, hint
         case offline, committed
+        case goTo = "go_to"
         case boundaries
         case verifyToken = "verify_token"
         case originalTranscript = "original_transcript"
