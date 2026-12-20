@@ -494,10 +494,6 @@ class Tile(QFrame):
         row.addWidget(self.num, 0, Qt.AlignmentFlag.AlignTop)
         row.addWidget(self.body, 1)
 
-    def set_number(self, s: str) -> None:
-        self.num.setText(s)
-        self.num.setVisible(bool(s))
-
     def set_state(self, state: str) -> None:
         self.setProperty("state", state)
         _repolish(self)

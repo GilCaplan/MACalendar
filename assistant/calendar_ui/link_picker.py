@@ -3,29 +3,13 @@
 Gil, 2026-09-25: *"add a linking feature between todo and events, they can be
 linked and the same thing"*. The link itself is `db.link_todo` (see "A to-do
 and an event linked as ONE THING" there); this is only the list you pick from,
-shared by the event dialog ("Link a to-do…") and a task's right-click menu
-("Link to an event…"). A filter box on top, because the event list spans two
-months and the task list can be long.
+used by the event dialog ("Link a to-do…"). A filter box on top, because the
+task list can be long.
 """
 from __future__ import annotations
 
-import datetime
-
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout
-
-#: The window of events offered: a week back (a to-do for something that just
-#: happened) to two months ahead.
-EVENTS_BACK, EVENTS_AHEAD = 7, 60
-
-
-def event_label(ev: dict) -> str:
-    try:
-        day = datetime.date.fromisoformat(ev.get("date") or "").strftime("%a %b %-d")
-    except ValueError:
-        day = ev.get("date") or ""
-    clock = (ev.get("start_time") or "")[:5]
-    return f"{ev.get('title') or 'Untitled'} — {day}{' ' + clock if clock else ''}"
 
 
 def todo_label(todo: dict) -> str:
@@ -81,13 +65,6 @@ class LinkPickerDialog(QDialog):
             return
         self.chosen_id = int(rid)
         self.accept()
-
-
-def event_rows(db, around: datetime.date | None = None) -> list[tuple[int, str]]:
-    today = datetime.date.today()
-    lo = min(around or today, today) - datetime.timedelta(days=EVENTS_BACK)
-    hi = max(around or today, today) + datetime.timedelta(days=EVENTS_AHEAD)
-    return [(int(e["id"]), event_label(e)) for e in db.get_events_between(lo, hi)]
 
 
 def todo_rows(db) -> list[tuple[int, str]]:
