@@ -75,7 +75,6 @@ def _identity(port: int) -> tuple:
     token is a bearer credential, so the file is created 0600.
     """
     import json
-    import os
     import pathlib as _pl
 
     import requests as _rq
@@ -106,6 +105,35 @@ def _identity(port: int) -> tuple:
     except Exception as e:
         logger.debug("device enrolment deferred: %s", e)
         return "", ""
+
+
+def _post_local(port: int, path: str, body: dict, key: str | None, *,
+                timeout: float, device_token: str = "") -> dict:
+    """POST JSON to this Mac's own API and return its answer.
+
+    Raises urllib.error.URLError / OSError / ValueError for the caller to
+    turn into its own message."""
+    import json as _json
+    import urllib.request
+
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=_json.dumps(body).encode(),
+        headers={"Content-Type": "application/json",
+                 # The token proves the id was ISSUED, not invented. Without
+                 # it the request still works — it is isolated rather than
+                 # refused — so an un-enrolled Mac degrades, never breaks.
+                 **({"X-Device-Token": device_token} if device_token else {})},
+        method="POST",
+    )
+    if key:
+        req.add_header("X-API-Key", key)
+    # WHO is speaking at the Mac: the API binds its user from this (Q65)
+    from assistant.users import local_session as _ls
+    for _k, _v in _ls.headers().items():
+        req.add_header(_k, _v)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return _json.loads(r.read().decode())
 
 
 class Pipeline:
@@ -577,9 +605,7 @@ class Pipeline:
 
         Returns True when at least one action executed.
         """
-        import json as _json
         import urllib.error
-        import urllib.request
 
         from assistant.trace import ERROR
 
@@ -644,30 +670,12 @@ class Pipeline:
                 magic_words.wait_end(_wait)
 
         if data is None:
-            req = urllib.request.Request(
-                f"http://127.0.0.1:{port}/voice/text",
-                data=_json.dumps(payload).encode(),
-                headers={"Content-Type": "application/json",
-                         # The token proves the id was ISSUED, not invented. Without
-                         # it the request still works — it is isolated rather than
-                         # refused — so an un-enrolled Mac degrades, never breaks.
-                         **({"X-Device-Token": _dev_token} if _dev_token else {})},
-                method="POST",
-            )
-            if key:
-                req.add_header("X-API-Key", key)
-            # WHO is speaking at the Mac: the API binds its user from this (Q65)
-            from assistant.users import local_session as _ls
-            for _k, _v in _ls.headers().items():
-                req.add_header(_k, _v)
-
             # The loading screen (TASKS 48): a command that runs long shows the
             # user's loader in the middle of the screen, as the phone does.
-            from assistant import magic_words
             _wait = magic_words.wait_begin()
             try:
-                with urllib.request.urlopen(req, timeout=180) as r:
-                    data = _json.loads(r.read().decode())
+                data = _post_local(port, "/voice/text", payload, key,
+                                   timeout=180, device_token=_dev_token)
             except (urllib.error.URLError, OSError, ValueError) as e:
                 # The launcher starts both processes, so this means the API died or
                 # never came up. Say so plainly rather than failing silently — the
@@ -878,9 +886,7 @@ class Pipeline:
         the GUI must not grow a second create path (the pipeline.py rule).
         To the server that READ the command: its confirm token is that
         server's own."""
-        import json as _json
         import urllib.error
-        import urllib.request
 
         if getattr(self, "_brain", None):
             from assistant import client_route
@@ -894,20 +900,9 @@ class Pipeline:
                 return {"ok": False, "accepted": accept, "created": [], "refresh": "",
                         "message": "I couldn't reach the main computer to do that."}
 
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/voice/confirm",
-            data=_json.dumps({"confirm_token": token, "accept": accept}).encode(),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        if key:
-            req.add_header("X-API-Key", key)
-        from assistant.users import local_session as _ls
-        for _k, _v in _ls.headers().items():
-            req.add_header(_k, _v)
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return _json.loads(r.read().decode())
+            return _post_local(port, "/voice/confirm",
+                               {"confirm_token": token, "accept": accept}, key, timeout=30)
         except (urllib.error.URLError, OSError, ValueError) as e:
             logger.error("Could not answer the confirmation: %s", e)
             return {"ok": False, "accepted": accept, "created": [], "refresh": "",
