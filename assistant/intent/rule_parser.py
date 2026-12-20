@@ -5,8 +5,9 @@ Falls back to (or augments) the LLM for complex/ambiguous inputs.
 
 Architecture
 ------------
-Pipeline calls RuleBasedParser.analyze(transcript, current_view) which runs 7
-phases and returns a RuleParseResult containing:
+The engine's FastRule (`engine/fastrule/build.py`, through
+`engine.llm.get_rule_parser()`) calls RuleBasedParser.analyze(transcript,
+current_view), which runs 7 phases and returns a RuleParseResult containing:
   - confidence (0.0–1.0)
   - intents (list of validated (action_name, BaseIntent) tuples)
   - missing_slots (required slots that could not be filled)
@@ -17,7 +18,8 @@ If confidence >= RULE_THRESHOLD and missing_slots == []:
 Else:
   → pass raw_slots to LLM as pre-analysis context (parse_with_context)
 
-Pipeline catches it and falls through to full LLM parse.
+When nothing routes at all, analyze() raises RuleParserSkip and the caller
+hands the words to the model instead.
 """
 
 from __future__ import annotations
@@ -4389,11 +4391,12 @@ class RuleBasedParser:
         )
 
     def parse(self, transcript: str, current_view: str = "month") -> list[tuple[str, BaseIntent]]:
-        """Public parse API compatible with the ParserProtocol.
+        """analyze(), reduced to its intents when they are safe to execute.
 
         Returns intents directly when confidence is high and slots are complete.
         Raises RuleParserSkip if confidence < RULE_THRESHOLD or missing_slots.
-        Pipeline should catch RuleParserSkip and fall through to LLM.
+        No production caller (the engine uses analyze()); tests and
+        scripts/test_pipeline.py drive it.
         """
         result = self.analyze(transcript, current_view)
         if result.confidence >= RULE_THRESHOLD and not result.missing_slots:
