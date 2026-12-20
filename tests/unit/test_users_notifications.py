@@ -53,15 +53,57 @@ def test_each_persons_day_panel_is_their_own(world):
     assert "shiur" not in _digest(c, tok["dana"])["body"]
 
 
-def test_shared_items_never_notify_even_with_the_old_opt_in_set(world):
-    """Gil, 2026-09-28: "notifications should only be the main user, not
-    include shared events" — the Q65 opt-in is gone, and a stale setting
-    left in users.json does nothing."""
+def _switches(monkeypatch, **on):
+    """The notification switches as config.yaml would set them."""
+    import assistant.config as config
+    from assistant.api import server
+    for mod in (server, config):                 # the routes' reader, and notify.annotate's
+        real = mod.load_config
+
+        def patched(*a, _real=real, **k):
+            cfg = _real(*a, **k)
+            cfg.notifications = cfg.notifications.model_copy(update=on)
+            return cfg
+        monkeypatch.setattr(mod, "load_config", patched)
+
+
+def test_shared_items_stay_off_the_day_panel_by_default(world):
+    """The day panel's shared section is OFF by default (Gil, 2026-12-20: the
+    lock screen is the default surface), and the old Q65 opt-in left in
+    users.json still does nothing."""
     c, u, tok = world
     registry.set_share(u["dana"], u["noa"], "view")
     registry.set_setting(u["noa"], "notify_shared", True)
-    body = _digest(c, tok["noa"])["body"]
-    assert "dentist" not in body and "noa's exam" in body
+    d = _digest(c, tok["noa"])
+    assert "dentist" not in d["body"] and "noa's exam" in d["body"]
+    assert d["shared"] == {"events": [], "tasks": []}
+
+
+def test_with_its_switch_on_the_day_panel_has_a_separate_shared_section(world, monkeypatch):
+    """Gil, 2026-12-20: "a separation between normal notifications of events
+    and to-dos, then the ones from the shared calendar should be separate"."""
+    c, u, tok = world
+    registry.set_share(u["dana"], u["noa"], "view")
+    _switches(monkeypatch, shared_day_panel=True)
+    d = _digest(c, tok["noa"])
+    own, _, shared = d["body"].partition("Shared\n")
+    assert "noa's exam" in own and "dentist" not in own
+    assert "dana's dentist · Dana" in shared
+    assert d["title"].endswith("1 shared")
+    assert [e["owner_name"] for e in d["shared"]["events"]] == ["Dana"]
+    assert all("dentist" not in e["title"] for e in d["events"])     # never mixed into her own rows
+
+
+def test_a_shared_event_reminds_only_with_its_switch_and_in_its_own_group(world, monkeypatch):
+    c, u, tok = world
+    registry.set_share(u["dana"], u["noa"], "view")
+    _switches(monkeypatch, shared_reminders=True, pre_event=True, default_lead_minutes=15)
+    rows = c.get(f"/events?date={TODAY.isoformat()}",
+                 headers={"X-Session-Token": tok["noa"]}).get_json()
+    shared = [r for r in rows if r.get("shared")]
+    assert shared and all(r["notify_suppressed_reason"] != "shared" and r["notify_group"] == "shared"
+                          for r in shared)
+    assert all("notify_group" not in r for r in rows if not r.get("shared"))
 
 
 def test_a_shared_event_carries_no_reminder_time(world):
@@ -77,8 +119,9 @@ def test_a_shared_event_carries_no_reminder_time(world):
     assert all(r["notify_suppressed_reason"] != "shared" for r in own)
 
 
-def test_the_admin_is_not_spammed_by_his_view_toggles(world):
+def test_the_admin_is_not_spammed_by_his_view_toggles(world, monkeypatch):
     c, u, tok = world
+    _switches(monkeypatch, shared_day_panel=True)                # even with shared on: a view is no share
     registry.set_admin_view(u["gil"], u["dana"], True)
     registry.set_admin_view(u["gil"], u["noa"], True)
     registry.set_setting(u["gil"], "notify_shared", True)       # even asking: a toggle is no share

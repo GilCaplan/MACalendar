@@ -177,9 +177,13 @@ private struct SmallView: View {
 
             Spacer(minLength: 6)
 
-            Text(Self.moreLabel(snapshot.remainingToday(at: date, excluding: item)))
+            let sharedLeft = snapshot.sharedToday(at: date).count
+            Text(Self.moreLabel(snapshot.remainingToday(at: date, excluding: item))
+                 + (sharedLeft > 0 ? " · \(sharedLeft) shared" : ""))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
@@ -202,10 +206,14 @@ private struct MediumView: View {
 
     var body: some View {
         let headline = snapshot.headline(at: date)
+        // What others share sits apart, below a label of its own (Gil,
+        // 2026-12-20), and takes the third row when there is one today.
+        let sharedNext = snapshot.sharedToday(at: date).first
+        let ownRows = sharedNext == nil ? 3 : 2
         // The one running (or next), then the ones after it — up to three rows.
         var rows: [WidgetSnapshot.Item] = []
         if let headline { rows.append(headline) }
-        for item in snapshot.upcoming(at: date) where rows.count < 3 {
+        for item in snapshot.upcoming(at: date) where rows.count < ownRows {
             if item.id != headline?.id { rows.append(item) }
         }
         let accent = Color(activityHex: snapshot.accentHex) ?? .orange
@@ -240,6 +248,14 @@ private struct MediumView: View {
                 }
                 Spacer(minLength: 0)
             }
+            if let sharedNext {
+                Text("SHARED")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+                EventRow(item: sharedNext, on: date, isNow: false)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -266,7 +282,10 @@ private struct EventRow: View {
                     .lineLimit(1)
                 HStack(spacing: 4) {
                     Text(timeText(for: item, on: date))
-                    if !item.location.isEmpty {
+                    if let owner = item.owner, !owner.isEmpty {
+                        Text("·")
+                        Text(owner).lineLimit(1)
+                    } else if !item.location.isEmpty {
                         Text("·")
                         Text(item.location).lineLimit(1)
                     }

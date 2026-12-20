@@ -356,6 +356,16 @@ class NotificationsConfig(BaseModel):
     # server in reach. This field is the shared truth; that key is its cache.
     agenda_card: bool = True
 
+    # SHARED CALENDARS, in their own group (Gil, 2026-12-20, amending DEVQA
+    # Q67's "never"): what people share with you notifies again, kept apart
+    # from your own, and WHERE is a switch per surface. The lock-screen card
+    # and the widget are on by default; the day panel and the reminders are
+    # off. Only people who share WITH you count — the admin's "show in my
+    # calendar" switches are a view, not a subscription.
+    shared_lock_screen: bool = True
+    shared_day_panel: bool = False
+    shared_reminders: bool = False
+
     # The PRE-EVENT reminders (a banner N minutes before something starts).
     # Off by default since the day panel replaced them — Gil asked for the
     # panel "and not when something is about to pop up". The machinery below

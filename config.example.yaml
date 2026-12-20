@@ -239,6 +239,10 @@ notifications:
   daily_digest: true           # THE DAY PANEL: one summary of today's events + tasks
   digest_time: "07:00"         # local, HH:MM - when the day panel arrives
   agenda_card: true            # iPhone lock-screen agenda card (Live Activity). Clearing it on the phone hides it until 6am
+  # What people SHARE with you, in its own group, per surface (2026-12-20):
+  shared_lock_screen: true     # iPhone lock-screen card + widget: a separate "Shared" page/line
+  shared_day_panel: false      # the day panel: a separate "Shared" section
+  shared_reminders: false      # reminders for shared events (pre_event must be on), grouped apart
   pre_event: false             # banners N min before something starts (replaced by the panel)
   default_lead_minutes: 0      # pre_event only. 0 = opt-in; N = N min before everything
   category_leads: {}           # pre_event only. e.g. {Work: 15, Errands: 0} - 0 MUTES that category

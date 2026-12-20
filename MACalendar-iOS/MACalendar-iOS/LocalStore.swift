@@ -570,6 +570,11 @@ class LocalStore: ObservableObject {
     /// 2026-09-28: "notifications should only be the main user").
     func ownEvents() -> [CalendarEvent] { events.filter { $0.shared != true } }
 
+    /// What people share with this person — shown on the lock-screen card and
+    /// the widget in a group of its OWN, when that switch is on (Gil,
+    /// 2026-12-20, amending the "never" above).
+    func sharedEvents() -> [CalendarEvent] { events.filter { $0.shared == true } }
+
     // MARK: Series made on this phone
     //
     // The Mac stores a series as one row per occurrence. A series made on a
@@ -758,7 +763,9 @@ class LocalStore: ObservableObject {
         let snapshot = WidgetSnapshot(
             generated: now,
             accentHex: accent,
-            items: Self.widgetItems(now: now, events: ownEvents(), accentHex: accent))
+            items: Self.widgetItems(now: now, events: ownEvents(), accentHex: accent),
+            shared: LiveActivityManager.sharedOnLockScreen
+                ? Self.widgetItems(now: now, events: sharedEvents(), accentHex: accent) : nil)
 
         // Write — and reload — only when the content actually moved. `sync()`
         // runs on every 30 s tick, and WidgetKit budgets timeline reloads:
@@ -767,7 +774,8 @@ class LocalStore: ObservableObject {
         // `LiveActivityManager.sameCard`.
         if let data = try? Data(contentsOf: url),
            let old = try? WidgetBridge.decoder().decode(WidgetSnapshot.self, from: data),
-           old.items == snapshot.items, old.accentHex == snapshot.accentHex {
+           old.items == snapshot.items, old.shared == snapshot.shared,
+           old.accentHex == snapshot.accentHex {
             return
         }
         guard let data = try? WidgetBridge.encoder().encode(snapshot),
@@ -806,7 +814,8 @@ class LocalStore: ObservableObject {
                 end: end,
                 timeLabel: e.displayTime,
                 location: e.location,
-                colorHex: e.color.isEmpty ? accentHex : e.color)
+                colorHex: e.color.isEmpty ? accentHex : e.color,
+                owner: e.shared == true ? e.ownerName : nil)
         }
         .sorted { $0.start < $1.start }
 

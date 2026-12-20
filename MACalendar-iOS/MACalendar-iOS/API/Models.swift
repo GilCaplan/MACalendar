@@ -724,6 +724,12 @@ struct NotificationsConfig: Codable, Equatable {
     /// `agendaCardEnabled` in UserDefaults, which is what
     /// `LiveActivityManager` reads (synchronously, offline, no server).
     var agendaCard: Bool
+    /// What people SHARE with you, in its own group, per surface (Gil,
+    /// 2026-12-20): the lock-screen card + widget (on by default), the day
+    /// panel and the reminders (off).
+    var sharedLockScreen: Bool
+    var sharedDayPanel: Bool
+    var sharedReminders: Bool
     var defaultLeadMinutes: Int
     /// Category name → lead minutes; 0 mutes the whole category.
     var categoryLeads: [String: Int]
@@ -737,6 +743,9 @@ struct NotificationsConfig: Codable, Equatable {
         case dailyDigest        = "daily_digest"
         case digestTime         = "digest_time"
         case agendaCard         = "agenda_card"
+        case sharedLockScreen   = "shared_lock_screen"
+        case sharedDayPanel     = "shared_day_panel"
+        case sharedReminders    = "shared_reminders"
         case defaultLeadMinutes = "default_lead_minutes"
         case categoryLeads      = "category_leads"
         case respectObservance  = "respect_observance"
@@ -751,6 +760,9 @@ struct NotificationsConfig: Codable, Equatable {
         dailyDigest        = try c.decodeIfPresent(Bool.self, forKey: .dailyDigest) ?? true
         digestTime         = try c.decodeIfPresent(String.self, forKey: .digestTime) ?? "07:00"
         agendaCard         = try c.decodeIfPresent(Bool.self, forKey: .agendaCard) ?? true
+        sharedLockScreen   = try c.decodeIfPresent(Bool.self, forKey: .sharedLockScreen) ?? true
+        sharedDayPanel     = try c.decodeIfPresent(Bool.self, forKey: .sharedDayPanel) ?? false
+        sharedReminders    = try c.decodeIfPresent(Bool.self, forKey: .sharedReminders) ?? false
         defaultLeadMinutes = try c.decodeIfPresent(Int.self,  forKey: .defaultLeadMinutes) ?? 0
         categoryLeads      = try c.decodeIfPresent([String: Int].self, forKey: .categoryLeads) ?? [:]
         respectObservance  = try c.decodeIfPresent(Bool.self, forKey: .respectObservance) ?? true

@@ -145,18 +145,39 @@ def notify_verdict(event: dict, cfg) -> tuple[str | None, str | None]:
     return fire.isoformat(timespec="minutes"), None
 
 
+def _shared_owners(cfg, surface: str) -> set:
+    """Who shares with the bound person AND notifies them on `surface`."""
+    try:
+        from assistant import users
+        from assistant.users import sharing
+        viewer = users.current()
+        if viewer is None:
+            return set()
+        return set(sharing.notify_owners(viewer, surface, cfg)) - {viewer}
+    except Exception:                                  # noqa: BLE001 - no users: nobody shares
+        logger.debug("no shared owners for %s", surface, exc_info=True)
+        return set()
+
+
 def annotate(rows: list[dict], cfg=None) -> list[dict]:
     """Add reminder_minutes/notify_at/notify_suppressed_reason to event
     payloads — the serialization hook GET /events* runs every row through."""
     if cfg is None:
         from assistant.config import load_config
         cfg = load_config().notifications
+    subscribed = None
     for r in rows:
         if r.get("shared"):
-            # someone else's event: shown, never notified (Gil, 2026-09-28)
-            r["notify_at"], r["notify_suppressed_reason"] = None, "shared"
-            r.setdefault("reminder_minutes", None)
-            continue
+            # Someone else's event: a reminder only when `shared_reminders` is
+            # on AND they share with this person (an admin's view switch is no
+            # subscription), and then in its own group (Gil, 2026-12-20).
+            if subscribed is None:
+                subscribed = _shared_owners(cfg, "reminders")
+            if r.get("owner_id") not in subscribed:
+                r["notify_at"], r["notify_suppressed_reason"] = None, "shared"
+                r.setdefault("reminder_minutes", None)
+                continue
+            r["notify_group"] = "shared"
         at, why = notify_verdict(r, cfg)
         r["notify_at"] = at
         r["notify_suppressed_reason"] = why
@@ -252,11 +273,14 @@ def digest_lines(events: list[dict], todos: list[dict]) -> tuple[list[str], list
     return ev, td
 
 
-def build_digest(day: datetime.date, cfg, db=None) -> dict:
+def build_digest(day: datetime.date, cfg, db=None, shared=None) -> dict:
     """The whole day panel: when it fires, what it says, and the rows behind it.
 
     `db` is injectable so a caller inside the API can pass the one it already
-    holds — and so tests never reach for the real calendar.
+    holds — and so tests never reach for the real calendar. `shared` is
+    (events, to-dos) from people who share with this person
+    (`sharing.digest_shared`): a SEPARATE section after the person's own day,
+    with its own count in the title (Gil, 2026-12-20). None or empty: no section.
     """
     if db is None:
         from assistant.db import get_db
@@ -280,12 +304,16 @@ def build_digest(day: datetime.date, cfg, db=None) -> dict:
         oc_lines = reminder_lines(day)
     except Exception:
         oc_lines = []
+    sh_events, sh_todos = shared or ([], [])
+    sh_ev, sh_td = digest_lines([dict(e, shared=True) for e in sh_events],
+                                [dict(t, shared=True) for t in sh_todos])
+    sh_lines = sh_ev + sh_td
     heading = day.strftime("%A %-d %B")
 
     # The COUNT belongs in the title, where a notification shows it without
     # being opened; the detail belongs in the body. "Nothing on" is a real
     # answer and reads better than an empty panel.
-    if ev_lines or td_lines or oc_lines:
+    if ev_lines or td_lines or oc_lines or sh_lines:
         parts = []
         if ev_lines:
             parts.append(f"{len(ev_lines)} event" + ("s" if len(ev_lines) != 1 else ""))
@@ -293,11 +321,15 @@ def build_digest(day: datetime.date, cfg, db=None) -> dict:
             parts.append(f"{len(td_lines)} task" + ("s" if len(td_lines) != 1 else ""))
         if oc_lines:
             parts.append(f"{len(oc_lines)} occasion" + ("s" if len(oc_lines) != 1 else ""))
+        if sh_lines:
+            parts.append(f"{len(sh_lines)} shared")
         title = f"{heading} — " + " · ".join(parts)
     else:
         title = f"{heading} — nothing on"
 
     sections = [x for x in (ev_lines, td_lines, oc_lines) if x]
+    if sh_lines:
+        sections.append(["Shared"] + sh_lines)
     body = "\n—\n".join("\n".join(x) for x in sections)
 
     return {
@@ -317,4 +349,13 @@ def build_digest(day: datetime.date, cfg, db=None) -> dict:
                    "list_name": t.get("list_name"),
                    "tags": t.get("tags")} for t in todos],
         "occasions": oc_lines,
+        # Whose, kept apart from the person's own rows above (Gil, 2026-12-20).
+        "shared": {
+            "events": [{"id": e.get("id"), "title": e.get("title"),
+                        "start_time": e.get("start_time"), "end_time": e.get("end_time"),
+                        "owner_name": e.get("owner_name"), "owner_color": e.get("owner_color")}
+                       for e in sorted(sh_events, key=lambda e: (e.get("start_time") or _ALL_DAY))],
+            "tasks": [{"id": t.get("id"), "title": t.get("title"),
+                       "owner_name": t.get("owner_name")} for t in sh_todos],
+        },
     }

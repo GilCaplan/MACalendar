@@ -548,6 +548,14 @@
   3. *"Notifications should only be the main user, not include shared
      events"* — **never**, on any surface (day panel, reminders, lock screen,
      widget). Replaces Q65's opt-in "include what others share with me".
+     **AMENDED 2026-12-20** (Gil: *"there should be a separation between
+     normal notifications of events and to-dos, then the ones from the
+     shared calendar should be separate"*; chose "show shared, separately"
+     and "configurable in settings, lock screen widget as default"): shared
+     items are SHOWN, always in their OWN section apart from yours, and each
+     surface is its own switch (`notifications.shared_lock_screen` on,
+     `shared_day_panel` off, `shared_reminders` off). Only calendars shared
+     WITH you count; the admin's view toggles still add nothing.
   4. **The admin's "show in my calendar" switch is the one control over
      whose calendars fill his views** — it covers people sharing with him
      too (untouched: on if they share, off otherwise; touched: his choice

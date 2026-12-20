@@ -3637,10 +3637,13 @@ lives in the **Account tab** (last; hideable in Settings › Tabs like any other
 policy, signed-in devices, his own account); for anyone else a minimal page
 — password, sharing, display settings, sign out. On the phone each person on
 the dashboard opens a page with every control visible (what the admin sees
-of them, what he shares with them, password, sign-out, disable). Notifications are each person's own; shared items join only if
-the admin's view toggles never add to his notifications. **Notifications are
-only ever your own** (Q67): shared events and to-dos never reach the day
-panel, a reminder, the lock screen or the widget. A shared event keeps its own
+of them, what he shares with them, password, sign-out, disable). **Shared calendars notify SEPARATELY** (Q67, amended 2026-12-20): what
+someone shares with you appears in its own "Shared" section, apart from your
+events and to-dos, one switch per surface (Settings › Notifications on the
+Mac and phone) — the lock screen card and widgets on by default (a "Shared"
+page on the card, a "SHARED" row and "N shared" on the widgets), the day
+panel's digest and per-event reminders ("title · Owner") off. The admin's
+view toggles never add to his notifications. A shared event keeps its own
 category colour, with the owner's colour as its left edge; overlapping events
 stack as a binder whose buried cards step right far enough to read, your own
 on top. Shared to-dos are mixed in with a Whose filter (Everyone · Mine · each
