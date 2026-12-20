@@ -564,9 +564,17 @@ name, number, colour and partners, Up / Down to reorder (`POST /courses/<id>/mov
 its assignments, done ones too, as a detail list whose rows tick, go to the
 calendar, change or delete, and Clear done after a question that states the
 count; an assignment's title and due date edited, its due date coloured by how
-soon it is, and put on the calendar once, `POST /assignments/<id>/event`), then a first, read-only
+soon it is, and put on the calendar once, `POST /assignments/<id>/event`), then
 Workout (`workout.json`: this week's planned sessions, the latest logged
-workouts with their length and sets done, a count, the saved routines), then
+workouts with their length, sets done and notes (notes edited:
+`PATCH /workout/sessions/<id>`; its sets in order as a detail list, skipped
+ones said), a count, the routines the assistant drafted (Approve:
+`PATCH /workout/templates/<id>/approve`, or discarded after a Yes), the saved
+routines, and Stats: the last 7 days, the last 30 and all time (workouts,
+sets, volume, training time) and each exercise's best and most recent set,
+computed once in `features/workout/stats.py`; logging a workout live, the
+routine builder, editing logged sets, the exercise catalogue and the phone's
+Mac-free Workout stay on the hand-built screens), then
 Teach (`teach.json`: the labelling game as a `pick_queue`, one title at a time
 from the queue `/labels/next` builds, the categories as buttons, the guess
 after the title, Skip, a bar through the batch, how many were taught in all and

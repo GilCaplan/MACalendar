@@ -3120,7 +3120,8 @@ ACTION_TEXT = {"counter.add": "+1", "counter.subtract": "-1", "plan.unapply": "R
                "assignment.to_event": "To calendar", "timer_session.split": "Split",
                "todo.unlink": "Unlink", "todo.up": "Up", "todo.down": "Down", "todo.today": "Do it today",
                "todo_list.up": "Move left", "todo_list.down": "Move right",
-               "todo.link": "Link", "tag_suggestion.accept": "Yes", "tag_suggestion.reject": "No", "tag_suggestion.hide": "Hide"}
+               "todo.link": "Link", "tag_suggestion.accept": "Yes", "tag_suggestion.reject": "No", "tag_suggestion.hide": "Hide",
+               "workout_template.approve": "Approve"}
 #: how devices hold a task's files (todo.attachment_copies), said under its Files list
 COPIES_TEXT = {"every_device": "Every device keeps a copy of these files, so they open offline.",
                "on_demand": "Each file is fetched from the hub when it is opened."}

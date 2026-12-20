@@ -38,6 +38,7 @@ from pydantic import ValidationError
 from assistant.db import get_db
 from assistant.db.playground import set_key
 from assistant.features.tasks import attachments
+from assistant.features.workout import stats as workout_stats
 from assistant.playground.spec import (
     ACTION_HELP,
     ADD_INPUTS,
@@ -316,13 +317,24 @@ def _workout(db, source: str, limit: int) -> list[dict]:
         items = db.get_workout_plan_items(start_date=today.isoformat(),
                                           end_date=(today + datetime.timedelta(days=6)).isoformat())
         return [_item({**i, "done": "Done" if i.get("session_id") else ""}, source) for i in items[:limit]]
-    if source == "workout_templates":
+    if source in ("workout_templates", "workout_drafts"):
         out = []
-        for t in db.get_workout_templates()[:limit]:
+        got = (db.get_workout_templates() if source == "workout_templates"
+               else [t for t in db.get_workout_templates(include_drafts=True) if t.get("status") == "draft"])
+        for t in got[:limit]:
             blocks = t.get("blocks") or []
             sets = sum(len(b.get(k) or []) for b in blocks for k in ("sets", "sets_a", "sets_b"))
             out.append(_item({**t, "title": t.get("name"), "exercises": len(blocks), "sets": sets}, source))
         return out
+    if source == "workout_totals":
+        return [_item({"id": key, "title": label, **workout_stats.totals(db.get_workout_sessions(
+            start_date=(datetime.date.today() - datetime.timedelta(days=days)).isoformat() if days else None))},
+            source) for key, label, days in workout_stats.PERIODS]
+    if source == "workout_records":
+        exercises = {e["id"]: e["name"] for e in db.get_workout_exercises()}
+        return [_item({"id": ex, "title": exercises.get(ex, "Exercise"), **r}, source)
+                for ex, r in sorted(workout_stats.records(db.get_workout_sessions()).items(),
+                                    key=lambda kv: exercises.get(kv[0], "").lower())][:limit]
     return [_item({**s, "title": names.get(s.get("template_id")) or "Workout",
                    "day": str(s.get("started_at") or "")[:10],
                    "minutes": _minutes(s.get("started_at"), s.get("ended_at")),
@@ -689,6 +701,13 @@ def _detail(db, source: str, item_id, name: str) -> dict:
                  "start": str(e.get("start_time") or ""),
                  "linked": "Linked" if e["id"] == todo.get("linked_event_id") else ""} for e in events]
         return {"label": label, "rows": rows[:500], "currency": "", **_row_meta(source, name),
+                "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
+    if source == "workout_sessions":       # its sets, in the order they were done
+        exercises = {e["id"]: e["name"] for e in db.get_workout_exercises()}
+        logs = (db.get_workout_session(str(item_id)) or {}).get("set_logs") or []
+        rows = [{"id": x.get("id") or str(i), "exercise": exercises.get(x.get("exercise_id"), "Exercise"),
+                 "set": int(x.get("set_index") or 0) + 1, "did": workout_stats.said(x)} for i, x in enumerate(logs)]
+        return {"label": label, "rows": rows[:500], "currency": "",
                 "keys": [{"key": k, "kind": kind, "label": lab} for k, (kind, lab) in keys.items()]}
     if source == "timers":
         sessions = db.get_timer_sessions(item_id)

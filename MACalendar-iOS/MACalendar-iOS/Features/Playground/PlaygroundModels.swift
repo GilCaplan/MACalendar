@@ -422,6 +422,10 @@ enum PlayAction {
             guard !label.isEmpty else { return nil }
             return ("POST", "/devices/\(r)/rename", ["label": label])
         case "device.revoke" where !r.isEmpty: return ("POST", "/devices/\(r)/revoke", [:])
+        case "workout_template.approve" where !r.isEmpty: return ("PATCH", "/workout/templates/\(r)/approve", [:])
+        case "workout_session.update" where !r.isEmpty:
+            guard let body = PlayItemSettings.check(values) else { return nil }
+            return ("PATCH", "/workout/sessions/\(r)", body)
         case "ranker.update" where !r.isEmpty:
             guard let body = PlayItemSettings.check(values) else { return nil }
             return ("PATCH", "/ranker/history/\(r)", body)
