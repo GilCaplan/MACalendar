@@ -78,7 +78,6 @@ from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.features.ranker import ocr, store, table
 from assistant.features.ranker import rank as ranking
 
-TABLE_EXT = (".html", ".htm", ".csv", ".tsv", ".txt", ".json")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 FILE_FILTER = ("Tables and pictures (*.html *.htm *.csv *.tsv *.txt *.json "
                "*.png *.jpg *.jpeg *.heic *.webp *.gif);;"
