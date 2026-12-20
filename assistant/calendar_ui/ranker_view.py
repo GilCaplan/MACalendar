@@ -46,7 +46,6 @@ import io
 import os
 import re
 import threading
-from collections.abc import Callable
 
 from PyQt6.QtCore import QBuffer, QIODevice, QObject, QPoint, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QGuiApplication, QKeySequence, QShortcut
@@ -58,7 +57,6 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
-    QLabel,
     QLineEdit,
     QMenu,
     QPlainTextEdit,
@@ -75,6 +73,10 @@ from PyQt6.QtWidgets import (
 
 from assistant.calendar_ui import styles as _styles
 from assistant.calendar_ui.feature_panel import FeaturePanel
+from assistant.calendar_ui.widget_kit import button as _button
+from assistant.calendar_ui.widget_kit import clear as _clear
+from assistant.calendar_ui.widget_kit import label as _label
+from assistant.calendar_ui.widget_kit import repolish as _repolish
 from assistant.features.ranker import ocr, store, table
 from assistant.features.ranker import rank as ranking
 
@@ -196,42 +198,6 @@ QTableWidget#rk_result QScrollBar::sub-line:horizontal {{ width: 0; }}
 QTableWidget#rk_result QHeaderView::section {{ background: {p['surface']}; color: {p['muted']};
     border: none; border-bottom: 1px solid {p['border']}; padding: 4px 16px 4px 6px; font-weight: 600; }}
 """
-
-
-def _repolish(w: QWidget) -> None:
-    w.style().unpolish(w)
-    w.style().polish(w)
-    w.update()
-
-
-def _clear(layout) -> None:
-    while layout.count():
-        it = layout.takeAt(0)
-        w = it.widget()
-        if w is not None:
-            w.hide()
-            w.setParent(None)
-            w.deleteLater()
-        elif it.layout() is not None:
-            _clear(it.layout())
-
-
-def _label(text: str = "", name: str = "", *, wrap: bool = True) -> QLabel:
-    lab = QLabel(text)
-    if name:
-        lab.setObjectName(name)
-    lab.setWordWrap(wrap)
-    return lab
-
-
-def _button(text: str, name: str = "", cb: Callable | None = None) -> QPushButton:
-    b = QPushButton(text)
-    if name:
-        b.setObjectName(name)
-    if cb is not None:
-        b.clicked.connect(lambda _=False: cb())
-    b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    return b
 
 
 def _box(name: str = "rk_box") -> tuple[QFrame, QVBoxLayout]:
