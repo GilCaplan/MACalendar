@@ -262,6 +262,3 @@ class EngineState:
                  after="" if after is None else str(after), note=note)
         self.fixes.append(fx)
         return fx
-
-    def next_item_id(self) -> str:
-        return f"item_{len(self.items) + 1}"

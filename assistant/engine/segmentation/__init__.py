@@ -103,8 +103,6 @@ def _segment_items(text: str):
 #:   envelope     separate utterances the ingest queue joined ("a")and("b")
 #:   same_span    cut from one span: an enumeration ("the dog at 9 and 2:30")
 #:   adjacent     nothing between them at all
-_SEQUENCE_WORDS = re.compile(
-    r"\b(?:followed\s+by|then|after\s+that|afterwards|after\s+which|next)\b", re.I)
 _SENTENCE_MARK = re.compile(r"[.;!?]")
 _LIST_WORDS = re.compile(r"\band\b|,|\balso\b|\bplus\b|\bas\s+well\s+as\b", re.I)
 
