@@ -18,3 +18,13 @@ class STTProvider(ABC):
             Transcript string. Empty string if nothing was recognised.
         """
         ...
+
+
+def vocab_prompt() -> str | None:
+    """The personal vocabulary as a Whisper prompt bias (names, non-English
+    words), or None. Vocabulary must never break transcription."""
+    try:
+        from assistant.stt.vocab import get_vocab
+        return get_vocab().whisper_prompt()
+    except Exception:
+        return None
