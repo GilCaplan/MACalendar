@@ -1843,7 +1843,9 @@ window's old settings move there once) or saved from the phone with "Make this m
 every screen and every new document start from them. The phone's tab is its own,
 simpler design: one line sums up the choices and opens them on a tap; a finished
 translation shows its page, Share, Try again when it failed, and its sentences folded
-under a count. Projects, pages and abbreviations stay on the PC.
+under a count. The page zooms inside its own box (2026-12-20): pinch to enlarge, drag to look
+around, double-tap a spot to zoom in there or back out to the whole page; the box keeps
+its size, so nothing else on the screen moves. Projects, pages and abbreviations stay on the PC.
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
