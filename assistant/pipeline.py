@@ -265,7 +265,7 @@ class Pipeline:
             t_start = time.perf_counter()
             trace = self._trace_begin()
             trace.step(STT, "Typed", text)
-            self._send_transcript(text, trace, t_start, raw_transcript=text, spoken=False)
+            self._send_transcript(text, trace, t_start, spoken=False)
         finally:
             self._busy.clear()
             self._phase = STATUS_IDLE
@@ -504,23 +504,13 @@ class Pipeline:
             audio = more if choice == "redo" else _np.concatenate([audio, more])
             t_recorded = time.perf_counter()
 
-        _raw_transcript = transcript
         trace.step(STT, "Heard", transcript)
-
-        # Vocabulary auto-correct used to happen here, against source="mac".
-        # It now runs inside _run_transcript for both surfaces, so that a name
-        # the phone learns is a name the Mac hears too, and the "Vocabulary"
-        # step in the panel comes from the same code either way. Applying it
-        # here as well would correct an already-corrected transcript and report
-        # every fix twice.
-        _corrections: list = []
-
-        self._send_transcript(transcript, trace, t_start, combine=combine,
-                              raw_transcript=_raw_transcript, corrections=_corrections)
+        # No vocabulary correction here: the engine applies it for both
+        # surfaces, so a name the phone learns is a name the Mac hears too.
+        self._send_transcript(transcript, trace, t_start, combine=combine)
 
     def _send_transcript(self, transcript: str, trace, t_start: float, *,
-                         combine: bool = False, raw_transcript: str = "",
-                         corrections: list | None = None, spoken: bool = True) -> None:
+                         combine: bool = False, spoken: bool = True) -> None:
         """Everything after the words are known, spoken or typed: combine mode,
         the view context, magic words, then the brain. One road for both, so a
         typed command behaves exactly like the same words said."""
@@ -538,7 +528,6 @@ class Pipeline:
 
         # Save clean transcript for potential future combine session
         self._last_transcript = transcript
-
 
         logger.info("Transcript (cleaned): %s", transcript)
 
@@ -563,12 +552,9 @@ class Pipeline:
         snippet = transcript[:60] + ("…" if len(transcript) > 60 else "")
         self._set_status(STATUS_PROCESSING, f'"{snippet}"')
 
-        self._process_transcript(transcript, trace, t_start,
-                                 raw_transcript=raw_transcript, corrections=corrections,
-                                 spoken=spoken)
+        self._process_transcript(transcript, trace, t_start, spoken=spoken)
 
     def _process_transcript(self, transcript: str, trace, t_start: float, *,
-                            raw_transcript: str = "", corrections: list | None = None,
                             edited_from: str = "", spoken: bool | None = None) -> bool:
         """Hand the transcript to the brain and render the answer.
 
@@ -596,11 +582,6 @@ class Pipeline:
         import urllib.request
 
         from assistant.trace import ERROR
-
-        if corrections:
-            # Already-applied corrections only reach here from the pending
-            # queue, whose transcript was corrected when it was parked.
-            logger.debug("%d correction(s) carried from the pending queue", len(corrections))
 
         port = getattr(self.config.api, "port", 8080)
         _dev_id, _dev_token = _identity(port)
@@ -725,9 +706,7 @@ class Pipeline:
                 self._trace_result(transcript=shown, message="Cancelled — nothing was done.")
                 self._phase = STATUS_IDLE
                 return False
-            return self._process_transcript(edited, trace, t_start,
-                                            raw_transcript=raw_transcript or shown,
-                                            edited_from=shown)
+            return self._process_transcript(edited, trace, t_start, edited_from=shown)
 
         if data.get("parse") == "confirm_create" and data.get("confirm_token"):
             # A question about creating something. Nothing has run; the box's

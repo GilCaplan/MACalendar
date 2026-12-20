@@ -70,12 +70,12 @@ def test_a_typed_command_takes_the_spoken_road(monkeypatch):
     p._trace_begin = lambda: tr
 
     def send(transcript, trace, t_start, **k):
-        seen.update(transcript=transcript, raw=k.get("raw_transcript"), busy=p._busy.is_set())
+        seen.update(transcript=transcript, busy=p._busy.is_set())
         done.set()
     p._send_transcript = send
     assert p.submit_typed("  buy milk  ")
     assert done.wait(5)
-    assert seen == {"transcript": "buy milk", "raw": "buy milk", "busy": True}
+    assert seen == {"transcript": "buy milk", "busy": True}
     assert tr.steps[0][1] == "Typed"
     for _ in range(100):
         if not p._busy.is_set():
