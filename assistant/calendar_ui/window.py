@@ -543,10 +543,8 @@ class CalendarWindow(QMainWindow):
             _panel = _panel_cls.create(self._db, config=self._config, dark=self._dark)
             self._panels[_feature.name] = _panel
             self._stack.addWidget(_panel)
-        # Named attributes for the call sites that already use them.
+        # A named attribute for the call sites that already use it.
         self._todo_view = self._panels.get("tasks")
-        self._coursework_view = self._panels.get("coursework")
-        self._workout_view = self._panels.get("workout")
         # Tabs made from a description (T9): rows and panels after the
         # built-in ones, kept in step with the list (calendar_ui/playground).
         from assistant.calendar_ui.playground.host import CustomTabs
@@ -589,7 +587,6 @@ class CalendarWindow(QMainWindow):
         if getattr(api, "key", None):
             headers["X-API-Key"] = api.key
         dlg = UploadDialog(self, port=getattr(api, "port", 8080), headers=headers)
-        self._upload_dialog = dlg                    # held: tests click it, never walk the tree
         dlg.exec()          # the window's DB-change poll redraws the views after
 
     def _build_toolbar(self) -> QWidget:
