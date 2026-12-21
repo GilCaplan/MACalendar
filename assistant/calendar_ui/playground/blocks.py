@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.calendar_ui import styles as _styles
+from assistant.calendar_ui.scrollbars import own_scrollbars
 
 #: name -> the class that draws it. Filled by `@block`.
 BLOCKS: dict[str, type] = {}
@@ -4965,3 +4966,209 @@ def relearned(answer: dict) -> str:
     if result.get("promoted"):
         return "Learned. The new version is better, so it's the one in use."
     return "Learned, but the old version was better, so it's kept."
+
+
+#: a tool call as a person names it (the phone's PlayChat says the same)
+CHAT_TOOL_WORDS = {"events": "events", "free_time": "free time", "todos": "to-dos",
+                   "timer_totals": "time tracked", "assignments": "assignments", "propose": "a change"}
+
+
+def chat_step(step: dict) -> str:
+    """One tool call in a line: what it looked at and what came back."""
+    what = CHAT_TOOL_WORDS.get(str(step.get("tool")), "something")
+    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    span = " to ".join(str(args[k]) for k in ("from", "to") if args.get(k))
+    said = f"{what} {span}".strip()
+    if args.get("query"):
+        said += f" about \"{str(args['query'])[:40]}\""
+    if step.get("tool") == "propose":
+        return f"offered: {str(args.get('command') or '')[:80]}"
+    if step.get("error"):
+        return f"{said}: {str(step['error'])[:80]}"
+    return f"{said} ({int(step.get('rows') or 0)} found)"
+
+
+@block("chat")
+class Chat(BlockView):
+    """Ask (T25): the conversation, each answer's tool calls under it, a
+    proposed change as a button that sends the command to the engine, a box
+    to ask, the conversation list and the settings. An answer is written on
+    the server in the background, so while one is, this asks again every
+    1.5 s (`do: open`) and draws what it has, the tool calls as they land."""
+
+    POLL_MS = 1500
+
+    def build(self):
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QScrollArea
+        self.timer = QTimer(self)
+        self.timer.setInterval(self.POLL_MS)
+        self.timer.timeout.connect(lambda: self.query({"do": "open"}))
+        top = QHBoxLayout()
+        self.chats = QComboBox()
+        self.chats.setObjectName("pg_chat_list")
+        self.chats.activated.connect(lambda i: self.query({"do": "open", "chat": self.chats.itemData(i)}))
+        top.addWidget(self.chats, 1)
+        for text, name, slot in (("New", "pg_chat_new", lambda: self.query({"do": "new"})),
+                                 ("Delete", "pg_chat_delete", self.delete),
+                                 ("Settings", "pg_chat_settings_toggle", self.toggle_settings)):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.clicked.connect(lambda _=False, s=slot: s())
+            top.addWidget(b)
+        self.lay.addLayout(top)
+        self.settings = QFrame()
+        self.settings.setObjectName("pg_chat_settings")
+        self.settings.hide()
+        self.lay.addWidget(self.settings)
+        self.scroll = own_scrollbars(QScrollArea())
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setMinimumHeight(320)
+        self.lay.addWidget(self.scroll, 1)
+        row = QHBoxLayout()
+        self.box = QLineEdit()
+        self.box.setObjectName("pg_chat_box")
+        self.box.setMaxLength(2000)
+        self.box.setPlaceholderText(self.spec.get("prompt") or "Ask about your days, to-dos or time")
+        self.box.returnPressed.connect(lambda: self.send())
+        self.send_button = QPushButton("Send")
+        self.send_button.setObjectName("pg_chat_send")
+        self.send_button.clicked.connect(lambda _=False: self.send())
+        row.addWidget(self.box, 1)
+        row.addWidget(self.send_button)
+        self.lay.addLayout(row)
+        self.note = plain("")
+        self.note.setObjectName("pg_chat_note")
+        self.note.setStyleSheet(f"color: {self.ctx.muted};")
+        self.lay.addWidget(self.note)
+        self.draw()
+
+    # ------------------------------------------------------------ talking to the server
+    def query(self, values: dict) -> None:
+        values = {"chat": self.data.get("chat") or "", **values}
+        got = self.ctx.ask("chat.query", values, self.spec.get("id") or "") if self.ctx.ask else None
+        if got is not None:
+            self.data = got
+            self.draw()
+
+    def send(self) -> None:
+        text = self.box.text().strip()
+        if not text or self.data.get("thinking"):
+            return
+        self.box.clear()
+        self.query({"do": "send", "text": text})
+
+    def delete(self) -> None:
+        if self.data.get("chat"):
+            self.query({"do": "delete"})
+
+    def confirm(self, command: str, button) -> None:
+        """A proposed change, to the engine as typed text; its reply said."""
+        got = self.ctx.ask("chat.confirm", {"command": command}) if self.ctx.ask else None
+        if got is not None:
+            button.setEnabled(False)
+            self.note.setText(str(got.get("message") or got.get("reply") or "Sent to the assistant."))
+
+    def toggle_settings(self) -> None:
+        self.settings.setVisible(not self.settings.isVisible())
+
+    # ------------------------------------------------------------ drawing
+    def draw(self) -> None:
+        d = self.data
+        self.chats.blockSignals(True)
+        self.chats.clear()
+        for c in d.get("chats") or []:
+            self.chats.addItem(str(c.get("title") or "New conversation")[:60], c.get("id"))
+        at = self.chats.findData(d.get("chat"))
+        if at >= 0:
+            self.chats.setCurrentIndex(at)
+        self.chats.blockSignals(False)
+        self._draw_settings()
+        body = QWidget()
+        col = QVBoxLayout(body)
+        if d.get("summary"):
+            folded = plain("Earlier turns are folded into notes, to keep the model fast:\n" + str(d["summary"]))
+            folded.setObjectName("pg_chat_summary")
+            folded.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            col.addWidget(folded)
+        for t in d.get("turns") or []:
+            col.addWidget(self._turn(t))
+        if not d.get("turns"):
+            hint = plain("Ask what's on this week, when you're free, what's due, or how much time "
+                         "went where. It looks at your own data and changes nothing until you say so.")
+            hint.setStyleSheet(f"color: {self.ctx.muted};")
+            col.addWidget(hint)
+        col.addStretch(1)
+        self.scroll.setWidget(body)
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        thinking = bool(d.get("thinking"))
+        self.send_button.setEnabled(not thinking)
+        self.note.setText("Writing an answer…" if thinking else
+                          (f"Using {d['using']}" if d.get("using") else "The model is away."))
+        if thinking and not self.timer.isActive():
+            self.timer.start()
+        elif not thinking:
+            self.timer.stop()
+
+    def _turn(self, t: dict) -> QWidget:
+        w = QFrame()
+        w.setObjectName("pg_chat_turn_" + str(t.get("role")))
+        col = QVBoxLayout(w)
+        col.setContentsMargins(4, 2, 4, 2)
+        who = plain("You" if t.get("role") == "user" else "Ask")
+        who.setStyleSheet("font-weight: 600;")
+        col.addWidget(who)
+        if t.get("text"):
+            said = plain(str(t["text"]))
+            said.setObjectName("pg_chat_text")
+            said.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            col.addWidget(said)
+        steps = [chat_step(s) for s in t.get("steps") or [] if isinstance(s, dict)]
+        if steps:
+            looked = plain("Looked at: " + "; ".join(steps))
+            looked.setObjectName("pg_chat_steps")
+            looked.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            col.addWidget(looked)
+        for command in t.get("proposals") or []:
+            b = QPushButton(f"Do it: {str(command)[:80]}")
+            b.setObjectName("pg_chat_confirm")
+            b.clicked.connect(lambda _=False, c=str(command), btn=b: self.confirm(c, btn))
+            col.addWidget(b)
+        if t.get("status") == "thinking":
+            wait = plain("…")
+            wait.setStyleSheet(f"color: {self.ctx.muted};")
+            col.addWidget(wait)
+        return w
+
+    def _draw_settings(self) -> None:
+        now = (self.data.get("settings"), self.data.get("options"))
+        if now == getattr(self, "_settings_drawn", None):
+            return                                  # a poll must not take the line being typed
+        self._settings_drawn = now
+        old = self.settings.layout()
+        if old is not None:
+            QWidget().setLayout(old)                # drop the old form
+        form = QFormLayout(self.settings)
+        s, opts = self.data.get("settings") or {}, self.data.get("options") or {}
+        for key, label in (("length", "Answers"), ("persona", "Manner"), ("model", "Model")):
+            box = QComboBox()
+            box.setObjectName(f"pg_chat_{key}")
+            for v in opts.get(key + "s") or []:
+                box.addItem(str(v).capitalize() if key != "model" else str(v), v)
+            box.setCurrentIndex(max(0, box.findData(s.get(key))))
+            box.activated.connect(lambda i, k=key, b=box: self.query({"do": "settings", k: b.itemData(i)}))
+            form.addRow(label, box)
+        traits = QLineEdit(str(s.get("traits") or ""))
+        traits.setObjectName("pg_chat_traits")
+        traits.setMaxLength(300)
+        traits.setPlaceholderText("In a line, how it should talk (e.g. dry humour, short, uses emoji)")
+        traits.editingFinished.connect(lambda: self.query({"do": "settings", "traits": traits.text()}))
+        form.addRow("Character", traits)
+        for tab in opts.get("tabs") or []:
+            name = str(tab.get("name"))
+            box = QCheckBox(f"{name.capitalize()}: {tab.get('about')}")
+            box.setObjectName(f"pg_chat_tab_{name}")
+            box.setChecked(bool(tab.get("on")))
+            box.toggled.connect(lambda on, n=name: self.query({"do": "settings", "tabs": {n: on}}))
+            form.addRow("" if form.rowCount() > 4 else "It may read", box)

@@ -1,0 +1,94 @@
+"""The `chat` block's server half: what it shows, and what its buttons do.
+
+The playground draws the tab (`assistant/playground/builtin/ask.json`); this
+answers for its one `chat` block — `view` when the tab is read, `act` for the
+block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
+
+    open      {chat?}              a conversation (the newest when none named)
+    send      {chat?, text}        a question; the answer is written in the
+                                   background, so the screen polls `open`
+    new       {}                   an empty conversation
+    delete    {chat}               a conversation, gone
+    settings  {length?, persona?, traits?, model?, tabs?}
+
+Nothing here parses a command or changes the calendar: a proposal is shown
+with a button, and the button sends it to the engine like typed text.
+"""
+from __future__ import annotations
+
+import re
+
+from assistant.features.ask import chat as _chat
+from assistant.features.ask import tools as _tools
+from assistant.features.ask.store import Store
+
+_ID = re.compile(r"^[0-9a-f]{12}$")
+
+
+def store() -> Store:
+    from assistant.features.ask.routes import store_path
+    return Store(store_path())
+
+
+def _config():
+    from assistant.api.server import load_config
+    return load_config()
+
+
+def _turn(t: dict) -> dict:
+    return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"],
+            "steps": t["steps"], "proposals": t["proposals"], "folded": bool(t["folded"])}
+
+
+def _options(s: dict, have: list[str]) -> dict:
+    return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS),
+            "models": ["auto", *[m for m in have if m]],
+            "tabs": [{"name": k, "about": v, "on": bool(s["tabs"].get(k))} for k, v in _tools.TABS.items()]}
+
+
+def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) -> dict:
+    st = st or store()
+    chats = st.chats()
+    cid = chat_id if chat_id and st.chat(chat_id) else (chats[0]["id"] if chats else "")
+    if cid:
+        st.settle_stale(cid)
+    turns = st.turns(cid) if cid else []
+    s = _chat.settings(st)
+    have = _chat.installed(_config()) if have is None else have
+    return {"chats": chats, "chat": cid, "summary": (st.chat(cid) or {}).get("summary", "") if cid else "",
+            "turns": [_turn(t) for t in turns], "thinking": any(t["status"] == "thinking" for t in turns),
+            "settings": {k: s[k] for k in ("model", "length", "persona", "traits")},
+            "using": _chat.choose_model(_config(), s["model"], have) if have else "",
+            "options": _options(s, have)}
+
+
+def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, background: bool = True,
+        have=None) -> dict:
+    """One button. ValueError (fixed words) for anything it refuses."""
+    st = st or store()
+    do = str(body.get("do") or "open")
+    cid = str(body.get("chat") or "")
+    if cid and not _ID.match(cid):
+        raise ValueError("no such conversation")
+    if do == "open":
+        return view(db, spec, b, st=st, chat_id=cid, have=have)
+    if do == "new":
+        return view(db, spec, b, st=st, chat_id=st.new_chat(), have=have)
+    if do == "delete":
+        if not cid:
+            raise ValueError("say which conversation")
+        st.delete_chat(cid)
+        return view(db, spec, b, st=st, have=have)
+    if do == "send":
+        if not cid or not st.chat(cid):
+            cid = st.new_chat()
+        _chat.start(st, db, cid, str(body.get("text") or ""), _config(), call=call, background=background)
+        return view(db, spec, b, st=st, chat_id=cid, have=have)
+    if do == "settings":
+        values = {k: body[k] for k in ("length", "persona", "traits", "model", "tabs") if k in body}
+        changed = _chat.checked_settings(values)
+        if "tabs" in changed:
+            changed["tabs"] = {**_chat.settings(st)["tabs"], **changed["tabs"]}
+        st.set_settings(changed)
+        return view(db, spec, b, st=st, chat_id=cid, have=have)
+    raise ValueError("do is one of: open, send, new, delete, settings")

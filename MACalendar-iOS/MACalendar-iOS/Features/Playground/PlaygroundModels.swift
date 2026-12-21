@@ -396,6 +396,15 @@ enum PlayAction {
             return ("POST", "/plans/\(r)/" + (action == "plan.preview" ? "preview" : "apply"), body)
         case "plan.unapply" where !r.isEmpty: return ("DELETE", "/plans/applications/\(r)", nil)
         case "plan.save" where !r.isEmpty: return ("PUT", "/plans/\(r)", values)
+        case "chat.query" where !r.isEmpty:                                 // Ask's chat block (the Mac's client.py)
+            var body: [String: Any] = ["do": String((values["do"] as? String ?? "open").prefix(10))]
+            for (k, cap) in [("chat", 12), ("text", 2000), ("length", 10), ("persona", 10), ("traits", 300), ("model", 80)] {
+                if let v = values[k] as? String { body[k] = String(v.prefix(cap)) }
+            }
+            if let tabs = values["tabs"] as? [String: Bool] {
+                body["tabs"] = Dictionary(uniqueKeysWithValues: tabs.prefix(20).map { (String($0.key.prefix(20)), $0.value) })
+            }
+            return ("POST", "/tabs/\(t)/blocks/\(r)/query", body)
         case "block.query" where !r.isEmpty && values["detail"] != nil:
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["item": String("\(values["item"] ?? "")".prefix(64)),
                                                              "detail": String((values["detail"] as? String ?? "").prefix(20))])

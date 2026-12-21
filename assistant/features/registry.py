@@ -28,6 +28,7 @@ def all_features() -> list:
     """
     if not _cache:
         from assistant.features.account import AccountFeature
+        from assistant.features.ask import AskFeature
         from assistant.features.calendar import CalendarFeature
         from assistant.features.coursework import CourseworkFeature
         from assistant.features.flashcards import FlashcardsFeature
@@ -42,7 +43,7 @@ def all_features() -> list:
         for factory in (CalendarFeature, TasksFeature, CourseworkFeature,
                         FlashcardsFeature, WorkoutFeature, TimerFeature,
                         TeachFeature, JudeFeature, AccountFeature, RankerFeature,
-                        TranslateFeature):
+                        TranslateFeature, AskFeature):
             try:
                 inst = factory()
                 _cache[inst.name] = inst

@@ -372,7 +372,7 @@ ADD_ACTIONS = ("rows.add", *ADD_INPUTS)
 FIELD_TYPES = ("text", "number", "date", "bool", "choice")
 #: Built-in tabs' names: a custom tab may not take one.
 RESERVED = frozenset({"calendar", "tasks", "coursework", "workout", "timer", "teach", "account",
-                      "jude", "flashcards", "ranker", "settings", "plans"})
+                      "jude", "flashcards", "ranker", "settings", "plans", "ask"})
 
 
 def _line(v, limit: int) -> str:
@@ -1306,19 +1306,35 @@ class SessionTotals(_Block):
         return _line(v, 60)
 
 
+class Chat(_Block):
+    """A conversation with the model about the person's own data (the Ask
+    tab, T25): the turns, each answer's tool calls folded under it, a
+    proposed change as a button that sends it to the engine like typed text,
+    a box to ask, the conversation list, and the tab's settings. `source`
+    names the backend from a whitelist (`assistant/features/ask/view.py`)."""
+    type: Literal["chat"]
+    source: Literal["ask"] = "ask"
+    prompt: str = ""
+
+    @field_validator("prompt")
+    @classmethod
+    def _p(cls, v):
+        return _line(v, 120)
+
+
 #: the periods a session_totals block picks between: key -> (label, days back; 0 = all time)
 TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Month", 30), "all": ("All time", 0)}
 
 
 Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | PhotoSources | FaceSearch | PhotoSearch | WhoIsThis | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
-                  | SessionTotals | TickSize | DailyLine,
+                  | SessionTotals | TickSize | DailyLine | Chat,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Create, Segments, PhotoSources, FaceSearch, PhotoSearch, WhoIsThis, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
-                              SessionTotals, TickSize, DailyLine))
+                              SessionTotals, TickSize, DailyLine, Chat))
 
 
 class TabSettings(BaseModel):

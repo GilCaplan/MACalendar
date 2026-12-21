@@ -463,6 +463,18 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "DELETE", f"/plans/applications/{rid}", None
     if action == "plan.save" and rid:
         return "PUT", f"/plans/{rid}", values
+    if action == "chat.query" and rid:                 # Ask's chat block: open, send, new, delete, settings
+        body = {"do": str(values.get("do") or "open")[:10]}
+        for k, cap in (("chat", 12), ("text", 2000), ("length", 10), ("persona", 10),
+                       ("traits", 300), ("model", 80)):
+            if k in values and values[k] is not None:
+                body[k] = str(values[k])[:cap]
+        if isinstance(values.get("tabs"), dict):
+            body["tabs"] = {str(k)[:20]: bool(v) for k, v in list(values["tabs"].items())[:20]}
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", body
+    if action == "chat.confirm":                       # a change Ask proposed: to the engine, as typed
+        return "POST", "/voice/text", {"transcript": " ".join(str(values.get("command") or "").split())[:200],
+                                       "source": "mac", "input": "text"}
     if action == "block.query" and rid and "do" in values:            # a daily line's Shuffle, Suggest, Accept
         body = {"do": str(values.get("do") or "")[:10], "group": str(values.get("group") or "")[:60]}
         if isinstance(values.get("count"), int):
