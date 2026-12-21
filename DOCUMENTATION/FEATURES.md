@@ -3733,7 +3733,9 @@ someone shares with you appears in its own "Shared" section, apart from your
 events and to-dos, one switch per surface (Settings › Notifications on the
 Mac and phone) — the lock screen card and widgets on by default (a "Shared"
 page on the card, a "SHARED" row and "N shared" on the widgets), the day
-panel's digest and per-event reminders ("title · Owner") off. The admin's
+panel's digest and per-event reminders ("title · Owner") off. A calendar linked
+by its address counts as shared too (`notify.linked`, 2026-12-21), under its own
+name; a signed-in Google or Outlook account is yours. The admin's
 view toggles never add to his notifications. A shared event keeps its own
 category colour, with the owner's colour as its left edge; overlapping events
 stack as a binder whose buried cards step right far enough to read, your own
