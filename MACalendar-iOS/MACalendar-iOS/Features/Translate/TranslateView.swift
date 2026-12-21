@@ -51,7 +51,7 @@ struct TranslateView: View {
                 }
             }
             .padding(.horizontal)
-            .navigationTitle("Translate")
+            .navigationTitle("MACTranslate")
             .task { await loadOptions() }
             .task { await poll() }
             .task { await followText() }

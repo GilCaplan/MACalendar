@@ -300,7 +300,7 @@ class RankerView(FeaturePanel):
         lay.setSpacing(8)
 
         top = QHBoxLayout()
-        top.addWidget(_label("Ranker", "rk_title", wrap=False))
+        top.addWidget(_label("MACRanker", "rk_title", wrap=False))
         top.addStretch(1)
         self._history_btn = QToolButton()
         self._history_btn.setObjectName("rk_cols")

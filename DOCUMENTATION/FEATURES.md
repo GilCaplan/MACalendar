@@ -474,6 +474,13 @@ name on every screen), Settings ▸ the server page ▸ Names, and a skippable
 token and stream never change. Names come from outside, so they are cleaned
 (no control or bidi characters, 64 max) and shown as plain text.
 
+## Tab names
+
+**What.** Every tab is called MAC and its name, one C when the name starts with C: MACalendar, MACTasks, MACTimer,
+MACoursework; the Ask tab is MAChatbot. The names below in this file are the inside ones, which never change: they are
+the settings key, the address and the store. **Where.** `label` in `features/<name>/feature.py`, the shipped
+description and the phone's `FeatureRegistry`; `tests/unit/test_tab_names.py` holds the three together.
+
 ## Tab playground: tabs made from a description
 
 **What.** A tab built from DATA instead of code (T9, `assistant/playground/DECISION.md`):

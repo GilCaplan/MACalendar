@@ -9,7 +9,7 @@ class TimerFeature(Feature):
     """Multi-project work tracking, earnings and counters."""
 
     name = "timer"
-    label = "Timer"
+    label = "MACTimer"
     icon = "timer"
     mac_icon = "stopwatch"
     order = 40

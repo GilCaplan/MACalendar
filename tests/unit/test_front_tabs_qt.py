@@ -67,8 +67,8 @@ def test_the_window_pins_what_settings_say_and_lights_more_for_a_folded_tab():
     w = CalendarWindow(config=cfg)
     try:
         side = w._sidebar
-        assert _rows(side._nav) == ["Calendar", "Tasks", "Ranker"]
-        assert "Timer" in _rows(side._more) and _rows(side._more)[-1] == "Account"
+        assert _rows(side._nav) == ["MACalendar", "MACTasks", "MACRanker"]
+        assert "MACTimer" in _rows(side._more) and _rows(side._more)[-1] == "MACAccount"
         w._set_view("timer")
         assert "font-weight: 700" in side.more_btn.styleSheet()      # folded over the open tab
         QTest.mouseClick(side.more_btn, Qt.MouseButton.LeftButton)
@@ -76,7 +76,7 @@ def test_the_window_pins_what_settings_say_and_lights_more_for_a_folded_tab():
         assert "font-weight: 700" in w._view_btn_timer.styleSheet()
         cfg.ui.front_tabs = ["timer"]
         w._arrange_nav()
-        assert _rows(side._nav) == ["Calendar", "Tasks", "Timer"]
+        assert _rows(side._nav) == ["MACalendar", "MACTasks", "MACTimer"]
         if os.environ.get("SHOT"):
             w.resize(1100, 760)
             w.show()

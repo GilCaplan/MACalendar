@@ -54,7 +54,7 @@ final class SettingsSearchUITests: XCTestCase {
     func testATabIsFoundByItsName() throws {
         let app = settings()
         search(app, "timer")
-        XCTAssertTrue(app.staticTexts["Timer tab"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["MACTimer tab"].firstMatch.waitForExistence(timeout: 3))
     }
 
     func testNothingFoundSaysSo() throws {

@@ -268,7 +268,7 @@ struct CalendarTabView: View {
 
                         Spacer(minLength: 0)
                     }
-                    .navigationTitle("Calendar")
+                    .navigationTitle("MACalendar")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar(focused ? .hidden : .visible, for: .navigationBar)
                     // Sideways: one small button brings the controls back (and
@@ -294,7 +294,7 @@ struct CalendarTabView: View {
                         ToolbarItem(placement: .principal) {
                             // In a festival's days, a small festive figure by the title (Easter egg).
                             HStack(spacing: 6) {
-                                Text("Calendar").font(.headline)
+                                Text("MACalendar").font(.headline)
                                 EggSeasonBadge()
                             }
                         }

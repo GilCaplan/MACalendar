@@ -17,7 +17,7 @@ final class RankerUITests: XCTestCase {
         let more = app.buttons["tab-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 10), "no More on the tab bar")
         more.tap()
-        let tab = app.buttons["Ranker"].firstMatch
+        let tab = app.buttons["MACRanker"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 5), "no Ranker under More")
         tab.tap()
 

@@ -95,7 +95,7 @@ struct WorkoutView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Workout")
+            .navigationTitle("MACWorkout")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { showStats = true } label: { Image(systemName: "chart.bar") }

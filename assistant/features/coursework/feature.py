@@ -9,7 +9,7 @@ class CourseworkFeature(Feature):
     """Courses and assignments — the university tab."""
 
     name = "coursework"
-    label = "Coursework"
+    label = "MACoursework"
     icon = "graduationcap"
     mac_icon = "graduation"
     order = 20

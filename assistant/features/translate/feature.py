@@ -11,7 +11,7 @@ class TranslateFeature(Feature):
     left. Everything runs on the main computer's own models."""
 
     name = "translate"
-    label = "Translate"
+    label = "MACTranslate"
     icon = "character.book.closed"
     mac_icon = "translate"
     order = 55

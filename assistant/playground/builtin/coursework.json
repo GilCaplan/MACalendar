@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "coursework",
-  "label": "Coursework",
+  "label": "MACoursework",
   "icon": "graduationcap",
   "order": 20,
   "fields": [],

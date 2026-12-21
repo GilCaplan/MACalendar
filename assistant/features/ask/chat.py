@@ -277,7 +277,7 @@ def picked_prompt(s: dict, now: _dt.datetime, data: str) -> str:
     """The prompt of a question asked with data the person picked: no tools,
     nothing to look up, and nothing about how to look."""
     lines = [
-        "You are Ask, the assistant inside the person's calendar app.",
+        "You are MAChatbot, the assistant inside the person's calendar app.",
         f"It is {now:%A %Y-%m-%d %H:%M}.",
         "They picked the data below for this question. Answer from it: count, compare and group what is "
         "there, and name the days. It is all there is: if the answer is not in it, say what is missing "
@@ -303,7 +303,7 @@ def _shortened(text: str, room: int) -> tuple[str, bool]:
 
 def system_prompt(s: dict, now: _dt.datetime, glance: str = "") -> str:
     lines = [
-        "You are Ask, the assistant inside the person's calendar app.",
+        "You are MAChatbot, the assistant inside the person's calendar app.",
         f"It is {now:%A %Y-%m-%d %H:%M}.",
         "Answer about their days, to-dos or time only from what is listed at the end here or what a "
         "tool returns; never guess. For anything the list does not reach (later or earlier days, a "

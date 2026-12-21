@@ -426,7 +426,7 @@ class CalendarWindow(QMainWindow):
 
         self._dark = (config.theme == "dark") if config else False
 
-        self.setWindowTitle("Calendar")
+        self.setWindowTitle("MACalendar")
         self.setMinimumSize(900, 640)
         self.resize(1100, 720)
 
@@ -947,7 +947,7 @@ class CalendarWindow(QMainWindow):
         """The app's sections, in the sidebar: Calendar, then one row per
         feature panel from the registry (Tasks, Timer, Account…). They were
         eight more buttons in the toolbar's view strip."""
-        self._nav_calendar_btn = self._sidebar.add_nav("Calendar", "calendar")
+        self._nav_calendar_btn = self._sidebar.add_nav(_features.get("calendar").label, "calendar")
         self._nav_calendar_btn.clicked.connect(
             lambda: self._set_view(getattr(self, "_last_calendar_mode", "month")))
         for label, mode in self._toolbar_modes()[4:]:
@@ -2177,12 +2177,11 @@ class CalendarWindow(QMainWindow):
                 refresh_dialog = getattr(self, "_connected_dialog_refresh", None)
                 if refresh_dialog:
                     refresh_dialog()
-                pulled = sum(results.get(k, 0) for k in ("ics_synced", "outlook_pulled", "google_pulled"))
-                pushed = results.get("outlook_pushed", 0) + results.get("google_pushed", 0)
+                from assistant.calendar_sync.scheduler import said
                 if results.get("errors"):
                     self.show_toast("Calendar sync had errors — see Connected Calendars")
-                elif pulled or pushed:
-                    self.show_toast(f"Calendars synced ({pulled} pulled, {pushed} pushed)")
+                else:
+                    self.show_toast(said(results))
         except queue.Empty:
             pass
 

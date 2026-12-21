@@ -17,9 +17,14 @@ def test_timer_checks_log_at_debug(path):
     assert access_log.level_for("GET", path, 200) == logging.DEBUG
 
 
-@pytest.mark.parametrize("method,path", [("GET", "/events"), ("POST", "/sync/push"), ("POST", "/upload")])
-def test_real_reads_and_every_write_still_log_at_info(method, path):
+@pytest.mark.parametrize("method,path", [("DELETE", "/events/4"), ("POST", "/sync/push"), ("POST", "/upload")])
+def test_every_write_still_logs_at_info(method, path):
     assert access_log.level_for(method, path, 200) == logging.INFO
+
+
+def test_a_slow_read_logs_at_info_and_a_held_poll_does_not():
+    assert access_log.level_for("GET", "/events", 200, access_log.SLOW_MS) == logging.INFO
+    assert access_log.level_for("GET", "/changes", 200, 55_000) == logging.DEBUG
 
 
 def _fake_whisper(monkeypatch, have_local: bool):

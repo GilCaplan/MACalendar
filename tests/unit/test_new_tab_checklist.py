@@ -62,8 +62,8 @@ def test_every_feature_has_a_features_md_entry():
              if ln.startswith("|")]
     text = "\n".join(table).lower()
     for f in registry.all_features():
-        assert f.label.lower() in text, (
-            f"{f.name}: add a row for {f.label!r} to the table in DOCUMENTATION/FEATURES.md, "
+        assert f.name in text, (                       # the catalog keeps the inside names
+            f"{f.name}: add a row for it to the table in DOCUMENTATION/FEATURES.md, "
             "and a ### section below it")
 
 

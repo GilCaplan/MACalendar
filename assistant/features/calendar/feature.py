@@ -9,7 +9,7 @@ class CalendarFeature(Feature):
     """The month/week/day grid. Pinned: an assistant with no calendar is nothing."""
 
     name = "calendar"
-    label = "Calendar"
+    label = "MACalendar"
     icon = "calendar"
     mac_icon = "calendar"
     order = 0

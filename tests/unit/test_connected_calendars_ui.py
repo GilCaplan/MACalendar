@@ -50,7 +50,7 @@ class FakeBrain:
         if path.startswith("/calendar_sync/flows/"):
             return 200, {"id": path.rsplit("/", 1)[1], "state": self.flow_state, "account": "gil@example.com"}
         if path == "/calendar_sync/sync":
-            return 200, {"finished": True, "results": {"google_pulled": 3, "errors": []}}
+            return 200, {"finished": True, "results": {"google_pulled": 3, "new": 1, "changed": 2, "errors": []}}
         if path.endswith("/disconnect"):
             return 200, {"disconnected": True}
         raise AssertionError(path)
@@ -110,5 +110,5 @@ def test_sync_now_asks_the_brain_and_reports(qapp):
     assert w.findChild(QPushButton, "google_disconnect").isVisible()
     QTest.mouseClick(w.findChild(QPushButton, "calsync_sync_now"), Qt.MouseButton.LeftButton)
     assert _wait(lambda: toasts)
-    assert toasts[0] == "Calendars synced (3 pulled, 0 pushed)"
+    assert toasts[0] == "Linked calendars: 1 new, 2 changed"
     assert ("POST", "/calendar_sync/sync", {"wait": True}) in brain.calls

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "ranker",
-  "label": "Ranker",
+  "label": "MACRanker",
   "icon": "list.number",
   "order": 45,
   "fields": [],

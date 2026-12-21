@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "teach",
-  "label": "Teach",
+  "label": "MACTeach",
   "icon": "brain.head.profile",
   "order": 50,
   "fields": [],

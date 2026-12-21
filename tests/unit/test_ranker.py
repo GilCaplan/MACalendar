@@ -23,7 +23,7 @@ FIX = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "ranker" / "kin
 
 def test_ranker_is_registered():
     f = registry.get("ranker")
-    assert f is not None and f.label == "Ranker" and f.order == 45
+    assert f is not None and f.label == "MACRanker" and f.order == 45
 
 
 # ---------------------------------------------------------------- tables

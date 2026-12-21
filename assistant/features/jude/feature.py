@@ -21,7 +21,7 @@ class JudeFeature(Feature):
     spirit — studying a sugya is not something you do inside a calendar."""
 
     name = "jude"
-    label = "Jude"
+    label = "MACJude"
     icon = "books.vertical"
     mac_icon = "book_open"
     order = 60

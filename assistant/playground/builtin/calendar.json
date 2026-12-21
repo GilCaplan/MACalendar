@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "calendar",
-  "label": "Calendar",
+  "label": "MACalendar",
   "icon": "calendar",
   "order": 0,
   "fields": [],

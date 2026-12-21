@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import Counter
 
 from assistant.db import _utcnow_iso
 
@@ -33,7 +34,20 @@ def _empty_results() -> dict:
     return {"ics_synced": 0, "ics_removed": 0,
             "outlook_pulled": 0, "outlook_pushed": 0,
             "google_pulled": 0, "google_pushed": 0, "google_removed": 0,
-            "errors": []}
+            "new": 0, "changed": 0, "errors": []}
+
+
+def said(r: dict) -> str:
+    """What a sync did, in words, for the log and the screens. The number of
+    events looked at is not news: "441 pulled" read as 441 changes."""
+    removed = r.get("ics_removed", 0) + r.get("google_removed", 0)
+    sent = r.get("outlook_pushed", 0) + r.get("google_pushed", 0)
+    parts = [f"{n} {word}" for n, word in ((r.get("new", 0), "new"), (r.get("changed", 0), "changed"),
+                                           (removed, "removed"), (sent, "sent")) if n]
+    if parts:
+        return "Linked calendars: " + ", ".join(parts)
+    looked = sum(r.get(k, 0) for k in ("ics_synced", "outlook_pulled", "google_pulled"))
+    return f"Linked calendars: nothing changed ({looked} event{'' if looked == 1 else 's'} checked)"
 
 
 def run_all(db, config) -> dict:
@@ -43,9 +57,9 @@ def run_all(db, config) -> dict:
     from assistant.calendar_sync.google_sync import sync_google
     from assistant.calendar_sync.ics_subscription import sync_all_ics_sources
 
-    results = _empty_results()
+    results, tally = _empty_results(), Counter()
     try:
-        kept, removed, ics_errors = sync_all_ics_sources(db)
+        kept, removed, ics_errors = sync_all_ics_sources(db, tally)
         results["ics_synced"], results["ics_removed"] = kept, removed
         results["errors"].extend(ics_errors)
     except Exception as e:  # noqa: BLE001
@@ -54,7 +68,7 @@ def run_all(db, config) -> dict:
 
     try:
         from assistant.calendar_sync.outlook_sync import sync_outlook
-        o = sync_outlook(db, config)
+        o = sync_outlook(db, config, tally)
         results["outlook_pulled"], results["outlook_pushed"] = o["pulled"], o["pushed"]
         if o["error"]:
             results["errors"].append(o["error"])
@@ -62,11 +76,12 @@ def run_all(db, config) -> dict:
         logger.exception("Outlook sync failed")
         results["errors"].append(f"Outlook sync: {e}")
 
-    g = sync_google(db, config)
+    g = sync_google(db, config, tally=tally)
     results["google_pulled"], results["google_pushed"] = g["pulled"], g["pushed"]
     results["google_removed"] = g["removed"]
     if g["error"]:
         results["errors"].append(g["error"])
+    results["new"], results["changed"] = tally["new"], tally["changed"]
     return results
 
 
@@ -95,7 +110,9 @@ def sync_now(db=None, config=None) -> dict:
     if results.get("errors"):
         logger.warning("Calendar sync finished with errors: %s", "; ".join(results["errors"]))
     else:
-        logger.info("Calendar sync: %s", {k: v for k, v in results.items() if v and k != "errors"})
+        words = said(results)
+        # a sync that found nothing new says so only at debug: 96 a day
+        logger.log(logging.DEBUG if "nothing changed" in words else logging.INFO, "%s", words)
     return results
 
 
@@ -116,6 +133,28 @@ def state() -> dict:
 def _has_sources() -> bool:
     from assistant.db import get_db
     return any(s["enabled"] for s in get_db().get_calendar_sources())
+
+
+_tidied: dict[str, float] = {}
+
+
+def _tidy_log(uid: str) -> None:
+    """Once a day, drop what the change log has kept past its days. It was
+    done only when another computer pushed a change, so with the Mac off the
+    log only grew (2026-12-21: 328,000 rows)."""
+    if time.monotonic() - _tidied.get(uid, float("-inf")) < 24 * 3600:
+        return
+    _tidied[uid] = time.monotonic()
+    from assistant.db import get_db
+    from assistant.sync import changelog, hub
+    conn = changelog.connect(get_db().path)
+    try:
+        dropped = hub.trim(conn)
+    finally:
+        conn.close()
+    if dropped:
+        logger.info("Dropped %d entries older than %d days from the list of changes other devices read",
+                    dropped, hub.KEEP_DAYS)
 
 
 def start_background() -> bool:
@@ -149,6 +188,8 @@ def start_background() -> bool:
                         # would book every external event twice.
                         if cfg.calendar_sync.enabled and not cfg.sync.hub and _has_sources():
                             sync_now(config=cfg)
+                        if not cfg.sync.hub:
+                            _tidy_log(uid)
             except Exception as e:  # noqa: BLE001 — the loop must outlive any one failure
                 logger.warning("Calendar sync loop error: %s", e)
             time.sleep(interval_min * 60)

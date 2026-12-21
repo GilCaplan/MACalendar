@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime
 import logging
 import re
+from collections import Counter
 
 from assistant.actions.calendar.auth import MSALAuth
 from assistant.actions.calendar.graph_client import GraphClient
@@ -109,7 +110,7 @@ def _local_event_to_payload(event: dict, timezone: str) -> dict:
 _parse_iso = parse_iso
 
 
-def pull(db: CalendarDB, client: GraphClient) -> int:
+def pull(db: CalendarDB, client: GraphClient, tally: Counter | None = None) -> int:
     """Fetch Outlook events into the local DB. Returns the number upserted."""
     now = datetime.datetime.now(datetime.UTC)
     start = (now - datetime.timedelta(days=_PULL_WINDOW_PAST_DAYS)).isoformat()
@@ -140,7 +141,9 @@ def pull(db: CalendarDB, client: GraphClient) -> int:
             if remote_modified and local_modified and local_modified >= remote_modified:
                 continue  # local edit is newer — keep it, it'll push next cycle
 
-        db.upsert_external_event(EXTERNAL_SOURCE, graph_id, _graph_event_to_dict(ev))
+        said = db.save_external_event(EXTERNAL_SOURCE, graph_id, _graph_event_to_dict(ev))[1]
+        if tally is not None:
+            tally[said] += 1
 
     # Never silently drop a locally-dirty row just because it fell outside
     # this pull's window or a transient Graph response gap.
@@ -180,7 +183,7 @@ def push_deletes(db: CalendarDB, client: GraphClient) -> int:
     return pushed
 
 
-def sync_outlook(db: CalendarDB, config: AppConfig) -> dict:
+def sync_outlook(db: CalendarDB, config: AppConfig, tally: Counter | None = None) -> dict:
     """Pull (and, when two-way, push) the connected Outlook account.
 
     Returns {"pulled", "pushed", "error", "ran"}; never raises. `ran` is False
@@ -193,7 +196,7 @@ def sync_outlook(db: CalendarDB, config: AppConfig) -> dict:
     try:
         auth = MSALAuth(config.microsoft)
         client = GraphClient(auth)
-        out["pulled"] = pull(db, client)
+        out["pulled"] = pull(db, client, tally)
         if outlook_source.get("two_way"):
             out["pushed"] = push_dirty(db, client) + push_deletes(db, client)
         db.update_calendar_source(outlook_source["id"], last_synced=_utcnow_iso(), last_error="")

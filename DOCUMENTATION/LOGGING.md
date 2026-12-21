@@ -32,9 +32,12 @@ Every line is English and says what happened, with its key values as fields:
   which read as a foreign language. The path is the route only, never the
   query string, with control characters escaped so a URL cannot forge a line.
 - **The level matches what happened:** a 5xx is ERROR, a 4xx WARNING, anything
-  else INFO — except a GET of something the apps poll on a timer
-  (`access_log.POLLED`: `/devices`, `/servers/logs`, `/health`, …), which is
-  DEBUG so the five-second polls stay out of the log at the default level.
+  that changes something INFO. A read that worked is DEBUG, so an open window
+  refreshing its tabs stays out of the log (on 2026-12-21 those were 95 of
+  every 100 lines); a read slower than a second (`access_log.SLOW_MS`) is INFO.
+- **A calendar sync says what changed, in words:** `Linked calendars: 2 new,
+  1 changed, 1 removed`. One that found nothing new is DEBUG
+  (`calendar_sync/scheduler.said`, also what the screens show).
 - **Never interpolate a raw request value** (a body, a query string, a
   transcript fragment beyond what the line is about) into a log message.
 

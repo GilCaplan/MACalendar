@@ -52,7 +52,7 @@ def main() -> None:
     except Exception:                                   # noqa: BLE001 — cosmetic only
         pass
     app = QApplication(sys.argv)
-    app.setApplicationName("Calendar")
+    app.setApplicationName("MACalendar")
     app.setOrganizationName("VoiceAssistant")
 
     _icon_path = os.path.join(os.path.dirname(__file__), "app_icon.icns")
