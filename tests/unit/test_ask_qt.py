@@ -404,3 +404,32 @@ def test_what_it_remembers_is_folded_until_it_is_pressed(made):
     QTest.mouseClick(next(b for b in w.scroll.widget().findChildren(QAbstractButton, "pg_chat_how") if "remembers" in b.text()), Qt.MouseButton.LeftButton)
     QTest.qWait(20)
     assert "Likes tea (came up 2 times)" in _said(w, "pg_chat_summary")[0]
+
+
+def test_an_answer_put_into_hebrew_reads_right_to_left_and_shows_its_english(made):
+    """T27: the English it was written in is one click away, and the Hebrew sits on the right."""
+    w, asked, answers = made
+    he = "\u200f\u05d9\u05e9 \u05dc\u05da \u2068Dentist\u2069 \u05d1\u05d9\u05d5\u05dd \u05e9\u05dc\u05d9\u05e9\u05d9."
+    w.data = _data([{"id": 1, "role": "user", "text": "\u05de\u05d4 \u05d9\u05e9?"},
+                    {"id": 2, "role": "assistant", "text": he, "english": "You have Dentist on Tuesday.", "status": "done"}])
+    w.draw()
+    said = w.scroll.widget().findChildren(QLabel, "pg_chat_text")[-1]
+    assert said.text() == he and said.layoutDirection() == Qt.LayoutDirection.RightToLeft
+    assert said.alignment() & Qt.AlignmentFlag.AlignRight
+    _press(w, "pg_chat_english")
+    QTest.qWait(20)
+    said = w.scroll.widget().findChildren(QLabel, "pg_chat_text")[-1]
+    assert said.text() == "You have Dentist on Tuesday." and said.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    assert _said(w, "pg_chat_english", QAbstractButton) == ["Hebrew"]
+    assert not asked                                                            # nothing asked of the hub: it was all there
+
+
+def test_answers_in_is_picked_in_settings(made):
+    w, asked, answers = made
+    w.data = {**_data(), "options": {**OPTIONS, "tongues": {"same": "Same as my question", "english": "English", "hebrew": "Hebrew"}},
+              "settings": {**_data()["settings"], "tongue": "same"}}
+    w.draw()
+    box = w.settings.findChild(QComboBox, "pg_chat_tongue")
+    assert [box.itemText(i) for i in range(box.count())] == ["Same as my question", "English", "Hebrew"]
+    box.activated.emit(2)
+    assert asked[-1] == ("chat.query", {"chat": "a" * 12, "do": "settings", "tongue": "hebrew"}, "chat")

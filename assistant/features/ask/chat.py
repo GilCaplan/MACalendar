@@ -51,6 +51,7 @@ from assistant.features.ask import commands as _commands
 from assistant.features.ask import facts as _facts
 from assistant.features.ask import looks as _looks
 from assistant.features.ask import question as _words
+from assistant.features.ask import tongue as _tongue
 from assistant.features.ask import tools as _tools
 from assistant.features.ask.personas import PERSONAS, manner
 from assistant.features.ask.progress import GIVES_UP, Progress
@@ -82,7 +83,9 @@ LENGTHS = {
     "normal": ("Answer in one short paragraph.", 600),
     "detailed": ("Answer fully: walk through what you found and what stands out.", 1500),
 }
-DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "",
+#: Settings ▸ "Answers in" (T27): the question's own language, or always one
+TONGUES = {"same": "Same as my question", "english": "English", "hebrew": "Hebrew"}
+DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "", "tongue": "same",
             "tabs": dict(_tools.DEFAULT_TABS), "looks": _looks.DEFAULTS}
 TRAITS_MAX = 300
 
@@ -96,6 +99,8 @@ def settings(store) -> dict:
         s["length"] = DEFAULTS["length"]
     if s["persona"] not in PERSONAS:
         s["persona"] = DEFAULTS["persona"]
+    if s["tongue"] not in TONGUES:
+        s["tongue"] = DEFAULTS["tongue"]
     return s
 
 
@@ -112,6 +117,10 @@ def checked_settings(values: dict) -> dict:
         out["persona"] = values["persona"]
     if "looks" in values:
         out["looks"] = _looks.checked(values["looks"])
+    if "tongue" in values:
+        if values["tongue"] not in TONGUES:
+            raise ValueError("tongue is one of: " + ", ".join(TONGUES))
+        out["tongue"] = values["tongue"]
     if "traits" in values:
         t = " ".join(str(values["traits"] or "").split())
         if len(t) > TRAITS_MAX:
@@ -411,7 +420,8 @@ def _history(store, cid: str) -> list[dict]:
             # the call, not only the words about it: shown just "I've offered
             # to move it", a small model copies the sentence and skips the call
             msgs += _offer(command)
-        msgs.append({"role": t["role"], "content": t["text"]})
+        # an answer put into Hebrew is given back as the English it was written in (T27)
+        msgs.append({"role": t["role"], "content": t.get("english") or t["text"]})
     return msgs
 
 
@@ -729,8 +739,10 @@ def _ask_model(store, tid: int, cfg, model: str, doing: Progress, call, payload:
     return got
 
 
-def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list, asked_in: str, now, **kept) -> None:
-    """The answer, its list, and the steps, on the turn."""
+def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list, asked_in: str, now,
+          into=None, **kept) -> None:
+    """The answer, its list, and the steps, on the turn. With `into` the
+    English answer is shown at once and put into Hebrew behind it."""
     text, asked = _cards.split(text)
     if _words.small_talk(asked_in):                # nothing to show for "thanks", whatever it wrote
         text, asked = text or "Any time.", {"kind": "nothing", "from": "", "to": ""}
@@ -743,8 +755,66 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
         card = None
     text = _cards.in_a_sentence(text, card)
     text = _cards.days_in_words(text or _cards.said(asked, card), now.date())
-    store.update_turn(tid, text=_cards.tidy(text, card) or "I couldn't put an answer together. Try asking another way.",
-                      status="done", cards=card, trace=doing.finish(), **kept)
+    text = _cards.tidy(text, card) or "I couldn't put an answer together. Try asking another way."
+    english = ""
+    if into is not None and text != PRIVATE:
+        store.update_turn(tid, text=text, cards=card, **kept)      # still thinking: the English is read meanwhile
+        doing.step("Putting it into Hebrew", "write", "Names, days and times stay as they are; only the words around them change.")
+        he = into(text, names_in(found, card))
+        if he:
+            text, english = he, text
+        else:
+            doing.more("It did not come out right, so the answer stays in English.")
+    store.update_turn(tid, text=text, english=english, status="done", cards=card, trace=doing.finish(), **kept)
+
+
+#: tries at a translation before the English is kept; a second try is told what was wrong
+INTO_TRIES = 2
+
+
+def wants_hebrew(s: dict, asked: str) -> bool:
+    """Is the answer to be put into Hebrew? "Answers in": Hebrew, or the same as a Hebrew question."""
+    return s.get("tongue") == "hebrew" or s.get("tongue", "same") == "same" and bool(_HEBREW.search(asked))
+
+
+def _into(cfg, s: dict, asked: str, model: str, call):
+    """How the English answer is put into Hebrew, or None when it stays English."""
+    if not wants_hebrew(s, asked):
+        return None
+    return lambda text, names: hebrew(cfg, model, call, text, names)
+
+
+def hebrew(cfg, model: str, call, text: str, names) -> str:
+    """The answer in Hebrew around its names, days and times (`tongue`), in one
+    call, told what was wrong on a second; "" when it never comes out right."""
+    marked, kept = _tongue.lock(text, names)
+    messages = [{"role": "system", "content": _tongue.ASK_HEBREW}, {"role": "user", "content": marked}]
+    for _ in range(INTO_TRIES):
+        payload = _payload(model, messages, max(200, tokens(marked) * 3), None, context(cfg, model))
+        payload["options"]["temperature"] = 0
+        said = str(call(cfg, payload).get("content") or "")
+        he, wrong = _tongue.unlock(said, marked, kept)
+        if he:
+            return he
+        marks = " ".join(f"[#{i}]" for i in range(1, len(kept) + 1))
+        messages += [{"role": "assistant", "content": said},
+                     {"role": "user", "content": f"Wrong: {wrong}. Write it again, with the marks {marks} in this order "
+                                                 "and every other word in Hebrew."}]
+    return ""
+
+
+def names_in(found: list, card) -> list[str]:
+    """Every name the answer may say, from what the look-ups and the list
+    returned, never guessed from the text: these are never translated."""
+    out: list[str] = []
+    for _name, _args, result in found:
+        for r in result.get("rows") or []:
+            out += [str(r.get(k)) for k in ("title", "timer", "what", "first", "second", "list", "calendar", "tag") if r.get(k)]
+            out += [str(x) for x in (r.get("tags") or []) if x]
+    for g in (card or {}).get("groups") or []:
+        out += [str(x) for x in g.get("tags") or [] if x]
+        out += [str(r.get("title")) for r in g.get("rows") or [] if r.get("title")]
+    return list(dict.fromkeys(out))
 
 
 def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progress, now, call) -> None:
@@ -770,9 +840,11 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
     if world:
         near = "(This is not about their data: answer it from what you know, and end with SHOW nothing.)"
     near = "\n\n".join(x for x in (told, near) if x)
-    if _HEBREW.search(asked):
-        # in Hebrew these models put a workshop where the grandchildren were (2026-12-21)
-        near += "\nThey wrote in Hebrew. Answer in English, and keep every name exactly as it is written in the data."
+    if _HEBREW.search(asked) or s["tongue"] != "same":
+        # in Hebrew these models put a workshop where the grandchildren were (2026-12-21): it
+        # answers in English and the app puts that into Hebrew around the names (`_into`)
+        near += ("\nThey wrote in Hebrew. " if _HEBREW.search(asked) else "\n") + \
+            "Answer in English, and keep every name exactly as it is written in the data."
     if near:                                       # right beside the question, where a small model still sees it
         messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n\n[Added by the app, for this question]\n" + near.strip()}
     offered = [] if world or _words.small_talk(asked) else _tools.offered(s["tabs"])
@@ -848,7 +920,8 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         say = "Thinking about what it found"
     if _recites(text, messages[0]["content"]):
         text = PRIVATE
-    _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals)
+    _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals,
+          into=_into(cfg, s, asked, model, call))
 
 
 _HEBREW = re.compile(r"[\u0590-\u05ff]")
@@ -896,7 +969,7 @@ def _write_picked(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing
         text = PRIVATE
     # the tabs they ticked for this question may be shown, whatever Ask may read by itself
     _done(store, db, tid, {**s, "tabs": {**s["tabs"], **dict.fromkeys(pick["tabs"], True)}}, doing, text, [],
-          str(question.get("text") or ""), now)
+          str(question.get("text") or ""), now, into=_into(cfg, s, str(question.get("text") or ""), model, call))
 
 
 def checked_question(text) -> str:

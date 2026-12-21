@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS turns (
     progress TEXT NOT NULL DEFAULT '[]', touched TEXT NOT NULL DEFAULT '',
     folded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
     picked TEXT NOT NULL DEFAULT 'null', trace TEXT NOT NULL DEFAULT '[]',
-    cards TEXT NOT NULL DEFAULT 'null', aside TEXT NOT NULL DEFAULT '');
+    cards TEXT NOT NULL DEFAULT 'null', aside TEXT NOT NULL DEFAULT '',
+    english TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS facts (
     chat_id TEXT NOT NULL, text TEXT NOT NULL, times INTEGER NOT NULL DEFAULT 1, last INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -64,6 +65,8 @@ class Store:
                 c.execute("ALTER TABLE chats ADD COLUMN came_from TEXT NOT NULL DEFAULT ''")
             if "aside" not in have:
                 c.execute("ALTER TABLE turns ADD COLUMN aside TEXT NOT NULL DEFAULT ''")
+            if "english" not in have:                # an answer put into Hebrew keeps its English (T27)
+                c.execute("ALTER TABLE turns ADD COLUMN english TEXT NOT NULL DEFAULT ''")
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=10)
@@ -169,14 +172,15 @@ class Store:
 
     def update_turn(self, tid: int, **fields) -> None:
         """Change what is given (text, status, steps, proposals, progress,
-        trace, cards); the rest stays. One taken out of the queue is not written to again."""
+        trace, cards, english); the rest stays. One taken out of the queue is not written to again."""
         js = {k: json.dumps(fields[k]) if k in fields else None for k in ("steps", "proposals", "progress", "trace", "cards")}
         with _lock, self._conn() as c:
             c.execute("UPDATE turns SET text = COALESCE(?, text), status = COALESCE(?, status), "
                       "steps = COALESCE(?, steps), proposals = COALESCE(?, proposals), "
-                      "progress = COALESCE(?, progress), trace = COALESCE(?, trace), cards = COALESCE(?, cards), touched = ? WHERE id = ? AND status != 'removed'",
+                      "progress = COALESCE(?, progress), trace = COALESCE(?, trace), cards = COALESCE(?, cards), "
+                      "english = COALESCE(?, english), touched = ? WHERE id = ? AND status != 'removed'",
                       (fields.get("text"), fields.get("status"), js["steps"], js["proposals"],
-                       js["progress"], js["trace"], js["cards"], _now(), tid))
+                       js["progress"], js["trace"], js["cards"], fields.get("english"), _now(), tid))
 
     def alive(self, tid: int) -> bool:
         """Is this answer still wanted? Not when it was removed or its chat deleted."""

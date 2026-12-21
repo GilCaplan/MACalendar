@@ -494,7 +494,7 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PUT", f"/plans/{rid}", values
     if action == "chat.query" and rid:                 # Ask's chat block (features/ask/view.py says what `do` may be)
         body = {"do": str(values.get("do") or "open")[:10]}
-        for k, cap in (("chat", 12), ("text", 2000), ("length", 10), ("persona", 10),
+        for k, cap in (("chat", 12), ("text", 2000), ("length", 10), ("persona", 10), ("tongue", 10),
                        ("traits", 300), ("model", 80), ("kind", 10), ("id", 20), ("title", 80)):
             if k in values and values[k] is not None:
                 body[k] = str(values[k])[:cap]
