@@ -649,3 +649,40 @@ def test_a_process_belongs_to_the_server_that_started_it(tmp_path):
     blob = "sha256-" + "a" * 64
     o.weights_of = lambda pid, url: {1: blob, 2: blob, 3: ""}[pid]
     assert o.parts(BASE, {"A": {1: 500, 3: 900}, "B": {2: 700}}) == {blob: {"A": 500, "B": 700}}
+
+
+def test_cards_the_driver_gave_up_on_take_no_model_and_the_reason_says_restart(monkeypatch):
+    """2026-12-21: one card fell off the bus; the other still listed its memory
+    as free, but nothing could start on it and the model ran on the processor."""
+    listed = "1, GPU-bbbb, Card B, 16311, 378, 15900, 41, 9.0, 150.00, 0, 00000000:06:00.0\n"
+    monkeypatch.setattr(cards, "_smi", lambda fields=cards.FIELDS: listed if fields == cards.FIELDS else "1, Reboot\n")
+    monkeypatch.setattr(cards, "sysfs", lambda: [])
+    monkeypatch.setattr(cards, "apple", lambda: [])
+    got = cards.read(0)
+    assert [(c["usable"], c["why"]) for c in got] == [(False, cards.RESTART)]
+    p = protocol.plan(protocol.World(cards=got, need=lambda m: 5000), "m")
+    assert p.where == "none" and "restart the computer" in p.why
+    # an older driver does not know the question: every card stays usable
+    monkeypatch.setattr(cards, "_smi", lambda fields=cards.FIELDS: listed if fields == cards.FIELDS
+                        else 'Field "gpu_recovery_action" is not a valid field to query.\n')
+    assert cards.read(0)[0]["usable"]
+    cards.forget()
+
+
+def test_a_model_that_reached_no_card_stops_the_next_ones_and_is_not_counted_bigger(monkeypatch):
+    left = []
+
+    class Blind(Away):
+        def loaded(self, url):
+            return [{"name": "m", "size": 5 * GB, "size_vram": 0}]
+    monkeypatch.delenv("MACALENDAR_GPU_PASSTHROUGH", raising=False)
+    monkeypatch.setattr(server, "_one", {"ollama": Blind()})
+    monkeypatch.setattr(server, "unload", lambda url, m, lanes=None: left.append(m))
+    monkeypatch.setattr(placement, "sizes", lambda base: {"m": 4 * GB})
+    monkeypatch.setattr(placement, "_free_now", lambda: 15000)
+    monkeypatch.setattr(placement, "save", lambda data: pytest.fail("nothing was learned about its size"))
+    monkeypatch.setattr(placement, "_blind", {"until": 0.0})
+    placement.after("m", placement.Route(BASE, "GPU-aaaa", ""), 15000)
+    assert left == ["m"]
+    r = placement.decide("m", BASE)
+    assert r.where == "none" and "Restarting the computer" in r.why
