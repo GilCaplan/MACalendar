@@ -138,7 +138,14 @@ class Feature(ABC):  # noqa: B024 — ABC marks it not-for-direct-use; every fie
             # Pinned features are always explicit — they cannot be changed.
             "explicit": True if self.pinned else _settings_explicit(self.name),
             "mac": self.has_mac_panel,
+            # the colour MAC is drawn in, the same in every tab's name
+            "colour": _settings_mac_colour(),
         }
+
+
+def _settings_mac_colour() -> str:
+    from assistant.features import settings
+    return settings.mac_colour()
 
 
 def _settings_explicit(name: str) -> bool:

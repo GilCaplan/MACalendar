@@ -1078,6 +1078,9 @@ struct FeatureManifest: Codable, Identifiable, Equatable {
     let explicit: Bool
     /// Whether this feature also has a panel on the Mac.
     let mac: Bool
+    /// The colour of MAC in the tab names, the same in every manifest (Settings
+    /// ▸ Tabs). Older Macs do not send it.
+    let colour: String?
 
     var id: String { name }
 }

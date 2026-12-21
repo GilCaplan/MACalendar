@@ -148,7 +148,7 @@ struct ContentView: View {
             }
         } label: {
             tabBarLabel(label: open?.label ?? "More", icon: open?.icon ?? "ellipsis.circle",
-                        selected: open != nil)
+                        selected: open != nil, colour: visibility.macColour)
         }
         .accessibilityIdentifier("tab-more")
         .accessibilityLabel(open.map { "More tabs, \($0.label) open" } ?? "More tabs")
@@ -159,22 +159,19 @@ struct ContentView: View {
             withAnimation(.easeInOut(duration: 0.15)) { router.show(feature.name) }
         } label: {
             tabBarLabel(label: feature.label, icon: feature.icon,
-                        selected: selectedFeature == feature.name)
+                        selected: selectedFeature == feature.name, colour: visibility.macColour)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("tab-\(feature.name)")
         .accessibilityAddTraits(selectedFeature == feature.name ? .isSelected : [])
     }
 
-    private func tabBarLabel(label: String, icon: String, selected: Bool) -> some View {
+    private func tabBarLabel(label: String, icon: String, selected: Bool, colour: String = "") -> some View {
         VStack(spacing: 3) {
             Image(systemName: icon).font(.system(size: 21))
             // One line, shrinking a little rather than truncating: "MACFlashcards"
             // is the longest label and is what made the row look crowded.
-            Text(label)
-                .font(.system(size: 10))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            MACName(label: label, colour: colour)
         }
         .foregroundColor(selected ? settings.accentColor : .secondary)
         .frame(minWidth: Self.minTabWidth)

@@ -67,8 +67,9 @@ NOT_QUEUEABLE = {
     # prompt itself is stale and will be asked again.
     "answerTagSuggestion", "reviseTagSuggestion", "setTagSuggestionHidden",
     # Feature visibility has its own queueing in FeatureVisibility.set, which
-    # also distinguishes a REFUSAL (409) from an unreachable Mac.
-    "setFeatureVisible",
+    # also distinguishes a REFUSAL (409) from an unreachable Mac; the MAC
+    # colour is queued the same way by FeatureVisibility.setMacColour.
+    "setFeatureVisible", "setMacColour",
     # A SERIES edit DELETES AND REGENERATES rows on the Mac. Replaying that
     # against a database that moved on since is guesswork about which
     # instances the user meant — extend a series offline, have the Mac trim it

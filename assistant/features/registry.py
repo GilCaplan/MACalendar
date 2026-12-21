@@ -98,6 +98,20 @@ def register(app) -> None:
         """
         return jsonify([f.manifest() for f in all_features()])
 
+    @app.patch("/features")
+    def patch_features():
+        """`{"colour": "#rrggbb"}`: the colour MAC is drawn in, in every tab's
+        name, on every device (Settings ▸ Tabs); `""` goes back to the default."""
+        from assistant.features import settings
+        data = request.get_json(silent=True) or {}
+        if "colour" not in data:
+            return jsonify({"error": "Missing 'colour'", "code": 400}), 400
+        try:
+            settings.set_mac_colour(str(data["colour"] or ""))
+        except ValueError as e:
+            return jsonify({"error": str(e), "code": 400}), 400
+        return jsonify({"colour": settings.mac_colour()})
+
     @app.patch("/features/<name>")
     def patch_feature(name: str):
         feature = get(name)

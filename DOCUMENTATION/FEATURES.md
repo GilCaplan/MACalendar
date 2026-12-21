@@ -480,6 +480,10 @@ token and stream never change. Names come from outside, so they are cleaned
 MACoursework; the Ask tab is MAChatbot. The names below in this file are the inside ones, which never change: they are
 the settings key, the address and the store. **Where.** `label` in `features/<name>/feature.py`, the shipped
 description and the phone's `FeatureRegistry`; `tests/unit/test_tab_names.py` holds the three together.
+MAC is drawn in ONE colour in every tab's name, amber unless another is picked in Settings ▸ Tabs on the computer or
+the phone; kept in config.yaml `tabs: mac_colour:` and sent in every `GET /features` manifest so both draw the same;
+changed with `PATCH /features` `{"colour": "#rrggbb"}`, `""` for the default (`features/settings.py`, the sidebar's
+`NavButton`, the phone's `MACName`).
 
 ## Tab playground: tabs made from a description
 

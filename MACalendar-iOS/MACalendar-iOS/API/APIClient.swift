@@ -2247,6 +2247,11 @@ class APIClient: ObservableObject {
         return try decode(FeatureManifest.self, from: data)
     }
 
+    /// The colour of MAC in every tab's name; "" for the default.
+    func setMacColour(_ colour: String) async throws {
+        _ = try await request("/features", method: "PATCH", body: ["colour": colour])
+    }
+
     // MARK: - Connected calendars
     //
     // The Mac holds every sign-in and runs the sync (assistant/calendar_sync/);

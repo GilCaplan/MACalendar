@@ -48,6 +48,7 @@ from assistant.calendar_ui.undo import UndoManager
 from assistant.calendar_ui.week_view import WeekView
 from assistant.db import CalendarDB
 from assistant.features import registry as _features
+from assistant.features import settings as _feature_settings
 from assistant.pipeline import (
     STATUS_CONFIRM,
     STATUS_DONE,
@@ -922,7 +923,11 @@ class CalendarWindow(QMainWindow):
         """A sidebar section row. Complete inline stylesheets for both states,
         for the reason `_style_seg_btn` gives."""
         dark = self._dark
+        btn.dark = dark
         text = _styles.D_GRAY_DARK if dark else GRAY_DARK
+        btn.ink = _styles.BLUE if active else text
+        feature = _features.get(btn.property("feature") or "")
+        btn.colour = _feature_settings.mac_colour() if feature is not None else ""
         text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT
         hover = _styles.D_GRAY_LIGHT if dark else _styles.GRAY_LIGHT
         r, g, b = _styles._hex_to_rgb(_styles.BLUE)
@@ -947,13 +952,13 @@ class CalendarWindow(QMainWindow):
         """The app's sections, in the sidebar: Calendar, then one row per
         feature panel from the registry (Tasks, Timer, Account…). They were
         eight more buttons in the toolbar's view strip."""
-        self._nav_calendar_btn = self._sidebar.add_nav(_features.get("calendar").label, "calendar")
+        self._nav_calendar_btn = self._sidebar.add_nav(_features.get("calendar").label, "calendar", "calendar")
         self._nav_calendar_btn.clicked.connect(
             lambda: self._set_view(getattr(self, "_last_calendar_mode", "month")))
         for label, mode in self._toolbar_modes()[4:]:
             feature = _features.get(mode)
             # Each feature declares its own drawing (`Feature.mac_icon`).
-            btn = self._sidebar.add_nav(label, getattr(feature, "mac_icon", "") or "list")
+            btn = self._sidebar.add_nav(label, getattr(feature, "mac_icon", "") or "list", mode)
             btn.clicked.connect(lambda _=False, m=mode: self._set_view(m))
             if feature is not None and not feature.pinned:
                 btn.setVisible(feature.visible())
