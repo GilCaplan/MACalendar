@@ -27,14 +27,74 @@ _DAY = re.compile(rf"\b(?:(?P<d>{_D}),?\s+)?(?:(?P<n>\d{{1,2}})\s+(?P<m>{_M})|(?
 _T = r"\d{1,2}:\d\d"
 _SPAN = re.compile(rf"\b(?:from\s+)?({_T})\s*(?:to|until|till|-|\u2013)\s*({_T})|\bbetween\s+({_T})\s+and\s+({_T})|({_T})", re.I)
 _MARK = re.compile(r"\[#(\d+)\]")
-#: letters that are neither Hebrew nor a mark: a word left in another alphabet
-_FOREIGN = re.compile(r"[^\W\d_\u0590-\u05ff]")
+#: the letters each alphabet may use; any other letter is a word left in another one
+SCRIPTS = {"hebrew": "\u0590-\u05ff", "arabic": "\u0600-\u06ff", "cyrillic": "\u0400-\u04ff",
+           "latin": "A-Za-z\u00c0-\u024f"}
+#: written right to left: the answer starts with a right-to-left mark
+RTL = {"hebrew", "arabic"}
+_FOREIGN = {k: re.compile(rf"[^\W\d_{v}]") for k, v in SCRIPTS.items()}
+_OWN = {k: re.compile(rf"[{v}]") for k, v in SCRIPTS.items()}
 
 ASK_ENGLISH = ("Translate this question about a person's own calendar and to-dos from Hebrew to English. Keep it a question, "
                "add nothing, answer nothing. Write only the English question.")
 ASK_HEBREW = ("Translate to everyday Hebrew, as a friend would write it to one person. Marks like [#1] stand for a name, a day or "
               "a time: copy every mark exactly, once each, in the same order, and never explain them. Every other word must be in "
               "Hebrew letters. Write only the translation.")
+_ENGLISH_WORDS = set("""what whats what's when where which who how do does did is are am was were have has had i i'm my me
+the a an any anything free today tomorrow yesterday week weekend month can could should will would on in at for to and or
+next this last busy due left there it of from with about after before morning afternoon evening tonight monday tuesday
+wednesday thursday friday saturday sunday time much many hours""".split())
+
+
+def script_of(text: str) -> str:
+    """The alphabet a text is written in, by its letters: hebrew, arabic, cyrillic or latin."""
+    counts = {k: len(_OWN[k].findall(text)) for k in SCRIPTS}
+    best = max(counts, key=counts.get)
+    return best if counts[best] else "latin"
+
+
+#: everyday words of the other languages written in plain Latin letters (German, French, Spanish,
+#: Italian, Portuguese, Dutch): "Was habe ich morgen?" has no accent to give it away
+_OTHER_WORDS = set("""ich habe hab ist und wann wie wo mein meine meinen der die das den dem ein eine morgen heute gestern
+nicht noch bin hast termin woche je j'ai j ai qu'est qu est ce que quoi quand quel quelle est le la les mon ma mes demain
+aujourd'hui hier semaine rien suis tengo tienes hoy ayer cuando cual donde mi mis el los las semana tengo nada esta estoy
+cosa che ho hai domani oggi ieri settimana sono mio mia tenho hoje ontem semana meu minha wat heb heeft vandaag gisteren
+week mijn ik""".split())
+
+
+def is_english(text: str) -> bool:
+    """Written in English? Plain Latin letters, unless its everyday words are
+    another language's: most of what is typed here is short English ("hello",
+    "todos?"), and each one sent for translation would cost a model call."""
+    if script_of(text) != "latin" or re.search(r"[\u00c0-\u024f\u00bf\u00a1]", text):
+        return False
+    words = re.findall(r"[a-z']+", text.lower())
+    other = sum(w in _OTHER_WORDS and w not in _ENGLISH_WORDS for w in words)
+    english = sum(w in _ENGLISH_WORDS for w in words)
+    return not (other and other > english)
+
+
+def ask_into(language: str) -> str:
+    """The translator's instructions, for any language: as for Hebrew, the
+    marks are copied and everything else is written in it."""
+    return (f"Translate to everyday {language}, as a friend would write it to one person. Marks like [#1] stand for a "
+            "name, a day or a time: copy every mark exactly, once each, in the same order, and never explain them. "
+            "Write only the translation.")
+
+
+def ask_into_plain(language: str) -> str:
+    return f"Translate to everyday {language}, as a friend would write it to one person. Write only the translation."
+
+
+#: what a second try is told, by what was wrong with the first
+AGAIN = {"a name, day or time was not in its place": "Copy every [#n] mark exactly, once each, in the same order.",
+         "a number changed": "Copy every number exactly as it is.",
+         "a word was left in another language": "Every word in the one language asked for, in its own letters only: no "
+                                                "words or letters from any other language.",
+         "it said more than the answer": "Translate only what is there; add nothing."}
+#: with nothing taken out: told about marks it had none of, it wrote "[#1]" in (2026-12-22)
+ASK_HEBREW_PLAIN = ("Translate to everyday Hebrew, as a friend would write it to one person. Every word must be in Hebrew "
+                    "letters. Write only the translation.")
 
 
 def _day(m) -> str:
@@ -51,9 +111,10 @@ def _time(m) -> str:
     return f"{a}\u2013{b}" if a else m[5]
 
 
-def lock(text: str, names) -> tuple[str, list[str]]:
-    """The text with a mark for every name, day and time, and what each stands
-    for, already as Hebrew writes it."""
+def lock(text: str, names, days: bool = True) -> tuple[str, list[str]]:
+    """The text with a mark for every name, day, time and number, and what each
+    stands for; a day already as Hebrew writes it. Without `days` they are left
+    to the translation: put into another language they are written in it."""
     kept: list[str] = []
 
     def mark(said: str) -> str:
@@ -61,30 +122,38 @@ def lock(text: str, names) -> tuple[str, list[str]]:
         return f"[#{len(kept)}]"
     names = [re.escape(n) for n in sorted({str(n) for n in names if len(str(n).strip()) > 1}, key=len, reverse=True)]
     parts = [rf"(?P<name>(?<!\w)(?:{'|'.join(names)})(?!\w))"] if names else []
-    every = re.compile("|".join([*parts, rf"(?P<day>{re.sub(r'[?]P<[^>]+>', '?:', _DAY.pattern)})",
-                                 rf"(?P<time>{re.sub(r'(?<!.)[(](?![?])', '(?:', _SPAN.pattern)})"]), re.I)
+    # a bare number too: "3-hour" came back as the word for three, and the check refused it (2026-12-22)
+    every = re.compile("|".join([*parts, *([rf"(?P<day>{re.sub(r'[?]P<[^>]+>', '?:', _DAY.pattern)})"] if days else []),
+                                 rf"(?P<time>{re.sub(r'(?<!.)[(](?![?])', '(?:', _SPAN.pattern)})",
+                                 r"(?P<num>(?<![\w#])\d+(?:[.,]\d+)?(?!\w))"]), re.I)
 
     def one(m) -> str:
         got = m[0]
         if names and m["name"]:
             return mark(f"\u2068{got}\u2069")
-        if m["day"]:
+        if days and m["day"]:
             return mark(_day(_DAY.fullmatch(got)))
+        if m["num"]:
+            return mark("\u2068" + got + "\u2069")
         return mark("\u2068" + _time(_SPAN.fullmatch(got)) + "\u2069")
     text = re.sub("[\u200e\u200f\u2066-\u2069]", "", text)
     return every.sub(one, text), kept
 
 
-def unlock(said: str, marked: str, kept: list[str]) -> tuple[str, str]:
-    """(the Hebrew answer, "") or ("", what is wrong with it)."""
+def unlock(said: str, marked: str, kept: list[str], script: str = "hebrew") -> tuple[str, str]:
+    """(the translated answer, "") or ("", what is wrong with it). `script` is
+    the alphabet it must be written in."""
     said = said.strip()
     if _MARK.findall(said) != _MARK.findall(marked):
         return "", "a name, day or time was not in its place"
     bare = _MARK.sub(" ", said)
     if sorted(re.findall(r"\d+", bare)) != sorted(re.findall(r"\d+", _MARK.sub(" ", marked))):
         return "", "a number changed"
-    if _FOREIGN.search(bare) or not HEBREW.search(bare):
+    if script != "latin" and (_FOREIGN[script].search(bare) or not _OWN[script].search(bare)):
+        return "", "a word was left in another language"
+    if script == "latin" and _FOREIGN["latin"].search(bare):
         return "", "a word was left in another language"
     if len(bare) > 3 * len(_MARK.sub(" ", marked)) + 40:
         return "", "it said more than the answer"
-    return "\u200f" + _MARK.sub(lambda m: kept[int(m[1]) - 1], said).replace("\n", "\n\u200f"), ""
+    back = _MARK.sub(lambda m: kept[int(m[1]) - 1], said)
+    return ("\u200f" + back.replace("\n", "\n\u200f") if script in RTL else back), ""

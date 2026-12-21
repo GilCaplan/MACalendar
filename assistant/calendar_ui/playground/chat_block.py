@@ -11,6 +11,7 @@ The phone's twin is `PlayChat` (PlaygroundBlocks.swift).
 """
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 
@@ -192,6 +193,16 @@ QFrame#pg_chat_step_box { background: transparent; border: none; }""")
 QFrame#pg_chat_step_box QLabel {{ background: transparent; border: none; }}
 QFrame#pg_chat_step_box QLabel#pg_chat_mark {{ color: {ink}; }}
 """
+
+
+_STRONG = re.compile(r"[A-Za-z\u00c0-\u024f\u0370-\u04ff\u0590-\u05ff\u0600-\u06ff\u200f]")
+
+
+def _reads_rtl(words: str) -> bool:
+    """Does it read right to left? By its first strong letter, as a reader takes it:
+    a Hebrew question with an English name in it, or an answer put into Hebrew."""
+    first = _STRONG.search(words)
+    return bool(first) and ("\u0590" <= first[0] <= "\u06ff" or first[0] == "\u200f")
 
 
 def pill(text: str, name: str, *, on: bool = False, tip: str = "", checkable: bool = True) -> QPushButton:
@@ -922,12 +933,15 @@ class Chat(BlockView):
         if t.get("text"):
             english = str(t.get("english") or "")
             words = english if english and t.get("id") in self.shown_english else str(t["text"])
+            if _reads_rtl(words) and not words.startswith("\u200f"):
+                words = "\u200f" + words               # Qt took the line as left to right, its "?" on the wrong end
             said = plain(words)
             said.setObjectName("pg_chat_text")
             said.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            if words.startswith("\u200f"):            # put into Hebrew (T27): it reads, and sits, right to left
+            if _reads_rtl(words):                     # Hebrew (T27): it reads, and sits, right to left
                 said.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-                said.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                # absolute: a plain AlignRight is mirrored to the left under right to left
+                said.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter)
             col.addWidget(said)
         if mine:                                     # as wide as its words, up to a line that reads well
             font = self.font()
