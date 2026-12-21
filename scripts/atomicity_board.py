@@ -20,7 +20,7 @@ dataset"):
         truth BY CONSTRUCTION; split by pattern family, so the test half is
         wordings never trained on. Generated, so its compound phrasings are
         template-shaped.
-    A = the verification pool (memory_scaling/hwu64_sample.json), REAL
+    A = the verification pool (dataset/inputs/hwu64_sample.json), REAL
         utterances; `scenario == "compound"` (event+event / task+task /
         event+task) is compound, every other scenario is atomic. The sealed
         300 are removed before anything else happens. A's compounds are real
@@ -60,7 +60,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 B_DATA = ROOT / "assistant" / "engine" / "fastrule" / "datasets" / "fastrule_7200.jsonl"
-A_DATA = ROOT / "DOCUMENTATION" / "experiments" / "memory_scaling" / "hwu64_sample.json"
+A_DATA = ROOT / "dataset" / "inputs" / "hwu64_sample.json"
 _CLOCK = _dt.datetime(2026, 9, 9, 10, 0)
 
 

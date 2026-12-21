@@ -41,12 +41,13 @@ _MACOS_CALENDAR_DB = os.path.expanduser(
 _FALLBACK_CALENDAR_ROOT = os.path.expanduser("~/Library/Calendars")
 
 
-def _normalize_dt(value: str) -> tuple[str | None, str | None, str | None]:
+def _normalize_dt(value: str, params: str = "") -> tuple[str | None, str | None, str | None]:
     """Parse an iCal DATE or DATETIME value.
 
     Returns (date_str, start_time_str, end_time_str) where the last two
-    may be None for all-day events.  We convert everything to local naive
-    time using a simple UTC offset approach (no heavy pytz dependency).
+    may be None for all-day events.  Everything becomes the time on the clock
+    here: UTC, and a zone named in `params` (";TZID=Europe/Paris") that this
+    computer knows. A zone it does not know is taken as the time here.
     """
     value = value.strip()
 
@@ -67,6 +68,9 @@ def _normalize_dt(value: str) -> tuple[str | None, str | None, str | None]:
             # Convert UTC → local naive
             ts = dt.replace(tzinfo=datetime.UTC).timestamp()
             dt = datetime.datetime.fromtimestamp(ts)
+        else:
+            from assistant.calendar_sync import repeats
+            dt = repeats.local(dt, "time", repeats.zone(params))
         date_str = dt.strftime("%Y-%m-%d")
         time_str = dt.strftime("%H:%M")
         return date_str, time_str, None
@@ -89,8 +93,19 @@ def parse_ics(path: str) -> list[dict]:
     return parse_ics_bytes(raw)
 
 
-def parse_ics_bytes(raw: bytes) -> list[dict]:
-    """Parse raw ICS/iCal bytes (e.g. fetched from a subscription URL)."""
+def parse_ics_bytes(raw: bytes, repeats_from: datetime.date | None = None) -> list[dict]:
+    """Parse raw ICS/iCal bytes (e.g. fetched from a subscription URL). With
+    `repeats_from` (today) a repeating event is every date it falls on around
+    then, not only its first (calendar_sync/repeats.py)."""
+    raws = _vevents(raw)
+    if repeats_from is not None:
+        from assistant.calendar_sync import repeats
+        raws = repeats.entries(raws, repeats_from)
+    return [ev for ev in map(_build_event_dict, raws) if ev]
+
+
+def _vevents(raw: bytes) -> list[dict]:
+    """Each VEVENT as {name: (value, parameters)}."""
     # Unfold RFC 5545 folded lines (CRLF / CR / LF + SPACE|TAB)
     text = raw.decode("utf-8", errors="replace")
     text = re.sub(r"\r\n[ \t]|\r[ \t]|\n[ \t]", "", text)
@@ -104,9 +119,7 @@ def parse_ics_bytes(raw: bytes) -> list[dict]:
             current = {}
         elif line.upper() == "END:VEVENT":
             if current is not None:
-                ev = _build_event_dict(current)
-                if ev:
-                    events.append(ev)
+                events.append(current)
             current = None
         elif current is not None and ":" in line:
             # Split on first ":"
@@ -115,6 +128,8 @@ def parse_ics_bytes(raw: bytes) -> list[dict]:
             key = key_part.split(";")[0].upper()
             params_raw = key_part[len(key):]  # everything after key name
             current[key] = (wren.strip(), params_raw)
+            if key == "EXDATE":                      # may come once for every date
+                current.setdefault("EXDATE*", []).append((wren.strip(), params_raw))
 
     return events
 
@@ -133,15 +148,12 @@ def _build_event_dict(raw: dict) -> dict | None:
     location = get("LOCATION")[0].replace("\\,", ",")
 
     # DTSTART
-    # A TZID parameter is not read: a zoned time is taken as wall-clock time.
-    dtstart_val = get("DTSTART")[0]
-    date_str, start_time, _ = _normalize_dt(dtstart_val)
+    date_str, start_time, _ = _normalize_dt(*get("DTSTART"))
     if not date_str:
         return None  # Can't parse date — skip
 
     # DTEND
-    dtend_val = get("DTEND")[0]
-    _, end_time, _ = _normalize_dt(dtend_val)
+    _, end_time, _ = _normalize_dt(*get("DTEND"))
 
     # All-day event: use 00:00 – 23:59
     if not start_time:

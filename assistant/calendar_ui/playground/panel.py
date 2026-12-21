@@ -73,6 +73,15 @@ TAPS = {"counter.add": 1, "counter.subtract": -1}
 TAP_REST_MS = 600
 
 
+
+def said_back(action: str, got) -> str:
+    """What the server said to an action, when the tab will not show it
+    itself: Surprise me on an empty list answered "Ideas is empty" and the
+    words were dropped, so the button looked broken (Gil, 2026-12-21)."""
+    if action == "todo.surprise" and isinstance(got, dict) and not got.get("todo"):
+        return str(got.get("message") or "")
+    return ""
+
 class TabPanel(FeaturePanel):
     _loaded = pyqtSignal(object, str, int)     # (view or None, error sentence, the taps made when it was asked for)
     _tapped = pyqtSignal(str, int, object, str)  # (item id, by, answer or None, error sentence)
@@ -329,12 +338,12 @@ class TabPanel(FeaturePanel):
         if action in TAPS and row_id is not None:
             return self._tap(action, str(row_id))
         try:
-            self._client.act(self.feature_name, action, values, row_id, record_set)
+            got = self._client.act(self.feature_name, action, values, row_id, record_set)
         except TabError as e:
             self._say(str(e))
             return False
-        self._say("")
         self.reload()
+        self._say(said_back(action, got))
         return True
 
     def _tap(self, action: str, item_id: str) -> bool:
