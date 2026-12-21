@@ -331,7 +331,7 @@ struct PlayChat: View {
         HStack(alignment: .center, spacing: 6) {
             Spacer(minLength: 36)
             Button { editing = Self.id(t); text = t["text"].string; typing = true } label: {
-                Image(systemName: "square.and.pencil").font(.subheadline).foregroundColor(.secondary).padding(6)
+                Image(systemName: "pencil").font(.body.weight(.semibold)).foregroundColor(.secondary).padding(6)
             }
             .buttonStyle(.plain)
             .disabled(thinking)
