@@ -66,6 +66,33 @@ enum PlayValue: Codable, Hashable {
     }
 }
 
+/// A counter's card after a + or - tap, count and money together.
+enum PlayCounter {
+    /// what a tap moves on the card, and what the press's answer says of each
+    static let counts = ["count", "today_count", "total_count"]
+
+    /// At once, before the hub answers: the counts by `d`, the money by the
+    /// counter's price. A minus takes back the last plus at what THAT was
+    /// worth, which only the hub knows after a price change: `settled` puts
+    /// its figure in.
+    static func tapped(_ card: PlayValue, by d: Double) -> PlayValue {
+        var o = card.object
+        for k in counts { o[k] = .num((card[k].number ?? 0) + d) }
+        if let price = card["settings"]["price_per_unit"].number {
+            o["payout"] = .num((((card["payout"].number ?? 0) + d * price) * 100).rounded() / 100)
+        }
+        return .obj(o)
+    }
+
+    /// The press's own answer (`POST /counters/<id>/press`) on the card: exact,
+    /// and here even when the tab cannot be read again.
+    static func settled(_ card: PlayValue, answer: PlayValue) -> PlayValue {
+        var o = card.object
+        for k in counts + ["payout"] where answer[k].number != nil { o[k] = answer[k] }
+        return .obj(o)
+    }
+}
+
 /// One tab, as the tab bar needs it.
 struct PlayTab: Identifiable, Hashable {
     let name: String
