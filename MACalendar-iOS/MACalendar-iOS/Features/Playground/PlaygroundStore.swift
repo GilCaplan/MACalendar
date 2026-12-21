@@ -212,6 +212,11 @@ final class PlaygroundStore: ObservableObject {
                 let id = answer.flatMap { try? JSONDecoder().decode(PlayValue.self, from: $0) }?["id"].string ?? ""
                 settle(tab: tab, local: local, id: id, queued: answer == nil)
             }
+            // Surprise me on an empty list: its words, or the button looks broken
+            if action == "todo.surprise", let answer, let said = try? JSONDecoder().decode(PlayValue.self, from: answer),
+               said["todo"]["title"].string.isEmpty {
+                refusal = said["message"].string.isEmpty ? nil : said["message"].string
+            }
             if isTap, let rowId, let answer,
                let counter = try? JSONDecoder().decode(PlayValue.self, from: answer) {
                 settleCounter(tab: tab, rowId: rowId, answer: counter)
