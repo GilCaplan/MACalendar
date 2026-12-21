@@ -107,17 +107,34 @@ def displays(root: str = "/sys/class/drm") -> set[str]:
     return found
 
 
-def _smi() -> str:
+def _smi(fields: tuple[str, ...] = FIELDS) -> str:
     exe = shutil.which("nvidia-smi")
     if not exe:
         return ""
     try:
-        got = subprocess.run([exe, f"--query-gpu={','.join(FIELDS)}",
+        got = subprocess.run([exe, f"--query-gpu={','.join(fields)}",
                               "--format=csv,noheader,nounits"],
                              capture_output=True, text=True, timeout=4)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return got.stdout or ""
+
+
+#: said of a card the driver has given up on
+RESTART = "stopped working, restart the computer to get it back"
+
+
+def _given_up() -> set[int]:
+    """The cards the driver says nothing can use until a reset or a reboot.
+
+    One card that falls off the bus takes the others with it: they still answer
+    nvidia-smi with their memory free, but no program can start on them, and a
+    model sent there ran on the processor (2026-12-21). Asked on its own: an
+    older driver does not know the field and would refuse the whole question."""
+    out = _smi(("index", "gpu_recovery_action"))
+    said = [line.split(",") for line in out.splitlines()]
+    return {int(c[0]) for c in said
+            if len(c) == 2 and c[0].strip().isdigit() and c[1].strip() in ("Reboot", "Reset")}
 
 
 # -- AMD and Intel, from the kernel's own files (Linux) -------------------------
@@ -342,6 +359,11 @@ def read(max_age: float = MAX_AGE_S, runner: Callable[[], str] | None = None) ->
         except Exception:
             pass
     devices = _one_server(devices + apple())
+    if any(d.get("kind") == "nvidia" for d in devices):
+        gone = _given_up()
+        for d in devices:
+            if d.get("kind") == "nvidia" and d["index"] in gone:
+                d.update(usable=False, why=RESTART)
     if platform.system() == "Linux":
         try:
             screen = displays()

@@ -9,7 +9,10 @@ card, a context size or how long a model stays loaded.
 
 1. **Language models never run on the processor.** Every layer is asked for on
    the GPU, so a load that does not fit fails instead of spilling over, and one
-   that landed partly outside is let go.
+   that landed partly outside is let go. When the driver says the cards need a
+   restart (one that stops answering can take the others with it), or a model
+   lands wholly outside, nothing more is sent for a while: calls wait or refuse,
+   and say to restart the computer.
 2. **A model fits** when its file, its context memory and its working room all
    go in graphics memory with every card's reserve still free. The reserve is
    1 GB on each card, 1.5 GB more on the card with the screen, 2 GB more on one

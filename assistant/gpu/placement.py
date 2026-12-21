@@ -259,11 +259,19 @@ def world(base_url: str, *, data: dict | None = None, max_age: float = CARDS_AGE
         split=lambda m: data["measured"].get(_key(m, "all", cfg), 0))
 
 
+#: until when the model server is taken to reach no card at all (`after`)
+_blind = {"until": 0.0}
+BLIND_S = 600.0
+BLIND = "the model server can't reach the graphics cards. Restarting the computer usually fixes it"
+
+
 def decide(model: str, base_url: str, *, data: dict | None = None, seen: protocol.World | None = None) -> Route:
     """Where ``model`` would run now, changing nothing. ``seen`` is a
     ``world()`` already read."""
     if passthrough():
         return Route(base_url, PASSTHROUGH, "untouched")
+    if time.time() < _blind["until"]:
+        return Route(base_url, "none", BLIND, plan=protocol.Plan("none", BLIND))
     data = data if data is not None else load()
     w = seen or world(base_url, data=data)
     m = name(model)
@@ -439,7 +447,13 @@ def after(model: str, r: Route, free: int | None) -> None:
         guess = protocol.need_mib(size, _info.get(m, ({},))[0], context_for(m)) if size else 0
         shown = next((x for x in the_server().loaded(r.url) if name(x.get("name", "")) == m), {})
         key = _key(m, r.where)
-        if shown and (shown.get("size_vram") or 0) < 0.98 * (shown.get("size") or 0):
+        if shown and not shown.get("size_vram"):
+            # nothing of it on any card: the server sees none, which says
+            # nothing about the model's size (2026-12-21)
+            logger.warning("%s ran on the processor: the model server reaches no card", m)
+            _blind["until"] = time.time() + BLIND_S
+            server.unload(r.url, m, lanes=[])
+        elif shown and (shown.get("size_vram") or 0) < 0.98 * (shown.get("size") or 0):
             logger.warning("%s did not fit on the cards: letting it go", m)
             data["measured"][key] = int(max(guess, data["measured"].get(key, 0)) * 1.15)
             save(data)

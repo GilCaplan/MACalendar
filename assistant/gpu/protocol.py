@@ -34,6 +34,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from assistant.gpu.cards import RESTART
+
 #: a context size for a model nobody gave one
 DEFAULT_CONTEXT = 8192
 #: working room beside the file and the context: the compute buffers
@@ -295,7 +297,8 @@ def why_not(w: World, model: str, need: int) -> str:
     """Why nothing can run ``model`` now, as a person is told it."""
     cards = [c for c in w.cards if c.get("usable", True)]
     if not cards:
-        return "no graphics card is answering"
+        stopped = next((c for c in w.cards if c.get("why") == RESTART), None)
+        return f"{stopped['name']} {RESTART}" if stopped else "no graphics card is answering"
     on = [c for c in cards if c["id"] not in w.off]
     if not on:
         return "every graphics card is switched off in Settings ▸ GPU"
