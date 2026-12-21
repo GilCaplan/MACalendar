@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import json
 import logging
 import os
 import subprocess
@@ -78,10 +79,55 @@ class ModelServer(ABC):
         return {}
 
     # -- a call
-    def send(self, session, url: str, path: str, payload: dict, timeout):
+    def send(self, session, url: str, path: str, payload: dict, timeout, on_part=None):
         """One generating call, in the app's format; the reply has
-        ``status_code`` and ``json()`` in the same format."""
-        return session.post(f"{url}{path}", json=payload, timeout=timeout)
+        ``status_code`` and ``json()`` in the same format. With ``on_part`` the
+        answer comes in pieces, each given to it as it arrives; what it raises
+        ends the call, and with it the model's work."""
+        if on_part is None:
+            return session.post(f"{url}{path}", json=payload, timeout=timeout)
+        with session.post(f"{url}{path}", json={**payload, "stream": True}, timeout=timeout, stream=True) as r:
+            return Whole.of(r, on_part)
+
+
+class Whole:
+    """An answer that came in pieces, put together: what the same call gives
+    when it is not streamed."""
+
+    def __init__(self, status_code: int, body: dict) -> None:
+        self.status_code, self._body = status_code, body
+        self.ok = status_code < 400
+
+    def json(self) -> dict:
+        return self._body
+
+    def raise_for_status(self) -> None:
+        import requests
+        if not self.ok:
+            raise requests.HTTPError(f"{self.status_code}: {self._body.get('error', '')}")
+
+    @classmethod
+    def of(cls, r, on_part) -> Whole:
+        body, said, calls = {}, [], []
+        if r.status_code >= 400:
+            try:
+                return cls(r.status_code, r.json())
+            except ValueError:
+                return cls(r.status_code, {})
+        for line in r.iter_lines():
+            if not line:
+                continue
+            part = json.loads(line)
+            if part.get("error"):                   # it fails half way with a 200 already sent
+                return cls(500, part)
+            body.update(part)
+            message = part.get("message") or {}
+            said.append(message.get("content") or "")
+            calls += message.get("tool_calls") or []
+            on_part(part)
+        body["message"] = {**(body.get("message") or {}), "role": "assistant", "content": "".join(said),
+                           **({"tool_calls": calls} if calls else {})}
+        return cls(r.status_code, body)
 
 
 def the_server() -> ModelServer:

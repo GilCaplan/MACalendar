@@ -172,6 +172,7 @@
 		2748D7D779D24C3D397B5BEB /* FeedChips.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB4D89ABAABBED2FE4E3429F /* FeedChips.swift */; };
 		B65F784C6348C0FA3118E440 /* MicGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65B66FDD03582E5AE8479DA9 /* MicGate.swift */; };
 		CBAA6B392421EBDD5E59C481 /* GoTo.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2B1970F7CB48E82758EFE1E /* GoTo.swift */; };
+		8643E753D60D8BEB33C1C552 /* PlaygroundChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B94C6A188ED9FC9D3CF22FB /* PlaygroundChat.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -346,6 +347,7 @@
 		AB4D89ABAABBED2FE4E3429F /* FeedChips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedChips.swift; sourceTree = "<group>"; };
 		65B66FDD03582E5AE8479DA9 /* MicGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicGate.swift; sourceTree = "<group>"; };
 		D2B1970F7CB48E82758EFE1E /* GoTo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoTo.swift; sourceTree = "<group>"; };
+		0B94C6A188ED9FC9D3CF22FB /* PlaygroundChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundChat.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -730,6 +732,7 @@
 				4B74DD28EA609F182FBCE8C0 /* ReadingDay.swift */,
 				2E77A1DA877D7DC7D19D09D8 /* PlayFiles.swift */,
 				FCF813BDA6E0DFBEBF660F0D /* PhonePhotos.swift */,
+				0B94C6A188ED9FC9D3CF22FB /* PlaygroundChat.swift */,
 			);
 			path = Playground;
 			sourceTree = "<group>";
@@ -1012,6 +1015,7 @@
 				2748D7D779D24C3D397B5BEB /* FeedChips.swift in Sources */,
 				B65F784C6348C0FA3118E440 /* MicGate.swift in Sources */,
 				CBAA6B392421EBDD5E59C481 /* GoTo.swift in Sources */,
+				8643E753D60D8BEB33C1C552 /* PlaygroundChat.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

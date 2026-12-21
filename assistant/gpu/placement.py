@@ -188,7 +188,10 @@ def need_of(model: str, size: int, data: dict, base_url: str, cfg=None) -> int:
         return 0
     ctx = context_for(model, cfg)
     seen = data.get("measured", {}).get(_key(model, cfg=cfg), 0)
-    return seen or protocol.need_mib(size, _describe(base_url, name(model))[0], ctx)
+    guess = protocol.need_mib(size, _describe(base_url, name(model))[0], ctx)
+    # A load that went wrong can leave a figure no model of this size takes, and
+    # then it fits nowhere and is never loaded again to put it right (2026-12-21)
+    return min(seen, int(1.5 * guess)) if seen else guess
 
 
 # ------------------------------------------------------------- what the computer has now

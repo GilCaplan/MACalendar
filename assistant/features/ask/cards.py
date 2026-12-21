@@ -1,0 +1,230 @@
+"""The list under an answer: days, to-dos or free time as rows a screen draws.
+
+The model says the answer in a sentence and, on a last line, which data goes
+with it (`SHOW events 2031-03-03 2031-03-09`); the rows are read HERE, from the
+calendar, so a list is never the model's retelling of one. Without that line
+it is what its tools returned. `tidy` is for the words themselves.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import re
+
+from assistant.features.ask import tools as _tools
+
+#: rows one answer carries; the rest are counted
+MOST = 40
+SAYS = ("The screen shows the matching events, to-dos or free time under your answer, so do not list them "
+        "yourself and use no bullets: say what they add up to. End with a last line naming what to show, "
+        "exactly one of: SHOW events <first day> <last day> / SHOW free <first day> <last day> / SHOW todos / "
+        "SHOW nothing. Days are YYYY-MM-DD.")
+#: on a line of its own as told, or run on after the last sentence as some models write it
+_SHOW = re.compile(r"[ \t*_`(\[]*\bSHOW[ :*_`]+((?i:events|free|todos|nothing))\b(?:[^\n\d.]{0,12}(\d{4}-\d\d-\d\d))?"
+                   r"(?:[^\n\d.]{0,12}(\d{4}-\d\d-\d\d))?[^\n]*")
+#: the same line with something it cannot show ("SHOW day_info 2031-03-03")
+_LEFT = re.compile(r"[ \t*_`(\[]*\bSHOW[ :*_`]+(?:[a-z_]+|[A-Z_]+\b)[^\n]*$")
+_RTL, _STRONG = re.compile(r"[\u0590-\u08ff]"), re.compile(r"[A-Za-z\u00c0-\u024f\u0400-\u04ff]|[\u0590-\u08ff]")
+
+
+def split(text: str) -> tuple[str, dict | None]:
+    """(the answer without its SHOW line, what that line asked for)."""
+    found = list(_SHOW.finditer(text))
+    if not found:
+        return _LEFT.sub("", text).strip(), None
+    kind, a, b = found[-1].groups()
+    return _LEFT.sub("", _SHOW.sub("", text)).strip(), {"kind": kind.lower(), "from": a or "", "to": b or a or ""}
+
+
+def day_name(iso: str) -> str:
+    """"Mon 3 Mar"; a word that is not a date stays as it is."""
+    try:
+        d = _dt.date.fromisoformat(iso[:10])
+    except ValueError:
+        return iso
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+def _days(a: str, b: str) -> str:
+    """"Mon 3 Mar", "3 to 9 Mar", "29 Dec to 2 Jan"."""
+    if a == b or not b:
+        return day_name(a)
+    try:
+        x, y = _dt.date.fromisoformat(a[:10]), _dt.date.fromisoformat(b[:10])
+    except ValueError:
+        return f"{a} to {b}"
+    return f"{x.day} to {y.day} {y:%b}" if (x.year, x.month) == (y.year, y.month) else f"{x.day} {x:%b} to {y.day} {y:%b}"
+
+
+def _events(rows: list[dict]) -> list[dict]:
+    out: dict[str, dict] = {}
+    for r in rows:
+        g = out.setdefault(r["date"], {"title": day_name(r["date"]), "tags": [], "rows": []})
+        if _tools.all_day(r):
+            g["tags"].append(r["title"])
+        else:
+            g["rows"].append({"at": r["start"], "to": r["end"], "title": r["title"]})
+    return [out[d] for d in sorted(out)]
+
+
+def _free(rows: list[dict]) -> list[dict]:
+    out: dict[str, dict] = {}
+    for r in rows:
+        out.setdefault(r["date"], {"title": day_name(r["date"]), "tags": [], "rows": []})["rows"].append(
+            {"at": r["from"], "to": r["to"], "title": "Free"})
+    return [out[d] for d in sorted(out)]
+
+
+def _todos(rows: list[dict], today: _dt.date) -> list[dict]:
+    out: dict[str, dict] = {}
+    for r in sorted(rows, key=lambda r: r.get("due") or "9999"):
+        due = str(r.get("due") or "")[:10]
+        name = "No date" if not due else "Overdue" if due < today.isoformat() else "Due " + day_name(due)
+        out.setdefault(name, {"title": name, "tags": [], "rows": []})["rows"].append(
+            {"at": "", "to": "", "title": r["title"]})
+    return list(out.values())
+
+
+#: kind -> (one, many)
+_WORDS = {"events": ("event", "events"), "free": ("free time", "free times"), "todos": ("to-do", "to-dos")}
+
+
+def made(kind: str, rows: list[dict], span: str, today: _dt.date) -> dict | None:
+    """One answer's list, or None for nothing to show."""
+    if not rows:
+        return None
+    kept = rows[:MOST]
+    groups = _events(kept) if kind == "events" else _free(kept) if kind == "free" else _todos(kept, today)
+    return {"kind": kind, "count": f"{len(rows)} {_WORDS[kind][len(rows) != 1]}", "span": span,
+            "groups": groups, "left": len(rows) - len(kept)}
+
+
+#: tool -> the kind of list its rows are
+_KIND = {"events": "events", "find": "events", "event_totals": "events", "clashes": "events", "free_time": "free", "todos": "todos"}
+
+
+def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]], today: _dt.date,
+          question: str = "") -> dict | None:
+    """The list for one answer. `asked` is its SHOW line; `found` is
+    [(tool, args, result)], what its tools returned, used when there is none. A
+    day the QUESTION names wins over the days either of them chose, and what
+    it names over everything else on those days."""
+    if asked and asked["kind"] == "nothing":
+        return None
+    look = [(n, a, got) for n, a, got in reversed(found) if n in _KIND]
+    kind = asked["kind"] if asked else _KIND[look[0][0]] if look else ""
+    if not kind:
+        return None
+    if kind == "todos":
+        return made(kind, _due(_tools.run(db, "todos", {}, tabs, today).get("rows") or [], question, today), "", today)
+    named = _tools.days_in(question, today)
+    a, b = (named[0].isoformat(), named[1].isoformat()) if named else (asked["from"], asked["to"]) if asked else ("", "")
+    if not a and look and look[0][1].get("from"):
+        a, b = str(look[0][1]["from"]), str(look[0][1].get("to") or look[0][1]["from"])
+    if kind == "events" and look and look[0][0] == "clashes" and a:
+        rows = {r["id"]: r for pair in _tools.clashing(db, _dt.date.fromisoformat(a), _dt.date.fromisoformat(b)) for r in pair}
+        return made(kind, list(rows.values()), _days(a, b), today)
+    if a:
+        rows = _tools.run(db, "free_time" if kind == "free" else "events", {"from": a, "to": b}, tabs, today).get("rows") or []
+        if kind == "events":
+            about = [str(x["query"]) for _n, x, _g in look if x.get("query")]
+            rows = [r for r in rows if any(q.lower() in r["title"].lower() for q in about)] or _tools.about(rows, question)
+        if rows:
+            return made(kind, rows, _days(a, b), today)
+    for name, _args, got in look:
+        rows = got.get("rows") or got.get("other_days") or got.get("other_hours") or []
+        if _KIND[name] == kind and rows and rows[0].get("date"):
+            days = [r["date"] for r in rows]
+            return made(kind, rows, _days(min(days), max(days)), today)
+    return None
+
+
+def _due(rows: list[dict], question: str, today: _dt.date) -> list[dict]:
+    """Asked what is overdue or due then, only those; the rest only when there are none."""
+    q, named = question.lower(), _tools.days_in(question, today)
+    if re.search(r"\boverdue\b|\blate\b", q):
+        return [r for r in rows if "overdue" in r.get("when", "")]
+    if named and re.search(r"\bdue\b|\bdeadline", q):
+        return [r for r in rows if named[0].isoformat() <= str(r.get("due") or "")[:10] <= named[1].isoformat()]
+    return rows
+
+
+def said(asked: dict | None, card: dict | None) -> str:
+    """The answer in a sentence made here, for a model that gave only the list."""
+    if not card:
+        kind = (asked or {}).get("kind")
+        days = f" ({_days(asked['from'], asked['to'])})" if asked and asked.get("from") else ""
+        return {"events": f"Nothing is on then{days}.", "free": f"There is no free time then{days}.",
+                "todos": "There is nothing like that on your lists."}.get(kind, "")
+    rows = [(g, r) for g in card["groups"] for r in g["rows"]]
+    if len(rows) <= 3 and card["kind"] != "free" and not card["left"]:
+        words = [f"{r['title']}" + (f", {g['title']} {r['at']} to {r['to']}" if r["at"] else
+                                    "" if g["title"] == "No date" else f" ({g['title'].lower() if g['title'] == 'Overdue' else 'due ' + g['title'][4:]})")
+                 for g, r in rows] + [f"{t}, all of {g['title']}" for g in card["groups"] for t in g["tags"]]
+        return "; ".join(words) + "."
+    out = card["count"] + (f", {card['span']}" if card["span"] else "") + "."
+    most = max(card["groups"], key=lambda g: len(g["rows"]))
+    if card["kind"] == "events" and len(card["groups"]) > 1 and len(most["rows"]) > 1:
+        out += f" The fullest day is {most['title']}, with {len(most['rows'])}."
+    return out
+
+
+def in_a_sentence(text: str, card: dict | None) -> str:
+    """An answer that listed what the screen lists anyway, without its list.
+    When nothing but "you have the following:" is left of it, what they add up
+    to is said here."""
+    lines = text.split("\n")
+    kept = [x for x in lines if not re.match(r"\s*(?:[*+\-\u2022]|\d+[.)])\s", x)]
+    if not card or len(lines) - len(kept) < 2:
+        return text
+    left = "\n".join(kept).strip()
+    return left if left and not left.endswith(":") else said(None, card)
+
+
+#: "Monday, 2031-03-03" and its like, brackets and all
+_ISO = re.compile(r"(?:\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s*\(?)?\b(\d{4})-(\d\d)-(\d\d)\b\)?", re.I)
+
+
+def days_in_words(text: str, today: _dt.date) -> str:
+    """Dates as people say them. The weekday is worked out here, so one the
+    model got wrong is put right."""
+    def day(m) -> str:
+        try:
+            d = _dt.date(int(m[1]), int(m[2]), int(m[3]))
+        except ValueError:
+            return m[0]
+        shut = ")" if m[0].endswith(")") and "(" not in m[0] else ""
+        return f"{d:%A} {d.day} {d:%B}" + ("" if abs((d - today).days) < 200 else f" {d.year}") + shut
+    return _ISO.sub(day, text)
+
+
+def follow_ups(card: dict | None, question: str) -> list[str]:
+    """Two or three things to ask next, by what the answer was about."""
+    kind = (card or {}).get("kind")
+    out = {"events": ("When am I free this week?", "What's due soon?", "What should I move to make room?"),
+           "free": ("What's on this week?", "What should I do in that time?", "What's due soon?"),
+           "todos": ("What should I do first?", "When could I fit these in?", "What's on this week?")}.get(
+               kind, ("What's on this week?", "What's due soon?"))
+    said = question.strip().lower().rstrip("?")
+    return [q for q in out if q.lower().rstrip("?") != said][:3]
+
+
+def tidy(text: str, card: dict | None = None) -> str:
+    """The model's words as a screen shows them, which draws no markdown: no
+    stars or hashes, one kind of bullet, and every line in the direction of
+    the answer. Without that a line starting with a Hebrew title jumped to the
+    other side, and the times after a title swapped places."""
+    lines = []
+    for line in text.splitlines():
+        line = re.sub(r"^(\s*)#{1,6}\s+", r"\1", line)
+        line = re.sub(r"^\s*[*+\-\u2022]\s+", "\u2022 ", line)
+        lines.append(re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m[1] or m[2], line).rstrip())
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    first = _STRONG.search(out)
+    if not first or not _RTL.search(out):
+        return out
+    names = {r["title"] for g in (card or {}).get("groups", []) for r in g["rows"]} | {
+        t for g in (card or {}).get("groups", []) for t in g["tags"]}
+    for name in sorted((n for n in names if _RTL.search(n)), key=len, reverse=True):
+        out = out.replace(name, f"\u2068{name}\u2069")
+    mark = "\u200f" if _RTL.match(first[0]) else "\u200e"
+    return "\n".join(mark + line if line else line for line in out.split("\n"))
