@@ -298,3 +298,21 @@ def test_ideas_is_a_third_switch_option_and_surprise_me_shows_its_pick(qapp, fre
     assert surprise.isVisible()
     click(surprise)
     assert any(w.text() == "How about: Try pottery?" for w in p.findChildren(QLabel) if w.isVisible())
+
+
+def test_surprise_me_on_an_empty_list_says_so(qapp, fresh_calendar):
+    """Gil, 2026-12-21: the button "doesn't seem to work" on an empty Ideas list:
+    the server said it was empty and nobody showed the words."""
+    from assistant.api.server import create_app
+    api = create_app().test_client()
+
+    def go(method, path, body):
+        r = api.open(path, method=method, json=body)
+        return r.status_code, r.get_json(silent=True) or {}
+    p = TabPanel("tasks", "Tasks", TabClient(transport=go), sync=True)
+    p.resize(1600, 1000)
+    p.show()
+    p.reload()
+    click(p.findChild(QPushButton, "pg_switch_lists_2"))
+    click(next(b for b in p.findChildren(QPushButton) if b.text() == "Surprise me"))
+    assert any(w.text() == "Ideas is empty. Add a few first." for w in p.findChildren(QLabel) if w.isVisible())
