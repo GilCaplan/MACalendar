@@ -57,6 +57,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from assistant import model_protocol
+from assistant.exceptions import GpuUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +87,9 @@ _lock = threading.Lock()
 
 def _placed(upstream: str, path: str, body: bytes | None, place: bool = True):
     """(url, body, lanes) for one gated call: the device Settings ▸ GPU puts its
-    model on, the body with the route's options (``num_gpu: 0`` off the GPUs),
-    and the queues it waits in. Anything unreadable — no JSON, no model, an
+    model on, the body with the model's one context size and every layer on the
+    GPU, and the queues it waits in. Raises ``GpuUnavailableError`` when no card
+    has room. Anything unreadable — no JSON, no model, an
     endpoint with no options — is the ordinary ollama, unchanged."""
     from assistant.gpu import placement
     model = ""
@@ -99,10 +101,10 @@ def _placed(upstream: str, path: str, body: bytes | None, place: bool = True):
         except ValueError:
             data = None
     if not place or not model:
-        r = placement.Route(upstream, "ollama", "")
+        r = placement.Route(upstream, placement.PASSTHROUGH, "")
         return upstream + path, body, placement.lanes(r)
     r = placement.route(model, upstream)
-    if r.options and isinstance(data, dict) and path.startswith("/api/"):
+    if isinstance(data, dict) and path.startswith("/api/"):
         body = json.dumps(placement.apply(r, data)).encode()
     return r.url + path, body, placement.lanes(r)
 
@@ -151,7 +153,11 @@ def _handler_for(upstream: str, priority: str, authorize=None,
                 # the device's own queue: everything that reaches the model
                 # through the gate — Jude, another computer borrowing this
                 # one's model — is placed like the app's own calls.
-                url, body, lanes = _placed(upstream, path, body)
+                try:
+                    url, body, lanes = _placed(upstream, path, body)
+                except GpuUnavailableError as exc:
+                    self._send_json(503, {"error": str(exc)})
+                    return
                 req = urllib.request.Request(url, data=body, method=method, headers=headers)
                 # The hold spans the WHOLE response, because for a streaming
                 # generate that IS the call — releasing at the first token
@@ -167,11 +173,17 @@ def _handler_for(upstream: str, priority: str, authorize=None,
                     else:
                         retry = False
                 if retry:
-                    # The device's server did not answer: the ordinary ollama,
-                    # in ITS queue, with the call as it was sent.
-                    _, body0, lanes0 = _placed(upstream, path, self._original, place=False)
-                    req = urllib.request.Request(upstream + path, data=body0, method=method,
-                                                 headers=headers)
+                    # The device's server did not answer: placed again without
+                    # it, so the ordinary ollama takes it on a card, not wherever
+                    # it likes.
+                    try:
+                        url0, body0, lanes0 = _placed(upstream, path, self._original)
+                    except GpuUnavailableError as exc:
+                        self._send_json(503, {"error": str(exc)})
+                        return
+                    if url0 == url:
+                        url0, body0, lanes0 = _placed(upstream, path, self._original, place=False)
+                    req = urllib.request.Request(url0, data=body0, method=method, headers=headers)
                     with model_protocol.hold(kind, lanes=lanes0):
                         self._forward(req)
             else:

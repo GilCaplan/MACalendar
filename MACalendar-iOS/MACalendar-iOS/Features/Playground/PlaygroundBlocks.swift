@@ -4371,6 +4371,7 @@ struct PlayChat: View {
                 }
             }
             if showSettings { settings }
+            queue
             if !data["summary"].string.isEmpty {
                 Text(verbatim: "Earlier turns are folded into notes, to keep the model fast:\n" + data["summary"].string)
                     .font(.caption2).foregroundColor(.secondary)
@@ -4392,7 +4393,7 @@ struct PlayChat: View {
                     .disabled(data["thinking"].bool || text.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("pg-chat-send")
             }
-            Text(verbatim: data["thinking"].bool ? "Writing an answer…" : !note.isEmpty ? note
+            Text(verbatim: data["waiting"].bool ? "Waiting for a graphics card" : data["thinking"].bool ? "Writing an answer…" : !note.isEmpty ? note
                  : data["using"].string.isEmpty ? "The model is away." : "Using \(data["using"].string)")
                 .font(.caption2).foregroundColor(.secondary)
         }
@@ -4404,6 +4405,15 @@ struct PlayChat: View {
             Text(t["role"].string == "user" ? "You" : "Ask").font(.caption.weight(.semibold))
             if !t["text"].string.isEmpty {
                 Text(verbatim: t["text"].string).textSelection(.enabled)
+            }
+            // what it did, or is doing, in order; the last one is where it is now
+            let doing = t["progress"].array.map(\.string)
+            let busy = t["status"].string == "thinking" || t["status"].string == "waiting"
+            ForEach(doing.indices, id: \.self) { i in
+                Label { Text(verbatim: doing[i]) } icon: {
+                    Image(systemName: busy && i == doing.count - 1 ? "hourglass" : "checkmark")
+                }
+                .font(.caption2).foregroundColor(.secondary)
             }
             let steps = t["steps"].array.map(Self.step)
             if !steps.isEmpty {
@@ -4420,6 +4430,34 @@ struct PlayChat: View {
             if t["status"].string == "thinking" { ProgressView() }
         }
         .padding(.vertical, 2)
+    }
+
+    /// Everything waiting for the model, each with its reason and a Remove.
+    @ViewBuilder private var queue: some View {
+        let rows = data["queue"].array
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: "Waiting for the model (\(rows.count))").font(.caption.weight(.semibold))
+                ForEach(rows.indices, id: \.self) { i in
+                    let r = rows[i]
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading) {
+                            Text(verbatim: (r["kind"].string == "command" ? "Command: " : "Question: ") + r["text"].string)
+                                .font(.caption).lineLimit(2)
+                            Text(verbatim: r["why"].string).font(.caption2).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button("Remove") {
+                            Task { await query(["do": "remove", "kind": r["kind"].string, "id": Int(r["id"].number ?? 0)]) }
+                        }
+                        .font(.caption)
+                        .accessibilityIdentifier("pg-chat-queue-remove")
+                    }
+                }
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        }
     }
 
     @ViewBuilder private var settings: some View {

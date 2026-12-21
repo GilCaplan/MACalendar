@@ -48,8 +48,10 @@ MAX_ROUNDS = 4
 FOLD_AT = 0.6
 #: turns kept word for word when the rest is folded
 KEEP = 4
-#: the model's context window for a chat
+#: a context window when none is configured (`context` is the one used)
 NUM_CTX = 16384
+#: how often an answer waiting for a graphics card looks again
+WAIT_S = 5.0
 #: a call's own limit (the gate's wait does not count against it)
 CALL_TIMEOUT = 180
 #: preferred models, best first (`choose_model` says when one is used)
@@ -134,50 +136,31 @@ def installed(cfg) -> list[str]:
     return names
 
 
-_carded: dict = {}
+def no_room(cfg, model: str) -> str:
+    """Why no graphics card can take `model` now, or "" (assistant/gpu/protocol.py)."""
+    from assistant.gpu import placement
+    return placement.blocked(model, cfg.ollama.base_url)
 
 
-def on_a_card(cfg, model: str) -> bool:
-    """Whether `model` would run on ONE card now: not the processor, not a
-    split. Settings > GPU decides where; when it leaves that to Ollama, the
-    model must fit a card by its size, or Ollama splits it over all of them
-    (found live: a 17.5 GB model over two 16 GB cards). Asked without
-    starting a card's server, as the screen polls; kept 30 s. No answer is a no."""
-    import time
-    key = (cfg.ollama.base_url, model)
-    hit = _carded.get(key)
-    if hit and time.monotonic() - hit[0] < 30:
-        return hit[1]
-    try:
-        from assistant.gpu import cards, placement
-        base = cfg.ollama.base_url
-        where = placement.decide(model, base, ensure=lambda card, url: True).where
-        yes = where not in ("cpu", "all")
-        if where == "ollama":
-            size, found = placement.sizes(base).get(placement.name(model), 0), cards.read()
-            yes = bool(size) and any((c.get("free_mib") or 0) >= placement.need_mib(size) for c in found)
-    except Exception:  # noqa: BLE001 - placement unreadable: do not gamble a big model on it
-        yes = False
-    _carded[key] = (time.monotonic(), yes)
-    return yes
-
-
-def choose_model(cfg, chosen: str, have: list[str] | None = None, carded=None) -> str:
-    """The chosen model when installed; on auto the first preferred one that
-    is installed AND would run on a card (a 27B on the processor takes
-    minutes an answer). With no card for any, the smallest preferred one
-    installed, on the processor; else the assistant's own. Not its own first:
-    on eight questions about an invented week (2026-12-21) the 8B model said
-    "no dentist" of a day that had one, and a wrong answer about your own
-    calendar is worse than a slow one."""
+def choose_model(cfg, chosen: str, have: list[str] | None = None, blocked=None) -> str:
+    """The chosen model when installed; on auto the first preferred one that is
+    installed and has room on the cards; else the assistant's own, which is
+    loaded for commands anyway. Where it runs, and that it is never the
+    processor, is the GPU protocol's business, not this tab's."""
     have = installed(cfg) if have is None else have
     if chosen and chosen != "auto" and chosen in have:
         return chosen
-    carded = carded or (lambda m: on_a_card(cfg, m))
-    for m in PREFERRED:
-        if m in have and carded(m):
-            return m
-    return PREFERRED[-1] if PREFERRED[-1] in have else cfg.ollama.model
+    blocked = blocked or (lambda m: no_room(cfg, m))
+    return next((m for m in PREFERRED if m in have and not blocked(m)), cfg.ollama.model)
+
+
+def context(cfg, model: str) -> int:
+    """The one context size this model has in the whole app."""
+    try:
+        from assistant.gpu import placement
+        return placement.context_for(model, cfg)
+    except AttributeError:                      # a test's config has no gpu part
+        return NUM_CTX
 
 
 def _post(cfg, payload: dict) -> dict:
@@ -193,17 +176,20 @@ def _post(cfg, payload: dict) -> dict:
     try:
         r = model_protocol.route_post("/api/chat", payload, CALL_TIMEOUT, cfg.ollama.base_url)
         r.raise_for_status()
-        return r.json().get("message") or {}
+        got = r.json()
+        return {**(got.get("message") or {}), "_load_s": (got.get("load_duration") or 0) / 1e9}
     except requests.ConnectionError as e:
         raise OllamaUnavailableError("ollama is away") from e
     except requests.Timeout as e:
         raise OllamaTimeoutError("ollama timed out") from e
 
 
-def _payload(model: str, messages: list, num_predict: int, tools: list | None) -> dict:
+def _payload(model: str, messages: list, num_predict: int, tools: list | None, ctx: int = NUM_CTX) -> dict:
+    """One call. The context size and how long the model stays loaded are set
+    again by the GPU protocol, the same for every caller of this model."""
     from assistant import model_protocol
-    p = {"model": model, "messages": messages, "stream": False, "keep_alive": "5m",
-         "options": {"num_ctx": NUM_CTX, "num_predict": num_predict, "temperature": 0.4,
+    p = {"model": model, "messages": messages, "stream": False,
+         "options": {"num_ctx": ctx, "num_predict": num_predict, "temperature": 0.4,
                      **model_protocol.seed_options()}}
     if tools:
         p["tools"] = tools
@@ -253,6 +239,32 @@ def _offer(command: str) -> list[dict]:
             {"role": "tool", "tool_name": "propose", "content": json.dumps(_OFFERED)}]
 
 
+def within(messages: list[dict], room: int) -> tuple[list[dict], bool]:
+    """The messages cut to `room` tokens, and whether anything was left out.
+    Ollama drops what does not fit without a word, the system prompt's data
+    first; here the oldest turns go first, then the longest tool result is
+    shortened, and the screen says so. Counted at three characters a token,
+    on the safe side for rows of dates and for other languages."""
+    size = lambda ms: sum(len(json.dumps(m, ensure_ascii=False)) for m in ms) // 3   # noqa: E731
+    out, cut = list(messages), False
+    asked = max((i for i, m in enumerate(out) if m["role"] == "user"), default=0)
+    while size(out) > room and asked > 1:
+        del out[1]
+        asked -= 1
+        cut = True
+        while asked > 1 and out[1]["role"] == "tool":    # its call went with the turn before it
+            del out[1]
+            asked -= 1
+    while size(out) > room:
+        rows = [i for i, m in enumerate(out) if m["role"] == "tool" and len(m["content"]) > 400]
+        if not rows:
+            break
+        i = max(rows, key=lambda k: len(out[k]["content"]))
+        out[i] = {**out[i], "content": out[i]["content"][:len(out[i]["content"]) // 2] + " ...(cut: narrow the search)"}
+        cut = True
+    return out, cut
+
+
 def _history(store, cid: str) -> list[dict]:
     chat = store.chat(cid) or {}
     msgs = []
@@ -275,12 +287,18 @@ Write: a one-line headline; facts about the person and their plans; what was dec
 what is still open. At most 150 words. Only what was said; nothing new."""
 
 
+def folding(store, cid: str, ctx: int) -> bool:
+    """Is this conversation long enough to fold?"""
+    live = [t for t in store.turns(cid) if not t["folded"] and t["status"] == "done" and t["text"]]
+    return len(live) > KEEP and _tokens(_history(store, cid)) >= FOLD_AT * ctx
+
+
 def fold(store, cid: str, cfg, model: str, call=None) -> bool:
     """Past FOLD_AT of the context, all but the last KEEP turns become notes.
     True when it folded. One extra model call, made only when needed."""
     call = call or _post
     live = [t for t in store.turns(cid) if not t["folded"] and t["status"] == "done" and t["text"]]
-    if len(live) <= KEEP or _tokens(_history(store, cid)) < FOLD_AT * NUM_CTX:
+    if not folding(store, cid, context(cfg, model)):
         return False
     old = live[:-KEEP]
     chat = store.chat(cid) or {}
@@ -288,7 +306,7 @@ def fold(store, cid: str, cfg, model: str, call=None) -> bool:
     if chat.get("summary"):
         text = f"Earlier notes:\n{chat['summary']}\n\n{text}"
     got = call(cfg, _payload(model, [{"role": "system", "content": _FOLD_PROMPT},
-                                     {"role": "user", "content": text}], 400, None))
+                                     {"role": "user", "content": text}], 400, None, context(cfg, model)))
     notes = str(got.get("content") or "").strip()
     if not notes:
         return False
@@ -307,64 +325,133 @@ _CLAIMED = ("You said a change was offered, but you did not call propose, so the
 NOT_OFFERED = "(No change was offered or made. Ask again, saying what to change and how.)"
 
 
-def answer(store, db, cid: str, tid: int, cfg, s: dict, *, now=None, call=None, have=None) -> None:
-    """Write the answer into turn `tid`: the tool loop, then the text."""
-    call = call or _post
-    now = now or _dt.datetime.now()
-    model = choose_model(cfg, s.get("model", "auto"), have)
+class Progress:
+    """What an answer is doing, line by line, kept on its turn for the screen
+    (Gil, 2026-12-21: "some chain of thought showing whats going on")."""
+
+    def __init__(self, store, tid: int):
+        self.store, self.tid, self.lines = store, tid, []
+
+    def say(self, line: str) -> None:
+        if line and line not in self.lines[-1:]:
+            self.lines.append(line)
+            self.store.update_turn(self.tid, progress=self.lines)
+
+
+def wait_for_room(store, tid: int, cfg, s: dict, doing: Progress, have, blocked=None, sleep=None) -> str | None:
+    """The model to use, once a graphics card has room for one; None when the
+    question was removed from the queue meanwhile. While it waits the turn is
+    `waiting`, with the reason, and can be removed."""
+    import time
+    blocked, sleep = blocked or (lambda m: no_room(cfg, m)), sleep or time.sleep
+    waited = False
+    while True:
+        model = choose_model(cfg, s.get("model", "auto"), have, blocked)
+        why = blocked(model)
+        if not store.alive(tid):
+            return None
+        if not why:
+            if waited:
+                doing.say("There is room now")
+                store.update_turn(tid, status="thinking")
+            return model
+        doing.say(f"No graphics card can take the model now: {why}. Waiting; it goes on by itself")
+        store.update_turn(tid, status="waiting")
+        waited = True
+        sleep(WAIT_S)
+
+
+def answer(store, db, cid: str, tid: int, cfg, s: dict, *, now=None, call=None, have=None,
+           blocked=None, sleep=None) -> None:
+    """Write the answer into turn `tid`: room on a card, then the tool loop,
+    then the text. A card lost half way puts it back to waiting."""
+    from assistant.exceptions import GpuUnavailableError
+    doing = Progress(store, tid)
+    if call is not None and blocked is None:
+        blocked = lambda m: ""                                   # noqa: E731 - a faked model needs no card
+    while True:
+        try:
+            model = wait_for_room(store, tid, cfg, s, doing, have, blocked, sleep)
+            if model is not None:
+                _write(store, db, cid, tid, cfg, s, model, doing, now or _dt.datetime.now(), call or _post)
+            return
+        except GpuUnavailableError as e:
+            log.info("ask waits for a card: %s", e)
+            doing.say(f"{e}. Waiting; it goes on by itself")
+            store.update_turn(tid, status="waiting")
+            import time
+            (sleep or time.sleep)(WAIT_S)
+        except Exception as e:  # noqa: BLE001 - every failure is said on the turn, never left thinking
+            from assistant.exceptions import AssistantError
+            log.warning("ask answer failed: %s", type(e).__name__)
+            said = ("The model isn't answering right now. Try again in a minute." if isinstance(e, AssistantError)
+                    else "Something went wrong writing this answer. Try again.")
+            store.update_turn(tid, text=said, status="error")
+            return
+
+
+def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progress, now, call) -> None:
+    ctx = context(cfg, model)
     steps, proposals = [], []
-    try:
+    if call is _post:
+        from assistant.gpu import placement
+        doing.say(placement.coming(model, cfg.ollama.base_url))
+    if folding(store, cid, ctx):
+        doing.say("Folding the older messages into notes")
         fold(store, cid, cfg, model, call)
-        messages = [{"role": "system", "content": system_prompt(s, now, _tools.glance(db, s["tabs"], now.date()))},
-                    *_history(store, cid)]
-        offered = _tools.offered(s["tabs"])
-        num_predict = LENGTHS[s["length"]][1]
-        text, checked = "", False
-        for round_no in range(MAX_ROUNDS):
-            last = round_no == MAX_ROUNDS - 1
-            msg = call(cfg, _payload(model, messages, num_predict, None if last else offered))
-            calls = [] if last else (msg.get("tool_calls") or [])
-            if not calls:
-                text = str(msg.get("content") or "").strip()
-                if proposals or not _CLAIM.search(text):
-                    break
-                if checked or last:
-                    text += "\n\n" + NOT_OFFERED
-                    break
-                checked = True
-                messages += [{"role": "assistant", "content": text}, {"role": "system", "content": _CLAIMED}]
-                continue
-            messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
-            for c in calls[:6]:
-                fn = c.get("function") or {}
-                name, args = str(fn.get("name") or ""), fn.get("arguments") or {}
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args)
-                    except ValueError:
-                        args = {}
-                if name == "propose":
-                    command = " ".join(str(args.get("command") or "").split())[:200]
-                    if command:
-                        proposals.append(command)
-                    result = _OFFERED if command else {"error": "command is empty"}
-                    steps.append({"tool": "propose", "args": {"command": command}})
-                else:
-                    result = _tools.run(db, name, args, s["tabs"], now.date())
-                    steps.append({"tool": name, "args": args,
-                                  **({"error": result["error"]} if "error" in result
-                                     else {"rows": result.get("count", 0)})})
-                messages.append({"role": "tool", "tool_name": name,
-                                 "content": json.dumps(result, ensure_ascii=False)})
-            store.update_turn(tid, steps=steps)             # the screen shows progress
-        store.update_turn(tid, text=text or "I couldn't put an answer together. Try asking another way.",
-                          status="done", steps=steps, proposals=proposals)
-    except Exception as e:  # noqa: BLE001 - every failure is said on the turn, never left thinking
-        from assistant.exceptions import AssistantError
-        log.warning("ask answer failed: %s", type(e).__name__)
-        said = ("The model isn't answering right now. Try again in a minute." if isinstance(e, AssistantError)
-                else "Something went wrong writing this answer. Try again.")
-        store.update_turn(tid, text=said, status="error", steps=steps, proposals=proposals)
+    messages = [{"role": "system", "content": system_prompt(s, now, _tools.glance(db, s["tabs"], now.date()))},
+                *_history(store, cid)]
+    offered = _tools.offered(s["tabs"])
+    num_predict = LENGTHS[s["length"]][1]
+    room = ctx - num_predict - len(json.dumps(offered)) // 3
+    text, checked = "", False
+    for round_no in range(MAX_ROUNDS):
+        last = round_no == MAX_ROUNDS - 1
+        messages, cut = within(messages, room)
+        if cut:
+            doing.say("Left out the oldest messages, so everything else fits")
+        doing.say("Reading your days and thinking" if not round_no else "Thinking about what it found")
+        msg = call(cfg, _payload(model, messages, num_predict, None if last else offered, ctx))
+        if (msg.get("_load_s") or 0) > 1:
+            doing.say(f"The model took {msg['_load_s']:.0f} s to load")
+        if not store.alive(tid):
+            return
+        calls = [] if last else (msg.get("tool_calls") or [])
+        if not calls:
+            text = str(msg.get("content") or "").strip()
+            if proposals or not _CLAIM.search(text):
+                break
+            if checked or last:
+                text += "\n\n" + NOT_OFFERED
+                break
+            checked = True
+            messages += [{"role": "assistant", "content": text}, {"role": "system", "content": _CLAIMED}]
+            continue
+        messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+        for c in calls[:6]:
+            fn = c.get("function") or {}
+            name, args = str(fn.get("name") or ""), fn.get("arguments") or {}
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    args = {}
+            if name == "propose":
+                command = " ".join(str(args.get("command") or "").split())[:200]
+                if command:
+                    proposals.append(command)
+                result = _OFFERED if command else {"error": "command is empty"}
+                steps.append({"tool": "propose", "args": {"command": command}})
+            else:
+                result = _tools.run(db, name, args, s["tabs"], now.date())
+                steps.append({"tool": name, "args": args,
+                              **({"error": result["error"]} if "error" in result
+                                 else {"rows": result.get("count", 0)})})
+            messages.append({"role": "tool", "tool_name": name,
+                             "content": json.dumps(result, ensure_ascii=False)})
+        store.update_turn(tid, steps=steps)             # the screen shows progress
+    store.update_turn(tid, text=text or "I couldn't put an answer together. Try asking another way.",
+                      status="done", steps=steps, proposals=proposals)
 
 
 def start(store, db, cid: str, text: str, cfg, *, call=None, background: bool = True) -> int:
@@ -383,10 +470,28 @@ def start(store, db, cid: str, text: str, cfg, *, call=None, background: bool = 
     store.add_turn(cid, "user", text)
     tid = store.add_turn(cid, "assistant", "", status="thinking")
     work = lambda: answer(store, db, cid, tid, cfg, s, call=call)  # noqa: E731
-    if background:
-        # the copy carries the request's user and priority into the thread
-        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True,
-                         name="ask-answer").start()
-    else:
-        work()
+    _behind(work) if background else work()
     return tid
+
+
+def _behind(work) -> None:
+    # the copy carries the request's user and priority into the thread
+    threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True,
+                     name="ask-answer").start()
+
+
+#: a waiting answer says it is alive every WAIT_S; quiet for this long, the
+#: server that was writing it has restarted
+QUIET_S = 60
+
+
+def resume(store, db, cfg, *, run=_behind) -> int:
+    """Take up again the questions a restart left waiting. Returns how many."""
+    old = (_dt.datetime.now() - _dt.timedelta(seconds=QUIET_S)).isoformat(timespec="seconds")
+    n = 0
+    for w in store.waiting():
+        if w["touched"] < old:
+            store.update_turn(w["id"], status="waiting")           # touched: not taken up twice
+            run(lambda w=w: answer(store, db, w["chat_id"], w["id"], cfg, settings(store)))
+            n += 1
+    return n

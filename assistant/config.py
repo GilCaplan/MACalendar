@@ -73,6 +73,12 @@ class GpuConfig(BaseModel):
     start_servers: bool = True
     #: The ports it starts them on: this + the card's index.
     card_port_base: int = 11440
+    #: {model: context size}: one size per model for the whole app, taken in
+    #: graphics memory when the model loads. The command model's is
+    #: `ollama.num_ctx`; a model with none here gets 8192.
+    contexts: dict[str, int] = {"qwen3.6:27b": 16384, "qwen3:14b": 16384}
+    #: how long a model other than the command model stays loaded after its last call
+    keep_loaded: str = "10m"
 
 
 class OpenAIConfig(BaseModel):

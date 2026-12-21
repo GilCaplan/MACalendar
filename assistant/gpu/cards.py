@@ -58,6 +58,12 @@ def _num(text):
 
 # -- NVIDIA ---------------------------------------------------------------------
 
+#: Pinning a card by CUDA or ROCm hides the others from that library only:
+#: Vulkan still lists every card. Found live on 2026-12-21, the first card's
+#: server put a model on the second one.
+NO_VULKAN = {"OLLAMA_VULKAN": "0"}
+
+
 def parse(out: str) -> list[dict]:
     """nvidia-smi's csv (noheader, nounits) -> one device per card it reached."""
     cards = []
@@ -76,7 +82,7 @@ def parse(out: str) -> list[dict]:
         if slot:
             card["slot"] = slot
         card.update(id=card["uuid"], kind="nvidia", integrated=False, backend="cuda",
-                    env={"CUDA_VISIBLE_DEVICES": card["uuid"]}, usable=True, why="")
+                    env=dict(NO_VULKAN, CUDA_VISIBLE_DEVICES=card["uuid"]), usable=True, why="")
         cards.append(card)
     return cards
 
@@ -252,7 +258,7 @@ def _how(d: dict, lib: str | None, icd) -> None:
     backends = set(os.listdir(lib)) if lib and os.path.isdir(lib) else set()
     if d["kind"] == "amd" and not d["integrated"] and any(b.startswith("rocm") for b in backends):
         d.update(backend="rocm", usable=True, why="",
-                 env={"CUDA_VISIBLE_DEVICES": "-1", "ROCR_VISIBLE_DEVICES": str(d["index"])})
+                 env=dict(NO_VULKAN, CUDA_VISIBLE_DEVICES="-1", ROCR_VISIBLE_DEVICES=str(d["index"])))
         return
     driver = icd(d["kind"])
     if "vulkan" not in backends:
@@ -351,6 +357,12 @@ def read(max_age: float = MAX_AGE_S, runner: Callable[[], str] | None = None) ->
     with _lock:
         _cache.update(at=time.time(), devices=devices)
     return [dict(c) for c in devices]
+
+
+def forget() -> None:
+    """The next read is a fresh one."""
+    with _lock:
+        _cache["at"] = 0.0
 
 
 def kind(cards: list[dict] | None = None) -> str:

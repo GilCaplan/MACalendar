@@ -11,11 +11,12 @@ A model placed on a card is sent to an ollama that can see ONLY that card
   twice). It is started detached, so the API reloading does not kill it, and
   found again by its port.
 
-Nothing is ever started in "ollama" or "cpu" mode: placement only asks for a
-card server when the person chose a mode that uses one.
+Each may hold several models: which stay and which leave is `protocol.py`'s
+decision, made before a call is sent, not the server's.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import subprocess
@@ -56,24 +57,6 @@ def urls(cards: list[dict], cfg=None) -> dict[str, str]:
         for c in want:
             out[c["id"]] = f"http://127.0.0.1:{ports[c['id']]}"
     return out
-
-
-def swaps(cfg=None) -> bool:
-    """True when the device servers are the app's own, started holding ONE
-    model each (OLLAMA_MAX_LOADED_MODELS=1): a call for another model swaps
-    the one there out, so its memory is room for the next."""
-    cfg = cfg or _gpu_cfg()
-    return not cfg.servers and bool(cfg.start_servers)
-
-
-def credit(held: dict[str, set[str]], sizes: dict[str, int], cfg=None) -> dict[str, int]:
-    """{server url: MiB a new model may count as free there}: the files of
-    the models it holds, when it swaps them out — their FILE size, the least
-    they occupy (gemma4 reported 1.4 GB in /api/ps while the card showed
-    9 GB in use), so a model is never told it fits when it does not."""
-    if not swaps(cfg):
-        return {}
-    return {url: sum(sizes.get(m, 0) for m in ms) // 2**20 for url, ms in held.items()}
 
 
 def port_for(ids: list[str], base: int) -> dict[str, int]:
@@ -148,7 +131,7 @@ def ensure(card: dict, url: str, cfg=None) -> bool:
         port = url.rsplit(":", 1)[-1]
         # The device's own env (cards.py) makes it the only one this server sees.
         env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{port}", OLLAMA_NUM_PARALLEL="1",
-                   OLLAMA_MAX_LOADED_MODELS="1", **card.get("env", {}))
+                   OLLAMA_MAX_LOADED_MODELS="4", **card.get("env", {}))
         os.makedirs(_run_dir(), exist_ok=True)
         # Reap servers that have exited (a port already taken, a card that
         # would not start), so none is left a zombie under the API.
@@ -178,13 +161,14 @@ def loaded(url: str) -> list[dict]:
         return []
 
 
-def unload(url: str, model: str) -> None:
-    """Free a model's memory on one server — after it was moved elsewhere."""
+def unload(url: str, model: str, lanes: list[str] | None = None) -> None:
+    """Free a model's memory on one server, in the queues of the cards it is
+    on, so a call it is answering finishes first. ``[]``: the caller holds them."""
     import requests
 
     from assistant import model_protocol
     try:
-        with model_protocol.hold():
+        with contextlib.nullcontext() if lanes == [] else model_protocol.hold(lanes=lanes):
             requests.post(f"{url}/api/generate", json={"model": model, "keep_alive": 0}, timeout=10)
     except Exception:
         logger.debug("could not unload %s from %s", model, url, exc_info=True)

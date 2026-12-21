@@ -3,7 +3,10 @@
     chats     id · title · summary (what earlier turns were folded into) · times
     turns     chat_id · role (user|assistant) · text · steps (JSON: the tool
               calls an answer made) · proposals (JSON: changes it offered) ·
-              status (done|thinking|error) · folded (1 = in the summary now)
+              status (done|thinking|waiting|error|removed; waiting = no graphics
+              card has room yet) · progress (JSON: what it is doing, in order) ·
+              touched (when its writer last said it was alive) ·
+              folded (1 = in the summary now)
     settings  key · value (JSON)
 
 What you asked is yours: the file lives with your other stores in
@@ -26,6 +29,7 @@ CREATE TABLE IF NOT EXISTS turns (
     id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, role TEXT NOT NULL,
     text TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL DEFAULT '[]',
     proposals TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'done',
+    progress TEXT NOT NULL DEFAULT '[]', touched TEXT NOT NULL DEFAULT '',
     folded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -82,19 +86,42 @@ class Store:
     # ---------------------------------------------------------------- turns
     def add_turn(self, cid: str, role: str, text: str, status: str = "done") -> int:
         with _lock, self._conn() as c:
-            cur = c.execute("INSERT INTO turns (chat_id, role, text, status, created_at) VALUES (?,?,?,?,?)",
-                            (cid, role, text, status, _now()))
+            cur = c.execute("INSERT INTO turns (chat_id, role, text, status, created_at, touched) "
+                            "VALUES (?,?,?,?,?,?)", (cid, role, text, status, _now(), _now()))
             c.execute("UPDATE chats SET updated_at = ?, title = CASE WHEN title = '' THEN ? ELSE title END "
                       "WHERE id = ?", (_now(), text[:80] if role == "user" else "", cid))
             return int(cur.lastrowid)
 
     def update_turn(self, tid: int, **fields) -> None:
-        """Change what is given (text, status, steps, proposals); the rest stays."""
-        js = {k: json.dumps(fields[k]) if k in fields else None for k in ("steps", "proposals")}
+        """Change what is given (text, status, steps, proposals, progress); the
+        rest stays. One taken out of the queue is not written to again."""
+        js = {k: json.dumps(fields[k]) if k in fields else None for k in ("steps", "proposals", "progress")}
         with _lock, self._conn() as c:
             c.execute("UPDATE turns SET text = COALESCE(?, text), status = COALESCE(?, status), "
-                      "steps = COALESCE(?, steps), proposals = COALESCE(?, proposals) WHERE id = ?",
-                      (fields.get("text"), fields.get("status"), js["steps"], js["proposals"], tid))
+                      "steps = COALESCE(?, steps), proposals = COALESCE(?, proposals), "
+                      "progress = COALESCE(?, progress), touched = ? WHERE id = ? AND status != 'removed'",
+                      (fields.get("text"), fields.get("status"), js["steps"], js["proposals"],
+                       js["progress"], _now(), tid))
+
+    def alive(self, tid: int) -> bool:
+        """Is this answer still wanted? Not when it was removed or its chat deleted."""
+        with self._conn() as c:
+            row = c.execute("SELECT status FROM turns WHERE id = ?", (tid,)).fetchone()
+        return row is not None and row["status"] != "removed"
+
+    def waiting(self) -> list[dict]:
+        """The questions waiting for a graphics card, in every chat, oldest first."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT t.id, t.chat_id, t.progress, t.touched, t.created_at, (SELECT q.text FROM turns q WHERE "
+                "q.chat_id = t.chat_id AND q.role = 'user' AND q.id < t.id ORDER BY q.id DESC LIMIT 1) AS question "
+                "FROM turns t WHERE t.status = 'waiting' ORDER BY t.id").fetchall()
+        return [{**dict(r), "progress": json.loads(r["progress"] or "[]")} for r in rows]
+
+    def remove_waiting(self, tid: int) -> bool:
+        with _lock, self._conn() as c:
+            return c.execute("UPDATE turns SET status = 'removed', text = 'Removed from the queue.' "
+                             "WHERE id = ? AND status = 'waiting'", (tid,)).rowcount > 0
 
     def turns(self, cid: str) -> list[dict]:
         with self._conn() as c:
@@ -102,13 +129,14 @@ class Store:
         out = []
         for r in rows:
             d = dict(r)
-            d["steps"], d["proposals"] = json.loads(d["steps"] or "[]"), json.loads(d["proposals"] or "[]")
+            for k in ("steps", "proposals", "progress"):
+                d[k] = json.loads(d[k] or "[]")
             out.append(d)
         return out
 
     def thinking(self, cid: str) -> bool:
         with self._conn() as c:
-            return c.execute("SELECT 1 FROM turns WHERE chat_id = ? AND status = 'thinking'",
+            return c.execute("SELECT 1 FROM turns WHERE chat_id = ? AND status IN ('thinking', 'waiting')",
                              (cid,)).fetchone() is not None
 
     def settle_stale(self, cid: str) -> None:
@@ -116,7 +144,7 @@ class Store:
         said to have stopped, so the chat is not locked for good."""
         with _lock, self._conn() as c:
             c.execute("UPDATE turns SET status = 'error', text = 'This answer was interrupted. Ask again.' "
-                      "WHERE chat_id = ? AND status = 'thinking' AND created_at < ?",
+                      "WHERE chat_id = ? AND status = 'thinking' AND touched < ?",
                       (cid, (_dt.datetime.now() - _dt.timedelta(minutes=10)).isoformat(timespec="seconds")))
 
     # ---------------------------------------------------------------- settings

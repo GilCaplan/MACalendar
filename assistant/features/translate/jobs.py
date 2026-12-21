@@ -31,6 +31,7 @@ import threading
 import time
 import uuid
 
+from assistant.exceptions import GpuUnavailableError
 from assistant.features.translate import languages, markup
 from assistant.features.translate.style import Style
 
@@ -612,6 +613,11 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
                      done=res.unique, total=res.unique, attempts=0)
     except _Deleted:
         return
+    except GpuUnavailableError as e:
+        # no card has room: not the job's fault, so it costs it no attempt
+        store.update(jid, status="queued", error="", attempts=0,
+                     notes=[f"{e}. It starts by itself when there is room; delete it to stop waiting"])
+        time.sleep(RESUME_WAIT)
     except (JobError, TranslateError) as e:
         store.update(jid, status="failed", error=str(e), attempts=0)
     except _unreachable() as e:

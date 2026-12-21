@@ -299,6 +299,11 @@ inference. Two rules, one module, because they are the same rule:
   and were silently regenerated, un-enrolling every device at once. It surfaced
   as a 1-in-20 flaky test.
 
+**Where a model runs is decided in ONE place, `assistant/gpu/protocol.py`**
+(`DOCUMENTATION/GPU.md`, Gil 2026-12-21): never the processor, context memory
+counted, a split only when no card holds it. A caller never picks a card, a
+`num_ctx` or a `keep_alive`: a second context size reloads the model.
+
 Every call that generates or loads goes through `model_protocol.hold()`, and a
 test reads the tree to prove there is no fourth door — `llmseg` has its own
 socket, so a gate placed only in the parser would have had a silent hole.

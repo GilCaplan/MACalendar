@@ -40,6 +40,9 @@ _os.environ.setdefault("MACALENDAR_NO_WARMUP", "1")
 # there. A suite must never: one did, through a mode leaked between tests, and
 # the server sat on a real card for hours (2026-12-15).
 _os.environ.setdefault("MACALENDAR_GPU_NO_START", "1")
+# ...and never decide by this computer's own cards: calls go to the (faked)
+# ordinary ollama untouched. The GPU tests take this off and bring invented cards.
+_os.environ.setdefault("MACALENDAR_GPU_PASSTHROUGH", "1")
 # Unit tests must never reach a live model, even on a dev machine where Ollama
 # happens to be up: the engine's LLM stages (segment, decompose, repair) are
 # self-skipping and treat transport failure as "keep the deterministic

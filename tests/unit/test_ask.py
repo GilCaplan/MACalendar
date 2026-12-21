@@ -218,7 +218,7 @@ def test_an_answer_cut_off_by_a_restart_does_not_think_for_ever(st):
     cid = st.new_chat()
     tid = st.add_turn(cid, "assistant", "", status="thinking")
     with st._conn() as c:
-        c.execute("UPDATE turns SET created_at = '2020-01-01T00:00:00' WHERE id = ?", (tid,))
+        c.execute("UPDATE turns SET touched = '2020-01-01T00:00:00' WHERE id = ?", (tid,))
     st.settle_stale(cid)
     assert not st.thinking(cid) and st.turns(cid)[0]["status"] == "error"
 
@@ -249,27 +249,103 @@ def test_the_manner_length_and_model_are_the_persons(st):
             chat.checked_settings(bad)
 
 
-def test_the_bigger_model_only_with_a_card_to_run_on():
+def test_the_biggest_model_with_room_else_the_assistants_own():
     big, mid = chat.PREFERRED
 
-    def pick(chosen, have, carded):
-        return chat.choose_model(Cfg, chosen, have, lambda m: m in carded)
-    assert pick("auto", [big, mid], [big, mid]) == big
-    assert pick("auto", [big, mid], [mid]) == mid
-    assert pick("auto", [big, mid], []) == mid            # kept off the GPUs: slower, not wrong
-    assert pick("auto", [], [big]) == "small"
-    assert pick("mine", ["mine", big], [big]) == "mine"
+    def pick(chosen, have, full=()):
+        return chat.choose_model(Cfg, chosen, have, lambda m: "no room" if m in full else "")
+    assert pick("auto", [big, mid]) == big
+    assert pick("auto", [big, mid], [big]) == mid
+    assert pick("auto", [big, mid], [big, mid]) == "small"
+    assert pick("mine", ["mine", big]) == "mine"
 
 
-@pytest.mark.parametrize("mode,free,gb,yes", [("ollama", 15000, 9, True), ("ollama", 15000, 17, False),
-                                              ("cpu", 40000, 9, False), ("ollama", 15000, 0, False)])
-def test_on_a_card_means_one_card_it_fits(monkeypatch, mode, free, gb, yes):
-    from assistant.gpu import cards, placement
-    monkeypatch.setattr(chat, "_carded", {})
-    monkeypatch.setattr(placement, "load", lambda: {**placement._empty(), "mode": mode})
-    monkeypatch.setattr(placement, "sizes", lambda base, others=(): {"m:1": gb * 2**30})
-    monkeypatch.setattr(cards, "read", lambda *a: [{"id": "a", "free_mib": free}, {"id": "b", "free_mib": free}])
-    assert chat.on_a_card(Cfg, "m:1") is yes
+# ---------------------------------------------------------------- waiting for a card
+def _waiting(st, db, answers, on_sleep=lambda n: None):
+    """A question asked while no card has room; `answers` is what the card says each look."""
+    left, slept = list(answers), []
+    cid = st.new_chat()
+    st.add_turn(cid, "user", "what's on?")
+    tid = st.add_turn(cid, "assistant", "", status="thinking")
+
+    def sleep(_s):
+        slept.append(st.turns(cid)[-1]["status"])
+        on_sleep(tid)
+    call, sent = _model({"content": "Pottery at ten."})
+    chat.answer(st, db, cid, tid, Cfg, chat.settings(st), now=NOW, call=call, have=[],
+                blocked=lambda m: left[0] if len(left) == 1 else left.pop(0), sleep=sleep)
+    return st.turns(cid)[-1], slept, sent
+
+
+def test_with_no_card_the_question_waits_says_why_and_then_runs(st, db):
+    a, slept, sent = _waiting(st, db, ["a game is running", "a game is running", ""])
+    assert slept == ["waiting", "waiting"] and a["status"] == "done" and a["text"] == "Pottery at ten."
+    assert "a game is running" in a["progress"][0] and "There is room now" in a["progress"]
+    assert sum("a game" in p for p in a["progress"]) == 1            # said once, not every look
+
+
+def test_a_question_taken_out_of_the_queue_is_never_asked(st, db):
+    a, _slept, sent = _waiting(st, db, ["no card"], on_sleep=lambda tid: st.remove_waiting(tid))
+    assert a["status"] == "removed" and sent == []
+
+
+def test_a_card_lost_half_way_puts_the_answer_back_to_waiting(st, db):
+    from assistant.exceptions import GpuUnavailableError
+    call, sent = _model(GpuUnavailableError("the card dropped"), {"content": "ok"})
+    cid = st.new_chat()
+    st.add_turn(cid, "user", "hi")
+    tid = st.add_turn(cid, "assistant", "", status="thinking")
+    seen = []
+    chat.answer(st, db, cid, tid, Cfg, chat.settings(st), call=call, have=[],
+                sleep=lambda s: seen.append(st.turns(cid)[-1]["status"]))
+    assert seen == ["waiting"] and st.turns(cid)[-1]["text"] == "ok"
+
+
+def test_the_queue_shows_questions_and_saved_commands_and_removes_either(st, db):
+    from assistant.intent.memory import get_memory
+    cid = st.new_chat()
+    st.add_turn(cid, "user", "am I free?")
+    tid = st.add_turn(cid, "assistant", "", status="waiting")
+    pid = get_memory().add_pending("lunch with dana and then a walk", "no card has room")
+    rows = view.view(None, None, None, st=st, chat_id=cid, have=[])["queue"]
+    assert ("ask", tid, "am I free?") in [(r["kind"], r["id"], r["text"]) for r in rows]
+    assert ("command", pid, "no card has room") in [(r["kind"], r["id"], r["why"]) for r in rows]
+    for kind, rid in (("ask", tid), ("command", pid)):
+        got = view.act(None, None, None, {"do": "remove", "kind": kind, "id": rid, "chat": cid}, st=st, have=[])
+    assert not [r for r in got["queue"] if r["id"] in (tid, pid)]
+    with pytest.raises(ValueError):
+        view.act(None, None, None, {"do": "remove", "kind": "ask", "id": "x"}, st=st, have=[])
+
+
+def test_a_question_left_waiting_by_a_restart_is_taken_up_once(st, db):
+    cid = st.new_chat()
+    st.add_turn(cid, "user", "hi")
+    tid = st.add_turn(cid, "assistant", "", status="waiting")
+    ran = []
+    assert chat.resume(st, db, Cfg, run=ran.append) == 0             # its writer is alive
+    with st._conn() as c:
+        c.execute("UPDATE turns SET touched = '2000-01-01T00:00:00' WHERE id = ?", (tid,))
+    assert chat.resume(st, db, Cfg, run=ran.append) == 1
+    assert chat.resume(st, db, Cfg, run=ran.append) == 0
+
+
+# ---------------------------------------------------------------- what the model is given fits
+def test_what_does_not_fit_leaves_oldest_first_and_never_the_data_or_the_question():
+    big = "x" * 3000
+    ms = [{"role": "system", "content": "data"}, {"role": "user", "content": big},
+          {"role": "assistant", "content": "", "tool_calls": [1]}, {"role": "tool", "content": big},
+          {"role": "assistant", "content": "old"}, {"role": "user", "content": "now?"},
+          {"role": "tool", "content": big}]
+    out, cut = chat.within(ms, 1500)
+    assert cut and out[0]["content"] == "data" and any(m["content"] == "now?" for m in out)
+    assert out[1]["role"] != "tool" and len(json.dumps(out)) // 3 <= 1500
+    assert chat.within(ms, 10 ** 6) == (ms, False)
+
+
+def test_an_answer_says_what_it_is_doing(st, db):
+    call, _ = _model(_tool("todos"), {"content": "The ferns."})
+    _, a = _ask(st, db, "what's open?", call)
+    assert a["progress"] == ["Reading your days and thinking", "Thinking about what it found"]
 
 
 # ---------------------------------------------------------------- the tab

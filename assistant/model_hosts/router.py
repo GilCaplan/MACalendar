@@ -25,6 +25,8 @@ GATE_PROTOCOL = 1
 CHECK_S = 20.0
 DOWN_S = 60.0
 CONNECT_S = 3.0
+#: a call that waited this long for its turn is placed again before it is sent
+REPLAN_MS = 1000
 
 _health: dict[str, dict] = {}       # hid -> {"up", "url", "info", "at", "down_until", "why"}
 _local: dict = {"models": {}, "at": 0.0}
@@ -164,6 +166,7 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None):
     import requests
 
     from assistant import model_protocol
+    from assistant.exceptions import GpuUnavailableError
     sess = session or requests
     targets = plan(str(payload.get("model") or ""), base_url)
     for i, (hid, url, headers) in enumerate(targets):
@@ -171,7 +174,12 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None):
         if hid == store.LOCAL:
             if more_after and model_protocol.local_busy():
                 continue                               # overflow to a helper
-            return _here(sess, path, payload, timeout, url)
+            try:
+                return _here(sess, path, payload, timeout, url)
+            except GpuUnavailableError:
+                if not more_after:
+                    raise
+                continue                               # a helper's card may have room
         read_s = timeout if isinstance(timeout, (int, float)) else 120
         try:
             r = sess.post(f"{url}{path}", json=payload,
@@ -191,44 +199,53 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None):
 
 
 def _here(sess, path: str, payload: dict, timeout, base_url: str):
-    """This machine's call, on the card Settings ▸ GPU puts the model on
-    (assistant/gpu/; the default sends it to ``base_url`` untouched). A card
-    server that cannot be reached is set aside and the ordinary ollama takes
-    the call — and when the ordinary ollama is the one not running, a device
-    server already up takes it — so a placement can slow a command but never
-    lose one. Holds the
-    gate (``model_protocol.hold()``) for the call, as before."""
+    """This machine's call, on the card the protocol puts the model on
+    (assistant/gpu/). Decided when it is asked and AGAIN when its turn comes: a
+    call can wait minutes behind another, and a game or another model may have
+    taken the room meanwhile. Raises ``GpuUnavailableError`` when no card has
+    room; it is never sent to the processor.
+
+    A card's server that cannot be reached is set aside and the ordinary ollama
+    takes the call; when the ordinary ollama is the one not running, a device
+    server already up does. One that answers 5xx (out of memory: another
+    program took the card after it was read) is asked again somewhere else."""
     import requests
 
     from assistant import model_protocol
+    from assistant.exceptions import GpuUnavailableError
     from assistant.gpu import placement, servers
-    r = placement.route(str(payload.get("model") or ""), base_url)
-    # The queue is the device's (placement.lanes): a call on one card does not
-    # wait for a call on another.
-    with model_protocol.hold(lanes=placement.lanes(r)):
-        try:
-            got = sess.post(f"{r.url}{path}", json=placement.apply(r, payload), timeout=timeout)
-            # A card server that answers 5xx — out of memory because another
-            # program took the card after it was read — loses no command either.
-            if r.url == base_url or got.status_code < 500:
-                return got
-            # Not marked down: it is running, and a "down" server is one the
-            # next call would try to start again on a port it holds.
-            logger.warning("card server %s answered %s; using %s", r.url, got.status_code, base_url)
-        except requests.ConnectionError:
-            if r.url == base_url:
-                # The other way round: the ordinary ollama is not running, and
-                # a device's server that is (same model folder) can take it.
+    model = str(payload.get("model") or "")
+    got = None
+    for _attempt in range(3):
+        r = placement.route(model, base_url)
+        with model_protocol.hold(lanes=placement.lanes(r)) as waited:
+            if waited > REPLAN_MS:
+                now = placement.route(model, base_url)
+                if (now.url, now.where) != (r.url, r.where):
+                    continue
+                r = now
+            free = placement.before(model, r)
+            try:
+                got = sess.post(f"{r.url}{path}", json=placement.apply(r, payload), timeout=timeout)
+            except requests.ConnectionError:
+                if r.url != base_url:
+                    servers.mark_down(r.url)
+                    logger.warning("%s not answering", r.url)
+                    continue
                 other = placement.spare(base_url, r)
                 if other is None:
                     raise
             else:
-                servers.mark_down(r.url)
-            logger.warning("%s not answering", r.url)
-    if r.url == base_url:
+                if r.where == placement.PASSTHROUGH or got.status_code < 500:
+                    placement.after(model, r, free)
+                    return got
+                logger.warning("%s answered %s for %s; looking again", r.url, got.status_code, model)
+                if free is not None:                # it was loading: it did not fit after all
+                    placement.refused(model)
+                placement.forget()
+                continue
         with model_protocol.hold(lanes=placement.lanes(other)):
             return sess.post(f"{other.url}{path}", json=placement.apply(other, payload), timeout=timeout)
-    # The ordinary ollama instead — in ITS queue, not the card's.
-    fallback = placement.Route(base_url, "ollama", "the card's server did not answer")
-    with model_protocol.hold(lanes=placement.lanes(fallback)):
-        return sess.post(f"{base_url}{path}", json=payload, timeout=timeout)
+    if got is not None:
+        return got
+    raise GpuUnavailableError("No graphics card can take the model now: its server is not answering")

@@ -42,6 +42,10 @@ gpu:
   servers: {}              # already running? {"<card uuid or index>": "http://127.0.0.1:PORT"}
   start_servers: true
   card_port_base: 11440    # the app's own: this + the card's index
+  contexts:                # one context size per model; taken in GPU memory when it loads
+    "qwen3.6:27b": 16384
+    "qwen3:14b": 16384
+  keep_loaded: "10m"       # how long a model other than the command model stays loaded
 
 openai:
   api_key: null

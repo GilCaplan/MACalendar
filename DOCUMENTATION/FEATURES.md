@@ -155,21 +155,22 @@ raise it. Tests: `tests/unit/test_single_instance.py`.
 computer's devices — every GPU, discrete or integrated, NVIDIA, AMD, Intel or
 an Apple chip, and the processor — one tile each with a memory bar, free/total,
 temperature, power and load, and a "Use" switch per GPU. Below it, every ollama
-model with where it runs now and why. Four modes: **Ollama decides** (the
-default: the app touches nothing, as before); **Keep models off the GPUs**
-(everything on the processor); **Automatic** (the device already holding it,
-else the discrete card with the most room, else split across the cards, else an
-integrated GPU, else the processor); **I choose per model**. A device without
-room for a model is greyed out in that model's list, says how much it needs and
-has, and the server refuses it too (409). Each computer chooses for its own
-hardware; none of it changes which device reads a command. (Gil, 2026-12-15:
-"not every person who uses this app has the same specs as me"; "also support
-the integrated cpu and other types of gpu's".)
+model with where it runs now and why. Two modes: **Automatic**, or **I choose
+per model** (a card, or a split over all of them). A device without room for a
+model is greyed out in that model's list, says how much it needs and has, and the
+server refuses it too (409). **What happens, what is shown and what you control
+is settled in one page, `DOCUMENTATION/GPU.md`**: language models never run on
+the processor, a model's context memory is counted, a split only when no card
+holds it, and a request no card has room for waits in a queue you can see and
+remove from. Each computer chooses for its own hardware; none of it changes which
+device reads a command. (Gil, 2026-12-15: "not every person who uses this app has
+the same specs as me"; 2026-12-21: "shouldnt use any llm model on cpu".)
 
 **Where.** `assistant/gpu/` (`cards` — nvidia-smi, the kernel's
 `/sys/class/drm` files for AMD and Intel, Apple, the processor; `servers` —
-one ollama per device, ports kept per device; `placement` — the store, the
-decision, `fits`; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
+one ollama per device, ports kept per device; `protocol` — the rules;
+`placement` — the store, carrying a decision out; `keeper` — the rules between
+calls; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
 (`_here`: the door every call on this machine goes through asks
 `placement.route`), `intent/parser.py` (warm-up loads where calls will go),
 `calendar_ui/gpu_panel.py`, `settings_dialog.py`, `config.py` `GpuConfig`.
@@ -184,24 +185,24 @@ runs on the processor without a word (found on the first real run). Started by
 the app the first time a model is placed there (or declared in `gpu.servers`),
 detached, sharing the model folder; each device keeps the port it was first
 given, so a card dropping off never sends one device's models to another's
-server. An Apple chip is the ordinary ollama's own; "off the GPUs" adds
-`num_gpu: 0`. Any failure falls back to the ordinary ollama. Verified on the PC
+server. A card's server has Vulkan off (`OLLAMA_VULKAN=0`): pinned by CUDA alone
+it still saw the other card that way and put a model there (found live,
+2026-12-21). An Apple chip is the ordinary ollama's own. Verified on the PC
 2026-12-15: a small model placed on an integrated AMD GPU ran 29/29 layers there
 (~17 tokens/s) with the NVIDIA card's processes unchanged. **One queue per device** (`model_protocol.hold(lanes=…)`, `placement.lanes`):
 a call on one card does not wait for a call on another; a model split across
-cards takes all their lanes; "Ollama decides" is one queue, as before. The gate
+cards takes all their lanes. The gate
 in front of ollama (`integrations/ollama_gate.py`) places Jude's calls and a
 borrowing computer's the same way; Jude's `macalendar` branch reads
 `OLLAMA_HOST` (assistant/jude/ARCHITECTURE.md). Tests:
-`test_gpu_placement.py`, `test_gpu_panel_qt.py`, `test_gpu_lanes.py`. The guard
-(`.delegation/bin/gpu_guard.py`: recording, pausing, faults) moves in next.
+`test_gpu_placement.py`, `test_gpu_panel_qt.py`, `test_gpu_lanes.py`. The guard's rules
+(reserves, games) are `gpu/guard.py`.
 
 **The whole app, not only ollama** (Gil, 2026-12-19: "the gpu in settings
 should apply everywhere"). Speech to text (Whisper), the photo models (faces,
 search, objects) and the translation engine's NMT run on CUDA libraries of their
 own; each has a row on the page (`placement.APP_JOBS`, `device_for`).
-"Ollama decides" leaves them on their config.yaml setting; "off the GPUs" puts
-them on the processor; Automatic keeps one set to the processor there, and one
+Automatic keeps one set to the processor there, and one
 set to a card goes to the card the screen is plugged into (when it can run it and
 has room), else the processor, else another allowed card, only when the RAM is
 too full (Gil, 2026-12-20: "only use what the dp is connected to ... otherwise
@@ -212,7 +213,7 @@ them, and each reloads on the new device at its next use. LLMSeg's call goes
 through the same door as every other generating call (`route_post`).
 **Robust to a stopped ollama** (2026-12-19 review, #329): sizes are read from
 any running server, a call the stopped ordinary ollama refuses runs on a device
-server that is up, and a model a card's own server would swap out counts as room.
+server that is up.
 
 
 ## Pairing: the server as an app, devices join without typing
@@ -1729,10 +1730,10 @@ only asked nicely:
   a long chat's older turns are folded into notes, and stay on screen.
 
 Answers are written in the background, so a slow one survives a closed screen.
-**Which model:** automatic picks Qwen 3.6 27B, else Qwen 3 14B, when it fits on
-ONE graphics card; with no card, the 14B on the processor (about 5-40 s an
-answer); else the assistant's own. Tried on a handful of questions about an
-invented week, which is a probe, not a measurement.
+**Which model:** automatic picks the largest that has room on the cards (Qwen 3.6
+27B, else Qwen 3 14B, else the assistant's own). The first question loads it. With
+no room the question waits, is listed above the conversation and can be removed;
+what an answer is doing is shown under it as it goes. See `DOCUMENTATION/GPU.md`.
 
 ### Jude — the Judaic study assistant
 **What:** Ask about Torah, Talmud, halacha, midrash and machshava; a cited

@@ -5021,6 +5021,10 @@ class Chat(BlockView):
         self.settings.setObjectName("pg_chat_settings")
         self.settings.hide()
         self.lay.addWidget(self.settings)
+        self.waiting = QFrame()                      # requests waiting for a graphics card
+        self.waiting.setObjectName("pg_chat_queue")
+        self.waiting.hide()
+        self.lay.addWidget(self.waiting)
         self.scroll = own_scrollbars(QScrollArea())
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumHeight(320)
@@ -5084,6 +5088,7 @@ class Chat(BlockView):
             self.chats.setCurrentIndex(at)
         self.chats.blockSignals(False)
         self._draw_settings()
+        self._draw_queue()
         body = QWidget()
         col = QVBoxLayout(body)
         if d.get("summary"):
@@ -5104,7 +5109,8 @@ class Chat(BlockView):
         bar.setValue(bar.maximum())
         thinking = bool(d.get("thinking"))
         self.send_button.setEnabled(not thinking)
-        self.note.setText("Writing an answer…" if thinking else
+        self.note.setText("Waiting for a graphics card" if d.get("waiting") else
+                          "Writing an answer…" if thinking else
                           (f"Using {d['using']}" if d.get("using") else "The model is away."))
         if thinking and not self.timer.isActive():
             self.timer.start()
@@ -5124,6 +5130,14 @@ class Chat(BlockView):
             said.setObjectName("pg_chat_text")
             said.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             col.addWidget(said)
+        doing = [str(x) for x in t.get("progress") or []]
+        if doing:
+            # what it did, or is doing, in order; the last one is where it is now
+            busy = t.get("status") in ("thinking", "waiting")
+            told = plain("\n".join(("› " if busy and i == len(doing) - 1 else "✓ ") + x for i, x in enumerate(doing)))
+            told.setObjectName("pg_chat_progress")
+            told.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            col.addWidget(told)
         steps = [chat_step(s) for s in t.get("steps") or [] if isinstance(s, dict)]
         if steps:
             looked = plain("Looked at: " + "; ".join(steps))
@@ -5135,11 +5149,37 @@ class Chat(BlockView):
             b.setObjectName("pg_chat_confirm")
             b.clicked.connect(lambda _=False, c=str(command), btn=b: self.confirm(c, btn))
             col.addWidget(b)
-        if t.get("status") == "thinking":
+        if t.get("status") == "thinking" and not doing:
             wait = plain("…")
             wait.setStyleSheet(f"color: {self.ctx.muted};")
             col.addWidget(wait)
         return w
+
+    def _draw_queue(self) -> None:
+        """Everything waiting for the model, each with its reason and a Remove."""
+        rows = self.data.get("queue") or []
+        if rows == getattr(self, "_queue_drawn", None):
+            return
+        self._queue_drawn = rows
+        old = self.waiting.layout()
+        if old is not None:
+            QWidget().setLayout(old)
+        self.waiting.setVisible(bool(rows))
+        col = QVBoxLayout(self.waiting)
+        col.setContentsMargins(4, 4, 4, 4)
+        if rows:
+            col.addWidget(plain(f"Waiting for the model ({len(rows)})"))
+        for r in rows:
+            line = QHBoxLayout()
+            kind = "Command" if r.get("kind") == "command" else "Question"
+            said = plain(f"{kind}: {str(r.get('text') or '')[:120]}")
+            said.setToolTip(str(r.get("why") or ""))
+            line.addWidget(said, 1)
+            b = QPushButton("Remove")
+            b.setObjectName("pg_chat_queue_remove")
+            b.clicked.connect(lambda _=False, r=r: self.query({"do": "remove", "kind": r.get("kind"), "id": r.get("id")}))
+            line.addWidget(b)
+            col.addLayout(line)
 
     def _draw_settings(self) -> None:
         now = (self.data.get("settings"), self.data.get("options"))
