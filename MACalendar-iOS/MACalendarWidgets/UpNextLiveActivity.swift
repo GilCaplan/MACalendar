@@ -31,17 +31,17 @@ struct UpNextLiveActivity: Widget {
         } dynamicIsland: { context in
             let state = Self.shown(context.state, stale: context.isStale)
             let headline = state.headline
-            let accent = Color(activityHex: headline?.colorHex ?? "") ?? .orange
+            let accent = Color(activityHex: (headline ?? state.comingUp)?.colorHex ?? "") ?? .orange
 
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         Capsule().fill(accent).frame(width: 3, height: 26)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(state.currentId != nil ? "NOW" : "UP NEXT")
+                            Text(state.currentId != nil ? "NOW" : headline == nil ? "TODAY" : "UP NEXT")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(accent)
-                            Text(headline?.title ?? "Today")
+                            Text(headline?.title ?? "Nothing more today")
                                 .font(.system(size: 14, weight: .semibold))
                                 .lineLimit(1)
                         }
@@ -57,7 +57,8 @@ struct UpNextLiveActivity: Widget {
                     // The rest of today's agenda, most-relevant first. The
                     // headline already has the leading region; this is the
                     // "what's after that" the old progress bar had no room for.
-                    let rest = state.items.filter { $0.id != headline?.id }
+                    let rest = headline == nil ? [state.comingUp].compactMap { $0 }
+                        : state.items.filter { $0.id != headline?.id }
                     if !rest.isEmpty {
                         VStack(alignment: .leading, spacing: 5) {
                             ForEach(rest.prefix(2)) { item in
@@ -94,7 +95,8 @@ struct UpNextLiveActivity: Widget {
     /// `MACalendarApp.onOpenURL`.
     static func openURL(_ state: UpNextAttributes.ContentState) -> URL? {
         if state.onTodoPage { return URL(string: "macalendar://open/tasks") }
-        if let id = state.headline?.id { return URL(string: "macalendar://open/calendar?event=\(id)") }
+        if state.onSharedPage { return URL(string: "macalendar://open/calendar") }
+        if let id = (state.headline ?? state.comingUp)?.id { return URL(string: "macalendar://open/calendar?event=\(id)") }
         return URL(string: "macalendar://open/calendar")
     }
 
@@ -112,7 +114,9 @@ struct UpNextLiveActivity: Widget {
 private struct UpNextLockScreenView: View {
     let state: UpNextAttributes.ContentState
 
-    private var accent: Color { Color(activityHex: state.headline?.colorHex ?? "") ?? .orange }
+    private var accent: Color {
+        Color(activityHex: (state.headline ?? state.comingUp)?.colorHex ?? "") ?? .orange
+    }
 
     // THE HEIGHT BUDGET. iOS cuts a lock-screen Live Activity at 160 pt, top
     // and bottom alike. 10 + 10 padding, a 20 pt header and 7 of spacing take
@@ -136,9 +140,14 @@ private struct UpNextLockScreenView: View {
                 TodoPage(state: state, accent: accent)
                     .transition(.push(from: .bottom))
             } else if state.window.isEmpty {
-                Text("Nothing else today")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.72))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Nothing more today")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .padding(.horizontal, 10)
+                    if let next = state.comingUp { AgendaRow(item: next, emphasis: .later) }
+                }
+                .transition(.push(from: .bottom))
             } else {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(state.window) { item in
@@ -181,6 +190,7 @@ private struct UpNextLockScreenView: View {
             let n = state.pageTodoCount
             return (kind == "general" ? "GENERAL" : "TODAY") + " · \(n)"
         }
+        if state.items.isEmpty { return "TODAY" }
         return state.currentId != nil ? "NOW" : "UP NEXT"
     }
 
@@ -191,7 +201,7 @@ private struct UpNextLockScreenView: View {
     @ViewBuilder
     private var stepper: some View {
         let label = HStack(spacing: 4) {
-            Text(state.onTodoPage || state.onSharedPage || state.items.count > UpNextAttributes.visibleRows
+            Text(state.onTodoPage || state.onSharedPage || state.items.isEmpty || state.items.count > UpNextAttributes.visibleRows
                  ? state.positionLabel
                  : "\(state.items.count) today")
                 .font(.system(size: 12, weight: .semibold))

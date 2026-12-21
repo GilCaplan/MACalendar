@@ -820,7 +820,7 @@ class LocalStore: ObservableObject {
                 title: e.title.isEmpty ? "Untitled event" : e.title,
                 start: start,
                 end: end,
-                timeLabel: e.displayTime,
+                timeLabel: LiveActivityManager.timeLabel(e),
                 location: e.location,
                 colorHex: e.color.isEmpty ? accentHex : e.color,
                 owner: e.shared == true ? e.ownerName : nil)
