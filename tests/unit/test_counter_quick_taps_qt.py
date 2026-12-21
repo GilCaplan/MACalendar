@@ -1,0 +1,89 @@
+"""A counter tapped quickly (Gil, 2026-12-21: "the counter is laggy when I
+press it"): the card moves at once, the taps go behind it in order, and nothing
+read before the last tap takes the number back."""
+from __future__ import annotations
+
+import time
+
+import pytest
+from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+
+from assistant.calendar_ui.playground import panel as panel_mod
+from assistant.playground.client import TabError
+from tests.unit._ios_sources import ios_source
+from tests.unit.test_tab_builtin_timer_qt import api, click, qapp, tabs  # noqa: F401 - fixtures
+
+
+def _until(ok, limit=10.0):
+    end = time.monotonic() + limit
+    while not ok() and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.005)
+    assert ok()
+
+
+@pytest.fixture
+def card(qapp, api, tabs):  # noqa: F811
+    cid = api.post("/counters", json={"title": "Lessons", "price_per_unit": 10}).get_json()["id"]
+    p = panel_mod.TabPanel("timer", "Timer", tabs)
+    p.resize(900, 900)
+    p.show()
+    _until(lambda: p.findChild(QPushButton, "pg_card_counter.add") is not None)
+    _until(lambda: not p._loading)
+    yield p, cid
+    _until(lambda: not p._waiting)
+    p._rest.stop()
+    p.close()
+
+
+def _shown(p):
+    return tuple(p.findChild(QLabel, f"pg_card_{k}").text() for k in ("count", "payout"))
+
+
+def test_the_window_does_not_wait_and_the_number_never_goes_back(card, api, monkeypatch):  # noqa: F811
+    p, cid = card
+    real, reads = p._client.act, []
+    def slow(*a):
+        time.sleep(0.05)
+        return real(*a)
+    monkeypatch.setattr(p._client, "act", slow)
+    view = p._client.view
+    monkeypatch.setattr(p._client, "view", lambda name: reads.append(1) or view(name))
+    button = p.findChild(QPushButton, "pg_card_counter.add")
+    for n in range(1, 6):
+        click(button)                                       # the same button: the card was not redrawn
+        assert _shown(p)[0] == str(n) and f" {n * 10}.00" in _shown(p)[1]
+    seen = []
+    _until(lambda: seen.append(_shown(p)[0]) or not p._waiting)
+    assert set(seen) == {"5"} and not reads
+    assert api.get("/counters").get_json() and len(
+        api.get(f"/counters/{cid}/presses").get_json()["presses"]) == 5
+    _until(lambda: reads and not p._loading)
+    assert len(reads) == 1 and _shown(p)[0] == "5"          # read once, after the run
+
+
+def test_a_view_asked_for_before_the_last_tap_is_not_drawn(card):
+    p, _cid = card
+    old, taps = p._client.view("timer"), p._taps
+    click(p.findChild(QPushButton, "pg_card_counter.add"))
+    p._on_loaded(old, "", taps)
+    assert _shown(p)[0] == "1"
+
+
+def test_a_tap_the_server_did_not_take_comes_off_again(card, monkeypatch):
+    p, _cid = card
+    def away(*_a):
+        raise TabError("The assistant is away.")
+    monkeypatch.setattr(p._client, "act", away)
+    click(p.findChild(QPushButton, "pg_card_counter.add"))
+    _until(lambda: not p._waiting)
+    assert _shown(p)[0] == "0" and "away" in p._note.text()
+
+
+def test_the_phone_reads_the_tab_once_the_taps_stop():
+    store = ios_source("PlaygroundStore.swift")
+    read = store[store.index("func refreshView("):store.index("private func rest(")]
+    assert "asked == taps[name, default: 0], unanswered[name, default: 0] == 0" in read
+    act = store[store.index("func act("):store.index("private func settleCounter")]
+    assert "await rest(tab, after:" in act
+    assert 'answer["count"].number == card["count"].number' in ios_source("PlaygroundModels.swift")

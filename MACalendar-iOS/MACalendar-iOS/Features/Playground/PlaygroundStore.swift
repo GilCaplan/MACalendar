@@ -157,13 +157,33 @@ final class PlaygroundStore: ObservableObject {
         FeatureRouter.shared.bounceOffMissing()
     }
 
-    func refreshView(_ name: String, api: APIClient) async {
+    /// False when it could not be read. An answer asked for before the last tap on
+    /// a counter is old by then and would undo it on screen: dropped, and the tap
+    /// reads the tab again itself (`rest`).
+    @discardableResult
+    func refreshView(_ name: String, api: APIClient) async -> Bool {
+        let asked = taps[name, default: 0]
         let path = "/tabs/\(name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")/view"
         guard let data = try? await api.request(path),
-              let v = try? JSONDecoder().decode(PlayValue.self, from: data) else { return }
+              let v = try? JSONDecoder().decode(PlayValue.self, from: data) else { return false }
+        guard asked == taps[name, default: 0], unanswered[name, default: 0] == 0 else { return false }
         views[name] = v
         save(v, to: viewURL(name))
         await PlayFiles.keepCopies(view: v, api: api)       // a task's files, when every device keeps them
+        return true
+    }
+
+    /// Taps on a tab's counters: how many ever, and how many the hub has not answered.
+    private var taps: [String: Int] = [:]
+    private var unanswered: [String: Int] = [:]
+
+    /// The taps stopped: the tab is read once. It was read after EVERY tap, and each
+    /// of those answers, already behind the next tap, moved the number back
+    /// (Gil, 2026-12-21: "the counter is laggy when I press it").
+    private func rest(_ tab: String, after tap: Int, api: APIClient) async {
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        guard tap == taps[tab, default: 0], unanswered[tab, default: 0] == 0 else { return }
+        await refreshView(tab, api: api)
     }
 
     // MARK: - acting
@@ -178,6 +198,11 @@ final class PlaygroundStore: ObservableObject {
         // a new item is drawn at once under a local name, so the answer can find it again
         let local = Self.madeBy[action] == nil ? "" : UUID().uuidString
         applyLocally(tab: tab, action: action, values: values, rowId: rowId, recordSet: recordSet, local: local)
+        let isTap = action == "counter.add" || action == "counter.subtract"
+        if isTap {
+            taps[tab, default: 0] += 1
+            unanswered[tab, default: 0] += 1
+        }
         do {
             let answer = try await api.mutate(req.path, method: req.method, body: req.body)
             if !local.isEmpty {
@@ -187,7 +212,7 @@ final class PlaygroundStore: ObservableObject {
                 let id = answer.flatMap { try? JSONDecoder().decode(PlayValue.self, from: $0) }?["id"].string ?? ""
                 settle(tab: tab, local: local, id: id, queued: answer == nil)
             }
-            if action == "counter.add" || action == "counter.subtract", let rowId, let answer,
+            if isTap, let rowId, let answer,
                let counter = try? JSONDecoder().decode(PlayValue.self, from: answer) {
                 settleCounter(tab: tab, rowId: rowId, answer: counter)
             }
@@ -195,8 +220,17 @@ final class PlaygroundStore: ObservableObject {
             refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
             // refused (or cancelled): nothing will make it, so it is not left looking made
             if !local.isEmpty { settle(tab: tab, local: local, id: nil, queued: false) }
+            // a tap that was not counted comes off the card again
+            if isTap { applyLocally(tab: tab, action: action == "counter.add" ? "counter.subtract" : "counter.add",
+                                    values: values, rowId: rowId) }
         }
-        await refreshView(tab, api: api)
+        if isTap {
+            unanswered[tab, default: 0] -= 1
+            // the last answer of a run reads the tab, once, whichever tap it was for
+            if unanswered[tab, default: 0] == 0 { await rest(tab, after: taps[tab, default: 0], api: api) }
+        } else {
+            await refreshView(tab, api: api)
+        }
     }
 
     /// A tap's answer on every card of that counter (the tab may not be
