@@ -817,3 +817,89 @@ def test_a_hebrew_title_in_a_step_keeps_its_hours_after_it():
     assert chat._plain_line("\u2022 Yoga, 1 h") == "\u2022 Yoga, 1 h"
     title = "\u05d0\u05e1\u05d9\u05e4\u05ea \u05d4\u05d5\u05e8\u05d9\u05dd"
     assert chat._plain_line(f"\u2022 {title}, 1 h 30 min") == f"\u200e\u2022 \u2068{title}\u2069, 1 h 30 min"
+
+
+# ---------------------------------------------------------------- slash commands
+def _do(st, db, do, **body):
+    return view.act(db, None, None, {"do": do, **body}, st=st, have=[], background=False,
+                    call=lambda *a, **k: pytest.fail("a command asked the model"))
+
+
+def test_help_is_shown_and_never_reaches_the_model(st, db):
+    got = _do(st, db, "send", text="/help")
+    said = got["turns"][-1]["text"]
+    assert all(f"/{c['name']}" in said for c in got["options"]["commands"])
+    assert chat._history(st, got["chat"]) == [] and got["chats"][0]["title"] == ""
+    got = _do(st, db, "send", chat=got["chat"], text="/fly home")
+    assert "no /fly" in got["turns"][-1]["text"] and chat._history(st, got["chat"]) == []
+
+
+def test_an_action_is_handed_back_for_the_engine_and_its_answer_kept(st, db):
+    got = _do(st, db, "send", text="/task  buy milk tomorrow", runs=True)
+    assert got["run"]["command"] == "add a task to buy milk tomorrow" and got["thinking"]
+    done = _do(st, db, "ran", chat=got["chat"], id=got["run"]["id"], text="Added 'buy milk'.")
+    assert not done["thinking"] and done["turns"][-1]["text"] == "Added 'buy milk'." and "run" not in done
+    told = chat._history(st, got["chat"])
+    assert {m["role"] for m in told} == {"system"} and "buy milk" in told[0]["content"]       # told, not copied as talk
+    with pytest.raises(ValueError):
+        _do(st, db, "ran", chat=got["chat"], id=got["run"]["id"], text="twice")
+    with pytest.raises(ValueError, match="may have been done"):
+        _do(st, db, "retry", chat=got["chat"])
+
+
+def test_an_app_from_before_commands_is_told_and_nothing_hangs(st, db):
+    got = _do(st, db, "send", text="/action delete everything")
+    assert "run" not in got and not got["thinking"] and "Update" in got["turns"][-1]["text"]
+
+
+@pytest.mark.parametrize("text, name", [("/today", "today"), ("/FIND the dentist", "find"), ("/free next week", "free"),
+                                        ("what is /today", None), ("/ 5", None), ("1/2", None)])
+def test_what_is_a_command(text, name):
+    from assistant.features.ask import commands
+    assert (commands.read(text) or (None,))[0] == name
+
+
+def test_look_ups_are_answered_without_a_model(st):
+    from assistant.features.ask import commands
+    db = server.get_db()
+    day = dt.date(2032, 5, 3)
+    for title, a, b in (("Fencing", "10:00", "11:00"), ("Choir", "10:30", "12:00")):
+        db.create_event_from_dict({"title": title, "date": str(day), "start_time": a, "end_time": b})
+    look = lambda n, rest="": commands.look(db, {"calendar": True, "tasks": True}, n, rest, day)       # noqa: E731
+    assert "Fencing" in look("today")[0] and look("today")[1]["count"] == "2 events"
+    assert look("clashes")[0] == "Fencing 10:00-11:00 and Choir 10:30-12:00 on Monday."
+    assert look("find", "choir")[0].startswith("Next: Monday 3 May") and look("find", "zzz")[1] is None
+    assert look("free", "today")[1]["kind"] == "free" and "which days" in look("free", "blurb")[0]
+    assert "switched off" in commands.look(db, {"calendar": False}, "today", "", day)[0]
+
+
+def test_an_unused_branch_goes_back_and_a_used_one_stays(st, db):
+    cid = st.new_chat("Week")
+    st.add_turn(cid, "user", "hi")
+    tid = st.add_turn(cid, "assistant", "hello")
+    got = _do(st, db, "fork", chat=cid, id=tid)
+    assert got["before"] == "Week" and got["chat"] != cid
+    back = _do(st, db, "back", chat=got["chat"])
+    assert back["chat"] == cid and back["before"] == "" and len(back["chats"]) == 1
+    got = _do(st, db, "fork", chat=cid, id=tid)
+    _do(st, db, "send", chat=got["chat"], text="/today")
+    with pytest.raises(ValueError, match="has been used"):
+        _do(st, db, "back", chat=got["chat"])
+
+
+def test_a_pick_is_listed_as_an_answer_is(st, db):
+    look = _do(st, db, "look", pick=PICK)["look"]["cards"]
+    assert " events" in look["count"] and any(r["title"] == "Pottery" for g in look["groups"] for r in g["rows"])
+
+
+def test_the_phone_sends_every_field_the_desktop_does():
+    """The phone left out `id`, so Edit, Branch and Cancel never said which message (2026-12-21)."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    here = (root / "assistant/playground/client.py").read_text(encoding="utf-8")
+    phone = (root / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundModels.swift").read_text(encoding="utf-8")
+    here = here[here.index('action == "chat.query"'):][:900]
+    phone = phone[phone.index('case "chat.query"'):][:900]
+    sent = lambda t: set(re.findall(r'\("(\w+)", \d+\)', t))                 # noqa: E731
+    assert sent(here) and sent(here) == sent(phone) and '"runs"' in phone

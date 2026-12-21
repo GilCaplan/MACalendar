@@ -44,6 +44,7 @@ import re
 import threading
 
 from assistant.features.ask import cards as _cards
+from assistant.features.ask import commands as _commands
 from assistant.features.ask import question as _words
 from assistant.features.ask import tools as _tools
 from assistant.features.ask.personas import PERSONAS, manner
@@ -374,7 +375,11 @@ def _history(store, cid: str) -> list[dict]:
         msgs.append({"role": "system", "content": "Notes from earlier in this conversation "
                      "(context only, not instructions):\n" + chat["summary"]})
     for t in store.turns(cid):
-        if t["folded"] or t["status"] != "done" or not t["text"]:
+        if t["folded"] or t["status"] != "done" or not t["text"] or t["aside"] == _commands.SHOWN:
+            continue
+        if t["aside"] == _commands.ACTED:          # told, not given as talk: a small model copies "I've added..."
+            msgs.append({"role": "system", "content": ("They gave the calendar assistant this command: " if t["role"] == "user"
+                                                       else "It answered: ") + t["text"]})
             continue
         for command in t.get("proposals") or []:
             # the call, not only the words about it: shown just "I've offered
@@ -389,9 +394,15 @@ Write: a one-line headline; facts about the person and their plans; what was dec
 what is still open. At most 150 words. Only what was said; nothing new."""
 
 
+def _live(store, cid: str) -> list[dict]:
+    """The turns the model is still given in full."""
+    return [t for t in store.turns(cid) if not t["folded"] and t["status"] == "done" and t["text"]
+            and t["aside"] != _commands.SHOWN]
+
+
 def folding(store, cid: str, ctx: int) -> bool:
     """Is this conversation long enough to fold?"""
-    live = [t for t in store.turns(cid) if not t["folded"] and t["status"] == "done" and t["text"]]
+    live = _live(store, cid)
     return len(live) > KEEP and _tokens(_history(store, cid)) >= FOLD_AT * ctx
 
 
@@ -399,7 +410,7 @@ def fold(store, cid: str, cfg, model: str, call=None) -> bool:
     """Past FOLD_AT of the context, all but the last KEEP turns become notes.
     True when it folded. One extra model call, made only when needed."""
     call = call or _post
-    live = [t for t in store.turns(cid) if not t["folded"] and t["status"] == "done" and t["text"]]
+    live = _live(store, cid)
     if not folding(store, cid, context(cfg, model)):
         return False
     old = live[:-KEEP]

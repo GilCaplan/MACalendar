@@ -714,10 +714,10 @@ def picked(db, p: dict) -> dict:
     Read when the question is answered, so a question that waited is answered
     from today's data."""
     start, end = _dt.date.fromisoformat(p["from"]), _dt.date.fromisoformat(p["to"])
-    lines, found = [], {}
+    lines, found, sections = [], {}, {}
 
     def add(tab: str, about: str, rows: list[str]) -> None:
-        found[tab] = len(rows)
+        found[tab], sections[tab] = len(rows), rows[:8]
         lines.append(f"{about} ({len(rows)}):")
         lines.extend(f"- {r}" for r in rows[:PICK_ROWS])
         if len(rows) > PICK_ROWS:
@@ -726,15 +726,19 @@ def picked(db, p: dict) -> dict:
             lines.append("- none")
     days = f"{p['from']} to {p['to']}"
     if "calendar" in p["tabs"]:
+        events = _event_rows(db, start, end, p["words"].lower())
         add("calendar", f"Events, {days}", [
             f"{r['day']} {r['date']} {r['start']}-{r['end']} {r['title']}"
             + (f", at {r['location']}" if r.get("location") else "") + (f", {r['repeats']}" if r.get("repeats") else "")
-            for r in _event_rows(db, start, end, p["words"].lower())])
+            for r in events])
+        sections["calendar"] = events
     if "tasks" in p["tabs"]:
+        todo = _picked_todos(db, p)
         add("tasks", f"To-dos due {days}, or with no date" + (f", tagged {' or '.join(p['tags'])}" if p["tags"] else ""), [
             f"{named(t['title'])} ({'done' if t.get('completed') else 'open'}, list {t.get('list')}"
             + (f", due {t['due_date']}" if t.get("due_date") else "") + (f", tags {', '.join(t['tags'])}" if t.get("tags") else "") + ")"
-            for t in _picked_todos(db, p)])
+            for t in todo])
+        sections["tasks"] = [{"title": named(t["title"]), "due": t.get("due_date") or "", "done": bool(t.get("completed"))} for t in todo]
     if "timer" in p["tabs"]:
         add("timer", f"Time tracked, {days}", [
             f"{r['timer']}: {r['minutes']} minutes" for r in timer_totals(db, {"from": p["from"], "to": p["to"]}, start)["rows"]
@@ -748,4 +752,4 @@ def picked(db, p: dict) -> dict:
             for c in db.get_courses() for a in db.get_assignments(c["id"])
             if p["from"] <= str(a.get("due_date") or "")[:10] <= p["to"]
             and p["words"].lower() in f"{a['title']} {c['name']}".lower()])
-    return {"text": "\n".join(lines), "found": found}
+    return {"text": "\n".join(lines), "found": found, "rows": sections}

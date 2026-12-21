@@ -9,7 +9,8 @@ import UIKit
 /// and draws what it has.
 ///
 /// Data can be PICKED for a question (days, tabs, tags, words): the model then
-/// gets those rows and no tools (`do: look` shows what it finds first).
+/// gets those rows and no tools (`do: look` lists what it finds, after every change).
+/// `/action` and the like go to the engine as typed text; the hub says so with `run`.
 struct PlayChat: View {
     let ctx: PlayBlockContext
     /// alone on its tab: the conversation scrolls, the box stays at the bottom, and
@@ -30,6 +31,7 @@ struct PlayChat: View {
     @State private var pickTags: Set<String> = []
     @State private var words = ""
     @State private var found: PlayValue?
+    @State private var foundShut = false
     /// answers whose steps are all open, and answers whose days are
     @State private var openHow: Set<Int> = []
     /// The answer being written: every step, not the last three. Shut again once it is there.
@@ -59,13 +61,38 @@ struct PlayChat: View {
     private func query(_ values: [String: Any]) async {
         var v = values
         if v["chat"] == nil { v["chat"] = data["chat"].string }
+        if ["send", "edit"].contains(v["do"] as? String ?? "") { v["runs"] = true }
         if let got = await ctx.ask("chat.query", v, ctx.block["id"].string, false) {
             missed = 0
             shown = got
             traits = got["settings"]["traits"].string
+            let run = got["run"]
+            if !run["command"].string.isEmpty {
+                Task { await pass(run["command"].string, turn: Self.id(run), chat: got["chat"].string) }
+            }
         } else {
             missed += 1
         }
+    }
+
+    /// A slash command, to the engine as typed text; what it said is written under it.
+    private func pass(_ command: String, turn: Int, chat: String) async {
+        var said = "It did not get there, so nothing was changed."
+        if let r = try? await api.sendText(command, input: "text") { said = Self.engineSaid(r) }
+        await query(["do": "ran", "chat": chat, "id": turn, "text": said])
+    }
+
+    /// The engine's answer in words. A command that changed nothing can come back silent.
+    static func engineSaid(_ r: VoiceResponse) -> String {
+        if !r.message.isEmpty { return r.message }
+        return r.actions.isEmpty ? "Nothing was changed. Try saying it another way." : "Done."
+    }
+
+    /// The commands the words in the box could be, while one is typed.
+    private var offers: [PlayValue] {
+        guard text.hasPrefix("/"), !text.contains(" ") else { return [] }
+        let typed = text.dropFirst().lowercased()
+        return data["options"]["commands"].array.filter { $0["name"].string.hasPrefix(typed) }
     }
 
     /// While an answer is being written, ask again until it is there.
@@ -110,7 +137,7 @@ struct PlayChat: View {
             do {
                 let r = try await api.sendText(command, input: "text")
                 confirmed.insert(command)
-                note = r.message
+                note = Self.engineSaid(r)
             } catch {
                 note = "Not sent: \(error.localizedDescription)"
             }
@@ -154,17 +181,19 @@ struct PlayChat: View {
         return f.string(from: d)
     }
 
-    /// What a pick finds, before anything is asked.
+    /// What a pick finds, before anything is asked. A short wait first, so typing
+    /// a word is one look; a newer change cancels this one (`.task(id:)`).
     private func look() async {
-        await query(["do": "look", "pick": pick])
-        found = data["look"].isNull ? nil : data["look"]
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        guard !Task.isCancelled, !ticked.isEmpty else { return }
+        guard let got = await ctx.ask("chat.query", ["do": "look", "chat": data["chat"].string, "pick": pick],
+                                      ctx.block["id"].string, false), !Task.isCancelled else { return }
+        found = got["look"]["cards"].isNull ? nil : got["look"]["cards"]
     }
 
-    static func foundLine(_ look: PlayValue) -> String {
-        let names = ["calendar": "events", "tasks": "to-dos", "timer": "timers", "coursework": "assignments",
-                     "workout": "workouts"]
-        return "Found " + look["found"].object.sorted { $0.key < $1.key }
-            .map { "\(Int($0.value.number ?? 0)) \(names[$0.key] ?? $0.key)" }.joined(separator: ", ")
+    /// Changes whenever the pick does.
+    private var pickKey: String {
+        "\(span) \(span == "Other days" ? Self.day(from) + Self.day(to) : "") \(ticked.sorted()) \(pickTags.sorted()) \(words)"
     }
 
     // MARK: the screen
@@ -297,7 +326,8 @@ struct PlayChat: View {
             ForEach(turns.indices, id: \.self) { i in
                 if turns[i]["role"].string == "user" { asked(turns[i]) } else { answer(turns[i], last: i == turns.count - 1) }
             }
-            if !thinking, !turns.isEmpty { askNext }
+            if !thinking, turns.last?["aside"].string.isEmpty == true { askNext }
+            goBack
             alsoWaiting
             Color.clear.frame(height: 1).id("pg-chat-end")
         }
@@ -471,7 +501,7 @@ struct PlayChat: View {
         }
     }
 
-    private func dayCard(_ g: PlayValue) -> some View {
+    private func dayCard(_ g: PlayValue, on ground: Color = Color(.secondarySystemBackground)) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             FlowLayout(spacing: 7) {
                 Text(verbatim: g["title"].string).font(.subheadline.weight(.bold))
@@ -500,7 +530,7 @@ struct PlayChat: View {
         }
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemBackground)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(ground))
     }
 
     /// The days it covers, how it got there, and what can be done with it.
@@ -526,7 +556,7 @@ struct PlayChat: View {
                 UIPasteboard.general.string = t["text"].string
                 note = "Copied."
             }
-            if last {
+            if last, t["aside"].string.isEmpty {
                 small("arrow.clockwise", "Write this answer again", "pg-chat-retry") { run(["do": "retry"]) }.disabled(thinking)
             }
             if t["status"].string == "done" {
@@ -565,6 +595,22 @@ struct PlayChat: View {
         }
     }
 
+    /// A branch nothing has been said in yet can be taken back.
+    @ViewBuilder private var goBack: some View {
+        let before = data["before"].string
+        if !before.isEmpty {
+            HStack(spacing: 10) {
+                Text(verbatim: "A branch of \u{201C}\(before.prefix(40))\u{201D}").font(.caption).foregroundColor(.secondary)
+                Button { run(["do": "back"]) } label: {
+                    Label("Go back", systemImage: "arrow.uturn.backward")
+                        .font(.footnote.weight(.semibold)).foregroundColor(Theme.accentText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pg-chat-back")
+            }
+        }
+    }
+
     /// What else waits for the model: saved commands, and questions of other
     /// conversations. This one's own is already said under its question.
     @ViewBuilder private var alsoWaiting: some View {
@@ -590,18 +636,22 @@ struct PlayChat: View {
         let empty = !thinking && text.trimmingCharacters(in: .whitespaces).isEmpty
         return VStack(alignment: .leading, spacing: 8) {
             if picking, editing == nil {
-                picker
+                picker.task(id: pickKey) { await look() }
                 Divider()
             }
+            if !offers.isEmpty { commands }
             HStack(alignment: .bottom, spacing: 8) {
                 if editing != nil {
                     Button { editing = nil; text = "" } label: { Image(systemName: "xmark.circle").font(.title3) }
                         .accessibilityLabel("Keep the question as it was")
                 } else {
                     Button { withAnimation { picking.toggle() } } label: {
-                        Image(systemName: picking ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                            .font(.title3)
+                        Label("Data", systemImage: "magnifyingglass").font(.footnote.weight(.semibold))
+                            .foregroundColor(Theme.accentText)
+                            .padding(.horizontal, 11).padding(.vertical, 7)
+                            .background(Capsule().fill(Color.accentColor.opacity(picking ? 0.3 : 0.16)))
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Pick data")
                     .accessibilityIdentifier("pg-chat-pick-toggle")
                 }
@@ -627,13 +677,35 @@ struct PlayChat: View {
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.secondary.opacity(0.2)))
     }
 
+    /// The commands, and what each does; a tap writes it, or sends one that needs no more.
+    private var commands: some View {
+        let list = VStack(alignment: .leading, spacing: 0) {
+            ForEach(offers.indices, id: \.self) { i in
+                let c = offers[i], name = "/" + c["name"].string
+                Button { if c["takes"].string.isEmpty { send(name) ; text = "" } else { text = name + " "; typing = true } } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(verbatim: name).font(.subheadline.weight(.semibold)).foregroundColor(Theme.accentText)
+                            .frame(width: 88, alignment: .leading)
+                        Text(verbatim: c["about"].string).font(.footnote).foregroundColor(.secondary)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 7).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pg-chat-command")
+            }
+        }
+        return Group { if offers.count > 5 { ScrollView { list }.frame(height: 190) } else { list } }
+    }
+
     /// The days, tabs, tags and words a question is asked with, each a small menu.
     private var picker: some View {
         VStack(alignment: .leading, spacing: 8) {
             FlowLayout(spacing: 7) {
                 Menu {
                     ForEach(Self.spans, id: \.self) { s in
-                        Button { span = s; found = nil } label: { if s == span { Label(s, systemImage: "checkmark") } else { Text(s) } }
+                        Button { span = s } label: { if s == span { Label(s, systemImage: "checkmark") } else { Text(s) } }
                     }
                 } label: { menuChip(span) }
                     .accessibilityIdentifier("pg-chat-pick-days")
@@ -641,7 +713,7 @@ struct PlayChat: View {
                     ForEach(data["options"]["tabs"].array.map { $0["name"].string }, id: \.self) { name in
                         Toggle(name == "tasks" ? "To-dos" : name.capitalized, isOn: Binding(
                             get: { ticked.contains(name) },
-                            set: { on in var now = ticked; if on { now.insert(name) } else { now.remove(name) }; pickTabs = now; found = nil }))
+                            set: { on in var now = ticked; if on { now.insert(name) } else { now.remove(name) }; pickTabs = now }))
                     }
                 } label: { menuChip(ticked.count == 1 ? "1 place" : "\(ticked.count) places") }
                     .accessibilityIdentifier("pg-chat-pick-tabs")
@@ -651,7 +723,7 @@ struct PlayChat: View {
                         ForEach(tags, id: \.self) { tag in
                             Toggle(tag, isOn: Binding(
                                 get: { pickTags.contains(tag) },
-                                set: { on in if on { pickTags.insert(tag) } else { pickTags.remove(tag) }; found = nil }))
+                                set: { on in if on { pickTags.insert(tag) } else { pickTags.remove(tag) } }))
                         }
                     } label: { menuChip(pickTags.isEmpty ? "Any tag" : pickTags.sorted().map { "#" + $0 }.joined(separator: " ")) }
                         .accessibilityIdentifier("pg-chat-pick-tags")
@@ -664,20 +736,51 @@ struct PlayChat: View {
                     DatePicker("To", selection: $to, in: from..., displayedComponents: .date).labelsHidden()
                 }
             }
-            HStack {
-                TextField("Only with these words", text: $words)
-                    .font(.footnote)
-                    .accessibilityIdentifier("pg-chat-pick-words")
-                Button("Look") { Task { await look() } }
-                    .font(.footnote.weight(.semibold)).foregroundColor(Theme.accentText)
-                    .disabled(ticked.isEmpty)
-                    .accessibilityIdentifier("pg-chat-pick-look")
-            }
-            if let found {
-                Text(verbatim: Self.foundLine(found)).font(.caption).foregroundColor(.secondary)
+            TextField("Only with these words", text: $words)
+                .font(.footnote)
+                .accessibilityIdentifier("pg-chat-pick-words")
+            if ticked.isEmpty {
+                Text("Tick what to look in.").font(.footnote).foregroundColor(.secondary)
+            } else if let found {
+                foundBox(found)
             }
         }
         .padding(.top, 4)
+    }
+
+    /// What the pick finds, in the same cards as an answer's days; the arrow shuts it.
+    private func foundBox(_ c: PlayValue) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation { foundShut.toggle() } } label: {
+                HStack {
+                    Text(verbatim: c["count"].string + ", " + c["span"].string).lineLimit(1)
+                    Spacer()
+                    Image(systemName: foundShut ? "chevron.down" : "chevron.up").font(.caption)
+                }
+                .font(.footnote.weight(.semibold)).foregroundColor(Theme.accentText)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("pg-chat-found")
+            if !foundShut {
+                let groups = c["groups"].array
+                if groups.isEmpty {
+                    Text("Nothing there. Try other days or places.").font(.footnote).foregroundColor(.secondary)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(groups.indices, id: \.self) { i in dayCard(groups[i], on: Color(.systemBackground)) }
+                            if let left = c["left"].number, left > 0 {
+                                Text(verbatim: "and \(Int(left)) more").font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                    .frame(height: groups.count == 1 ? 120 : 210)
+                }
+            }
+        }
+        .padding(11)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(.tertiarySystemFill)))
     }
 
     private func menuChip(_ said: String) -> some View {

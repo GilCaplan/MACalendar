@@ -138,6 +138,28 @@ def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]
     return None
 
 
+#: tab -> (one, many) of what a pick finds there
+_FOUND = {"calendar": ("event", "events"), "tasks": ("to-do", "to-dos"), "timer": ("timer", "timers"),
+          "coursework": ("assignment", "assignments"), "workout": ("workout", "workouts")}
+
+
+def of_pick(got: dict, pick: dict, today: _dt.date) -> dict:
+    """What a pick finds, as the screen lists an answer: how many of each, and
+    the same cards, events by day and then the rest."""
+    counts = [f"{n} {_FOUND[tab][n != 1]}" for tab, n in got["found"].items()]
+    groups, left = [], 0
+    for tab, rows in got["rows"].items():
+        if tab == "calendar":
+            groups += _events(rows[:MOST])
+        elif tab == "tasks":
+            groups += _todos(rows[:MOST], today)
+        elif rows:
+            groups.append({"title": _FOUND[tab][1].capitalize(), "tags": [],
+                           "rows": [{"at": "", "to": "", "title": r} for r in rows]})
+        left += got["found"][tab] - min(len(rows), MOST)
+    return {"count": ", ".join(counts), "span": _days(pick["from"], pick["to"]), "groups": groups, "left": left}
+
+
 def _due(rows: list[dict], question: str, today: _dt.date) -> list[dict]:
     """Asked what is overdue or due then, only those; the rest only when there are none."""
     q, named = question.lower(), _tools.days_in(question, today)
