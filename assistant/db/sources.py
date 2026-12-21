@@ -92,10 +92,20 @@ class SourcesMixin:
         return [dict(r) for r in rows]
 
     def upsert_external_event(self, external_source: str, external_id: str, data: dict) -> int:
+        """`save_external_event`, for a caller that only wants the row id."""
+        return self.save_external_event(external_source, external_id, data)[0]
+
+    def save_external_event(self, external_source: str, external_id: str, data: dict) -> tuple[int, str]:
         """Insert or update a read-only/synced event keyed by (external_source, external_id).
 
-        Used by both ICS subscription refresh and Outlook pull. Returns the
-        local row id. UPDATE and INSERT share the same field dict so a
+        Returns the local row id and what happened: "new", "changed", "same"
+        (nothing was written) or "hidden" (you deleted it here; id 0). An
+        event that is as we hold it is NOT written again: until 2026-12-21
+        every sync rewrote every linked event, and each write is a row in the
+        sync log the other devices read (441 every 15 minutes, 36,000 a day,
+        with nothing changed).
+
+        Used by the ICS subscription refresh and the Google and Outlook pulls. UPDATE and INSERT share the same field dict so a
         column added to one path can't silently be forgotten on the other
         (this previously happened to `attendees`, which was only ever set on
         first insert and never refreshed on subsequent syncs).
@@ -115,20 +125,22 @@ class SourcesMixin:
             # field, and one you deleted stays deleted (feed_edits).
             mine, hidden = _feed_edit(conn, external_source, external_id)
             if hidden:
-                return 0
+                return 0, "hidden"
             fields.update({k: v for k, v in mine.items() if k in fields})
             row = conn.execute(
-                "SELECT id FROM events WHERE external_source = ? AND external_id = ?",
+                "SELECT * FROM events WHERE external_source = ? AND external_id = ?",
                 (external_source, external_id),
             ).fetchone()
             if row:
                 event_id = row["id"]
+                if all(row[k] == v for k, v in fields.items()):
+                    return event_id, "same"
                 set_clause = ", ".join(f"{k} = ?" for k in fields)
                 conn.execute(
                     f"UPDATE events SET {set_clause}, updated_at = ? WHERE id = ?",
                     (*fields.values(), _utcnow_iso(), event_id),
                 )
-                return event_id
+                return event_id, "changed"
 
             columns = list(fields) + [
                 "created_at", "updated_at", "source", "external_id", "external_source"
@@ -143,7 +155,7 @@ class SourcesMixin:
                     external_id, external_source,
                 ),
             )
-            return cur.lastrowid
+            return cur.lastrowid, "new"
 
     def delete_events_not_in(self, external_source: str, keep_external_ids: list[str]) -> int:
         """Remove previously-synced events whose external_id no longer appears upstream.

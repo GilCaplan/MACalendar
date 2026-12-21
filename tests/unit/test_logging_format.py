@@ -27,7 +27,8 @@ _LOG = [
 
 @pytest.mark.parametrize("method, path, status, level", [
     ("GET", "/devices", 200, logging.DEBUG),        # a poll
-    ("GET", "/events", 200, logging.INFO),
+    ("GET", "/events", 200, logging.DEBUG),         # a read that worked
+    ("POST", "/tabs/ask/blocks/chat/query", 200, logging.DEBUG),
     ("POST", "/devices", 200, logging.INFO),        # only GET polls are quiet
     ("GET", "/devices", 401, logging.WARNING),
     ("POST", "/voice/text", 500, logging.ERROR),

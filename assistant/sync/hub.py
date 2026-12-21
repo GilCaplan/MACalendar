@@ -105,6 +105,15 @@ def pull(conn: sqlite3.Connection, since: int | None, replica: str) -> dict:
     return {"snapshot": False, "cursor": cursor, "changes": changes, "more": len(rows) == PAGE}
 
 
+def trim(conn: sqlite3.Connection) -> int:
+    """Drop log entries older than KEEP_DAYS; how many went. A calendar that
+    was never shared has no log."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (cl.LOG,)).fetchone():
+        return 0
+    return conn.execute(f"DELETE FROM {cl.LOG} WHERE at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?)",
+                        (f"-{KEEP_DAYS} days",)).rowcount
+
+
 def apply_push(conn: sqlite3.Connection, replica: str, changes: list) -> dict:
     """Apply a replica's changes, oldest first, in one transaction.
 
@@ -149,8 +158,7 @@ def apply_push(conn: sqlite3.Connection, replica: str, changes: list) -> dict:
                 conn.execute(f"RELEASE {savepoint}")
                 rejected.append({"t": t, "id": rid, "error": str(e)})
         conn.execute(f"UPDATE {cl.STATE} SET origin = ''")
-        conn.execute(f"DELETE FROM {cl.LOG} WHERE at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?)",
-                     (f"-{KEEP_DAYS} days",))
+        trim(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

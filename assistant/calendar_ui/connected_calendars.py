@@ -338,10 +338,9 @@ class ConnectedCalendarsSection(QWidget):
             self._say("Sync failed: " + str(body.get("error", code)))
         else:
             r = body.get("results") or {}
-            pulled = sum(r.get(k, 0) for k in ("ics_synced", "outlook_pulled", "google_pulled"))
-            pushed = r.get("outlook_pushed", 0) + r.get("google_pushed", 0)
+            from assistant.calendar_sync.scheduler import said
             self._say("Calendar sync had errors — see Connected Calendars" if r.get("errors")
-                      else f"Calendars synced ({pulled} pulled, {pushed} pushed)")
+                      else said(r))
             self._on_synced()
         self.refresh()
 

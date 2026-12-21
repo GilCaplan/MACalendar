@@ -149,7 +149,12 @@ def _build_event_dict(raw: dict) -> dict | None:
     if not end_time:
         end_time = "23:59"
 
-    uid = get("UID")[0]
+    # One date of a repeating event that was changed on its own shares the
+    # series' UID; its RECURRENCE-ID says which date it stands for. Under the
+    # UID alone they overwrote each other, and only the last was ever kept.
+    uid, which = get("UID")[0], get("RECURRENCE-ID")[0]
+    if uid and which:
+        uid = f"{uid}|{which}"
 
     return {
         "title": title,

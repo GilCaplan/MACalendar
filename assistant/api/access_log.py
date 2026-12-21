@@ -9,8 +9,10 @@ with the request's key values as fields, at a level that matches it:
     GET /devices answered 200 in 3 ms (from 127.0.0.1)
 
 * 5xx is ERROR, 4xx is WARNING, everything else INFO;
-* a GET of something the apps POLL is DEBUG, so it is out of the log at the
-  default level and back with `--log-level debug`;
+* a read that worked is DEBUG, so it is out of the log at the default level
+  and back with `--log-level debug`: an open window refreshes its tabs all day,
+  and on 2026-12-21 that was 95 of every 100 lines. A read slower than SLOW_MS
+  stays at INFO, as does everything that changes something;
 * the path is the route only — never the query string — with any character
   that could start a new log line escaped (log injection, TASKS 64).
 
@@ -38,6 +40,10 @@ POLLED = frozenset({"/devices", "/health", "/servers", "/servers/logs", "/server
                     "/sync/status"})
 _UNSAFE = re.compile(r"[\x00-\x1f\x7f]")
 MAX_PATH = 200
+#: a read slower than this is worth a line
+SLOW_MS = 1000
+#: asks with a POST, but only reads: an open tab filling one of its blocks
+_READS = re.compile(r"/tabs/[^/]+/blocks/[^/]+/query")
 
 
 def safe_path(path: str) -> str:
@@ -47,12 +53,14 @@ def safe_path(path: str) -> str:
     return shown if len(shown) <= MAX_PATH else shown[:MAX_PATH] + "…"
 
 
-def level_for(method: str, path: str, status: int) -> int:
+def level_for(method: str, path: str, status: int, ms: float = 0) -> int:
     if status >= 500:
         return logging.ERROR
     if status >= 400:
         return logging.WARNING
-    if method == "GET" and path in POLLED:
+    if method == "GET" and path in POLLED:             # may be held open on purpose (/changes?wait=)
+        return logging.DEBUG
+    if (method == "GET" or _READS.fullmatch(path)) and ms < SLOW_MS:
         return logging.DEBUG
     return logging.INFO
 
@@ -76,7 +84,7 @@ def register(app) -> None:
         t0 = getattr(g, "_access_t0", None)
         ms = (time.perf_counter() - t0) * 1000 if t0 is not None else 0.0
         method = request.method.upper()
-        logger.log(level_for(method, request.path, response.status_code),
+        logger.log(level_for(method, request.path, response.status_code, ms),
                    line(method, request.path, response.status_code, ms,
                         request.remote_addr or "?"))
         return response

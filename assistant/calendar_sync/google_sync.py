@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+from collections import Counter
 from zoneinfo import ZoneInfo
 
 from assistant.calendar_sync import google_oauth
@@ -118,7 +119,8 @@ def local_event_to_payload(event: dict, tz_name: str, patch: bool = False) -> di
     return payload
 
 
-def pull(db: CalendarDB, client: GoogleCalendarClient, source: dict, tz_name: str) -> dict:
+def pull(db: CalendarDB, client: GoogleCalendarClient, source: dict, tz_name: str,
+         tally: Counter | None = None) -> dict:
     """Apply Google's changes locally. Returns {"pulled", "removed", "full"}."""
     color = source.get("color") or DEFAULT_COLOR
     sync_token = source.get("sync_token") or ""
@@ -158,7 +160,9 @@ def pull(db: CalendarDB, client: GoogleCalendarClient, source: dict, tz_name: st
         fields = google_event_to_dict(ev, tz_name, color)
         if fields is None:
             continue
-        event_id = db.upsert_external_event(EXTERNAL_SOURCE, gid, fields)
+        event_id, said = db.save_external_event(EXTERNAL_SOURCE, gid, fields)
+        if tally is not None:
+            tally[said] += 1
         if local and local.get("sync_dirty"):
             db.clear_sync_dirty(event_id)               # Google's copy won
         pulled += 1
@@ -223,7 +227,7 @@ def is_configured(cfg) -> bool:
     return bool(g.enabled and (google_oauth.desktop_client(g) or google_oauth.ios_client(g)))
 
 
-def sync_google(db: CalendarDB, config, session=None) -> dict:
+def sync_google(db: CalendarDB, config, session=None, tally: Counter | None = None) -> dict:
     """One full Google cycle — pull then push. Never raises.
     Returns {"pulled", "pushed", "removed", "error", "ran"}."""
     out: dict = {"pulled": 0, "pushed": 0, "removed": 0, "error": "", "ran": False}
@@ -242,7 +246,7 @@ def sync_google(db: CalendarDB, config, session=None) -> dict:
                                       config.google_calendar.calendar_id, session=session)
         if config.google_calendar.mirror_new_events:
             db.mark_new_local_events_for_push(EXTERNAL_SOURCE, source.get("created_at", ""))
-        got = pull(db, client, source, tz_name)
+        got = pull(db, client, source, tz_name, tally)
         out["pulled"], out["removed"] = got["pulled"], got["removed"]
         if source.get("two_way"):
             out["pushed"] = push(db, client, tz_name)

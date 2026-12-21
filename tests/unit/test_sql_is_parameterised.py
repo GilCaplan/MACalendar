@@ -86,7 +86,7 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/db/sources.py::SourcesMixin.update_calendar_source": (
         "set_clause built from allowed column-name whitelist"
     ),
-    "assistant/db/sources.py::SourcesMixin.upsert_external_event": (
+    "assistant/db/sources.py::SourcesMixin.save_external_event": (
         "column names from fixed fields dict and '?' placeholder count"
     ),
     "assistant/db/sources.py::SourcesMixin.delete_events_not_in": (
@@ -200,6 +200,7 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/sync/hub.py::pull": (
         "cl.LOG constant and t from cl.tables(conn)"
     ),
+    "assistant/sync/hub.py::trim": "cl.LOG constant; the age is bound",
     "assistant/sync/hub.py::apply_push": (
         "cl.STATE/cl.LOG constants, t validated in cl.tables(conn), fixed savepoint"
     ),

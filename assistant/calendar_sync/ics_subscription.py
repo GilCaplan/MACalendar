@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import re
 import urllib.parse
+from collections import Counter
 
 import requests
 
@@ -75,30 +76,32 @@ def fetch_ics(url: str) -> bytes:
     return resp.content
 
 
-def sync_ics_source(db: CalendarDB, source: dict) -> tuple[int, int]:
+def sync_ics_source(db: CalendarDB, source: dict, tally: Counter | None = None) -> tuple[int, int]:
     """Refresh one ICS subscription. Returns (kept, removed).
 
     *source* is a `calendar_sources` row dict (kind == 'ics_url'). "kept" is
-    every event currently in the feed (there's no separate added-vs-updated
-    tracking — every fetched event is unconditionally upserted).
+    every event currently in the feed; `tally` counts what became of each
+    ("new", "changed", "same", "hidden").
     """
     external_source = f"ics:{source['id']}"
     raw = fetch_ics(source["url"])
     events = parse_ics_bytes(raw)
 
-    kept_ids = []
-    for ev in events:
-        uid = ev.get("external_id") or f"{ev['title']}|{ev['date']}|{ev['start_time']}"
+    # One id, one event: a feed that lists an id twice would otherwise write
+    # the row back and forth on every sync. The last one wins, as it always has.
+    by_id = {ev.get("external_id") or f"{ev['title']}|{ev['date']}|{ev['start_time']}": ev for ev in events}
+    for uid, ev in by_id.items():
         if source.get("color"):
             ev = {**ev, "color": source["color"]}
-        db.upsert_external_event(external_source, uid, ev)
-        kept_ids.append(uid)
+        said = db.save_external_event(external_source, uid, ev)[1]
+        if tally is not None:
+            tally[said] += 1
 
-    removed = db.delete_events_not_in(external_source, kept_ids)
-    return len(kept_ids), removed
+    removed = db.delete_events_not_in(external_source, list(by_id))
+    return len(by_id), removed
 
 
-def sync_all_ics_sources(db: CalendarDB) -> tuple[int, int, list[str]]:
+def sync_all_ics_sources(db: CalendarDB, tally: Counter | None = None) -> tuple[int, int, list[str]]:
     """Refresh every enabled ICS subscription. Returns (added_or_updated, removed, errors)."""
     total_kept = 0
     total_removed = 0
@@ -107,7 +110,7 @@ def sync_all_ics_sources(db: CalendarDB) -> tuple[int, int, list[str]]:
         if source["kind"] != "ics_url" or not source["enabled"]:
             continue
         try:
-            kept, removed = sync_ics_source(db, source)
+            kept, removed = sync_ics_source(db, source, tally)
             total_kept += kept
             total_removed += removed
             db.update_calendar_source(source["id"], last_synced=_utcnow_iso(), last_error="")

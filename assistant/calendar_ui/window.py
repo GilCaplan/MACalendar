@@ -2177,12 +2177,11 @@ class CalendarWindow(QMainWindow):
                 refresh_dialog = getattr(self, "_connected_dialog_refresh", None)
                 if refresh_dialog:
                     refresh_dialog()
-                pulled = sum(results.get(k, 0) for k in ("ics_synced", "outlook_pulled", "google_pulled"))
-                pushed = results.get("outlook_pushed", 0) + results.get("google_pushed", 0)
+                from assistant.calendar_sync.scheduler import said
                 if results.get("errors"):
                     self.show_toast("Calendar sync had errors — see Connected Calendars")
-                elif pulled or pushed:
-                    self.show_toast(f"Calendars synced ({pulled} pulled, {pushed} pushed)")
+                else:
+                    self.show_toast(said(results))
         except queue.Empty:
             pass
 
