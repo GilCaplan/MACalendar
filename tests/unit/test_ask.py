@@ -899,7 +899,71 @@ def test_the_phone_sends_every_field_the_desktop_does():
     root = Path(__file__).resolve().parents[2]
     here = (root / "assistant/playground/client.py").read_text(encoding="utf-8")
     phone = (root / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundModels.swift").read_text(encoding="utf-8")
-    here = here[here.index('action == "chat.query"'):][:900]
-    phone = phone[phone.index('case "chat.query"'):][:900]
+    here = here[here.index('action == "chat.query"'):][:1600]
+    phone = phone[phone.index('case "chat.query"'):][:1600]
     sent = lambda t: set(re.findall(r'\("(\w+)", \d+\)', t))                 # noqa: E731
     assert sent(here) and sent(here) == sent(phone) and '"runs"' in phone
+    assert all(f'values["{k}"] as?' in phone for k in ("looks", "tabs", "pick"))
+
+
+# ------------------------------------------------------------ details, looks and the guide
+def test_a_row_says_everything_the_event_does(st, db):
+    eid = db.create_event_from_dict({"title": "Fitting", "date": "2031-03-05", "start_time": "10:00", "end_time": "11:30", "category": "Social",
+                                     "location": "12 Main Street", "attendees": "Dana",
+                                     "description": "<p>Bring the <b>shoes</b> &amp; the receipt</p>"})
+    aid = db.create_event_from_dict({"title": "Fair", "date": "2031-03-05", "start_time": "00:00", "end_time": "23:59",
+                                     "location": "The park", "category": "Social"})
+    tid = db.create_todo("Hem the coat", "general")
+    db.update_todo(tid, due_date="2031-03-05", notes="ask about the lining", priority="high")
+    try:
+        found = _do(st, db, "look", pick={**PICK, "from": "2031-03-05", "to": "2031-03-05"})["look"]["cards"]["groups"]
+        rows = {r["title"]: r for g in found for r in g["rows"]}
+        assert rows["Fitting"]["more"] == ["1 h 30 min", "12 Main Street", "With Dana", "Social", "Bring the shoes & the receipt"]
+        assert rows["Fair"]["more"] == ["All day", "The park", "Social"] and rows["Fair"]["at"] == ""
+        assert rows["Hem the coat"]["more"] == ["In General", "High priority", "ask about the lining"]
+        # and the model is told too: when there are few, and beside the day the question names
+        told = tools.run(db, "events", {"from": "2031-03-05", "to": "2031-03-05"}, {}, view._dt.date(2031, 3, 3))["rows"]
+        assert next(r for r in told if r["title"] == "Fitting")["with"] == "Dana"
+        said = tools.asked_days(db, {}, "what is on 5 March 2031?", view._dt.date(2031, 3, 3), [])
+        assert "Fitting (at 12 Main Street)" in said
+    finally:
+        db.delete_event(eid)
+        db.delete_event(aid)
+        db.delete_todo(tid)
+
+
+def test_how_it_repeats_is_said_in_words():
+    from assistant.features.ask import cards
+    assert cards._repeats({"recurrence": "weekly", "recur_days": "tuesday,thursday", "recurrence_end": "2031-06-30"}) \
+        == "Every week on Tuesday and Thursday, until Mon 30 Jun"
+    assert cards._repeats({"recurrence": ""}) == ""
+    assert cards._note("x " * 400).endswith("\u2026") and len(cards._note("x " * 400)) <= cards.NOTE + 1
+
+
+def test_a_look_is_changed_one_part_at_a_time_and_kept(st, db):
+    from assistant.features.ask import looks
+    assert _do(st, db, "open")["settings"]["looks"] == looks.DEFAULTS
+    got = _do(st, db, "settings", looks={"steps": {"shape": "line"}})["settings"]["looks"]
+    assert got["steps"] == {"shape": "line", "colour": looks.DEFAULTS["steps"]["colour"]} and got["answer"] == looks.DEFAULTS["answer"]
+    for bad in ({"steps": {"shape": "blob"}}, {"steps": {"colour": "url(x)"}}, {"sky": {}}, {"steps": {"css": "x"}}, "x"):
+        with pytest.raises(ValueError):
+            _do(st, db, "settings", looks=bad)
+    st.set_settings({"looks": {"steps": {"shape": "gone"}, "answer": 3}})        # a file from another version
+    assert _do(st, db, "open")["settings"]["looks"] == looks.DEFAULTS
+
+
+def test_each_part_starts_out_unlike_the_others():
+    from assistant.features.ask import looks
+    assert len({v["colour"] for v in looks.DEFAULTS.values()}) == 3
+
+
+def test_the_guide_has_every_command_and_every_look_up_and_its_drawings(st, db):
+    from assistant.calendar_ui import icons
+    from assistant.features.ask import commands, guide
+    parts = _do(st, db, "guide")["guide"]
+    names = {i["name"] for p in parts for i in p.get("items", [])}
+    assert {f"/{n}" for n in commands.COMMANDS} <= names
+    assert set(guide.LOOKS_UP) == set(tools.TOOLS)
+    assert all(icons.exists(p["icon"]) for p in parts) and all(p["symbol"] and p["title"] and p["text"] for p in parts)
+    off = {i["name"] for p in parts for i in p.get("items", []) if i.get("off")}
+    assert "Workouts" in off and "Events" not in off

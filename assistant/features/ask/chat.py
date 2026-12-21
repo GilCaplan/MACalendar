@@ -45,6 +45,7 @@ import threading
 
 from assistant.features.ask import cards as _cards
 from assistant.features.ask import commands as _commands
+from assistant.features.ask import looks as _looks
 from assistant.features.ask import question as _words
 from assistant.features.ask import tools as _tools
 from assistant.features.ask.personas import PERSONAS, manner
@@ -74,7 +75,7 @@ LENGTHS = {
     "detailed": ("Answer fully: walk through what you found and what stands out.", 1500),
 }
 DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "",
-            "tabs": dict(_tools.DEFAULT_TABS)}
+            "tabs": dict(_tools.DEFAULT_TABS), "looks": _looks.DEFAULTS}
 TRAITS_MAX = 300
 
 
@@ -82,6 +83,7 @@ def settings(store) -> dict:
     """The tab's settings, defaults filled in, values checked."""
     s = {**DEFAULTS, **store.settings()}
     s["tabs"] = {**_tools.DEFAULT_TABS, **(s.get("tabs") if isinstance(s.get("tabs"), dict) else {})}
+    s["looks"] = _looks.filled(s.get("looks"))
     if s["length"] not in LENGTHS:
         s["length"] = DEFAULTS["length"]
     if s["persona"] not in PERSONAS:
@@ -100,6 +102,8 @@ def checked_settings(values: dict) -> dict:
         if values["persona"] not in PERSONAS:
             raise ValueError("persona is one of: " + ", ".join(PERSONAS))
         out["persona"] = values["persona"]
+    if "looks" in values:
+        out["looks"] = _looks.checked(values["looks"])
     if "traits" in values:
         t = " ".join(str(values["traits"] or "").split())
         if len(t) > TRAITS_MAX:

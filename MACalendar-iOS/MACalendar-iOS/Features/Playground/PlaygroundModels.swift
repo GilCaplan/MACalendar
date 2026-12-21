@@ -436,6 +436,9 @@ enum PlayAction {
             if let tabs = values["tabs"] as? [String: Bool] {
                 body["tabs"] = Dictionary(uniqueKeysWithValues: tabs.prefix(20).map { (String($0.key.prefix(20)), $0.value) })
             }
+            if let looks = values["looks"] as? [String: [String: String]] {      // {part: {shape, colour}} (ask/looks.py)
+                body["looks"] = looks
+            }
             if let p = values["pick"] as? [String: Any] {              // the days, tabs, tags and words picked for a question
                 var pick: [String: Any] = [:]
                 for k in ["from", "to", "words"] { pick[k] = String((p[k] as? String ?? "").prefix(80)) }

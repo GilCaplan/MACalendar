@@ -21,6 +21,10 @@ struct PlayChat: View {
     @State private var text = ""
     @State private var note = ""
     @State private var showSettings = false
+    /// "What Ask can do", part by part, while it is open
+    @State private var guide: [PlayValue] = []
+    @State private var showGuide = false
+    @Environment(\.colorScheme) private var scheme
     @State private var traits = ""
     @State private var confirmed: Set<String> = []
     @State private var picking = false
@@ -78,7 +82,10 @@ struct PlayChat: View {
     /// A slash command, to the engine as typed text; what it said is written under it.
     private func pass(_ command: String, turn: Int, chat: String) async {
         var said = "It did not get there, so nothing was changed."
-        if let r = try? await api.sendText(command, input: "text") { said = Self.engineSaid(r) }
+        if let r = try? await api.sendText(command, input: "text") {
+            said = Self.engineSaid(r)
+            await EggStore.shared.made(Self.madeRows(r), api: api)
+        }
         await query(["do": "ran", "chat": chat, "id": turn, "text": said])
     }
 
@@ -86,6 +93,11 @@ struct PlayChat: View {
     static func engineSaid(_ r: VoiceResponse) -> String {
         if !r.message.isEmpty { return r.message }
         return r.actions.isEmpty ? "Nothing was changed. Try saying it another way." : "Done."
+    }
+
+    /// What a command wrote, for the magic words that play for it.
+    static func madeRows(_ r: VoiceResponse) -> [(kind: String, id: Int)] {
+        (r.committed ?? []).filter { ($0.action ?? "").hasPrefix("create") }.map { (kind: $0.kind, id: $0.id) }
     }
 
     /// The commands the words in the box could be, while one is typed.
@@ -112,6 +124,12 @@ struct PlayChat: View {
     private func send(_ suggested: String = "") {
         let q = (suggested.isEmpty ? text : suggested).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !thinking else { return }
+        if editing == nil, EggStore.shared.heard(q, bare: true) {      // played, not sent: as everywhere else in the app
+            text = ""
+            note = "A magic word on its own is only played. Add something to ask about it."
+            return
+        }
+        EggStore.shared.heard(q, bare: false)
         var asked: [String: Any] = ["do": "send", "text": q]
         if let id = editing {
             asked = ["do": "edit", "id": id, "text": q]
@@ -237,6 +255,7 @@ struct PlayChat: View {
         .padding(.bottom, fills ? 8 : 0)
         .task { traits = data["settings"]["traits"].string; await poll() }
         .sheet(isPresented: $showSettings) { settings }
+        .sheet(isPresented: $showGuide) { guidePage }
         .alert("Name this conversation", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Save") { run(["do": "rename", "title": newName]) }
@@ -261,6 +280,8 @@ struct PlayChat: View {
         return Menu {
             Button { showSettings = true } label: { Label("Settings", systemImage: "slider.horizontal.3") }
                 .accessibilityIdentifier("pg-chat-settings-toggle")
+            Button { Task { await openGuide() } } label: { Label("What Ask can do", systemImage: "sparkles") }
+                .accessibilityIdentifier("pg-chat-guide")
             Menu { chatList } label: { Label("Conversations", systemImage: "clock.arrow.circlepath") }
             Divider()
             Button { newName = title; renaming = true } label: { Label("Rename", systemImage: "pencil") }.disabled(!some)
@@ -367,28 +388,46 @@ struct PlayChat: View {
             .disabled(thinking)
             .accessibilityLabel("Ask this again in other words")
             .accessibilityIdentifier("pg-chat-edit")
-            VStack(alignment: .leading, spacing: 3) {
-                if !t["picked"].string.isEmpty {
-                    Text(verbatim: "With " + t["picked"].string).font(.caption)
-                }
-                Text(verbatim: t["text"].string).textSelection(.enabled)
-            }
-            .foregroundColor(Theme.onAccent)
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18,
-                                               bottomTrailingRadius: 6, topTrailingRadius: 18).fill(Color.accentColor))
+            bubble(t)
         }
     }
 
+    private func bubble(_ t: PlayValue) -> some View {
+        let l = look("question")
+        return VStack(alignment: .leading, spacing: 3) {
+            if !t["picked"].string.isEmpty {
+                Text(verbatim: "With " + t["picked"].string).font(.caption)
+            }
+            Text(verbatim: t["text"].string).textSelection(.enabled)
+                .fontWeight(l.shape == "plain" ? .semibold : .regular)
+        }
+        .foregroundColor(l.shape == "plain" ? l.ink : l.accent ? Theme.onAccent : .white)
+        .padding(.horizontal, l.shape == "plain" ? 2 : 14).padding(.vertical, l.shape == "plain" ? 2 : 10)
+        .background(UnevenRoundedRectangle(topLeadingRadius: l.shape == "bubble" ? 18 : 7, bottomLeadingRadius: l.shape == "bubble" ? 18 : 7,
+                                           bottomTrailingRadius: 6, topTrailingRadius: l.shape == "bubble" ? 18 : 7)
+            .fill(l.shape == "plain" ? Color.clear : l.solid))
+    }
+
+    /// An answer in its own box; its steps and buttons are not part of it.
     @ViewBuilder private func answer(_ t: PlayValue, last: Bool) -> some View {
         let id = Self.id(t)
         VStack(alignment: .leading, spacing: 10) {
-            if !t["text"].string.isEmpty {
-                Text(verbatim: t["text"].string).textSelection(.enabled)
-            }
+            if !t["text"].string.isEmpty { boxed(t, id) }
             if Self.busy(t) {
                 working(t)
             } else {
+                under(t, id, last)
+                if openHow.contains(id) { steps(t["trace"].array, all: true) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func boxed(_ t: PlayValue, _ id: Int) -> some View {
+        let l = look("answer"), box = l.shape == "box"
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: t["text"].string).textSelection(.enabled)
+            if !Self.busy(t) {
                 ForEach(t["proposals"].array.indices, id: \.self) { i in
                     let command = t["proposals"].array[i].string
                     Button { confirm(command) } label: { Text(verbatim: "Do it: \(command.prefix(80))") }
@@ -397,11 +436,37 @@ struct PlayChat: View {
                         .accessibilityIdentifier("pg-chat-confirm")
                 }
                 if !t["cards"].isNull { days(t["cards"], id) }
-                under(t, id, last)
-                if openHow.contains(id) { steps(t["trace"].array, all: true) }
             }
         }
+        .padding(.horizontal, box ? 14 : l.shape == "line" ? 13 : 0).padding(.vertical, box ? 12 : 2)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            let shape = UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 18, bottomTrailingRadius: 18, topTrailingRadius: 18)
+            if box {
+                shape.fill(l.grey ? Color(.secondarySystemBackground) : l.ink.opacity(scheme == .dark ? 0.14 : 0.08))
+                    .overlay(shape.stroke(l.ink.opacity(l.grey ? 0.18 : 0.35)))
+            }
+        }
+        .overlay(alignment: .leading) {
+            if l.shape == "line" { Rectangle().fill(l.ink).frame(width: 3) }
+        }
+    }
+
+    // MARK: how each part looks (features/ask/looks.py; the Mac's _parts_look)
+
+    /// `ink` is the colour on this screen, `solid` the ground white words are read on.
+    private struct Look { var shape: String; var ink: Color; var solid: Color; var accent: Bool; var grey: Bool }
+
+    private func look(_ part: String) -> Look {
+        let base = ["question": ("bubble", "accent"), "answer": ("box", "grey"), "steps": ("box", "blue")][part] ?? ("box", "grey")
+        let mine = data["settings"]["looks"][part]
+        let shape = mine["shape"].string.isEmpty ? base.0 : mine["shape"].string
+        let name = mine["colour"].string.isEmpty ? base.1 : mine["colour"].string
+        let c = data["options"]["looks"]["colours"].array.first { $0["name"].string == name }
+        guard let light = c?["light"].string, let dark = c?["dark"].string, let l = Color(hex: light), let d = Color(hex: dark) else {
+            return Look(shape: shape, ink: Theme.accentText, solid: .accentColor, accent: true, grey: name == "grey")
+        }
+        return Look(shape: shape, ink: scheme == .dark ? d : l, solid: l, accent: false, grey: name == "grey")
     }
 
     // MARK: while it works, and how it did
@@ -415,29 +480,40 @@ struct PlayChat: View {
     }
 
     private func steps(_ trace: [PlayValue], all: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            ForEach(trace.indices, id: \.self) { i in step(trace[i], all: all) }
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(trace.indices, id: \.self) { i in stepBox(trace[i], all: all) }
         }
     }
 
+    /// Each step in a small square box of its own, the running one stronger.
+    private func stepBox(_ s: PlayValue, all: Bool) -> some View {
+        let l = look("steps"), now = s["state"].string != "done", box = l.shape == "box"
+        return step(s, all: all, ink: l.ink)
+            .padding(.leading, l.shape == "plain" ? 0 : 10).padding(.trailing, box ? 10 : 0)
+            .padding(.vertical, box ? 6 : 3)
+            .background { if box { RoundedRectangle(cornerRadius: 6).fill(l.ink.opacity(now ? 0.18 : 0.08)) } }
+            .overlay { if box { RoundedRectangle(cornerRadius: 6).stroke(l.ink.opacity(now ? 0.8 : 0.3)) } }
+            .overlay(alignment: .leading) { if l.shape != "plain" { Rectangle().fill(l.ink.opacity(box || now ? 1 : 0.6)).frame(width: 3) } }
+            .clipShape(RoundedRectangle(cornerRadius: box ? 6 : 0))
+    }
+
     /// One step: a tick, or a dot while it runs, its seconds, and what it found.
-    @ViewBuilder private func step(_ s: PlayValue, all: Bool) -> some View {
+    @ViewBuilder private func step(_ s: PlayValue, all: Bool, ink: Color) -> some View {
         let running = s["state"].string != "done"
         let secs = s["secs"].number ?? 0
         let more = s["more"].array.map(\.string)
         HStack(alignment: .top, spacing: 9) {
             Group {
                 if running, s["state"].string != "waiting" {
-                    ProgressView().controlSize(.mini).tint(Theme.accentText)
+                    ProgressView().controlSize(.mini).tint(ink)
                 } else {
-                    Image(systemName: running ? "clock" : "checkmark").font(.system(size: running ? 14 : 11, weight: .semibold))
+                    Image(systemName: running ? "clock" : "checkmark").font(.system(size: running ? 13 : 10, weight: .semibold))
                 }
             }
-            .foregroundColor(Theme.accentText)
-            .frame(width: 16, height: 20)
+            .foregroundColor(ink)
+            .frame(width: 16, height: 17)
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: s["say"].string).font(.subheadline)
-                    .foregroundColor(running ? .primary : .secondary)
+                Text(verbatim: s["say"].string).font(.footnote.weight(running ? .semibold : .regular))
                 if !more.isEmpty, all || running {
                     Text(verbatim: (all ? more : Array(more.suffix(1))).joined(separator: "\n"))
                         .font(.caption).foregroundColor(.secondary)
@@ -501,7 +577,14 @@ struct PlayChat: View {
         }
     }
 
-    private func dayCard(_ g: PlayValue, on ground: Color = Color(.secondarySystemBackground)) -> some View {
+    /// Where, who, how it repeats: the short ones on one line, a note on its own (the Mac's FACT).
+    static func details(_ r: PlayValue) -> [String] {
+        let all = r["more"].array.map(\.string)
+        let short: (String) -> Bool = { $0.count <= 48 && !$0.contains("\n") }
+        return ([all.filter(short).joined(separator: " \u{00B7} ")] + all.filter { !short($0) }).filter { !$0.isEmpty }
+    }
+
+    private func dayCard(_ g: PlayValue, on ground: Color = Color(.tertiarySystemFill)) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             FlowLayout(spacing: 7) {
                 Text(verbatim: g["title"].string).font(.subheadline.weight(.bold))
@@ -525,6 +608,10 @@ struct PlayChat: View {
                     if !r["to"].string.isEmpty {
                         Text(verbatim: "to " + r["to"].string).font(.footnote.monospacedDigit()).foregroundColor(.secondary)
                     }
+                }
+                ForEach(Self.details(r), id: \.self) { words in
+                    Text(verbatim: words).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
+                        .padding(.leading, r["at"].string.isEmpty ? 0 : 52)
                 }
             }
         }
@@ -800,7 +887,7 @@ struct PlayChat: View {
         return NavigationView {
             Form {
                 Section {
-                    ForEach([["length", "Answers"], ["persona", "Talks as"], ["model", "Model"]], id: \.self) { pair in
+                    ForEach([["length", "Answer length"], ["persona", "Talks as"], ["model", "Model"]], id: \.self) { pair in
                         let key = pair[0]
                         Picker(pair[1], selection: Binding(get: { s[key].string },
                                                            set: { v in Task { await query(["do": "settings", key: v]) } })) {
@@ -812,6 +899,14 @@ struct PlayChat: View {
                     }
                     TextField("In a line, how it should talk", text: $traits)
                         .onSubmit { Task { await query(["do": "settings", "traits": String(traits.prefix(300))]) } }
+                }
+                Section("How it looks") {
+                    let looks = opts["looks"]
+                    ForEach(looks["parts"].array.indices, id: \.self) { i in
+                        let part = looks["parts"].array[i], name = part["name"].string
+                        lookPicker(part["label"].string, name, "shape", part["shapes"].array)
+                        lookPicker("Their colour", name, "colour", looks["colours"].array)
+                    }
                 }
                 Section("It may read") {
                     ForEach(opts["tabs"].array.indices, id: \.self) { i in
@@ -829,6 +924,94 @@ struct PlayChat: View {
             .navigationTitle("Ask")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSettings = false } } }
+        }
+    }
+
+    private func lookPicker(_ label: String, _ part: String, _ key: String, _ rows: [PlayValue]) -> some View {
+        Picker(label, selection: Binding(
+            get: { data["settings"]["looks"][part][key].string },
+            set: { v in Task { await query(["do": "settings", "looks": [part: [key: v]]]) } })) {
+            ForEach(rows.indices, id: \.self) { i in Text(verbatim: rows[i]["label"].string).tag(rows[i]["name"].string) }
+        }
+        .accessibilityIdentifier("pg-chat-look-\(part)-\(key)")
+    }
+
+    // MARK: what Ask can do
+
+    private func openGuide() async {
+        guard let got = await ctx.ask("chat.query", ["do": "guide", "chat": data["chat"].string], ctx.block["id"].string, false),
+              !got["guide"].array.isEmpty else { note = "The guide did not open. Try again in a minute."; return }
+        guide = got["guide"].array
+        showGuide = true
+    }
+
+    /// Every part of Ask, a card each, shown with the pieces it is made of.
+    private var guidePage: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(guide.indices, id: \.self) { i in guideCard(guide[i]) }
+                }
+                .padding(16)
+            }
+            .navigationTitle("What Ask can do")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showGuide = false } } }
+        }
+    }
+
+    private func guideCard(_ g: PlayValue) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 11) {
+                Image(systemName: g["symbol"].string).font(.body.weight(.semibold)).foregroundColor(Theme.accentText)
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.16)))
+                Text(verbatim: g["title"].string).font(.headline)
+            }
+            Text(verbatim: g["text"].string).font(.subheadline).foregroundColor(.secondary)
+            if !g["question"].string.isEmpty { bubble(.obj(["text": g["question"]])) }
+            if !g["steps"].array.isEmpty { steps(g["steps"].array, all: true) }
+            ForEach(g["cards"]["groups"].array.indices, id: \.self) { i in dayCard(g["cards"]["groups"].array[i]) }
+            if !g["button"].string.isEmpty {
+                Text(verbatim: g["button"].string).font(.subheadline.weight(.semibold)).foregroundColor(Theme.onAccent)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Capsule().fill(Color.accentColor))
+            }
+            guideItems(g["items"].array)
+            FlowLayout(spacing: 8) {
+                ForEach(g["pills"].array.map(\.string), id: \.self) { menuChip($0) }
+                ForEach(g["tries"].array.map(\.string), id: \.self) { q in
+                    Button { showGuide = false; send(q) } label: {
+                        Text(verbatim: q).font(.footnote).foregroundColor(Theme.accentText)
+                            .padding(.horizontal, 13).padding(.vertical, 7)
+                            .background(Capsule().stroke(Color.accentColor))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color(.secondarySystemBackground)))
+    }
+
+    /// The commands, which a tap writes in the box, or what can be looked up.
+    private func guideItems(_ items: [PlayValue]) -> some View {
+        ForEach(items.indices, id: \.self) { i in
+            let it = items[i], type = it["type"].string
+            Button { showGuide = false; text = type; typing = true } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(verbatim: it["name"].string).font(.footnote.weight(.semibold))
+                        .foregroundColor(type.isEmpty ? .primary : Theme.accentText)
+                        .frame(width: 96, alignment: .leading)
+                    Text(verbatim: it["about"].string + (it["off"].bool ? " (switched off)" : "")).font(.footnote)
+                        .foregroundColor(.secondary).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(type.isEmpty)
         }
     }
 }

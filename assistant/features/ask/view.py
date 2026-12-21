@@ -20,7 +20,8 @@ block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
     ran       {chat, id, text}     what the engine said to a command (`run` in the
                                    answer to `send`: the screen gives it to the
                                    engine; `runs: true` says it can)
-    settings  {length?, persona?, traits?, model?, tabs?}
+    settings  {length?, persona?, traits?, model?, tabs?, looks?}
+    guide     {}                   what Ask can do, part by part
     remove    {kind, id}           one request nobody wants any more: a question
                                    ("ask"), waiting or being answered, or a
                                    command ("command") waiting for a card
@@ -37,6 +38,8 @@ import time as _time
 from assistant.features.ask import cards as _cards
 from assistant.features.ask import chat as _chat
 from assistant.features.ask import commands as _commands
+from assistant.features.ask import guide as _guide
+from assistant.features.ask import looks as _looks
 from assistant.features.ask import progress as _progress
 from assistant.features.ask import tools as _tools
 from assistant.features.ask.store import Store
@@ -83,7 +86,7 @@ def _turn(t: dict, past: list) -> dict:
 def _options(s: dict, have: list[str], db=None) -> dict:
     return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS),
             "said": {"auto": "The best one with room", **{n: about for n, (about, _how) in _chat.PERSONAS.items()}},
-            "commands": _commands.options(),
+            "commands": _commands.options(), "looks": _looks.options(),
             "models": ["auto", *[m for m in have if m]],
             "tabs": [{"name": k, "about": v, "on": bool(s["tabs"].get(k))} for k, v in _tools.TABS.items()],
             "tags": [t["name"] for t in db.get_tags()] if db is not None else []}
@@ -132,7 +135,7 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
             "before": (came["title"] or "New conversation") if cid and (came := _before(st, cid)) else "",
             "next": _cards.follow_ups(turns[-1]["cards"], asked) if turns and turns[-1]["status"] == "done" else [],
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
-            "settings": {k: s[k] for k in ("model", "length", "persona", "traits")},
+            "settings": {k: s[k] for k in ("model", "length", "persona", "traits", "looks")},
             "using": _chat.choose_model(_config(), s["model"], have) if have else "",
             "options": _options(s, have, db)}
 
@@ -253,7 +256,9 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
         got = _tools.picked(db, pick)
         return {**view(db, spec, b, st=st, chat_id=cid, have=have),
                 "look": {"found": got["found"], "text": got["text"][:LOOK_CHARS], "words": pick_words(pick),
-                         "cards": _cards.of_pick(got, pick, _dt.date.today())}}
+                         "cards": _cards.of_pick(got, pick, _dt.date.today(), db)}}
+    if do == "guide":
+        return {**view(db, spec, b, st=st, chat_id=cid, have=have), "guide": _guide.parts(_chat.settings(st)["tabs"])}
     if do == "send":
         _tools.checked_pick(body.get("pick"), db)           # refused before a conversation is made for it
         if not cid or not st.chat(cid):
@@ -284,10 +289,13 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             st.cancel(rid)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "settings":
-        values = {k: body[k] for k in ("length", "persona", "traits", "model", "tabs") if k in body}
+        values = {k: body[k] for k in ("length", "persona", "traits", "model", "tabs", "looks") if k in body}
         changed = _chat.checked_settings(values)
         if "tabs" in changed:
             changed["tabs"] = {**_chat.settings(st)["tabs"], **changed["tabs"]}
+        if "looks" in changed:
+            now = _chat.settings(st)["looks"]
+            changed["looks"] = {part: {**now[part], **changed["looks"].get(part, {})} for part in now}
         st.set_settings(changed)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
-    raise ValueError("do is one of: open, look, send, new, delete, edit, fork, retry, rename, back, ran, settings, remove")
+    raise ValueError("do is one of: open, look, guide, send, new, delete, edit, fork, retry, rename, back, ran, settings, remove")

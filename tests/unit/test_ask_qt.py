@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QLabel, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QLabel, QPushButton  # noqa: E402
 
 from assistant.calendar_ui.playground import blocks  # noqa: E402
 
@@ -310,3 +310,72 @@ def test_an_unused_branch_can_be_taken_back(made):
     w.data = _data()
     w.draw()
     assert w.scroll.widget().findChildren(QPushButton, "pg_chat_back") == []
+
+
+def test_the_answer_and_every_step_have_a_box_of_their_own(made):
+    w, _, _ = made
+    w.data = _data([{"id": 1, "role": "user", "text": "hi"},
+                    {"id": 2, "role": "assistant", "text": "Yes.", "status": "done", "trace": TRACE, "cards": CARDS}])
+    w.draw()
+    answer = w.scroll.widget().findChildren(QFrame, "pg_chat_answer")
+    assert len(answer) == 1 and answer[0].isVisible()
+    _press(w, "pg_chat_how")
+    boxes = w.scroll.widget().findChildren(QFrame, "pg_chat_step_box")
+    assert len(boxes) == len(TRACE) and all(b.width() <= 560 for b in boxes)
+    inside = w.scroll.widget().findChildren(QFrame, "pg_chat_answer")[0]
+    assert not inside.findChildren(QFrame, "pg_chat_step_box")               # the steps are not part of the answer
+
+
+def test_a_look_picked_in_settings_is_sent_and_drawn_at_once(made):
+    from assistant.features.ask import looks
+    w, asked, answers = made
+    base = {**_data(), "options": {**OPTIONS, "looks": looks.options()}}
+    base["settings"] = {**base["settings"], "looks": looks.DEFAULTS}
+    w.data = base
+    w.draw()
+    violet = looks.COLOURS["violet"][1 if not w.ctx.dark else 2]
+    before = w.styleSheet()
+    new = {**looks.DEFAULTS, "steps": {"shape": "line", "colour": "violet"}}
+    answers.append({**base, "settings": {**base["settings"], "looks": new}})
+    box = w.settings.findChild(QComboBox, "pg_chat_look_steps_colour")
+    box.activated.emit(box.findData("violet"))
+    assert asked[-1][1]["looks"] == {"steps": {"colour": "violet"}}
+    assert w.styleSheet() != before and f"border-left: 3px solid {violet}" in w.styleSheet()
+
+
+def test_the_details_of_an_event_are_under_it(made):
+    w, _, _ = made
+    card = {**CARDS, "groups": [{"title": "Fri 7 Mar", "tags": [], "rows": [
+        {"at": "10:00", "to": "11:00", "title": "Pottery", "more": ["1 h", "Studio 4", "Bring the apron and the two bowls from the last time we met"]}]}]}
+    w.data = _data([{"id": 2, "role": "assistant", "text": "Yes.", "status": "done", "trace": TRACE, "cards": card}])
+    w.draw()
+    _press(w, "pg_chat_show")
+    assert _said(w, "pg_chat_row_more") == ["1 h \u00b7 Studio 4", "Bring the apron and the two bowls from the last time we met"]
+
+
+def test_the_guide_opens_from_the_menu_and_a_command_in_it_goes_to_the_box(made):
+    from assistant.features.ask import guide
+    w, asked, answers = made
+    parts = guide.parts({"calendar": True})
+    answers.append({**_data(), "guide": parts})
+    next(a for a in w.more.menu().actions() if a.text() == "What Ask can do").trigger()
+    assert asked[-1][1]["do"] == "guide"
+    assert _said(w, "pg_chat_guide_title") == [p["title"] for p in parts]
+    assert w.scroll.verticalScrollBar().value() == 0
+    action = next(b for b in w.scroll.widget().findChildren(QPushButton, "pg_chat_guide_item") if b.text() == "/action")
+    QTest.mouseClick(action, Qt.MouseButton.LeftButton)
+    QTest.qWait(5)
+    assert w.guide is None and w.box.text() == "/action "
+
+
+def test_a_magic_word_plays_here_as_anywhere_and_is_asked_only_with_more_to_it(made, monkeypatch):
+    from assistant import magic_words
+    w, asked, _ = made
+    heard = []
+    monkeypatch.setattr(magic_words, "heard", lambda text, bare: heard.append((text, bare)) or (bare and text == "dragon!"))
+    QTest.keyClicks(w.box, "dragon!")
+    QTest.keyClick(w.box, Qt.Key.Key_Return)
+    assert asked == [] and w.box.text() == "" and "only played" in w.note.text()
+    QTest.keyClicks(w.box, "when is the dog walk?")
+    QTest.keyClick(w.box, Qt.Key.Key_Return)
+    assert asked[-1][1]["text"] == "when is the dog walk?" and heard[-1] == ("when is the dog walk?", False)

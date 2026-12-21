@@ -1,0 +1,723 @@
+{
+ "things": [
+  {
+   "id": "dog",
+   "name": "German Shepherd",
+   "words": [
+    "dog",
+    "puppy",
+    "doggy",
+    "pup",
+    "german shepherd",
+    "dog walk",
+    "walk the dog",
+    "walkies"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "pawPrints"
+  },
+  {
+   "id": "dragon",
+   "name": "Dragon",
+   "words": [
+    "dragon"
+   ],
+   "effect": false,
+   "motion": "swoop",
+   "trail": "flames"
+  },
+  {
+   "id": "fairy",
+   "name": "Fairy",
+   "words": [
+    "fairy"
+   ],
+   "effect": false,
+   "motion": "zigzag",
+   "trail": "sparkles"
+  },
+  {
+   "id": "wolf",
+   "name": "Wolf",
+   "words": [
+    "wolf",
+    "wolves"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "pawPrints"
+  },
+  {
+   "id": "car",
+   "name": "Car",
+   "words": [
+    "car"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "sparkles"
+  },
+  {
+   "id": "plane",
+   "name": "Plane",
+   "words": [
+    "plane",
+    "airplane",
+    "aeroplane",
+    "flight"
+   ],
+   "effect": false,
+   "motion": "flyBy",
+   "trail": "clouds"
+  },
+  {
+   "id": "unicorn",
+   "name": "Unicorn",
+   "words": [
+    "unicorn"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "rainbow"
+  },
+  {
+   "id": "phoenix",
+   "name": "Phoenix",
+   "words": [
+    "phoenix"
+   ],
+   "effect": false,
+   "motion": "swoop",
+   "trail": "flames"
+  },
+  {
+   "id": "griffin",
+   "name": "Griffin",
+   "words": [
+    "griffin",
+    "gryphon"
+   ],
+   "effect": false,
+   "motion": "swoop",
+   "trail": "sparkles"
+  },
+  {
+   "id": "wizard",
+   "name": "Wizard",
+   "words": [
+    "wizard"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "stars"
+  },
+  {
+   "id": "cat",
+   "name": "Cat",
+   "words": [
+    "cat",
+    "kitten",
+    "kitty"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "pawPrints"
+  },
+  {
+   "id": "horse",
+   "name": "Horse",
+   "words": [
+    "horse",
+    "pony"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "clouds"
+  },
+  {
+   "id": "lion",
+   "name": "Lion",
+   "words": [
+    "lion"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "pawPrints"
+  },
+  {
+   "id": "eagle",
+   "name": "Eagle",
+   "words": [
+    "eagle"
+   ],
+   "effect": false,
+   "motion": "swoop",
+   "trail": "clouds"
+  },
+  {
+   "id": "shark",
+   "name": "Shark",
+   "words": [
+    "shark"
+   ],
+   "effect": false,
+   "motion": "wave",
+   "trail": "bubbles"
+  },
+  {
+   "id": "owl",
+   "name": "Owl",
+   "words": [
+    "owl"
+   ],
+   "effect": false,
+   "motion": "flyBy",
+   "trail": "leaves"
+  },
+  {
+   "id": "rocket",
+   "name": "Rocket",
+   "words": [
+    "rocket",
+    "spaceship"
+   ],
+   "effect": false,
+   "motion": "launch",
+   "trail": "stars"
+  },
+  {
+   "id": "ufo",
+   "name": "UFO",
+   "words": [
+    "ufo",
+    "alien"
+   ],
+   "effect": false,
+   "motion": "figureEight",
+   "trail": "sparkles"
+  },
+  {
+   "id": "train",
+   "name": "Train",
+   "words": [
+    "train"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "sparkles"
+  },
+  {
+   "id": "motorcycle",
+   "name": "Motorcycle",
+   "words": [
+    "motorcycle",
+    "motorbike"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "sparkles"
+  },
+  {
+   "id": "helicopter",
+   "name": "Helicopter",
+   "words": [
+    "helicopter",
+    "chopper"
+   ],
+   "effect": false,
+   "motion": "flyBy",
+   "trail": "clouds"
+  },
+  {
+   "id": "fireworks",
+   "name": "Fireworks",
+   "words": [
+    "fireworks",
+    "firework"
+   ],
+   "effect": true,
+   "motion": "flyBy",
+   "trail": "sparkles"
+  },
+  {
+   "id": "confetti",
+   "name": "Confetti",
+   "words": [
+    "confetti",
+    "party",
+    "celebrate"
+   ],
+   "effect": true,
+   "motion": "flyBy",
+   "trail": "sparkles"
+  },
+  {
+   "id": "rainbow",
+   "name": "Rainbow",
+   "words": [
+    "rainbow"
+   ],
+   "effect": true,
+   "motion": "flyBy",
+   "trail": "sparkles"
+  },
+  {
+   "id": "lightning",
+   "name": "Lightning",
+   "words": [
+    "lightning",
+    "thunder",
+    "storm"
+   ],
+   "effect": true,
+   "motion": "flyBy",
+   "trail": "sparkles"
+  },
+  {
+   "id": "snow",
+   "name": "Snow",
+   "words": [
+    "snow",
+    "snowing",
+    "blizzard"
+   ],
+   "effect": true,
+   "motion": "flyBy",
+   "trail": "sparkles"
+  },
+  {
+   "id": "sukkah",
+   "name": "Sukkah",
+   "words": [
+    "sukkah",
+    "succah",
+    "sukka",
+    "sukkot",
+    "succot",
+    "succos",
+    "sukkos"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "leaves"
+  },
+  {
+   "id": "lulav",
+   "name": "Lulav",
+   "words": [
+    "lulav",
+    "four species",
+    "arba minim",
+    "naanuim"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "leaves"
+  },
+  {
+   "id": "etrog",
+   "name": "Etrog",
+   "words": [
+    "etrog",
+    "esrog"
+   ],
+   "effect": false,
+   "motion": "bounce",
+   "trail": "sparkles"
+  },
+  {
+   "id": "shofar",
+   "name": "Shofar",
+   "words": [
+    "shofar",
+    "rosh hashanah",
+    "rosh hashana",
+    "tekiah"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "notes"
+  },
+  {
+   "id": "applehoney",
+   "name": "Apple and honey",
+   "words": [
+    "apple and honey",
+    "apples and honey",
+    "honey",
+    "shana tova",
+    "shanah tovah"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "hearts"
+  },
+  {
+   "id": "menorah",
+   "name": "Menorah",
+   "words": [
+    "menorah",
+    "chanukiah",
+    "hanukiah",
+    "chanukah",
+    "hanukkah"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "stars"
+  },
+  {
+   "id": "dreidel",
+   "name": "Dreidel",
+   "words": [
+    "dreidel",
+    "sevivon"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "sparkles"
+  },
+  {
+   "id": "mask",
+   "name": "Purim mask",
+   "words": [
+    "mask",
+    "costume",
+    "purim"
+   ],
+   "effect": false,
+   "motion": "zigzag",
+   "trail": "stars"
+  },
+  {
+   "id": "grogger",
+   "name": "Grogger",
+   "words": [
+    "grogger",
+    "raashan",
+    "ra'ashan",
+    "haman"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "notes"
+  },
+  {
+   "id": "hamantasch",
+   "name": "Hamantasch",
+   "words": [
+    "hamantasch",
+    "hamantaschen",
+    "hamentash",
+    "oznei haman"
+   ],
+   "effect": false,
+   "motion": "bounce",
+   "trail": "sparkles"
+  },
+  {
+   "id": "matzah",
+   "name": "Matzah",
+   "words": [
+    "matzah",
+    "matza",
+    "matzo",
+    "pesach",
+    "passover",
+    "seder"
+   ],
+   "effect": false,
+   "motion": "flyBy",
+   "trail": "sparkles"
+  },
+  {
+   "id": "candles",
+   "name": "Shabbat candles",
+   "words": [
+    "shabbat candles",
+    "candle lighting",
+    "candles",
+    "shabbat shalom"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "stars"
+  },
+  {
+   "id": "challah",
+   "name": "Challah",
+   "words": [
+    "challah",
+    "chala",
+    "hallah"
+   ],
+   "effect": false,
+   "motion": "bounce",
+   "trail": "sparkles"
+  },
+  {
+   "id": "torah",
+   "name": "Torah",
+   "words": [
+    "torah",
+    "sefer torah",
+    "simchat torah",
+    "shavuot",
+    "hakafot"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "stars"
+  },
+  {
+   "id": "dumbbell",
+   "name": "Gym",
+   "words": [
+    "gym",
+    "workout",
+    "weights",
+    "lifting",
+    "weightlifting",
+    "strength training",
+    "dumbbell",
+    "dumbbells"
+   ],
+   "effect": false,
+   "motion": "bounce",
+   "trail": "stars"
+  },
+  {
+   "id": "pullup",
+   "name": "Calisthenics",
+   "words": [
+    "calisthenics",
+    "pull ups",
+    "pull-ups",
+    "pullups",
+    "pull up",
+    "chin ups",
+    "push ups",
+    "pushups",
+    "muscle up"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "stars"
+  },
+  {
+   "id": "sneaker",
+   "name": "Run",
+   "words": [
+    "run",
+    "running",
+    "jog",
+    "jogging",
+    "easy run",
+    "long run",
+    "threshold run",
+    "tempo run",
+    "intervals",
+    "strides",
+    "speed work",
+    "5k",
+    "10k",
+    "marathon"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "clouds"
+  },
+  {
+   "id": "cart",
+   "name": "Groceries",
+   "words": [
+    "groceries",
+    "grocery",
+    "grocery shopping",
+    "supermarket",
+    "shopping cart"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "clouds"
+  },
+  {
+   "id": "laptop",
+   "name": "Work",
+   "words": [
+    "work",
+    "laptop",
+    "coding",
+    "office",
+    "deep work"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "sparkles"
+  },
+  {
+   "id": "books",
+   "name": "Study",
+   "words": [
+    "study",
+    "studying",
+    "coursework",
+    "homework",
+    "exam",
+    "exams",
+    "lecture",
+    "revision",
+    "library"
+   ],
+   "effect": false,
+   "motion": "bounce",
+   "trail": "sparkles"
+  },
+  {
+   "id": "bicycle",
+   "name": "Bike",
+   "words": [
+    "bike",
+    "bicycle",
+    "cycling",
+    "bike ride",
+    "spin class"
+   ],
+   "effect": false,
+   "motion": "run",
+   "trail": "clouds"
+  },
+  {
+   "id": "clipboard",
+   "name": "Errands",
+   "words": [
+    "errands",
+    "errand",
+    "chores",
+    "checklist",
+    "to do list",
+    "todo list"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "sparkles"
+  },
+  {
+   "id": "pot",
+   "name": "Cooking",
+   "words": [
+    "cook",
+    "cooking",
+    "meal prep",
+    "soup",
+    "stew"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "bubbles"
+  },
+  {
+   "id": "passport",
+   "name": "Passport",
+   "words": [
+    "passport",
+    "visa",
+    "paperwork",
+    "embassy"
+   ],
+   "effect": false,
+   "motion": "bounce",
+   "trail": "sparkles"
+  },
+  {
+   "id": "gift",
+   "name": "Gift",
+   "words": [
+    "gift",
+    "gifts",
+    "present",
+    "presents",
+    "wishlist",
+    "wish list"
+   ],
+   "effect": false,
+   "motion": "pop",
+   "trail": "hearts"
+  }
+ ],
+ "group_words": [
+  "crowd",
+  "family",
+  "flock",
+  "gang",
+  "group",
+  "herd",
+  "pack",
+  "squad",
+  "team"
+ ],
+ "filler": [
+  "a",
+  "an",
+  "and",
+  "another",
+  "awesome",
+  "big",
+  "confirm",
+  "cool",
+  "cute",
+  "done",
+  "execute",
+  "go",
+  "hello",
+  "hey",
+  "hi",
+  "it's",
+  "its",
+  "like",
+  "little",
+  "look",
+  "lots",
+  "many",
+  "me",
+  "more",
+  "my",
+  "of",
+  "oh",
+  "one",
+  "or",
+  "please",
+  "show",
+  "so",
+  "some",
+  "stop",
+  "submit",
+  "super",
+  "the",
+  "three",
+  "two",
+  "uh",
+  "um",
+  "wow",
+  "yay",
+  "yes"
+ ],
+ "numbers": {
+  "one": 1,
+  "two": 2,
+  "three": 3,
+  "four": 4,
+  "five": 5,
+  "six": 6,
+  "seven": 7,
+  "eight": 8,
+  "nine": 9,
+  "ten": 10,
+  "couple": 2,
+  "pair": 2,
+  "few": 3,
+  "several": 4,
+  "dozen": 8
+ }
+}

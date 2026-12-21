@@ -10,9 +10,13 @@ and asks it, one JSON line at a time:
                                the caller then does not send them.
     heard(text, bare=False)  → plays what a command names, while it runs.
 
-Best effort throughout: no helper (not a Mac, no Swift compiler, a build that
-failed) means no animations and nothing else changes — a command is never
-held up or dropped because of an Easter egg.
+Where Swift does not run (the PC) the same words are read here from the
+phone's own list (`assistant/magic/words.py`) and its drawings played over the
+calendar's window (`calendar_ui/magic_player.py`): `_HERE` below.
+
+Best effort throughout: no helper (no Swift compiler, a build that failed)
+means no animations and nothing else changes — a command is never held up or
+dropped because of an Easter egg.
 """
 from __future__ import annotations
 
@@ -35,11 +39,14 @@ BINARY = HERE / "build" / "MACalendarMagic"
 _proc: subprocess.Popen | None = None
 _lock = threading.Lock()
 _building = False
+#: this computer plays them itself: no Swift, so no helper
+_HERE = sys.platform != "darwin"
+#: what plays them here (calendar_ui/magic_player.Stage); None until `start`, and always in the API
+_stage = None
 
 
 def _disabled() -> bool:
-    return (sys.platform != "darwin" or "PYTEST_CURRENT_TEST" in os.environ
-            or os.environ.get("MACALENDAR_NO_MAGIC") == "1")
+    return _HERE or "PYTEST_CURRENT_TEST" in os.environ or os.environ.get("MACALENDAR_NO_MAGIC") == "1"
 
 
 def _store_dir() -> str:
@@ -48,6 +55,37 @@ def _store_dir() -> str:
         return override
     from assistant.users import paths as _paths
     return os.path.dirname(_paths.resolve(os.path.expanduser("~/.assistant_tools/magic_words.json")))
+
+
+def _settings_file() -> str:
+    return os.path.join(_store_dir(), "magic_words.json")
+
+
+def on_here() -> bool:
+    """Are they switched on, on a computer that plays them itself?"""
+    try:
+        with open(_settings_file(), encoding="utf-8") as f:
+            return bool(json.load(f).get("enabled", True))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def switch_here(on: bool) -> None:
+    os.makedirs(_store_dir(), exist_ok=True)
+    with open(_settings_file(), "w", encoding="utf-8") as f:
+        json.dump({"enabled": bool(on)}, f)
+
+
+def _heard_here(text: str, bare: bool) -> bool:
+    """`EggRules.decide`, for the settings the PC has: on or off."""
+    if not on_here():
+        return False
+    from assistant.magic import words
+    ids, only = words.summoned(text or "")
+    if not ids or bare and not only:
+        return False
+    _stage.asked.emit(ids)
+    return True
 
 
 def _build() -> None:
@@ -91,7 +129,10 @@ def _stale() -> bool:
 def start() -> None:
     """Start the helper, building it in the background the first time and
     whenever its sources have changed since."""
-    global _building
+    global _building, _stage
+    if _HERE and _stage is None and os.environ.get("MACALENDAR_NO_MAGIC") != "1":
+        from assistant.calendar_ui.magic_player import Stage
+        _stage = Stage()
     if _disabled():
         return
     if not _stale():
@@ -132,6 +173,8 @@ def _ask(op: str, wait: bool = False, timeout: float = 0.5, **fields) -> dict | 
 def heard(text: str, bare: bool) -> bool:
     """Tell the helper what was said. bare=True → True when the words were
     only magic words (don't send). bare=False → True when something played."""
+    if _stage is not None:
+        return _heard_here(text, bare)
     # Usually answered in a millisecond; the longer leash is for the rare
     # moment the helper is busy rendering, so a bare magic word is still
     # recognised rather than sent on as a command.
@@ -148,6 +191,8 @@ def heard_late(text: str) -> bool:
     text = re.sub(r"^\s*\[[A-Z ]+ VIEW\]\s*", "", text or "")   # the words, not the view tag
     if not text.strip():
         return False
+    if _stage is not None:
+        return _heard_here(text, bare=False)
     reply = _ask("heard_late", wait=True, text=text)
     return bool(reply and reply.get("played"))
 
@@ -157,6 +202,12 @@ def open_settings() -> None:
 
 
 def demo() -> None:
+    if _stage is not None:
+        import random
+
+        from assistant.magic import words
+        _stage.asked.emit([random.choice(words.catalog()["things"])["id"]])
+        return
     _ask("demo", wait=True)
 
 
