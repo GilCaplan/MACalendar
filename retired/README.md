@@ -56,6 +56,8 @@ the engine of December 2026; bring the file back to `main` to measure today's.
 | `assistant/engine/segmentation/experiments/tag_structural.py` | structural tag rules |
 | `assistant/engine/segmentation/experiments/verb_vectors.py` | verb embeddings |
 | `scripts/deep_rescue.py` | comparing two dataset runs |
+| `scripts/dedup_todos.py` | one-time cleanup of the duplicate tasks a test leak made (2026-09; the leak is closed) |
+| `scripts/ios_add_files.py` | adding Swift files to the iPhone project; replaced by `scripts/xcode_add.py` |
 | `scripts/seed_memory_from_history.py` | one-time command memory seeding |
 | `scripts/vocab_threshold_sweep.py` | vocabulary match thresholds |
 
