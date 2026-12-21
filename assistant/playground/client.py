@@ -500,6 +500,14 @@ def request_for(tab: str, action: str, values: dict | None = None,
                 body[k] = str(values[k])[:cap]
         if values.get("runs") is True:                     # it passes a slash command to the engine (ask/commands.py)
             body["runs"] = True
+        if values.get("name") is not None:                 # a look-up run by hand (/mcp, ask/lookups.py checks it)
+            body["name"] = str(values["name"])[:40]
+        if isinstance(values.get("args"), dict):
+            # not cut short here: a value too long is refused by the server in words
+            body["args"] = {str(k)[:40]: v if isinstance(v, bool | int) else str(v)[:1000]
+                            for k, v in list(values["args"].items())[:12]}
+        if isinstance(values.get("on"), bool):             # a look-up's "Count in the conversation"
+            body["on"] = values["on"]
         if isinstance(values.get("tabs"), dict):
             body["tabs"] = {str(k)[:20]: bool(v) for k, v in list(values["tabs"].items())[:20]}
         if isinstance(values.get("looks"), dict):          # {part: {shape, colour}} (ask/looks.py)

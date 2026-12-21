@@ -899,11 +899,26 @@ def test_the_phone_sends_every_field_the_desktop_does():
     root = Path(__file__).resolve().parents[2]
     here = (root / "assistant/playground/client.py").read_text(encoding="utf-8")
     phone = (root / "MACalendar-iOS/MACalendar-iOS/Features/Playground/PlaygroundModels.swift").read_text(encoding="utf-8")
-    here = here[here.index('action == "chat.query"'):][:1600]
-    phone = phone[phone.index('case "chat.query"'):][:1600]
-    sent = lambda t: set(re.findall(r'\("(\w+)", \d+\)', t))                 # noqa: E731
+    here = here[here.index('action == "chat.query"'):]
+    here = here[:here.index('return "POST"')]                              # the whole case, however long it grows
+    phone = phone[phone.index('case "chat.query"'):]
+    phone = phone[:phone.index('return ("POST"')]
+    sent = lambda t: set(re.findall(r'\("(\w+)", \d+\)', t)) | set(re.findall(r'body\["(\w+)"\]', t))  # noqa: E731
     assert sent(here) and sent(here) == sent(phone) and '"runs"' in phone
-    assert all(f'values["{k}"] as?' in phone for k in ("looks", "tabs", "pick"))
+    assert {"name", "args", "on"} <= sent(here)                              # a look-up run by hand (T28)
+    assert all(f'values["{k}"] as?' in phone for k in ("looks", "tabs", "pick", "name", "args", "on"))
+
+
+def test_the_computer_sends_a_look_up_whole_and_leaves_checking_to_the_hub():
+    from assistant.playground.client import request_for
+    method, _p, body = request_for("ask", "chat.query", {"do": "lookup", "chat": "c" * 12, "name": "free_time",
+                                                         "args": {"from": "2027-03-08", "min_minutes": 30,
+                                                                  "query": "x" * 300}}, "chat")
+    assert (method, body["do"], body["name"]) == ("POST", "lookup", "free_time")
+    # too long is not trimmed into something that passes: the hub refuses it in words
+    assert body["args"] == {"from": "2027-03-08", "min_minutes": 30, "query": "x" * 300}
+    _m, _p, body = request_for("ask", "chat.query", {"do": "count", "id": 4, "on": False}, "chat")
+    assert body["on"] is False and body["id"] == "4"
 
 
 # ------------------------------------------------------------ details, looks and the guide

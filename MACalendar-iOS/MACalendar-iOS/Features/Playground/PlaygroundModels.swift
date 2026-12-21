@@ -433,6 +433,13 @@ enum PlayAction {
                 if let v = values[k] as? Int { body[k] = String(v) }       // which message: edit, branch, cancel
             }
             if values["runs"] as? Bool == true { body["runs"] = true }     // it passes a slash command to the engine
+            if let n = values["name"] as? String { body["name"] = String(n.prefix(40)) }   // a look-up run by hand (/mcp)
+            if let a = values["args"] as? [String: Any] {               // not cut short: the server refuses too long in words
+                var args: [String: Any] = [:]
+                for (k, v) in a.prefix(12) { args[String(k.prefix(40))] = (v is Bool || v is Int) ? v : String("\(v)".prefix(1000)) }
+                body["args"] = args
+            }
+            if let on = values["on"] as? Bool { body["on"] = on }       // a look-up's "Count in the conversation"
             if let tabs = values["tabs"] as? [String: Bool] {
                 body["tabs"] = Dictionary(uniqueKeysWithValues: tabs.prefix(20).map { (String($0.key.prefix(20)), $0.value) })
             }
