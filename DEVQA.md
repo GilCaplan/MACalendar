@@ -923,7 +923,7 @@ line (79.5%, n=527, train). **Answered and built 2026-09-20** — the ask, and
 the deep reader aligned to the fast one.
 
 **Q17 — Snooze: keep or kill?** It is the ONE notifications phase-5 item with no
-ruling. The phase is the phase-5 row of `DOCUMENTATION/NOTIFICATIONS_PLAN.md`
+ruling. The phase is the phase-5 row of `DOCUMENTATION/NOTIFICATIONS_PLAN.md` (kept at the tag `engine-lab-2026-12`, see `retired/README.md`)
 (*"snooze action"*), and everything else there has an answer — the Live
 Activity card shipped, LaunchAgent detachment is Q4, lead times Q5, Shabbat
 suppression Q6. Snooze has none, and nothing has been
@@ -958,7 +958,7 @@ segmentation freeze (logged below) does **not** cover it; it needs this ruling
 either way.
 
 **Q19 — which layer owns the event-vs-task call?** (Engine audit P10,
-`ENGINE_AUDIT.md:518-543`.) Four independent deciders today, re-verified
+`ENGINE_AUDIT.md:518-543`, kept at the tag `engine-lab-2026-12`, see `retired/README.md`.) Four independent deciders today, re-verified
 2026-09-11 and still true on 2026-09-14: `_kind_of` in `old_seg/segment.py`,
 `_lexicon_kind` and `tag` in `fastseg.py`, `_kind_for` in `fastrule/objects.py`,
 and the learned `KindFeatures` in `intent/classifier.py`.

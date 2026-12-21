@@ -261,7 +261,7 @@ def test_the_deep_track_does_not_undo_a_refusal(monkeypatch, cfg):
 # reading the words correctly and finding no calendar work in them;
 # `bad_item` is an item that should have become something and could not.
 # Both were recorded only in `state.fixes`, which nothing outside
-# decompose_validate traces (ENGINE_AUDIT.md P6) — so the review panel built
+# decompose_validate traces (engine audit P6; ENGINE_AUDIT.md is at the tag engine-lab-2026-12) — so the review panel built
 # to expose exactly this showed a run that simply did nothing.
 
 def _traced(text, kind, cfg, trace):

@@ -316,7 +316,7 @@ class Scorer:
     `rule_parser.py`'s penalty table — there is no copy here. A duplicate
     registry used to sit in this file claiming to be "kept in sync
     (test-pinned)"; no such test existed, nothing read the dict, and only a
-    human diff kept the two equal. ENGINE_AUDIT §1.5 called it and it is now
+    human diff kept the two equal. The engine audit (§1.5) called it and it is now
     deleted: one place holds the numbers, and it is the place that uses them.
     """
 

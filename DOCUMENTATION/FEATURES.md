@@ -2736,8 +2736,8 @@ applies `reminder_minutes` only when `item.action == "create_event"`
 (`objects.py:476`), so there is no voice path for *changing* a reminder on an
 event that already exists; and nothing announces a suppressed reminder in the
 spoken reply — `notify.py:145-154` computes `notify_suppressed_reason` and the
-iPhone renders it, but no reply string anywhere mentions it. Plan:
-`NOTIFICATIONS_PLAN.md`.
+iPhone renders it, but no reply string anywhere mentions it. The old plan,
+`NOTIFICATIONS_PLAN.md`, is kept at the tag `engine-lab-2026-12`, see `retired/README.md`.
 
 ### The home-screen widget (iOS)
 
@@ -2772,11 +2772,13 @@ colour policy: `timeLabel` and `colorHex` arrive already resolved. Snapshot
 caps: 12 items, `staleAfter` 36 h (older than that says "Not synced / Open
 MACalendar" rather than pretending the day is empty).
 **The honest caveat — it may never have drawn anything real.** App Groups need
-a provisioning profile from the paid developer program, and
-`NOTIFICATIONS_PLAN.md:141-147` records that only `com.macalendar.app` has a
-profile on this Mac while `com.macalendar.app.widgets` has none, and that a
-headless `xcodebuild` cannot mint one ("No Accounts"). **This is a doc
-assertion nobody has re-tested** — the 2026-09-14 audit could not verify it
+a provisioning profile that carries the group. This page used to say the
+widget extension had none; the notifications plan later proved that wrong by
+decoding the profile in the 2026-09-06 device build: `com.macalendar.app.widgets`
+WAS provisioned, with `group.com.macalendar.app` (the plan, `NOTIFICATIONS_PLAN.md`,
+is kept at the tag `engine-lab-2026-12`, see `retired/README.md`). What stays true is that those free profiles last seven
+days, and a headless `xcodebuild` cannot renew one ("No Accounts"). **That a
+widget has drawn real events is still untested** — the 2026-09-14 audit could not verify it
 either, and no commit after `902e8a4` records a device check. Every failure
 path is handled (`WidgetBridge.containerURL` is nil, the app's mirror is a
 silent no-op, the widget draws its placeholder), so nothing crashes; but

@@ -61,6 +61,14 @@ the engine of December 2026; bring the file back to `main` to measure today's.
 | `scripts/seed_memory_from_history.py` | one-time command memory seeding |
 | `scripts/vocab_threshold_sweep.py` | vocabulary match thresholds |
 
+### Old plans (2026-12-22)
+
+| File at the tag | What it was | Where what still holds went |
+|---|---|---|
+| `DOCUMENTATION/ENGINE_AUDIT.md` | the engine audit of 2026-09-07 | open findings and what to protect: `assistant/engine/ARCHITECTURE.md` |
+| `DOCUMENTATION/experiments/FASTRULE_RESEARCH.md` | the parsing and segmentation research sweep, with sources | its ideas became the R-entries in `dataset/HYPOTHESES.md` |
+| `DOCUMENTATION/NOTIFICATIONS_PLAN.md` | the notifications plan (phases 1 to 5) | what shipped: `DOCUMENTATION/FEATURES.md`; its rulings: DEVQA Q4 to Q6; snooze is still open: DEVQA Q17 |
+
 Findings that were written up are still on `main`, in that stage's
 `experiments/RESULTS.md` or `ARCHITECTURE.md`, or in `dataset/RESULTS.md`.
 

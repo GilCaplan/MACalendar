@@ -93,7 +93,8 @@ information, which is exactly how the "high priority" retitle bug happened.
 - **[fast] Half-executed compounds 31 → 0** — the only non-atomic number
   that matters per Q13.
 - **[engine] Answer the audit's 7 questions** (DOCUMENTATION/ENGINE_AUDIT.md
-  §4) — several are Gil calls.
+  §4, at the tag engine-lab-2026-12; the findings still open are in
+  assistant/engine/ARCHITECTURE.md) — several are Gil calls.
 
 **LANE PRIORITY (Gil, 2026-09-07): SIMPLE FIRST.** FastRule focuses on
 single-request add/edit/remove/complete/query — the felt-latency surface —
@@ -152,7 +153,7 @@ may worsen the complex board.
   ATIS-family (license murk).
 
 *(R-entries added 2026-09-06 from the research sweep —
-`DOCUMENTATION/experiments/FASTRULE_RESEARCH.md`, all URL-cited; evidence
+`DOCUMENTATION/experiments/FASTRULE_RESEARCH.md`, at the tag `engine-lab-2026-12`, all URL-cited; evidence
 grade in brackets: paper > production-system > pattern.)*
 
 - **[fast+deep] R1 — coordination-type module: NP- vs clause-coordination by
@@ -317,7 +318,7 @@ protocol's Paired-track section.)*
 ## Standing process items (not hypotheses)
 
 - **Research-backed experiments (Gil, 2026-09-06):** ideas from the parsing/
-  segmentation research sweep (`DOCUMENTATION/experiments/FASTRULE_RESEARCH.md`)
+  segmentation research sweep (`DOCUMENTATION/experiments/FASTRULE_RESEARCH.md`, at the tag `engine-lab-2026-12`)
   convert into queue entries and RUN IN UPCOMING CYCLES, prioritized by
   evidence strength — **research-paper-backed first**, then
   proven-in-production systems, then blog-grade. Every one still enters as a
