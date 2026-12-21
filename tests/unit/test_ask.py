@@ -925,7 +925,7 @@ def test_a_row_says_everything_the_event_does(st, db):
         # and the model is told too: when there are few, and beside the day the question names
         told = tools.run(db, "events", {"from": "2031-03-05", "to": "2031-03-05"}, {}, view._dt.date(2031, 3, 3))["rows"]
         assert next(r for r in told if r["title"] == "Fitting")["with"] == "Dana"
-        said = tools.asked_days(db, {}, "what is on 5 March 2031?", view._dt.date(2031, 3, 3), [])
+        said = tools.asked_days(db, {}, "what is on tomorrow?", view._dt.date(2031, 3, 4), [])
         assert "Fitting (at 12 Main Street)" in said
     finally:
         db.delete_event(eid)
