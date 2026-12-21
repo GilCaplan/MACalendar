@@ -1033,8 +1033,8 @@ own `revert_requested → _on_revert` wiring is live in the fixture, and
 thread — so every `pytest tests/unit` run added one more "buy groceries" to the
 real Today list, arriving 30 s–3 min after the run.
 `cli.check_engine()`'s live probe was doing the same to the real command memory
-and trace bus via `POST /voice/text`. `scripts/dedup_todos.py` cleans up rows
-already made (dry-run by default; `--apply` backs the file up first).
+and trace bus via `POST /voice/text`. `scripts/dedup_todos.py` cleaned up the rows
+already made (one-time; kept at the tag `engine-lab-2026-12`, see `retired/README.md`).
 
 ### Tag discovery — the class set grows with consent
 **What:** When ≥5 distinct untagged tasks share a theme no existing class
