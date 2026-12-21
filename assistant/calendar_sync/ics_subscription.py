@@ -10,6 +10,7 @@ VEVENT UID, and removes local copies of anything no longer present upstream.
 
 from __future__ import annotations
 
+import datetime
 import logging
 import re
 import urllib.parse
@@ -17,6 +18,7 @@ from collections import Counter
 
 import requests
 
+from assistant.calendar_sync import repeats
 from assistant.calendar_ui.importer import parse_ics_bytes
 from assistant.db import CalendarDB, _utcnow_iso
 
@@ -85,11 +87,13 @@ def sync_ics_source(db: CalendarDB, source: dict, tally: Counter | None = None) 
     """
     external_source = f"ics:{source['id']}"
     raw = fetch_ics(source["url"])
-    events = parse_ics_bytes(raw)
+    today = datetime.date.today()
+    events = parse_ics_bytes(raw, repeats_from=today)
 
     # One id, one event: a feed that lists an id twice would otherwise write
     # the row back and forth on every sync. The last one wins, as it always has.
     by_id = {ev.get("external_id") or f"{ev['title']}|{ev['date']}|{ev['start_time']}": ev for ev in events}
+    by_uid = {uid.rsplit("|", 1)[0] for uid in by_id}
     for uid, ev in by_id.items():
         if source.get("color"):
             ev = {**ev, "color": source["color"]}
@@ -97,7 +101,10 @@ def sync_ics_source(db: CalendarDB, source: dict, tally: Counter | None = None) 
         if tally is not None:
             tally[said] += 1
 
-    removed = db.delete_events_not_in(external_source, list(by_id))
+    # a date of a repeating event that is only too long ago now stays
+    past = [i for i in db.linked_ids_before(external_source, repeats.window(today)[0].isoformat())
+            if "|" in i and i.rsplit("|", 1)[0] in by_uid]
+    removed = db.delete_events_not_in(external_source, [*by_id, *past])
     return len(by_id), removed
 
 
