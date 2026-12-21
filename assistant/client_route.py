@@ -55,6 +55,17 @@ def _device_file() -> pathlib.Path:
                         or (pathlib.Path.home() / ".assistant_tools" / "device-hub.json"))
 
 
+def save_identity(path: pathlib.Path, got: dict) -> None:
+    """Write an issued (device_id, token) file. The token is a bearer
+    credential, so the file is created 0600."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(got).encode())
+    finally:
+        os.close(fd)
+
+
 def hub_identity(hub: str, api_key: str = "") -> tuple[str, str]:
     """(device_id, token) issued by THE HUB, enrolling once. ("", "") on failure:
     the request still works, isolated rather than refused, as with the Mac's own."""
@@ -72,12 +83,7 @@ def hub_identity(hub: str, api_key: str = "") -> tuple[str, str]:
                           headers={"X-API-Key": api_key} if api_key else {}, timeout=(3, 10))
         r.raise_for_status()
         got = {**r.json(), "hub": hub}
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(path), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        try:
-            os.write(fd, json.dumps(got).encode())
-        finally:
-            os.close(fd)
+        save_identity(path, got)
         return got["device_id"], got.get("token", "")
     except Exception:  # noqa: BLE001 — enrolment is retried with the next command
         logger.debug("hub enrolment deferred", exc_info=True)

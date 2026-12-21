@@ -32,24 +32,29 @@ import logging
 import re
 import time
 
-from flask import jsonify, request
+from flask import Response, jsonify, request
 from pydantic import ValidationError
 
 from assistant.db import get_db
 from assistant.db.playground import set_key
 from assistant.features.tasks import attachments
 from assistant.features.workout import stats as workout_stats
+from assistant.playground import atlas, catalog, daily_line, library, reading
 from assistant.playground.spec import (
     ACTION_HELP,
     ADD_INPUTS,
+    CHOICE_LABELS,
     COMPLETABLE,
+    CREATE_LABELS,
     DELETE_ACTIONS,
     DETAIL_HELP,
     DETAIL_ROWS,
     DETAILS,
+    DUE_CHOICES,
     EDITABLE,
     HELP_GROUPS,
     ITEM_FIELDS,
+    NEW_COLOURS,
     QUERY_SOURCES,
     QUEUES,
     SOURCE_KEYS,
@@ -412,7 +417,6 @@ def _form(db, spec, b) -> dict:
 def _inputs(db, spec, action: str) -> list[dict]:
     """An add action's inputs: a pick with its options read from its source, a
     choice with its values and how each reads."""
-    from assistant.playground.spec import CHOICE_LABELS
     inputs = []
     for key, kind, label in ADD_INPUTS[action]:
         one = {"key": key, "label": label, "type": kind.split(":")[0]}
@@ -420,7 +424,6 @@ def _inputs(db, spec, action: str) -> list[dict]:
             one["options"] = [{"id": str(i["id"]), "title": i["title"]}
                               for i in _source(db, spec, kind.split(":", 1)[1], 200)]
         elif kind == "due":                            # quick picks, or a day picked as YYYY-MM-DD
-            from assistant.playground.spec import CHOICE_LABELS, DUE_CHOICES
             one["choices"] = list(DUE_CHOICES)
             one["choice_labels"] = {c: CHOICE_LABELS.get(c, c) for c in DUE_CHOICES}
         elif kind == "todo_list":                      # the lists there are, by name (Today, General, Ideas, ...)
@@ -428,7 +431,6 @@ def _inputs(db, spec, action: str) -> list[dict]:
         elif kind == "tags":                           # the person's tags to tap, or a new one typed
             one["options"] = [str(t["name"]) for t in db.get_tags()][:60]
         elif kind == "colour":                         # classic swatches, or any shade as #rrggbb
-            from assistant.playground.spec import NEW_COLOURS
             one["presets"] = NEW_COLOURS
         elif kind.startswith("choice:"):
             one["choices"] = kind.split(":", 1)[1].split("|")
@@ -493,7 +495,6 @@ def _who_is_this(db, spec, b) -> dict:
 
 def _create(db, spec, b) -> dict:
     """A create block: per kind it offers, its name and its inputs."""
-    from assistant.playground.spec import CREATE_LABELS
     return {"options": [{"action": a, "label": CREATE_LABELS.get(a, a.split(".")[0].capitalize()),
                          "inputs": _inputs(db, spec, a)} for a in b.options]}
 
@@ -540,7 +541,6 @@ def _num(v) -> float:
 
 def _text_pair(db, spec, b, on: datetime.date | None = None) -> dict:
     if b.source == "corpus":
-        from assistant.playground import reading
         done = len({str((r.get("data") or {}).get(b.marks) or "")[:10]
                     for r in db.tab_rows(set_key(spec.name, b.set), 5000)} - {""}) if b.marks else 0
         got = reading.today(reading.corpus_root(), b, done, on=on)
@@ -640,7 +640,6 @@ def _cards(db, spec, b) -> dict:
            "help": _card_help(b), "groups": list(HELP_GROUPS)}
     if b.edit:
         ed = ITEM_FIELDS[b.source]
-        from assistant.playground.spec import NEW_COLOURS
         out["edit"] = {"save": ed["save"], "fields": [
             {"key": k, "type": t, "label": lab, "choices": list(ch), **({"presets": NEW_COLOURS} if t == "colour" else {}),
              **(_list_choices(db) if t == "todo_list" else {})}
@@ -873,7 +872,6 @@ def _list_editor(db, spec, b) -> dict:
 def _query_table(db, spec, b, group_by: str | None = None, where: dict | None = None) -> dict:
     """Groups by the fixed queries of the block's source, by the block's own
     group_by unless the screen picked another; `where` only on its picks."""
-    from assistant.playground import atlas
     got = atlas.query(group_by or b.group_by, {k: v for k, v in (where or {}).items() if k in b.picks})
     got["options"] = {k: v for k, v in got["options"].items() if k in b.picks}
     # "all" first: no grouping, everything that matches in one row
@@ -1114,8 +1112,12 @@ def _flash_queue(size: int) -> dict:
             "pick_key": "grade", "reveal": True, "remaining": 0, "labelled": 0, "kind": "flashcards"}
 
 
+def _chat(db, spec, b) -> dict:
+    from assistant.features.ask import view as ask
+    return ask.view(db, spec, b)
+
+
 def _daily_line(db, spec, b) -> dict:
-    from assistant.playground import daily_line
     return daily_line.view(db, spec, b)
 
 
@@ -1125,7 +1127,7 @@ RESOLVERS = {"form": _form, "create": _create, "photo_sources": _photo_sources, 
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
              "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue, "daily_line": _daily_line,
-             "session_totals": _session_totals}
+             "session_totals": _session_totals, "chat": _chat}
 
 
 def tab_key(name: str) -> str:
@@ -1135,7 +1137,6 @@ def tab_key(name: str) -> str:
 
 
 def catalog_builtin_names() -> set[str]:
-    from assistant.playground import catalog
     return {sp.name for sp in catalog.bundled()[0]}
 
 
@@ -1167,7 +1168,8 @@ def view(db, spec: TabSpec) -> dict:
 
 
 #: blocks the screen may ask again with what was picked on it
-_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair", "daily_line")
+_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair", "daily_line",
+              "chat")
 
 
 def _start_day(said: str, b, now=None) -> str:
@@ -1175,9 +1177,6 @@ def _start_day(said: str, b, now=None) -> str:
     READING's day, which turns over at its `turnover` hour, not at midnight.
     Gil chose Today at 00:02 and the phone sent the calendar date, a day
     ahead of the reading, so it said "Starts Sunday" (2026-12-06)."""
-    import datetime
-
-    from assistant.playground import reading
     if said in ("today", "tomorrow"):
         day = reading.reading_day(now or datetime.datetime.now(), b.turnover)
         return (day + datetime.timedelta(days=1 if said == "tomorrow" else 0)).isoformat()
@@ -1186,7 +1185,6 @@ def _start_day(said: str, b, now=None) -> str:
 
 def _sections_of(root, b, work: str) -> list[str]:
     """A book's sections as the reading names them (chapters, or amudim as 2a, 2b)."""
-    from assistant.playground import reading
     if root is None:
         return []
     f = reading.find(root, b.left, work)
@@ -1198,7 +1196,6 @@ def register(app) -> None:
     def library_search():
         """Search the texts folder by name (and the folders a work sits in):
         the works holding every word, the work before its commentaries."""
-        from assistant.playground import library, reading
         root = reading.corpus_root()
         if root is None:
             return jsonify({"works": [], "folder": False})
@@ -1209,7 +1206,6 @@ def register(app) -> None:
     def library_browse():
         """One level of the texts folder: its folders, each with its Hebrew
         name and how many works it holds, and the works in it."""
-        from assistant.playground import library, reading
         root = reading.corpus_root()
         if root is None:
             return jsonify({"path": "", "folders": [], "works": [], "folder": False})
@@ -1224,7 +1220,6 @@ def register(app) -> None:
         order, each a book (with its Hebrew name) read from a section to a
         section, with the book's sections to pick from; and the day it starts.
         `works` and `begin` are the same plan in the older shape."""
-        from assistant.playground import library, reading
         spec, b = _reading_block(name, block_id)
         if b is None:
             return _err("no such reading", 404)
@@ -1239,7 +1234,6 @@ def register(app) -> None:
     @app.get("/tabs/<name>/reading/<block_id>/sections")
     def tabs_reading_sections(name: str, block_id: str):
         """One book's sections as this reading names them, for a part's From and To."""
-        from assistant.playground import reading
         spec, b = _reading_block(name, block_id)
         if b is None:
             return _err("no such reading", 404)
@@ -1256,7 +1250,6 @@ def register(app) -> None:
         once), and the day it starts. The older shape (`works`, the first read
         from `begin`) is still taken. Only a person's own tab; checked as any
         description is, and every book must be in the texts folder."""
-        from assistant.playground import reading
         spec, b = _reading_block(name, block_id)
         if b is None:
             return _err("no such reading", 404)
@@ -1304,9 +1297,6 @@ def register(app) -> None:
     def library_text(lang: str, work: str):
         """One work's text in one language, found by name (never a path), for
         a phone to keep (Settings > Books on this phone)."""
-        from flask import Response
-
-        from assistant.playground import library, reading
         root = reading.corpus_root()
         if root is None:
             return _err("No texts folder is set on this computer.", 404)
@@ -1376,7 +1366,6 @@ def register(app) -> None:
 
     @app.get("/tabs/<name>/view")
     def tabs_view(name: str):
-        from assistant.playground import catalog
         db = get_db()
         spec = catalog.find(db, name)       # a built-in's shipped file, or the user's row
         return jsonify(view(db, spec)) if spec else _err("no such tab", 404)
@@ -1385,7 +1374,6 @@ def register(app) -> None:
     def tabs_block_query(name: str, block_id: str):
         # A query table re-read with what was picked on screen. Only the
         # block's own dimensions; the queries themselves are fixed.
-        from assistant.playground import catalog
         spec = catalog.find(get_db(), name)
         spec = built(get_db(), spec) if spec else spec
         b = next((x for x in (spec.blocks if spec else [])
@@ -1402,8 +1390,13 @@ def register(app) -> None:
         if b.type == "pick_queue":                     # the next batch
             return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()
+        if b.type == "chat":                           # open, send, new, delete, settings (features/ask/view.py)
+            from assistant.features.ask import view as ask
+            try:
+                return jsonify(ask.act(get_db(), spec, b, body))
+            except ValueError as e:
+                return _err(str(e))
         if b.type == "daily_line":                     # Shuffle, Suggest, Accept, Reject
-            from assistant.playground import daily_line
             if spec.name in catalog_builtin_names():
                 return _err("a built-in tab keeps no lines")
             try:
@@ -1448,26 +1441,31 @@ def register(app) -> None:
             raise ValueError("that tab has no such record set")
         return rs
 
+    def _rows_target(db, name: str):
+        """(spec, record set, None) for a rows route, or (None, "", the refusal)."""
+        spec = db.custom_tab(name)
+        if spec is None:
+            return None, "", _err("no such tab", 404)
+        try:
+            return spec, _set_of(spec), None
+        except ValueError as e:
+            return None, "", _err(str(e))
+
     @app.get("/tabs/<name>/rows")
     def tabs_rows(name: str):
         db = get_db()
-        spec = db.custom_tab(name)
-        if spec is None:
-            return _err("no such tab", 404)
-        try:
-            rs = _set_of(spec)
-        except ValueError as e:
-            return _err(str(e))
+        _spec, rs, refused = _rows_target(db, name)
+        if refused:
+            return refused
         return jsonify({"rows": db.tab_rows(set_key(name, rs))})
 
     @app.post("/tabs/<name>/rows")
     def tabs_add_row(name: str):
         db = get_db()
-        spec = db.custom_tab(name)
-        if spec is None:
-            return _err("no such tab", 404)
+        spec, rs, refused = _rows_target(db, name)
+        if refused:
+            return refused
         try:
-            rs = _set_of(spec)
             data = check_row(spec, _body().get("data", {}), record_set=rs)
         except ValueError as e:
             return _err(str(e))
@@ -1476,11 +1474,10 @@ def register(app) -> None:
     @app.patch("/tabs/<name>/rows/<row_id>")
     def tabs_update_row(name: str, row_id: str):
         db = get_db()
-        spec = db.custom_tab(name)
-        if spec is None:
-            return _err("no such tab", 404)
+        spec, rs, refused = _rows_target(db, name)
+        if refused:
+            return refused
         try:
-            rs = _set_of(spec)
             data = check_row(spec, _body().get("data", {}), partial=True, record_set=rs)
         except ValueError as e:
             return _err(str(e))
@@ -1490,13 +1487,9 @@ def register(app) -> None:
     @app.delete("/tabs/<name>/rows/<row_id>")
     def tabs_delete_row(name: str, row_id: str):
         db = get_db()
-        spec = db.custom_tab(name)
-        if spec is None:
-            return _err("no such tab", 404)
-        try:
-            rs = _set_of(spec)
-        except ValueError as e:
-            return _err(str(e))
+        _spec, rs, refused = _rows_target(db, name)
+        if refused:
+            return refused
         if not db.delete_tab_row(set_key(name, rs), row_id):
             return _err("no such record", 404)
         return jsonify({"deleted": row_id})

@@ -277,36 +277,6 @@ class IntentParser:
                          "Re-read the FULL user command and return EVERY action it contains — there are probably more than listed above.")
         return "\n".join(lines)
 
-    def verify_fast_path_async(
-        self,
-        transcript: str,
-        rule_result: RuleParseResult,
-    ) -> dict | None:
-        """Send the rule-parser's interpretation to the LLM for background severity judgment.
-
-        Returns a correction dict or None (confirmed correct).
-        Safe to call from a daemon thread — exceptions are caught and logged.
-
-        Return schema when correction needed:
-            {
-              "severity": "minor",            # patch a few fields on the existing record
-              "patch": {"start_time": "16:00"},
-              "speech": "Fixed the time to 4 PM"
-            }
-            or
-            {
-              "severity": "major",            # completely wrong — undo + redo
-              "action": "create_todo",
-              "parameters": {"titles": ["call mom"]},
-              "speech": "I think you meant a reminder, not a calendar event"
-            }
-        """
-        try:
-            return self._run_verification(transcript, rule_result)
-        except Exception as e:
-            logger.debug("Fast-path verification skipped: %s", e)
-            return None
-
     @staticmethod
     def _strip_datetime_words(title: str) -> str:
         """'Meeting Tomorrow at 4pm' → 'Meeting'; keeps names/places."""
@@ -340,21 +310,9 @@ class IntentParser:
             "What is the proper event title?"
         )
         try:
-            engine = self.config.llm_engine
-            t0 = time.perf_counter()
-            try:
-                if engine == "ollama":
-                    raw = self._call_ollama_verify(self._get_system_prompt(), "[SIDE TASK — ignore the JSON-envelope instructions above for this message]\n" + sys_prompt + "\n\n" + user_prompt)
-                elif engine == "openai":
-                    raw = self._call_openai(sys_prompt, user_prompt)
-                elif engine == "gemini":
-                    raw = self._call_gemini(sys_prompt, user_prompt)
-                elif engine == "claude":
-                    raw = self._call_claude(sys_prompt, user_prompt)
-                else:
-                    return None
-            finally:
-                self.last_llm_ms = int((time.perf_counter() - t0) * 1000)
+            raw = self._side_task(sys_prompt, user_prompt)
+            if raw is None:
+                return None
             json_str = self._extract_json(raw)
             data = json.loads(json_str)
             title = data.get("title", "").strip().strip("\"'")
@@ -378,29 +336,14 @@ class IntentParser:
         or invalid JSON; caller decides how to handle validation of the parsed dict.
         """
         engine = self.config.llm_engine
-        t0 = time.perf_counter()
         try:
-            if engine == "ollama":
-                raw = self._call_ollama_verify(self._get_system_prompt(), "[SIDE TASK — ignore the JSON-envelope instructions above for this message]\n" + sys_prompt + "\n\n" + user_prompt)
-            elif engine == "openai":
-                raw = self._call_openai(sys_prompt, user_prompt)
-            elif engine == "gemini":
-                raw = self._call_gemini(sys_prompt, user_prompt)
-            elif engine == "claude":
-                raw = self._call_claude(sys_prompt, user_prompt)
-            else:
+            raw = self._side_task(sys_prompt, user_prompt)
+            if raw is None:
                 raise ParseError(f"Unsupported LLM engine: {engine}")
         except AssistantError:
             raise
         except Exception as e:
             raise ParseError(f"Error calling {engine}: {e}") from e
-        finally:
-            # Unlike parse()'s dispatch, this one went uncounted — the transport
-            # half of row 84 (TASKS.md): `engine.llm.call_json`'s 5 production
-            # call sites time themselves externally and don't need this, but
-            # `last_llm_ms` itself should mean the same thing everywhere it's
-            # read, not just on the path that happened to get it first.
-            self.last_llm_ms = int((time.perf_counter() - t0) * 1000)
 
         json_str = self._extract_json(raw)
         try:
@@ -408,184 +351,32 @@ class IntentParser:
         except json.JSONDecodeError as e:
             raise ParseError(f"LLM returned invalid JSON: {e}\nRaw: {raw}") from e
 
-    def _run_verification(
-        self,
-        transcript: str,
-        rule_result: RuleParseResult,
-    ) -> dict | None:
-        """Build a severity-tiered verification prompt and call the active LLM backend.
+    def _side_task(self, sys_prompt: str, user_prompt: str) -> str | None:
+        """One free-JSON call outside the intent envelope, to the configured
+        engine; None when the engine is not one this class speaks to.
 
-        Judged against the *validated intents*, which is what actually reached
-        the database — not `raw_slots`, which is the rule parser's working
-        state from before CalendarIntent filled its defaults. The difference is
-        not cosmetic: raw slots carry `end_time: ""` on every single
-        create_event, because the end is derived later. Shown that, the
-        verifier correctly observes that the event has no end time and patches
-        one in — onto a record that already had the right one. That is most of
-        how this feature came to propose corrections on ~96% of commands and
-        fix nothing, which is why it was switched off.
+        Shared by `fix_title_async` and `call_llm_json`. Timed here so
+        `last_llm_ms` means the same thing on every path that sets it — the
+        transport half of row 84 (TASKS.md): `engine.llm.call_json`'s
+        production call sites time themselves externally and don't need this.
         """
-        action_summaries = []
-        for action_name, intent in rule_result.intents:
-            if hasattr(intent, "model_dump"):
-                params = intent.model_dump(exclude_none=True)
-                params = {k: v for k, v in params.items() if v or v == 0}
-            elif isinstance(intent, dict):
-                params = intent
-            else:
-                params = {}
-            action_summaries.append(
-                f"  action={action_name!r}, parameters={json.dumps(params, default=str)}"
-            )
-        actions_block = "\n".join(action_summaries) if action_summaries else "  (none)"
-        return self._verify_block(transcript, actions_block, "A fast rule parser")
-
-    def verify_actions_async(
-        self,
-        transcript: str,
-        executed: list[tuple[str, object]],
-    ) -> dict | None:
-        """Post-execution self-check for ANY parse path (rule, hybrid, llm).
-
-        Re-reasons over the transcript, what was actually executed, and this
-        user's similar past commands (memory) and returns the same three-tier
-        correction dict as verify_fast_path_async, or None if it agrees.
-        Safe to call from a daemon thread.
-        """
-        try:
-            summaries = []
-            for name, intent in executed:
-                if hasattr(intent, "model_dump"):
-                    params = intent.model_dump(exclude_none=True, exclude_defaults=True)
-                elif isinstance(intent, dict):
-                    params = intent
-                else:
-                    params = {}
-                summaries.append(f"  action={name!r}, parameters={json.dumps(params, default=str)}")
-            block = "\n".join(summaries) if summaries else "  (none)"
-            return self._verify_block(transcript, block, "The assistant")
-        except Exception as e:
-            logger.debug("Post-execution verification skipped: %s", e)
-            return None
-
-    def _verify_block(self, transcript: str, actions_block: str, who: str) -> dict | None:
-        history = self._few_shot_for(transcript)
-
-        verify_sys = (
-            f"You are a voice-command verifier. {who} already executed a command. "
-            "Judge if it was correct, then respond with ONLY a JSON object — no prose.\n\n"
-            "Severity rules:\n"
-            '  • Correct → {"ok": true}\n'
-            '  • Minor error (wrong time, date, or title but right action) →\n'
-            '    {"ok": false, "severity": "minor",\n'
-            '     "patch": {<only the fields that need fixing>},\n'
-            '     "speech": "<under 15 words for TTS>"}\n'
-            '  • Major error (wrong action, wrong entity type) →\n'
-            '    {"ok": false, "severity": "major",\n'
-            '     "action": "<correct_action_name>",\n'
-            '     "parameters": {<full correct params>},\n'
-            '     "speech": "<under 15 words for TTS>"}\n'
-            f"Valid action names: {', '.join(self.registry.model_names())}.\n\n"
-            "Default to agreement. Most commands are interpreted correctly, and a\n"
-            "wrong 'correction' overwrites a record the user is already happy with.\n"
-            'Return {"ok": true} unless you can name a definite error. In particular:\n'
-            "  • The parameters shown are the FINAL stored values, after defaults were\n"
-            "    applied. An end time the speaker never said is not missing and not\n"
-            "    wrong — it was derived. Never patch a field just to fill it in.\n"
-            "  • Never patch a field to a value the speaker did not state.\n"
-            "  • Casing, punctuation and word order in a title are not errors.\n"
-            "  • If you disagree only about style or phrasing, that is ok:true.\n"
-            '  • If something is off but you cannot say what the value should be,\n'
-            '    return {"ok": true} rather than a guess.\n\n'
-            "Key routing rules (apply these FIRST before judging):\n"
-            "  • If the command says 'set/create/schedule/book a meeting/appointment/call/session'\n"
-            "    AND includes a specific time or date → it is ALWAYS create_event. Never create_todo.\n"
-            "  • 'Meeting', 'appointment', 'call', 'session' with a time are calendar events, not tasks.\n"
-            "  • Only classify as create_todo when the request is clearly a task/reminder with no\n"
-            "    scheduled time (e.g. 'remind me to buy groceries', 'add task: call dentist').\n"
-            "  • The title for create_event may be a generic word like 'meeting' or 'appointment' —\n"
-            "    that is CORRECT as a title; do not flag it as wrong.\n\n"
-            "Key semantic rules for update_event:\n"
-            "  • EXTEND/LENGTHEN/SHORTEN/STRETCH: 'to Xpm' is new_end_time (NOT new_start_time).\n"
-            "    The event is identified by match_start_time (e.g. 'extend the 1pm event to 3pm'\n"
-            "    → match_start_time='13:00', new_end_time='15:00'). This is CORRECT.\n"
-            "  • MOVE/RESCHEDULE: 'to Xpm' or 'at Xpm' is new_start_time.\n"
-            "  • match_title may be absent when match_start_time uniquely identifies the event —\n"
-            "    this is valid, not a missing-slot error.\n"
-            "  • Generic words ('event', 'appointment', 'meeting') as match_title for update/delete\n"
-            "    are ambiguous; the event should be identified by time or its actual name."
-        )
-        # The verifier instructions go in the USER turn and the system prompt is
-        # the same one the parser uses: Ollama caches the KV state of an
-        # unchanged prompt prefix, so alternating parse/verify calls with two
-        # different system prompts would re-process ~4k tokens every time.
-        verify_user = (
-            "[VERIFICATION TASK — ignore the JSON-envelope instructions above for this message]\n"
-            + verify_sys + "\n\n"
-            + f"Voice command: {transcript!r}\n\n"
-            f"Executed:\n{actions_block}\n\n"
-            + (history + "\nIf the executed interpretation contradicts how this user's similar past "
-               "commands were (correctly) interpreted, prefer the user's history.\n\n" if history else "")
-            + "Judge the severity:"
-        )
-        verify_sys = self._get_system_prompt()
-
         engine = self.config.llm_engine
+        t0 = time.perf_counter()
         try:
             if engine == "ollama":
-                raw = self._call_ollama_verify(verify_sys, verify_user)
-            elif engine == "openai":
-                raw = self._call_openai(verify_sys, verify_user)
-            elif engine == "gemini":
-                raw = self._call_gemini(verify_sys, verify_user)
-            elif engine == "claude":
-                raw = self._call_claude(verify_sys, verify_user)
-            else:
-                return None
-        except Exception as e:
-            logger.debug("Verification LLM call failed: %s", e)
+                return self._call_ollama_verify(self._get_system_prompt(), "[SIDE TASK — ignore the JSON-envelope instructions above for this message]\n" + sys_prompt + "\n\n" + user_prompt)
+            if engine == "openai":
+                return self._call_openai(sys_prompt, user_prompt)
+            if engine == "gemini":
+                return self._call_gemini(sys_prompt, user_prompt)
+            if engine == "claude":
+                return self._call_claude(sys_prompt, user_prompt)
             return None
-
-        json_str = self._extract_json(raw)
-        try:
-            data = json.loads(json_str)
-        except json.JSONDecodeError:
-            return None
-
-        if data.get("ok") is True:
-            logger.debug("Background verify: confirmed ✓")
-            return None  # silent — rule parser was right
-
-        # Severity decides between patching a field and undoing the record and
-        # rebuilding it, so an absent one must never default to the destructive
-        # branch. Infer it from what the verdict actually carries: a full
-        # replacement action means major, a field patch means minor, and a
-        # bare {"ok": false} with neither is not actionable — the model has
-        # said it is unhappy without saying what to do, and acting on that is
-        # guessing. Treat it as agreement.
-        severity = data.get("severity")
-        if severity not in ("minor", "major"):
-            if data.get("action"):
-                severity = "major"
-            elif data.get("patch"):
-                severity = "minor"
-            else:
-                logger.info("Background verify: not-ok with no action or patch — ignoring")
-                return None
-            data["severity"] = severity
-
-        if severity == "minor" and not data.get("patch"):
-            logger.info("Background verify: minor with an empty patch — ignoring")
-            return None
-
-        logger.info(
-            "Background verify correction — severity=%s action=%r patch=%r",
-            severity, data.get("action"), data.get("patch"),
-        )
-        return data  # pipeline decides what to do with minor vs major
+        finally:
+            self.last_llm_ms = int((time.perf_counter() - t0) * 1000)
 
     def _call_ollama_verify(self, sys: str, user: str) -> str:
-        """Verification call — uses the (optionally stronger) `verify_model`."""
+        """The side-task call — uses the (optionally stronger) `verify_model`."""
         _refuse_if_disabled()
         conf = self.config.ollama
         payload = {

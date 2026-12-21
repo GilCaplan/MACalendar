@@ -38,8 +38,9 @@ from PyQt6.QtWidgets import (
 
 from assistant.host.servers_panel import Api, http_api
 
-NO_GPU = ("No graphics processor that Ollama can use was found, so models run on "
-          "the processor. (A card that dropped off is not listed until it is back.)")
+NO_GPU = ("No graphics card is answering. Models never run on the processor, so what "
+          "needs one waits until a card is back; simple commands still work. "
+          "(A card that dropped off is not listed until the computer restarts.)")
 KIND = {"nvidia": "NVIDIA", "amd": "AMD", "intel": "Intel", "apple": "Apple", "cpu": "Processor"}
 
 
@@ -58,6 +59,10 @@ def stats_line(d: dict) -> str:
         bits.append(f"{d['power_w']} W")
     if d.get("util") is not None:
         bits.append(f"{d['util']}% busy")
+    if d.get("reserve_mib"):
+        bits.append(f"{gb(d['reserve_mib'])} always kept free")
+    if d.get("game"):
+        bits.append(f"game: {d['game']}")
     return " · ".join(bits)
 
 
@@ -73,7 +78,7 @@ def badge(d: dict) -> str:
 
 class DeviceTile(QFrame):
     """One device's mini dashboard. A GPU's tile has a 'Use' switch; the
-    processor's has none — it is always there to fall back on."""
+    processor's has none: only the app's small parts use it, never a model."""
 
     def __init__(self, d: dict, on_toggle=None, parent=None):
         super().__init__(parent)
@@ -139,14 +144,15 @@ class GpuPanel(QWidget):
         self.mode = QComboBox()
         self.mode.setObjectName("gpu_mode")
         self.mode.setToolTip(
-            "Ollama decides: as before, the app touches nothing.\n"
-            "Keep models off the GPUs: everything runs on the processor, leaving "
-            "the GPUs free for other work.\n"
-            "Automatic: each model goes to the device already holding it, else the "
-            "graphics card with the most room, else split across the cards, else an "
-            "integrated GPU, else the processor.\n"
-            "I choose per model: pick a device for each below. One without room "
-            "for the model is greyed out.")
+            "Automatic: a model stays where it is loaded; else it goes to one card "
+            "with room for all of it, its context counted; else it is split over "
+            "the cards; else models not in use are let go, the command model last. "
+            "With no room it waits: nothing runs on the processor.\n"
+            "I choose per model: pick a card, or a split over all of them, for each "
+            "below. One without room for the model is greyed out. If your choice "
+            "doesn't fit at the moment, the automatic order is used and says so.\n"
+            "The app's own small parts (speech, photos, word-for-word translation) "
+            "go to the card your screen is on, else the processor.")
         self.mode.currentIndexChanged.connect(lambda _i: self._mode_picked())
         row.addWidget(self.mode, 1)
         self.refresh_btn = QPushButton("Refresh")
@@ -224,8 +230,8 @@ class GpuPanel(QWidget):
 
     def _where(self, where: str) -> str:
         names = {c["id"]: c["name"] for c in self.state.get("cards", [])}
-        return {"ollama": "Ollama decides", "cpu": "the processor",
-                "all": "all cards"}.get(where) or names.get(where, where)
+        return {"ollama": "as Ollama decides", "cpu": "the processor", "none": "nowhere: it would wait",
+                "all": "split over the cards", "loaded": "yes"}.get(where) or names.get(where, where)
 
     def _choices(self, got: dict, m: dict) -> QComboBox:
         """The model's device list; one it will not fit on cannot be picked."""
@@ -234,8 +240,9 @@ class GpuPanel(QWidget):
         for c in got.get("cards", []):
             pick.addItem(c["name"], c["id"])
         if got.get("split"):
-            pick.addItem("All cards (split)", "all")
-        pick.addItem("Processor", "cpu")
+            pick.addItem("Split over all cards", "all")
+        if m.get("app"):
+            pick.addItem("Processor", "cpu")
         cannot = m.get("cannot") or {}
         model = pick.model()
         for i in range(pick.count()):
@@ -255,7 +262,8 @@ class GpuPanel(QWidget):
         for r, m in enumerate(models):
             self.table.setItem(r, 0, QTableWidgetItem(m.get("label") or m["name"]))
             size = QTableWidgetItem(gb(m.get("size_mib")))
-            size.setToolTip(f"needs about {gb(m.get('need_mib'))} with its working memory")
+            size.setToolTip(f"needs about {gb(m.get('need_mib'))} on the cards"
+                            + (f", with a context of {m['context']} tokens" if m.get("context") else ""))
             self.table.setItem(r, 1, size)
             pick = self._choices(got, m)
             pick.setEnabled(manual)

@@ -372,12 +372,22 @@ ADD_ACTIONS = ("rows.add", *ADD_INPUTS)
 FIELD_TYPES = ("text", "number", "date", "bool", "choice")
 #: Built-in tabs' names: a custom tab may not take one.
 RESERVED = frozenset({"calendar", "tasks", "coursework", "workout", "timer", "teach", "account",
-                      "jude", "flashcards", "ranker", "settings", "plans"})
+                      "jude", "flashcards", "ranker", "settings", "plans", "ask"})
 
 
 def _line(v, limit: int) -> str:
     """One line of plain text: no control characters, trimmed, capped."""
     return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(v or "")).split())[:limit]
+
+
+def _lined(name: str, limit: int):
+    """A field validator: the field as `_line(v, limit)`."""
+    return field_validator(name)(lambda cls, v: _line(v, limit))
+
+
+def _clamped(name: str, lo: int, hi: int):
+    """A field validator: the field as an int held to lo..hi."""
+    return field_validator(name)(lambda cls, v: max(lo, min(int(v), hi)))
 
 
 class TabField(BaseModel):
@@ -394,10 +404,7 @@ class TabField(BaseModel):
             raise ValueError("a field key is lower-case letters, digits and _, starting with a letter")
         return v
 
-    @field_validator("label")
-    @classmethod
-    def _label(cls, v):
-        return _line(v, 60)
+    _label = _lined("label", 60)
 
     @field_validator("type")
     @classmethod
@@ -427,10 +434,7 @@ class _Block(BaseModel):
     #: which of the tab's record sets a block reads and writes ("" = `fields`)
     set: str = ""
 
-    @field_validator("id")
-    @classmethod
-    def _id(cls, v):
-        return _line(v, 40)
+    _id = _lined("id", 40)
 
     def check(self, types: dict[str, str]) -> None:
         """Raise ValueError when this block names a field the tab lacks, or one
@@ -463,10 +467,7 @@ class Heading(_Block):
     #: drawn smaller, and it does not end the fold it sits in
     sub: bool = False
 
-    @field_validator("text")
-    @classmethod
-    def _t(cls, v):
-        return _line(v, 120)
+    _t = _lined("text", 120)
 
 
 class Text(_Block):
@@ -486,10 +487,7 @@ class TickSize(_Block):
     type: Literal["tick_size"]
     label: str = "Task circle size"
 
-    @field_validator("label")
-    @classmethod
-    def _l(cls, v):
-        return _line(v, 60)
+    _l = _lined("label", 60)
 
 
 class ListBlock(_Block):
@@ -527,15 +525,9 @@ class ListBlock(_Block):
             raise ValueError("a list row may offer rows.update, rows.delete or todo.toggle")
         return v
 
-    @field_validator("limit")
-    @classmethod
-    def _l(cls, v):
-        return max(1, min(int(v), 500))
+    _l = _clamped("limit", 1, 500)
 
-    @field_validator("top")
-    @classmethod
-    def _t(cls, v):
-        return max(0, min(int(v), 500))
+    _t = _clamped("top", 0, 500)
 
 
 class Form(_Block):
@@ -610,10 +602,7 @@ class PhotoSearch(_Block):
     type: Literal["photo_search"]
     k: int = 10
 
-    @field_validator("k")
-    @classmethod
-    def _k(cls, v):
-        return max(1, min(int(v), 200))
+    _k = _clamped("k", 1, 200)
 
 
 class WhoIsThis(_Block):
@@ -624,10 +613,7 @@ class WhoIsThis(_Block):
     type: Literal["who_is_this"]
     n: int = 0
 
-    @field_validator("n")
-    @classmethod
-    def _n(cls, v):
-        return max(0, min(int(v), 50))
+    _n = _clamped("n", 0, 50)
 
 
 class FaceSearch(_Block):
@@ -637,10 +623,7 @@ class FaceSearch(_Block):
     type: Literal["face_search"]
     k: int = 10
 
-    @field_validator("k")
-    @classmethod
-    def _k(cls, v):
-        return max(1, min(int(v), 50))
+    _k = _clamped("k", 1, 50)
 
 
 class Button(_Block):
@@ -649,10 +632,7 @@ class Button(_Block):
     action: str
     values: dict[str, str | int | float | bool] = {}
 
-    @field_validator("label")
-    @classmethod
-    def _l(cls, v):
-        return _line(v, 40)
+    _l = _lined("label", 40)
 
     @field_validator("action")
     @classmethod
@@ -688,10 +668,7 @@ class Stat(_Block):
     def check(self, types):
         _period_check(self, types)
 
-    @field_validator("label")
-    @classmethod
-    def _l(cls, v):
-        return _line(v, 60)
+    _l = _lined("label", 60)
 
     @field_validator("source")
     @classmethod
@@ -777,15 +754,9 @@ class TextPair(_Block):
                 raise ValueError("start is a date, YYYY-MM-DD") from None
         return v
 
-    @field_validator("per_day")
-    @classmethod
-    def _per(cls, v):
-        return max(1, min(int(v), 50))
+    _per = _clamped("per_day", 1, 50)
 
-    @field_validator("turnover")
-    @classmethod
-    def _turn(cls, v):
-        return max(0, min(int(v), 23))
+    _turn = _clamped("turnover", 0, 23)
 
     @field_validator("work")
     @classmethod
@@ -834,20 +805,11 @@ class DayMarks(_Block):
     #: section to read and mark, and a day marked after it was due shows as late
     reads: str = ""
 
-    @field_validator("days")
-    @classmethod
-    def _d(cls, v):
-        return max(7, min(int(v), 371))
+    _d = _clamped("days", 7, 371)
 
-    @field_validator("label")
-    @classmethod
-    def _l(cls, v):
-        return _line(v, 60)
+    _l = _lined("label", 60)
 
-    @field_validator("info")
-    @classmethod
-    def _i(cls, v):
-        return _line(v, 400)
+    _i = _lined("info", 400)
 
     def check(self, types):
         _needs(types, self.field, ("date",), "day_marks")
@@ -985,10 +947,7 @@ class Cards(_Block):
             raise ValueError(f"cards read one of: {', '.join(SOURCE_KEYS)}")
         return v
 
-    @field_validator("limit")
-    @classmethod
-    def _l(cls, v):
-        return max(1, min(int(v), 200))
+    _l = _clamped("limit", 1, 200)
 
     @model_validator(mode="after")
     def _fits_source(self):
@@ -1041,10 +1000,7 @@ class Apply(_Block):
             raise ValueError(f"apply reads one of: {', '.join(APPLY_SOURCES)}")
         return v
 
-    @field_validator("label")
-    @classmethod
-    def _l(cls, v):
-        return _line(v, 60)
+    _l = _lined("label", 60)
 
 
 class ListEditor(_Block):
@@ -1119,15 +1075,9 @@ class PickQueue(_Block):
             raise ValueError(f"a pick queue reads one of: {', '.join(QUEUES)}")
         return v
 
-    @field_validator("prompt")
-    @classmethod
-    def _p(cls, v):
-        return _line(v, 120)
+    _p = _lined("prompt", 120)
 
-    @field_validator("size")
-    @classmethod
-    def _n(cls, v):
-        return max(1, min(int(v), 100))
+    _n = _clamped("size", 1, 100)
 
 
 #: how much a daily line may tell the model about its lines (the tab's own brief)
@@ -1151,29 +1101,19 @@ class DailyLine(_Block):
     #: the hour a new day's line arrives (0 = midnight)
     turnover: int = 0
 
-    @field_validator("hint")
-    @classmethod
-    def _h(cls, v):
-        return _line(v, 80)
+    _h = _lined("hint", 80)
 
     @field_validator("about")
     @classmethod
     def _a(cls, v):
         return _line(v, ABOUT_MAX)
 
-    @field_validator("turnover")
-    @classmethod
-    def _t(cls, v):
-        return max(0, min(int(v), 23))
+    _t = _clamped("turnover", 0, 23)
 
     def check(self, types: dict[str, str]) -> None:
         _needs(types, self.text, ("text",), "a daily line's text")
         if self.group:
             _needs(types, self.group, ("choice",), "a daily line's group")
-
-
-#: what a computed column may do with two numbers (never an expression)
-COMPUTE_OPS = ("minus", "plus", "percent")
 
 
 class Computed(BaseModel):
@@ -1235,15 +1175,9 @@ class TimeChart(_Block):
     style: Literal["bars", "lines"] = "bars"
     label: str = ""
 
-    @field_validator("months")
-    @classmethod
-    def _m(cls, v):
-        return max(2, min(int(v), 60))
+    _m = _clamped("months", 2, 60)
 
-    @field_validator("label")
-    @classmethod
-    def _l(cls, v):
-        return _line(v, 60)
+    _l = _lined("label", 60)
 
     def check(self, types):
         _needs(types, self.period_field, ("date", "text"), "a time chart's period_field")
@@ -1273,20 +1207,11 @@ class Flags(_Block):
     top: int = 3
     label: str = ""
 
-    @field_validator("months")
-    @classmethod
-    def _m(cls, v):
-        return max(6, min(int(v), 36))
+    _m = _clamped("months", 6, 36)
 
-    @field_validator("top")
-    @classmethod
-    def _t(cls, v):
-        return max(1, min(int(v), 10))
+    _t = _clamped("top", 1, 10)
 
-    @field_validator("label")
-    @classmethod
-    def _l(cls, v):
-        return _line(v, 60)
+    _l = _lined("label", 60)
 
 
 class SessionTotals(_Block):
@@ -1300,10 +1225,23 @@ class SessionTotals(_Block):
     export: bool = True
     label: str = ""
 
-    @field_validator("label")
+    _l = _lined("label", 60)
+
+
+class Chat(_Block):
+    """A conversation with the model about the person's own data (the Ask
+    tab, T25): the turns, each answer's tool calls folded under it, a
+    proposed change as a button that sends it to the engine like typed text,
+    a box to ask, the conversation list, and the tab's settings. `source`
+    names the backend from a whitelist (`assistant/features/ask/view.py`)."""
+    type: Literal["chat"]
+    source: Literal["ask"] = "ask"
+    prompt: str = ""
+
+    @field_validator("prompt")
     @classmethod
-    def _l(cls, v):
-        return _line(v, 60)
+    def _p(cls, v):
+        return _line(v, 120)
 
 
 #: the periods a session_totals block picks between: key -> (label, days back; 0 = all time)
@@ -1312,13 +1250,13 @@ TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Mon
 
 Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | PhotoSources | FaceSearch | PhotoSearch | WhoIsThis | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
-                  | SessionTotals | TickSize | DailyLine,
+                  | SessionTotals | TickSize | DailyLine | Chat,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Create, Segments, PhotoSources, FaceSearch, PhotoSearch, WhoIsThis, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
-                              SessionTotals, TickSize, DailyLine))
+                              SessionTotals, TickSize, DailyLine, Chat))
 
 
 class TabSettings(BaseModel):

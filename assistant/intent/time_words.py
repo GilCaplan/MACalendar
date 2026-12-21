@@ -55,8 +55,6 @@ class TimeWord:
     yours: bool = False    # added by the person, not shipped
 
 
-_SUN = ("sunrise", "sunset", "candle lighting", "nightfall")
-
 BUILT_IN = (
     TimeWord("now", NOW_RE, "now"),
     TimeWord("midnight", re.compile(r"\bmidnight\b", re.I), "00:00"),

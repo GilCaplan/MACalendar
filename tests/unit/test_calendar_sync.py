@@ -205,6 +205,7 @@ def test_the_loop_starts_with_the_brain(monkeypatch):
     monkeypatch.setattr("assistant.photos.autorun.start_background", lambda *a, **k: False)
     monkeypatch.setattr("assistant.sync.replica.start_background", lambda *a, **k: False)
     monkeypatch.setattr("assistant.features.registry.start_background", lambda: None)
+    monkeypatch.setattr("assistant.gpu.keeper.start", lambda: None)
     before = {t.name for t in threading.enumerate()}
     server.create_app()
     assert started == [1]

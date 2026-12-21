@@ -136,6 +136,11 @@ enum FeatureRegistry {
                 note: "Needs Jude on \(Hub.the); the tab says how.",
                 needsMac: true, perDevice: true,
                 make: { AnyView(JudeView()) }),
+        // A conversation about your own data (T25), drawn from its shipped
+        // description; the hub's model answers, so it needs the Mac.
+        Feature(name: "ask", label: "Ask", icon: "bubble.left.and.text.bubble.right",
+                order: 65, needsMac: true,
+                make: { AnyView(PlaygroundTabView(name: "ask")) }),
         // The admin's dashboard, or a person's own account page (DEVQA Q65).
         // A Settings switch like the others; hiding it hides no control —
         // Settings › Account reaches the same pages, sign-out included.

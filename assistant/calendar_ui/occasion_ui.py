@@ -47,8 +47,6 @@ SOURCE_LABELS = {"jewish": "Jewish calendar", "national": "national holidays",
                  "christian": "Christian holidays", "islamic": "Islamic holidays"}
 HEBREW_MONTHS = ["Nisan", "Iyar", "Sivan", "Tammuz", "Av", "Elul", "Tishrei", "Cheshvan",
                  "Kislev", "Tevet", "Shevat", "Adar", "Adar II"]
-GREG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
-               "September", "October", "November", "December"]
 
 
 def banners_between(start: datetime.date, end: datetime.date) -> dict:

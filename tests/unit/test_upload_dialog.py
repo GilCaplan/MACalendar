@@ -84,3 +84,39 @@ def test_copy_format_puts_the_whole_format_on_the_clipboard(dialog, qapp):
     QTest.mouseClick(d.copy_button, Qt.MouseButton.LeftButton)
     assert qapp.clipboard().text() == FORMAT_PATH.read_text(encoding="utf-8")
     assert "copied" in d.result.text()
+
+
+def _wait_for(cond, ms=3000):
+    waited = 0
+    while not cond() and waited < ms:
+        QTest.qWait(20)
+        waited += 20
+
+
+def test_draft_with_ai_fills_the_box_and_uploads_nothing(qapp):
+    sent, asked = [], []
+    answer = {"json": '{"version": 1, "todos": [{"title": "Call the bank"}]}', "count": 1,
+              "problems": [], "warnings": ["To-do 1: its title is not in your text — check it"]}
+
+    def fake_draft(words, port, headers):
+        asked.append((words, port))
+        return 200, answer
+    d = upload_dialog.UploadDialog(port=8123, post=lambda *a: sent.append(a) or (200, {}),
+                                   draft=fake_draft)
+    d.show()
+    QTest.mouseClick(d.draft_button, Qt.MouseButton.LeftButton)
+    assert "first" in d.result.text() and asked == []
+    QTest.keyClicks(d.ask, "call the bank")
+    QTest.mouseClick(d.draft_button, Qt.MouseButton.LeftButton)
+    _wait_for(lambda: d.draft_button.isEnabled() and asked)
+    assert asked == [("call the bank", 8123)] and sent == []
+    assert "Call the bank" in d.text.toPlainText()
+    assert "Drafted 1 item." in d.result.text() and "check it" in d.result.text()
+    d.close()
+    d.deleteLater()
+
+
+def test_a_failed_draft_leaves_the_box_alone():
+    assert upload_dialog.summarise_draft(503, {"error": "the model is not answering"}) == \
+        "No draft: the model is not answering"
+    assert "nothing to add" in upload_dialog.summarise_draft(200, {"count": 0})

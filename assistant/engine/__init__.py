@@ -53,7 +53,6 @@ from assistant.engine import llm as _llm
 from assistant.engine import segmentation as _segment
 from assistant.engine.component import Component, Stage
 from assistant.engine.decompose_validate import stage as _decompose_validate
-from assistant.engine.decompose_validate import stage as _dv_objects
 from assistant.engine.fastrule import fast_track as _fast_track
 from assistant.engine.fastrule import stage as _fastrule
 from assistant.engine.ingest import repair as _transcript
@@ -421,7 +420,7 @@ class Engine(Component):
             else:
                 fast = cfg.engine.fast_track and _fast_track.fast_propose(state, cfg)
             if fast:
-                _dv_objects.run_objects(state, cfg)
+                _decompose_validate.run_objects(state, cfg)
                 # THE FAST TRACK HAS NO X2 OR X3, and the panel should say so
                 # rather than showing a gap. The rules read the whole command
                 # and produced objects in one move — that IS the fast track —
@@ -469,6 +468,10 @@ class Engine(Component):
                     from assistant.exceptions import OllamaUnavailableError
                     raise OllamaUnavailableError(
                         f"Ollama offline at {cfg.ollama.base_url}")
+                no_card = _reach.unavailable(cfg)
+                if no_card:
+                    from assistant.exceptions import GpuUnavailableError
+                    raise GpuUnavailableError(f"No graphics card can take the model now: {no_card}")
                 self.parse(state, cfg)
                 # The confirm gate (Q9), the same shape as the needs_edit
                 # gate: parse finished and validated, nothing written, the
@@ -721,6 +724,16 @@ def _commit_ready(state: EngineState, cfg) -> None:
         it.slots["committed_early"] = True
 
 
+def _report_not_found(state: EngineState, item, pretty: str, message: str) -> None:
+    """A target that could not be found: said, recorded as a failed action, traced."""
+    from assistant.trace import EXECUTE
+    state.messages.append(message)
+    state.executed.append(ExecutedAction(
+        item_id=item.id, action=item.action, message=message, ok=False))
+    if state.trace:
+        state.trace.step(EXECUTE, pretty, message, ok=False)
+
+
 def _commit(state: EngineState, cfg) -> None:
     """Write the objects, then LABEL them — one step (Gil, 2026-09-08).
 
@@ -799,11 +812,7 @@ def _commit(state: EngineState, cfg) -> None:
                 if replacement is None and len(state.items) == 1 and not state.messages:
                     replacement = _recheck_not_found(state, cfg, item)
                 if replacement is None:
-                    state.messages.append(nf.message)
-                    state.executed.append(ExecutedAction(
-                        item_id=item.id, action=item.action, message=nf.message, ok=False))
-                    if state.trace:
-                        state.trace.step(EXECUTE, pretty, nf.message, ok=False)
+                    _report_not_found(state, item, pretty, nf.message)
                     continue
                 item.action, item.intent = replacement
                 action_cls = registry.get(item.action)
@@ -816,11 +825,7 @@ def _commit(state: EngineState, cfg) -> None:
                 except TargetNotFound:
                     # The second reading found nothing either: the FIRST
                     # not-found is the honest answer, not an "Error: …".
-                    state.messages.append(nf.message)
-                    state.executed.append(ExecutedAction(
-                        item_id=item.id, action=item.action, message=nf.message, ok=False))
-                    if state.trace:
-                        state.trace.step(EXECUTE, pretty, nf.message, ok=False)
+                    _report_not_found(state, item, pretty, nf.message)
                     continue
             record = None
             if ctx.last_event_id != ev_before and ctx.last_event_id is not None:
@@ -1509,7 +1514,9 @@ def _parse_error_response(state: EngineState, cfg, e: AssistantError) -> dict:
     state.parse_path = "error"
     msg = str(e)
     pending_id = None
-    retryable = any(w in msg.lower() for w in ("offline", "timed out", "timeout", "connection"))
+    from assistant.exceptions import GpuUnavailableError
+    no_card = isinstance(e, GpuUnavailableError)
+    retryable = no_card or any(w in msg.lower() for w in ("offline", "timed out", "timeout", "connection"))
     if retryable:
         try:
             from assistant.intent.memory import get_memory
@@ -1519,7 +1526,9 @@ def _parse_error_response(state: EngineState, cfg, e: AssistantError) -> dict:
                                                   stream=state.stream)
         except Exception as pe:
             logger.warning("Could not queue command: %s", pe)
-    if "offline" in msg.lower():
+    if no_card:
+        msg = f"{msg}. I saved this command and will run it when there is room, unless you remove it."
+    elif "offline" in msg.lower():
         msg = ("The AI model on your Mac (Ollama) is offline. I saved this command and "
                "will run it automatically when the model is back — or tap Retry.")
     elif retryable:

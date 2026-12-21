@@ -156,7 +156,7 @@ the code — if you are looking for any of those, you want `assistant/engine/`.
 | Review / edit / confirm gates the engine can ask for | `_await_review`, `_await_transcript_edit`, `_await_create_confirm` |
 | Status → `CalendarWindow` | `Pipeline._set_status` |
 | Opens the Mac's streaming trace-bus run | `Pipeline._trace_begin` |
-| Writes `DOCUMENTATION/SCENARIO_BUG.md` / `NLU_TRACKING.md` | `_append_scenario_bug`, `_append_nlu_log` |
+| Writes `DOCUMENTATION/NLU_TRACKING.md` (for the engine) | `_append_nlu_log` |
 
 **Status values** (`pipeline.py`): `STATUS_IDLE`, `STATUS_LISTENING`,
 `STATUS_PROCESSING`, `STATUS_DONE`, `STATUS_ERROR`, `STATUS_REVIEW`,
@@ -266,7 +266,7 @@ Returns a tag only when the palette has it, and nothing when unsure.
 | The class | `IntentParser` |
 | Full LLM parse from scratch | `IntentParser.parse` |
 | Partial handoff (fills gaps from the rules' analysis) | `IntentParser.parse_with_context` |
-| Background judge thread | `IntentParser.verify_fast_path_async` |
+| Placeholder-title naming (background, behind a fast commit) | `IntentParser.fix_title_async` |
 
 ## Context Memory — `assistant/intent/context.py`
 

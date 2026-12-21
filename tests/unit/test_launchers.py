@@ -55,7 +55,8 @@ def test_someone_elses_program_on_the_port_is_not_ours():
 
 
 def test_tailscale_is_looked_for_where_homebrew_puts_it():
-    assert "/opt/homebrew/bin/tailscale" in api._TAILSCALE_CANDIDATES
+    from assistant.pairing.addresses import _TAILSCALE_CANDIDATES
+    assert "/opt/homebrew/bin/tailscale" in _TAILSCALE_CANDIDATES
 
 
 def test_jude_is_runnable_as_a_module():

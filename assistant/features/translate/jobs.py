@@ -31,6 +31,7 @@ import threading
 import time
 import uuid
 
+from assistant.exceptions import GpuUnavailableError
 from assistant.features.translate import languages, markup
 from assistant.features.translate.style import Style
 
@@ -40,7 +41,6 @@ LEGACY = {"doc": "docx", "odt": "docx", "rtf": "docx", "odp": "pptx", "ods": "xl
           "xls": "xlsx", "ppt": "pptx"}
 EXT = {"docx": "docx", "pptx": "pptx", "xlsx": "xlsx", "pdf": "pdf", "txt": "txt"}
 OUT_FORMATS = ("same", "pdf", "docx", "txt", "png", "jpg")
-STATUSES = ("draft", "queued", "running", "done", "failed")
 JOB_ID = re.compile(r"^[0-9a-f]{12}$")
 KEEP_TEXTS = 20
 MAX_ATTEMPTS = 3        # a file that crashes the process is not retried for ever
@@ -612,6 +612,11 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
                      done=res.unique, total=res.unique, attempts=0)
     except _Deleted:
         return
+    except GpuUnavailableError as e:
+        # no card has room: not the job's fault, so it costs it no attempt
+        store.update(jid, status="queued", error="", attempts=0,
+                     notes=[f"{e}. It starts by itself when there is room; delete it to stop waiting"])
+        time.sleep(RESUME_WAIT)
     except (JobError, TranslateError) as e:
         store.update(jid, status="failed", error=str(e), attempts=0)
     except _unreachable() as e:

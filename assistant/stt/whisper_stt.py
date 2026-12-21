@@ -6,7 +6,7 @@ import numpy as np
 
 from assistant.config import WhisperConfig
 from assistant.exceptions import WhisperError
-from assistant.stt.base import STTProvider
+from assistant.stt.base import STTProvider, vocab_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ class WhisperSTT(STTProvider):
 
         self._language = config.language
         self._beam_size = config.beam_size
-        # Settings ▸ GPU decides the device (its own setting in "Ollama decides").
+        # Settings ▸ GPU decides the device (its own setting in a test run).
         from assistant.gpu import placement
         device, index, _why = placement.device_for("app:whisper", config.device)
         self.where = (device, index)
@@ -60,13 +60,7 @@ class WhisperSTT(STTProvider):
                 raise WhisperError(f"Failed to load Whisper model '{config.model_size}': {e}") from e
 
     def transcribe(self, audio: np.ndarray) -> str:
-        # Personal vocabulary → Whisper prompt bias (names, non-English words).
-        initial_prompt = None
-        try:
-            from assistant.stt.vocab import get_vocab
-            initial_prompt = get_vocab().whisper_prompt()
-        except Exception:  # vocab must never break transcription
-            initial_prompt = None
+        initial_prompt = vocab_prompt()
         try:
             segments, _ = self._model.transcribe(
                 audio,

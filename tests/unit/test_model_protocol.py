@@ -318,6 +318,10 @@ def test_every_board_declares_itself_background():
         # The daily log clean-up reads the flag only to stay off under the
         # test suite; it never touches a model.
         "assistant/host/logs.py",
+        # The GPU keeper runs inside the API server and reads the flag only to
+        # stay off under the test suite; the one load it asks for is made
+        # `at_priority(BACKGROUND)`.
+        "assistant/gpu/keeper.py",
         # The integrations registry runs inside the API server and reads the
         # flag only to skip starting an integration's ollama gate under the
         # test suite; the gate itself defaults its callers to background.

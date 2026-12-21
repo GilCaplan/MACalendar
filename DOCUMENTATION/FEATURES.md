@@ -155,21 +155,22 @@ raise it. Tests: `tests/unit/test_single_instance.py`.
 computer's devices — every GPU, discrete or integrated, NVIDIA, AMD, Intel or
 an Apple chip, and the processor — one tile each with a memory bar, free/total,
 temperature, power and load, and a "Use" switch per GPU. Below it, every ollama
-model with where it runs now and why. Four modes: **Ollama decides** (the
-default: the app touches nothing, as before); **Keep models off the GPUs**
-(everything on the processor); **Automatic** (the device already holding it,
-else the discrete card with the most room, else split across the cards, else an
-integrated GPU, else the processor); **I choose per model**. A device without
-room for a model is greyed out in that model's list, says how much it needs and
-has, and the server refuses it too (409). Each computer chooses for its own
-hardware; none of it changes which device reads a command. (Gil, 2026-12-15:
-"not every person who uses this app has the same specs as me"; "also support
-the integrated cpu and other types of gpu's".)
+model with where it runs now and why. Two modes: **Automatic**, or **I choose
+per model** (a card, or a split over all of them). A device without room for a
+model is greyed out in that model's list, says how much it needs and has, and the
+server refuses it too (409). **What happens, what is shown and what you control
+is settled in one page, `DOCUMENTATION/GPU.md`**: language models never run on
+the processor, a model's context memory is counted, a split only when no card
+holds it, and a request no card has room for waits in a queue you can see and
+remove from. Each computer chooses for its own hardware; none of it changes which
+device reads a command. (Gil, 2026-12-15: "not every person who uses this app has
+the same specs as me"; 2026-12-21: "shouldnt use any llm model on cpu".)
 
 **Where.** `assistant/gpu/` (`cards` — nvidia-smi, the kernel's
 `/sys/class/drm` files for AMD and Intel, Apple, the processor; `servers` —
-one ollama per device, ports kept per device; `placement` — the store, the
-decision, `fits`; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
+one ollama per device, ports kept per device; `protocol` — the rules;
+`placement` — the store, carrying a decision out; `keeper` — the rules between
+calls; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
 (`_here`: the door every call on this machine goes through asks
 `placement.route`), `intent/parser.py` (warm-up loads where calls will go),
 `calendar_ui/gpu_panel.py`, `settings_dialog.py`, `config.py` `GpuConfig`.
@@ -184,31 +185,35 @@ runs on the processor without a word (found on the first real run). Started by
 the app the first time a model is placed there (or declared in `gpu.servers`),
 detached, sharing the model folder; each device keeps the port it was first
 given, so a card dropping off never sends one device's models to another's
-server. An Apple chip is the ordinary ollama's own; "off the GPUs" adds
-`num_gpu: 0`. Any failure falls back to the ordinary ollama. Verified on the PC
+server. A card's server has Vulkan off (`OLLAMA_VULKAN=0`): pinned by CUDA alone
+it still saw the other card that way and put a model there (found live,
+2026-12-21). An Apple chip is the ordinary ollama's own. Verified on the PC
 2026-12-15: a small model placed on an integrated AMD GPU ran 29/29 layers there
 (~17 tokens/s) with the NVIDIA card's processes unchanged. **One queue per device** (`model_protocol.hold(lanes=…)`, `placement.lanes`):
 a call on one card does not wait for a call on another; a model split across
-cards takes all their lanes; "Ollama decides" is one queue, as before. The gate
+cards takes all their lanes. The gate
 in front of ollama (`integrations/ollama_gate.py`) places Jude's calls and a
 borrowing computer's the same way; Jude's `macalendar` branch reads
 `OLLAMA_HOST` (assistant/jude/ARCHITECTURE.md). Tests:
-`test_gpu_placement.py`, `test_gpu_panel_qt.py`, `test_gpu_lanes.py`. The guard
-(`.delegation/bin/gpu_guard.py`: recording, pausing, faults) moves in next.
+`test_gpu_placement.py`, `test_gpu_panel_qt.py`, `test_gpu_lanes.py`. The guard's rules
+(reserves, games) are `gpu/guard.py`.
 
 **The whole app, not only ollama** (Gil, 2026-12-19: "the gpu in settings
 should apply everywhere"). Speech to text (Whisper), the photo models (faces,
 search, objects) and the translation engine's NMT run on CUDA libraries of their
 own; each has a row on the page (`placement.APP_JOBS`, `device_for`).
-"Ollama decides" leaves them on their config.yaml setting; "off the GPUs" puts
-them on the processor; Automatic keeps one set to the processor there and gives
-one set to a card the allowed NVIDIA card with the most room, never one switched
-off; manual puts each where it is chosen. Only NVIDIA cards can be picked for
+Automatic keeps one set to the processor there, and one
+set to a card goes to the card the screen is plugged into (when it can run it and
+has room), else the processor, else another allowed card, only when the RAM is
+too full (Gil, 2026-12-20: "only use what the dp is connected to ... otherwise
+cpu is preferred, otherwise gpu"); the screen's card is read from the kernel's
+connector files (`cards.displays`). Never a card switched off; manual puts each
+where it is chosen. Only NVIDIA cards can be picked for
 them, and each reloads on the new device at its next use. LLMSeg's call goes
 through the same door as every other generating call (`route_post`).
 **Robust to a stopped ollama** (2026-12-19 review, #329): sizes are read from
 any running server, a call the stopped ordinary ollama refuses runs on a device
-server that is up, and a model a card's own server would swap out counts as room.
+server that is up.
 
 
 ## Pairing: the server as an app, devices join without typing
@@ -365,6 +370,31 @@ item-64 hostile-input corpus. Found on the way: a deeply nested JSON body
 crashed EVERY route (the per-request user binding read it with
 `silent=True`, which does not catch `RecursionError`); `server._Request`
 makes it a malformed body like any other.
+
+**Draft with AI** (T24, 2026-12-21): say what to add — "dentist Tuesday 3pm,
+call the bank" — and the upload box fills with the JSON for it, to read, edit
+and then Upload. `POST /upload/draft {text}` makes ONE schema-constrained call
+to the local model (`upload/draft.py`; the shape is built from `schema.py`'s
+own field lists, given today's date and the person's categories) and answers
+`{json, problems, ignored, warnings, count}`. It writes NOTHING: `problems` is
+the upload's own validators run dry. The model is given a two-week table of
+dates (it miscounted weekdays without one), must decide `repeats` right after
+copying the item's own words (`said`), and both are taken off after. **A series
+is one item** (Gil, 2026-12-21): code reads the item's words plus the clause of
+the text it came from, and the repeat they say wins — "every weekday" is
+weekly Mon-Fri, "mondays", "every month", "every morning"; a series the model
+wrote out day by day is folded back into one, on the weekdays its copies fell
+on, but two exams with one title stay two. Also from the words: an hour the
+text never says makes a to-do, a non-date or an end not after the start is
+dropped, a lone weekday a week late ("by friday") moves to the soonest, a
+priority nobody gave goes, "every other week" is written weekly with a
+warning, and an item not in the text is a warning. Probe (12 phrasings, local
+model): ~15-35 s a draft, ~100 s when it writes a series out before it is
+folded; a list cap to stop that was tried and dropped, because the copies
+filled it and pushed the next item out. Not the engine and not a second parser: the result is a file the
+person checks, and `POST /upload` judges it like any other. On the Mac, the
+line and button at the top of the upload dialog; on the iPhone, the first
+section of Add or upload (it needs the hub's model, so offline it says so).
 
 **Nothing already there is added twice** (Gil, 2026-12-01; the BULK paths
 only: this upload, applying a saved plan, and the Mac's calendar importer;
@@ -652,7 +682,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | layer | feature | in one line | mainly lives in |
 |---|---|---|---|
 | UI | [Other people's calendars sit behind yours](#other-peoples-calendars-sit-behind-yours) | link-feed and shared events draw muted under your own; their all-day items are chips in the strip | `feed_events.py`, `allday_pill.py`, `stack_layout.py` |
-| hybrid | [Go to what a command made](#go-to-what-a-command-made) | buttons at the bottom of the result card open the event or to-do the command wrote | `engine/__init__.py` (`go_to`), `thinking_panel.py`, `thinking_hud.py`, `window.show_item` |
+| hybrid | [Go to what a command made](#go-to-what-a-command-made) | buttons at the bottom of the result card open the event or to-do the command wrote | `engine/__init__.py` (`go_to`), `thinking_panel.py`, `thinking_hud.py`, `window.show_item`, iOS `ThinkingView.swift` |
 | backend | [An event that is also a to-do says why](#an-event-that-is-also-a-to-do-says-why) | the trace names both readings and the reason; the reply carries `linked` | `engine/__init__.py` (`_note_linked_todo`) |
 | backend | [Paste any share link](#paste-any-share-link) | "Add link" takes an embed link, iframe code, calendar id or iCal address | `calendar_sync/ics_subscription.py` |
 | hybrid | [Tab playground](#tab-playground-tabs-made-from-a-description) | tabs made from a description over shared blocks; the user's are data, not code | `assistant/playground/`, `calendar_ui/playground/`, `Features/Playground/` |
@@ -661,7 +691,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |
 | backend | [Update everything](#update-everything) ▸ auto-reinstall | the Mac renews the phone app's weekly free profile by itself, every 6 days | `scripts/macalendar-autoreload.sh` |
 | hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed; what was done by hand or by upload | `features/account/history.py`, `calendar_ui/history_view.py`, `HistoryView.swift` |
-| backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
+| backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent; Draft with AI writes the file from words | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |
 | UI | [Direct editing & undo](#direct-manipulation-editing--undo) | drag-reschedule/resize, dbl-click create, ⌘Z | views, `window.py` |
 | UI | [Morning briefing](#morning-briefing) | Brief Me: today summarised + spoken | `day_view.py` |
@@ -713,6 +743,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | hybrid | [Flashcards](#flashcards) | subjects → sets → cards, seven card types, study one set / some / all mixed, FSRS review; cards made by hand, imported, or dropped in by an agent | `assistant/features/flashcards/`, `flashcards_view.py`, `Features/Flashcards/` |
 | hybrid | [Translate](#translate) | a PDF, Word, PowerPoint, Excel or text file, or a picture, into Hebrew or English, the same layout out; every model call local | `assistant/features/translate/`, `translate_view.py`, `Features/Translate/` |
 | hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker_view.py`, `Features/Ranker/` |
+| hybrid | [Ask](#ask--a-conversation-about-your-own-days) | a chat about your calendar and to-dos: questions, what-ifs, and changes offered for you to confirm; local model, read-only | `assistant/features/ask/`, `playground/builtin/ask.json` |
 | hybrid | [Jude](#jude--the-judaic-study-assistant) | Torah/Talmud/halacha study assistant — a separate repo, hosted as an integration | `assistant/jude/`, `assistant/integrations/`, `MACalendar-iOS/.../Jude/` |
 | hybrid | [iOS app & offline](#ios-app--offline-queues) | full client, 3 offline queues, Tailscale | `MACalendar-iOS/` |
 | hybrid | [Health CLI & heartbeats](#heartbeats--the-health-cli) | `assistant doctor`, 6 layers | `cli.py`, `heartbeat.py` |
@@ -1701,6 +1732,33 @@ design — `has_mac_panel = False`, reported in the manifest.
 **How:** Declared once to the feature registry like every tab; answers land in
 the label-feedback store the personal model is fitted on, and a refit still
 passes the promotion gate.
+
+### Ask — a conversation about your own days
+**What:** A chat tab on the Mac app and the phone. Ask what is on, when you are
+free, what is still open, or "what if I moved choir to tomorrow?". It can offer
+a change; a button does it. In the tab's settings: which tabs it may see
+(calendar and to-dos on, timer and coursework off to begin with), the answer's
+length, its manner (four, plus your own words) and the model. Chats are kept
+and can be deleted.
+**Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`
+what it may read, `store.py` the chats, `view.py` the screen's actions), the
+playground's `chat` block, `playground/builtin/ask.json`, `PlayChat` on iOS.
+The chats are in `ask_chats.db` in your own folder (`MACALENDAR_ASK`).
+**How:** Three rules, because a small local model breaks each one if it is
+only asked nicely:
+- **It reads, never writes.** Five fixed, typed reads, no SQL. A change is a
+  command you confirm, sent to the engine as if typed. An answer that says it
+  offered a change without doing so is sent back once, then corrected on screen.
+- **It is shown the data.** Every question carries the coming eight days (events
+  and free gaps) and the open to-dos, read by code; the tools reach the rest.
+- **Its memory stays small.** Rows a tool returned are dropped after the answer;
+  a long chat's older turns are folded into notes, and stay on screen.
+
+Answers are written in the background, so a slow one survives a closed screen.
+**Which model:** automatic picks the largest that has room on the cards (Qwen 3.6
+27B, else Qwen 3 14B, else the assistant's own). The first question loads it. With
+no room the question waits, is listed above the conversation and can be removed;
+what an answer is doing is shown under it as it goes. See `DOCUMENTATION/GPU.md`.
 
 ### Jude — the Judaic study assistant
 **What:** Ask about Torah, Talmud, halacha, midrash and machshava; a cited
@@ -3569,16 +3627,22 @@ Tests: `test_feed_edits.py`.
 **What.** At the bottom of the result card, one button per row the command
 wrote: "Go to event · Tue 15 Dec" for one, a labelled button each for up to
 three, the rest under "N more…". A click opens the event on its day (Day view)
-or the to-do in Tasks; a closed calendar is started first.
+or the to-do in Tasks; a closed calendar is started first (on a Mac its
+launcher app, on Linux the window itself). The iPhone's result card has the
+same buttons with the same words (2026-12-20): a tap closes the card and lands
+on the event's day, or the to-do in Tasks.
 
 **Where.** `engine/__init__.py` (`_go_to_rows` → `go_to` in the response),
 `thinking_panel.py` (`_ResultCard._add_go_to`), `thinking_hud.py`
-(`_on_open_item`), `single_instance.tell`, `main.py`, `window.show_item`.
+(`_on_open_item`, `_start_calendar`), `single_instance.tell`, `main.py`,
+`window.show_item`; the phone: `Models.swift` (`VoiceResponse.goTo`),
+`GoTo.swift`, `ThinkingView.swift` (`goToButtons`, `openRow`).
 
 **How.** `go_to` is read back from the calendar, so a deleted row gets no
 button; additive, `committed` is untouched. The HUD tells the calendar over
 its local socket (`{"do": "show_item", …}`). Tests: `test_linked_reasoning.py`,
-`test_result_card_go_to.py`, `test_show_item_message.py`.
+`test_result_card_go_to.py`, `test_show_item_message.py`,
+`test_go_to_everywhere.py` (the phone's fields and words, the Linux start).
 
 ### An event that is also a to-do says why
 

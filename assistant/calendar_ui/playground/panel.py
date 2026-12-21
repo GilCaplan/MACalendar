@@ -11,10 +11,23 @@ from __future__ import annotations
 
 import logging
 import threading
+from urllib.parse import quote
 
+from PyQt6 import sip
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
+from assistant.calendar_ui import styles
 from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.playground import blocks
 from assistant.calendar_ui.scrollbars import own_scrollbars
@@ -47,7 +60,6 @@ def described(name: str, label: str) -> type:
 
 def _gone(widget) -> bool:
     """A widget whose C++ side was deleted (a redraw retired it)."""
-    from PyQt6 import sip
     try:
         return sip.isdeleted(widget)
     except TypeError:
@@ -182,7 +194,6 @@ class TabPanel(FeaturePanel):
     def reading_plan(self, block_id: str, body: dict | None = None) -> dict:
         """A reading's plan on this tab: read (no body) or saved, through its
         fixed route; the tab is read again after a save."""
-        from urllib.parse import quote
         path = f"/tabs/{quote(self.feature_name, safe='')}/reading/{quote(block_id, safe='')}"
         got = self._client.call("POST" if body is not None else "GET", path, body)
         if body is not None:
@@ -191,27 +202,21 @@ class TabPanel(FeaturePanel):
 
     def reading_sections(self, block_id: str, work: str) -> list:
         """One book's sections, as this tab's reading names them."""
-        from urllib.parse import quote
         path = (f"/tabs/{quote(self.feature_name, safe='')}/reading/{quote(block_id, safe='')}/sections"
                 f"?work={quote(work[:120], safe='')}")
         return list(self._client.call("GET", path).get("sections") or [])
 
     def library_search(self, words: str) -> list:
         """Books in the hub's library whose names hold the words."""
-        from urllib.parse import quote
         return list(self._client.call("GET", f"/library?q={quote(words[:200], safe='')}").get("works") or [])
 
     def library_browse(self, path: str) -> dict:
         """One level of the hub's library, in Sefaria's order (GET /library/browse)."""
-        from urllib.parse import quote
         return dict(self._client.call("GET", f"/library/browse?path={quote(path[:500], safe='')}") or {})
 
     def _switch_row(self, key: str, spec: dict, data: dict):
         """Today / General: a button per option with how many items its blocks
         hold; one option's blocks shown at a time (kept across redraws)."""
-        from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
-
-        from assistant.calendar_ui import styles
         row = QWidget()
         row.setObjectName("pg_switch")
         # one control, the picked side filled (Gil, 2026-12-05: "looks awkward")
@@ -249,8 +254,6 @@ class TabPanel(FeaturePanel):
     def _fold_row(self, key: str, text: str):
         """A folding heading: its arrow and text, a click shows or hides the
         blocks under it (kept across redraws)."""
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtWidgets import QToolButton
         b = QToolButton()
         b.setObjectName(f"pg_fold_{key}")
         b.setText("  " + text)
@@ -359,7 +362,6 @@ class TabPanel(FeaturePanel):
         # widget that has it makes Qt hand it to the next one in the tab order,
         # the toolbar's search box, so a click on a Timer card "opened the search
         # bar" (Gil, 2026-12-05).
-        from PyQt6.QtWidgets import QApplication
         had = QApplication.focusWidget()
         if had is not None and self.isAncestorOf(had):
             self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)

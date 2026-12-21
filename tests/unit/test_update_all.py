@@ -269,7 +269,10 @@ def test_a_stall_then_a_real_error_is_reported_as_the_error(tmp_path):
 
 
 def test_a_steady_build_is_left_alone(tmp_path):
-    got = _run_job(tmp_path, "for i in 1 2 3 4; do echo step $i; sleep 1; done")
+    # Output five times a second against a 2 s idle limit checked every 1 s: a
+    # line a second left one late `sleep` on a busy CI runner looking like two
+    # silent ticks, and the steady build was called stalled (seen on macOS CI).
+    got = _run_job(tmp_path, "for i in $(seq 20); do echo step $i; sleep 0.2; done")
     assert "BUILD_STALLED" not in got.stdout and "INSTALL_OK" in got.stdout
 
 

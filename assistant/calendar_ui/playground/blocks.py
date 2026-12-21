@@ -9,31 +9,65 @@ says `<img src=…>` is read, not rendered.
 """
 from __future__ import annotations
 
+import copy
+import datetime
 import os
 import re
+import subprocess
+import sys
+import tempfile
+import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from PyQt6.QtCore import QDate, QPoint, QRect, QSize, Qt, QTime
+from PyQt6 import sip
+from PyQt6.QtCore import QDate, QDateTime, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTime, QTimer, QUrl
+from PyQt6.QtGui import QColor, QDesktopServices, QFontInfo, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import (
+    QApplication,
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDateEdit,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLayout,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QMessageBox,
+    QProgressBar,
     QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextEdit,
     QTimeEdit,
+    QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
+from assistant.calendar_ui import icons
 from assistant.calendar_ui import styles as _styles
+from assistant.calendar_ui.scrollbars import own_scrollbars
+from assistant.playground.client import TabError
+from assistant.playground.listquery import query
+from assistant.playground.spec import APPLY_SOURCES, CONFIRM_ACTIONS, EDITABLE, SORTS, TICK_ACTIONS
 
 #: name -> the class that draws it. Filled by `@block`.
 BLOCKS: dict[str, type] = {}
@@ -102,14 +136,11 @@ class Ctx:
 
         def ask_in_set(a, v=None, r=None, **kw):
             return ask(a, v, r, record_set=record_set, **kw) if a.startswith("rows.") else ask(a, v, r, **kw)
-        return Ctx(tab=self.tab, dark=self.dark, ask=ask_in_set if ask else None, record_set=record_set,
-                   ask_any=self.ask_any or ask, ask_later=self.ask_later, reading_plan=self.reading_plan,
-                   reading_sections=self.reading_sections,
-                   library_search=self.library_search, library_browse=self.library_browse,
-                   search_face=self.search_face, search_job=self.search_job,
-                   photo_thumb=self.photo_thumb, face_crop=self.face_crop, photo_full=self.photo_full,
-                   act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
-                   if a.startswith("rows.") else act(a, v, r))
+        # every other door is carried over as is; `fields` is re-read for the set
+        return replace(self, ask=ask_in_set if ask else None, record_set=record_set,
+                       ask_any=self.ask_any or ask,
+                       act=lambda a, v=None, r=None: act(a, v, r, record_set=record_set)
+                       if a.startswith("rows.") else act(a, v, r))
 
     @property
     def muted(self) -> str:
@@ -127,6 +158,18 @@ def plain(text: str, *, wrap: bool = True) -> QLabel:
     lab.setTextFormat(Qt.TextFormat.PlainText)
     lab.setWordWrap(wrap)
     return lab
+
+
+def info_button(name: str, tip: str, on_click: Callable[[], object], style: str = "") -> QToolButton:
+    """A small "i": `tip` on hover, `on_click` when pressed."""
+    b = QToolButton()
+    b.setObjectName(name)
+    b.setText("i")
+    b.setToolTip(tip)
+    if style:
+        b.setStyleSheet(style)
+    b.clicked.connect(lambda _=False: on_click())
+    return b
 
 
 class BlockView(QWidget):
@@ -235,7 +278,6 @@ class WhenInput(QWidget):
 
     def _now(self) -> None:
         """Set: start from now."""
-        from PyQt6.QtCore import QDateTime
         now = QDateTime.currentDateTime()
         self.day.setDate(now.date())
         self.time.setTime(QTime(now.time().hour(), now.time().minute()))
@@ -273,9 +315,8 @@ class ColourInput(QWidget):
 
     def __init__(self, presets: dict | None = None) -> None:
         super().__init__()
-        from PyQt6.QtWidgets import QHBoxLayout as _H
         self._value = ""
-        lay = _H(self)
+        lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
         self.swatches: dict[str, QPushButton] = {}
@@ -297,8 +338,6 @@ class ColourInput(QWidget):
         self._paint()
 
     def _pick(self):
-        from PyQt6.QtGui import QColor
-        from PyQt6.QtWidgets import QColorDialog
         got = QColorDialog.getColor(QColor(self._value or "#1a6fc4"), self, "A colour")
         if got.isValid():
             self.set_value(got.name())
@@ -328,12 +367,10 @@ class ChipsInput(QWidget):
 
     def __init__(self, choices: list, labels: dict | None = None, many: bool = False, extra: bool = False):
         super().__init__()
-        from PyQt6.QtWidgets import QHBoxLayout as _H
-        from PyQt6.QtWidgets import QVBoxLayout as _V
         self.many = many
-        outer = _V(self)
+        outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        row = _H()
+        row = QHBoxLayout()
         row.setSpacing(4)
         self.chips: dict[str, QPushButton] = {}
         for c in choices:
@@ -377,10 +414,7 @@ class DueInput(QWidget):
 
     def __init__(self, choices: list, labels: dict):
         super().__init__()
-        from PyQt6.QtCore import QDate
-        from PyQt6.QtWidgets import QDateEdit
-        from PyQt6.QtWidgets import QHBoxLayout as _H
-        lay = _H(self)
+        lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.chips = ChipsInput([*choices, "date"], {**labels, "date": "Pick a day…"})
         lay.addWidget(self.chips, 1)
@@ -402,7 +436,6 @@ class DueInput(QWidget):
     def set_value(self, value) -> None:
         v = str(value or "")
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
-            from PyQt6.QtCore import QDate
             self.chips.set_value("date")
             self.date.setDate(QDate.fromString(v, "yyyy-MM-dd"))
             self.date.setVisible(True)
@@ -517,7 +550,6 @@ class Form(BlockView):
         self._follow_key = ""
         field = str(self.data.get("follow_field") or "")
         if field in self.inputs:                        # starts on (and follows) the daily line's genre
-            from PyQt6.QtCore import QSettings
             self._follow_key = f"{self.ctx.tab.get('name', '')}/{self.data.get('follow_block') or ''}"
             w = self.inputs[field]
             picked = _PICKED.get(self._follow_key)
@@ -584,7 +616,6 @@ class Create(BlockView):
     from its menu, then fill in what that kind needs."""
 
     def build(self):
-        from PyQt6.QtWidgets import QMenu, QToolButton
         options = [o for o in self.data.get("options") or [] if isinstance(o, dict) and o.get("action")]
         self.btn = QToolButton()
         self.btn.setObjectName("pg_create")
@@ -649,7 +680,6 @@ class PhotoSources(BlockView):
     (picked here: the pick is the consent), Read new photos, Find faces."""
 
     def build(self):
-        from PyQt6.QtWidgets import QMessageBox, QToolButton
         head = QHBoxLayout()
         counts = self.data.get("counts") or {}
         total = plain(f"{counts.get('photos', 0)} photos, {counts.get('faces', 0)} faces", wrap=False)
@@ -657,12 +687,8 @@ class PhotoSources(BlockView):
         head.addWidget(total)
         head.addStretch(1)
         if self.data.get("info"):
-            i = QToolButton()
-            i.setText("i")
-            i.setObjectName("pg_photo_info")
-            i.setToolTip(str(self.data["info"]))
-            i.clicked.connect(lambda _=False: QMessageBox.information(self, "Photo Finder", str(self.data["info"])))
-            head.addWidget(i)
+            head.addWidget(info_button("pg_photo_info", str(self.data["info"]), lambda: QMessageBox.information(
+                self, "Photo Finder", str(self.data["info"]))))
         self.lay.addLayout(head)
         for src in self.data.get("sources") or []:
             row = QHBoxLayout()
@@ -704,9 +730,6 @@ class PhotoSources(BlockView):
             self.lay.addWidget(r)
 
     def _add(self):
-        import os
-
-        from PyQt6.QtWidgets import QFileDialog
         path = QFileDialog.getExistingDirectory(self, "A folder of photos to search")
         if path:
             self.ctx.act("photo.source_add", {"path": path, "label": os.path.basename(path.rstrip("/")) or path})
@@ -726,7 +749,6 @@ class FaceSearch(BlockView):
     PERIOD_TEXT = {"week": "Last week", "month": "Last month", "year": "Last year", "all": "Any time"}
 
     def build(self):
-        from PyQt6.QtWidgets import QGridLayout
         self.picked: set[str] = {str(s["id"]) for s in self.data.get("sources") or []}
         self.period = "all"
         if self.data.get("sources"):
@@ -762,7 +784,6 @@ class FaceSearch(BlockView):
         self.lay.addLayout(self.grid)
 
     def _choose(self):
-        from PyQt6.QtWidgets import QDialog, QFileDialog
         path, _ = QFileDialog.getOpenFileName(self, "A picture to search by", "",
                                               "Pictures (*.jpg *.jpeg *.png *.heic *.webp)")
         if not path:
@@ -777,7 +798,6 @@ class FaceSearch(BlockView):
             self.search(image, path.rsplit("/", 1)[-1], object=dlg.object, points=dlg.points or None)
 
     def search(self, image: bytes, name: str = "picture.jpg", *, object: bool = False, points=None):
-        from assistant.playground.client import TabError
         if self.ctx.search_face is None:
             return
         try:
@@ -790,7 +810,6 @@ class FaceSearch(BlockView):
         self.show_results(got)
 
     def show_results(self, got: dict):
-        from PyQt6.QtGui import QPixmap
         _drop(self.grid)
         photos = got.get("photos") or []
         left_out = int(got.get("undated_left_out") or 0)
@@ -823,7 +842,6 @@ class CircleDrawing(QLabel):
     """A picture to draw round an object on with the mouse; the line is kept as 0..1 points."""
 
     def __init__(self, image: bytes, parent=None):
-        from PyQt6.QtGui import QImage, QPixmap
         super().__init__(parent)
         self.setObjectName("pg_circle_canvas")
         img = QImage.fromData(image)
@@ -835,8 +853,6 @@ class CircleDrawing(QLabel):
         self.redraw()
 
     def redraw(self):
-        from PyQt6.QtCore import QPointF
-        from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
         pm = self.base.copy()
         if self.drawing and len(self.points) > 1:
             p = QPainter(pm)
@@ -869,7 +885,6 @@ class CircleDialog(QDialog):
     mouse (or the whole picture), or the person (its largest face)."""
 
     def __init__(self, image: bytes, parent=None):
-        from PyQt6.QtWidgets import QRadioButton
         super().__init__(parent)
         self.setWindowTitle("Find by picture")
         lay = QVBoxLayout(self)
@@ -926,7 +941,6 @@ class PhotoViewer(QDialog):
     clipboard), Save as..., and Open (in the system's picture viewer)."""
 
     def __init__(self, data: bytes, name: str, caption: str = "", parent=None):
-        from PyQt6.QtGui import QPixmap
         super().__init__(parent)
         self.setWindowTitle("Photo")
         self.data, self.name = data, name
@@ -955,11 +969,9 @@ class PhotoViewer(QDialog):
         lay.addLayout(row)
 
     def copy(self):
-        from PyQt6.QtWidgets import QApplication
         QApplication.clipboard().setPixmap(self.pix)
 
     def save(self, path: str | None = None):
-        from PyQt6.QtWidgets import QFileDialog
         if path is None:
             path, _ = QFileDialog.getSaveFileName(self, "Save the photo", self.name, "JPEG (*.jpg)")
         if path:
@@ -968,10 +980,6 @@ class PhotoViewer(QDialog):
         return path
 
     def open_it(self):
-        import tempfile
-
-        from PyQt6.QtCore import QUrl
-        from PyQt6.QtGui import QDesktopServices
         path = os.path.join(tempfile.gettempdir(), self.name)
         with open(path, "wb") as f:
             f.write(self.data)
@@ -1006,7 +1014,6 @@ def _soft(hex_colour: str, alpha: float) -> str:
 def _jpeg_label(data: bytes, size: int, name: str, on_click=None) -> QLabel:
     """A square picture from JPEG bytes; '(no picture)' when it will not load.
     With `on_click`, a click on it calls that (a result opens)."""
-    from PyQt6.QtGui import QPixmap
     img = _Clickable(on_click) if on_click else QLabel()
     img.setObjectName(name)
     img.setFixedSize(size, size)
@@ -1033,7 +1040,6 @@ class PhotoSearch(BlockView):
     """Find photos by words: the request, then the best photos with why each matched."""
 
     def build(self):
-        from PyQt6.QtWidgets import QGridLayout, QLineEdit
         row = QHBoxLayout()
         self.box = QLineEdit()
         self.box.setObjectName("pg_photo_words")
@@ -1048,14 +1054,12 @@ class PhotoSearch(BlockView):
         attach.setObjectName("pg_photo_attach")
         attach.clicked.connect(lambda _=False: self._attach())
         row.addWidget(attach)
-        from PyQt6.QtWidgets import QSpinBox
         row.addWidget(plain("Results", wrap=False))
         self.k_box = QSpinBox()                     # how many photos to bring back, any value 1-200
         self.k_box.setObjectName("pg_photo_k")
         self.k_box.setRange(1, 200)
         self.k_box.setValue(int(self.data.get("k") or 10))
         row.addWidget(self.k_box)
-        from PyQt6.QtWidgets import QCheckBox
         self.hide_box = QCheckBox("Hide shirtless")            # the hub's setting, for every device
         self.hide_box.setObjectName("pg_photo_hide")
         self.hide_box.setChecked(bool(self.data.get("hide_shirtless", True)))
@@ -1093,8 +1097,6 @@ class PhotoSearch(BlockView):
         """More options (Gil, 2026-12-06), folded, NOTHING set by default: a
         date range, people (all or any of them), a place, which folders, and
         the order. Each one set takes the place of what the words say about it."""
-        from PyQt6.QtCore import QDate
-        from PyQt6.QtWidgets import QCheckBox, QComboBox, QDateEdit, QFormLayout, QLineEdit, QWidget
         head = QHBoxLayout()
         self.more = QPushButton("More options ▸")
         self.more.setObjectName("pg_photo_more")
@@ -1229,9 +1231,6 @@ class PhotoSearch(BlockView):
             if url.isLocalFile() and url.toLocalFile().lower().endswith(self.DROP_TYPES):
                 return url.toLocalFile()
         if mime.hasImage():
-            import tempfile
-
-            from PyQt6.QtGui import QImage
             img = mime.imageData()
             if isinstance(img, QImage) and not img.isNull():
                 path = os.path.join(tempfile.gettempdir(), "photo-finder-dropped.png")
@@ -1257,7 +1256,6 @@ class PhotoSearch(BlockView):
             self._attach(path)
 
     def _attach(self, path: str | None = None):
-        from PyQt6.QtWidgets import QDialog, QFileDialog
         if path is None:
             path, _ = QFileDialog.getOpenFileName(self, "A picture to search by", "",
                                                   "Pictures (*.jpg *.jpeg *.png *.heic *.webp)")
@@ -1277,7 +1275,6 @@ class PhotoSearch(BlockView):
         self.note.setText(f"Picture added ({name}): looking for {what}. Add words to narrow it, then Search.")
 
     def search(self):
-        from assistant.playground.client import TabError
         words = self.box.text().strip()
         k = self.k_box.value()
         opts = self.options()
@@ -1312,7 +1309,6 @@ class PhotoSearch(BlockView):
     def _follow(self, job: str):
         """A search running on the hub: its steps drawn as they happen (Gil,
         2026-12-05: "show progress of search at each step"), the photos at the end."""
-        from PyQt6.QtCore import QTimer
         _drop(self.grid)
         self.note.setText("Searching...")
         self.steps.setText("")
@@ -1326,7 +1322,6 @@ class PhotoSearch(BlockView):
         self._poll.start()
 
     def _poll_once(self, job: str):
-        from assistant.playground.client import TabError
         try:
             got = self.ctx.search_job(job)
         except TabError as e:
@@ -1361,7 +1356,6 @@ class PhotoSearch(BlockView):
 
     def open_photo(self, photo_id: str, why: str = ""):
         """A result, opened large to copy, save or open."""
-        from assistant.playground.client import TabError
         if self.ctx.photo_full is None:
             return None
         try:
@@ -1421,7 +1415,6 @@ class WhoIsThis(BlockView):
         self.draw()
 
     def draw(self):
-        from PyQt6.QtWidgets import QLineEdit
         _drop(self.body)
         if self.at >= len(self.cards):
             done = plain("No faces waiting. Look inside, under Folders, finds more." if not self.cards
@@ -1490,7 +1483,6 @@ class TickSizeBlock(BlockView):
     kept on this computer (the phone has its own)."""
 
     def build(self):
-        from PyQt6.QtWidgets import QSlider
         row = QHBoxLayout()
         lab = plain(str(self.spec.get("label") or "Task circle size"), wrap=False)
         row.addWidget(lab)
@@ -1508,8 +1500,6 @@ class TickSizeBlock(BlockView):
         self.lay.addLayout(row)
 
     def _set(self, value: int) -> None:
-        from PyQt6.QtCore import QSettings
-        from PyQt6.QtWidgets import QToolButton
         QSettings("MACalendar", "tasks").setValue("tick_scale", value / 100)
         for t in (self.window() or self).findChildren(QToolButton):
             if t.property("tick_base"):
@@ -1590,7 +1580,6 @@ class DailyLineBlock(BlockView):
     Every press asks the server again (block.query) and redraws this block."""
 
     def build(self):
-        from PyQt6.QtCore import QSettings
         self.group = str(QSettings("MACalendar", "daily_line").value(self._key(), "") or "")
         if self.group and self.group not in (self.data.get("groups") or []):
             self.group = ""
@@ -1631,18 +1620,13 @@ class DailyLineBlock(BlockView):
             self._render()
 
     def _pick_group(self, g: str) -> None:
-        from PyQt6.QtCore import QSettings
         self.group = g
         QSettings("MACalendar", "daily_line").setValue(self._key(), g)
         _announce(self._key(), g)
         self._render()
 
     def _render(self) -> None:
-        while self.inner.count():
-            item = self.inner.takeAt(0)
-            if item.widget():
-                item.widget().hide()
-                item.widget().deleteLater()
+        _clear(self.inner)
         d = self.data
         accent = _styles.BLUE
         on = _styles.on_color(accent)                   # white on a light accent (teal, amber) could not be read
@@ -1689,7 +1673,6 @@ class DailyLineBlock(BlockView):
         n = int((d.get("counts") or {}).get(self.group) or 0)
         top.addStretch(1)
         if pick:                                        # the line itself: reword it, or take it off the list
-            from assistant.calendar_ui import icons
             for icon, tip, oid, how in (("pencil", "Edit this line", "pg_daily_edit", self._edit),
                                         ("trash", "Remove this line", "pg_daily_remove", self._remove)):
                 b = QPushButton()
@@ -1766,7 +1749,6 @@ class DailyLineBlock(BlockView):
                 self.inner.addWidget(self._other_row(x, border, ink))
         target = self.inner
         if d.get("suggest"):                            # Suggest and its drafts, folded under Suggest new lines
-            from PyQt6.QtWidgets import QToolButton
             waiting = len(d.get("drafts") or [])
             kept = self._kept().get("more")
             # open by itself while drafts wait, or when this genre has no line yet (Suggest is the way to some)
@@ -1794,7 +1776,6 @@ class DailyLineBlock(BlockView):
             self.inner.addWidget(fold)
             self.inner.addWidget(more)
         if d.get("suggest"):
-            from PyQt6.QtWidgets import QSpinBox
             row = QHBoxLayout()
             row.setContentsMargins(0, 6, 0, 0)
             row.addWidget(plain("Ask the model for", wrap=False))
@@ -1954,7 +1935,6 @@ class DailyLineBlock(BlockView):
 
     def _edit(self, line: dict, drafts: bool = False) -> None:
         """Reword a line (or a draft before it is accepted)."""
-        from PyQt6.QtWidgets import QInputDialog
         text, ok = QInputDialog.getText(self, "Edit line", "Line:", text=str(line.get("text") or ""))
         if ok and " ".join(text.split()) and " ".join(text.split()) != line.get("text"):
             self._ask({"do": "edit", "id": line["id"], "text": text, **({"set": "drafts"} if drafts else {})},
@@ -1968,8 +1948,6 @@ class DailyLineBlock(BlockView):
     def _suggest(self, button: QPushButton) -> None:
         """Ask for new lines; the larger model takes a while, so the window
         keeps working and the button says so until they arrive."""
-        from PyQt6 import sip
-        from PyQt6.QtWidgets import QApplication
         kept = self._kept()
         if kept["busy"]:                                # Enter in the request box while one is writing
             return
@@ -2015,7 +1993,6 @@ class Button(BlockView):
 
     def _press(self):
         """Its action; one that takes something away asks first (No by default)."""
-        from assistant.playground.spec import CONFIRM_ACTIONS
         action = str(self.spec.get("action") or "")
         if action in CONFIRM_ACTIONS and not confirm(self, CONFIRM_TEXT.get(action, "Are you sure?")):
             return
@@ -2106,7 +2083,6 @@ class List(BlockView):
             combo.currentIndexChanged.connect(lambda i, c=choices: self._set("f", "" if i <= 0 else c[i - 1]))
             bar.addWidget(combo)
         if int(sp.get("top") or 0):
-            from PyQt6.QtWidgets import QSpinBox
             bar.addWidget(plain("Show", wrap=False))
             k = QSpinBox()
             k.setObjectName("pg_list_top")
@@ -2151,12 +2127,7 @@ class List(BlockView):
         self._fill()
 
     def _fill(self) -> None:
-        from assistant.playground.listquery import query
-        while self.rows_lay.count():
-            it = self.rows_lay.takeAt(0)
-            if it.widget():
-                it.widget().hide()
-                it.widget().deleteLater()
+        _clear(self.rows_lay)
         st = self._state()
         rows = [(self._text(i), i.get("data") or {}) for i in self._items]
         by = {id(r[1]): i for r, i in zip(rows, self._items)}
@@ -2214,7 +2185,6 @@ class List(BlockView):
         return row
 
     def _tool(self, icon: str, tip: str, name: str, slot) -> QPushButton:
-        from assistant.calendar_ui import icons
         btn = QPushButton()
         btn.setObjectName(name)
         btn.setIcon(icons.icon(icon, self.ctx.muted, 14))
@@ -2247,7 +2217,6 @@ LANG_NAMES = {"en": "English", "he": "Hebrew", "ar": "Arabic", "fr": "French", "
 def reading_prefs() -> dict:
     """This computer's choice for every reading: zoom, which side(s) it
     applies to, which side(s) are shown, and the layout."""
-    from PyQt6.QtCore import QSettings
     q = QSettings("MACalendar", "reading")
     try:
         zoom = float(q.value("zoom", 1.0))
@@ -2261,7 +2230,6 @@ def reading_prefs() -> dict:
 
 
 def save_reading_prefs(prefs: dict) -> None:
-    from PyQt6.QtCore import QSettings
     q = QSettings("MACalendar", "reading")
     for k, v in prefs.items():
         q.setValue(k, v)
@@ -2276,7 +2244,6 @@ class TextPair(BlockView):
     so they never run into each other. The choice is this computer's."""
 
     def build(self):
-        from PyQt6.QtWidgets import QMenu, QSlider, QToolButton, QWidgetAction
         items = self.data.get("items") or []
         total, first = self.data.get("total", 0), self.data.get("index", 0)
         where = self.data.get("heading") or (
@@ -2289,7 +2256,6 @@ class TextPair(BlockView):
         top.addWidget(head, 1)
         self.size_btn = QToolButton()
         self.size_btn.setObjectName("pg_pair_size")
-        from assistant.calendar_ui import icons
         self.size_btn.setIcon(icons.icon("search", self.ctx.muted, 18))   # a magnifier, drawn
         self.size_btn.setText("Zoom")
         self.size_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -2340,9 +2306,6 @@ class TextPair(BlockView):
 
     def edit_plan(self):
         """The plan of this reading, changed in its dialog and saved on the hub."""
-        from PyQt6.QtWidgets import QMessageBox
-
-        from assistant.playground.client import TabError
         bid = str(self.spec.get("id") or "")
         try:
             plan = self.ctx.reading_plan(bid)
@@ -2363,7 +2326,6 @@ class TextPair(BlockView):
 
     def _browse(self, path: str) -> dict:
         """One level of the hub's library (its fixed browse route); {} when unreachable."""
-        from assistant.playground.client import TabError
         if self.ctx.library_browse is None:
             return {}
         try:
@@ -2373,7 +2335,6 @@ class TextPair(BlockView):
 
     def _library(self, q: str) -> list:
         """Books in the hub's library matching `q` (its fixed search route)."""
-        from assistant.playground.client import TabError
         if not q or self.ctx.library_search is None:
             return []
         try:
@@ -2397,11 +2358,7 @@ class TextPair(BlockView):
         return prefs["zoom"] >= 1.5 or 0 < self.width() < 520
 
     def _draw_texts(self):
-        while self.body_lay.count():
-            item = self.body_lay.takeAt(0)
-            if item.widget() is not None:
-                item.widget().hide()
-                item.widget().deleteLater()
+        _clear(self.body_lay)
         prefs = reading_prefs()
         for k, act in self._acts.items():
             if ":" in k:
@@ -2450,7 +2407,6 @@ class TextPair(BlockView):
     def base_px(self, width: int | None = None) -> float:
         """The normal text size in pixels for this width (the app's own size,
         larger in a wide window); the zoom multiplies it (up to ZOOM_MAX)."""
-        from PyQt6.QtGui import QFontInfo
         px = QFontInfo(self.font()).pixelSize() or 14
         w = self.width() if width is None else width
         return px * max(1.0, min(self.WIDE_MAX, w / self.WIDE_FROM)) if w > 0 else px
@@ -2474,7 +2430,6 @@ class _Passage(QWidget):
     HOLD_MS = 600
 
     def __init__(self, on_ask, parent=None):
-        from PyQt6.QtCore import QTimer
         super().__init__(parent)
         self._on_ask = on_ask
         self._hold = QTimer(self)
@@ -2487,7 +2442,6 @@ class _Passage(QWidget):
         self._on_ask()
 
     def contextMenuEvent(self, e):                    # noqa: N802 - Qt's name
-        from PyQt6.QtWidgets import QMenu
         menu = QMenu(self)
         act = menu.addAction("Ask Jude about this")
         act.setObjectName("pg_pair_ask_jude")
@@ -2524,9 +2478,6 @@ def jude_question(prompt: str, passage: str, ref: str) -> str:
 
 def open_jude(question: str) -> None:
     """The Jude window, asking `question` (its own process, as More > Ask Jude)."""
-    import os
-    import subprocess
-    import sys
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     subprocess.Popen([sys.executable, "-m", "assistant.jude.app", "--ask", question],
                      cwd=repo, start_new_session=True)
@@ -2537,7 +2488,6 @@ class AskJudeDialog(QDialog):
     question; Ask opens Jude with both (the phone's AskJudeSheet)."""
 
     def __init__(self, ref: str, texts: list, parent=None) -> None:
-        from PyQt6.QtWidgets import QTextEdit
         super().__init__(parent)
         self.setWindowTitle("Ask Jude")
         self.ref = ref
@@ -2579,7 +2529,6 @@ class AskJudeDialog(QDialog):
         return jude_question(self.prompt.text(), passage, self.ref)
 
     def send(self):
-        from PyQt6.QtWidgets import QMessageBox
         try:
             open_jude(self.question())
         except Exception as e:                        # noqa: BLE001 - say it, do not crash the reading
@@ -2598,8 +2547,6 @@ class ReadingPlanDialog(QDialog):
                  browse: Callable[[str], dict] | None = None,
                  sections: Callable[[str], list] | None = None) -> None:
         super().__init__(parent)
-        from PyQt6.QtCore import QDate
-        from PyQt6.QtWidgets import QDateEdit, QListWidget, QTreeWidget
         self.setWindowTitle("Reading plan")
         self._search, self._browse, self._sections = search, browse, sections
         self._known: dict[str, list] = {}                 # a book's sections, read once
@@ -2689,7 +2636,6 @@ class ReadingPlanDialog(QDialog):
 
     def _add(self, p: dict):
         """A book at the end of the plan, read whole unless its From / To say otherwise."""
-        from PyQt6.QtWidgets import QTreeWidgetItem
         if not isinstance(p, dict):                       # "Nothing by that name" picked
             return
         work = str(p.get("work") or p.get("name") or "")
@@ -2731,10 +2677,6 @@ class ReadingPlanDialog(QDialog):
         f, t = first.currentData() or "", last.currentData() or ""
         span = "all of it" if not f and not t else f"{f or 'start'} to {t or 'end'}"
         top.setText(0, f"{n}. {d['work']}" + (f"   {d['he']}" if d.get("he") else "") + f"   ({span})")
-
-    def _relabel(self):
-        for i in range(self.parts.topLevelItemCount()):
-            self._label(self.parts.topLevelItem(i))
 
     def _current(self) -> int:
         it = self.parts.currentItem()
@@ -2786,7 +2728,6 @@ class ReadingPlanDialog(QDialog):
 
     # ---- finding a book
     def _fill_tree(self, parent, path: str):
-        from PyQt6.QtWidgets import QTreeWidgetItem
         got = self._browse(path) if self._browse else {}
         for f in got.get("folders") or []:
             it = QTreeWidgetItem([f"{f.get('name')}" + (f"   {f['he']}" if f.get("he") else "")
@@ -2810,7 +2751,6 @@ class ReadingPlanDialog(QDialog):
             self._add({"work": data["name"], "he": data.get("he", "")})
 
     def _find(self):
-        from PyQt6.QtWidgets import QListWidgetItem
         self.found.clear()
         for w in self._search(self.query.text().strip())[:15]:
             # where it sits, so books with one name read as different books
@@ -2848,9 +2788,6 @@ class DayMarks(BlockView):
     it works (the block's `info`, else the server's default)."""
 
     def build(self):
-        import datetime
-
-        from PyQt6.QtWidgets import QGridLayout, QMessageBox, QToolButton, QWidget
         head = QHBoxLayout()
         streak = self.data.get("streak", 0)
         self.toggle = QToolButton()
@@ -2867,15 +2804,11 @@ class DayMarks(BlockView):
         top.setStyleSheet("font-weight: 600;")
         head.addWidget(top)
         head.addStretch(1)
-        info = QToolButton()
-        info.setObjectName("pg_marks_info")
-        info.setText("i")
-        info.setToolTip(str(self.data.get("info") or ""))
-        info.setStyleSheet("QToolButton { border: 1px solid gray; border-radius: 9px; min-width: 16px; "
-                           "max-width: 16px; min-height: 16px; max-height: 16px; font-weight: 700; }")
-        info.clicked.connect(lambda _=False: QMessageBox.information(self, "How this works",
-                                                                     str(self.data.get("info") or "")))
-        head.addWidget(info)
+        head.addWidget(info_button(
+            "pg_marks_info", str(self.data.get("info") or ""),
+            lambda: QMessageBox.information(self, "How this works", str(self.data.get("info") or "")),
+            "QToolButton { border: 1px solid gray; border-radius: 9px; min-width: 16px; "
+            "max-width: 16px; min-height: 16px; max-height: 16px; font-weight: 700; }"))
         self.lay.addLayout(head)
 
         self.grid_box = QWidget()
@@ -2928,9 +2861,6 @@ class DayMarks(BlockView):
 
     def _open(self, d: dict):
         """A day of a reading: its section to read, then Mark as read (or Unmark)."""
-        import datetime
-
-        from PyQt6.QtWidgets import QScrollArea
         got = self.ctx.ask("block.query", {"date": d["date"]}, str(self.data.get("reads"))) if self.ctx.ask else None
         dlg = QDialog(self)
         dlg.setWindowTitle(datetime.date.fromisoformat(d["date"]).strftime("%A %d %B"))
@@ -2939,8 +2869,6 @@ class DayMarks(BlockView):
         head.setStyleSheet(f"color: {self.ctx.muted};")
         lay.addWidget(head)
         # the same zoom as the reading itself (this computer's choice), here too
-        from PyQt6.QtGui import QFontInfo
-        from PyQt6.QtWidgets import QSlider
         pair = next((b for b in self.ctx.tab.get("blocks") or [] if isinstance(b, dict)
                      and b.get("type") == "text_pair" and b.get("id") == self.data.get("reads")), {})
         base = QFontInfo(self.font()).pixelSize() or 14
@@ -2998,7 +2926,6 @@ TICK_MIN, TICK_MAX, TICK_DEFAULT = 0.35, 1.4, 0.8
 
 def tick_scale() -> float:
     """This computer's task circle size (Tasks ▸ Settings ▸ Task circle size)."""
-    from PyQt6.QtCore import QSettings
     try:
         v = float(QSettings("MACalendar", "tasks").value("tick_scale", TICK_DEFAULT))
     except (TypeError, ValueError):
@@ -3032,7 +2959,6 @@ class Table(BlockView):
     """One line per group: its name, its count, its sum, and a bar."""
 
     def build(self):
-        from PyQt6.QtWidgets import QGridLayout
         groups = self.data.get("groups") or []
         if not groups:
             empty = plain("Nothing here yet.")
@@ -3072,7 +2998,6 @@ class Table(BlockView):
 def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
     """One key of an app source's item, drawn as its kind (spec.SOURCE_KEYS).
     A duration of a running item adds the time since it was read."""
-    import time
     if kind == "duration":
         secs = float(v or 0)
         if item.get("running"):
@@ -3098,12 +3023,11 @@ def due_words(day: str, today=None) -> str:
     """A due day as people say it: Today, Tomorrow, Yesterday, a weekday this
     week, else "Mon 14 Dec" (the year only when it is not this one). The chip
     read "2026-12-07" (Gil, 2026-12-05)."""
-    import datetime as _dt
     try:
-        d = _dt.date.fromisoformat(day[:10])
+        d = datetime.date.fromisoformat(day[:10])
     except ValueError:
         return day
-    today = today or _dt.date.today()
+    today = today or datetime.date.today()
     left = (d - today).days
     if left in (-1, 0, 1):
         return {-1: "Yesterday", 0: "Today", 1: "Tomorrow"}[left]
@@ -3135,12 +3059,11 @@ COUNT_KEY = {"counter.reset": "presses", "course.clear_completed": "done"}
 def due_tone(day) -> str:
     """A due date's colour by how soon it is: overdue red, today orange, this
     week blue; later or no date, none."""
-    import datetime as _dt
     try:
-        d = _dt.date.fromisoformat(str(day or "")[:10])
+        d = datetime.date.fromisoformat(str(day or "")[:10])
     except ValueError:
         return ""
-    left = (d - _dt.date.today()).days
+    left = (d - datetime.date.today()).days
     return "#d0453a" if left < 0 else "#e08a1e" if left == 0 else "#2f6fd0" if left <= 7 else ""
 
 
@@ -3176,7 +3099,6 @@ CONFIRM_TEXT = {"plan.unapply": "Take these events off the calendar?",
 
 def confirm(parent, text: str) -> bool:
     """Yes / No, No by default. The box is `parent.confirm_box` while open."""
-    from PyQt6.QtWidgets import QMessageBox
     box = QMessageBox(QMessageBox.Icon.Question, "Confirm", text,
                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
     box.setDefaultButton(QMessageBox.StandardButton.No)
@@ -3269,6 +3191,22 @@ def _drop(lay, held: list | None = None) -> list:
     return held
 
 
+def _clear(lay, *, quiet: bool = False) -> None:
+    """Empty a layout, nested ones too: its widgets hidden now and deleted by
+    Qt later (`quiet`: their signals blocked first, for a redraw started by
+    one of them)."""
+    while lay.count():
+        it = lay.takeAt(0)
+        w = it.widget()
+        if w is not None:
+            if quiet:
+                w.blockSignals(True)
+            w.hide()
+            w.deleteLater()
+        elif it.layout() is not None:
+            _clear(it.layout(), quiet=quiet)
+
+
 @block("cards")
 class Cards(BlockView):
     """An app source's items as cards: the title, each key the server says it
@@ -3276,20 +3214,13 @@ class Cards(BlockView):
     A running duration ticks once a second."""
 
     def build(self):
-        from PyQt6.QtCore import QTimer
-        from PyQt6.QtWidgets import QGridLayout
         items = self.data.get("items") or []
         keys = [k for k in (self.data.get("keys") or []) if isinstance(k, dict)]
         actions = self.spec.get("actions") or []
         self._live: list[tuple[QLabel, str, dict]] = []
         if self.data.get("info"):                     # an "i" that says how these come about, plain text
-            from PyQt6.QtWidgets import QToolButton
-            info = QToolButton()
-            info.setText("i")
-            info.setObjectName("pg_cards_info")
-            info.setToolTip("How this works")
-            info.clicked.connect(lambda _=False: self._info(str(self.data["info"])))
-            self.lay.addWidget(info)
+            self.lay.addWidget(info_button("pg_cards_info", "How this works",
+                                           lambda: self._info(str(self.data["info"]))))
         clear = self.data.get("clear")
         if isinstance(clear, dict) and int(clear.get("count") or 0) > 0:
             n, act = int(clear["count"]), str(clear.get("action") or "")
@@ -3307,7 +3238,6 @@ class Cards(BlockView):
         if self.spec.get("compact") and (sorts or fkey):
             self.lay.addLayout(self._sort_filter_menu(sorts, fkey, keys))
             if sorts:
-                from assistant.playground.spec import SORTS
                 items = sort_items(items, self.order, SORTS.get(str(self.spec.get("source")), {}).get(self.order, ""))
             if fkey:
                 items = filter_items(items, fkey, self.picked)
@@ -3325,7 +3255,6 @@ class Cards(BlockView):
                 bar.addWidget(b)
             bar.addStretch(1)
             self.lay.addLayout(bar)
-            from assistant.playground.spec import SORTS
             items = sort_items(items, self.order, SORTS.get(str(self.spec.get("source")), {}).get(self.order, ""))
         if fkey:
             bar = QHBoxLayout()
@@ -3429,10 +3358,6 @@ class Cards(BlockView):
         """A timer's row (Gil, 2026-12-06, option B): Start / Stop as the one
         big button, red while running, and the rest as same-size icons at the
         right, on one centre line, each saying what it does on hover."""
-        from PyQt6.QtCore import QSize
-        from PyQt6.QtWidgets import QToolButton
-
-        from assistant.calendar_ui import icons as _icons
         for text, obj, do, key in buttons:
             if key in PRIMARY_ACTIONS:
                 b = QPushButton(text)
@@ -3456,7 +3381,7 @@ class Cards(BlockView):
             name = ICON_FOR.get(key) or ICON_FOR.get(key.split(":")[0]) or \
                 ("trash" if key.endswith(".delete") else "")
             if name:
-                t.setIcon(_icons.icon(name, self.ctx.muted, 18))
+                t.setIcon(icons.icon(name, self.ctx.muted, 18))
                 t.setIconSize(QSize(18, 18))
             else:
                 t.setText(text)
@@ -3491,7 +3416,6 @@ class Cards(BlockView):
     def _more_button(self, text: str, options: list):
         """A More: its options sorted into groups (Money, History, Manage ...),
         each saying what it does when the pointer rests on it."""
-        from PyQt6.QtWidgets import QMenu, QToolButton
         tb = QToolButton()
         # a worded More gets its arrow as text (Qt's own sat in the corner); a
         # task row's "⋯" is its own sign and takes none
@@ -3521,9 +3445,6 @@ class Cards(BlockView):
 
     def _compact_row(self, card, v, title, item: dict, keys: list, buttons: list):
         """One line: a tick, the title, a chip per value it has, and ⋯ for the rest."""
-        from PyQt6.QtWidgets import QToolButton
-
-        from assistant.playground.spec import TICK_ACTIONS
         v.removeWidget(title)
         while v.count():                               # the key lines drawn for a full card
             it = v.takeAt(0)
@@ -3581,7 +3502,6 @@ class Cards(BlockView):
 
     def _sort_filter_menu(self, sorts: list, fkey: str, keys: list):
         """A compact list's order and filter, in one small menu instead of two rows of chips."""
-        from PyQt6.QtWidgets import QMenu, QToolButton
         bar = QHBoxLayout()
         bar.addStretch(1)
         tb = QToolButton()
@@ -3636,7 +3556,6 @@ class Cards(BlockView):
     def _do(self, action, values, rid, title="", count=None):
         """An item action; one that takes something off the calendar, settles
         money or deletes asks first (No by default)."""
-        from assistant.playground.spec import CONFIRM_ACTIONS
         if action in CONFIRM_ACTIONS and not confirm(
                 self, confirm_text(action, str(title), str(self.data.get("delete_note") or ""), count)):
             return
@@ -3667,8 +3586,6 @@ class Cards(BlockView):
         dlg.open()
 
     def _info(self, text: str) -> None:
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtWidgets import QMessageBox
         box = QMessageBox(self)
         box.setObjectName("pg_cards_info_box")
         box.setTextFormat(Qt.TextFormat.PlainText)
@@ -3687,7 +3604,6 @@ class DetailDialog(QDialog):
     after each the rows are read again, and the tab once the dialog closes."""
 
     def __init__(self, ctx: Ctx, item: dict, name: str, block_id: str, got: dict, parent) -> None:
-        from PyQt6.QtWidgets import QGridLayout
         super().__init__(parent)
         self.ctx, self.item, self.name, self.block_id = ctx, item, name, block_id
         self.changed = False
@@ -3702,7 +3618,6 @@ class DetailDialog(QDialog):
         self._fill(got)
 
     def _fill(self, got: dict) -> None:
-        from PyQt6.QtWidgets import QGridLayout
         self.got = got
         self.grid_host.hide()
         self.grid_host.setParent(None)
@@ -3765,8 +3680,6 @@ class DetailDialog(QDialog):
         """A task's steps as a checklist (Gil, 2026-12-05: the grid of Add / Edit /
         Done / Delete "looks awkward"): how many are done with an "i", a tick, the
         step and a small pencil and x per row, and a line to type the next one."""
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtWidgets import QHBoxLayout, QLineEdit, QToolButton
         grid = self.grid
         grid.setVerticalSpacing(4)
         rows = [r for r in got.get("rows") or [] if isinstance(r, dict)]
@@ -3781,14 +3694,10 @@ class DetailDialog(QDialog):
         head.addWidget(count)
         head.addStretch(1)
         if got.get("info"):
-            i = QToolButton()
-            i.setObjectName("pg_steps_info")
-            i.setText("i")
-            i.setToolTip(str(got["info"]))
-            i.setStyleSheet(f"QToolButton {{ border: 1px solid {self.ctx.muted}; border-radius: 9px; "
-                            f"min-width: 16px; min-height: 16px; font-weight: 700; color: {self.ctx.muted}; }}")
-            i.clicked.connect(lambda _=False, t=str(got["info"]): self._say(t))
-            head.addWidget(i)
+            head.addWidget(info_button(
+                "pg_steps_info", str(got["info"]), lambda t=str(got["info"]): self._say(t),
+                f"QToolButton {{ border: 1px solid {self.ctx.muted}; border-radius: 9px; "
+                f"min-width: 16px; min-height: 16px; font-weight: 700; color: {self.ctx.muted}; }}"))
         grid.addLayout(head, 0, 0, 1, 4)
         flat = ("QToolButton { border: none; background: transparent; font-size: 16px; padding: 0 4px; }")
         for n, r in enumerate(rows, start=1):
@@ -3845,8 +3754,6 @@ class DetailDialog(QDialog):
             self._again()
 
     def _say(self, text: str) -> None:
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtWidgets import QMessageBox
         box = QMessageBox(self)
         box.setObjectName("pg_steps_info_box")
         box.setWindowTitle("Steps")
@@ -3892,7 +3799,6 @@ class DetailDialog(QDialog):
             self._again()
 
     def _row_action(self, action: str, row: dict) -> None:
-        from assistant.playground.spec import CONFIRM_ACTIONS
         keys = [k for k in self.got.get("keys") or [] if isinstance(k, dict)]
         what = str(row.get(keys[0].get("key")) or "") if keys else ""
         if action in CONFIRM_ACTIONS and not confirm(self, confirm_text(action, what)):
@@ -3914,14 +3820,11 @@ class DetailDialog(QDialog):
 
 def pick_file(parent) -> str:
     """A file this person picks on this Mac ("" when they cancel)."""
-    from PyQt6.QtWidgets import QFileDialog
     return QFileDialog.getOpenFileName(parent, "Add a file")[0]
 
 
 def open_file(path: str) -> None:
     """Open a local copy in the app this Mac opens that kind of file with."""
-    from PyQt6.QtCore import QUrl
-    from PyQt6.QtGui import QDesktopServices
     QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
 
@@ -3931,10 +3834,6 @@ class Apply(BlockView):
     draws what it would make, with what each overlaps; Apply makes it."""
 
     def build(self):
-        from PyQt6.QtCore import QDate
-        from PyQt6.QtWidgets import QDateEdit, QSpinBox
-
-        from assistant.playground.spec import APPLY_SOURCES
         self._preview_action, self._apply_action = APPLY_SOURCES.get(self.spec.get("source"), ("", ""))
         if self.spec.get("label"):
             self.lay.addWidget(plain(self.spec["label"]))
@@ -4015,11 +3914,6 @@ class ListEditor(BlockView):
     moved up and down, added, changed and removed; Save sends the item whole."""
 
     def build(self):
-        import copy
-
-        from PyQt6.QtWidgets import QTableWidget
-
-        from assistant.playground.spec import EDITABLE
         self._save_action = EDITABLE.get(self.spec.get("source"), {}).get("save", "")
         self._items = [i for i in (self.data.get("items") or []) if isinstance(i, dict)]
         self._list = str(self.data.get("list") or "items")
@@ -4054,7 +3948,6 @@ class ListEditor(BlockView):
         return self._items[i] if 0 <= i < len(self._items) else None
 
     def _load(self):
-        from PyQt6.QtWidgets import QTableWidgetItem
         it = self._current()
         entries = list(((it or {}).get("body") or {}).get(self._list) or [])
         self.table.setRowCount(0)
@@ -4107,7 +4000,6 @@ class ListEditor(BlockView):
             self.table.setCurrentCell(j, max(self.table.currentColumn(), 0))
 
     def _add(self):
-        from PyQt6.QtWidgets import QTableWidgetItem
         r = self.table.rowCount()
         self.table.insertRow(r)
         self._extra.append({})
@@ -4143,7 +4035,6 @@ class QueryTable(BlockView):
     their state from the answer, which echoes `group_by` and `where`."""
 
     def build(self):
-        from PyQt6.QtWidgets import QGridLayout
         self.bar = QVBoxLayout()
         self.bar.setSpacing(6)
         self.lay.addLayout(self.bar)
@@ -4154,19 +4045,13 @@ class QueryTable(BlockView):
 
     def _info(self, title: str, text: str):
         """An i: its text as a tooltip, and in a box when clicked."""
-        from PyQt6.QtWidgets import QMessageBox, QToolButton
-        b = QToolButton()
-        b.setObjectName("pg_q_info")
-        b.setText("i")
-        b.setToolTip(text)
-        b.setStyleSheet("QToolButton { border: 1px solid gray; border-radius: 8px; min-width: 14px; "
-                        "max-width: 14px; min-height: 14px; max-height: 14px; font-size: 10px; font-weight: 700; }")
-        b.clicked.connect(lambda _=False: QMessageBox.information(self, title, text))
-        return b
+        return info_button("pg_q_info", text, lambda: QMessageBox.information(self, title, text),
+                           "QToolButton { border: 1px solid gray; border-radius: 8px; min-width: 14px; "
+                           "max-width: 14px; min-height: 14px; max-height: 14px; font-size: 10px; "
+                           "font-weight: 700; }")
 
     def _chip_row(self, title: str, key: str, options: list[str], picked: str, all_label: str | None,
                   info: str = ""):
-        from PyQt6.QtWidgets import QPushButton, QScrollArea
         row = QWidget()
         lay = QHBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -4209,12 +4094,7 @@ class QueryTable(BlockView):
         self.data = data or {}
         # a redraw comes from a chip's own signal: off screen now, deleted later
         for lay in (self.bar, self.grid):
-            while lay.count():
-                w = lay.takeAt(0).widget()
-                if w is not None:
-                    w.blockSignals(True)
-                    w.hide()
-                    w.deleteLater()
+            _clear(lay, quiet=True)
         self.group_by = str(self.data.get("group_by") or "")
         self.where = {str(k): str(v) for k, v in (self.data.get("where") or {}).items() if v not in (None, "")}
         info = self.data.get("info") or {}
@@ -4299,7 +4179,6 @@ class PeriodGrid(BlockView):
     and a totals row."""
 
     def build(self):
-        from PyQt6.QtWidgets import QGridLayout
         bar = QHBoxLayout()
         self.prev = QPushButton("<")
         self.prev.setObjectName("pg_grid_prev")
@@ -4344,12 +4223,7 @@ class PeriodGrid(BlockView):
 
     def _draw(self, data: dict):
         self.data = data or {}
-        while self.grid.count():
-            w = self.grid.takeAt(0).widget()
-            if w is not None:
-                w.blockSignals(True)
-                w.hide()
-                w.deleteLater()
+        _clear(self.grid, quiet=True)
         self.month.setText(str(self.data.get("period") or ""))
         cur = str(self.data.get("currency") or "")
         self.currency.setText(f"Amounts in {cur}" if cur else "")
@@ -4472,7 +4346,6 @@ class PeriodGrid(BlockView):
                 self.load(str(self.data.get("period")))
 
     def remove(self, row: dict):
-        from PyQt6.QtWidgets import QMessageBox
         name = str(row.get("label") or "this row")
         sure = QMessageBox.question(self, "Remove a row",
                                     f"Remove {name}? Its past months still count in the year totals.")
@@ -4492,11 +4365,7 @@ class PeriodGrid(BlockView):
 
     def _draw_bars(self, rows: list[dict]):
         """Per row its budget against its actual, as two bars on one scale."""
-        while self.bar_grid.count():
-            w = self.bar_grid.takeAt(0).widget()
-            if w is not None:
-                w.hide()
-                w.deleteLater()
+        _clear(self.bar_grid)
         pair = self.data.get("bars") or []
         if len(pair) != 2 or not rows:
             return
@@ -4568,8 +4437,6 @@ class _PairBars(QWidget):
         self.setMinimumSize(120, 18)
 
     def paintEvent(self, _e):  # noqa: N802 - Qt's name
-        from PyQt6.QtCore import QRectF
-        from PyQt6.QtGui import QColor, QPainter
         p = QPainter(self)
         w, h = self.width(), self.height()
         half = (h - 2) / 2
@@ -4592,8 +4459,6 @@ class _Chart(QWidget):
         self.setMinimumHeight(180)
 
     def paintEvent(self, _e):  # noqa: N802 - Qt's name
-        from PyQt6.QtCore import QPointF, QRectF
-        from PyQt6.QtGui import QColor, QPainter, QPen
         months = self.data.get("months") or []
         series = [s for s in (self.data.get("series") or []) if isinstance(s, dict)]
         if not months or not series:
@@ -4666,9 +4531,6 @@ def today_line(t) -> str:
 
 def save_path(parent, suggested: str) -> str:
     """Where to save an export: the person picks (a test replaces this)."""
-    import os
-
-    from PyQt6.QtWidgets import QFileDialog
     path, _ = QFileDialog.getSaveFileName(parent, "Export CSV",
                                           os.path.join(os.path.expanduser("~"), "Desktop", suggested),
                                           "CSV files (*.csv)")
@@ -4683,7 +4545,6 @@ class SessionTotals(BlockView):
     A change of pick asks the server again (the named read `block.query`)."""
 
     def build(self):
-        from PyQt6.QtWidgets import QGridLayout
         if self.spec.get("label"):
             self.lay.addWidget(plain(self.spec["label"]))
         self.bar = QHBoxLayout()
@@ -4837,17 +4698,6 @@ class PickQueue(BlockView):
         self.lay.addLayout(self.body)
         self._draw()
 
-    def _clear(self):
-        def drop(layout):
-            while layout.count():
-                it = layout.takeAt(0)
-                if it.widget() is not None:
-                    it.widget().hide()
-                    it.widget().deleteLater()
-                elif it.layout() is not None:
-                    drop(it.layout())
-        drop(self.body)
-
     def _button(self, text: str, name: str, slot) -> QPushButton:
         b = QPushButton(text)
         b.setObjectName(name)
@@ -4855,9 +4705,7 @@ class PickQueue(BlockView):
         return b
 
     def _draw(self):
-        from PyQt6.QtWidgets import QGridLayout
-        self._clear()
-        from PyQt6.QtWidgets import QProgressBar
+        _clear(self.body)
         items = [i for i in (self.data.get("items") or []) if isinstance(i, dict)]
         total = int(self.data.get("labelled") or 0) + self.taught
         if total and self.data.get("pick_key", "label") == "label":
@@ -4965,3 +4813,249 @@ def relearned(answer: dict) -> str:
     if result.get("promoted"):
         return "Learned. The new version is better, so it's the one in use."
     return "Learned, but the old version was better, so it's kept."
+
+
+#: a tool call as a person names it (the phone's PlayChat says the same)
+CHAT_TOOL_WORDS = {"events": "events", "free_time": "free time", "todos": "to-dos",
+                   "timer_totals": "time tracked", "assignments": "assignments", "propose": "a change"}
+
+
+def chat_step(step: dict) -> str:
+    """One tool call in a line: what it looked at and what came back."""
+    what = CHAT_TOOL_WORDS.get(str(step.get("tool")), "something")
+    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    span = " to ".join(str(args[k]) for k in ("from", "to") if args.get(k))
+    said = f"{what} {span}".strip()
+    if args.get("query"):
+        said += f" about \"{str(args['query'])[:40]}\""
+    if step.get("tool") == "propose":
+        return f"offered: {str(args.get('command') or '')[:80]}"
+    if step.get("error"):
+        return f"{said}: {str(step['error'])[:80]}"
+    return f"{said} ({int(step.get('rows') or 0)} found)"
+
+
+@block("chat")
+class Chat(BlockView):
+    """Ask (T25): the conversation, each answer's tool calls under it, a
+    proposed change as a button that sends the command to the engine, a box
+    to ask, the conversation list and the settings. An answer is written on
+    the server in the background, so while one is, this asks again every
+    1.5 s (`do: open`) and draws what it has, the tool calls as they land."""
+
+    POLL_MS = 1500
+
+    def build(self):
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QScrollArea
+        self.timer = QTimer(self)
+        self.timer.setInterval(self.POLL_MS)
+        self.timer.timeout.connect(lambda: self.query({"do": "open"}))
+        top = QHBoxLayout()
+        self.chats = QComboBox()
+        self.chats.setObjectName("pg_chat_list")
+        self.chats.activated.connect(lambda i: self.query({"do": "open", "chat": self.chats.itemData(i)}))
+        top.addWidget(self.chats, 1)
+        for text, name, slot in (("New", "pg_chat_new", lambda: self.query({"do": "new"})),
+                                 ("Delete", "pg_chat_delete", self.delete),
+                                 ("Settings", "pg_chat_settings_toggle", self.toggle_settings)):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.clicked.connect(lambda _=False, s=slot: s())
+            top.addWidget(b)
+        self.lay.addLayout(top)
+        self.settings = QFrame()
+        self.settings.setObjectName("pg_chat_settings")
+        self.settings.hide()
+        self.lay.addWidget(self.settings)
+        self.waiting = QFrame()                      # requests waiting for a graphics card
+        self.waiting.setObjectName("pg_chat_queue")
+        self.waiting.hide()
+        self.lay.addWidget(self.waiting)
+        self.scroll = own_scrollbars(QScrollArea())
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setMinimumHeight(320)
+        self.lay.addWidget(self.scroll, 1)
+        row = QHBoxLayout()
+        self.box = QLineEdit()
+        self.box.setObjectName("pg_chat_box")
+        self.box.setMaxLength(2000)
+        self.box.setPlaceholderText(self.spec.get("prompt") or "Ask about your days, to-dos or time")
+        self.box.returnPressed.connect(lambda: self.send())
+        self.send_button = QPushButton("Send")
+        self.send_button.setObjectName("pg_chat_send")
+        self.send_button.clicked.connect(lambda _=False: self.send())
+        row.addWidget(self.box, 1)
+        row.addWidget(self.send_button)
+        self.lay.addLayout(row)
+        self.note = plain("")
+        self.note.setObjectName("pg_chat_note")
+        self.note.setStyleSheet(f"color: {self.ctx.muted};")
+        self.lay.addWidget(self.note)
+        self.draw()
+
+    # ------------------------------------------------------------ talking to the server
+    def query(self, values: dict) -> None:
+        values = {"chat": self.data.get("chat") or "", **values}
+        got = self.ctx.ask("chat.query", values, self.spec.get("id") or "") if self.ctx.ask else None
+        if got is not None:
+            self.data = got
+            self.draw()
+
+    def send(self) -> None:
+        text = self.box.text().strip()
+        if not text or self.data.get("thinking"):
+            return
+        self.box.clear()
+        self.query({"do": "send", "text": text})
+
+    def delete(self) -> None:
+        if self.data.get("chat"):
+            self.query({"do": "delete"})
+
+    def confirm(self, command: str, button) -> None:
+        """A proposed change, to the engine as typed text; its reply said."""
+        got = self.ctx.ask("chat.confirm", {"command": command}) if self.ctx.ask else None
+        if got is not None:
+            button.setEnabled(False)
+            self.note.setText(str(got.get("message") or got.get("reply") or "Sent to the assistant."))
+
+    def toggle_settings(self) -> None:
+        self.settings.setVisible(not self.settings.isVisible())
+
+    # ------------------------------------------------------------ drawing
+    def draw(self) -> None:
+        d = self.data
+        self.chats.blockSignals(True)
+        self.chats.clear()
+        for c in d.get("chats") or []:
+            self.chats.addItem(str(c.get("title") or "New conversation")[:60], c.get("id"))
+        at = self.chats.findData(d.get("chat"))
+        if at >= 0:
+            self.chats.setCurrentIndex(at)
+        self.chats.blockSignals(False)
+        self._draw_settings()
+        self._draw_queue()
+        body = QWidget()
+        col = QVBoxLayout(body)
+        if d.get("summary"):
+            folded = plain("Earlier turns are folded into notes, to keep the model fast:\n" + str(d["summary"]))
+            folded.setObjectName("pg_chat_summary")
+            folded.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            col.addWidget(folded)
+        for t in d.get("turns") or []:
+            col.addWidget(self._turn(t))
+        if not d.get("turns"):
+            hint = plain("Ask what's on this week, when you're free, what's due, or how much time "
+                         "went where. It looks at your own data and changes nothing until you say so.")
+            hint.setStyleSheet(f"color: {self.ctx.muted};")
+            col.addWidget(hint)
+        col.addStretch(1)
+        self.scroll.setWidget(body)
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        thinking = bool(d.get("thinking"))
+        self.send_button.setEnabled(not thinking)
+        self.note.setText("Waiting for a graphics card" if d.get("waiting") else
+                          "Writing an answer…" if thinking else
+                          (f"Using {d['using']}" if d.get("using") else "The model is away."))
+        if thinking and not self.timer.isActive():
+            self.timer.start()
+        elif not thinking:
+            self.timer.stop()
+
+    def _turn(self, t: dict) -> QWidget:
+        w = QFrame()
+        w.setObjectName("pg_chat_turn_" + str(t.get("role")))
+        col = QVBoxLayout(w)
+        col.setContentsMargins(4, 2, 4, 2)
+        who = plain("You" if t.get("role") == "user" else "Ask")
+        who.setStyleSheet("font-weight: 600;")
+        col.addWidget(who)
+        if t.get("text"):
+            said = plain(str(t["text"]))
+            said.setObjectName("pg_chat_text")
+            said.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            col.addWidget(said)
+        doing = [str(x) for x in t.get("progress") or []]
+        if doing:
+            # what it did, or is doing, in order; the last one is where it is now
+            busy = t.get("status") in ("thinking", "waiting")
+            told = plain("\n".join(("› " if busy and i == len(doing) - 1 else "✓ ") + x for i, x in enumerate(doing)))
+            told.setObjectName("pg_chat_progress")
+            told.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            col.addWidget(told)
+        steps = [chat_step(s) for s in t.get("steps") or [] if isinstance(s, dict)]
+        if steps:
+            looked = plain("Looked at: " + "; ".join(steps))
+            looked.setObjectName("pg_chat_steps")
+            looked.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            col.addWidget(looked)
+        for command in t.get("proposals") or []:
+            b = QPushButton(f"Do it: {str(command)[:80]}")
+            b.setObjectName("pg_chat_confirm")
+            b.clicked.connect(lambda _=False, c=str(command), btn=b: self.confirm(c, btn))
+            col.addWidget(b)
+        if t.get("status") == "thinking" and not doing:
+            wait = plain("…")
+            wait.setStyleSheet(f"color: {self.ctx.muted};")
+            col.addWidget(wait)
+        return w
+
+    def _draw_queue(self) -> None:
+        """Everything waiting for the model, each with its reason and a Remove."""
+        rows = self.data.get("queue") or []
+        if rows == getattr(self, "_queue_drawn", None):
+            return
+        self._queue_drawn = rows
+        old = self.waiting.layout()
+        if old is not None:
+            QWidget().setLayout(old)
+        self.waiting.setVisible(bool(rows))
+        col = QVBoxLayout(self.waiting)
+        col.setContentsMargins(4, 4, 4, 4)
+        if rows:
+            col.addWidget(plain(f"Waiting for the model ({len(rows)})"))
+        for r in rows:
+            line = QHBoxLayout()
+            kind = "Command" if r.get("kind") == "command" else "Question"
+            said = plain(f"{kind}: {str(r.get('text') or '')[:120]}")
+            said.setToolTip(str(r.get("why") or ""))
+            line.addWidget(said, 1)
+            b = QPushButton("Remove")
+            b.setObjectName("pg_chat_queue_remove")
+            b.clicked.connect(lambda _=False, r=r: self.query({"do": "remove", "kind": r.get("kind"), "id": r.get("id")}))
+            line.addWidget(b)
+            col.addLayout(line)
+
+    def _draw_settings(self) -> None:
+        now = (self.data.get("settings"), self.data.get("options"))
+        if now == getattr(self, "_settings_drawn", None):
+            return                                  # a poll must not take the line being typed
+        self._settings_drawn = now
+        old = self.settings.layout()
+        if old is not None:
+            QWidget().setLayout(old)                # drop the old form
+        form = QFormLayout(self.settings)
+        s, opts = self.data.get("settings") or {}, self.data.get("options") or {}
+        for key, label in (("length", "Answers"), ("persona", "Manner"), ("model", "Model")):
+            box = QComboBox()
+            box.setObjectName(f"pg_chat_{key}")
+            for v in opts.get(key + "s") or []:
+                box.addItem(str(v).capitalize() if key != "model" else str(v), v)
+            box.setCurrentIndex(max(0, box.findData(s.get(key))))
+            box.activated.connect(lambda i, k=key, b=box: self.query({"do": "settings", k: b.itemData(i)}))
+            form.addRow(label, box)
+        traits = QLineEdit(str(s.get("traits") or ""))
+        traits.setObjectName("pg_chat_traits")
+        traits.setMaxLength(300)
+        traits.setPlaceholderText("In a line, how it should talk (e.g. dry humour, short, uses emoji)")
+        traits.editingFinished.connect(lambda: self.query({"do": "settings", "traits": traits.text()}))
+        form.addRow("Character", traits)
+        for tab in opts.get("tabs") or []:
+            name = str(tab.get("name"))
+            box = QCheckBox(f"{name.capitalize()}: {tab.get('about')}")
+            box.setObjectName(f"pg_chat_tab_{name}")
+            box.setChecked(bool(tab.get("on")))
+            box.toggled.connect(lambda on, n=name: self.query({"do": "settings", "tabs": {n: on}}))
+            form.addRow("" if form.rowCount() > 4 else "It may read", box)

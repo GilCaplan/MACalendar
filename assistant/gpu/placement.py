@@ -4,23 +4,22 @@ The store (``MACALENDAR_GPU_PLACEMENT``, else ``~/.assistant_tools/
 gpu_placement.json``) is machine-wide — the cards belong to the computer, not
 to a user — and holds:
 
-    mode    "ollama"  the ordinary ollama decides, as before (DEFAULT)
-            "cpu"     keep every model off the cards (Gil, 2026-12-15: "keep
-                      off the gpu's ... im using it for other things now")
-            "auto"    the app picks a card per model
-            "manual"  the person picks per model; one left on "auto" is picked
-    models  {model: "auto" | "all" | "cpu" | <device id>}   (manual mode)
-    off     [device id]  devices nothing may be placed on
-    ports   {device id: port}  the port each device's own ollama was given
+    mode      "auto"    the app picks (DEFAULT)
+              "manual"  the person picks per model; one left on "auto" is picked
+    models    {model: "auto" | "all" (split) | <device id>}
+    off       [device id]  devices nothing may be placed on
+    ports     {device id: port}  the port each device's own ollama was given
+    measured  {"model@context": MiB}  what a load really took on the cards
 
-"auto" for one model, in order: the card already holding it (no reload); the
-allowed card with the most free memory that fits it; ALL cards, split, when it
-fits on none alone but on them together (Gil: "split when needed"); else the
-ordinary ollama's own choice. The ordinary ollama can see every card, so with
-a card switched off a split would reach it: the CPU is used instead.
+The RULES are `protocol.py`'s; this module reads what the computer has now,
+asks it, and carries the answer out: lets a model go, sends the call to the
+right server, and refuses (`GpuUnavailableError`, with the reason) when no
+card has room. Nothing is run on the processor (Gil, 2026-12-21). The two old
+modes, "Ollama decides" and "keep off the GPUs", are read as automatic.
 
-Every failure falls back to ``base_url`` unchanged — a slow command is better
-than none — and the decision says why, for the Settings page.
+``MACALENDAR_GPU_PASSTHROUGH=1`` sends every call to the ordinary ollama
+untouched. The test suite sets it: a suite must not depend on this
+computer's cards.
 """
 from __future__ import annotations
 
@@ -30,17 +29,21 @@ import os
 import pathlib
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+
+from assistant.gpu import protocol
 
 logger = logging.getLogger(__name__)
 
-MODES = ("ollama", "cpu", "auto", "manual")
-SPECIAL = ("auto", "all", "cpu")
-#: room a model needs beyond its file: the KV cache at the app's context and
-#: the compute buffers. Deliberately generous — a wrong "fits" loads half the
-#: model on the CPU, a wrong "doesn't fit" only picks another card.
-HEADROOM = 0.15
-COMPUTE_MIB = 1024
+MODES = ("auto", "manual")
+SPECIAL = ("auto", "all")
+#: internal: every call to the ordinary ollama, untouched
+PASSTHROUGH = "ollama"
+#: a reading of the cards this old is good enough to place a call by
+CARDS_AGE_S = 2.0
+#: how long a model let go is given to leave the card
+LEAVE_S = 12.0
 CACHE_S = 3.0
 #: a failed read of the ordinary ollama's model list is asked again this soon
 FAILED_TAGS_S = 5.0
@@ -65,7 +68,11 @@ def path() -> pathlib.Path:
 
 
 def _empty() -> dict:
-    return {"mode": "ollama", "models": {}, "off": [], "ports": {}}
+    return {"mode": "auto", "models": {}, "off": [], "ports": {}, "measured": {}}
+
+
+def passthrough() -> bool:
+    return os.environ.get("MACALENDAR_GPU_PASSTHROUGH") == "1"
 
 
 _store: dict = {"key": None, "data": None}
@@ -94,6 +101,7 @@ def load() -> dict:
         data["models"] = {str(k): str(v) for k, v in (raw.get("models") or {}).items()}
         data["off"] = [str(u) for u in (raw.get("off") or [])]
         data["ports"] = {str(k): int(v) for k, v in (raw.get("ports") or {}).items()}
+        data["measured"] = {str(k): int(v) for k, v in (raw.get("measured") or {}).items()}
     except (AttributeError, TypeError, ValueError):
         logger.warning("%s is malformed; using the defaults", p)
         data = _empty()
@@ -117,17 +125,13 @@ def name(model: str) -> str:
     return model[:-7] if model.endswith(":latest") else model
 
 
-def need_mib(size_bytes: int) -> int:
-    mib = size_bytes / 2**20
-    return int(mib * (1 + HEADROOM) + COMPUTE_MIB)
-
-
 @dataclass
 class Route:
     url: str
-    where: str                     # "ollama" | "cpu" | "all" | a device id
+    where: str                     # "all" | a device id | "none" | "ollama" (passthrough)
     why: str
     options: dict = field(default_factory=dict)
+    plan: protocol.Plan | None = None
 
 
 _tags: dict = {}
@@ -166,150 +170,296 @@ def holding(url: str) -> set[str]:
     return got
 
 
-def decide(model: str, base_url: str, *, data: dict | None = None,
-           cards: list[dict] | None = None, urls: dict[str, str] | None = None,
-           held: dict[str, set[str]] | None = None, size: int | None = None,
-           ensure=None, swap: dict[str, int] | None = None) -> Route:
-    """Where ``model`` runs now, on THIS computer. Everything after
-    ``base_url`` is for tests; the app passes none of it and reads live.
+# ------------------------------------------------------------- how much a model needs
+_info: dict[str, dict] = {}
 
-    Devices are any kind cards.py finds: a discrete card, an integrated GPU,
-    an Apple chip (``base``: the ordinary ollama's own, chosen, never
-    pinned). Automatic, in order: the device already holding the model; the
-    discrete card with the most room that fits it; all the ordinary ollama's
-    cards together (a split) when no discrete card is switched off; an
-    integrated GPU or Apple chip that fits; else the processor (or, with
-    nothing switched off, Ollama's own choice)."""
-    data = data if data is not None else load()
-    mode = data["mode"]
-    if mode == "ollama":
-        return Route(base_url, "ollama", "Ollama decides")
-    if mode == "cpu":
-        return Route(base_url, "cpu", "kept off the GPUs", {"num_gpu": 0})
+
+def _cfg():
+    from assistant.config import load_config
+    return load_config()
+
+
+def context_for(model: str, cfg=None) -> int:
+    """The one context size ``model`` is used with, whoever calls it."""
+    cfg = cfg or _cfg()
+    m = name(model)
+    if m == name(cfg.ollama.model):
+        return int(cfg.ollama.num_ctx)
+    sizes_ = {name(k): int(v) for k, v in cfg.gpu.contexts.items()}
+    return sizes_.get(m, protocol.DEFAULT_CONTEXT)
+
+
+def _describe(model: str, urls_) -> dict:
+    """A model's own description, for its context memory. Read once."""
+    if model in _info:
+        return _info[model]
+    import requests
+    for url in dict.fromkeys(urls_):
+        try:
+            got = requests.post(f"{url}/api/show", json={"model": model}, timeout=3).json().get("model_info")
+        except Exception:
+            continue
+        if isinstance(got, dict):
+            _info[model] = got
+            return got
+    return {}
+
+
+def need_of(model: str, size: int, data: dict, urls_, cfg=None) -> int:
+    """MiB ``model`` needs on the cards: what loading it was seen to take,
+    else worked out from its file and its context. 0 when its size is unknown."""
+    if not size:
+        return 0
+    ctx = context_for(model, cfg)
+    seen = data.get("measured", {}).get(f"{name(model)}@{ctx}", 0)
+    return seen or protocol.need_mib(size, _describe(name(model), urls_), ctx)
+
+
+# ------------------------------------------------------------- what the computer has now
+def _held(base_url: str, urls_: dict[str, str], cards: list[dict]) -> list[protocol.Held]:
+    from assistant.gpu import servers
+    base_card = next((c["id"] for c in cards if c.get("base")), "all")
+    out = []
+    for url, where in {base_url: base_card, **{u: i for i, u in urls_.items() if u != base_url}}.items():
+        for m in servers.loaded(url) if url == base_url or servers.up(url) else []:
+            out.append(protocol.Held(name(m.get("name", "")), url, where, str(m.get("expires_at") or "")))
+    return out
+
+
+def _floors(cards: list[dict]) -> tuple[dict[str, int], dict[str, str]]:
+    """({device: MiB kept free}, {device: the game on it}), by the guard's rules."""
+    from assistant.gpu import guard
+    lim = guard.Limits.from_env()
+    seen = None
+    if any(c.get("kind") == "nvidia" for c in cards):
+        try:
+            seen = guard.read(lim=lim)
+        except Exception:  # noqa: BLE001 - no NVML: the margins still hold, a game is not seen
+            logger.debug("no NVML reading", exc_info=True)
+    floor, games = {}, {}
+    for c in cards:
+        i = c.get("index")
+        nvidia = c.get("kind") == "nvidia" and seen is not None and i in seen.cards
+        floor[c["id"]] = guard.floor_mib(seen, i, lim) if nvidia else (
+            lim.margin_mib + (lim.desktop_mib if c.get("display") else 0))
+        if nvidia and seen.games.get(i):
+            games[c["id"]] = guard.playing(seen, i)
+    return floor, games
+
+
+def world(base_url: str, *, data: dict | None = None, max_age: float = CARDS_AGE_S,
+          cfg=None) -> tuple[protocol.World, dict[str, str]]:
+    """(this computer now, {device id: its ollama's URL}). A device with no
+    server of its own (the app may not start one) uses the ordinary ollama."""
     from assistant.gpu import cards as _cards
     from assistant.gpu import servers
-    cards = _cards.read() if cards is None else cards
-    if not cards:
-        return Route(base_url, "ollama", "no GPU to choose from")
-    urls = servers.urls(cards) if urls is None else urls
-    ensure = ensure or (lambda card, url: servers.ensure(card, url))
+    cfg = cfg or _cfg()
+    data = data if data is not None else load()
+    cards = _cards.read(max_age)
+    urls_ = servers.urls(cards)
+    if not urls_:
+        urls_ = {c["id"]: base_url for c in cards if not c.get("base") and not c.get("integrated")}
+    known = sizes(base_url, urls_.values())
+    floor, games = _floors(cards)
+    every = [base_url, *urls_.values()]
+    return protocol.World(
+        cards=cards, floor=floor, games=games, held=_held(base_url, urls_, cards), off=set(data["off"]),
+        reached=reached, served=set(urls_), command=name(cfg.ollama.model),
+        need=lambda m: need_of(m, known.get(name(m), 0), data, every, cfg)), urls_
+
+
+def decide(model: str, base_url: str, *, data: dict | None = None, seen=None, ensure=None) -> Route:
+    """Where ``model`` would run now, changing nothing. ``seen`` is a
+    ``world()`` already read; ``ensure`` starts a device's server (a page that
+    only asks passes one that says yes)."""
+    if passthrough():
+        return Route(base_url, PASSTHROUGH, "Ollama decides")
+    from assistant.gpu import servers
+    data = data if data is not None else load()
+    w, urls_ = seen or world(base_url, data=data)
     m = name(model)
-    off = set(data["off"])
-    # Switched off AND within the ordinary ollama's reach: only these stop it
-    # being used (a split, or "Ollama decides", would put work on them). An
-    # integrated GPU it never uses being off changes nothing for it.
-    blocked = {c["id"] for c in cards if c["id"] in off and reached(c)}
-    by_id = {c["id"]: c for c in cards}
-    allowed = [c for c in cards if c["id"] not in off and c.get("usable", True)
-               and (c.get("base") or c["id"] in urls)]
-
-    def on(card: dict, why: str) -> Route | None:
-        if card.get("base"):
-            return Route(base_url, card["id"], why)
-        url = urls[card["id"]]
-        return Route(url, card["id"], why) if ensure(card, url) else None
-
-    choice = data["models"].get(m, "auto") if mode == "manual" else "auto"
-    lead = ""
-    if choice == "cpu":
-        return Route(base_url, "cpu", "you chose the processor", {"num_gpu": 0})
-    if choice == "all" and not blocked:
-        return Route(base_url, "all", "you chose all cards")
-    if choice == "all":
-        lead = "a split would use a card you switched off, so "
-    elif choice not in SPECIAL:
-        card = by_id.get(choice)
-        if card and card in allowed:
-            got = on(card, f"you chose {card['name']}")
-            if got:
-                return got
-            lead = f"{card['name']}'s server isn't answering, so "
-        elif card and not card.get("usable", True):
-            lead = f"{card['name']} can't be used here ({card.get('why')}), so "
-        elif card:
-            lead = f"{card['name']} is switched off, so "
-        else:
-            lead = "the device you chose isn't connected, so "
-
-    held = held if held is not None else {
-        **{urls[c["id"]]: holding(urls[c["id"]]) for c in allowed if not c.get("base")},
-        base_url: holding(base_url)}
-    for c in allowed:
-        if not c.get("base") and m in held.get(urls[c["id"]], set()):
-            got = on(c, lead + f"already loaded on {c['name']}")
-            if got:
-                return got
-    if m in held.get(base_url, set()) and not blocked:
-        return Route(base_url, "ollama", lead + "already loaded by the ordinary ollama")
-
-    known = sizes(base_url, urls.values()) if size is None or swap is None else {}
-    size = size if size is not None else known.get(m, 0)
-    need = need_mib(size)
-    # A device's own server holds one model and swaps it for the next, so
-    # what it holds is room too (found live: the translation model was "too
-    # big" for the card the command model sat on, and went elsewhere).
-    swap = swap if swap is not None else servers.credit(
-        {u: ms for u, ms in held.items() if u != base_url}, known)
-    room = lambda c: (c.get("free_mib") or 0) + (  # noqa: E731
-        0 if c.get("base") else swap.get(urls.get(c["id"], ""), 0))
-    # A size not known (the model list unread, a name it lacks) fits nowhere
-    # by memory: 0 bytes would "fit" a 9 GB model on any card with 1 GB free.
-    discrete = [c for c in allowed if not c.get("integrated")] if size else []
-    shared = [c for c in allowed if c.get("integrated")] if size else []
-    for c in sorted((c for c in discrete if room(c) >= need), key=room, reverse=True):
-        got = on(c, lead + f"{c['name']} has the most room ({room(c) // 1024} GB free)")
-        if got:
-            return got
-    # The ordinary ollama sees every card it was started with, so a split
-    # would reach one switched off: then it is not offered.
-    nvidia = [c for c in cards if c["kind"] == "nvidia"]
-    if size and len(nvidia) > 1 and not blocked and sum(room(c) for c in nvidia) >= need:
-        return Route(base_url, "all", lead + "too big for one card: split across all of them")
-    for c in sorted((c for c in shared if room(c) >= need), key=room, reverse=True):
-        got = on(c, lead + f"no card has room, so {c['name']} (it shares the computer's memory)")
-        if got:
-            return got
-    if blocked:
-        return Route(base_url, "cpu", lead + "it fits on no GPU you allow", {"num_gpu": 0})
-    if not size:
-        return Route(base_url, "ollama", lead + "its size isn't known: Ollama decides")
-    return Route(base_url, "ollama", lead + "it fits on no GPU: Ollama decides")
+    if not w.need(m) and w.cards:
+        # not installed, or no ollama to ask: its own answer says it best
+        return Route(base_url, PASSTHROUGH, "its size isn't known")
+    p = protocol.plan(w, m, data["models"].get(m, "auto") if data["mode"] == "manual" else "auto")
+    if p.where == "none":
+        return Route(base_url, "none", p.why, plan=p)
+    card = next((c for c in w.cards if c["id"] == p.where), None)
+    if card is None:                                              # split: the ordinary ollama's
+        return Route(base_url, "all", p.why, {"num_gpu": ALL_LAYERS}, p)
+    if card.get("base"):
+        return Route(base_url, p.where, p.why, plan=p)
+    options = {} if card.get("integrated") else {"num_gpu": ALL_LAYERS}
+    url = urls_[p.where]
+    if url == base_url or (ensure or servers.ensure)(card, url):
+        return Route(url, p.where, p.why, options, p)
+    if any(c["id"] in w.off for c in w.cards if reached(c)):
+        return Route(base_url, "none", f"{card['name']}'s server isn't answering", plan=p)
+    return Route(base_url, p.where, f"{card['name']}'s own server isn't answering: the ordinary ollama",
+                 options, p)
 
 
-def fits(model: str, size: int, cards: list[dict], cpu: dict,
-         held_by: dict[str, list[str]] | None = None, off=(),
-         swap: dict[str, int] | None = None) -> dict[str, str]:
-    """{device id | "cpu" | "all": why it CANNOT take this model} — absent
-    means it can. A device already holding the model can, whatever its free
-    memory says (that memory is the model). Settings greys the rest out so
-    a person cannot pick a device the model will not fit on."""
-    m = name(model)
-    need = need_mib(size)
-    there = set((held_by or {}).get(m, []))
-    gb = lambda mib: f"{mib / 1024:.1f} GB"          # noqa: E731
-    no = {}
-    for c in cards:
-        free = c.get("free_mib")
-        if free is not None:
-            free += (swap or {}).get(c["id"], 0)        # by device id here
-        if c["id"] in there:
-            continue
+def cannot(w: protocol.World, model: str) -> dict[str, str]:
+    """{device id | "all": why it could NEVER take this model as things are},
+    counting what is loaded as room, since it would be let go. Settings greys
+    these out so a person cannot pick one."""
+    need, no = w.need(name(model)), {}
+    free = {c["id"]: c.get("free_mib") or 0 for c in w.cards}
+    for h in w.held:
+        free = protocol._freed(w, free, h)
+    for c in w.cards:
+        i, room = c["id"], free[c["id"]] - w.floor.get(c["id"], 0)
         if not c.get("usable", True):
-            no[c["id"]] = c.get("why") or "can't be used here"
-        elif free is not None and free < need:
-            no[c["id"]] = f"needs {gb(need)}, {gb(free)} free"
-    free = cpu.get("free_mib")
-    if free is not None and free < need:
-        no["cpu"] = f"needs {gb(need)} of memory, {gb(free)} free"
-    nvidia = [c for c in cards if c["kind"] == "nvidia"]
-    together = sum(c.get("free_mib") or 0 for c in nvidia)
-    if len(nvidia) < 2:
+            no[i] = c.get("why") or "can't be used here"
+        elif not c.get("base") and need > room:
+            no[i] = f"needs {protocol.gb(need)}, {protocol.gb(room)} to spare"
+    if len(protocol._split_cards(w)) < 2:
         no["all"] = "needs two or more cards"
-    elif any(c["id"] in off and reached(c) for c in cards):
+    elif any(c["id"] in w.off for c in w.cards if w.reached(c)):
         no["all"] = "a card it would use is switched off"
-    elif together < need and "ollama" not in there:
-        no["all"] = f"needs {gb(need)}, {gb(together)} free on all cards together"
+    elif not protocol.split_shares(w, need, free):
+        no["all"] = f"needs {protocol.gb(need)} with room for its part on every card"
     return no
+
+
+# ------------------------------------------------------------- carrying it out
+#: "every layer on the GPU": Ollama then fails to load rather than quietly
+#: putting the rest on the processor
+ALL_LAYERS = 999
+
+
+def forget() -> None:
+    """What was read a moment ago is no longer so (a model came or went)."""
+    from assistant.gpu import cards as _cards
+    _ps.clear()
+    _cards.forget()
+
+
+def let_go(held, base_url: str) -> None:
+    """Unload models and wait until the cards show it."""
+    from assistant.gpu import servers
+    for h in held:
+        logger.info("letting go of %s (%s)", h.model, h.where)
+        servers.unload(h.url, h.model, lanes=lanes(Route(h.url, h.where, "")))
+    end = time.time() + LEAVE_S
+    while held and time.time() < end:
+        if not any(name(m.get("name", "")) == h.model for h in held for m in servers.loaded(h.url)):
+            break
+        time.sleep(0.25)
+    if held:
+        time.sleep(0.5)                       # the driver frees it a moment after ollama says so
+    forget()
+
+
+def route(model: str, base_url: str) -> Route:
+    """Where this call goes NOW, with room made for it. Raises
+    ``GpuUnavailableError`` when no card can take it."""
+    from assistant.exceptions import GpuUnavailableError
+    for _ in range(3):
+        r = decide(model, base_url)
+        if r.where == "none":
+            raise GpuUnavailableError(f"No graphics card can take the model now: {r.why}")
+        if not (r.plan and r.plan.evict):
+            break
+        # What a model gives back was only worked out: decide again on what
+        # the cards show once it has gone.
+        let_go(r.plan.evict, base_url)
+    return r
+
+
+def coming(model: str, base_url: str) -> str:
+    """What a call to ``model`` will do first, as a person is told it, or ""
+    when it is loaded and answers at once."""
+    try:
+        r = decide(model, base_url, ensure=lambda _c, _u: True)
+    except Exception:  # noqa: BLE001 - only words
+        return ""
+    if r.where in (PASSTHROUGH, "none") or not r.plan or name(model) in holding(r.url):
+        return ""
+    gone = ", ".join(h.model for h in r.plan.evict if h.model != name(model))
+    where = "split over the graphics cards" if r.where == "all" else "onto a graphics card"
+    return (f"Making room (letting go of {gone}), then loading" if gone else "Loading") + f" {name(model)} {where}"
+
+
+def blocked(model: str, base_url: str) -> str:
+    """Why ``model`` cannot run now, or "". Asks; changes nothing."""
+    try:
+        r = decide(model, base_url, ensure=lambda _c, _u: True)
+    except Exception:  # noqa: BLE001
+        logger.warning("could not read where %s would run", model, exc_info=True)
+        return ""
+    return r.why if r.where == "none" else ""
+
+
+def apply(r: Route, payload: dict) -> dict:
+    """The payload as it is sent: every layer on the GPU, the model's one
+    context size (a caller's own would reload the model, or take more memory
+    than was counted), and how long it stays loaded."""
+    if r.where == PASSTHROUGH:
+        return payload
+    out = dict(payload)
+    options = {**(payload.get("options") or {}), **r.options}
+    if "messages" in payload or "prompt" in payload or "num_ctx" in options:
+        cfg = _cfg()
+        model = str(payload.get("model") or "")
+        options["num_ctx"] = context_for(model, cfg)
+        if payload.get("keep_alive") != 0:
+            out["keep_alive"] = (cfg.ollama.keep_alive if name(model) == name(cfg.ollama.model)
+                                 else cfg.gpu.keep_loaded)
+    out["options"] = options
+    return out
+
+
+def before(model: str, r: Route) -> int | None:
+    """Free memory on the cards just before a call that will LOAD the model,
+    to see what it takes; None when it is loaded already."""
+    if r.where == PASSTHROUGH or name(model) in holding(r.url):
+        return None
+    from assistant.gpu import cards as _cards
+    return sum(c.get("free_mib") or 0 for c in _cards.read(0) if not c.get("integrated") and not c.get("base"))
+
+
+def refused(model: str) -> None:
+    """A load failed for want of memory: the model needs more than was thought.
+    Counted a tenth bigger, within reason; the next load that works puts the
+    real figure back."""
+    m = name(model)
+    data, key = load(), f"{m}@{context_for(m)}"
+    size = next((s[m] for _at, s in _tags.values() if m in s), 0)
+    if size:
+        guess = protocol.need_mib(size, _info.get(m), context_for(m))
+        data["measured"][key] = int(min(1.25 * guess, 1.1 * max(guess, data["measured"].get(key, 0))))
+        save(data)
+    forget()
+
+
+def after(model: str, r: Route, free: int | None) -> None:
+    """After a load: remember what it took, and refuse a model that landed
+    partly on the processor (it is let go, and counted as bigger next time)."""
+    if free is None:
+        return
+    forget()
+    try:
+        from assistant.gpu import cards as _cards
+        from assistant.gpu import servers
+        m = name(model)
+        took = free - sum(c.get("free_mib") or 0 for c in _cards.read(0)
+                          if not c.get("integrated") and not c.get("base"))
+        data = load()
+        size = sizes(r.url).get(m, 0)
+        guess = protocol.need_mib(size, _info.get(m), context_for(m)) if size else 0
+        shown = next((x for x in servers.loaded(r.url) if name(x.get("name", "")) == m), {})
+        key = f"{m}@{context_for(m)}"
+        if shown and (shown.get("size_vram") or 0) < 0.98 * (shown.get("size") or 0):
+            logger.warning("%s did not fit on the cards: letting it go", m)
+            data["measured"][key] = int(max(guess, data["measured"].get(key, 0)) * 1.15)
+            save(data)
+            servers.unload(r.url, m, lanes=[])
+        elif guess and 0.6 * guess <= took <= 1.5 * guess:        # else something else moved too
+            data["measured"][key] = took
+            save(data)
+    except Exception:  # noqa: BLE001 - a measurement never costs an answer
+        logger.debug("could not measure %s", model, exc_info=True)
 
 
 def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
@@ -320,11 +470,9 @@ def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
     can put a model on (the CUDA and ROCm ones; an Apple chip is its own) —
     a model it runs may be split across them, so it waits for and holds each
     (Gil, 2026-12-15: "if a model is split across two gpu's then one queue for
-    it"). Off the GPUs it uses no card: the main lane only. "Ollama decides"
-    sends everything to the one server, so everything is in one queue, as
-    before Settings ▸ GPU existed."""
+    it"). Untouched calls (passthrough) all go to the one server: one queue."""
     from assistant.model_protocol import MAIN_LANE
-    if r.where == "cpu" or r.where == "ollama" and load()["mode"] == "ollama":
+    if r.where in ("none", PASSTHROUGH) and passthrough():
         return [MAIN_LANE]
     if cards is None and r.where not in ("ollama", "all"):
         from assistant.gpu import cards as _cards
@@ -344,12 +492,10 @@ def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
 def spare(base_url: str, r: Route) -> Route | None:
     """A device server that is ALREADY running and allowed, for a call the
     ordinary ollama refused because it is not running — the same model
-    folder, so it can serve any model. None in "Ollama decides" mode (no
-    device server is the person's choice there) or when none is up. The
-    route's options travel with it, so "keep off the GPUs" stays num_gpu 0."""
+    folder, so it can serve any model. None when none is up."""
     try:
         data = load()
-        if data["mode"] == "ollama":
+        if passthrough():
             return None
         from assistant.gpu import cards as _cards
         from assistant.gpu import servers
@@ -378,15 +524,23 @@ APP_JOBS = {
 
 
 def device_for(job: str, configured: str, index: int = 0, *, data: dict | None = None,
-               cards: list[dict] | None = None) -> tuple[str, int, str]:
+               cards: list[dict] | None = None,
+               ram: Callable[[], int | None] | None = None) -> tuple[str, int, str]:
     """(device, CUDA ordinal, why) for one of APP_JOBS, on THIS computer.
 
-    - "Ollama decides": the job's own config.yaml, exactly as before.
-    - "Keep off the GPUs": the processor.
+    - Passthrough: the job's own config.yaml. (These are small models of the
+      app's own, not language models: the processor is allowed for them.)
     - Automatic: a job configured for the processor stays there (whisper
-      runs int8 on it on purpose); one configured for a card gets the
-      allowed NVIDIA card with the most room — never one switched off, and
-      the processor when none is left.
+      runs int8 on it on purpose). One configured for a card goes, in order
+      (Gil, 2026-12-20: "only use what the dp is connected to ... otherwise
+      cpu is preferred, otherwise gpu"):
+        1. the card the screen is plugged into, when it can run the job and
+           has room;
+        2. the processor, when the computer's RAM has room for it;
+        3. another allowed card with room, the roomiest;
+        4. the processor anyway.
+      Never a card switched off. A screen on a card these libraries can't
+      drive (an AMD or Intel GPU, the processor's own graphics) is step 2.
     - Manual: the device the person chose for the job's row; "auto" as above.
 
     These libraries speak CUDA only, so only NVIDIA cards can be chosen. The
@@ -396,10 +550,8 @@ def device_for(job: str, configured: str, index: int = 0, *, data: dict | None =
     try:
         data = data if data is not None else load()
         mode = data["mode"]
-        if mode == "ollama":
+        if passthrough():
             return configured, index if configured != "cpu" else 0, "its own setting"
-        if mode == "cpu":
-            return "cpu", 0, "kept off the GPUs"
         if cards is None:
             from assistant.gpu import cards as _cards
             cards = _cards.read()
@@ -416,26 +568,19 @@ def device_for(job: str, configured: str, index: int = 0, *, data: dict | None =
             return "cpu", 0, "set to the processor"
         roomy = sorted((c for c in cuda if (c.get("free_mib") or 0) >= need),
                        key=lambda c: c.get("free_mib") or 0, reverse=True)
+        screen = next((c for c in roomy if c.get("display")), None)
+        if screen:
+            return "cuda", int(screen["index"]), f"{screen['name']} is the card your screen is on"
+        if ram is None:
+            from assistant.gpu import cards as _cards
+            ram = _cards.ram_available_mib
+        free = ram()
+        if free is None or free >= need:
+            return "cpu", 0, "the processor, before a card the screen isn't on"
         if roomy:
-            return "cuda", int(roomy[0]["index"]), f"{roomy[0]['name']} has the most room"
+            return "cuda", int(roomy[0]["index"]), \
+                f"{roomy[0]['name']}: the processor's memory is too full"
         return "cpu", 0, "no card you allow has room"
     except Exception:
         logger.warning("GPU placement failed for %s; using its own setting", job, exc_info=True)
         return configured, index, "placement failed"
-
-
-def route(model: str, base_url: str) -> Route:
-    """``decide``, never raising: any failure is the ordinary ollama."""
-    try:
-        return decide(model, base_url)
-    except Exception:
-        logger.warning("GPU placement failed for %s; using the ordinary ollama", model,
-                       exc_info=True)
-        return Route(base_url, "ollama", "placement failed")
-
-
-def apply(r: Route, payload: dict) -> dict:
-    """The payload with the route's options merged into its own."""
-    if not r.options:
-        return payload
-    return dict(payload, options={**(payload.get("options") or {}), **r.options})

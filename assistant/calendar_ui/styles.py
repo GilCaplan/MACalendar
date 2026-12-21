@@ -574,6 +574,3 @@ QScrollBar:horizontal {{
 }}
 """
 
-
-# Backward-compat alias
-APP_STYLE = get_app_style(True)

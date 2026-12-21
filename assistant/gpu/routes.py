@@ -23,9 +23,7 @@ from assistant.pairing.routes import is_local
 logger = logging.getLogger(__name__)
 
 MODE_TEXT = {
-    "ollama": "Ollama decides (as before)",
-    "cpu": "Keep models off the GPUs (processor only)",
-    "auto": "Automatic: the app picks a device per model",
+    "auto": "Automatic: the app picks the card, or a split, per model",
     "manual": "I choose per model",
 }
 
@@ -44,38 +42,22 @@ def snapshot() -> dict:
     section, and every model with where it would run now and why."""
     base = _base()
     data = placement.load()
-    cards = _cards.read()
-    urls = servers.urls(cards) if cards else {}
-    off = set(data["off"])
+    w, urls = seen = placement.world(base, data=data)
+    cards, off = w.cards, set(data["off"])
     sizes = placement.sizes(base, urls.values())
     held_by: dict[str, list[str]] = {}
-    for c in cards:
-        url = urls.get(c["id"])
-        if url and servers.up(url):
-            for m in placement.holding(url):
-                held_by.setdefault(m, []).append(c["id"])
-    for m in placement.holding(base):
-        held_by.setdefault(m, []).append("ollama")
+    for h in w.held:
+        held_by.setdefault(h.model, []).append("loaded" if h.where == "all" else h.where)
     cpu = _cards.cpu()
-    # what each device's own server would swap out for another model, by device
-    swap = {}
-    if servers.swaps():
-        for m, where in held_by.items():
-            for d in where:
-                if d != "ollama":
-                    swap[d] = swap.get(d, 0) + sizes.get(m, 0) // 2**20
     models = []
     for m, size in sorted(sizes.items()):
-        # Reading where it WOULD go must not start a server — that is for a
-        # call — so a device's server counts as there; the device list says
-        # whether it is running.
-        r = (placement.decide(m, base, data=data, cards=cards, urls=urls,
-                              ensure=lambda _c, _u: True)
-             if cards else placement.route(m, base))
-        models.append({"name": m, "size_mib": size // 2**20, "need_mib": placement.need_mib(size),
-                       "choice": data["models"].get(m, "auto"), "where": r.where, "why": r.why,
-                       "loaded": held_by.get(m, []),
-                       "cannot": placement.fits(m, size, cards, cpu, held_by, off, swap)})
+        # Reading where it WOULD go must not start a server: that is for a call.
+        r = placement.decide(m, base, data=data, seen=seen, ensure=lambda _c, _u: True)
+        models.append({"name": m, "size_mib": size // 2**20, "need_mib": w.need(m),
+                       "context": placement.context_for(m),
+                       "choice": data["models"].get(m, "auto") if data["models"].get(m) != "cpu" else "auto",
+                       "where": r.where, "why": r.why, "loaded": held_by.get(m, []),
+                       "cannot": placement.cannot(w, m)})
     models += _app_rows(data, cards)
     devices = []
     for c in cards:
@@ -83,7 +65,8 @@ def snapshot() -> dict:
         devices.append({k: c.get(k) for k in (
             "id", "kind", "name", "index", "integrated", "backend", "usable", "why",
             "total_mib", "free_mib", "temp_c", "power_w", "util")}
-            | {"on": c["id"] not in off, "server": url,
+            | {"on": c["id"] not in off, "display": bool(c.get("display")), "game": w.games.get(c["id"], ""),
+               "reserve_mib": w.floor.get(c["id"], 0), "server": url,
                "server_up": bool(url) and servers.up(url), "base": bool(c.get("base"))})
     return {
         "kind": _cards.kind(cards),
@@ -126,16 +109,18 @@ def register(app) -> None:
                 return _err("models is {model: choice}", 400)
             snap = {x["name"]: x for x in snapshot()["models"]}
             for m, choice in got.items():
-                if choice not in placement.SPECIAL and choice not in known:
-                    return _err(f"{choice!r} is not auto, all, cpu or a connected device", 400)
+                fine = (*placement.SPECIAL, "cpu") if m in placement.APP_JOBS else placement.SPECIAL
+                if choice not in fine and choice not in known:
+                    return _err(f"{choice!r} is not auto, all (a split) or a connected device", 400)
                 # The page greys these out; the server refuses them too, so a
                 # stale page or another client cannot pick one either.
                 why = (snap.get(placement.name(str(m))) or {}).get("cannot", {}).get(choice)
                 if why:
                     return _err(f"{m} won't fit there: {why}", 409)
                 data["models"][placement.name(str(m))] = choice
-        # snapshot() above may have given a new device its port: keep it.
-        data["ports"] = placement.load()["ports"]
+        # snapshot() above may have given a new device its port, and a load may
+        # have been measured meanwhile: keep both.
+        data.update({k: placement.load()[k] for k in ("ports", "measured")})
         placement.save(data)
         # The app's own parts (Whisper, photos, NMT) load themselves where the
         # page says on their next use; there is no ollama copy to free.
@@ -143,8 +128,8 @@ def register(app) -> None:
                  if before.get(m, "auto") != c and m not in placement.APP_JOBS]
         if was != (data["mode"], sorted(data["off"])):
             # A new mode or a card switched off moves every model that is
-            # loaded somewhere: "keep off the GPUs" must free the cards now,
-            # not when keep_alive runs out.
+            # loaded somewhere it no longer belongs: free the card now, not
+            # when keep_alive runs out.
             moved = None
         if moved != []:
             threading.Thread(target=_free_old, args=(moved,), daemon=True).start()
@@ -203,12 +188,14 @@ def _free_old(models: list[str] | None) -> None:
     belongs, so the old copy does not sit in memory beside the new one.
     None = every model loaded anywhere (the mode or the cards changed)."""
     base = _base()
-    cards = _cards.read(max_age=0)
-    urls = list(servers.urls(cards).values()) if cards else []
-    if models is None:
-        models = sorted({m for url in [base, *urls] for m in placement.holding(url)})
-    for m in models:
-        target = placement.route(m, base).url
-        for url in [base, *urls]:
-            if url != target and m in placement.holding(url):
-                servers.unload(url, m)
+    try:
+        w, _urls = seen = placement.world(base, max_age=0)
+        for h in w.held:
+            if models is not None and h.model not in models:
+                continue
+            r = placement.decide(h.model, base, seen=seen, ensure=lambda _c, _u: True)
+            if (r.url, r.where) != (h.url, h.where):
+                servers.unload(h.url, h.model, lanes=placement.lanes(placement.Route(h.url, h.where, "")))
+        placement.forget()
+    except Exception:  # noqa: BLE001 - keep_alive frees it in the end
+        logger.warning("could not free what moved", exc_info=True)

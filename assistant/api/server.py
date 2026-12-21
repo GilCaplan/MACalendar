@@ -14,6 +14,8 @@ import logging
 import os
 import re
 import sqlite3
+import threading as _threading
+import time as _time
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -22,6 +24,12 @@ from flask import Flask, Request, jsonify, request
 from assistant import model_protocol as _mp
 from assistant.config import AppConfig, ConfigError
 from assistant.config import load_config as _load_config_file
+from assistant.db import get_db
+
+if TYPE_CHECKING:
+    from assistant.trace import Trace
+
+logger = logging.getLogger(__name__)
 
 
 def load_config(path: str = "config.yaml") -> AppConfig:
@@ -33,26 +41,15 @@ def load_config(path: str = "config.yaml") -> AppConfig:
             return _load_config_file("config.example.yaml")
         except ConfigError:
             return AppConfig()
-from assistant.db import get_db
 
-logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# App factory
-# ---------------------------------------------------------------------------
-
+#: The speech-to-text model, built on first use (`_get_stt`).
 _stt = None
 
 # ---------------------------------------------------------------------------
-# iOS background verification store
+# iOS background verification store (filled by the engine's background check)
 # {token: {"correction": dict|None, "ready": bool, "expires": float}}
 # ---------------------------------------------------------------------------
-import threading as _threading
-import time as _time
-
-if TYPE_CHECKING:
-    from assistant.trace import Trace
-
 _verify_store: dict = {}
 _verify_lock = _threading.Lock()
 
@@ -91,8 +88,6 @@ def change_token() -> str:
     would be a second definition of "has anything changed?" free to drift from
     this one.
     """
-    import os as _os
-
     # With users: every calendar this viewer can see, plus the registry — a
     # new share, or a shared calendar changing, moves the token (DEVQA Q65).
     from assistant.users import sharing as _sharing
@@ -101,7 +96,7 @@ def change_token() -> str:
         return "-".join(parts)
     path = get_db().path
     try:
-        st = _os.stat(path)
+        st = os.stat(path)
         return f"{st.st_mtime:.6f}-{st.st_size}"
     except OSError:
         return "0"
@@ -238,11 +233,9 @@ def warm_up_components() -> None:
     """Load Whisper, spaCy and the LLM model up front (in a daemon thread) so
     the first phone command doesn't pay 10–20 s of cold starts."""
     def _go() -> None:
-        import time as _t
-
         from assistant.engine import llm as _gen
         from assistant.engine import load_config as _engine_cfg
-        t0 = _t.perf_counter()
+        t0 = _time.perf_counter()
         for name, fn in (("rule parser", _gen.get_rule_parser),
                          ("whisper", _get_stt),
                          ("llm parser", lambda: _gen.get_parser(_engine_cfg()))):
@@ -256,8 +249,16 @@ def warm_up_components() -> None:
                 rp.analyze("meeting tomorrow at 3pm")  # forces spaCy + datetime models
         except Exception:
             pass
-        logger.info("Warm-up finished in %.1fs", _t.perf_counter() - t0)
+        logger.info("Warm-up finished in %.1fs", _time.perf_counter() - t0)
     _threading.Thread(target=_go, daemon=True, name="warm-up").start()
+
+
+def _settle_pending(mem, pending_id: int, result: dict) -> None:
+    """A retried pending row: bumped when the parse errored, else done."""
+    if result.get("parse") == "error":
+        mem.bump_pending(pending_id)
+    else:
+        mem.resolve_pending(pending_id, "done", result.get("message", ""))
 
 
 def retry_pending_once(run_transcript, mem, budget: int) -> int:
@@ -373,10 +374,7 @@ def retry_pending_once(run_transcript, mem, budget: int) -> int:
                 result = run_transcript(batch, source=src)
             ran += 1
             for row in batch_rows:
-                if result.get("parse") == "error":
-                    mem.bump_pending(row["id"])
-                else:
-                    mem.resolve_pending(row["id"], "done", result.get("message", ""))
+                _settle_pending(mem, row["id"], result)
     return ran
 
 
@@ -393,8 +391,8 @@ def start_pending_retry_loop(run_transcript, interval: float = 30.0) -> None:
             try:
                 cfg = load_config()
                 from assistant.engine import llm as _llm
-                if not _llm.is_reachable(cfg):
-                    continue
+                if not _llm.is_reachable(cfg) or _llm.unavailable(cfg):
+                    continue                # still no model, or no card with room for it
                 budget = int(getattr(cfg.engine, "coalesce_max_tokens", 300))
                 # each user's queue lives in their own memory file
                 from assistant import users as _users
@@ -451,6 +449,8 @@ def create_app() -> Flask:
     )
     if not _no_bg and not _is_reload_watcher:
         warm_up_components()
+        from assistant.gpu import keeper as _gpu_keeper
+        _gpu_keeper.start()
 
     # One English line per request instead of werkzeug's (TASKS 76) — first,
     # so a request the key check refuses is logged too.
@@ -1316,7 +1316,6 @@ def create_app() -> Flask:
         locally every half second: the phone keeps ONE such request open
         instead of asking every 2 s, and hears of a change at once.
         """
-        import time as _time
         seen = request.args.get("token") or ""
         try:
             wait = max(0.0, min(float(request.args.get("wait") or 0), 55.0))
@@ -1380,7 +1379,8 @@ def create_app() -> Flask:
         for w in body.get("words", []):
             w = str(w).strip()
             if w and store._find(w) is None:
-                store.add_word(w); added += 1
+                store.add_word(w)
+                added += 1
         return jsonify({"added": added, "total": len(store.entries)})
 
     @app.post("/vocab/preview")
@@ -1410,10 +1410,7 @@ def create_app() -> Flask:
         if row is None:
             return jsonify({"error": "Not found", "code": 404}), 404
         result = _run_transcript(row["transcript"])
-        if result.get("parse") == "error":
-            mem.bump_pending(pending_id)
-        else:
-            mem.resolve_pending(pending_id, "done", result.get("message", ""))
+        _settle_pending(mem, pending_id, result)
         result["pending_id"] = pending_id
         return jsonify(result)
 
@@ -1495,6 +1492,11 @@ def create_app() -> Flask:
     # They are mounted at the bottom of this function, beside the integrations.
     # ------------------------------------------------------------------
 
+    def _place(settings) -> dict:
+        """The where-sundown-is-computed-for fields every location route answers."""
+        return {"latitude": settings.latitude, "longitude": settings.longitude,
+                "timezone": settings.timezone, "city": settings.city}
+
     @app.get("/observance/location")
     def observance_location_get():
         """Where sundown is currently computed for, and where that came from."""
@@ -1502,8 +1504,7 @@ def create_app() -> Flask:
         here = ob.get_location()
         settings = ob.current_settings()
         return jsonify({
-            "in_use": {"latitude": settings.latitude, "longitude": settings.longitude,
-                       "timezone": settings.timezone, "city": settings.city},
+            "in_use": _place(settings),
             "source": "device" if here else "config",
             "reported": here,
         })
@@ -1533,17 +1534,14 @@ def create_app() -> Flask:
             return jsonify({"error": str(exc), "code": 400}), 400
         logger.info("Location set to %s (%.4f, %.4f)",
                     settings.city or "an unnamed place", settings.latitude, settings.longitude)
-        return jsonify({"latitude": settings.latitude, "longitude": settings.longitude,
-                        "timezone": settings.timezone, "city": settings.city})
+        return jsonify(_place(settings))
 
     @app.delete("/observance/location")
     def observance_location_clear():
         """Forget the reported position and go back to the configured place."""
         from assistant import observance as ob
         settings = ob.clear_location()
-        return jsonify({"latitude": settings.latitude, "longitude": settings.longitude,
-                        "timezone": settings.timezone, "city": settings.city,
-                        "source": "config"})
+        return jsonify({**_place(settings), "source": "config"})
 
     @app.get("/observance/windows")
     def observance_windows():

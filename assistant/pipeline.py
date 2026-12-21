@@ -75,7 +75,6 @@ def _identity(port: int) -> tuple:
     token is a bearer credential, so the file is created 0600.
     """
     import json
-    import os
     import pathlib as _pl
 
     import requests as _rq
@@ -95,17 +94,42 @@ def _identity(port: int) -> tuple:
                      json={"source": "mac", "label": label}, timeout=5)
         r.raise_for_status()
         got = r.json()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(path), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        try:
-            os.write(fd, json.dumps(got).encode())
-        finally:
-            os.close(fd)
+        from assistant.client_route import save_identity
+        save_identity(path, got)
         logger.info("Enrolled this Mac as %s (%s)", got["device_id"], label)
         return got["device_id"], got.get("token", "")
     except Exception as e:
         logger.debug("device enrolment deferred: %s", e)
         return "", ""
+
+
+def _post_local(port: int, path: str, body: dict, key: str | None, *,
+                timeout: float, device_token: str = "") -> dict:
+    """POST JSON to this Mac's own API and return its answer.
+
+    Raises urllib.error.URLError / OSError / ValueError for the caller to
+    turn into its own message."""
+    import json as _json
+    import urllib.request
+
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=_json.dumps(body).encode(),
+        headers={"Content-Type": "application/json",
+                 # The token proves the id was ISSUED, not invented. Without
+                 # it the request still works — it is isolated rather than
+                 # refused — so an un-enrolled Mac degrades, never breaks.
+                 **({"X-Device-Token": device_token} if device_token else {})},
+        method="POST",
+    )
+    if key:
+        req.add_header("X-API-Key", key)
+    # WHO is speaking at the Mac: the API binds its user from this (Q65)
+    from assistant.users import local_session as _ls
+    for _k, _v in _ls.headers().items():
+        req.add_header(_k, _v)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return _json.loads(r.read().decode())
 
 
 class Pipeline:
@@ -265,7 +289,7 @@ class Pipeline:
             t_start = time.perf_counter()
             trace = self._trace_begin()
             trace.step(STT, "Typed", text)
-            self._send_transcript(text, trace, t_start, raw_transcript=text, spoken=False)
+            self._send_transcript(text, trace, t_start, spoken=False)
         finally:
             self._busy.clear()
             self._phase = STATUS_IDLE
@@ -504,23 +528,13 @@ class Pipeline:
             audio = more if choice == "redo" else _np.concatenate([audio, more])
             t_recorded = time.perf_counter()
 
-        _raw_transcript = transcript
         trace.step(STT, "Heard", transcript)
-
-        # Vocabulary auto-correct used to happen here, against source="mac".
-        # It now runs inside _run_transcript for both surfaces, so that a name
-        # the phone learns is a name the Mac hears too, and the "Vocabulary"
-        # step in the panel comes from the same code either way. Applying it
-        # here as well would correct an already-corrected transcript and report
-        # every fix twice.
-        _corrections: list = []
-
-        self._send_transcript(transcript, trace, t_start, combine=combine,
-                              raw_transcript=_raw_transcript, corrections=_corrections)
+        # No vocabulary correction here: the engine applies it for both
+        # surfaces, so a name the phone learns is a name the Mac hears too.
+        self._send_transcript(transcript, trace, t_start, combine=combine)
 
     def _send_transcript(self, transcript: str, trace, t_start: float, *,
-                         combine: bool = False, raw_transcript: str = "",
-                         corrections: list | None = None, spoken: bool = True) -> None:
+                         combine: bool = False, spoken: bool = True) -> None:
         """Everything after the words are known, spoken or typed: combine mode,
         the view context, magic words, then the brain. One road for both, so a
         typed command behaves exactly like the same words said."""
@@ -538,7 +552,6 @@ class Pipeline:
 
         # Save clean transcript for potential future combine session
         self._last_transcript = transcript
-
 
         logger.info("Transcript (cleaned): %s", transcript)
 
@@ -563,12 +576,9 @@ class Pipeline:
         snippet = transcript[:60] + ("…" if len(transcript) > 60 else "")
         self._set_status(STATUS_PROCESSING, f'"{snippet}"')
 
-        self._process_transcript(transcript, trace, t_start,
-                                 raw_transcript=raw_transcript, corrections=corrections,
-                                 spoken=spoken)
+        self._process_transcript(transcript, trace, t_start, spoken=spoken)
 
     def _process_transcript(self, transcript: str, trace, t_start: float, *,
-                            raw_transcript: str = "", corrections: list | None = None,
                             edited_from: str = "", spoken: bool | None = None) -> bool:
         """Hand the transcript to the brain and render the answer.
 
@@ -591,16 +601,9 @@ class Pipeline:
 
         Returns True when at least one action executed.
         """
-        import json as _json
         import urllib.error
-        import urllib.request
 
         from assistant.trace import ERROR
-
-        if corrections:
-            # Already-applied corrections only reach here from the pending
-            # queue, whose transcript was corrected when it was parked.
-            logger.debug("%d correction(s) carried from the pending queue", len(corrections))
 
         port = getattr(self.config.api, "port", 8080)
         _dev_id, _dev_token = _identity(port)
@@ -663,30 +666,12 @@ class Pipeline:
                 magic_words.wait_end(_wait)
 
         if data is None:
-            req = urllib.request.Request(
-                f"http://127.0.0.1:{port}/voice/text",
-                data=_json.dumps(payload).encode(),
-                headers={"Content-Type": "application/json",
-                         # The token proves the id was ISSUED, not invented. Without
-                         # it the request still works — it is isolated rather than
-                         # refused — so an un-enrolled Mac degrades, never breaks.
-                         **({"X-Device-Token": _dev_token} if _dev_token else {})},
-                method="POST",
-            )
-            if key:
-                req.add_header("X-API-Key", key)
-            # WHO is speaking at the Mac: the API binds its user from this (Q65)
-            from assistant.users import local_session as _ls
-            for _k, _v in _ls.headers().items():
-                req.add_header(_k, _v)
-
             # The loading screen (TASKS 48): a command that runs long shows the
             # user's loader in the middle of the screen, as the phone does.
-            from assistant import magic_words
             _wait = magic_words.wait_begin()
             try:
-                with urllib.request.urlopen(req, timeout=180) as r:
-                    data = _json.loads(r.read().decode())
+                data = _post_local(port, "/voice/text", payload, key,
+                                   timeout=180, device_token=_dev_token)
             except (urllib.error.URLError, OSError, ValueError) as e:
                 # The launcher starts both processes, so this means the API died or
                 # never came up. Say so plainly rather than failing silently — the
@@ -725,9 +710,7 @@ class Pipeline:
                 self._trace_result(transcript=shown, message="Cancelled — nothing was done.")
                 self._phase = STATUS_IDLE
                 return False
-            return self._process_transcript(edited, trace, t_start,
-                                            raw_transcript=raw_transcript or shown,
-                                            edited_from=shown)
+            return self._process_transcript(edited, trace, t_start, edited_from=shown)
 
         if data.get("parse") == "confirm_create" and data.get("confirm_token"):
             # A question about creating something. Nothing has run; the box's
@@ -777,46 +760,6 @@ class Pipeline:
         self._set_status(STATUS_IDLE, "")
         return bool(actions)
 
-
-    @staticmethod
-    def _append_scenario_bug(
-        transcript: str,
-        issue_type: str,
-        details: str,
-        extra: dict | None = None,
-    ) -> None:
-        """Append any failure scenario to DOCUMENTATION/SCENARIO_BUG.md.
-
-        Args:
-            transcript:  The raw user transcript that triggered the issue.
-            issue_type:  Short label, e.g. "parse_error", "unknown_intent",
-                         "action_failed", "fast_path_wrong", "correction_failed".
-            details:     Human-readable description of what went wrong
-                         (error message, mismatch description, etc.).
-            extra:       Optional dict of additional key→value pairs to include.
-        """
-        try:
-            repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            path = os.path.join(repo_root, "DOCUMENTATION", "SCENARIO_BUG.md")
-            ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-            lines = [
-                f"## [{ts}] {issue_type}\n",
-                f"**Transcript:** `{transcript}`\n\n",
-                f"**Issue:** {details}\n",
-            ]
-            if extra:
-                for key, wren in extra.items():
-                    lines.append(f"\n**{key}:** `{wren}`\n")
-            lines.append("\n---\n\n")
-
-            with open(path, "a", encoding="utf-8") as f:
-                f.writelines(lines)
-
-            logger.debug("Scenario bug appended (%s): %s", issue_type, details[:80])
-        except Exception as exc:
-            logger.warning("Could not append scenario bug: %s", exc)
-
     @staticmethod
     def _append_nlu_log(
         transcript: str,
@@ -831,8 +774,7 @@ class Pipeline:
         """Append an entry to DOCUMENTATION/NLU_TRACKING.md.
 
         Covers successes and failures so the file is a complete picture of all
-        NLU attempts. Failed entries are also written to SCENARIO_BUG.md via
-        the existing _append_scenario_bug path — this just adds the NLU label.
+        NLU attempts. Called by the engine (`assistant/engine/__init__.py`).
 
         Args:
             transcript:      The cleaned user transcript.
@@ -940,9 +882,7 @@ class Pipeline:
         the GUI must not grow a second create path (the pipeline.py rule).
         To the server that READ the command: its confirm token is that
         server's own."""
-        import json as _json
         import urllib.error
-        import urllib.request
 
         if getattr(self, "_brain", None):
             from assistant import client_route
@@ -956,20 +896,9 @@ class Pipeline:
                 return {"ok": False, "accepted": accept, "created": [], "refresh": "",
                         "message": "I couldn't reach the main computer to do that."}
 
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/voice/confirm",
-            data=_json.dumps({"confirm_token": token, "accept": accept}).encode(),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        if key:
-            req.add_header("X-API-Key", key)
-        from assistant.users import local_session as _ls
-        for _k, _v in _ls.headers().items():
-            req.add_header(_k, _v)
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return _json.loads(r.read().decode())
+            return _post_local(port, "/voice/confirm",
+                               {"confirm_token": token, "accept": accept}, key, timeout=30)
         except (urllib.error.URLError, OSError, ValueError) as e:
             logger.error("Could not answer the confirmation: %s", e)
             return {"ok": False, "accepted": accept, "created": [], "refresh": "",
@@ -984,15 +913,6 @@ class Pipeline:
         trace.on_step(lambda st: trace_bus.publish_step(self._trace_run, st.to_dict()))
         trace.on_boundary(lambda b: trace_bus.publish_boundary(self._trace_run, b))
         return trace
-
-    @staticmethod
-    def _uncertain_words(transcript: str) -> list:
-        """Words the vocabulary isn't sure it heard right (same helper the phone uses)."""
-        try:
-            from assistant.stt.vocab import get_vocab
-            return get_vocab().suggestions(transcript)
-        except Exception:
-            return []
 
     def _trace_result(self, **fields) -> None:
         """Close the trace with the result card payload (may be empty)."""

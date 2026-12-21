@@ -33,6 +33,7 @@ from assistant.calendar_ui import view_prefs as _vp
 from assistant.calendar_ui.month_view import HolidayBanner
 from assistant.calendar_ui.plain import plain, tip
 from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WHITE
+from assistant.calendar_ui.week_view import TimeIndicatorOverlay  # the same red now-line
 from assistant.hebrew_calendar import enumerate_holidays
 
 HOUR_HEIGHT = 60       # px per hour at full size (also the ceiling when compressing)
@@ -310,62 +311,6 @@ class _TodoPill(QLabel):
         elided = fm.elidedText(self._text, Qt.TextElideMode.ElideRight, self.width() - 8)
         painter.drawText(self.rect().adjusted(4, 0, -4, 0),
                          Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, elided)
-
-
-class TimeIndicatorOverlay(QWidget):
-    """Transparent overlay that paints the current-time red line on top of event blocks."""
-
-    def __init__(self, date: datetime.date, parent: QWidget, hour_height: int = HOUR_HEIGHT):
-        super().__init__(parent)
-        self._date = date
-        self._hour_height = hour_height
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
-        self.setAutoFillBackground(False)
-        self.resize(parent.size())
-
-    def set_hour_height(self, hour_height: int) -> None:
-        self._hour_height = hour_height
-        self.update()
-
-    def paintEvent(self, event):
-        if self._date != datetime.date.today():
-            return
-        now = datetime.datetime.now()
-        y = int((now.hour * 60 + now.minute) / 60 * self._hour_height)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        accent = QColor(_styles.BLUE)
-
-        # Soft glow halo behind the dot, for a less jarring, more
-        # integrated feel against the event blocks it sits on top of.
-        glow = QColor(accent)
-        glow.setAlpha(50)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(glow)
-        painter.drawEllipse(-4, y - 9, 18, 18)
-
-        # A faint dark halo under the line keeps it legible when it
-        # crosses an event block in the same accent color family.
-        halo = QColor(0, 0, 0, 70)
-        halo_pen = QPen(halo, 3)
-        halo_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(halo_pen)
-        painter.drawLine(10, y, self.width(), y)
-
-        # Thin, slightly translucent line with round caps.
-        line_color = QColor(accent)
-        line_color.setAlpha(210)
-        pen = QPen(line_color, 1.5)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
-        painter.drawLine(10, y, self.width(), y)
-
-        # Solid dot marking "now" at the left edge.
-        painter.setPen(QPen(accent, 1))
-        painter.setBrush(accent)
-        painter.drawEllipse(0, y - 5, 10, 10)
 
 
 class DayTimeline(QWidget):

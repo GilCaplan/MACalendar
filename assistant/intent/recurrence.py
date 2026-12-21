@@ -72,21 +72,17 @@ _PATTERNS = [
     (r"\bevery\s+year\b|\byearly\b|\bannually\b", "yearly", False),
 ]
 
-#: "until the end of September", "through friday", "starting march 3"
-_UNTIL_RE = re.compile(r"\b(?:until|till|through|thru|up to)\b", re.I)
-
 
 class Recurrence:
     """What one command said about repeating. `cadence` None ⇒ not recurring."""
 
-    __slots__ = ("cadence", "anchor_weekday", "rounded_from", "has_until", "span", "days")
+    __slots__ = ("cadence", "anchor_weekday", "rounded_from", "span", "days")
 
     def __init__(self, cadence=None, anchor_weekday=None,
-                 rounded_from=None, has_until=False, span=None, days=None):
+                 rounded_from=None, span=None, days=None):
         self.cadence = cadence
         self.anchor_weekday = anchor_weekday     # 0=Monday … 6=Sunday, or None
         self.rounded_from = rounded_from         # the words we rounded, or None
-        self.has_until = has_until
         #: (start, end) of the cadence phrase in the text it was read from, or
         #: None. The subtractive title blanks it: "book annual checkup MONTHLY
         #: at 8:30pm" titled itself "annual checkup monthly" without this, and
@@ -143,6 +139,5 @@ def detect(text: str) -> Recurrence:
                 span = (min(span[0], lm.start()), max(span[1], lm.end()))
         return Recurrence(cadence, anchor,
                           m.group(0) if rounds else None,
-                          bool(_UNTIL_RE.search(low)),
                           span, days)
     return Recurrence()

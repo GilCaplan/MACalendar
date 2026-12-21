@@ -216,6 +216,35 @@ def photo_options(raw) -> dict:
     return out
 
 
+def _block_query_body(values: dict) -> dict:
+    """What a block.query sends, told apart by the keys the block filled in."""
+    if "do" in values:                                 # a daily line's Shuffle, Suggest, Accept
+        body = {"do": str(values.get("do") or "")[:10], "group": str(values.get("group") or "")[:60]}
+        if isinstance(values.get("count"), int):
+            body["count"] = values["count"]
+        for k, cap in (("id", 64), ("text", 200), ("set", 10)):
+            if values.get(k):
+                body[k] = str(values[k])[:cap]
+        if str(values.get("prompt") or "").strip():
+            body["prompt"] = " ".join(str(values["prompt"]).split())[:200]
+        ids = values.get("ids")
+        if ids == "all" or isinstance(ids, list):
+            body["ids"] = ids if ids == "all" else [str(i)[:64] for i in ids[:200]]
+        return body
+    if "detail" in values:                             # a card's detail list
+        return {"item": str(values.get("item") or "")[:64], "detail": str(values.get("detail") or "")[:20]}
+    if "timers" in values:                             # a session_totals' period and timers
+        picked = values.get("timers") if isinstance(values.get("timers"), list) else []
+        return {"period": str(values.get("period") or "")[:10],
+                "timers": [int(i) for i in picked[:500] if str(i).isdigit()]}
+    if "date" in values:                               # another day's reading
+        return {"date": str(values.get("date") or "")[:10]}
+    if "period" in values:
+        return {"period": str(values.get("period") or "")[:7]}
+    where = values.get("where") if isinstance(values.get("where"), dict) else {}
+    return {"group_by": str(values.get("group_by") or ""), "where": {str(k): str(v) for k, v in where.items()}}
+
+
 def request_for(tab: str, action: str, values: dict | None = None,
                 row_id: str | int | None = None, record_set: str = "") -> tuple[str, str, dict | None]:
     """(method, path, body) for a named action. ValueError for anything else.
@@ -463,27 +492,20 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "DELETE", f"/plans/applications/{rid}", None
     if action == "plan.save" and rid:
         return "PUT", f"/plans/{rid}", values
-    if action == "block.query" and rid and "do" in values:            # a daily line's Shuffle, Suggest, Accept
-        body = {"do": str(values.get("do") or "")[:10], "group": str(values.get("group") or "")[:60]}
-        if isinstance(values.get("count"), int):
-            body["count"] = values["count"]
-        for k, cap in (("id", 64), ("text", 200), ("set", 10)):
-            if values.get(k):
+    if action == "chat.query" and rid:                 # Ask's chat block: open, send, new, delete, settings
+        body = {"do": str(values.get("do") or "open")[:10]}
+        for k, cap in (("chat", 12), ("text", 2000), ("length", 10), ("persona", 10),
+                       ("traits", 300), ("model", 80)):
+            if k in values and values[k] is not None:
                 body[k] = str(values[k])[:cap]
-        if str(values.get("prompt") or "").strip():
-            body["prompt"] = " ".join(str(values["prompt"]).split())[:200]
-        ids = values.get("ids")
-        if ids == "all" or isinstance(ids, list):
-            body["ids"] = ids if ids == "all" else [str(i)[:64] for i in ids[:200]]
+        if isinstance(values.get("tabs"), dict):
+            body["tabs"] = {str(k)[:20]: bool(v) for k, v in list(values["tabs"].items())[:20]}
         return "POST", f"/tabs/{t}/blocks/{rid}/query", body
-    if action == "block.query" and rid and "detail" in values:
-        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"item": str(values.get("item") or "")[:64],
-                                                          "detail": str(values.get("detail") or "")[:20]}
-    if action == "block.query" and rid and "timers" in values:       # a session_totals' period and timers
-        picked = values.get("timers") if isinstance(values.get("timers"), list) else []
-        return "POST", f"/tabs/{t}/blocks/{rid}/query", {
-            "period": str(values.get("period") or "")[:10],
-            "timers": [int(i) for i in picked[:500] if str(i).isdigit()]}
+    if action == "chat.confirm":                       # a change Ask proposed: to the engine, as typed
+        return "POST", "/voice/text", {"transcript": " ".join(str(values.get("command") or "").split())[:200],
+                                       "source": "mac", "input": "text"}
+    if action == "block.query" and rid:
+        return "POST", f"/tabs/{t}/blocks/{rid}/query", _block_query_body(values)
     if action == "photo.source_add":
         path = str(values.get("path") or "").strip()
         if not path:
@@ -519,14 +541,6 @@ def request_for(tab: str, action: str, values: dict | None = None,
         elif values.get("name"):
             body["name"] = " ".join(str(values["name"]).split())[:60]
         return "POST", "/photos/who", body
-    if action == "block.query" and rid and "date" in values:          # another day's reading
-        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"date": str(values.get("date") or "")[:10]}
-    if action == "block.query" and rid and "period" in values:
-        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"period": str(values.get("period") or "")[:7]}
-    if action == "block.query" and rid:
-        where = values.get("where") if isinstance(values.get("where"), dict) else {}
-        return "POST", f"/tabs/{t}/blocks/{rid}/query", {"group_by": str(values.get("group_by") or ""),
-                                                          "where": {str(k): str(v) for k, v in where.items()}}
     raise ValueError("not an action a tab may take")
 
 
@@ -750,26 +764,24 @@ class TabClient:
         got = self.call("GET", f"/photos/search/jobs/{quote(str(job_id), safe='')}")
         return dict(got or {})
 
-    def face_crop(self, face_id: str) -> bytes:
-        """One found face, cropped (JPEG), for a Who is this? card."""
-        status, body = self._bytes("GET", f"/photos/face/{quote(str(face_id), safe='')}")
+    def _image(self, route: str) -> bytes:
+        """A JPEG the hub serves at `route`; TabError when it refuses."""
+        status, body = self._bytes("GET", route)
         if status >= 400:
             raise self._refusal(status, body)
         return body
+
+    def face_crop(self, face_id: str) -> bytes:
+        """One found face, cropped (JPEG), for a Who is this? card."""
+        return self._image(f"/photos/face/{quote(str(face_id), safe='')}")
 
     def photo_full(self, photo_id: str) -> bytes:
         """One photo to look at and share (up to 2048 px, JPEG), read from the hub on request."""
-        status, body = self._bytes("GET", f"/photos/full/{quote(str(photo_id), safe='')}")
-        if status >= 400:
-            raise self._refusal(status, body)
-        return body
+        return self._image(f"/photos/full/{quote(str(photo_id), safe='')}")
 
     def photo_thumb(self, photo_id: str) -> bytes:
         """One indexed photo's small thumbnail (JPEG)."""
-        status, body = self._bytes("GET", f"/photos/thumb/{quote(str(photo_id), safe='')}")
-        if status >= 400:
-            raise self._refusal(status, body)
-        return body
+        return self._image(f"/photos/thumb/{quote(str(photo_id), safe='')}")
 
     def attach(self, todo_id, local_path: str) -> dict:
         """Send a file this person picked on this device to the hub, under the task."""

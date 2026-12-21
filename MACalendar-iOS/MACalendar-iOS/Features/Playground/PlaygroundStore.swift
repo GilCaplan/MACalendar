@@ -187,12 +187,34 @@ final class PlaygroundStore: ObservableObject {
                 let id = answer.flatMap { try? JSONDecoder().decode(PlayValue.self, from: $0) }?["id"].string ?? ""
                 settle(tab: tab, local: local, id: id, queued: answer == nil)
             }
+            if action == "counter.add" || action == "counter.subtract", let rowId, let answer,
+               let counter = try? JSONDecoder().decode(PlayValue.self, from: answer) {
+                settleCounter(tab: tab, rowId: rowId, answer: counter)
+            }
         } catch {
             refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
             // refused (or cancelled): nothing will make it, so it is not left looking made
             if !local.isEmpty { settle(tab: tab, local: local, id: nil, queued: false) }
         }
         await refreshView(tab, api: api)
+    }
+
+    /// A tap's answer on every card of that counter (the tab may not be
+    /// readable again: the tabs are the hub's, a press reaches its stand-in).
+    private func settleCounter(tab: String, rowId: String, answer: PlayValue) {
+        guard var view = views[tab]?.object else { return }
+        var data = (view["data"] ?? .null).object
+        for (i, b) in (view["tab"] ?? .null)["blocks"].array.enumerated()
+        where b["type"].string == "cards" && b["source"].string == "counters" {
+            let key = b["id"].string.isEmpty ? String(i) : b["id"].string
+            guard var block = data[key]?.object else { continue }
+            block["items"] = .arr((block["items"] ?? .null).array.map {
+                $0["id"].string == rowId ? PlayCounter.settled($0, answer: answer) : $0
+            })
+            data[key] = .obj(block)
+        }
+        view["data"] = .obj(data)
+        views[tab] = .obj(view)
     }
 
     /// A new item's answer, on the cached view: its id from the server (`id`),
@@ -324,8 +346,7 @@ final class PlaygroundStore: ObservableObject {
                 var o = it.object
                 switch action {
                 case "counter.add", "counter.subtract":
-                    let d: Double = action == "counter.add" ? 1 : -1
-                    for k in ["count", "today_count", "total_count"] { o[k] = .num((it[k].number ?? 0) + d) }
+                    return PlayCounter.tapped(it, by: action == "counter.add" ? 1 : -1)
                 case "timer.toggle":
                     // what has run so far is folded in, so the clock neither jumps nor resets
                     let now = Date().timeIntervalSince1970

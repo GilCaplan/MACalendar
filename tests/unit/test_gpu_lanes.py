@@ -27,6 +27,7 @@ def locks(tmp_path, monkeypatch):
     monkeypatch.setattr(mp, "LOCK_PATH", tmp_path / "model.lock")
     monkeypatch.setattr(mp, "live_recently", lambda window=None: False)
     monkeypatch.setenv("MACALENDAR_GPU_PLACEMENT", str(tmp_path / "gpu.json"))
+    monkeypatch.delenv("MACALENDAR_GPU_PASSTHROUGH", raising=False)
     placement.save({"mode": "auto", "models": {}, "off": [], "ports": {}})
 
 
@@ -75,16 +76,15 @@ def test_no_lanes_is_the_one_lock_it_always_was(locks):
     assert "/" not in mp.lane_path("amd-0000:0a:00.0").name.replace(".lock", "")
 
 
-def test_which_queues_each_kind_of_call_waits_in(locks):
+def test_which_queues_each_kind_of_call_waits_in(locks, monkeypatch):
     cards = [A, B, IGPU]
     on = lambda where: placement.lanes(placement.Route("u", where, ""), cards)   # noqa: E731
     assert on("GPU-aaaa") == ["GPU-aaaa"]                       # its own server: its own lane
     assert on("amd-0000:0a:00.0") == ["amd-0000:0a:00.0"]
     assert on("all") == ["main", "GPU-aaaa", "GPU-bbbb"]        # a split: every card it can use
-    assert on("cpu") == ["main"]                                # no card at all
     assert on("ollama") == ["main", "GPU-aaaa", "GPU-bbbb"]     # the ordinary ollama's cards
-    placement.save({"mode": "ollama", "models": {}, "off": [], "ports": {}})
-    assert on("ollama") == ["main"]                             # the default: one queue, as before
+    monkeypatch.setenv("MACALENDAR_GPU_PASSTHROUGH", "1")
+    assert on("ollama") == ["main"]                             # untouched calls: one queue
 
 
 # -- the gate (Jude, and computers borrowing this one's model) -----------------
@@ -149,11 +149,22 @@ def test_a_jude_call_runs_on_the_device_its_model_is_placed_on(gate):
     assert [p for p, _ in card.got] == ["/api/chat"] and base.got == []
 
 
-def test_off_the_gpus_reaches_a_jude_call_too(gate):
+def test_a_jude_call_gets_the_models_one_context_and_every_layer_on_a_card(gate):
     url, base, card, mp_ = gate
-    mp_.setattr(placement, "route", lambda m, b: placement.Route(b, "cpu", "off", {"num_gpu": 0}))
+    mp_.setattr(placement, "route", lambda m, b: placement.Route(b, "all", "split", {"num_gpu": 999}))
     _ask(url, "chat-model")
-    assert base.got[0][1]["options"] == {"num_gpu": 0}
+    assert base.got[0][1]["options"] == {"num_gpu": 999, "num_ctx": 8192}
+
+
+def test_a_jude_call_no_card_can_take_is_refused_with_the_reason(gate):
+    from assistant.exceptions import GpuUnavailableError
+    url, base, card, mp_ = gate
+
+    def none(m, b):
+        raise GpuUnavailableError("No graphics card can take the model now: a game")
+    mp_.setattr(placement, "route", none)
+    got = _ask(url, "chat-model")
+    assert got.status_code == 503 and "a game" in got.json()["error"] and base.got == []
 
 
 def test_a_device_server_that_is_down_falls_back_to_the_ordinary_ollama(gate):
@@ -167,8 +178,8 @@ def test_a_device_server_that_is_down_falls_back_to_the_ordinary_ollama(gate):
     assert [p for p, _ in base.got] == ["/api/chat"] and downs == [dead]
 
 
-def test_the_default_sends_jude_to_the_ordinary_ollama_unchanged(gate):
-    url, base, card, _ = gate
-    placement.save({"mode": "ollama", "models": {}, "off": [], "ports": {}})
+def test_a_suite_sends_jude_to_the_ordinary_ollama_unchanged(gate):
+    url, base, card, mp_ = gate
+    mp_.setenv("MACALENDAR_GPU_PASSTHROUGH", "1")
     _ask(url, "chat-model")
     assert base.got == [("/api/chat", {"model": "chat-model", "messages": []})]

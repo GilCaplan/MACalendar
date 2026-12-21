@@ -40,10 +40,6 @@ _MAJOR_FESTIVALS = {
     "Simchas Torah", "Pesach", "Shavuos",
 }
 
-_MODERN_ISRAELI = {
-    "Yom HaShoah", "Yom HaZikaron", "Yom Ha'atzmaut", "Yom Yerushalayim", "Sigd",
-}
-
 _MODERN_HEBREW_NAMES: dict[str, str] = {
     "Yom HaShoah": "יום השואה",
     "Yom HaZikaron": "יום הזיכרון",

@@ -5,8 +5,9 @@ Falls back to (or augments) the LLM for complex/ambiguous inputs.
 
 Architecture
 ------------
-Pipeline calls RuleBasedParser.analyze(transcript, current_view) which runs 7
-phases and returns a RuleParseResult containing:
+The engine's FastRule (`engine/fastrule/build.py`, through
+`engine.llm.get_rule_parser()`) calls RuleBasedParser.analyze(transcript,
+current_view), which runs 7 phases and returns a RuleParseResult containing:
   - confidence (0.0–1.0)
   - intents (list of validated (action_name, BaseIntent) tuples)
   - missing_slots (required slots that could not be filled)
@@ -17,7 +18,8 @@ If confidence >= RULE_THRESHOLD and missing_slots == []:
 Else:
   → pass raw_slots to LLM as pre-analysis context (parse_with_context)
 
-Pipeline catches it and falls through to full LLM parse.
+When nothing routes at all, analyze() raises RuleParserSkip and the caller
+hands the words to the model instead.
 """
 
 from __future__ import annotations
@@ -172,7 +174,6 @@ _STT_EXPANSIONS: list[tuple[str, str]] = [
     (r"\bthru\b", "through"),
     (r"\bcal\b", "calendar"),
     (r"\bsched\b", "schedule"),
-    (r"\bappt\b", "appointment"),
     (r"\bwk\b", "week"),
     (r"\bmon\b(?=\s)", "monday"),
     (r"\btue\b", "tuesday"),
@@ -1922,9 +1923,6 @@ def _tagger_kind(text: str, whole: str = "", *, a_create: bool = True) -> tuple[
         return "", "default"
 
 
-_ONLY_PART_OF_DAY = re.compile(
-    r"(?:(?:on|for|in|to|by|until|till|at|around)\s+)?(?:this\s+|the\s+)?(?:tonight|morning|afternoon|evening|night|lunchtime)", re.I)
-
 _PART_OF_DAY_WORD = re.compile(
     r"\b(?:tonight|morning|afternoon|evening|night|lunchtime|noon)\b", re.I)
 
@@ -3327,7 +3325,7 @@ def _clean_title(text: str) -> str:
 _ROUTING_VERBS = frozenset(v for v, _d in INTENT_MAP)
 
 
-def _fill_slots(span, action_name: str, temporal: dict, current_view: str) -> dict:
+def _fill_slots(span, action_name: str, temporal: dict) -> dict:
     """Fill action-specific slots from the span and temporal extraction."""
     temporal_spans = temporal.get("spans", [])
     slots: dict = {}
@@ -4288,7 +4286,7 @@ class RuleBasedParser:
                 _tt, re.I))
             if temporal.get("_date_from_range"):
                 range_dates.append(temporal["_date_from_range"])
-            slots = _fill_slots(span, action_name, temporal, current_view)
+            slots = _fill_slots(span, action_name, temporal)
             if "_reroute" in slots:
                 action_name = slots.pop("_reroute")
             if repeating_todo and action_name == "create_event" and slots.get("recurrence"):
@@ -4297,8 +4295,8 @@ class RuleBasedParser:
                 # knows the to-do frames — the event reader kept "task to
                 # renew the car insurance" from "add a task to renew …".
                 slots["linked_todo"] = True
-                said_as_todo = _fill_slots(span, "create_todo", dict(temporal),
-                                           current_view).get("titles") or []
+                said_as_todo = _fill_slots(span, "create_todo",
+                                           dict(temporal)).get("titles") or []
                 if len(said_as_todo) == 1:
                     slots["title"] = said_as_todo[0]
 
@@ -4393,11 +4391,12 @@ class RuleBasedParser:
         )
 
     def parse(self, transcript: str, current_view: str = "month") -> list[tuple[str, BaseIntent]]:
-        """Public parse API compatible with the ParserProtocol.
+        """analyze(), reduced to its intents when they are safe to execute.
 
         Returns intents directly when confidence is high and slots are complete.
         Raises RuleParserSkip if confidence < RULE_THRESHOLD or missing_slots.
-        Pipeline should catch RuleParserSkip and fall through to LLM.
+        No production caller (the engine uses analyze()); tests and
+        scripts/test_pipeline.py drive it.
         """
         result = self.analyze(transcript, current_view)
         if result.confidence >= RULE_THRESHOLD and not result.missing_slots:

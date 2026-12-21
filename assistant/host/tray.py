@@ -50,7 +50,7 @@ def tray_icon(color: str = "#000000", mask: bool = True) -> QIcon:
     p.drawRect(QRectF(2.5, 4.0, 13.0, 3.6))
     for x in (6.0, 12.0):
         p.drawRoundedRect(QRectF(x - 0.9, 2.0, 1.8, 3.6), 0.9, 0.9)
-    for i, (x, y) in enumerate(((6, 10.5), (9, 10.5), (12, 10.5), (6, 13.3), (9, 13.3))):
+    for x, y in ((6, 10.5), (9, 10.5), (12, 10.5), (6, 13.3), (9, 13.3)):
         p.drawEllipse(QPointF(x, y), 0.9, 0.9)
     p.end()
     icon = QIcon(pm)

@@ -253,6 +253,7 @@ the rest:
                                who may use this one's model, its role, the log
     MACALENDAR_FLASHCARDS      the decks and the review history (2026-10-11) —
                                a suite grading cards reschedules real exam prep
+    MACALENDAR_ASK             the Ask tab's own store
     MACALENDAR_TRANSLATE / MACALENDAR_OCR_DATA / MACALENDAR_TRANSLATE_TERMS
                                the Translate tab's own store; its scan reader's
                                files; its lists of abbreviations
@@ -297,6 +298,11 @@ inference. Two rules, one module, because they are the same rule:
   `.strip()`ed on read — 4.61% of keys came back short, failed a length check
   and were silently regenerated, un-enrolling every device at once. It surfaced
   as a 1-in-20 flaky test.
+
+**Where a model runs is decided in ONE place, `assistant/gpu/protocol.py`**
+(`DOCUMENTATION/GPU.md`, Gil 2026-12-21): never the processor, context memory
+counted, a split only when no card holds it. A caller never picks a card, a
+`num_ctx` or a `keep_alive`: a second context size reloads the model.
 
 Every call that generates or loads goes through `model_protocol.hold()`, and a
 test reads the tree to prove there is no fourth door — `llmseg` has its own
