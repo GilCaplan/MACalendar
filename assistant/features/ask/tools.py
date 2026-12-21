@@ -21,6 +21,8 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
+from assistant.features.ask.question import _PLAIN, days_in
+
 #: the most rows one tool call returns: enough to answer, never a dump
 MAX_ROWS = 60
 #: the longest span one call may read
@@ -32,8 +34,9 @@ TABS = {
     "tasks": "to-dos, their lists, tags and due dates",
     "timer": "time tracked per timer",
     "coursework": "courses and assignment due dates",
+    "workout": "workouts done and the sets in them",
 }
-DEFAULT_TABS = {"calendar": True, "tasks": True, "timer": False, "coursework": False}
+DEFAULT_TABS = {"calendar": True, "tasks": True, "timer": False, "coursework": False, "workout": False}
 
 
 class ToolError(ValueError):
@@ -127,14 +130,39 @@ def free_time(db, args: dict, today) -> dict:
         whole = _gaps(db, {k: v for k, v in args.items() if k not in ("day_start", "day_end")}, today)["rows"][:10]
         if whole:
             out.update(note="none in those hours, but these are free on the same days", other_hours=whole)
+    start, end = _span(args, today)
+    lo, hi = str(args.get("day_start") or DAY[0]), str(args.get("day_end") or DAY[1])
+    rows = _event_rows(db, start, end, "")
+    out["other_times"] = {d: _outside([r for r in rows if r["date"] == d], lo, hi)
+                          for d in ((start + _dt.timedelta(days=i)).isoformat() for i in range(min(7, (end - start).days + 1)))}
     return out
+
+
+#: the hours free time is given in unless others are asked for
+DAY = ("08:00", "22:00")
+
+
+def all_day(e: dict) -> bool:
+    """An entry about the day ("Dana away"), not hours of it: it takes no time."""
+    a, b = e.get("start") or e.get("start_time"), e.get("end") or e.get("end_time")
+    return a == "00:00" and b in ("23:59", "24:00", "00:00")
+
+
+def _outside(rows: list[dict], lo: str = DAY[0], hi: str = DAY[1]) -> str:
+    """What is on before and after the hours free time is given in. Said in
+    words, because an hour missing from the free list read as a busy one."""
+    timed = [r for r in rows if not all_day(r)]
+    early = [f"{r['start']}-{r['end']} {r['title']}" for r in timed if r["start"] < lo]
+    late = [f"{r['start']}-{r['end']} {r['title']}" for r in timed if r["end"] > hi or r["end"] < r["start"]]
+    return (f"Before {lo}: {'; '.join(early) or 'free, nothing booked'}. "
+            f"After {hi}: {'; '.join(late) or 'free, nothing booked'}")
 
 
 def _gaps(db, args: dict, today) -> dict:
     start, end = _span(args, today)
     if (end - start).days > 31:
         raise ToolError("free time reads at most 31 days at a time")
-    lo, hi = str(args.get("day_start") or "08:00"), str(args.get("day_end") or "22:00")
+    lo, hi = str(args.get("day_start") or DAY[0]), str(args.get("day_end") or DAY[1])
     if not (re.fullmatch(r"\d{2}:\d{2}", lo) and re.fullmatch(r"\d{2}:\d{2}", hi)) or hi <= lo:
         raise ToolError("day_start and day_end are times, HH:MM, end after start")
     try:
@@ -144,7 +172,8 @@ def _gaps(db, args: dict, today) -> dict:
     least = max(5, min(least, 24 * 60))
     busy: dict[str, list[tuple[str, str]]] = {}
     for e in db.get_events_between(start, end):
-        busy.setdefault(e["date"], []).append((e["start_time"], e["end_time"]))
+        if not all_day(e):
+            busy.setdefault(e["date"], []).append((e["start_time"], e["end_time"]))
     rows, day = [], start
 
     def mins(t: str) -> int:
@@ -168,7 +197,10 @@ def _gaps(db, args: dict, today) -> dict:
 
 def todos(db, args: dict, today) -> dict:
     query = _text(args.get("query"), "query").lower()
-    done = _yes(args.get("include_done"))
+    done, only = _yes(args.get("include_done")), _text(args.get("due"), "due", 20).lower()
+    if only not in ("", "overdue", "today", "week"):
+        raise ToolError("due is overdue, today or week")
+    iso, week = today.isoformat(), (today + _dt.timedelta(days=7)).isoformat()
     rows = []
     for t in db.get_todos(list_name=_text(args.get("list"), "list", 40) or None, include_completed=done):
         if query and query not in str(t.get("title", "")).lower():
@@ -181,8 +213,30 @@ def todos(db, args: dict, today) -> dict:
             row["tags"] = t["tags"]
         if t.get("completed"):
             row["done"] = True
+            row["finished"] = str(t.get("completed_at") or "")[:10]
+        elif row.get("due"):
+            row["when"] = due_in(row["due"], today)
+        due = str(row.get("due") or "")[:10]
+        if only and (not due or due >= iso if only == "overdue" else due != iso if only == "today" else not iso <= due <= week):
+            continue
         rows.append(row)
-    return _capped(rows)
+    out = _capped(sorted(rows, key=lambda r: r.get("due") or "9999"))
+    if only and not rows:
+        # asked what to do first, a small model looked only at today and said "nothing"
+        near = todos(db, {**args, "due": ""}, today)["rows"][:5]
+        if near:
+            out.update(note="none like that; these are the open ones, soonest first", others=near)
+    return out
+
+
+def due_in(due: str, today) -> str:
+    """How far off a date is, in words: a model took "due 2026-12-30" for today's."""
+    try:
+        n = (_dt.date.fromisoformat(str(due)[:10]) - today).days
+    except ValueError:
+        return ""
+    return ("due today" if not n else "due tomorrow" if n == 1 else f"due in {n} days" if n > 0
+            else f"overdue by {-n} day" + ("s" if n < -1 else ""))
 
 
 def timer_totals(db, args: dict, today) -> dict:
@@ -217,44 +271,255 @@ def assignments(db, args: dict, today) -> dict:
     return _capped(rows)
 
 
+# ---------------------------------------------------------------- what a model gets wrong by itself
+def _hours(e: dict) -> float:
+    """How long an entry is; one that ends after midnight counts to its end."""
+    a, b = (int(t[:2]) * 60 + int(t[3:5]) for t in (e["start"], e["end"]))
+    return ((b - a) % (24 * 60)) / 60
+
+
+def _long(h: float) -> str:
+    whole, m = divmod(round(h * 60), 60)
+    return (f"{whole} h" + (f" {m} min" if m else "")) if whole else f"{m} min"
+
+
+def _added(rows: list[dict]) -> list[dict]:
+    """Hours by title, the most first."""
+    out: dict[str, list] = {}
+    for r in rows:
+        if not all_day(r):
+            out.setdefault(r["title"], []).append(_hours(r))
+    return [{"title": t, "times": len(h), "total": _long(sum(h))}
+            for t, h in sorted(out.items(), key=lambda x: -sum(x[1]))]
+
+
+def event_totals(db, args: dict, today) -> dict:
+    """Added up here: asked how many hours of work a week has, models said 56
+    and 37.5 for 34 (2026-12-21)."""
+    start, end = _span(args, today)
+    rows = _event_rows(db, start, end, _text(args.get("query"), "query").lower())
+    timed = [r for r in rows if not all_day(r)]
+    days: dict[str, list] = {}
+    for r in timed:
+        days.setdefault(r["date"], []).append(r)
+    return {**_capped(_added(rows)), "all_together": _long(sum(map(_hours, timed))), "events": len(timed),
+            "by_day": [{"date": d, "day": _weekday(d), "events": len(v), "total": _long(sum(map(_hours, v)))}
+                       for d, v in sorted(days.items())][:31]}
+
+
+def _over(r: dict) -> bool:
+    """Has it ended already? (One that ends after midnight has not.)"""
+    now = _dt.datetime.now()
+    return r["date"] == now.date().isoformat() and r["start"] < r["end"] <= f"{now:%H:%M}"
+
+
+def find(db, args: dict, today) -> dict:
+    """The next and the last times something happened, whenever that was."""
+    query = _text(args.get("query"), "query").lower()
+    if not query:
+        raise ToolError("query is what to look for")
+    year = _dt.timedelta(days=365)
+    ahead = _event_rows(db, today, today + year, query)
+    behind = _event_rows(db, today - year, today - _dt.timedelta(days=1), query)
+    ahead.sort(key=lambda r: (r["date"], r["start"]))
+    over = [r for r in ahead if _over(r)]                   # earlier today is not "next"
+    ahead = [r for r in ahead if not _over(r)]
+    rows = [{"when": "later" if i else "next", **r} for i, r in enumerate(ahead[:5])] + [
+        {"when": "before" if i else "last", **r} for i, r in enumerate(reversed((behind + over)[-5:]))]
+    return {"rows": rows, "count": len(ahead) + len(behind) + len(over), "coming": len(ahead), "past_year": len(behind) + len(over),
+            **({} if rows else {"note": "nowhere in the calendar, a year back and a year ahead"})}
+
+
+def clashes(db, args: dict, today) -> dict:
+    """Entries that share time."""
+    rows = [{"date": a["date"], "day": a["day"], "first": f"{a['title']} {a['start']}-{a['end']}",
+             "second": f"{b['title']} {b['start']}-{b['end']}", "shared": f"{b['start']}-{min(a['end'], b['end'])}"}
+            for a, b in clashing(db, *_span(args, today))]
+    return _capped(rows)
+
+
+def clashing(db, start, end) -> list[tuple[dict, dict]]:
+    days: dict[str, list] = {}
+    for r in _event_rows(db, start, end, ""):
+        if not all_day(r):
+            days.setdefault(r["date"], []).append(r)
+    out = []
+    for _d, todays in sorted(days.items()):
+        todays.sort(key=lambda r: r["start"])
+        out += [(a, b) for i, a in enumerate(todays) for b in todays[i + 1:]
+                if b["start"] < a["end"] or a["end"] < a["start"]]        # or a runs past midnight
+    return out
+
+
+def series(db, args: dict, today) -> dict:
+    """What repeats: how often, the next one, and the last one booked."""
+    query, out = _text(args.get("query"), "query").lower(), {}
+    for e in db.get_events_between(today, today + _dt.timedelta(days=MAX_DAYS)):
+        if e.get("recurrence") and query in e["title"].lower():
+            row = out.setdefault(e.get("series_id") or e["title"], {
+                "title": e["title"], "repeats": e["recurrence"], "next": e["date"], "day": _weekday(e["date"]),
+                "start": e["start_time"], "end": e["end_time"], "times_left": 0})
+            row.update(last_booked=e["date"], times_left=row["times_left"] + 1)
+    return _capped(list(out.values()))
+
+
+def workouts(db, args: dict, today) -> dict:
+    """Workouts done between two days: which, when, and how many sets."""
+    start = _day(args.get("from") or (today - _dt.timedelta(days=30)).isoformat(), "from")
+    start, end = _span({"from": start.isoformat(), "to": args.get("to") or today.isoformat()}, today)
+    names, rows = {t["id"]: t["name"] for t in db.get_workout_templates(include_drafts=True)}, []
+    for w in db.get_workout_sessions(start_date=start.isoformat(), end_date=f"{end}T99"):
+        day = str(w["started_at"])[:10]
+        rows.append({"title": names.get(w.get("template_id"), "Workout"), "date": day, "day": _weekday(day),
+                     "sets": len(w.get("set_logs") or [])})
+    return _capped(rows)
+
+
+def day_info(db, args: dict, today) -> dict:
+    """Holidays and fasts, and when Shabbat starts and ends, worked out here."""
+    from assistant import hebrew_calendar, observance
+    start, end = _span(args, today)
+    s = observance.current_settings()
+    rows = [{"date": h.gregorian_end.isoformat(), "day": _weekday(h.gregorian_end.isoformat()),
+             "what": h.name_en, "from_the_evening_of": h.gregorian_erev_start.isoformat()}
+            for h in hebrew_calendar.enumerate_holidays(start, end)]
+    day = start
+    while day <= end and (end - start).days <= 62:
+        for wd, at, words in ((4, observance.candle_lighting, "Shabbat starts"), (5, observance.tzeit, "Shabbat ends")):
+            t = at(day, s) if day.weekday() == wd else None
+            if t:
+                rows.append({"date": day.isoformat(), "day": _weekday(day.isoformat()), "what": f"{words} {t:%H:%M}"})
+        day += _dt.timedelta(days=1)
+    return _capped(sorted(rows, key=lambda r: r["date"]))
+
+
+def _names(question: str) -> list[str]:
+    """The uncommon words of a question, as they would be in a title:
+    "barber's" and "shifts" are about barber and shift."""
+    out = []
+    for w in re.findall(r"[^\W\d_][\w'\u2019-]{2,}", question.lower()):
+        if w in _PLAIN:
+            continue
+        w = re.sub(r"['\u2019]s$", "", w)
+        out.append(w[:-1] if w.endswith("s") and len(w) > 4 else w)
+    return out[:6]
+
+
+def about(rows: list[dict], question: str) -> list[dict]:
+    """Of these rows, the ones the question names; all of them when it names none."""
+    words = _names(question)
+    return [r for r in rows if any(re.search(rf"\b{re.escape(w)}", r["title"].lower()) for w in words)] or rows
+
+
+def named_in(db, question: str, today) -> list[str]:
+    """Entries whose title shares an uncommon word with the question, wherever
+    they are in the year: asked when the dentist is, a model given eight days
+    said there was no dentist, two weeks before it (2026-12-21)."""
+    out, seen = [], set()
+    for w in _names(question):
+        for r in find(db, {"query": w}, today)["rows"]:
+            if r["id"] in seen or not re.search(rf"\b{re.escape(w)}", r["title"].lower()):
+                continue
+            seen.add(r["id"])
+            out.append(f"{r['title']}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['when']})")
+    return out[:8]
+
+
 #: what every question carries: the coming days, and at most so many to-dos
 GLANCE_DAYS, GLANCE_TODOS = 8, 30
 _NEAR = ("today", "tomorrow", "the day after tomorrow")
 
 
-def glance(db, tabs: dict, today) -> str:
+def _sums(added: list[dict]) -> str:
+    return "; ".join(f"{a['title']} {a['total']}" + (f" ({a['times']} times)" if a["times"] > 1 else "") for a in added[:8])
+
+
+def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[str]:
+    """A line a day: what is on, what is free, and before and after the day's hours."""
+    out = []
+    for i in range(n):
+        day = start + _dt.timedelta(days=i)
+        iso, off = day.isoformat(), (day - today).days
+        todays = [r for r in rows if r["date"] == iso]
+        on_it = "; ".join(f"all day {r['title']}" if all_day(r) else f"{r['start']}-{r['end']} {r['title']}"
+                          + (" (already over)" if _over(r) else "") for r in todays[:12]) or "nothing"
+        if len(todays) > 12:
+            on_it += f"; and {len(todays) - 12} more (ask events)"
+        free = ", ".join(f"{g['from']}-{g['to']}" for g in gaps if g["date"] == iso) or "none"
+        near = f" ({_NEAR[off]})" if 0 <= off < len(_NEAR) else ""
+        out.append(f"- {day:%A} {iso}{near}: {on_it}. Free from {DAY[0]} to {DAY[1]}: {free}. {_outside(todays)}")
+    return out
+
+
+def asked_days(db, tabs: dict, question: str, today, seen: list) -> str:
+    """The days a question names, said again right beside it. A small model
+    given eight days and asked about one answered from another, or looked up
+    something else and missed what was there (2026-12-21)."""
+    span = days_in(question, today)
+    if not span or (span[1] - span[0]).days > 62 or not tabs.get("calendar", True):
+        return ""
+    n = (span[1] - span[0]).days + 1
+    rows = _event_rows(db, *span, "")
+    seen.append(f"The days you asked about, {days_said(*span)}: {len(rows)} event{'s' if len(rows) != 1 else ''}")
+    lines = [f"The question is about {span[0]:%A} {span[0]}" + (f" to {span[1]:%A} {span[1]}" if n > 1 else "") + ". All there is then:"]
+    if n <= 7:
+        lines += day_lines(rows, _gaps(db, {"from": str(span[0]), "to": str(span[1])}, today)["rows"], span[0], n, today)
+    else:
+        lines += [f"- {r['day']} {r['date']}: " + ("all day" if all_day(r) else f"{r['start']}-{r['end']}") + f" {r['title']}"
+                  for r in rows[:MAX_ROWS]] or ["- nothing"]
+        if len(rows) > MAX_ROWS:
+            lines.append(f"- and {len(rows) - MAX_ROWS} more (ask event_totals)")
+    if _added(rows):
+        lines.append("Added up: " + _sums(_added(rows)))
+    if tabs.get("tasks", True):
+        due = [r for r in todos(db, {}, today)["rows"] if str(span[0]) <= str(r.get("due") or "")[:10] <= str(span[1])]
+        lines.append("To-dos due then: " + ("; ".join(f"{r['title']} ({r['when']})" for r in due) or "none"))
+    return "\n".join(lines)
+
+
+def days_said(a, b) -> str:
+    one = lambda d: f"{d:%a} {d.day} {d:%b}"                                          # noqa: E731
+    return one(a) if a == b else f"{one(a)} to {one(b)}"
+
+
+def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") -> str:
     """The coming days and the open to-dos, read by CODE for every question.
 
     A small model answers "what's on my list?" without calling a tool and
     makes the list up (seen live, 2026-12-21: three to-dos that did not
     exist). With the rows already in front of it there is nothing to invent,
     and the everyday questions need no tool round at all. Only the tabs
-    switched on; the ones switched off are named, so it can say so."""
+    switched on; the ones switched off are named, so it can say so. ``seen`` is
+    given what was read, in words, for the person."""
+    seen = seen if seen is not None else []
     on = {t for t in TABS if tabs.get(t, DEFAULT_TABS.get(t))}
     lines = []
     if "calendar" in on:
         end = today + _dt.timedelta(days=GLANCE_DAYS - 1)
         rows = _event_rows(db, today, end, "")
         gaps = _gaps(db, {"from": today.isoformat(), "to": end.isoformat()}, today)["rows"]
-        lines.append("Calendar, the coming days (all there is; free means between 08:00 and 22:00):")
-        for i in range(GLANCE_DAYS):
-            day = today + _dt.timedelta(days=i)
-            iso, near = day.isoformat(), f" ({_NEAR[i]})" if i < len(_NEAR) else ""
-            todays = [r for r in rows if r["date"] == iso]
-            on_it = "; ".join(f"{r['start']}-{r['end']} {r['title']}" for r in todays[:12]) or "nothing"
-            if len(todays) > 12:
-                on_it += f"; and {len(todays) - 12} more (ask events)"
-            free = ", ".join(f"{g['from']}-{g['to']}" for g in gaps if g["date"] == iso) or "none"
-            lines.append(f"- {day:%A} {iso}{near}: {on_it}. Free: {free}")
+        seen.append(f"Calendar: {len(rows)} events in the next {GLANCE_DAYS} days")
+        lines.append("Calendar, the coming days (all there is):")
+        lines += day_lines(rows, gaps, today, GLANCE_DAYS, today)
+        added = _added(rows)
+        if added:
+            lines.append("Added up over those days: " + _sums(added))
+        near = named_in(db, question, today) if question else []
+        if near:
+            seen.append("Found by name, a year either way: " + "; ".join(near[:3]))
+            lines.append("Entries that share a word with the question, a year either way:")
+            lines += [f"- {x}" for x in near]
     if "tasks" in on:
         got = todos(db, {}, today)
+        seen.append(f"To-dos: {got['count']} open")
         lines.append(f"Open to-dos ({got['count']} in all):")
-        lines += [f"- {r['title']} (in the list called {r['list']})" + (f", due {r['due']}" if r.get("due") else "")
+        lines += [f"- {r['title']} (in the list called {r['list']})" + (f", due {r['due']}, {r['when']}" if r.get("due") else "")
                   for r in got["rows"][:GLANCE_TODOS]] or ["- none"]
         if got["count"] > GLANCE_TODOS:
             lines.append(f"- and {got['count'] - GLANCE_TODOS} more (ask todos)")
     off = [t for t in TABS if t not in on]
     if off:
+        seen.append("Not read, switched off in Ask's settings: " + ", ".join(off))
         lines.append("Switched off in Ask's settings, so you cannot see them: "
                      + "; ".join(f"{t} ({TABS[t]})" for t in off))
     return "\n".join(lines)
@@ -277,7 +542,18 @@ TOOLS = {
                    "day_end": _param("string", "HH:MM (default 22:00)")}),
     "todos": ("tasks", todos, "To-dos, open ones unless asked; optionally one list or matching words.",
               {"query": _param("string", "words in the title"), "list": _param("string", "a list's name"),
-               "include_done": _param("boolean", "also finished ones")}),
+               "due": _param("string", "only those: overdue, today or week"),
+               "include_done": _param("boolean", "also finished ones, with the day each was finished")}),
+    "event_totals": ("calendar", event_totals, "Hours booked between two days, added up: by title, by day and in all. "
+                     "Use this for how many, how much or how long; never add up yourself.",
+                     {**_SPAN, "query": _param("string", "only events with these words")}),
+    "find": ("calendar", find, "When something is next and when it last was, a year either way.",
+             {"query": _param("string", "words to look for")}),
+    "clashes": ("calendar", clashes, "Events that overlap between two days.", dict(_SPAN)),
+    "day_info": ("calendar", day_info, "Holidays, fasts, and when Shabbat starts and ends, between two days.", dict(_SPAN)),
+    "series": ("calendar", series, "What repeats: how often, the next time, and until when.",
+               {"query": _param("string", "words in the title")}),
+    "workouts": ("workout", workouts, "Workouts done between two days (default the last 30), with their sets.", dict(_SPAN)),
     "timer_totals": ("timer", timer_totals, "Minutes tracked per timer between two days.", dict(_SPAN)),
     "assignments": ("coursework", assignments, "Assignments with their course and due date.",
                     {"include_done": _param("boolean", "also finished ones")}),
@@ -393,6 +669,9 @@ def picked(db, p: dict) -> dict:
         add("timer", f"Time tracked, {days}", [
             f"{r['timer']}: {r['minutes']} minutes" for r in timer_totals(db, {"from": p["from"], "to": p["to"]}, start)["rows"]
             if r["minutes"] and p["words"].lower() in r["timer"].lower()])
+    if "workout" in p["tabs"]:
+        add("workout", f"Workouts, {days}", [f"{r['day']} {r['date']} {r['title']}, {r['sets']} sets" for r in workouts(
+            db, {"from": p["from"], "to": p["to"]}, start)["rows"] if p["words"].lower() in r["title"].lower()])
     if "coursework" in p["tabs"]:
         add("coursework", f"Assignments due {days}", [
             f"{a['title']} ({c['name']}), due {a['due_date']}, {'done' if a.get('completed') else 'open'}"

@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton, QToolButton  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QLabel, QPushButton  # noqa: E402
 
 from assistant.calendar_ui.playground import blocks  # noqa: E402
 
@@ -42,32 +42,105 @@ def made():
     app.processEvents()
 
 
+TRACE = [{"say": x, "state": "done", "secs": 0.2, "more": [f"about {x}"], "note": "", "stuck": False}
+         for x in ("Choosing a model", "Reading your days", "Looking for free time", "Thinking about what it found")]
+CARDS = {"kind": "events", "count": "2 events", "span": "Fri 7 Mar", "left": 0, "groups": [
+    {"title": "Fri 7 Mar", "tags": ["Dana away"], "rows": [{"at": "10:00", "to": "11:00", "title": "Pottery"},
+                                                            {"at": "19:00", "to": "20:00", "title": "\u05d0\u05e8\u05d5\u05d7\u05d4"}]}]}
+
+
+def _said(w, name, kind=QLabel):
+    return [x.text() for x in w.scroll.widget().findChildren(kind, name)]
+
+
+def _press(w, name, n=-1, kind=QAbstractButton):
+    QTest.mouseClick(w.scroll.widget().findChildren(kind, name)[n], Qt.MouseButton.LeftButton)
+    QTest.qWait(5)                                       # it is drawn again after the press
+
+
+def _working(steps, **last):
+    return {"id": 2, "role": "assistant", "text": "", "status": "thinking", "trace": steps[:-1] + [{**steps[-1], "state": "now", **last}]}
+
+
 def test_a_question_is_sent_and_polled_until_the_answer_is_there(made):
     w, asked, answers = made
-    w.POLL_MS = 10
     w.timer.setInterval(10)
-    answers += [_data([{"role": "user", "text": "free friday?"}, {"role": "assistant", "text": "", "status": "thinking"}], True),
-                _data([{"role": "assistant", "text": "<b>Yes</b>", "status": "done",
-                        "steps": [{"tool": "free_time", "args": {"from": "2031-03-07"}, "rows": 2}]}])]
+    answers += [_data([{"role": "user", "text": "free friday?"}, _working(TRACE)], True),
+                _data([{"id": 2, "role": "assistant", "text": "<b>Yes</b>", "status": "done", "trace": TRACE, "secs": 4}])]
     QTest.keyClicks(w.box, "free friday?")
     QTest.mouseClick(w.send_button, Qt.MouseButton.LeftButton)
     assert asked[0] == ("chat.query", {"chat": "a" * 12, "do": "send", "text": "free friday?"}, "chat")
-    assert not w.send_button.isEnabled()
+    assert w.send_button.accessibleName() == "Stop"
     for _ in range(100):
-        if w.send_button.isEnabled():
+        if w.send_button.accessibleName() == "Send":
             break
         QTest.qWait(10)
-    said = w.findChildren(QLabel, "pg_chat_text")[-1]
+    said = w.scroll.widget().findChildren(QLabel, "pg_chat_text")[-1]
     assert said.text() == "<b>Yes</b>" and said.textFormat() == Qt.TextFormat.PlainText
-    assert "free time 2031-03-07 (2 found)" in w.findChildren(QLabel, "pg_chat_steps")[-1].text()
     assert not w.timer.isActive()
-    how = w.findChild(QToolButton, "pg_chat_how")        # how it was found stays folded until asked for
-    steps = w.findChildren(QLabel, "pg_chat_steps")[-1]
-    assert not steps.isVisible()
-    QTest.mouseClick(how, Qt.MouseButton.LeftButton)
-    assert steps.isVisible()
-    w.draw()                                             # and a redraw keeps it open
-    assert w.findChildren(QLabel, "pg_chat_steps")[-1].isVisible()
+
+
+def test_the_last_three_steps_show_and_a_press_shows_them_all_with_what_they_found(made):
+    w, _, _ = made
+    w.data = _data([_working(TRACE, more=["one", "12 words so far"], note="Slower than usual.")], True)
+    w.draw()
+    assert _said(w, "pg_chat_step") == [x["say"] for x in TRACE[-3:]]
+    assert _said(w, "pg_chat_step_more") == ["12 words so far"] and _said(w, "pg_chat_step_note") == ["Slower than usual."]
+    _press(w, "pg_chat_how")
+    assert _said(w, "pg_chat_step") == [x["say"] for x in TRACE]
+    assert _said(w, "pg_chat_step_more")[0] == "about Choosing a model"
+    w.draw()                                             # a poll keeps them open
+    assert len(_said(w, "pg_chat_step")) == 4
+
+
+def test_a_stuck_answer_says_so_and_can_be_cancelled(made):
+    w, asked, _ = made
+    w.data = _data([_working(TRACE, note="Nothing for 60 s.", stuck=True)], True)
+    w.draw()
+    assert _said(w, "pg_chat_stuck") == ["Nothing for 60 s."]
+    _press(w, "pg_chat_cancel")
+    assert asked[-1][1] == {"chat": "a" * 12, "do": "remove", "kind": "ask", "id": 2}
+
+
+def test_an_answer_opens_its_days_and_offers_what_to_ask_next(made):
+    w, asked, _ = made
+    w.data = {**_data([{"id": 4, "role": "assistant", "text": "One thing.", "status": "done", "cards": CARDS, "trace": TRACE}]),
+              "next": ["When am I free?"]}
+    w.draw()
+    assert _said(w, "pg_chat_row") == []
+    _press(w, "pg_chat_show")
+    assert _said(w, "pg_chat_row")[0] == "Pottery" and _said(w, "pg_chat_tag") == ["Dana away"]
+    _press(w, "pg_chat_next")
+    assert asked[-1][1]["text"] == "When am I free?"
+
+
+def test_a_question_is_edited_an_answer_written_again_and_a_talk_branched(made):
+    w, asked, answers = made
+    talk = _data([{"id": 1, "role": "user", "text": "free friday?"}, {"id": 2, "role": "assistant", "text": "Yes.", "status": "done"}])
+    answers += [talk] * 4
+    w.data = talk
+    w.draw()
+    _press(w, "pg_chat_retry")
+    _press(w, "pg_chat_fork")
+    assert [a[1]["do"] for a in asked] == ["retry", "fork"] and asked[-1][1]["id"] == 2
+    _press(w, "pg_chat_edit")
+    assert w.box.text() == "free friday?"
+    QTest.keyClick(w.box, Qt.Key.Key_Escape)
+    assert w.box.text() == ""
+    QTest.keyClick(w.box, Qt.Key.Key_Up)                 # the last question, back in the box
+    QTest.keyClicks(w.box, " or saturday?")
+    QTest.keyClick(w.box, Qt.Key.Key_Return)
+    assert asked[-1][1] == {"chat": "a" * 12, "do": "edit", "id": 1, "text": "free friday? or saturday?"}
+
+
+def test_what_else_waits_is_said_once_and_can_be_cancelled(made):
+    w, asked, _ = made
+    w.data = {**_data([_working(TRACE)], True), "queue": [{"kind": "ask", "id": 2, "text": "this one", "why": ""},
+                                                         {"kind": "command", "id": 9, "text": "lunch with dana", "why": "no room"}]}
+    w.draw()
+    assert _said(w, "pg_chat_queue") == ["Also waiting. Command: lunch with dana"]
+    _press(w, "pg_chat_queue_remove")
+    assert asked[-1][1]["kind"] == "command" and asked[-1][1]["id"] == 9
 
 
 def test_an_empty_conversation_offers_questions_and_one_press_asks(made):
@@ -108,7 +181,8 @@ def test_a_proposal_goes_to_the_engine_only_when_pressed(made):
 
 def test_a_tab_is_switched_on_in_settings(made):
     w, asked, _ = made
-    QTest.mouseClick(w.findChild(QToolButton, "pg_chat_settings_toggle"), Qt.MouseButton.LeftButton)
+    w.more.menu().actions()[0].trigger()
+    assert w.settings.isVisible()
     w.findChildren(QCheckBox, "pg_chat_tab_timer")[-1].click()
     assert asked[-1][1]["do"] == "settings" and asked[-1][1]["tabs"] == {"timer": True}
 
@@ -117,8 +191,8 @@ def test_a_question_carries_the_data_picked_and_look_shows_it_first(made):
     w, asked, answers = made
     QTest.mouseClick(w.pick_button, Qt.MouseButton.LeftButton)
     assert w.pick.isVisible()
-    w.pick.spans["Last 7 days"].click()
-    assert [n for n, b in w.pick.spans.items() if b.isChecked()] == ["Last 7 days"]
+    w.pick.spans["Last 7 days"].trigger()
+    assert w.pick.day_menu.text().startswith("Last 7 days")
     w.pick.tabs["timer"].click()
     w.pick.tags["garden"].click()
     QTest.keyClicks(w.pick.words, "gym")
@@ -152,12 +226,16 @@ def test_the_box_is_at_the_bottom_of_the_tab_however_little_was_said():
     app = QApplication.instance() or QApplication([])
     tab = {"name": "ask", "label": "Ask", "fields": [], "blocks": [{"type": "chat", "id": "chat"}]}
     p = TabPanel("ask", "Ask", TabClient(transport=lambda *a, **k: (200, {"tab": tab, "data": {"chat": _data()}})), sync=True)
-    p.resize(800, 900)
+    p.resize(1000, 640)
     p.show()
     p.reload()
     app.processEvents()
     chat = p.findChild(blocks.Chat)
-    assert chat.box.mapTo(p, chat.box.rect().bottomLeft()).y() > 800
+    assert 580 < chat.box.mapTo(p, chat.box.rect().bottomLeft()).y() < 640
+    chat.pick_button.click()                             # the data picked pushed the box off the window (2026-12-21)
+    for _ in range(3):
+        app.processEvents()
+    assert chat.box.mapTo(p, chat.box.rect().bottomLeft()).y() < 640
     p.close()
     p.deleteLater()
     app.processEvents()

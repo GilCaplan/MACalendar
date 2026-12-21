@@ -1732,32 +1732,45 @@ passes the promotion gate.
 ### Ask — a conversation about your own days
 **What:** A chat tab on the Mac app and the phone. Ask what is on, when you are
 free, what is still open, or "what if I moved choir to tomorrow?". It can offer
-a change; a button does it. In the tab's settings: which tabs it may see
-(calendar and to-dos on, timer and coursework off to begin with), the answer's
-length, its manner (four, plus your own words) and the model. Chats are kept
-and can be deleted.
+a change; a button does it. In its settings: which tabs it may see (calendar and
+to-dos on; timer, coursework and workout off to begin with), the answer's length,
+who it talks as (four manners or five invented characters, plus your own words)
+and the model.
+**On screen, the same on every device:** the answer in a sentence, and the days
+behind it one press away as cards read from your calendar; the days it covers;
+Copy, Ask again and Branch under it; two or three questions to ask next. While it
+works, its last three steps, or all of them with what each found, how long each
+took, and a line when it is slower than usual or looks stuck; Cancel beside.
+A question can be asked again in other words: that starts a new conversation and
+keeps the old one. Conversations are renamed, copied and deleted from one menu.
 **Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`
-what it may read, `store.py` the chats, `view.py` the screen's actions), the
-playground's `chat` block (`playground/chat_block.py`), `playground/builtin/ask.json`, `PlayChat` on iOS.
+what it may read, `question.py` the days and names a question says, `cards.py` the
+list under an answer, `progress.py` its steps, `personas.py` who it talks as,
+`store.py` the chats, `view.py` the screen's actions), the
+playground's `chat` block (`playground/chat_block.py`), `playground/builtin/ask.json`, `PlaygroundChat.swift` on iOS.
 The chats are in `ask_chats.db` in your own folder (`MACALENDAR_ASK`).
 **How:** Rules in code, because a small local model breaks one it is only asked
 to keep:
-- **It reads, never writes.** Five fixed, typed reads, no SQL. A change is a
+- **It reads, never writes.** Fixed, typed reads, no SQL. A change is a
   command you confirm, sent to the engine as if typed. An answer that says it
   offered a change without doing so is sent back once, then corrected on screen.
 - **You can pick the data instead** (Data, in the box at the bottom): days, tabs,
   tags and words. Look shows what that finds. The question then carries those rows
   and the model gets no tools, so all it does is answer.
 - **It is shown the data.** Every question carries the coming eight days (events
-  and free gaps) and the open to-dos, read by code; the tools reach the rest.
+  and free gaps) and the open to-dos, read by code, and beside the question the
+  days it names; the tools reach the rest.
+- **Code does what a model gets wrong.** Hours are added up, the next and last
+  time found, clashes and Shabbat times worked out, dates and weekdays written.
+  A lookup is held to the days that were asked about, and a clock time that is in
+  nothing the model was given is sent back once to be checked.
 - **Its memory stays small.** Rows a tool returned are dropped after the answer;
   a long chat's older turns are folded into notes, and stay on screen.
 
 Answers are written in the background, so a slow one survives a closed screen.
 **Which model:** automatic picks the largest that has room on the cards (Qwen 3.6
 27B, else Qwen 3 14B, else the assistant's own). The first question loads it. With
-no room the question waits, is listed above the conversation and can be removed;
-what an answer is doing is shown under it as it goes. See `DOCUMENTATION/GPU.md`.
+no room the question waits, says why, and can be cancelled. See `DOCUMENTATION/GPU.md`.
 
 ### Jude — the Judaic study assistant
 **What:** Ask about Torah, Talmud, halacha, midrash and machshava; a cited

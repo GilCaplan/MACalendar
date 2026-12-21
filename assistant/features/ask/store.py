@@ -7,7 +7,9 @@
               card has room yet) · progress (JSON: what it is doing, in order) ·
               touched (when its writer last said it was alive) ·
               folded (1 = in the summary now) · picked (JSON: the data a
-              question was asked with, when the person picked it)
+              question was asked with, when the person picked it) ·
+              trace (JSON: the steps with their times, `progress.py`; `progress`
+              is only their words) · cards (JSON: the list under the answer)
     settings  key · value (JSON)
 
 What you asked is yours: the file lives with your other stores in
@@ -32,7 +34,8 @@ CREATE TABLE IF NOT EXISTS turns (
     proposals TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'done',
     progress TEXT NOT NULL DEFAULT '[]', touched TEXT NOT NULL DEFAULT '',
     folded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
-    picked TEXT NOT NULL DEFAULT 'null');
+    picked TEXT NOT NULL DEFAULT 'null', trace TEXT NOT NULL DEFAULT '[]',
+    cards TEXT NOT NULL DEFAULT 'null');
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -48,8 +51,10 @@ class Store:
         self.path = path
         with self._conn() as c:
             c.executescript(_SCHEMA)
-            if "picked" not in {r["name"] for r in c.execute("PRAGMA table_info(turns)")}:   # made before 2026-12-21
-                c.execute("ALTER TABLE turns ADD COLUMN picked TEXT NOT NULL DEFAULT 'null'")
+            have = {r["name"] for r in c.execute("PRAGMA table_info(turns)")}
+            for name, empty in (("picked", "null"), ("trace", "[]"), ("cards", "null")):     # a file made before them
+                if name not in have:
+                    c.execute(f"ALTER TABLE turns ADD COLUMN {name} TEXT NOT NULL DEFAULT '{empty}'")
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=10)
@@ -80,6 +85,31 @@ class Store:
             c.execute("DELETE FROM turns WHERE chat_id = ?", (cid,))
             c.execute("DELETE FROM chats WHERE id = ?", (cid,))
 
+    def rename(self, cid: str, title: str) -> None:
+        with _lock, self._conn() as c:
+            c.execute("UPDATE chats SET title = ? WHERE id = ?", (title[:80], cid))
+
+    def fork(self, cid: str, before: int, title: str) -> str:
+        """A new conversation with every turn of this one before turn `before`.
+        The old one stays whole."""
+        new = self.new_chat(title)
+        cols = "role, text, steps, proposals, status, progress, touched, folded, created_at, picked, trace, cards"
+        with _lock, self._conn() as c:
+            n = c.execute(f"INSERT INTO turns (chat_id, {cols}) SELECT ?, {cols} FROM turns "
+                          "WHERE chat_id = ? AND id < ? AND status NOT IN ('thinking', 'waiting') ORDER BY id",
+                          (new, cid, before)).rowcount
+            # its notes stand for turns it has, or it gets the turns themselves
+            whole = c.execute("SELECT 1 FROM turns WHERE chat_id = ? AND folded = 1 AND id >= ?", (cid, before)).fetchone()
+            if n and not whole:
+                c.execute("UPDATE chats SET summary = (SELECT summary FROM chats WHERE id = ?) WHERE id = ?", (cid, new))
+            else:
+                c.execute("UPDATE turns SET folded = 0 WHERE chat_id = ?", (new,))
+        return new
+
+    def drop_turn(self, tid: int) -> None:
+        with _lock, self._conn() as c:
+            c.execute("DELETE FROM turns WHERE id = ?", (tid,))
+
     def set_summary(self, cid: str, summary: str, folded_up_to: int) -> None:
         """Earlier turns folded into `summary`: they stay readable in the
         chat, but only the summary goes to the model from now on."""
@@ -97,15 +127,15 @@ class Store:
             return int(cur.lastrowid)
 
     def update_turn(self, tid: int, **fields) -> None:
-        """Change what is given (text, status, steps, proposals, progress); the
-        rest stays. One taken out of the queue is not written to again."""
-        js = {k: json.dumps(fields[k]) if k in fields else None for k in ("steps", "proposals", "progress")}
+        """Change what is given (text, status, steps, proposals, progress,
+        trace, cards); the rest stays. One taken out of the queue is not written to again."""
+        js = {k: json.dumps(fields[k]) if k in fields else None for k in ("steps", "proposals", "progress", "trace", "cards")}
         with _lock, self._conn() as c:
             c.execute("UPDATE turns SET text = COALESCE(?, text), status = COALESCE(?, status), "
                       "steps = COALESCE(?, steps), proposals = COALESCE(?, proposals), "
-                      "progress = COALESCE(?, progress), touched = ? WHERE id = ? AND status != 'removed'",
+                      "progress = COALESCE(?, progress), trace = COALESCE(?, trace), cards = COALESCE(?, cards), touched = ? WHERE id = ? AND status != 'removed'",
                       (fields.get("text"), fields.get("status"), js["steps"], js["proposals"],
-                       js["progress"], _now(), tid))
+                       js["progress"], js["trace"], js["cards"], _now(), tid))
 
     def alive(self, tid: int) -> bool:
         """Is this answer still wanted? Not when it was removed or its chat deleted."""
@@ -122,10 +152,19 @@ class Store:
                 "FROM turns t WHERE t.status = 'waiting' ORDER BY t.id").fetchall()
         return [{**dict(r), "progress": json.loads(r["progress"] or "[]")} for r in rows]
 
-    def remove_waiting(self, tid: int) -> bool:
+    def cancel(self, tid: int) -> bool:
+        """An answer nobody wants any more, waiting or being written. Its
+        writer finds out at its next sign of life and stops the model."""
         with _lock, self._conn() as c:
-            return c.execute("UPDATE turns SET status = 'removed', text = 'Removed from the queue.' "
-                             "WHERE id = ? AND status = 'waiting'", (tid,)).rowcount > 0
+            return c.execute("UPDATE turns SET status = 'removed', text = 'Cancelled.' "
+                             "WHERE id = ? AND status IN ('waiting', 'thinking')", (tid,)).rowcount > 0
+
+    def traces(self, limit: int = 60) -> list[list[dict]]:
+        """The steps of the latest answers, for how long each usually takes."""
+        with self._conn() as c:
+            rows = c.execute("SELECT trace FROM turns WHERE role = 'assistant' AND status = 'done' AND trace != '[]' "
+                             "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [json.loads(r["trace"]) for r in rows]
 
     def turns(self, cid: str) -> list[dict]:
         with self._conn() as c:
@@ -133,7 +172,7 @@ class Store:
         out = []
         for r in rows:
             d = dict(r)
-            for k in ("steps", "proposals", "progress", "picked"):
+            for k in ("steps", "proposals", "progress", "picked", "trace", "cards"):
                 d[k] = json.loads(d[k] or "[]")
             out.append(d)
         return out

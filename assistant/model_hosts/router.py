@@ -156,7 +156,7 @@ def _mark_down(hid: str, why: str) -> None:
     logger.warning("model helper %s set aside for %ds: %s", hid, int(DOWN_S), why)
 
 
-def post(path: str, payload: dict, timeout, base_url: str, session=None):
+def post(path: str, payload: dict, timeout, base_url: str, session=None, on_part=None):
     """Send one generating call; return the ``requests`` response.
 
     The priority is the caller's (``model_protocol.priority()``), carried to a
@@ -175,7 +175,7 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None):
             if more_after and model_protocol.local_busy():
                 continue                               # overflow to a helper
             try:
-                return _here(sess, path, payload, timeout, url)
+                return _here(sess, path, payload, timeout, url, on_part)
             except GpuUnavailableError:
                 if not more_after:
                     raise
@@ -195,10 +195,10 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None):
             continue
         return r
     # Every helper failed after this machine was skipped as busy: wait for it.
-    return _here(sess, path, payload, timeout, base_url)
+    return _here(sess, path, payload, timeout, base_url, on_part)
 
 
-def _here(sess, path: str, payload: dict, timeout, base_url: str):
+def _here(sess, path: str, payload: dict, timeout, base_url: str, on_part=None):
     """This machine's call, on the card the protocol puts the model on
     (assistant/gpu/). Decided when it is asked and AGAIN when its turn comes: a
     call can wait minutes behind another, and a game or another model may have
@@ -223,7 +223,8 @@ def _here(sess, path: str, payload: dict, timeout, base_url: str):
                     continue
                 r = now
             free = placement.before(model, r)
-            got = the_server().send(sess, r.url, path, placement.apply(r, payload), timeout)
+            told = {"on_part": on_part} if on_part else {}
+            got = the_server().send(sess, r.url, path, placement.apply(r, payload), timeout, **told)
             if r.where == placement.PASSTHROUGH or got.status_code < 500:
                 placement.after(model, r, free)
                 return got

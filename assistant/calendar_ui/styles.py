@@ -44,6 +44,19 @@ def _darken(hex_color: str, amt: float) -> str:
     return _rgb_to_hex((r * (1 - amt), g * (1 - amt), b * (1 - amt)))
 
 
+def legible(hex_color: str, background: str) -> str:
+    """`hex_color` as WORDS on a background: darker, or lighter, until it reads
+    (4.5 to 1). A teal that fills a button well is too faint to read on white."""
+    back = _relative_luminance(background)
+    out = hex_color
+    for _ in range(20):
+        a, b = sorted((_relative_luminance(out), back))
+        if (b + 0.05) / (a + 0.05) >= 4.5:
+            break
+        out = _darken(out, 0.08) if back > 0.4 else _rgb_to_hex(c + (255 - c) * 0.1 for c in _hex_to_rgb(out))
+    return out
+
+
 def _rgba(hex_color: str, alpha: float) -> str:
     r, g, b = _hex_to_rgb(hex_color)
     return f"rgba({r},{g},{b},{alpha})"
@@ -204,23 +217,23 @@ MONO_FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 UI_FONT   = '-apple-system, "Segoe UI", Arial, sans-serif'
 
 
-def _arrow_files(color: str) -> tuple[str, str]:
-    """Small up and down chevrons in `color`, written once to a temp folder, for a
-    number box's arrows: once a QSpinBox is styled, Qt draws its arrows only from
-    an image, and the box framed for dark mode (2026-12-08) showed none at all."""
+_GLYPHS = {"up": "6,15 12,9 18,15", "down": "6,9 12,15 18,9", "tick": "5,13 10,18 19,7"}
+
+
+def glyph_file(name: str, color: str) -> str:
+    """A small chevron or tick in `color`, written once to a temp folder: once a
+    number box, list or tick box is styled, Qt draws its mark only from an
+    image (the box framed for dark mode, 2026-12-08, showed no arrows at all)."""
     import tempfile
     folder = os.path.join(tempfile.gettempdir(), "macalendar-qss")
     os.makedirs(folder, exist_ok=True)
-    out = []
-    for name, points in (("up", "6,15 12,9 18,15"), ("down", "6,9 12,15 18,9")):
-        path = os.path.join(folder, f"arrow-{name}-{color.lstrip('#')}.svg")
-        if not os.path.exists(path):
-            with open(path, "w", encoding="utf-8") as f:
-                f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">'
-                        f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="2.5" '
-                        'stroke-linecap="round" stroke-linejoin="round"/></svg>')
-        out.append(path.replace(os.sep, "/"))
-    return out[0], out[1]
+    path = os.path.join(folder, f"arrow-{name}-{color.lstrip('#')}.svg")
+    if not os.path.exists(path):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">'
+                    f'<polyline points="{_GLYPHS[name]}" fill="none" stroke="{color}" stroke-width="2.5" '
+                    'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    return path.replace(os.sep, "/")
 
 
 def get_app_style(dark: bool = True, accent: str = None) -> str:
@@ -243,7 +256,7 @@ def get_app_style(dark: bool = True, accent: str = None) -> str:
     hover   = D_GRAY_LIGHT if dark else GRAY_LIGHT
     pressed = "#1c1d22"    if dark else "#eceae5"
     destructive = DESTRUCTIVE_DARK if dark else DESTRUCTIVE
-    arrow_up, arrow_down = _arrow_files(text2)
+    arrow_up, arrow_down = (glyph_file(n, text2) for n in ("up", "down"))
 
     return f"""
 QMainWindow, QWidget, QScrollArea, QStackedWidget, QListWidget, QListView {{

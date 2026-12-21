@@ -29,6 +29,29 @@ enum Theme {
         return lum > 0.42 ? Color(red: 0x15 / 255, green: 0x10 / 255, blue: 0x0A / 255) : .white
     }
 
+    /// The accent as WORDS on the page: as it is at night, darker by day until it
+    /// reads on white (4.5 to 1). Teal that fills a button well is too faint
+    /// there. The Mac's `styles.legible`.
+    static var accentText: Color {
+        let hex = UserDefaults.standard.string(forKey: "accentColorHex") ?? defaultAccentHex
+        let day = legibleOnWhite(hex: hex)
+        let night = UIColor(Color(hex: hex) ?? defaultAccent)
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? night : day })
+    }
+
+    static func legibleOnWhite(hex: String) -> UIColor {
+        let h = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return .label }
+        func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        var r = Double((v >> 16) & 0xFF) / 255, g = Double((v >> 8) & 0xFF) / 255, b = Double(v & 0xFF) / 255
+        for _ in 0..<20 {
+            let lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+            if 1.05 / (lum + 0.05) >= 4.5 { break }
+            r *= 0.92; g *= 0.92; b *= 0.92
+        }
+        return UIColor(red: r, green: g, blue: b, alpha: 1)
+    }
+
     /// Presets offered in the Settings accent-color swatch picker.
     static let accentPresets: [(name: String, hex: String)] = [
         ("Amber",  "#F5A524"),

@@ -483,13 +483,15 @@ def may_merge(a: tuple, b: tuple) -> bool:
     return stream_key(*a) == stream_key(*b)
 
 
-def route_post(path: str, payload: dict, timeout, base_url: str, session=None):
+def route_post(path: str, payload: dict, timeout, base_url: str, session=None, on_part=None):
     """THE door for a generating call: this machine's model under `hold()`,
     or a model helper that holds the same model (DEVQA Q70,
     `assistant/model_hosts/`). With no helpers it is `hold()` + POST, exactly
-    what every caller did before."""
+    what every caller did before. ``on_part`` hears each piece of the answer as this
+    machine's model writes it, and stops the model by raising; the return value
+    is the whole answer either way."""
     from assistant.model_hosts.router import post
-    return post(path, payload, timeout, base_url, session=session)
+    return post(path, payload, timeout, base_url, session=session, on_part=on_part)
 
 
 def _lock_nb(fd) -> None:
@@ -516,10 +518,11 @@ def _unlock(fd) -> None:
     msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 
-def local_busy() -> bool:
-    """Is a model call running on THIS machine right now? A peek, not a
-    wait: take the lock without blocking and give it straight back."""
-    fd = _open_lock()
+def local_busy(lane: str | None = None) -> bool:
+    """Is a model call running on THIS machine right now (or on one card, its
+    ``lane``)? A peek, not a wait: take the lock without blocking and give it
+    straight back."""
+    fd = _open_lock(lane or MAIN_LANE)
     if fd is None:
         return False
     try:

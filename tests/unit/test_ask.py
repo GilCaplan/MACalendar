@@ -12,7 +12,7 @@ import pytest
 from assistant.api import server
 from assistant.exceptions import OllamaUnavailableError
 from assistant.features import registry
-from assistant.features.ask import chat, tools, view
+from assistant.features.ask import cards, chat, personas, progress, question, tools, view
 from assistant.features.ask.store import Store
 
 TODAY = dt.date(2031, 3, 3)                 # a Monday far from any other test's rows
@@ -117,7 +117,7 @@ def test_every_question_carries_the_days_and_the_open_todos(st, db):
     tid = st.add_turn(cid, "assistant", "", status="thinking")
     chat.answer(st, db, cid, tid, Cfg, chat.settings(st), now=NOW, call=call, have=[])
     system = sent[0]["messages"][0]["content"]
-    assert "Monday 2031-03-03 (today): 10:00-11:00 Pottery. Free: 08:00-10:00, 11:00-22:00" in system
+    assert "Monday 2031-03-03 (today): 10:00-11:00 Pottery. Free from 08:00 to 22:00: 08:00-10:00, 11:00-22:00. Before 08:00: free, nothing booked" in system
     assert "Tuesday 2031-03-04 (tomorrow): 09:00-09:30 Dentist" in system
     assert "Water the ferns (in the list called today)" in system
     assert "cannot see them: timer" in system
@@ -155,7 +155,7 @@ def test_rows_are_capped_and_said():
 # ---------------------------------------------------------------- the loop
 def test_an_answer_looks_first_and_keeps_what_it_looked_at(st, db):
     call, sent = _model(_tool("events", **{"from": "2031-03-03", "to": "2031-03-03"}), {"content": "Pottery at 10."})
-    _, t = _ask(st, db, "what's on monday?", call)
+    _, t = _ask(st, db, "when is pottery on?", call)
     assert t["text"] == "Pottery at 10." and t["status"] == "done"
     assert t["steps"] == [{"tool": "events", "args": {"from": "2031-03-03", "to": "2031-03-03"}, "rows": 1}]
     assert "Pottery" in sent[1]["messages"][-1]["content"]
@@ -280,12 +280,12 @@ def _waiting(st, db, answers, on_sleep=lambda n: None):
 def test_with_no_card_the_question_waits_says_why_and_then_runs(st, db):
     a, slept, sent = _waiting(st, db, ["a game is running", "a game is running", ""])
     assert slept == ["waiting", "waiting"] and a["status"] == "done" and a["text"] == "Pottery at ten."
-    assert "a game is running" in a["progress"][0] and "There is room now" in a["progress"]
-    assert sum("a game" in p for p in a["progress"]) == 1            # said once, not every look
+    wait = next(x for x in a["trace"] if x["kind"] == "wait")
+    assert wait["more"] == ["A game is running.", "There is room now."]      # said once, not every look
 
 
 def test_a_question_taken_out_of_the_queue_is_never_asked(st, db):
-    a, _slept, sent = _waiting(st, db, ["no card"], on_sleep=lambda tid: st.remove_waiting(tid))
+    a, _slept, sent = _waiting(st, db, ["no card"], on_sleep=lambda tid: st.cancel(tid))
     assert a["status"] == "removed" and sent == []
 
 
@@ -345,7 +345,11 @@ def test_what_does_not_fit_leaves_oldest_first_and_never_the_data_or_the_questio
 def test_an_answer_says_what_it_is_doing(st, db):
     call, _ = _model(_tool("todos"), {"content": "The ferns."})
     _, a = _ask(st, db, "what's open?", call)
-    assert a["progress"] == ["Reading your days and thinking", "Thinking about what it found"]
+    assert a["progress"] == ["Choosing a model", "Reading your days", "Thinking about your question", "Looking up to-dos",
+                             "Thinking about what it found"]
+    more = {x["say"]: " ".join(x["more"]) for x in a["trace"]}
+    assert "Using small." in more["Choosing a model"] and "1 open" in more["Reading your days"]
+    assert "Water the ferns" in more["Looking up to-dos"] and all(x["end"] for x in a["trace"])
 
 
 # ---------------------------------------------------------------- the tab
@@ -395,7 +399,7 @@ def test_picked_data_goes_with_the_question_and_the_tools_do_not(st, db):
     assert "propose" not in system and "call a tool" not in system
     question, done = st.turns(cid)
     assert question["picked"]["from"] == "2031-03-01" and done["text"] == "Two." and done["status"] == "done"
-    assert "2 from calendar" in done["progress"][-1]
+    assert any("Calendar: 2." in x["more"] for x in done["trace"])
     chat.start(st, db, cid, "and on tuesday?", Cfg, call=call, background=False)     # the next one is not tied to it
     assert sent[1]["tools"] and st.turns(cid)[2]["picked"] is None
 
@@ -441,7 +445,7 @@ def test_more_than_fits_is_cut_at_a_row_and_said(st, db, monkeypatch):
     chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call, background=False)
     system = sent[0]["messages"][0]["content"]
     assert system.endswith("(the rest did not fit: say so)") and len(system) // 3 < chat.NUM_CTX
-    assert "did not fit" in st.turns(cid)[-1]["progress"][-1]
+    assert any("did not fit" in m for x in st.turns(cid)[-1]["trace"] for m in x["more"])
 
 
 def test_a_store_made_before_picks_still_opens(tmp_path):
@@ -459,3 +463,247 @@ def test_the_client_sends_a_pick_and_nothing_else_in_it():
     from assistant.playground import client
     _m, _p, body = client.request_for("ask", "chat.query", {"do": "send", "text": "hi", "pick": {**PICK, "sql": "DROP"}}, "chat")
     assert body["pick"] == PICK
+
+
+# ---------------------------------------------------------------- free time is not only 08:00 to 22:00
+def test_an_hour_outside_the_day_is_said_to_be_free_and_an_all_day_entry_takes_no_time(db):
+    """2026-12-21: "before 8" was in no list, so it was both not listed and busy;
+    someone else being away all day left no free time at all."""
+    away = db.create_event_from_dict({"title": "Dana away", "date": "2031-03-04", "start_time": "00:00", "end_time": "23:59"})
+    late = db.create_event_from_dict({"title": "Night bus", "date": "2031-03-04", "start_time": "22:30", "end_time": "23:30"})
+    try:
+        text = tools.glance(db, ALL, TODAY)
+        line = next(x for x in text.splitlines() if "2031-03-04" in x)
+        assert "all day Dana away" in line and "08:00-09:00, 09:30-22:00" in line
+        assert "Before 08:00: free, nothing booked" in line and "After 22:00: 22:30-23:30 Night bus" in line
+        got = tools.run(db, "free_time", {"from": "2031-03-04", "to": "2031-03-04"}, ALL, TODAY)
+        assert "Before 08:00: free" in got["other_times"]["2031-03-04"]
+    finally:
+        db.delete_event(away)
+        db.delete_event(late)
+
+
+# ---------------------------------------------------------------- the list under an answer
+def test_the_list_is_read_from_the_calendar_not_from_the_model(st, db):
+    call, sent = _model({"content": "Pottery today and the dentist tomorrow.\n\nSHOW events 2031-03-03 2031-03-04"})
+    _, a = _ask_at(st, db, "what's on?", call)
+    assert a["text"] == "Pottery today and the dentist tomorrow."
+    assert a["cards"]["count"] == "2 events" and a["cards"]["span"] == "Mon 3 Mar to Tue 4 Mar"
+    assert [(g["title"], g["rows"][0]["title"]) for g in a["cards"]["groups"]] == [("Mon 3 Mar", "Pottery"), ("Tue 4 Mar", "Dentist")]
+    assert "SHOW events" in sent[0]["messages"][0]["content"]
+
+
+def _ask_at(st, db, text, call):
+    cid = st.new_chat()
+    st.add_turn(cid, "user", text)
+    tid = st.add_turn(cid, "assistant", "", status="thinking")
+    chat.answer(st, db, cid, tid, Cfg, chat.settings(st), now=NOW, call=call, have=[])
+    return cid, st.turns(cid)[-1]
+
+
+def test_with_no_show_line_the_list_is_what_its_tools_found(st, db):
+    call, _ = _model(_tool("events", **{"from": "2031-03-04", "to": "2031-03-04"}), {"content": "The dentist."})
+    _, a = _ask_at(st, db, "tuesday?", call)
+    assert a["cards"]["count"] == "1 event" and a["cards"]["groups"][0]["title"] == "Tue 4 Mar"
+    call, _ = _model({"content": "Hello.\nSHOW nothing"})
+    assert _ask_at(st, db, "hi", call)[1]["cards"] is None
+
+
+def test_an_all_day_entry_is_a_tag_and_todos_go_by_when_they_are_due():
+    rows = [{"date": "2031-03-03", "start": "00:00", "end": "23:59", "title": "Dana away"},
+            {"date": "2031-03-03", "start": "10:00", "end": "11:00", "title": "Pottery"}]
+    g = cards.made("events", rows, "", TODAY)["groups"][0]
+    assert g["tags"] == ["Dana away"] and len(g["rows"]) == 1
+    got = cards.made("todos", [{"title": "a"}, {"title": "b", "due": "2031-03-01"}, {"title": "c", "due": "2031-03-05"}], "", TODAY)
+    assert [x["title"] for x in got["groups"]] == ["Overdue", "Due Wed 5 Mar", "No date"]
+
+
+def test_the_words_carry_no_markdown_and_keep_their_side():
+    said = cards.tidy("**Monday**\n* 10:00: Pottery\n+ 12:00: \u05d0\u05e8\u05d5\u05d7\u05d4")
+    assert "*" not in said and "+" not in said
+    assert all(line[0] == "\u200e" for line in said.splitlines())       # an English answer: every line starts left
+    assert cards.tidy("2 * 3 is 6") == "2 * 3 is 6"
+
+
+# ---------------------------------------------------------------- slow or stuck
+def _step(kind, ran, quiet=0.0, now=1000.0):
+    return {"say": "x", "kind": kind, "model": "m", "at": now - ran, "end": None, "beat": now - quiet, "more": [], "live": ""}
+
+
+@pytest.mark.parametrize("step, stuck, said", [
+    (_step("load", 5), False, "Usually about"), (_step("load", 40), False, "Slower than usual"),
+    (_step("load", 120, 120), True, "restart the computer"), (_step("write", 30, 20), True, "Nothing for 20 s"),
+    (_step("think", 3), False, ""), (_step("wait", 300, 4), False, "goes on by itself"),
+    (_step("wait", 300, 60), True, "may be restarting")])
+def test_the_running_step_says_whether_it_is_slow_or_stuck(step, stuck, said):
+    line, is_stuck = progress.how_it_goes(step, progress.usual([], step["kind"], "m"), 1000.0)
+    assert is_stuck == stuck and said in line
+    assert progress.told([step], [], 1000.0)[0]["secs"] == round(1000.0 - step["at"], 1)
+
+
+def test_what_is_usual_is_learned_from_the_answers_before():
+    past = [[{"kind": "load", "model": "m", "at": 0, "end": n}] for n in (3, 4, 30)]
+    assert progress.usual(past, "load", "m") == 4 and progress.usual(past, "load", "other") == progress.USUAL["load"]
+
+
+def test_a_cancelled_answer_stops_the_model_while_it_writes(st, db):
+    cid = st.new_chat()
+    tid = st.add_turn(cid, "assistant", "", status="thinking")
+    p = progress.Progress(st, tid)
+    p.step("Thinking", "think")
+    heard = chat._Heard(st, tid, p, "m")
+    heard({"message": {"content": "One two"}})
+    assert st.turns(cid)[-1]["trace"][-1]["say"] == "Writing the answer"
+    st.cancel(tid)
+    heard.looked = -99
+    with pytest.raises(chat.Cancelled):
+        heard({"message": {"content": " three"}})
+
+
+def test_an_answer_in_pieces_is_put_together_as_one():
+    from assistant.gpu.server import Whole
+
+    class R:
+        status_code = 200
+
+        def iter_lines(self):
+            yield b'{"message": {"role": "assistant", "content": "One "}}'
+            yield b""
+            yield b'{"message": {"content": "two", "tool_calls": [{"function": {"name": "todos"}}]}, "done": true, "load_duration": 5}'
+    heard = []
+    got = Whole.of(R(), heard.append)
+    assert got.ok and got.json()["message"]["content"] == "One two" and got.json()["load_duration"] == 5
+    assert len(got.json()["message"]["tool_calls"]) == 1 and len(heard) == 2
+
+
+def test_what_to_ask_next_is_never_the_question_just_asked():
+    assert "What's on this week?" not in cards.follow_ups({"kind": "free"}, "what's on this week")
+    assert len(cards.follow_ups(None, "x")) == 2
+
+
+def test_an_answer_that_only_lists_becomes_a_sentence():
+    card = cards.made("events", [{"date": "2031-03-03", "start": "10:00", "end": "11:00", "title": t} for t in "ab"]
+                      + [{"date": "2031-03-04", "start": "10:00", "end": "11:00", "title": "c"}], "Mon 3 Mar to Tue 4 Mar", TODAY)
+    said = cards.in_a_sentence("You have the following:\n* a\n* b\n* c", card)
+    assert said == "a, Mon 3 Mar 10:00 to 11:00; b, Mon 3 Mar 10:00 to 11:00; c, Tue 4 Mar 10:00 to 11:00."
+    four = cards.made("events", [{"date": "2031-03-03", "start": "10:00", "end": "11:00", "title": t} for t in "abd"]
+                      + [{"date": "2031-03-04", "start": "10:00", "end": "11:00", "title": "c"}], "Mon 3 Mar to Tue 4 Mar", TODAY)
+    assert cards.said(None, four) == "4 events, Mon 3 Mar to Tue 4 Mar. The fullest day is Mon 3 Mar, with 3."
+    assert cards.said({"kind": "events", "from": "2031-03-03", "to": "2031-03-04"}, None) == "Nothing is on then (Mon 3 Mar to Tue 4 Mar)."
+    assert cards.in_a_sentence("Busy.\n- a\n- b", card) == "Busy." and cards.in_a_sentence("- a\n- b", None) == "- a\n- b"
+
+
+@pytest.mark.parametrize("said, left, kind", [
+    ("Free all day.\nSHOW free 2031-03-03 2031-03-04", "Free all day.", "free"),
+    ("The form is late. SHOW todos", "The form is late.", "todos"), ("Hi.\n**SHOW nothing**", "Hi.", "nothing"),
+    ("I can show events here.", "I can show events here.", None)])
+def test_the_show_line_never_reaches_the_person(said, left, kind):
+    text, asked = cards.split(said)
+    assert text == left and (asked or {}).get("kind") == kind
+
+
+# ---------------------------------------------------------------- what code works out for the model
+def test_sums_searches_and_clashes_are_done_here(db):
+    made = [db.create_event_from_dict({"title": t, "date": d, "start_time": a, "end_time": b}) for t, d, a, b in (
+        ("Night shift", "2031-03-05", "23:00", "07:00"), ("Night shift", "2031-03-06", "23:00", "07:00"),
+        ("Pottery talk", "2031-03-03", "10:30", "11:30"), ("Barber", "2031-01-20", "12:00", "12:30"))]
+    try:
+        week = {"from": "2031-03-03", "to": "2031-03-09"}
+        got = tools.run(db, "event_totals", week, ALL, TODAY)
+        assert got["rows"][0] == {"title": "Night shift", "times": 2, "total": "16 h"}
+        clash = tools.run(db, "clashes", week, ALL, TODAY)["rows"]
+        assert [c["shared"] for c in clash] == ["10:30-11:00"]
+        assert tools.run(db, "find", {"query": "barber"}, ALL, TODAY)["rows"][0]["when"] == "last"
+        assert "Barber: Monday 2031-01-20" in tools.glance(db, ALL, TODAY, None, "when was I at the barber's?")
+        assert "Night shift 16 h (2 times)" in tools.glance(db, ALL, TODAY)
+    finally:
+        for i in made:
+            db.delete_event(i)
+
+
+@pytest.mark.parametrize("q, a, b", [
+    ("am I free tomorrow?", 1, 1), ("what's on this week", 0, 5), ("anything next week?", 6, 12), ("on thursday evening?", 3, 3),
+    ("the next 14 days", 0, 13), ("this weekend", 4, 5), ("last month", -30, -3), ("what should I do?", None, None),
+    ("monday or friday?", None, None)])
+def test_the_days_a_question_names(q, a, b):
+    got = tools.days_in(q, TODAY)
+    assert got == (None if a is None else (TODAY + dt.timedelta(days=a), TODAY + dt.timedelta(days=b)))
+
+
+# ---------------------------------------------------------------- going back in a conversation
+def test_a_question_asked_in_other_words_keeps_the_old_conversation(st, db):
+    call, _ = _model({"content": "one"}, {"content": "two"}, {"content": "three"}, {"content": "four"}, {"content": "five"})
+    cid, _a = _ask(st, db, "first?", call)
+    _ask(st, db, "second?", call, cid)
+    act = lambda **b: view.act(db, None, None, {"chat": cid, **b}, st=st, call=call, background=False, have=[])   # noqa: E731
+    second = [t for t in st.turns(cid) if t["role"] == "user"][-1]["id"]
+    got = act(do="edit", id=second, text="other?")
+    assert [t["text"] for t in got["turns"]] == ["first?", "one", "other?", "three"] and got["chat"] != cid
+    assert [t["text"] for t in st.turns(cid)] == ["first?", "one", "second?", "two"]
+    got = act(do="fork", id=st.turns(cid)[1]["id"])
+    assert [t["text"] for t in got["turns"]] == ["first?", "one"] and {c["id"]: c["title"] for c in got["chats"]}[got["chat"]] == "first? (3)"
+    assert [t["text"] for t in act(do="retry")["turns"]] == ["first?", "one", "second?", "four"]
+    assert next(c["title"] for c in act(do="rename", title="Mine")["chats"] if c["id"] == cid) == "Mine"
+    for bad in (dict(do="edit", id=1, text=""), dict(do="fork", id="x"), dict(do="rename", title=" ")):
+        with pytest.raises(ValueError):
+            act(**bad)
+
+
+# ---------------------------------------------------------------- a small model held to the question
+SPAN = {"from": {}, "to": {}, "query": {}}
+
+
+@pytest.mark.parametrize("name, args, takes, q, want", [
+    ("event_totals", {"from": "2031-03-04", "to": "2031-03-10", "query": "Work"}, SPAN, "how many hours do I work next week?",
+     ("event_totals", {"from": "2031-03-09", "to": "2031-03-15", "query": "Work"})),
+    ("events", {"from": "2031-03-03", "to": "2031-03-03", "query": "wednesday evening"}, SPAN, "what's on wednesday evening?",
+     ("events", {"from": "2031-03-05", "to": "2031-03-05"})),
+    ("find", {"query": "next week"}, {"query": {}}, "is there anything next week?", ("events", {"from": "2031-03-09", "to": "2031-03-15"})),
+    ("todos", {"query": "overdue"}, {"query": {}, "due": {}}, "what's overdue?", ("todos", {"due": "overdue"})),
+    ("find", {"query": "dentist"}, {"query": {}}, "when's the dentist?", ("find", {"query": "dentist"})),
+    ("events", {"from": "2031-05-01"}, SPAN, "anything after next week?", ("events", {"from": "2031-05-01"}))])
+def test_a_lookup_is_held_to_what_was_asked(name, args, takes, q, want):
+    assert question.as_asked(name, args, takes, q, TODAY) == want
+
+
+def test_how_far_off_a_todo_is_comes_in_words(db):
+    made = [db.create_todo(t, "today", due_date=d) for t, d in (("Late one", "2031-03-01"), ("Now one", "2031-03-03"), ("Far one", "2031-03-12"))]
+    try:
+        rows = {r["title"]: r.get("when") for r in tools.run(db, "todos", {}, ALL, TODAY)["rows"]}
+        assert (rows["Late one"], rows["Now one"], rows["Far one"]) == ("overdue by 2 days", "due today", "due in 9 days")
+        assert [r["title"] for r in tools.run(db, "todos", {"due": "overdue"}, ALL, TODAY)["rows"]] == ["Late one"]
+        assert tools.run(db, "todos", {"due": "today", "query": "late"}, ALL, TODAY)["others"][0]["title"] == "Late one"
+        card = cards.build(db, ALL, {"kind": "todos", "from": "", "to": ""}, [], TODAY, "what's due today?")
+        assert [r["title"] for g in card["groups"] for r in g["rows"]] == ["Now one"]
+    finally:
+        for i in made:
+            db.delete_todo(i)
+
+
+@pytest.mark.parametrize("said, want", [
+    ("It is on Monday, 2031-03-05, at 09:00.", "It is on Wednesday 5 March, at 09:00."),
+    ("Due 2031-03-03 (soon).", "Due Monday 3 March (soon)."), ("Last on 2029-12-01.", "Last on Saturday 1 December 2029."),
+    ("Thursday (2031-03-06) is full.", "Thursday 6 March is full."), ("Code 2031-13-45.", "Code 2031-13-45.")])
+def test_dates_are_said_as_people_say_them(said, want):
+    assert cards.days_in_words(said, TODAY) == want
+
+
+def test_a_time_it_was_not_given_is_checked_once(st, db):
+    call, asked = _model({"content": "It starts at 17:35."}, {"content": "It starts at 10:00."})
+    _cid, a = _ask(st, db, "when is pottery?", call)
+    assert a["text"] == "It starts at 10:00." and "17:35" in asked[1]["messages"][-1]["content"]
+    assert any("17:35" in line for x in a["trace"] for line in x["more"])
+
+
+def test_thanks_is_not_looked_up(st, db):
+    call, asked = _model({"content": "You're welcome."})
+    _ask(st, db, "ok, thanks a lot!", call)
+    assert "tools" not in asked[0]
+    assert question.small_talk("Thank you") and not question.small_talk("thanks, and tomorrow?")
+
+
+@pytest.mark.parametrize("who", personas.PERSONAS)
+def test_a_character_changes_how_it_talks_and_not_the_facts(who):
+    said = chat.system_prompt({**chat.DEFAULTS, "persona": who}, dt.datetime(2031, 3, 3, 9))
+    assert personas.PERSONAS[who][1] in said and "Never claim to be a real person." in said
+    assert ("exactly as it is in the data" in said) == (who in personas.CHARACTERS)
