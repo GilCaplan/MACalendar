@@ -120,7 +120,7 @@ def register(app) -> None:
                 data["models"][placement.name(str(m))] = choice
         # snapshot() above may have given a new device its port, and a load may
         # have been measured meanwhile: keep both.
-        data.update({k: placement.load()[k] for k in ("ports", "measured")})
+        data.update({k: placement.load()[k] for k in ("ports", "measured", "parts")})
         placement.save(data)
         # The app's own parts (Whisper, photos, NMT) load themselves where the
         # page says on their next use; there is no ollama copy to free.

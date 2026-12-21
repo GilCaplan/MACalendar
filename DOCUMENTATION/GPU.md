@@ -17,18 +17,24 @@ card, a context size or how long a model stays loaded.
 3. **Context memory is counted before loading**, from the model's own
    description, at the one size that model has in the whole app: `ollama.num_ctx`
    for the command model, `gpu.contexts` for others, else 8192. Ollama takes it
-   all at load, so it does not grow with a chat. What a load really took is
-   remembered and used the next time.
+   all at load, so it does not grow with a chat. What a load really took, card by
+   card, is remembered: it says what letting that model go gives back.
 4. **Where**, first that works: where it is already loaded; one card (without a
    game, then without the command model, then without the screen, then the
    roomiest); split over all the cards, each with room for its own part; the same
    after letting go of loaded models, least recently used first and the command
    model last; an integrated GPU or Apple chip. It is decided again when a call's
-   turn comes, if it had to wait, and after anything is let go.
+   turn comes, if it had to wait, and after anything is let go. A split has a
+   server of its own that spreads a model (`servers.SPLIT`): an ordinary ollama
+   puts one whole on a card wherever it fits, whatever that card was to keep. A
+   card whose server does not start is passed over for the next one.
 5. **What stays loaded:** the command model always. Any other loads at its first
    call and leaves `gpu.keep_loaded` (10 minutes) after its last.
 6. **A game** makes a split model leave when the reserve on that card is gone,
-   within a few seconds (`keeper.py`). A model on a card with no game stays.
+   within a few seconds (`keeper.py`). A model on a card with no game stays. The
+   command model on the game's card moves to another card with room. Found in the
+   ordinary ollama (after an update), it is moved to a card's own server, where it
+   is known which card it is on.
 7. **No room anywhere:** the request waits, with the reason.
 
    | Asked by | What it does |
@@ -57,7 +63,8 @@ A computer lending its model (a model helper) is tried before anything waits.
 - **Settings ▸ GPU ▸ Automatic**, or **I choose per model**: a card, or a split
   over all of them, for each model. One it could not fit on is greyed out. A
   choice that does not fit at the moment falls back to automatic and says so.
-- **Use**, per card: off means nothing is put on it, not even part of a split.
+- **Use**, per card: off means nothing is put on it, not even part of a split,
+  and what is on it leaves within a few seconds.
 - **Remove**, on anything waiting: in Ask (questions and saved commands), or by
   deleting a Translate job.
 - **Ask's settings:** the model, or automatic (the largest with room).
@@ -85,4 +92,5 @@ layers.
 Code: `protocol` (rules) · `placement` (reads the computer, carries it out) ·
 `keeper` (between calls) · `servers` (one ollama per card) · `cards`, `guard`
 (readings) · `model_hosts/router.py` (the one door). Tests: `test_gpu_protocol`,
-`test_gpu_placement`, `test_gpu_lanes`, `test_gpu_panel_qt`, `test_ask`.
+`test_gpu_placement`, `test_gpu_scenarios` (this page as events on a pretend
+computer, and random ones), `test_gpu_lanes`, `test_gpu_panel_qt`, `test_ask`.

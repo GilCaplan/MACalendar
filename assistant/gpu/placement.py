@@ -10,6 +10,8 @@ to a user — and holds:
     off       [device id]  devices nothing may be placed on
     ports     {device id: port}  the port each device's own ollama was given
     measured  {"model@context": MiB}  what a load really took on the cards
+    parts     {"server model": {device: MiB}}  the same, card by card: a split's share
+              cannot be asked for, and guessing it counts a game as part of the model
 
 The RULES are `protocol.py`'s; this module reads what the computer has now,
 asks it, and carries the answer out: lets a model go, sends the call to the
@@ -30,7 +32,7 @@ import pathlib
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from assistant.gpu import protocol
 
@@ -68,7 +70,7 @@ def path() -> pathlib.Path:
 
 
 def _empty() -> dict:
-    return {"mode": "auto", "models": {}, "off": [], "ports": {}, "measured": {}}
+    return {"mode": "auto", "models": {}, "off": [], "ports": {}, "measured": {}, "parts": {}}
 
 
 def passthrough() -> bool:
@@ -102,6 +104,7 @@ def load() -> dict:
         data["off"] = [str(u) for u in (raw.get("off") or [])]
         data["ports"] = {str(k): int(v) for k, v in (raw.get("ports") or {}).items()}
         data["measured"] = {str(k): int(v) for k, v in (raw.get("measured") or {}).items()}
+        data["parts"] = {str(k): {str(i): int(m) for i, m in v.items()} for k, v in (raw.get("parts") or {}).items()}
     except (AttributeError, TypeError, ValueError):
         logger.warning("%s is malformed; using the defaults", p)
         data = _empty()
@@ -216,13 +219,20 @@ def need_of(model: str, size: int, data: dict, urls_, cfg=None) -> int:
 
 
 # ------------------------------------------------------------- what the computer has now
+#: less than this on a card is not a part of the model
+PART_MIB = 200
+
+
 def _held(base_url: str, urls_: dict[str, str], cards: list[dict]) -> list[protocol.Held]:
     from assistant.gpu import servers
     base_card = next((c["id"] for c in cards if c.get("base")), "all")
+    parts, there = load()["parts"], {c["id"] for c in cards}
     out = []
     for url, where in {base_url: base_card, **{u: i for i, u in urls_.items() if u != base_url}}.items():
         for m in servers.loaded(url) if url == base_url or servers.up(url) else []:
-            out.append(protocol.Held(name(m.get("name", "")), url, where, str(m.get("expires_at") or "")))
+            n = name(m.get("name", ""))
+            out.append(protocol.Held(n, url, where, str(m.get("expires_at") or ""),
+                                     tuple((i, v) for i, v in parts.get(f"{url} {n}", {}).items() if i in there)))
     return out
 
 
@@ -284,15 +294,26 @@ def decide(model: str, base_url: str, *, data: dict | None = None, seen=None, en
     p = protocol.plan(w, m, data["models"].get(m, "auto") if data["mode"] == "manual" else "auto")
     if p.where == "none":
         return Route(base_url, "none", p.why, plan=p)
+    ensure = ensure or servers.ensure
     card = next((c for c in w.cards if c["id"] == p.where), None)
-    if card is None:                                              # split: the ordinary ollama's
-        return Route(base_url, "all", p.why, {"num_gpu": ALL_LAYERS}, p)
+    if card is None:                                              # split: a server that spreads
+        both = {h.url for h in w.held if h.model == m and h.where == "all"}
+        url = next(iter(both), "") or urls_.get(servers.SPLIT, base_url)
+        if url != base_url and not ensure(servers.split_card(w.cards) or {}, url):
+            url = base_url
+        return Route(url, "all", p.why, {"num_gpu": ALL_LAYERS}, p)
     if card.get("base"):
         return Route(base_url, p.where, p.why, plan=p)
     options = {} if card.get("integrated") else {"num_gpu": ALL_LAYERS}
-    url = urls_[p.where]
-    if url == base_url or (ensure or servers.ensure)(card, url):
+    url = urls_.get(p.where, base_url)
+    if url == base_url or ensure(card, url):
         return Route(url, p.where, p.why, options, p)
+    # that card's server will not start: another card, by the same rules
+    rest = replace(w, served=w.served - {p.where}, held=[h for h in w.held if h.where != p.where])
+    if any(c["id"] in rest.served and c["id"] not in w.off for c in w.cards):
+        other = decide(model, base_url, data=data, seen=(rest, urls_), ensure=ensure)
+        if other.where != "none":
+            return other
     if any(c["id"] in w.off for c in w.cards if reached(c)):
         return Route(base_url, "none", f"{card['name']}'s server isn't answering", plan=p)
     return Route(base_url, p.where, f"{card['name']}'s own server isn't answering: the ordinary ollama",
@@ -358,12 +379,21 @@ def route(model: str, base_url: str) -> Route:
     for _ in range(3):
         r = decide(model, base_url)
         if r.where == "none":
+            # what has to leave anyway (a game came, a card was switched off) goes
+            # first: until it has, the room it gives back is only an estimate
+            w, _urls = world(base_url)
+            leaving = [h for h in w.held if protocol.unsafe(w, h)]
+            if leaving:
+                let_go(leaving, base_url)
+                continue
             raise GpuUnavailableError(f"No graphics card can take the model now: {r.why}")
         if not (r.plan and r.plan.evict):
             break
         # What a model gives back was only worked out: decide again on what
         # the cards show once it has gone.
         let_go(r.plan.evict, base_url)
+    if r.where == "none":
+        raise GpuUnavailableError(f"No graphics card can take the model now: {r.why}")
     return r
 
 
@@ -410,13 +440,17 @@ def apply(r: Route, payload: dict) -> dict:
     return out
 
 
-def before(model: str, r: Route) -> int | None:
-    """Free memory on the cards just before a call that will LOAD the model,
+def _free_now() -> dict[str, int]:
+    from assistant.gpu import cards as _cards
+    return {c["id"]: c.get("free_mib") or 0 for c in _cards.read(0) if not c.get("integrated") and not c.get("base")}
+
+
+def before(model: str, r: Route) -> dict[str, int] | None:
+    """Free memory on each card just before a call that will LOAD the model,
     to see what it takes; None when it is loaded already."""
     if r.where == PASSTHROUGH or name(model) in holding(r.url):
         return None
-    from assistant.gpu import cards as _cards
-    return sum(c.get("free_mib") or 0 for c in _cards.read(0) if not c.get("integrated") and not c.get("base"))
+    return _free_now()
 
 
 def refused(model: str) -> None:
@@ -433,18 +467,17 @@ def refused(model: str) -> None:
     forget()
 
 
-def after(model: str, r: Route, free: int | None) -> None:
+def after(model: str, r: Route, free: dict[str, int] | None) -> None:
     """After a load: remember what it took, and refuse a model that landed
     partly on the processor (it is let go, and counted as bigger next time)."""
     if free is None:
         return
     forget()
     try:
-        from assistant.gpu import cards as _cards
         from assistant.gpu import servers
-        m = name(model)
-        took = free - sum(c.get("free_mib") or 0 for c in _cards.read(0)
-                          if not c.get("integrated") and not c.get("base"))
+        m, now = name(model), _free_now()
+        each = {i: free[i] - now[i] for i in now if i in free}
+        took = sum(each.values())
         data = load()
         size = sizes(r.url).get(m, 0)
         guess = protocol.need_mib(size, _info.get(m), context_for(m)) if size else 0
@@ -457,6 +490,7 @@ def after(model: str, r: Route, free: int | None) -> None:
             servers.unload(r.url, m, lanes=[])
         elif guess and 0.6 * guess <= took <= 1.5 * guess:        # else something else moved too
             data["measured"][key] = took
+            data["parts"][f"{r.url} {m}"] = {i: v for i, v in each.items() if v >= PART_MIB}
             save(data)
     except Exception:  # noqa: BLE001 - a measurement never costs an answer
         logger.debug("could not measure %s", model, exc_info=True)

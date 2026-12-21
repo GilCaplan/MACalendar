@@ -51,6 +51,13 @@ class Held:
     url: str
     where: str
     last: str = ""
+    parts: tuple[tuple[str, int], ...] = ()             # what its load took on each device, when seen
+
+    def on(self, cards: list[dict]) -> set[str]:
+        """The devices it is on: as seen, else the one named, else any."""
+        if self.parts:
+            return {i for i, _m in self.parts}
+        return {c["id"] for c in cards if self.where in ("all", c["id"])}
 
 
 @dataclass
@@ -143,10 +150,12 @@ def split_shares(w: World, need: int, free: dict[str, int]) -> list[tuple[str, i
 
 
 def unsafe(w: World, h: Held) -> str:
-    """Why a loaded model must leave where it is, or "". Only a game moves a
-    model: loading is slow, so on a card with none it stays."""
-    on = [c["id"] for c in (_split_cards(w) if h.where == "all" else w.cards)
-          if h.where in ("all", c["id"])]
+    """Why a loaded model must leave where it is, or "": its card was switched
+    off, or a game came to it. Nothing else moves a model: loading is slow."""
+    on = h.on(_split_cards(w) if h.where == "all" else w.cards)
+    for c in w.cards:
+        if c["id"] in on and c["id"] in w.off:
+            return f"{c['name']} was switched off"
     for c in w.cards:
         i = c["id"]
         if i in on and i in w.games and (c.get("free_mib") or 0) < w.floor.get(i, 0):
@@ -157,11 +166,19 @@ def unsafe(w: World, h: Held) -> str:
 def _freed(w: World, free: dict[str, int], h: Held) -> dict[str, int]:
     """Free memory once ``h`` is let go."""
     out, need = dict(free), w.need(h.model)
+    if h.parts:
+        for i, m in h.parts:
+            if i in out:
+                out[i] += m
+        return out
     if h.where in out:
         out[h.where] += need
     elif h.where == "all":
         cards = _split_cards(w)
-        used = {c["id"]: max(0, (c.get("total_mib") or 0) - free[c["id"]]) for c in cards}
+        # its part on each card: what is used there beside the models known to be there
+        alone = {c["id"]: sum(w.need(x.model) for x in w.held if x.where == c["id"]) for c in cards}
+        used = {c["id"]: max(0, (c.get("total_mib") or 0) - (c.get("free_mib") or 0) - alone[c["id"]])
+                for c in cards}
         total = sum(used.values()) or 1
         for i, u in used.items():
             out[i] += need * u // total

@@ -11,6 +11,10 @@ A model placed on a card is sent to an ollama that can see ONLY that card
   twice). It is started detached, so the API reloading does not kill it, and
   found again by its port.
 
+A model SPLIT over the cards has a server of its own too (`SPLIT`), told to
+spread: an ollama that sees two cards puts a model whole on one of them whenever
+it fits there, whatever room that card was to keep (measured 2026-12-21).
+
 Each may hold several models: which stay and which leave is `protocol.py`'s
 decision, made before a call is sent, not the server's.
 """
@@ -25,6 +29,8 @@ import time
 
 logger = logging.getLogger(__name__)
 
+#: the split server's key in `urls`, and a split's `where`
+SPLIT = "all"
 UP_MAX_AGE_S = 10.0
 START_WAIT_S = 15.0
 #: after a start that did not come up, calls go straight to the ordinary
@@ -56,7 +62,20 @@ def urls(cards: list[dict], cfg=None) -> dict[str, str]:
         ports = port_for([c["id"] for c in want], cfg.card_port_base)
         for c in want:
             out[c["id"]] = f"http://127.0.0.1:{ports[c['id']]}"
+        if split_card(cards):
+            out[SPLIT] = f"http://127.0.0.1:{port_for([SPLIT], cfg.card_port_base)[SPLIT]}"
     return out
+
+
+def split_card(cards: list[dict]) -> dict | None:
+    """What `ensure` starts for a split: one server over every card a split
+    uses (`protocol._split_cards`), spreading each model over all of them."""
+    ids = [c["id"] for c in cards if c.get("kind") == "nvidia" and c.get("usable", True)]
+    if len(ids) < 2:
+        return None
+    from assistant.gpu.cards import NO_VULKAN
+    return {"id": SPLIT, "name": "the cards together",
+            "env": {**NO_VULKAN, "CUDA_VISIBLE_DEVICES": ",".join(ids), "OLLAMA_SCHED_SPREAD": "1"}}
 
 
 def port_for(ids: list[str], base: int) -> dict[str, int]:

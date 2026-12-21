@@ -159,7 +159,7 @@ def test_choices_round_trip_and_a_bad_file_reads_as_the_default(tmp_path, monkey
     monkeypatch.setenv("MACALENDAR_GPU_PLACEMENT", str(tmp_path / "p.json"))
     placement.save({"mode": "manual", "models": {"m": "GPU-aaaa"}, "off": ["GPU-bbbb"], "measured": {"m@8192": 5000}})
     assert placement.load() == {"mode": "manual", "models": {"m": "GPU-aaaa"}, "off": ["GPU-bbbb"],
-                                "ports": {}, "measured": {"m@8192": 5000}}
+                                "ports": {}, "measured": {"m@8192": 5000}, "parts": {}}
     (tmp_path / "p.json").write_text("{not json")
     assert placement.load() == placement._empty()
 
