@@ -31,12 +31,14 @@ from PyQt6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
     QWidgetAction,
 )
 
+from assistant import magic_words
 from assistant.calendar_ui import icons
 from assistant.calendar_ui import styles as _styles
 from assistant.calendar_ui.playground.blocks import BlockView, _Flow, _soft, block, plain
@@ -46,9 +48,13 @@ from assistant.calendar_ui.scrollbars import own_scrollbars
 MAX_W = 780
 #: the widest a question's bubble grows
 BUBBLE_W = 520
-#: asked with one press when a conversation is empty
+#: the widest a step's box grows: shorter than an answer, so the two are not mixed up
+STEP_W = 560
+#: a detail this short shares a line with the others
+FACT = 48
 #: steps shown while it works; the rest open with a press
 LAST = 3
+#: asked with one press when a conversation is empty
 SUGGESTIONS = ("What's on this week?", "When am I free tomorrow?", "What's due soon?", "What should I do first today?")
 
 
@@ -68,17 +74,22 @@ QFrame#pg_chat_composer, QFrame#pg_chat_settings {{
 QFrame#pg_chat_composer QLabel, QFrame#pg_chat_composer QCheckBox, QFrame#pg_chat_composer QFrame,
 QFrame#pg_chat_settings QLabel, QFrame#pg_chat_settings QCheckBox {{ background: transparent; }}
 QFrame#pg_chat_rule {{ background: {c['line']}; border: none; }}
-QFrame#pg_chat_turn_user {{ background: {c['accent']}; border: none; border-radius: 18px; border-bottom-right-radius: 6px; }}
-QFrame#pg_chat_turn_user QLabel {{ background: transparent; color: {c['on']}; }}
-QFrame#pg_chat_turn_user QLabel#pg_chat_text {{ color: {c['on']}; font-weight: 500; }}
-QFrame#pg_chat_turn_assistant QLabel {{ background: transparent; }}
+QFrame#pg_chat_turn_assistant QLabel, QFrame#pg_chat_guide QLabel {{ background: transparent; }}
+QFrame#pg_chat_guide {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 16px; }}
+QFrame#pg_chat_guide QFrame#pg_chat_day {{ background: {c['hover']}; border: none; }}
+QFrame#pg_chat_guide QLabel#pg_chat_guide_icon {{ background: {_soft(c['accent'], 0.16)}; border-radius: 11px; }}
+QLabel#pg_chat_guide_title {{ font-size: 15px; font-weight: 700; color: {c['text']}; }}
+QLabel#pg_chat_guide_text, QLabel#pg_chat_guide_about {{ font-size: 13px; color: {c['muted']}; }}
+QPushButton#pg_chat_guide_item {{ background: transparent; border: none; text-align: left; padding: 3px 0; font-size: 13px; font-weight: 600;
+    color: {c['said']}; }}
+QPushButton#pg_chat_guide_item:disabled {{ color: {c['text']}; }}
+QLabel#pg_chat_row_more {{ font-size: 12px; color: {c['muted']}; }}
 QFrame#pg_chat_day {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 14px; }}
 QFrame#pg_chat_turn_assistant QFrame#pg_chat_day QLabel#pg_chat_tag {{ background: {c['line']}; border-radius: 9px; padding: 2px 9px; font-size: 12px; color: {c['text']}; }}
 QLabel#pg_chat_day_name {{ font-size: 14px; font-weight: 700; color: {c['text']}; }}
 QLabel#pg_chat_row {{ font-size: 14px; color: {c['text']}; }}
 QLabel#pg_chat_row_at, QLabel#pg_chat_row_to {{ font-size: 13px; color: {c['muted']}; }}
 QLabel#pg_chat_stuck {{ font-size: 13px; color: {c['warn']}; }}
-QFrame#pg_chat_turn_assistant {{ background: transparent; border: none; }}
 QLabel#pg_chat_text {{ font-size: 14px; color: {c['text']}; }}
 QLabel#pg_chat_hello {{ font-size: 24px; font-weight: 700; color: {c['text']}; }}
 QLineEdit#pg_chat_box {{ border: none; background: transparent; padding: 10px 4px; font-size: 14px; color: {c['text']}; }}
@@ -100,6 +111,22 @@ QPushButton#pg_chat_how:hover {{ color: {c['text']}; }}
 QPushButton#pg_chat_show {{ font-size: 14px; font-weight: 600; color: {c['said']}; }}
 QToolButton#pg_chat_copy, QToolButton#pg_chat_retry, QToolButton#pg_chat_fork {{
     font-size: 12px; color: {c['muted']}; padding: 4px 8px; }}
+QPushButton#pg_chat_back {{ background: transparent; border: none; padding: 4px 0; font-size: 13px; font-weight: 600; color: {c['said']}; }}
+QToolButton#pg_chat_pick_toggle {{ background: {_soft(c['accent'], 0.16)}; color: {c['said']}; border-radius: 15px;
+    padding: 6px 13px 6px 10px; font-size: 13px; font-weight: 600; }}
+QToolButton#pg_chat_pick_toggle:hover, QToolButton#pg_chat_pick_toggle:checked {{ background: {_soft(c['accent'], 0.3)}; }}
+QFrame#pg_chat_composer QFrame#pg_chat_found {{ background: {c['hover']}; border: none; border-radius: 14px; }}
+QPushButton#pg_chat_found_head {{ background: transparent; border: none; padding: 2px 0; text-align: left; font-size: 13px;
+    font-weight: 600; color: {c['said']}; }}
+QFrame#pg_chat_found QScrollArea, QFrame#pg_chat_found QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QFrame#pg_chat_composer QFrame#pg_chat_day {{ background: {c['card']}; }}
+QFrame#pg_chat_composer QFrame#pg_chat_day QLabel#pg_chat_tag {{ background: {c['line']}; border-radius: 9px; padding: 2px 9px; font-size: 12px; }}
+QFrame#pg_chat_composer QWidget#qt_scrollarea_vcontainer, QFrame#pg_chat_composer QScrollBar:vertical {{ background: transparent; border: none; }}
+QScrollArea#pg_chat_slash, QScrollArea#pg_chat_slash > QWidget > QWidget {{ background: transparent; border: none; }}
+QLabel#pg_chat_slash_name {{ font-size: 13px; font-weight: 600; color: {c['said']}; }}
+QLabel#pg_chat_slash_about {{ font-size: 13px; color: {c['muted']}; }}
+QPushButton#pg_chat_slash_row {{ background: transparent; border: none; border-radius: 9px; }}
+QPushButton#pg_chat_slash_row:hover, QPushButton#pg_chat_slash_row:focus {{ background: {c['hover']}; }}
 QToolButton[menu="true"] {{ border: 1px solid {c['line']}; border-radius: 13px; padding: 4px 11px; font-size: 12px; }}
 QToolButton[menu="true"]::menu-indicator {{ image: none; }}
 QPushButton[pill="true"] {{ background: transparent; border: 1px solid {c['line']}; border-radius: 14px;
@@ -119,6 +146,51 @@ QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c['muted']
 QCheckBox::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; image: url({_styles.glyph_file('tick', c['on'])}); }}
 QDateEdit, QLineEdit#pg_chat_pick_words {{ background: transparent; border: 1px solid {c['line']}; border-radius: 10px;
     padding: 5px 9px; font-size: 12px; selection-background-color: {c['accent']}; selection-color: {c['on']}; }}
+"""
+
+
+def _parts_look(dark: bool, looks: dict, colours: list[dict]) -> str:
+    """The question, the answer and the steps, each in the shape and colour
+    picked for it (`features/ask/looks.py`)."""
+    c = _colours(dark)
+    inks = {str(x.get("name")): (str(x.get("light")), str(x.get("dark"))) for x in colours}
+
+    def of(part: str, shape: str, colour: str) -> tuple[str, str, str]:
+        """(its shape, its ink on this screen, the same ink as a solid ground)."""
+        mine = looks.get(part) or {}
+        light, darker = inks.get(str(mine.get("colour") or colour)) or ("", "")
+        return str(mine.get("shape") or shape), (darker if dark else light) or c["said"], light or c["accent"]
+    shape, ink, solid = of("question", "bubble", "accent")
+    on = c["on"] if solid == c["accent"] else "#ffffff"
+    corners = {"bubble": "border-radius: 18px; border-bottom-right-radius: 6px;", "square": "border-radius: 7px;"}.get(shape, "")
+    plain_ = shape == "plain"
+    out = f"""
+QFrame#pg_chat_turn_user {{ background: {'transparent' if plain_ else solid}; border: none; {corners} }}
+QFrame#pg_chat_turn_user QLabel {{ background: transparent; color: {ink if plain_ else on}; }}
+QFrame#pg_chat_turn_user QLabel#pg_chat_text {{ color: {ink if plain_ else on}; font-weight: {600 if plain_ else 500}; }}
+QFrame#pg_chat_turn_assistant {{ background: transparent; border: none; }}"""
+    shape, ink, solid = of("answer", "box", "grey")
+    grey = str((looks.get("answer") or {}).get("colour") or "grey") == "grey"
+    ground, edge = (c["card"], c["line"]) if grey else (_soft(ink, 0.12 if dark else 0.08), _soft(ink, 0.35))
+    out += {"box": f"""
+QFrame#pg_chat_answer {{ background: {ground}; border: 1px solid {edge}; border-radius: 18px; border-top-left-radius: 6px; }}""",
+            "line": f"""
+QFrame#pg_chat_answer {{ background: transparent; border: none; border-left: 3px solid {ink}; }}"""}.get(shape, """
+QFrame#pg_chat_answer { background: transparent; border: none; }""")
+    if shape == "box":                               # a card on a card is told apart by its ground
+        out += f"""
+QFrame#pg_chat_answer QFrame#pg_chat_day {{ background: {c['hover'] if grey else c['card']}; border: none; }}"""
+    shape, ink, solid = of("steps", "box", "blue")
+    out += {"box": f"""
+QFrame#pg_chat_step_box {{ background: {_soft(ink, 0.10 if dark else 0.07)}; border: 1px solid {_soft(ink, 0.30)}; border-left: 3px solid {ink}; border-radius: 6px; }}
+QFrame#pg_chat_step_box[now="true"] {{ background: {_soft(ink, 0.20 if dark else 0.15)}; border-color: {ink}; }}""",
+            "line": f"""
+QFrame#pg_chat_step_box {{ background: transparent; border: none; border-left: 2px solid {_soft(ink, 0.6)}; }}
+QFrame#pg_chat_step_box[now="true"] {{ border-left: 3px solid {ink}; }}"""}.get(shape, """
+QFrame#pg_chat_step_box { background: transparent; border: none; }""")
+    return out + f"""
+QFrame#pg_chat_step_box QLabel {{ background: transparent; border: none; }}
+QFrame#pg_chat_step_box QLabel#pg_chat_mark {{ color: {ink}; }}
 """
 
 
@@ -168,18 +240,71 @@ class _Ring(QWidget):
         p.end()
 
 
+def _day_card(g: dict) -> QFrame:
+    """One day (or list) of what was found: its name, all-day things as tags, and its rows."""
+    card = QFrame()
+    card.setObjectName("pg_chat_day")
+    grid = QVBoxLayout(card)
+    grid.setContentsMargins(14, 10, 14, 10)
+    grid.setSpacing(5)
+    head = _Flow(spacing=8)
+    name = plain(str(g.get("title")), wrap=False)
+    name.setObjectName("pg_chat_day_name")
+    head.addWidget(name)
+    for tag in g.get("tags") or []:
+        lab = plain(str(tag), wrap=False)
+        lab.setObjectName("pg_chat_tag")
+        head.addWidget(lab)
+    grid.addLayout(head)
+    for r in g.get("rows") or []:
+        line = QHBoxLayout()
+        line.setSpacing(12)
+        if r.get("at"):
+            at = plain(str(r["at"]), wrap=False)
+            at.setObjectName("pg_chat_row_at")
+            at.setFixedWidth(42)
+            line.addWidget(at, 0, Qt.AlignmentFlag.AlignTop)
+        title = plain(str(r.get("title")))
+        title.setObjectName("pg_chat_row")
+        # a Hebrew title starts beside its time like any other, not at the far edge
+        title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignTop)
+        line.addWidget(title, 1)
+        if r.get("to"):
+            to = plain(f"to {r['to']}", wrap=False)
+            to.setObjectName("pg_chat_row_to")
+            line.addWidget(to, 0, Qt.AlignmentFlag.AlignTop)
+        grid.addLayout(line)
+        more = [str(x) for x in r.get("more") or []]
+        facts = " \u00b7 ".join(x for x in more if len(x) <= FACT and "\n" not in x)
+        for words in filter(None, (facts, *(x for x in more if len(x) > FACT or "\n" in x))):
+            lab = plain(words)
+            lab.setObjectName("pg_chat_row_more")
+            lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            lab.setContentsMargins(54 if r.get("at") else 0, 0, 0, 3)
+            grid.addWidget(lab)
+    return card
+
+
 class DataPick(QFrame):
     """The data a question is asked with, picked by hand, on ONE line: days,
     where to look, tags and words, each a small menu. (It was a wall of pills
-    that pushed the box off the window, 2026-12-21.) Look shows what it finds
-    before anything is asked. While it is open every question carries it, and
-    the model gets those rows and no tools."""
+    that pushed the box off the window, 2026-12-21.) What it finds is listed
+    under it and follows every change. While it is open every question carries
+    it, and the model gets those rows and no tools."""
+
+    #: the results box grows to this and scrolls after it
+    FOUND_H = 220
 
     #: name in the days menu -> (first day, last day) from today
     SPANS = {"Today": (0, 0), "Next 7 days": (0, 6), "Next 30 days": (0, 29), "Last 7 days": (-6, 0), "Last 30 days": (-29, 0)}
 
-    def __init__(self, on_look: Callable[[], object], muted: str) -> None:
+    def __init__(self, on_look: Callable[[], object]) -> None:
         super().__init__()
+        self.soon = QTimer(self)                     # typing a word is one look, not one a letter
+        self.soon.setSingleShot(True)
+        self.soon.setInterval(250)
+        self.soon.timeout.connect(lambda: on_look())
+        self.looked: dict = {}                       # the pick the list under it is of
         self.setObjectName("pg_chat_pick")
         col = QVBoxLayout(self)
         col.setContentsMargins(6, 6, 6, 2)
@@ -198,11 +323,8 @@ class DataPick(QFrame):
         self.words.setMaxLength(80)
         self.words.setFixedWidth(170)
         self.words.setPlaceholderText("Only with these words")
-        self.words.returnPressed.connect(lambda: on_look())
+        self.words.textChanged.connect(lambda _t: self.look_soon())
         line.addWidget(self.words)
-        look = pill("Look", "pg_chat_pick_look", checkable=False, tip="See what this finds, before asking")
-        look.clicked.connect(lambda _=False: on_look())
-        line.addWidget(look)
         col.addLayout(line)
         self.day_row = QWidget()
         days = QHBoxLayout(self.day_row)
@@ -221,9 +343,21 @@ class DataPick(QFrame):
         days.addStretch(1)
         self.day_row.hide()
         col.addWidget(self.day_row)
-        self.found = plain("")
-        self.found.setObjectName("pg_chat_pick_found")
-        self.found.setStyleSheet(f"color: {muted}; font-size: 12px;")
+        self.found = QFrame()
+        self.found.setObjectName("pg_chat_found")
+        inside = QVBoxLayout(self.found)
+        inside.setContentsMargins(14, 8, 8, 8)
+        inside.setSpacing(6)
+        self.head = QPushButton()
+        self.head.setObjectName("pg_chat_found_head")
+        self.head.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.head.clicked.connect(lambda _=False: self.fold(not self.folded))
+        inside.addWidget(self.head)
+        self.list = own_scrollbars(QScrollArea())
+        self.list.setWidgetResizable(True)
+        self.list.setFrameShape(QFrame.Shape.NoFrame)
+        inside.addWidget(self.list)
+        self.folded, self.said = False, ""
         self.found.hide()
         col.addWidget(self.found)
         self.set_span("Next 7 days")
@@ -263,6 +397,18 @@ class DataPick(QFrame):
         self.day_menu.setText(self.span() + "  ▾")
         self.tab_menu.setText((", ".join(on) if len(on) < 3 else f"{len(on)} places") + "  ▾" if on else "Nothing to look in  ▾")
         self.tag_menu.setText((", ".join(tags) if len(tags) < 3 else f"{len(tags)} tags") + "  ▾" if tags else "Any tag  ▾")
+        self.look_soon()
+
+    def look_soon(self) -> None:
+        """Something in the pick changed: what it finds is read again."""
+        if self.isVisible() and (now := self.value()) != self.looked:
+            self.looked = now
+            self.soon.start()
+
+    def fold(self, on: bool) -> None:
+        self.folded = on
+        self.list.setVisible(not on and self.list.widget() is not None)
+        self.head.setText(self.said + ("  ▾" if on else "  ▴"))
 
     def _tick(self, menu: QMenu, text: str, name: str, on: bool, tip: str) -> QCheckBox:
         """A box in a menu: unlike a menu's own ticks, it does not close it."""
@@ -297,13 +443,24 @@ class DataPick(QFrame):
                 "tags": [n for n, b in self.tags.items() if b.isChecked()], "words": self.words.text().strip()}
 
     def say(self, look: dict) -> None:
-        """What the pick finds: how many of each, and the first of them."""
-        words = {"calendar": "events", "tasks": "to-dos", "timer": "timers", "coursework": "assignments"}
-        found = ", ".join(f"{n} {words.get(k, k)}" for k, n in (look.get("found") or {}).items())
-        rows = [x[2:] for x in str(look.get("text") or "").splitlines() if x.startswith("- ") and x != "- none"]
-        self.found.setText("\n".join([f"Found {found}", *("• " + r for r in rows[:3]),
-                                      *([f"and {len(rows) - 3} more"] if len(rows) > 3 else [])]))
+        """What the pick finds, in the same cards as an answer's days."""
+        c = look.get("cards") or {}
+        self.said = f"{c.get('count') or 'Nothing'}, {c.get('span') or ''}".rstrip(", ")
+        page = QWidget()
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 6, 0)
+        col.setSpacing(8)
+        for g in c.get("groups") or []:
+            col.addWidget(_day_card(g))
+        if c.get("left"):
+            col.addWidget(plain(f"and {c['left']} more"))
+        if not c.get("groups"):
+            col.addWidget(plain("Nothing there. Try other days or places."))
+        col.addStretch(1)
+        self.list.setWidget(page)
+        self.list.setFixedHeight(min(self.FOUND_H, page.sizeHint().height() + 4))
         self.found.show()
+        self.fold(self.folded)
 
 
 @block("chat")
@@ -319,7 +476,8 @@ class Chat(BlockView):
     fills = True
 
     def build(self):
-        self.setStyleSheet(_look(self.ctx.dark))
+        self._dressed = None                         # the looks its stylesheet was made for
+        self.guide: list[dict] | None = None         # "What Ask can do", while it is open
         self.colours = _colours(self.ctx.dark)
         self._seen, self._hold = None, False         # what was drawn last; a press keeps the page where it is
         self.shown_how: set = set()                  # given answers whose steps are open
@@ -340,6 +498,8 @@ class Chat(BlockView):
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setMinimumHeight(120)
+        # it gives way, not the box: what it would like to be is no reason to scroll the whole tab
+        self.scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         self.lay.addWidget(self.scroll, 1)
         self.lay.addLayout(self._centred(self._composer()))
         self.note = plain("")
@@ -361,6 +521,7 @@ class Chat(BlockView):
         menu = QMenu(self.more)
         self.more.setMenu(menu)
         menu.addAction("Settings", self.toggle_settings)
+        menu.addAction("What Ask can do", self.open_guide)
         menu.addSeparator()
         self.before = menu.addMenu("Conversations")
         menu.addSeparator()
@@ -389,27 +550,32 @@ class Chat(BlockView):
         col = QVBoxLayout(card)
         col.setContentsMargins(8, 4, 8, 4)
         col.setSpacing(4)
-        self.pick = DataPick(self.look, self.ctx.muted)
+        self.pick = DataPick(self.look)
         rule = QFrame()
         rule.setObjectName("pg_chat_rule")
         rule.setFixedHeight(1)
-        for w in (self.pick, rule):
+        self.slash = own_scrollbars(QScrollArea())
+        self.slash.setObjectName("pg_chat_slash")
+        self.slash.setWidgetResizable(True)
+        self.slash.setFrameShape(QFrame.Shape.NoFrame)
+        for w in (self.pick, rule, self.slash):
             w.hide()
             col.addWidget(w)
         row = QHBoxLayout()
         self.pick_button = _icon_button("search", "pg_chat_pick_toggle",
                                         "Pick the days, tabs and tags to ask about. The model gets just those, and looks "
-                                        "nothing up.", self.colours["text"])
+                                        "nothing up.", self.colours["said"])
         self.pick_button.setCheckable(True)
         self.pick_button.setText("Data")
         self.pick_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.pick_button.toggled.connect(self.pick.setVisible)
+        self.pick_button.toggled.connect(lambda on: (self.pick.setVisible(on), self.pick.look_soon()))
         self.pick_button.toggled.connect(rule.setVisible)
         self.box = QLineEdit()
         self.box.setObjectName("pg_chat_box")
         self.box.setMaxLength(2000)
         self.box.setPlaceholderText(self.spec.get("prompt") or "Ask about your days, to-dos or time")
         self.box.returnPressed.connect(lambda: self.send())
+        self.box.textChanged.connect(self.offer_commands)
         self.send_button = QPushButton("↑")
         self.send_button.setObjectName("pg_chat_send")
         self.send_button.setAccessibleName("Send")
@@ -435,19 +601,80 @@ class Chat(BlockView):
     # ------------------------------------------------------------ talking to the server
     def query(self, values: dict) -> None:
         values = {"chat": self.data.get("chat") or "", **values}
+        if values.get("do") in ("send", "edit"):
+            values["runs"] = True
         got = self.ctx.ask("chat.query", values, self.spec.get("id") or "") if self.ctx.ask else None
         if got is not None:
             self.missed = 0
             self.data = got
             self.draw()
+            if got.get("run"):
+                self.run_command(str(got.get("chat") or ""), got["run"])
         elif self.data.get("thinking"):
             self.missed += 1
             if self.missed >= 3:                     # the answer goes on where it is written
                 self.note.setText("Can't reach the computer that answers. It goes on there; this looks again every second.")
 
+    def offer_commands(self, typed: str) -> None:
+        """While a command is being typed: those it could be, and what each does."""
+        fits = [c for c in (self.data.get("options") or {}).get("commands") or []
+                if typed.startswith("/") and " " not in typed and str(c.get("name")).startswith(typed[1:].lower())]
+        page = QWidget()
+        rows = QVBoxLayout(page)
+        rows.setContentsMargins(0, 4, 0, 4)
+        rows.setSpacing(0)
+        for c in fits:
+            b = QPushButton()
+            b.setAccessibleName(f"/{c['name']}")
+            b.setMinimumHeight(30)
+            line = QHBoxLayout(b)
+            line.setContentsMargins(10, 0, 10, 0)
+            for words, name, wide in ((f"/{c['name']}", "pg_chat_slash_name", 86), (c["about"], "pg_chat_slash_about", 0)):
+                lab = plain(str(words), wrap=False)
+                lab.setObjectName(name)
+                lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                if wide:
+                    lab.setFixedWidth(wide)
+                line.addWidget(lab, 0 if wide else 1)
+            b.setObjectName("pg_chat_slash_row")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.clicked.connect(lambda _=False, c=c: self.take_command(c))
+            rows.addWidget(b)
+        self.slash.setWidget(page)
+        self.slash.setFixedHeight(min(188, page.sizeHint().height()))
+        self.slash.setVisible(bool(fits))
+
+    def take_command(self, c: dict) -> None:
+        """One picked from the list: sent, or waiting for what comes after it."""
+        if c.get("takes"):
+            self.box.setText(f"/{c['name']} ")
+            self.box.setFocus()
+        else:
+            self.send(f"/{c['name']}")
+            self.box.clear()
+
+    def run_command(self, chat: str, run: dict) -> None:
+        """A slash command, to the engine as typed text, off the window's thread;
+        what it said is written under it."""
+        def done(got) -> None:
+            said = "It did not get there, so nothing was changed." if got is None else self.engine_said(got)
+            magic_words.made_rows((got or {}).get("committed") or [])
+            self.query({"do": "ran", "chat": chat, "id": run.get("id"), "text": said})
+        self.ctx.ask_later("chat.confirm", {"command": run.get("command")}, None, done)
+
+    @staticmethod
+    def engine_said(got: dict) -> str:
+        """The engine's answer in words. A command that changed nothing can come back silent."""
+        return str(got.get("message") or "") or ("Done." if got.get("committed") else "Nothing was changed. Try saying it another way.")
+
     def eventFilter(self, obj, event) -> bool:
-        """In the box: Escape leaves an edit, Up on an empty box edits the last question."""
+        """In the box: Tab finishes a command, Escape leaves an edit, Up on an empty box edits the last question."""
         if obj is self.box and event.type() == QEvent.Type.KeyPress:
+            if event.key() == Qt.Key.Key_Tab and self.slash.isVisible():
+                first = self.slash.widget().findChildren(QPushButton)[0].accessibleName()
+                self.box.setText(first + " ")
+                return True
             if event.key() == Qt.Key.Key_Escape and self.editing is not None:
                 self.edit(None)
                 return True
@@ -487,11 +714,17 @@ class Chat(BlockView):
         text = text or self.box.text().strip()
         if not text or self.data.get("thinking"):
             return
+        self.guide = None
+        if self.editing is None and magic_words.heard(text, bare=True):
+            self.box.clear()                         # played, and not sent: as everywhere else in the app
+            self.note.setText("A magic word on its own is only played. Add something to ask about it.")
+            return
         pick = {"pick": self.pick.value()} if self.pick_button.isChecked() else {}
         if pick and not pick["pick"]["tabs"]:
             self.note.setText("Tick what to look in: calendar, to-dos, timer or coursework.")
             return
         self.box.clear()
+        magic_words.heard(text, bare=False)
         if self.editing is not None:
             now, self.editing = self.editing, None
             self.query({"do": "edit", "id": now, "text": text})
@@ -499,10 +732,17 @@ class Chat(BlockView):
         self.query({"do": "send", "text": text, **pick})
 
     def look(self) -> None:
-        """What the pick finds, without asking the model."""
-        self.query({"do": "look", "pick": self.pick.value()})
-        if self.data.get("look"):
-            self.pick.say(self.data["look"])
+        """What the pick finds, without asking the model, off the window's thread."""
+        asked = self.pick.value()
+        if not asked["tabs"]:
+            self.pick.say({"cards": {"count": "Nothing to look in"}})
+            return
+
+        def done(got) -> None:
+            if got and got.get("look") and asked == self.pick.value():      # not one from before the last change
+                self.pick.say(got["look"])
+        self.ctx.ask_later("chat.query", {"chat": self.data.get("chat") or "", "do": "look", "pick": asked},
+                           self.spec.get("id") or "", done)
 
     def delete(self) -> None:
         if self.data.get("chat"):
@@ -513,28 +753,73 @@ class Chat(BlockView):
         got = self.ctx.ask("chat.confirm", {"command": command}) if self.ctx.ask else None
         if got is not None:
             button.setEnabled(False)
-            self.note.setText(str(got.get("message") or got.get("reply") or "Sent to the assistant."))
+            self.note.setText(self.engine_said(got))
 
     def toggle_settings(self) -> None:
         self.settings.setVisible(not self.settings.isVisible())
 
+    def open_guide(self) -> None:
+        got = self.ctx.ask("chat.query", {"chat": self.data.get("chat") or "", "do": "guide"}, self.spec.get("id") or "") if self.ctx.ask else None
+        if got and got.get("guide"):
+            self.guide = got["guide"]
+            self.draw()
+
+    def shut_guide(self, then=None) -> None:
+        self.guide = None
+        QTimer.singleShot(0, lambda: (self.draw(), then() if then else None))     # not from inside a button it takes away
+
     # ------------------------------------------------------------ drawing
+    def _dress(self) -> None:
+        """The stylesheet, made again only when a look was changed."""
+        looks = (self.data.get("settings") or {}).get("looks") or {}
+        if looks == self._dressed:
+            return
+        self._dressed = looks
+        colours = ((self.data.get("options") or {}).get("looks") or {}).get("colours") or []
+        self.setStyleSheet(_look(self.ctx.dark) + _parts_look(self.ctx.dark, looks, colours))
+
     def draw(self) -> None:
         d = self.data
+        self._dress()
         self._draw_chats()
         self._draw_settings()
         opts = d.get("options") or {}
         self.pick.offer(opts.get("tabs") or [], opts.get("tags") or [])
         bar = self.scroll.verticalScrollBar()        # reading further up is not pulled down by a poll
         turns, at = d.get("turns") or [], bar.value()
-        same = (d.get("chat"), len(turns), bool(d.get("thinking")))
-        stay = same == self._seen and (self._hold or at < bar.maximum() - 40)
+        same = (d.get("chat"), len(turns), bool(d.get("thinking")), self.guide is not None)
+        stay = same == self._seen and (self._hold or self.guide is not None or at < bar.maximum() - 40)
         self._seen, self._hold = same, False
         page = QWidget()
         page.setMaximumWidth(MAX_W)
         col = QVBoxLayout(page)
         col.setContentsMargins(4, 4, 4, 4)
         col.setSpacing(14)
+        (self._conversation if self.guide is None else self._guide)(col)
+        col.addStretch(1)
+        body = QWidget()
+        outer = self._centred(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        body.setLayout(outer)
+        self.scroll.setWidget(body)
+        go = (lambda: bar.setValue(at)) if stay else (lambda: bar.setValue(0)) if self.guide is not None else self._to_end
+        go()
+        QTimer.singleShot(0, go)                     # its height is known only once laid out
+        thinking = bool(d.get("thinking"))
+        self.send_button.setText("■" if thinking else "↑")
+        self.send_button.setToolTip("Stop" if thinking else "Send")
+        self.send_button.setAccessibleName("Stop" if thinking else "Send")
+        for a in self.of_chat:
+            a.setEnabled(bool(turns) and not thinking)
+        if self.editing is None:
+            self.note.setText("" if thinking or d.get("using") else "The model is away.")
+        if thinking and not self.timer.isActive():
+            self.timer.start()
+        elif not thinking:
+            self.timer.stop()
+
+    def _conversation(self, col) -> None:
+        d, turns = self.data, self.data.get("turns") or []
         if d.get("summary"):
             folded = self._small("Earlier turns are folded into notes, to keep the model fast:\n" + str(d["summary"]))
             folded.setObjectName("pg_chat_summary")
@@ -552,28 +837,8 @@ class Chat(BlockView):
         if not turns:
             self._hello(col)
         self._ask_next(col)
+        self._go_back(col)
         self._also_waiting(col)
-        col.addStretch(1)
-        body = QWidget()
-        outer = self._centred(page)
-        outer.setContentsMargins(0, 0, 0, 0)
-        body.setLayout(outer)
-        self.scroll.setWidget(body)
-        go = (lambda: bar.setValue(at)) if stay else self._to_end
-        go()
-        QTimer.singleShot(0, go)                     # its height is known only once laid out
-        thinking = bool(d.get("thinking"))
-        self.send_button.setText("■" if thinking else "↑")
-        self.send_button.setToolTip("Stop" if thinking else "Send")
-        self.send_button.setAccessibleName("Stop" if thinking else "Send")
-        for a in self.of_chat:
-            a.setEnabled(bool(turns) and not thinking)
-        if self.editing is None:
-            self.note.setText("" if thinking or d.get("using") else "The model is away.")
-        if thinking and not self.timer.isActive():
-            self.timer.start()
-        elif not thinking:
-            self.timer.stop()
 
     def _to_end(self) -> None:
         bar = self.scroll.verticalScrollBar()
@@ -625,8 +890,18 @@ class Chat(BlockView):
         w = QFrame()
         w.setObjectName("pg_chat_turn_" + str(t.get("role")))
         col = QVBoxLayout(w)
-        col.setContentsMargins(*((16, 10, 16, 10) if mine else (2, 0, 2, 0)))
+        col.setContentsMargins(*((16, 10, 16, 10) if mine else (0, 0, 0, 0)))
         col.setSpacing(8)
+        outer = col
+        if not mine:                                 # the answer in its own box; the steps and buttons are not part of it
+            box = QFrame()
+            box.setObjectName("pg_chat_answer")
+            col = QVBoxLayout(box)
+            boxed = str(((self.data.get("settings") or {}).get("looks") or {}).get("answer", {}).get("shape") or "box")
+            col.setContentsMargins(*{"box": (16, 12, 16, 12), "line": (14, 2, 4, 2)}.get(boxed, (2, 0, 2, 0)))
+            col.setSpacing(8)
+            box.setVisible(bool(t.get("text")))
+            outer.addWidget(box)
         if t.get("picked"):
             with_ = plain("With " + str(t["picked"]))
             with_.setObjectName("pg_chat_picked")
@@ -646,7 +921,7 @@ class Chat(BlockView):
             w.setFixedWidth(min(BUBBLE_W, wide + 40))
             return w
         if t.get("status") in ("thinking", "waiting"):
-            self._working(col, t)
+            self._working(outer, t)
             return w
         for command in t.get("proposals") or []:
             b = QPushButton(f"Do it: {str(command)[:80]}")
@@ -655,50 +930,150 @@ class Chat(BlockView):
             col.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
         if t.get("cards"):
             self._days(col, t)
-        self._under(col, t, last)
+        self._under(outer, t, last)
         return w
 
     # ------------------------------------------------------------ while it works, and how it did
     def _steps(self, col, steps: list[dict], all_of_it: bool) -> None:
-        """Steps in order: a tick, the running one in the accent with its
-        seconds, and with `all_of_it` what each one did and found."""
+        """Steps in order, a small box each: a tick, the running one stronger with
+        its seconds, and with `all_of_it` what each one did and found."""
+        pile = QVBoxLayout()
+        pile.setSpacing(5)
         for s in steps:
-            running = s.get("state") != "done"
-            line = QHBoxLayout()
-            line.setSpacing(9)
-            waits = s.get("state") == "waiting"
-            mark = _Ring(self.colours["said"], self.colours["line"]) if running and not waits else plain("◷" if waits else "✓", wrap=False)
-            mark.setFixedWidth(16)
-            if not isinstance(mark, _Ring):
-                mark.setStyleSheet(f"color: {self.colours['said']}; font-size: {16 if waits else 13}px;")
-            said = plain(str(s.get("say")))
-            said.setObjectName("pg_chat_step")
-            said.setStyleSheet(f"font-size: 14px; color: {self.colours['text'] if running else self.ctx.muted};")
-            line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
-            line.addWidget(said, 1)
-            secs = float(s.get("secs") or 0)
-            if running or secs >= 0.5:
-                line.addWidget(self._small(f"{secs:.0f} s" if running or secs >= 10 else f"{secs:.1f} s"), 0, Qt.AlignmentFlag.AlignTop)
-            if running:
-                stop = QPushButton("Cancel")
-                stop.setObjectName("pg_chat_cancel")
-                stop.setCursor(Qt.CursorShape.PointingHandCursor)
-                stop.clicked.connect(lambda _=False: self.stop())
-                line.addWidget(stop, 0, Qt.AlignmentFlag.AlignTop)
-            col.addLayout(line)
-            more = [str(x) for x in s.get("more") or []]
-            if more and (all_of_it or running):
-                lab = self._small("\n".join(more if all_of_it else more[-1:]))
-                lab.setObjectName("pg_chat_step_more")
-                lab.setContentsMargins(23, 0, 0, 2)
-                col.addWidget(lab)
-            if s.get("note"):
-                lab = self._small(str(s["note"]))
-                lab.setObjectName("pg_chat_stuck" if s.get("stuck") else "pg_chat_step_note")
-                if s.get("stuck"):
-                    lab.setStyleSheet("")
-                lab.setContentsMargins(23, 0, 0, 2)
-                col.addWidget(lab)
+            row = QHBoxLayout()                      # its widest is its own, not everything's around it
+            row.addWidget(self._step(s, all_of_it), 100)
+            row.addStretch(1)
+            pile.addLayout(row)
+        col.addLayout(pile)
+
+    def _step(self, s: dict, all_of_it: bool) -> QFrame:
+        running, waits = s.get("state") != "done", s.get("state") == "waiting"
+        box = QFrame()
+        box.setObjectName("pg_chat_step_box")
+        box.setProperty("now", running)
+        box.setMaximumWidth(STEP_W)
+        col = QVBoxLayout(box)
+        col.setContentsMargins(10, 5, 10, 5)
+        col.setSpacing(2)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        mark = _Ring(self.colours["said"], self.colours["line"]) if running and not waits else plain("◷" if waits else "✓", wrap=False)
+        mark.setFixedWidth(16)
+        if not isinstance(mark, _Ring):
+            mark.setObjectName("pg_chat_mark")
+            mark.setStyleSheet(f"font-size: {16 if waits else 13}px;")
+        said = plain(str(s.get("say")))
+        said.setObjectName("pg_chat_step")
+        said.setStyleSheet(f"font-size: 13px; color: {self.colours['text']};" + (" font-weight: 600;" if running else ""))
+        line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+        line.addWidget(said, 1)
+        secs = float(s.get("secs") or 0)
+        if running or secs >= 0.5:
+            line.addWidget(self._small(f"{secs:.0f} s" if running or secs >= 10 else f"{secs:.1f} s"), 0, Qt.AlignmentFlag.AlignTop)
+        if running:
+            stop = QPushButton("Cancel")
+            stop.setObjectName("pg_chat_cancel")
+            stop.setCursor(Qt.CursorShape.PointingHandCursor)
+            stop.clicked.connect(lambda _=False: self.stop())
+            line.addWidget(stop, 0, Qt.AlignmentFlag.AlignTop)
+        col.addLayout(line)
+        more = [str(x) for x in s.get("more") or []]
+        if more and (all_of_it or running):
+            lab = self._small("\n".join(more if all_of_it else more[-1:]))
+            lab.setObjectName("pg_chat_step_more")
+            lab.setContentsMargins(24, 0, 0, 1)
+            col.addWidget(lab)
+        if s.get("note"):
+            lab = self._small(str(s["note"]))
+            lab.setObjectName("pg_chat_stuck" if s.get("stuck") else "pg_chat_step_note")
+            if s.get("stuck"):
+                lab.setStyleSheet("")
+            lab.setContentsMargins(24, 0, 0, 1)
+            col.addWidget(lab)
+        return box
+
+    # ------------------------------------------------------------ what Ask can do
+    def _guide(self, col) -> None:
+        """Every part of Ask, a card each, shown with the pieces it is made of."""
+        top = QHBoxLayout()
+        name = plain("What Ask can do", wrap=False)
+        name.setObjectName("pg_chat_hello")
+        top.addWidget(name)
+        top.addStretch(1)
+        shut = pill("Close", "pg_chat_guide_close", checkable=False)
+        shut.clicked.connect(lambda _=False: self.shut_guide())
+        top.addWidget(shut)
+        col.addLayout(top)
+        for g in self.guide or []:
+            col.addWidget(self._guide_card(g))
+
+    def _guide_card(self, g: dict) -> QFrame:
+        card = QFrame()
+        card.setObjectName("pg_chat_guide")
+        across = QHBoxLayout(card)
+        across.setContentsMargins(16, 14, 16, 14)
+        across.setSpacing(14)
+        tile = QLabel()
+        tile.setObjectName("pg_chat_guide_icon")
+        tile.setFixedSize(40, 40)
+        tile.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tile.setPixmap(icons.icon(str(g.get("icon")), self.colours["said"], 22).pixmap(QSize(22, 22)))
+        across.addWidget(tile, 0, Qt.AlignmentFlag.AlignTop)
+        col = QVBoxLayout()
+        col.setSpacing(8)
+        across.addLayout(col, 1)
+        for words, name in ((g.get("title"), "pg_chat_guide_title"), (g.get("text"), "pg_chat_guide_text")):
+            lab = plain(str(words))
+            lab.setObjectName(name)
+            col.addWidget(lab)
+        if g.get("question"):
+            row = QHBoxLayout()
+            row.addWidget(self._turn({"role": "user", "text": g["question"]}))
+            row.addStretch(1)
+            col.addLayout(row)
+        if g.get("steps"):
+            self._steps(col, g["steps"], True)
+        for day in (g.get("cards") or {}).get("groups") or []:
+            col.addWidget(_day_card(day))
+        if g.get("button"):
+            b = QPushButton(str(g["button"]))
+            b.setObjectName("pg_chat_confirm")
+            b.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)      # a picture of one: it does nothing
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            col.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        if g.get("items"):
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(16)
+            grid.setVerticalSpacing(1)
+            grid.setColumnStretch(1, 1)
+            for i, it in enumerate(g["items"]):
+                b = QPushButton(str(it.get("name")))
+                b.setObjectName("pg_chat_guide_item")
+                b.setEnabled(bool(it.get("type")))
+                if it.get("type"):
+                    b.setToolTip("Put it in the box")
+                    b.setCursor(Qt.CursorShape.PointingHandCursor)
+                    b.clicked.connect(lambda _=False, t=str(it["type"]): self.shut_guide(lambda: (self.box.setText(t), self.box.setFocus())))
+                about = plain(str(it.get("about")) + (" (switched off)" if it.get("off") else ""))
+                about.setObjectName("pg_chat_guide_about")
+                grid.addWidget(b, i, 0)
+                grid.addWidget(about, i, 1)
+            col.addLayout(grid)
+        if g.get("pills") or g.get("tries"):
+            row = _Flow(spacing=8)
+            for x in g.get("pills") or []:
+                b = pill(str(x), "pg_chat_guide_pill", checkable=False)
+                b.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                row.addWidget(b)
+            for x in g.get("tries") or []:
+                b = QPushButton(str(x))
+                b.setObjectName("pg_chat_next")
+                b.setToolTip("Ask it")
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.clicked.connect(lambda _=False, x=str(x): self.shut_guide(lambda: self.send(x)))
+                row.addWidget(b)
+            col.addLayout(row)
+        return card
 
     def _fold(self, key, kept: set, name: str, shut: str, opened: str) -> QPushButton:
         """A press opens or shuts something and it is remembered over a redraw."""
@@ -736,39 +1111,7 @@ class Chat(BlockView):
         if key not in self.shown_rows:
             return
         for g in c.get("groups") or []:
-            card = QFrame()
-            card.setObjectName("pg_chat_day")
-            grid = QVBoxLayout(card)
-            grid.setContentsMargins(14, 10, 14, 10)
-            grid.setSpacing(5)
-            head = _Flow(spacing=8)
-            name = plain(str(g.get("title")), wrap=False)
-            name.setObjectName("pg_chat_day_name")
-            head.addWidget(name)
-            for tag in g.get("tags") or []:
-                lab = plain(str(tag), wrap=False)
-                lab.setObjectName("pg_chat_tag")
-                head.addWidget(lab)
-            grid.addLayout(head)
-            for r in g.get("rows") or []:
-                line = QHBoxLayout()
-                line.setSpacing(12)
-                if r.get("at"):
-                    at = plain(str(r["at"]), wrap=False)
-                    at.setObjectName("pg_chat_row_at")
-                    at.setFixedWidth(42)
-                    line.addWidget(at, 0, Qt.AlignmentFlag.AlignTop)
-                title = plain(str(r.get("title")))
-                title.setObjectName("pg_chat_row")
-                # a Hebrew title starts beside its time like any other, not at the far edge
-                title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignTop)
-                line.addWidget(title, 1)
-                if r.get("to"):
-                    to = plain(f"to {r['to']}", wrap=False)
-                    to.setObjectName("pg_chat_row_to")
-                    line.addWidget(to, 0, Qt.AlignmentFlag.AlignTop)
-                grid.addLayout(line)
-            col.addWidget(card)
+            col.addWidget(_day_card(g))
         if c.get("left"):
             col.addWidget(self._small(f"and {c['left']} more"))
 
@@ -789,7 +1132,7 @@ class Chat(BlockView):
                                                               self.note.setText("Copied."))),
                 ("retry", "Ask again", "Write this answer again", lambda: self.query({"do": "retry"})),
                 ("fork", "Branch", "Go on from here in a new conversation", lambda: self.query({"do": "fork", "id": key}))):
-            if name == "retry" and not last or name == "fork" and t.get("status") != "done":
+            if name == "retry" and (not last or t.get("aside")) or name == "fork" and t.get("status") != "done":
                 continue
             b = QToolButton()
             b.setObjectName(f"pg_chat_{name}")
@@ -805,7 +1148,7 @@ class Chat(BlockView):
 
     def _ask_next(self, col) -> None:
         """Two or three things to ask after the last answer."""
-        if self.data.get("thinking") or not self.data.get("next"):
+        if self.data.get("thinking") or not self.data.get("next") or (self.data.get("turns") or [{}])[-1].get("aside"):
             return
         row = _Flow(spacing=8)
         for q in self.data["next"]:
@@ -814,6 +1157,24 @@ class Chat(BlockView):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, q=str(q): self.send(q))
             row.addWidget(b)
+        col.addLayout(row)
+
+    def _go_back(self, col) -> None:
+        """A branch nothing has been said in yet can be taken back."""
+        if not self.data.get("before"):
+            return
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        said = self._small(f"This is a branch of \u201c{str(self.data['before'])[:60]}\u201d.")
+        said.setWordWrap(False)
+        row.addWidget(said)
+        b = QPushButton("↩  Go back")
+        b.setObjectName("pg_chat_back")
+        b.setToolTip("Drop this branch and go back. Possible until you send something here.")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(lambda _=False: self.query({"do": "back"}))
+        row.addWidget(b)
+        row.addStretch(1)
         col.addLayout(row)
 
     def _also_waiting(self, col) -> None:
@@ -846,7 +1207,7 @@ class Chat(BlockView):
         form.setContentsMargins(18, 14, 18, 14)
         form.setVerticalSpacing(9)
         s, opts = self.data.get("settings") or {}, self.data.get("options") or {}
-        for key, label in (("length", "Answers"), ("persona", "Talks as"), ("model", "Model")):
+        for key, label in (("length", "Answer length"), ("persona", "Talks as"), ("model", "Model")):
             box = QComboBox()
             box.setObjectName(f"pg_chat_{key}")
             for v in opts.get(key + "s") or []:
@@ -872,3 +1233,16 @@ class Chat(BlockView):
             box.toggled.connect(lambda on, n=name: self.query({"do": "settings", "tabs": {n: on}}))
             may_read.addWidget(box, i // 3, i % 3)
         form.addRow("It may read", may_read)
+        looks = opts.get("looks") or {}
+        for part in looks.get("parts") or []:        # what each looks like: its shape, then its colour
+            name, row = str(part.get("name")), QHBoxLayout()
+            row.setSpacing(8)
+            for key, rows in (("shape", part.get("shapes")), ("colour", looks.get("colours"))):
+                box = QComboBox()
+                box.setObjectName(f"pg_chat_look_{name}_{key}")
+                for x in rows or []:
+                    box.addItem(str(x.get("label")), x.get("name"))
+                box.setCurrentIndex(max(0, box.findData(((s.get("looks") or {}).get(name) or {}).get(key))))
+                box.activated.connect(lambda i, n=name, k=key, b=box: self.query({"do": "settings", "looks": {n: {k: b.itemData(i)}}}))
+                row.addWidget(box, 1)
+            form.addRow(str(part.get("label")), row)

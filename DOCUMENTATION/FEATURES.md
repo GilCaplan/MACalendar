@@ -1689,6 +1689,11 @@ Hebrew dates by Foundation's Hebrew calendar). **The Mac** plays them too
 (`mac/MagicWords`, a helper built from the same Swift; `assistant/magic_words.py`
 talks to it; Settings ▸ Easter egg opens its settings window). The decisions
 are one file both use (`EggRules`).
+**The PC** (2026-12-21) has no Swift, so it plays the phone's own drawings as twelve
+frames a figure (`assistant/magic/sprites`, drawn by `Tools/egg_sprites.swift`) over
+the calendar's window (`calendar_ui/magic_player.py`), from the phone's word list
+(`assistant/magic/words.json`, made by `scripts/gen_magic_words.py`). Its one setting
+is on or off. `test_magic_here.py` holds both to the phone.
 **A magic word the phone mis-heard still plays** (2026-10-01, Gil: "i said
 val but it didnt show the graphic, it should always look for words even if it
 doesnt make an event or task"): the Mac's transcript, corrected by the
@@ -1742,7 +1747,17 @@ Copy, Ask again and Branch under it; two or three questions to ask next. While i
 works, its last three steps, or all of them with what each found, how long each
 took, and a line when it is slower than usual or looks stuck; Cancel beside.
 A question can be asked again in other words: that starts a new conversation and
-keeps the old one. Conversations are renamed, copied and deleted from one menu.
+keeps the old one. A branch nothing was said in can be taken back (Go back).
+Conversations are renamed, copied and deleted from one menu.
+**Each part has its own shape and colour**: the question a bubble, the answer a
+rounded box, every step a small square box. All three can be changed in Ask's
+settings (`looks.py`). A row carries what the event says beside its title: how
+long, where, who, its category, how it repeats, its notes.
+**Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
+as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
+no model; `/help` is shown and never reaches the model.
+**What Ask can do** (the menu, `guide.py`) explains each part with the piece itself.
+**Magic words** play here too; one on its own is played, not asked.
 **Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`
 what it may read, `question.py` the days and names a question says, `cards.py` the
 list under an answer, `progress.py` its steps, `personas.py` who it talks as,
@@ -1755,7 +1770,7 @@ to keep:
   command you confirm, sent to the engine as if typed. An answer that says it
   offered a change without doing so is sent back once, then corrected on screen.
 - **You can pick the data instead** (Data, in the box at the bottom): days, tabs,
-  tags and words. Look shows what that finds. The question then carries those rows
+  tags and words. What that finds is listed under it and follows every change. The question then carries those rows
   and the model gets no tools, so all it does is answer.
 - **It is shown the data.** Every question carries the coming eight days (events
   and free gaps) and the open to-dos, read by code, and beside the question the

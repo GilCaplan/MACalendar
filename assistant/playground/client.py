@@ -498,8 +498,13 @@ def request_for(tab: str, action: str, values: dict | None = None,
                        ("traits", 300), ("model", 80), ("kind", 10), ("id", 20), ("title", 80)):
             if k in values and values[k] is not None:
                 body[k] = str(values[k])[:cap]
+        if values.get("runs") is True:                     # it passes a slash command to the engine (ask/commands.py)
+            body["runs"] = True
         if isinstance(values.get("tabs"), dict):
             body["tabs"] = {str(k)[:20]: bool(v) for k, v in list(values["tabs"].items())[:20]}
+        if isinstance(values.get("looks"), dict):          # {part: {shape, colour}} (ask/looks.py)
+            body["looks"] = {str(k)[:10]: {str(a)[:10]: str(b)[:10] for a, b in list(v.items())[:4]}
+                             for k, v in list(values["looks"].items())[:5] if isinstance(v, dict)}
         if isinstance(values.get("pick"), dict):           # the days, tabs, tags and words picked for a question
             p = values["pick"]
             body["pick"] = {**{k: str(p.get(k) or "")[:80] for k in ("from", "to", "words")},

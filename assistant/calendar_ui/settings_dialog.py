@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 
 from PyQt6.QtCore import QDate, QSettings, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPixmap
@@ -1535,11 +1536,9 @@ def open_settings(self) -> None:
     # the door to it.
     egg = section("Easter egg")
     egg.addWidget(hint("Say a magic word — “dragon”, “dog”, “fireworks”, “sukkah” — and its "
-                       "picture plays across this Mac's screen. A command that names one still "
+                       "picture plays across the screen, wherever you say or type it. A command that names one still "
                        "runs; a magic word on its own isn't sent."))
     _egg_row = QHBoxLayout()
-    _egg_open = QPushButton("Magic words settings…")
-    _egg_open.setObjectName("magic_words_settings")
     _egg_demo = QPushButton("Play a demo")
     _egg_demo.setObjectName("magic_words_demo")
 
@@ -1550,7 +1549,16 @@ def open_settings(self) -> None:
             fn(magic_words)
         return run
 
-    _egg_open.clicked.connect(lambda: _egg(lambda m: m.open_settings())())
+    if sys.platform == "darwin":
+        _egg_open = QPushButton("Magic words settings…")
+        _egg_open.setObjectName("magic_words_settings")
+        _egg_open.clicked.connect(lambda: _egg(lambda m: m.open_settings())())
+    else:                                            # their pictures and motions are set on the phone and the Mac
+        from assistant import magic_words as _magic
+        _egg_open = QCheckBox("Play them on this computer")
+        _egg_open.setObjectName("magic_words_on")
+        _egg_open.setChecked(_magic.on_here())
+        _egg_open.toggled.connect(_magic.switch_here)
     _egg_demo.clicked.connect(lambda: _egg(lambda m: m.demo())())
     _egg_row.addWidget(_egg_open)
     _egg_row.addWidget(_egg_demo)

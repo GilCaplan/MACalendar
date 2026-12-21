@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QLabel, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QLabel, QPushButton  # noqa: E402
 
 from assistant.calendar_ui.playground import blocks  # noqa: E402
 
@@ -33,7 +33,8 @@ def made():
     def ask(action, values=None, rid=None, **kw):
         asked.append((action, values, rid))
         return answers.pop(0) if answers else _data()
-    w = blocks.make({"type": "chat", "id": "chat"}, _data(), blocks.Ctx(tab={}, act=lambda *a: True, ask=ask))
+    w = blocks.make({"type": "chat", "id": "chat"}, _data(), blocks.Ctx(tab={}, act=lambda *a: True, ask=ask,
+                                                                     ask_later=lambda a, v, r, done: done(ask(a, v, r))))
     w.show()
     yield w, asked, answers
     w.timer.stop()
@@ -69,7 +70,7 @@ def test_a_question_is_sent_and_polled_until_the_answer_is_there(made):
                 _data([{"id": 2, "role": "assistant", "text": "<b>Yes</b>", "status": "done", "trace": TRACE, "secs": 4}])]
     QTest.keyClicks(w.box, "free friday?")
     QTest.mouseClick(w.send_button, Qt.MouseButton.LeftButton)
-    assert asked[0] == ("chat.query", {"chat": "a" * 12, "do": "send", "text": "free friday?"}, "chat")
+    assert asked[0] == ("chat.query", {"chat": "a" * 12, "do": "send", "text": "free friday?", "runs": True}, "chat")
     assert w.send_button.accessibleName() == "Stop"
     for _ in range(100):
         if w.send_button.accessibleName() == "Send":
@@ -156,7 +157,7 @@ def test_a_question_is_edited_an_answer_written_again_and_a_talk_branched(made):
     QTest.keyClick(w.box, Qt.Key.Key_Up)                 # the last question, back in the box
     QTest.keyClicks(w.box, " or saturday?")
     QTest.keyClick(w.box, Qt.Key.Key_Return)
-    assert asked[-1][1] == {"chat": "a" * 12, "do": "edit", "id": 1, "text": "free friday? or saturday?"}
+    assert asked[-1][1] == {"chat": "a" * 12, "do": "edit", "id": 1, "text": "free friday? or saturday?", "runs": True}
 
 
 def test_what_else_waits_is_said_once_and_can_be_cancelled(made):
@@ -222,9 +223,13 @@ def test_a_question_carries_the_data_picked_and_look_shows_it_first(made):
     w.pick.tabs["timer"].click()
     w.pick.tags["garden"].click()
     QTest.keyClicks(w.pick.words, "gym")
-    answers.append({**_data(), "look": {"found": {"calendar": 2}, "text": "Events (2):\n- Monday gym\n- Tuesday gym"}})
-    QTest.mouseClick(w.pick.findChild(QPushButton, "pg_chat_pick_look"), Qt.MouseButton.LeftButton)
-    assert "Found 2 events" in w.pick.found.text() and "Monday gym" in w.pick.found.text()
+    looks = len(asked)
+    answers.append({**_data(), "look": {"found": {"calendar": 2}, "cards": {**CARDS, "span": "3 to 9 Mar"}}})
+    QTest.qWait(320)                                     # nothing to press: it follows the pick, once for all of it
+    assert len(asked) == looks + 1 and w.pick.head.text() == "2 events, 3 to 9 Mar  \u25b4"
+    assert [x.text() for x in w.pick.list.findChildren(QLabel, "pg_chat_row")][0] == "Pottery"
+    QTest.mouseClick(w.pick.head, Qt.MouseButton.LeftButton)
+    assert not w.pick.list.isVisible() and w.pick.head.isVisible()
     QTest.keyClicks(w.box, "how often?")
     QTest.mouseClick(w.send_button, Qt.MouseButton.LeftButton)
     look, sent = asked[-2][1], asked[-1][1]
@@ -265,3 +270,112 @@ def test_the_box_is_at_the_bottom_of_the_tab_however_little_was_said():
     p.close()
     p.deleteLater()
     app.processEvents()
+
+
+COMMANDS = [{"name": "action", "takes": "what to do", "about": "Do something"}, {"name": "todos", "takes": "", "about": "Your open to-dos"},
+            {"name": "today", "takes": "", "about": "What's on today"}]
+
+
+def test_a_slash_offers_the_commands_and_an_action_goes_to_the_engine(made):
+    w, asked, answers = made
+    w.data = {**_data(), "options": {**OPTIONS, "commands": COMMANDS}}
+    w.draw()
+    QTest.keyClicks(w.box, "/")
+    assert w.slash.isVisible() and len(w.slash.widget().findChildren(QPushButton)) == 3
+    QTest.keyClicks(w.box, "a")
+    assert [b.accessibleName() for b in w.slash.widget().findChildren(QPushButton)] == ["/action"]
+    QTest.keyClick(w.box, Qt.Key.Key_Tab)
+    assert w.box.text() == "/action " and not w.slash.isVisible()
+    QTest.keyClicks(w.box, "book the dentist friday at 10")
+    answers += [{**_data(thinking=True), "run": {"command": "book the dentist friday at 10", "id": 7}},
+                {"message": "", "committed": [{"id": 1}]}, _data()]
+    QTest.keyClick(w.box, Qt.Key.Key_Return)
+    assert [a[0] for a in asked[-3:]] == ["chat.query", "chat.confirm", "chat.query"]
+    assert asked[-2][1] == {"command": "book the dentist friday at 10"}
+    assert asked[-1][1] == {"chat": "a" * 12, "do": "ran", "id": 7, "text": "Done."}
+
+
+def test_what_the_engine_did_is_never_said_better_than_it_was(made):
+    w, _, _ = made
+    assert w.engine_said({"message": "Deleted it."}) == "Deleted it."
+    assert w.engine_said({"message": "", "committed": []}).startswith("Nothing was changed")
+
+
+def test_an_unused_branch_can_be_taken_back(made):
+    w, asked, _ = made
+    w.data = {**_data([{"id": 1, "role": "user", "text": "hi"}, {"id": 2, "role": "assistant", "text": "Yes.", "status": "done"}]), "before": "Week"}
+    w.draw()
+    _press(w, "pg_chat_back")
+    assert asked[-1][1]["do"] == "back"
+    w.data = _data()
+    w.draw()
+    assert w.scroll.widget().findChildren(QPushButton, "pg_chat_back") == []
+
+
+def test_the_answer_and_every_step_have_a_box_of_their_own(made):
+    w, _, _ = made
+    w.data = _data([{"id": 1, "role": "user", "text": "hi"},
+                    {"id": 2, "role": "assistant", "text": "Yes.", "status": "done", "trace": TRACE, "cards": CARDS}])
+    w.draw()
+    answer = w.scroll.widget().findChildren(QFrame, "pg_chat_answer")
+    assert len(answer) == 1 and answer[0].isVisible()
+    _press(w, "pg_chat_how")
+    boxes = w.scroll.widget().findChildren(QFrame, "pg_chat_step_box")
+    assert len(boxes) == len(TRACE) and all(b.width() <= 560 for b in boxes)
+    inside = w.scroll.widget().findChildren(QFrame, "pg_chat_answer")[0]
+    assert not inside.findChildren(QFrame, "pg_chat_step_box")               # the steps are not part of the answer
+
+
+def test_a_look_picked_in_settings_is_sent_and_drawn_at_once(made):
+    from assistant.features.ask import looks
+    w, asked, answers = made
+    base = {**_data(), "options": {**OPTIONS, "looks": looks.options()}}
+    base["settings"] = {**base["settings"], "looks": looks.DEFAULTS}
+    w.data = base
+    w.draw()
+    violet = looks.COLOURS["violet"][1 if not w.ctx.dark else 2]
+    before = w.styleSheet()
+    new = {**looks.DEFAULTS, "steps": {"shape": "line", "colour": "violet"}}
+    answers.append({**base, "settings": {**base["settings"], "looks": new}})
+    box = w.settings.findChild(QComboBox, "pg_chat_look_steps_colour")
+    box.activated.emit(box.findData("violet"))
+    assert asked[-1][1]["looks"] == {"steps": {"colour": "violet"}}
+    assert w.styleSheet() != before and f"border-left: 3px solid {violet}" in w.styleSheet()
+
+
+def test_the_details_of_an_event_are_under_it(made):
+    w, _, _ = made
+    card = {**CARDS, "groups": [{"title": "Fri 7 Mar", "tags": [], "rows": [
+        {"at": "10:00", "to": "11:00", "title": "Pottery", "more": ["1 h", "Studio 4", "Bring the apron and the two bowls from the last time we met"]}]}]}
+    w.data = _data([{"id": 2, "role": "assistant", "text": "Yes.", "status": "done", "trace": TRACE, "cards": card}])
+    w.draw()
+    _press(w, "pg_chat_show")
+    assert _said(w, "pg_chat_row_more") == ["1 h \u00b7 Studio 4", "Bring the apron and the two bowls from the last time we met"]
+
+
+def test_the_guide_opens_from_the_menu_and_a_command_in_it_goes_to_the_box(made):
+    from assistant.features.ask import guide
+    w, asked, answers = made
+    parts = guide.parts({"calendar": True})
+    answers.append({**_data(), "guide": parts})
+    next(a for a in w.more.menu().actions() if a.text() == "What Ask can do").trigger()
+    assert asked[-1][1]["do"] == "guide"
+    assert _said(w, "pg_chat_guide_title") == [p["title"] for p in parts]
+    assert w.scroll.verticalScrollBar().value() == 0
+    action = next(b for b in w.scroll.widget().findChildren(QPushButton, "pg_chat_guide_item") if b.text() == "/action")
+    QTest.mouseClick(action, Qt.MouseButton.LeftButton)
+    QTest.qWait(5)
+    assert w.guide is None and w.box.text() == "/action "
+
+
+def test_a_magic_word_plays_here_as_anywhere_and_is_asked_only_with_more_to_it(made, monkeypatch):
+    from assistant import magic_words
+    w, asked, _ = made
+    heard = []
+    monkeypatch.setattr(magic_words, "heard", lambda text, bare: heard.append((text, bare)) or (bare and text == "dragon!"))
+    QTest.keyClicks(w.box, "dragon!")
+    QTest.keyClick(w.box, Qt.Key.Key_Return)
+    assert asked == [] and w.box.text() == "" and "only played" in w.note.text()
+    QTest.keyClicks(w.box, "when is the dog walk?")
+    QTest.keyClick(w.box, Qt.Key.Key_Return)
+    assert asked[-1][1]["text"] == "when is the dog walk?" and heard[-1] == ("when is the dog walk?", False)

@@ -427,11 +427,17 @@ enum PlayAction {
         case "plan.save" where !r.isEmpty: return ("PUT", "/plans/\(r)", values)
         case "chat.query" where !r.isEmpty:                                 // Ask's chat block (the Mac's client.py)
             var body: [String: Any] = ["do": String((values["do"] as? String ?? "open").prefix(10))]
-            for (k, cap) in [("chat", 12), ("text", 2000), ("length", 10), ("persona", 10), ("traits", 300), ("model", 80)] {
+            for (k, cap) in [("chat", 12), ("text", 2000), ("length", 10), ("persona", 10), ("traits", 300), ("model", 80),
+                             ("kind", 10), ("id", 20), ("title", 80)] {
                 if let v = values[k] as? String { body[k] = String(v.prefix(cap)) }
+                if let v = values[k] as? Int { body[k] = String(v) }       // which message: edit, branch, cancel
             }
+            if values["runs"] as? Bool == true { body["runs"] = true }     // it passes a slash command to the engine
             if let tabs = values["tabs"] as? [String: Bool] {
                 body["tabs"] = Dictionary(uniqueKeysWithValues: tabs.prefix(20).map { (String($0.key.prefix(20)), $0.value) })
+            }
+            if let looks = values["looks"] as? [String: [String: String]] {      // {part: {shape, colour}} (ask/looks.py)
+                body["looks"] = looks
             }
             if let p = values["pick"] as? [String: Any] {              // the days, tabs, tags and words picked for a question
                 var pick: [String: Any] = [:]

@@ -101,7 +101,8 @@ def _capped(rows: list[dict]) -> dict:
 
 
 # ---------------------------------------------------------------- the reads
-def _event_rows(db, start, end, query: str) -> list[dict]:
+def _event_rows(db, start, end, query: str, whole: bool = False) -> list[dict]:
+    """`whole`: with who is there and the notes, for a question about a few of them."""
     rows = []
     for e in db.get_events_between(start, end):
         hay = " ".join(str(e.get(k) or "") for k in ("title", "location", "description")).lower()
@@ -115,8 +116,20 @@ def _event_rows(db, start, end, query: str) -> list[dict]:
             row["repeats"] = e["recurrence"]
         if (e.get("source") or "local") != "local":
             row["calendar"] = e["source"]
+        if whole:
+            row.update({k: named(e[c]) for k, c in (("with", "attendees"), ("notes", "description")) if e.get(c)})
         rows.append(row)
     return rows
+
+
+#: rows few enough to be given with their notes
+FEW = 12
+
+
+def _told(db, start, end, query: str) -> list[dict]:
+    """The rows for the model, with their notes when there are few."""
+    rows = _event_rows(db, start, end, query, whole=True)
+    return rows if len(rows) <= FEW else [{k: v for k, v in r.items() if k not in ("with", "notes")} for r in rows]
 
 
 def _nights(db, start, end) -> list[dict]:
@@ -135,7 +148,7 @@ def events(db, args: dict, today) -> dict:
         # "when is the dentist?": a week on would answer "never" to most of these
         args = {**args, "from": year[0].isoformat(), "to": year[1].isoformat()}
     start, end = _span(args, today)
-    out = _capped(_event_rows(db, start, end, query))
+    out = _capped(_told(db, start, end, query))
     if query and not out["rows"]:
         # A small model narrows a search to one day and reads "none" as "never"
         near = _event_rows(db, *year, query)[:5]
@@ -312,6 +325,10 @@ def _long(h: float) -> str:
     return (f"{whole} h" + (f" {m} min" if m else "")) if whole else f"{m} min"
 
 
+def long_words(e: dict) -> str:
+    return _long(_hours(e))
+
+
 def _added(rows: list[dict]) -> list[dict]:
     """Hours by title, the most first."""
     out: dict[str, list] = {}
@@ -348,7 +365,7 @@ def find(db, args: dict, today) -> dict:
     if not query:
         raise ToolError("query is what to look for")
     year = _dt.timedelta(days=365)
-    ahead = _event_rows(db, today, today + year, query)
+    ahead = _told(db, today, today + year, query)
     behind = _event_rows(db, today - year, today - _dt.timedelta(days=1), query)
     ahead.sort(key=lambda r: (r["date"], r["start"]))
     over = [r for r in ahead if _over(r)]                   # earlier today is not "next"
@@ -455,7 +472,7 @@ def named_in(db, question: str, today) -> list[str]:
             if r["id"] in seen or not re.search(rf"\b{re.escape(w)}", r["title"].lower()):
                 continue
             seen.add(r["id"])
-            out.append(f"{r['title']}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['when']}"
+            out.append(f"{r['title']}{_where(r)}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['when']}"
                        + (f", {got['coming']} still to come, the last on {got['last_one_booked']}"
                           if r["when"] == "next" and got.get("last_one_booked") else "") + ")")
     return out[:8]
@@ -481,7 +498,11 @@ def _from_the_shift(gaps: list[dict], rows: list[dict]) -> list[dict]:
     return [{**gaps[0], "from": end, "minutes": gaps[0]["minutes"] + more}, *gaps[1:]]
 
 
-def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[str]:
+def _where(r: dict) -> str:
+    return f" (at {r['location'][:60]})" if r.get("location") else ""
+
+
+def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today, where: bool = False) -> list[str]:
     """A line a day: what is on, what is free, and before and after the day's hours."""
     out = []
     for i in range(n):
@@ -490,7 +511,7 @@ def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[
         all_todays = [r for r in rows if r["date"] == iso]
         todays = [r for r in all_todays if not r.get("since_before")]
         on_it = "; ".join(f"all day {r['title']}" if all_day(r) else f"{r['start']}-{r['end']} {r['title']}"
-                          + (" (already over)" if _over(r) else "") for r in todays[:12]) or "nothing"
+                          + (_where(r) if where else "") + (" (already over)" if _over(r) else "") for r in todays[:12]) or "nothing"
         if len(todays) > 12:
             on_it += f"; and {len(todays) - 12} more (ask events)"
         todays_gaps = _from_the_shift([g for g in gaps if g["date"] == iso], all_todays)
@@ -519,7 +540,7 @@ def asked_days(db, tabs: dict, question: str, today, seen: list) -> str:
     seen.append(f"The days you asked about, {days_said(*span)}: {len(rows)} event{'s' if len(rows) != 1 else ''}")
     lines = [f"The question is about {span[0]:%A} {span[0]}" + (f" to {span[1]:%A} {span[1]}" if n > 1 else "") + ". All there is then:"]
     if n <= 7:
-        lines += day_lines(rows + _nights(db, *span), _gaps(db, {"from": str(span[0]), "to": str(span[1])}, today)["rows"], span[0], n, today)
+        lines += day_lines(rows + _nights(db, *span), _gaps(db, {"from": str(span[0]), "to": str(span[1])}, today)["rows"], span[0], n, today, where=True)
     else:
         lines += [f"- {r['day']} {r['date']}: " + ("all day" if all_day(r) else f"{r['start']}-{r['end']}") + f" {r['title']}"
                   for r in rows[:MAX_ROWS]] or ["- nothing"]
@@ -714,10 +735,10 @@ def picked(db, p: dict) -> dict:
     Read when the question is answered, so a question that waited is answered
     from today's data."""
     start, end = _dt.date.fromisoformat(p["from"]), _dt.date.fromisoformat(p["to"])
-    lines, found = [], {}
+    lines, found, sections = [], {}, {}
 
     def add(tab: str, about: str, rows: list[str]) -> None:
-        found[tab] = len(rows)
+        found[tab], sections[tab] = len(rows), rows[:8]
         lines.append(f"{about} ({len(rows)}):")
         lines.extend(f"- {r}" for r in rows[:PICK_ROWS])
         if len(rows) > PICK_ROWS:
@@ -726,15 +747,19 @@ def picked(db, p: dict) -> dict:
             lines.append("- none")
     days = f"{p['from']} to {p['to']}"
     if "calendar" in p["tabs"]:
+        events = _event_rows(db, start, end, p["words"].lower())
         add("calendar", f"Events, {days}", [
             f"{r['day']} {r['date']} {r['start']}-{r['end']} {r['title']}"
             + (f", at {r['location']}" if r.get("location") else "") + (f", {r['repeats']}" if r.get("repeats") else "")
-            for r in _event_rows(db, start, end, p["words"].lower())])
+            for r in events])
+        sections["calendar"] = events
     if "tasks" in p["tabs"]:
+        todo = _picked_todos(db, p)
         add("tasks", f"To-dos due {days}, or with no date" + (f", tagged {' or '.join(p['tags'])}" if p["tags"] else ""), [
             f"{named(t['title'])} ({'done' if t.get('completed') else 'open'}, list {t.get('list')}"
             + (f", due {t['due_date']}" if t.get("due_date") else "") + (f", tags {', '.join(t['tags'])}" if t.get("tags") else "") + ")"
-            for t in _picked_todos(db, p)])
+            for t in todo])
+        sections["tasks"] = [{"id": t["id"], "title": named(t["title"]), "due": t.get("due_date") or "", "done": bool(t.get("completed"))} for t in todo]
     if "timer" in p["tabs"]:
         add("timer", f"Time tracked, {days}", [
             f"{r['timer']}: {r['minutes']} minutes" for r in timer_totals(db, {"from": p["from"], "to": p["to"]}, start)["rows"]
@@ -748,4 +773,4 @@ def picked(db, p: dict) -> dict:
             for c in db.get_courses() for a in db.get_assignments(c["id"])
             if p["from"] <= str(a.get("due_date") or "")[:10] <= p["to"]
             and p["words"].lower() in f"{a['title']} {c['name']}".lower()])
-    return {"text": "\n".join(lines), "found": found}
+    return {"text": "\n".join(lines), "found": found, "rows": sections}

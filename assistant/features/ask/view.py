@@ -14,9 +14,14 @@ block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
                                    conversation that has everything before it;
                                    the old one stays as it was
     fork      {chat, id}           go on from this answer in a new conversation
+    back      {chat}               a branch nobody has written in, taken back
     retry     {chat}               the last answer, written again
     rename    {chat, title}
-    settings  {length?, persona?, traits?, model?, tabs?}
+    ran       {chat, id, text}     what the engine said to a command (`run` in the
+                                   answer to `send`: the screen gives it to the
+                                   engine; `runs: true` says it can)
+    settings  {length?, persona?, traits?, model?, tabs?, looks?}
+    guide     {}                   what Ask can do, part by part
     remove    {kind, id}           one request nobody wants any more: a question
                                    ("ask"), waiting or being answered, or a
                                    command ("command") waiting for a card
@@ -26,10 +31,15 @@ with a button, and the button sends it to the engine like typed text.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import re
+import time as _time
 
 from assistant.features.ask import cards as _cards
 from assistant.features.ask import chat as _chat
+from assistant.features.ask import commands as _commands
+from assistant.features.ask import guide as _guide
+from assistant.features.ask import looks as _looks
 from assistant.features.ask import progress as _progress
 from assistant.features.ask import tools as _tools
 from assistant.features.ask.store import Store
@@ -69,13 +79,14 @@ def _steps(t: dict, past: list) -> list[dict]:
 def _turn(t: dict, past: list) -> dict:
     return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"],
             "steps": t["steps"], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"]),
-            "picked": pick_words(t["picked"]), "cards": t["cards"], "trace": _steps(t, past),
+            "aside": t["aside"], "picked": pick_words(t["picked"]), "cards": t["cards"], "trace": _steps(t, past),
             "secs": round(sum((s["end"] or s["at"]) - s["at"] for s in t["trace"]))}
 
 
 def _options(s: dict, have: list[str], db=None) -> dict:
     return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS),
             "said": {"auto": "The best one with room", **{n: about for n, (about, _how) in _chat.PERSONAS.items()}},
+            "commands": _commands.options(), "looks": _looks.options(),
             "models": ["auto", *[m for m in have if m]],
             "tabs": [{"name": k, "about": v, "on": bool(s["tabs"].get(k))} for k, v in _tools.TABS.items()],
             "tags": [t["name"] for t in db.get_tags()] if db is not None else []}
@@ -121,15 +132,73 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
     asked = next((t["text"] for t in reversed(turns) if t["role"] == "user"), "")
     return {"chats": chats, "chat": cid, "summary": (st.chat(cid) or {}).get("summary", "") if cid else "",
             "turns": [_turn(t, past) for t in turns], "thinking": busy,
+            "before": (came["title"] or "New conversation") if cid and (came := _before(st, cid)) else "",
             "next": _cards.follow_ups(turns[-1]["cards"], asked) if turns and turns[-1]["status"] == "done" else [],
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
-            "settings": {k: s[k] for k in ("model", "length", "persona", "traits")},
+            "settings": {k: s[k] for k in ("model", "length", "persona", "traits", "looks")},
             "using": _chat.choose_model(_config(), s["model"], have) if have else "",
             "options": _options(s, have, db)}
 
 
-def _revise(st: Store, db, do: str, cid: str, body: dict, call, background: bool) -> str:
-    """edit, fork, retry and rename. Returns the conversation to show."""
+def _command(st: Store, db, cid: str, text: str, runs: bool) -> dict:
+    """A slash command. Returns {"chat": the conversation to show} and, for one
+    that is the engine's, {"run": {"command", "id"}}: the screen that sent it
+    gives it to the engine and tells `ran` what it said."""
+    name, rest = _commands.read(text)
+    text = f"/{name} {rest}".strip()
+    if name in ("new", "rename") and not _commands.refused(name, rest):
+        if name == "rename":
+            st.rename(cid, rest)
+        return {"chat": cid if name == "rename" else st.new_chat()}
+    no = "" if name == "help" else _commands.refused(name, rest)
+    if name == "help" or no:
+        st.add_turn(cid, "user", text, aside=_commands.SHOWN)
+        st.add_turn(cid, "assistant", no or _commands.help_text(), aside=_commands.SHOWN)
+        return {"chat": cid}
+    command = _commands.for_engine(name, rest)
+    if command and not runs:                         # an app from before commands would never pass it on
+        st.add_turn(cid, "user", text, aside=_commands.SHOWN)
+        st.add_turn(cid, "assistant", "Update MACalendar on this device to use this command. Nothing was changed.", aside=_commands.SHOWN)
+        return {"chat": cid}
+    if command:
+        st.add_turn(cid, "user", text, aside=_commands.ACTED)
+        tid = st.add_turn(cid, "assistant", "", status="thinking", aside=_commands.ACTED)
+        _progress.Progress(st, tid).step("Passing it to the calendar", "act", f"\u201c{command}\u201d")
+        return {"chat": cid, "run": {"command": command, "id": tid}}
+    said, card = _commands.look(db, _chat.settings(st)["tabs"], name, rest, _dt.date.today())
+    st.add_turn(cid, "user", text)
+    st.update_turn(st.add_turn(cid, "assistant", said), cards=card)
+    return {"chat": cid}
+
+
+def _ran(st: Store, cid: str, body: dict) -> None:
+    """What the engine said to a command, from the screen that gave it one."""
+    turn = next((t for t in st.turns(cid) if str(t["id"]) == str(body.get("id"))), None)
+    if turn is None or turn["aside"] != _commands.ACTED or turn["status"] != "thinking":
+        raise ValueError("no such command")
+    now = _time.time()
+    st.update_turn(turn["id"], text=" ".join(str(body.get("text") or "").split())[:1000] or "Nothing was changed. Try saying it another way.",
+                   status="done", trace=[{**s, "end": s["end"] or now} for s in turn["trace"]])
+
+
+def _before(st: Store, cid: str) -> dict | None:
+    """The conversation an unused branch came from, while that is still there."""
+    return st.chat(str((st.chat(cid) or {}).get("came_from") or "-"))
+
+
+def _put(st: Store, db, cid: str, text, picked, call, background: bool, runs: bool = False) -> dict:
+    """Words from the box: a slash command, or a question for the model."""
+    text = _chat.checked_question(text)
+    if _commands.read(text):
+        if st.thinking(cid):
+            raise ValueError("the last answer is still being written")
+        return _command(st, db, cid, text, runs)
+    _chat.start(st, db, cid, text, _config(), picked=picked, call=call, background=background)
+    return {"chat": cid}
+
+
+def _revise(st: Store, db, do: str, cid: str, body: dict, call, background: bool) -> dict:
+    """edit, fork, retry and rename. Returns what `_command` does."""
     chat = st.chat(cid) if cid else None
     if not chat:
         raise ValueError("no such conversation")
@@ -138,7 +207,7 @@ def _revise(st: Store, db, do: str, cid: str, body: dict, call, background: bool
         if not title:
             raise ValueError("a name cannot be empty")
         st.rename(cid, title)
-        return cid
+        return {"chat": cid}
     turns = st.turns(cid)
     if do == "retry":
         if st.thinking(cid):
@@ -146,11 +215,12 @@ def _revise(st: Store, db, do: str, cid: str, body: dict, call, background: bool
         asked = next((t for t in reversed(turns) if t["role"] == "user"), None)
         if asked is None:
             raise ValueError("there is nothing to ask again")
+        if asked["aside"] == _commands.ACTED:
+            raise ValueError("that was a command, and it may have been done. Type it again to do it twice")
         for t in turns:
             if t["id"] >= asked["id"]:
                 st.drop_turn(t["id"])
-        _chat.start(st, db, cid, asked["text"], _config(), picked=asked["picked"], call=call, background=background)
-        return cid
+        return _put(st, db, cid, asked["text"], asked["picked"], call, background)
     turn = next((t for t in turns if str(t["id"]) == str(body.get("id"))), None)
     if turn is None or turn["role"] != ("user" if do == "edit" else "assistant"):
         raise ValueError("no such message")
@@ -158,11 +228,10 @@ def _revise(st: Store, db, do: str, cid: str, body: dict, call, background: bool
     base = re.sub(r" \(\d+\)$", "", chat["title"]) or "Conversation"
     title = next(f"{base[:70]} ({n})" for n in range(2, 1000) if f"{base[:70]} ({n})" not in names)
     if do == "fork":
-        return st.fork(cid, turn["id"] + 1, title)
+        return {"chat": st.fork(cid, turn["id"] + 1, title)}
     text = _chat.checked_question(body.get("text"))
     new = st.fork(cid, turn["id"], title)
-    _chat.start(st, db, new, text, _config(), picked=turn["picked"], call=call, background=background)
-    return new
+    return _put(st, db, new, text, turn["picked"], call, background, body.get("runs") is True)
 
 
 def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, background: bool = True,
@@ -186,16 +255,28 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
         pick = _tools.checked_pick(body.get("pick") or {"tabs": []}, db)
         got = _tools.picked(db, pick)
         return {**view(db, spec, b, st=st, chat_id=cid, have=have),
-                "look": {"found": got["found"], "text": got["text"][:LOOK_CHARS], "words": pick_words(pick)}}
+                "look": {"found": got["found"], "text": got["text"][:LOOK_CHARS], "words": pick_words(pick),
+                         "cards": _cards.of_pick(got, pick, _dt.date.today(), db)}}
+    if do == "guide":
+        return {**view(db, spec, b, st=st, chat_id=cid, have=have), "guide": _guide.parts(_chat.settings(st)["tabs"])}
     if do == "send":
         _tools.checked_pick(body.get("pick"), db)           # refused before a conversation is made for it
         if not cid or not st.chat(cid):
             cid = st.new_chat()
-        _chat.start(st, db, cid, str(body.get("text") or ""), _config(), picked=body.get("pick"),
-                    call=call, background=background)
-        return view(db, spec, b, st=st, chat_id=cid, have=have)
+        got = _put(st, db, cid, body.get("text"), body.get("pick"), call, background, body.get("runs") is True)
+        return {**view(db, spec, b, st=st, chat_id=got.pop("chat"), have=have), **got}
     if do in ("edit", "fork", "retry", "rename"):
-        return view(db, spec, b, st=st, chat_id=_revise(st, db, do, cid, body, call, background), have=have)
+        got = _revise(st, db, do, cid, body, call, background)
+        return {**view(db, spec, b, st=st, chat_id=got.pop("chat"), have=have), **got}
+    if do == "back":                                  # a branch nothing was said in, taken back
+        before = _before(st, cid)
+        if not before:
+            raise ValueError("this branch has been used, so it stays")
+        st.delete_chat(cid)
+        return view(db, spec, b, st=st, chat_id=before["id"], have=have)
+    if do == "ran":
+        _ran(st, cid, body)
+        return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "remove":
         try:
             rid = int(body.get("id"))
@@ -208,10 +289,13 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             st.cancel(rid)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "settings":
-        values = {k: body[k] for k in ("length", "persona", "traits", "model", "tabs") if k in body}
+        values = {k: body[k] for k in ("length", "persona", "traits", "model", "tabs", "looks") if k in body}
         changed = _chat.checked_settings(values)
         if "tabs" in changed:
             changed["tabs"] = {**_chat.settings(st)["tabs"], **changed["tabs"]}
+        if "looks" in changed:
+            now = _chat.settings(st)["looks"]
+            changed["looks"] = {part: {**now[part], **changed["looks"].get(part, {})} for part in now}
         st.set_settings(changed)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
-    raise ValueError("do is one of: open, look, send, new, delete, edit, fork, retry, rename, settings, remove")
+    raise ValueError("do is one of: open, look, guide, send, new, delete, edit, fork, retry, rename, back, ran, settings, remove")

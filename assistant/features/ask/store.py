@@ -27,7 +27,7 @@ import uuid
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS chats (
     id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, came_from TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS turns (
     id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, role TEXT NOT NULL,
     text TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL DEFAULT '[]',
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS turns (
     progress TEXT NOT NULL DEFAULT '[]', touched TEXT NOT NULL DEFAULT '',
     folded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
     picked TEXT NOT NULL DEFAULT 'null', trace TEXT NOT NULL DEFAULT '[]',
-    cards TEXT NOT NULL DEFAULT 'null');
+    cards TEXT NOT NULL DEFAULT 'null', aside TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -58,6 +58,10 @@ class Store:
                 c.execute("ALTER TABLE turns ADD COLUMN trace TEXT NOT NULL DEFAULT '[]'")
             if "cards" not in have:
                 c.execute("ALTER TABLE turns ADD COLUMN cards TEXT NOT NULL DEFAULT 'null'")
+            if "came_from" not in {r["name"] for r in c.execute("PRAGMA table_info(chats)")}:
+                c.execute("ALTER TABLE chats ADD COLUMN came_from TEXT NOT NULL DEFAULT ''")
+            if "aside" not in have:
+                c.execute("ALTER TABLE turns ADD COLUMN aside TEXT NOT NULL DEFAULT ''")
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=10)
@@ -94,14 +98,16 @@ class Store:
 
     def fork(self, cid: str, before: int, title: str) -> str:
         """A new conversation with every turn of this one before turn `before`.
-        The old one stays whole."""
+        The old one stays whole. It knows where it came from until something is
+        said in it, so a branch nobody used can be taken back."""
         new = self.new_chat(title)
         with _lock, self._conn() as c:
             n = c.execute("INSERT INTO turns (chat_id, role, text, steps, proposals, status, progress, touched, folded, "
-                          "created_at, picked, trace, cards) SELECT ?, role, text, steps, proposals, status, progress, "
-                          "touched, folded, created_at, picked, trace, cards FROM turns "
+                          "created_at, picked, trace, cards, aside) SELECT ?, role, text, steps, proposals, status, progress, "
+                          "touched, folded, created_at, picked, trace, cards, aside FROM turns "
                           "WHERE chat_id = ? AND id < ? AND status NOT IN ('thinking', 'waiting') ORDER BY id",
                           (new, cid, before)).rowcount
+            c.execute("UPDATE chats SET came_from = ? WHERE id = ?", (cid, new))
             # its notes stand for turns it has, or it gets the turns themselves
             whole = c.execute("SELECT 1 FROM turns WHERE chat_id = ? AND folded = 1 AND id >= ?", (cid, before)).fetchone()
             if n and not whole:
@@ -122,12 +128,13 @@ class Store:
             c.execute("UPDATE turns SET folded = 1 WHERE chat_id = ? AND id <= ?", (cid, folded_up_to))
 
     # ---------------------------------------------------------------- turns
-    def add_turn(self, cid: str, role: str, text: str, status: str = "done", picked: dict | None = None) -> int:
+    def add_turn(self, cid: str, role: str, text: str, status: str = "done", picked: dict | None = None, aside: str = "") -> int:
+        """`aside`: a command and its answer, which the model is not given as talk (commands.py)."""
         with _lock, self._conn() as c:
-            cur = c.execute("INSERT INTO turns (chat_id, role, text, status, created_at, touched, picked) "
-                            "VALUES (?,?,?,?,?,?,?)", (cid, role, text, status, _now(), _now(), json.dumps(picked)))
-            c.execute("UPDATE chats SET updated_at = ?, title = CASE WHEN title = '' THEN ? ELSE title END "
-                      "WHERE id = ?", (_now(), text[:80] if role == "user" else "", cid))
+            cur = c.execute("INSERT INTO turns (chat_id, role, text, status, created_at, touched, picked, aside) "
+                            "VALUES (?,?,?,?,?,?,?,?)", (cid, role, text, status, _now(), _now(), json.dumps(picked), aside))
+            c.execute("UPDATE chats SET updated_at = ?, came_from = '', title = CASE WHEN title = '' THEN ? ELSE title END "
+                      "WHERE id = ?", (_now(), text[:80] if role == "user" and aside != "shown" else "", cid))
             return int(cur.lastrowid)
 
     def update_turn(self, tid: int, **fields) -> None:

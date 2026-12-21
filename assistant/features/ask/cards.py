@@ -8,6 +8,7 @@ it is what its tools returned. `tidy` is for the words themselves.
 from __future__ import annotations
 
 import datetime as _dt
+import html
 import re
 
 from assistant.features.ask import tools as _tools
@@ -55,14 +56,60 @@ def _days(a: str, b: str) -> str:
     return f"{x.day} to {y.day} {y:%b}" if (x.year, x.month) == (y.year, y.month) else f"{x.day} {x:%b} to {y.day} {y:%b}"
 
 
-def _events(rows: list[dict]) -> list[dict]:
+#: the longest note a row carries; the event itself has the rest
+NOTE = 300
+
+
+def _repeats(e: dict) -> str:
+    """"Every week on Tuesday and Thursday, until 30 Jun"."""
+    every = {"daily": "day", "weekly": "week", "monthly": "month", "yearly": "year"}.get(e.get("recurrence") or "")
+    if not every:
+        return ""
+    days = [d.strip().capitalize() for d in str(e.get("recur_days") or "").split(",") if d.strip()]
+    end = str(e.get("recurrence_end") or "")
+    return f"Every {every}" + (" on " + " and ".join(days) if days else "") + (f", until {day_name(end)}" if end else "")
+
+
+def _note(text) -> str:
+    """Somebody's notes as plain words: a linked calendar writes them in HTML."""
+    out = re.sub(r"<[^<>]{1,300}>", " ", re.sub(r"(?i)<br\s*/?>|</p>", "\n", str(text or "")))
+    out = "\n".join(line for x in html.unescape(out).splitlines() if (line := " ".join(x.split())))
+    return out if len(out) <= NOTE else out[:NOTE].rsplit(" ", 1)[0] + "\u2026"
+
+
+def details(db, row: dict) -> list[str]:
+    """All an entry says beside its title and hours, a line each: how long,
+    where, who, its category, how it repeats, its reminder and its notes."""
+    e = db.get_event(row["id"]) if db is not None and row.get("id") else None
+    if not e:
+        return []
+    remind = e.get("reminder_minutes")
+    linked = "In a linked calendar" if (e.get("source") or "local") != "local" else ""
+    return [x for x in ("" if _tools.all_day(row) else _tools.long_words(row), _tools.named(e.get("location")) if e.get("location") else "",
+                        f"With {_tools.named(e['attendees'])}" if e.get("attendees") else "", str(e.get("category") or ""),
+                        _repeats(e), f"Reminder {remind} min before" if remind else "", linked, _note(e.get("description"))) if x]
+
+
+def _todo_details(db, row: dict) -> list[str]:
+    t = (db.get_todo(row["id"]) if db is not None and row.get("id") else None) or {}
+    pressing = t.get("priority") or "none"
+    return [x for x in (f"In {_tools.named(t['list']).capitalize()}" if t.get("list") else "",
+                        f"{pressing.capitalize()} priority" if pressing != "none" else "",
+                        " ".join("#" + x for x in t.get("tags") or []), f"{t['quantity']} of them" if (t.get("quantity") or 1) > 1 else "",
+                        _note(t.get("notes"))) if x]
+
+
+def _events(rows: list[dict], db=None) -> list[dict]:
     out: dict[str, dict] = {}
     for r in rows:
         g = out.setdefault(r["date"], {"title": day_name(r["date"]), "tags": [], "rows": []})
-        if _tools.all_day(r):
+        more = details(db, r)
+        if _tools.all_day(r) and not more:
             g["tags"].append(r["title"])
+        elif _tools.all_day(r):
+            g["rows"].insert(0, {"at": "", "to": "", "title": r["title"], "more": ["All day", *more]})
         else:
-            g["rows"].append({"at": r["start"], "to": r["end"], "title": r["title"]})
+            g["rows"].append({"at": r["start"], "to": r["end"], "title": r["title"], "more": more})
     return [out[d] for d in sorted(out)]
 
 
@@ -74,13 +121,13 @@ def _free(rows: list[dict]) -> list[dict]:
     return [out[d] for d in sorted(out)]
 
 
-def _todos(rows: list[dict], today: _dt.date) -> list[dict]:
+def _todos(rows: list[dict], today: _dt.date, db=None) -> list[dict]:
     out: dict[str, dict] = {}
     for r in sorted(rows, key=lambda r: r.get("due") or "9999"):
         due = str(r.get("due") or "")[:10]
         name = "No date" if not due else "Overdue" if due < today.isoformat() else "Due " + day_name(due)
         out.setdefault(name, {"title": name, "tags": [], "rows": []})["rows"].append(
-            {"at": "", "to": "", "title": r["title"]})
+            {"at": "", "to": "", "title": r["title"], "more": _todo_details(db, r)})
     return list(out.values())
 
 
@@ -88,12 +135,12 @@ def _todos(rows: list[dict], today: _dt.date) -> list[dict]:
 _WORDS = {"events": ("event", "events"), "free": ("free time", "free times"), "todos": ("to-do", "to-dos")}
 
 
-def made(kind: str, rows: list[dict], span: str, today: _dt.date) -> dict | None:
+def made(kind: str, rows: list[dict], span: str, today: _dt.date, db=None) -> dict | None:
     """One answer's list, or None for nothing to show."""
     if not rows:
         return None
     kept = rows[:MOST]
-    groups = _events(kept) if kind == "events" else _free(kept) if kind == "free" else _todos(kept, today)
+    groups = _events(kept, db) if kind == "events" else _free(kept) if kind == "free" else _todos(kept, today, db)
     return {"kind": kind, "count": f"{len(rows)} {_WORDS[kind][len(rows) != 1]}", "span": span,
             "groups": groups, "left": len(rows) - len(kept)}
 
@@ -115,27 +162,49 @@ def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]
     if not kind:
         return None
     if kind == "todos":
-        return made(kind, _due(_tools.run(db, "todos", {}, tabs, today).get("rows") or [], question, today), "", today)
+        return made(kind, _due(_tools.run(db, "todos", {}, tabs, today).get("rows") or [], question, today), "", today, db)
     named = _tools.days_in(question, today)
     a, b = (named[0].isoformat(), named[1].isoformat()) if named else (asked["from"], asked["to"]) if asked else ("", "")
     if not a and look and look[0][1].get("from"):
         a, b = str(look[0][1]["from"]), str(look[0][1].get("to") or look[0][1]["from"])
     if kind == "events" and look and look[0][0] == "clashes" and a:
         rows = {r["id"]: r for pair in _tools.clashing(db, _dt.date.fromisoformat(a), _dt.date.fromisoformat(b)) for r in pair}
-        return made(kind, list(rows.values()), _days(a, b), today)
+        return made(kind, list(rows.values()), _days(a, b), today, db)
     if a:
         rows = _tools.run(db, "free_time" if kind == "free" else "events", {"from": a, "to": b}, tabs, today).get("rows") or []
         if kind == "events":
             about = [str(x["query"]) for _n, x, _g in look if x.get("query")]
             rows = [r for r in rows if any(q.lower() in r["title"].lower() for q in about)] or _tools.about(rows, question)
         if rows:
-            return made(kind, rows, _days(a, b), today)
+            return made(kind, rows, _days(a, b), today, db)
     for name, _args, got in look:
         rows = got.get("rows") or got.get("other_days") or got.get("other_hours") or []
         if _KIND[name] == kind and rows and rows[0].get("date"):
             days = [r["date"] for r in rows]
-            return made(kind, rows, _days(min(days), max(days)), today)
+            return made(kind, rows, _days(min(days), max(days)), today, db)
     return None
+
+
+#: tab -> (one, many) of what a pick finds there
+_FOUND = {"calendar": ("event", "events"), "tasks": ("to-do", "to-dos"), "timer": ("timer", "timers"),
+          "coursework": ("assignment", "assignments"), "workout": ("workout", "workouts")}
+
+
+def of_pick(got: dict, pick: dict, today: _dt.date, db=None) -> dict:
+    """What a pick finds, as the screen lists an answer: how many of each, and
+    the same cards, events by day and then the rest."""
+    counts = [f"{n} {_FOUND[tab][n != 1]}" for tab, n in got["found"].items()]
+    groups, left = [], 0
+    for tab, rows in got["rows"].items():
+        if tab == "calendar":
+            groups += _events(rows[:MOST], db)
+        elif tab == "tasks":
+            groups += _todos(rows[:MOST], today, db)
+        elif rows:
+            groups.append({"title": _FOUND[tab][1].capitalize(), "tags": [],
+                           "rows": [{"at": "", "to": "", "title": r} for r in rows]})
+        left += got["found"][tab] - min(len(rows), MOST)
+    return {"count": ", ".join(counts), "span": _days(pick["from"], pick["to"]), "groups": groups, "left": left}
 
 
 def _due(rows: list[dict], question: str, today: _dt.date) -> list[dict]:
