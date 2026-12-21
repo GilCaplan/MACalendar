@@ -322,7 +322,8 @@ class Chat(BlockView):
         self.setStyleSheet(_look(self.ctx.dark))
         self.colours = _colours(self.ctx.dark)
         self._seen, self._hold = None, False         # what was drawn last; a press keeps the page where it is
-        self.shown_how: set = set()                  # answers whose steps are all open
+        self.shown_how: set = set()                  # given answers whose steps are open
+        self.shown_now: set = set()                  # the one being written: every step, not the last three
         self.shown_rows: set = set()                 # answers whose days are open
         self.editing: int | None = None              # the question being asked again in other words
         self.missed = 0                              # polls in a row nobody answered
@@ -718,13 +719,14 @@ class Chat(BlockView):
         QTimer.singleShot(0, self.draw)              # not from inside the button it takes away
 
     def _working(self, col, t: dict) -> None:
-        """The last three steps, or all of them with their details; Cancel beside."""
+        """The last three steps, or all of them with their details; Cancel beside.
+        They fold away once the answer is there, however they were left."""
         steps, key = t.get("trace") or [], t.get("id")
-        opened = key in self.shown_how
+        opened = key in self.shown_now
         if not steps:
             col.addWidget(self._small("Starting…"))
         self._steps(col, steps if opened else steps[-LAST:], opened)
-        col.addWidget(self._fold(key, self.shown_how, "pg_chat_how", "Show every step", "Show less"), 0, Qt.AlignmentFlag.AlignLeft)
+        col.addWidget(self._fold(key, self.shown_now, "pg_chat_how", "Show every step", "Show less"), 0, Qt.AlignmentFlag.AlignLeft)
 
     def _days(self, col, t: dict) -> None:
         """The answer's list: a press opens it, one card a day."""

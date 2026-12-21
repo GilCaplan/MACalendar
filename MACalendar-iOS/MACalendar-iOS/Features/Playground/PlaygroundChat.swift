@@ -32,6 +32,8 @@ struct PlayChat: View {
     @State private var found: PlayValue?
     /// answers whose steps are all open, and answers whose days are
     @State private var openHow: Set<Int> = []
+    /// The answer being written: every step, not the last three. Shut again once it is there.
+    @State private var openNow: Set<Int> = []
     @State private var openDays: Set<Int> = []
     /// the question being asked again in other words
     @State private var editing: Int?
@@ -376,10 +378,10 @@ struct PlayChat: View {
 
     /// The last three steps, or all of them with what each found; Cancel beside.
     @ViewBuilder private func working(_ t: PlayValue) -> some View {
-        let id = Self.id(t), all = openHow.contains(id), trace = t["trace"].array
+        let id = Self.id(t), all = openNow.contains(id), trace = t["trace"].array
         if trace.isEmpty { Text("Starting…").font(.subheadline).foregroundColor(.secondary) }
         steps(all ? trace : Array(trace.suffix(Self.last)), all: all)
-        fold(all ? "Show less" : "Show every step", open: all, name: "pg-chat-how") { flip(&openHow, id) }
+        fold(all ? "Show less" : "Show every step", open: all, name: "pg-chat-how") { flip(&openNow, id) }
     }
 
     private func steps(_ trace: [PlayValue], all: Bool) -> some View {

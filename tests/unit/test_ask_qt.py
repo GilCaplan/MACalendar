@@ -91,6 +91,11 @@ def test_the_last_three_steps_show_and_a_press_shows_them_all_with_what_they_fou
     assert _said(w, "pg_chat_step_more")[0] == "about Choosing a model"
     w.draw()                                             # a poll keeps them open
     assert len(_said(w, "pg_chat_step")) == 4
+    w.data = _data([{"id": 2, "role": "assistant", "text": "Yes.", "status": "done", "trace": TRACE, "secs": 4}])
+    w.draw()                                             # the answer is there: folded, and it still opens
+    assert _said(w, "pg_chat_step") == []
+    _press(w, "pg_chat_how")
+    assert len(_said(w, "pg_chat_step")) == 4
 
 
 def test_an_earlier_answers_steps_open_and_shut_and_the_page_stays(made):
