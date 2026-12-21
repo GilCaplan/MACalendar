@@ -391,8 +391,8 @@ def start_pending_retry_loop(run_transcript, interval: float = 30.0) -> None:
             try:
                 cfg = load_config()
                 from assistant.engine import llm as _llm
-                if not _llm.is_reachable(cfg):
-                    continue
+                if not _llm.is_reachable(cfg) or _llm.unavailable(cfg):
+                    continue                # still no model, or no card with room for it
                 budget = int(getattr(cfg.engine, "coalesce_max_tokens", 300))
                 # each user's queue lives in their own memory file
                 from assistant import users as _users
@@ -449,6 +449,8 @@ def create_app() -> Flask:
     )
     if not _no_bg and not _is_reload_watcher:
         warm_up_components()
+        from assistant.gpu import keeper as _gpu_keeper
+        _gpu_keeper.start()
 
     # One English line per request instead of werkzeug's (TASKS 76) — first,
     # so a request the key check refuses is logged too.

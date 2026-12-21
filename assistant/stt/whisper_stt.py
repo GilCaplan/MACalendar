@@ -31,7 +31,7 @@ class WhisperSTT(STTProvider):
 
         self._language = config.language
         self._beam_size = config.beam_size
-        # Settings ▸ GPU decides the device (its own setting in "Ollama decides").
+        # Settings ▸ GPU decides the device (its own setting in a test run).
         from assistant.gpu import placement
         device, index, _why = placement.device_for("app:whisper", config.device)
         self.where = (device, index)

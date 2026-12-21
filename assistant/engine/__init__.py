@@ -468,6 +468,10 @@ class Engine(Component):
                     from assistant.exceptions import OllamaUnavailableError
                     raise OllamaUnavailableError(
                         f"Ollama offline at {cfg.ollama.base_url}")
+                no_card = _reach.unavailable(cfg)
+                if no_card:
+                    from assistant.exceptions import GpuUnavailableError
+                    raise GpuUnavailableError(f"No graphics card can take the model now: {no_card}")
                 self.parse(state, cfg)
                 # The confirm gate (Q9), the same shape as the needs_edit
                 # gate: parse finished and validated, nothing written, the
@@ -1510,7 +1514,9 @@ def _parse_error_response(state: EngineState, cfg, e: AssistantError) -> dict:
     state.parse_path = "error"
     msg = str(e)
     pending_id = None
-    retryable = any(w in msg.lower() for w in ("offline", "timed out", "timeout", "connection"))
+    from assistant.exceptions import GpuUnavailableError
+    no_card = isinstance(e, GpuUnavailableError)
+    retryable = no_card or any(w in msg.lower() for w in ("offline", "timed out", "timeout", "connection"))
     if retryable:
         try:
             from assistant.intent.memory import get_memory
@@ -1520,7 +1526,9 @@ def _parse_error_response(state: EngineState, cfg, e: AssistantError) -> dict:
                                                   stream=state.stream)
         except Exception as pe:
             logger.warning("Could not queue command: %s", pe)
-    if "offline" in msg.lower():
+    if no_card:
+        msg = f"{msg}. I saved this command and will run it when there is room, unless you remove it."
+    elif "offline" in msg.lower():
         msg = ("The AI model on your Mac (Ollama) is offline. I saved this command and "
                "will run it automatically when the model is back — or tap Retry.")
     elif retryable:

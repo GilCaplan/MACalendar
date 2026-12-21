@@ -150,7 +150,7 @@ def test_a_refused_change_keeps_the_page_and_says_why(qapp):
 
 def test_a_computer_without_a_gpu_still_shows_its_processor(qapp):
     p = make(qapp, FakeHub(cards=[]))
-    assert "No graphics processor" in p.summary.text()
+    assert "No graphics card is answering" in p.summary.text()
     assert [t.device["id"] for t in p.tiles] == ["cpu"]
     assert p.card_checks == []
     p.close()

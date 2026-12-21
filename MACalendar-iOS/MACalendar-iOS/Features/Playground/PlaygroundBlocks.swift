@@ -70,6 +70,7 @@ enum PlayBlocks {
         "session_totals": { AnyView(PlaySessionTotals(ctx: $0)) },
         "tick_size": { AnyView(PlayTickSize(ctx: $0)) },
         "daily_line": { AnyView(PlayDailyLine(ctx: $0)) },
+        "chat": { AnyView(PlayChat(ctx: $0)) },
     ]
 
     @ViewBuilder
@@ -4271,5 +4272,222 @@ struct PlayCountField: View {
                 .labelsHidden()
                 .fixedSize()
         }
+    }
+}
+
+
+/// Ask (T25, the Mac's `blocks.Chat`): the conversation, each answer's tool
+/// calls under it, a proposed change as a button that sends the command to
+/// the engine like typed text, a box to ask, the conversation list and the
+/// settings. An answer is written on the hub in the background, so while one
+/// is, this asks again every 1.5 s and draws what it has.
+struct PlayChat: View {
+    let ctx: PlayBlockContext
+    @EnvironmentObject var api: APIClient
+    @State private var shown: PlayValue?
+    @State private var text = ""
+    @State private var note = ""
+    @State private var showSettings = false
+    @State private var traits = ""
+    @State private var confirmed: Set<String> = []
+
+    private var data: PlayValue { shown ?? ctx.data }
+    static let pollSeconds: UInt64 = 1_500_000_000
+    /// a tool call as a person names it (the Mac's CHAT_TOOL_WORDS)
+    static let toolWords = ["events": "events", "free_time": "free time", "todos": "to-dos",
+                            "timer_totals": "time tracked", "assignments": "assignments", "propose": "a change"]
+
+    static func step(_ s: PlayValue) -> String {
+        let what = toolWords[s["tool"].string] ?? "something"
+        let args = s["args"]
+        let span = [args["from"].string, args["to"].string].filter { !$0.isEmpty }.joined(separator: " to ")
+        var said = span.isEmpty ? what : "\(what) \(span)"
+        if !args["query"].string.isEmpty { said += " about \"\(args["query"].string.prefix(40))\"" }
+        if s["tool"].string == "propose" { return "offered: \(args["command"].string.prefix(80))" }
+        if !s["error"].string.isEmpty { return "\(said): \(s["error"].string.prefix(80))" }
+        return "\(said) (\(Int(s["rows"].number ?? 0)) found)"
+    }
+
+    private func query(_ values: [String: Any]) async {
+        var v = values
+        if v["chat"] == nil { v["chat"] = data["chat"].string }
+        if let got = await ctx.ask("chat.query", v, ctx.block["id"].string, false) {
+            shown = got
+            traits = got["settings"]["traits"].string
+        }
+    }
+
+    /// While an answer is being written, ask again until it is there.
+    private func poll() async {
+        while data["thinking"].bool {
+            try? await Task.sleep(nanoseconds: Self.pollSeconds)
+            if Task.isCancelled { return }
+            await query(["do": "open"])
+        }
+    }
+
+    private func send() {
+        let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !data["thinking"].bool else { return }
+        text = ""
+        Task { await query(["do": "send", "text": q]); await poll() }
+    }
+
+    /// A proposed change, to the engine as typed text (read on the phone
+    /// first when paired, like anything typed); its reply said.
+    private func confirm(_ command: String) {
+        Task {
+            do {
+                let r = try await api.sendText(command, input: "text")
+                confirmed.insert(command)
+                note = r.message
+            } catch {
+                note = "Not sent: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Menu {
+                    ForEach(data["chats"].array.indices, id: \.self) { i in
+                        let c = data["chats"].array[i]
+                        Button(c["title"].string.isEmpty ? "New conversation" : String(c["title"].string.prefix(60))) {
+                            Task { await query(["do": "open", "chat": c["id"].string]) }
+                        }
+                    }
+                } label: { Label("Conversations", systemImage: "list.bullet") }
+                    .accessibilityIdentifier("pg-chat-list")
+                Spacer()
+                Button { Task { await query(["do": "new"]) } } label: { Image(systemName: "square.and.pencil") }
+                    .accessibilityIdentifier("pg-chat-new")
+                Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
+                    .accessibilityIdentifier("pg-chat-settings-toggle")
+                if !data["chat"].string.isEmpty {
+                    Button(role: .destructive) { Task { await query(["do": "delete"]) } } label: {
+                        Image(systemName: "trash")
+                    }.accessibilityIdentifier("pg-chat-delete")
+                }
+            }
+            if showSettings { settings }
+            queue
+            if !data["summary"].string.isEmpty {
+                Text(verbatim: "Earlier turns are folded into notes, to keep the model fast:\n" + data["summary"].string)
+                    .font(.caption2).foregroundColor(.secondary)
+            }
+            if data["turns"].array.isEmpty {
+                Text("Ask what's on this week, when you're free, what's due, or how much time went where. "
+                     + "It looks at your own data and changes nothing until you say so.")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
+            ForEach(data["turns"].array.indices, id: \.self) { i in turn(data["turns"].array[i]) }
+            HStack {
+                TextField(ctx.block["prompt"].string.isEmpty ? "Ask about your days, to-dos or time"
+                          : ctx.block["prompt"].string, text: $text, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { send() }
+                    .accessibilityIdentifier("pg-chat-box")
+                Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                    .disabled(data["thinking"].bool || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("pg-chat-send")
+            }
+            Text(verbatim: data["waiting"].bool ? "Waiting for a graphics card" : data["thinking"].bool ? "Writing an answer…" : !note.isEmpty ? note
+                 : data["using"].string.isEmpty ? "The model is away." : "Using \(data["using"].string)")
+                .font(.caption2).foregroundColor(.secondary)
+        }
+        .task { traits = data["settings"]["traits"].string; await poll() }
+    }
+
+    @ViewBuilder private func turn(_ t: PlayValue) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(t["role"].string == "user" ? "You" : "Ask").font(.caption.weight(.semibold))
+            if !t["text"].string.isEmpty {
+                Text(verbatim: t["text"].string).textSelection(.enabled)
+            }
+            // what it did, or is doing, in order; the last one is where it is now
+            let doing = t["progress"].array.map(\.string)
+            let busy = t["status"].string == "thinking" || t["status"].string == "waiting"
+            ForEach(doing.indices, id: \.self) { i in
+                Label { Text(verbatim: doing[i]) } icon: {
+                    Image(systemName: busy && i == doing.count - 1 ? "hourglass" : "checkmark")
+                }
+                .font(.caption2).foregroundColor(.secondary)
+            }
+            let steps = t["steps"].array.map(Self.step)
+            if !steps.isEmpty {
+                Text(verbatim: "Looked at: " + steps.joined(separator: "; "))
+                    .font(.caption2).foregroundColor(.secondary)
+            }
+            ForEach(t["proposals"].array.indices, id: \.self) { i in
+                let command = t["proposals"].array[i].string
+                Button { confirm(command) } label: { Text(verbatim: "Do it: \(command.prefix(80))") }
+                    .buttonStyle(.bordered)
+                    .disabled(confirmed.contains(command))
+                    .accessibilityIdentifier("pg-chat-confirm")
+            }
+            if t["status"].string == "thinking" { ProgressView() }
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// Everything waiting for the model, each with its reason and a Remove.
+    @ViewBuilder private var queue: some View {
+        let rows = data["queue"].array
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: "Waiting for the model (\(rows.count))").font(.caption.weight(.semibold))
+                ForEach(rows.indices, id: \.self) { i in
+                    let r = rows[i]
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading) {
+                            Text(verbatim: (r["kind"].string == "command" ? "Command: " : "Question: ") + r["text"].string)
+                                .font(.caption).lineLimit(2)
+                            Text(verbatim: r["why"].string).font(.caption2).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button("Remove") {
+                            Task { await query(["do": "remove", "kind": r["kind"].string, "id": Int(r["id"].number ?? 0)]) }
+                        }
+                        .font(.caption)
+                        .accessibilityIdentifier("pg-chat-queue-remove")
+                    }
+                }
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        }
+    }
+
+    @ViewBuilder private var settings: some View {
+        let s = data["settings"], opts = data["options"]
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach([["length", "Answers"], ["persona", "Manner"], ["model", "Model"]], id: \.self) { pair in
+                let key = pair[0]
+                Picker(pair[1], selection: Binding(get: { s[key].string },
+                                                 set: { v in Task { await query(["do": "settings", key: v]) } })) {
+                    ForEach(opts[key + "s"].array.map(\.string), id: \.self) { v in
+                        Text(verbatim: key == "model" ? v : v.capitalized).tag(v)
+                    }
+                }
+            }
+            TextField("In a line, how it should talk", text: $traits)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { Task { await query(["do": "settings", "traits": String(traits.prefix(300))]) } }
+            Text("It may read").font(.caption).foregroundColor(.secondary)
+            ForEach(opts["tabs"].array.indices, id: \.self) { i in
+                let tab = opts["tabs"].array[i]
+                Toggle(isOn: Binding(get: { tab["on"].bool },
+                                     set: { on in Task { await query(["do": "settings", "tabs": [tab["name"].string: on]]) } })) {
+                    VStack(alignment: .leading) {
+                        Text(verbatim: tab["name"].string.capitalized)
+                        Text(verbatim: tab["about"].string).font(.caption2).foregroundColor(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
     }
 }

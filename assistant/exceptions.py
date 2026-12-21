@@ -41,6 +41,11 @@ class OllamaUnavailableError(OllamaError, LLMUnavailableError):
     """Cannot connect to Ollama (not running)."""
 
 
+class GpuUnavailableError(OllamaUnavailableError):
+    """No graphics card can take the model now (the message says why). It is
+    never run on the processor instead: the request waits, or is refused."""
+
+
 class OllamaTimeoutError(OllamaError, LLMTimeoutError):
     """Ollama took too long to respond."""
 

@@ -1112,6 +1112,11 @@ def _flash_queue(size: int) -> dict:
             "pick_key": "grade", "reveal": True, "remaining": 0, "labelled": 0, "kind": "flashcards"}
 
 
+def _chat(db, spec, b) -> dict:
+    from assistant.features.ask import view as ask
+    return ask.view(db, spec, b)
+
+
 def _daily_line(db, spec, b) -> dict:
     return daily_line.view(db, spec, b)
 
@@ -1122,7 +1127,7 @@ RESOLVERS = {"form": _form, "create": _create, "photo_sources": _photo_sources, 
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
              "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue, "daily_line": _daily_line,
-             "session_totals": _session_totals}
+             "session_totals": _session_totals, "chat": _chat}
 
 
 def tab_key(name: str) -> str:
@@ -1163,7 +1168,8 @@ def view(db, spec: TabSpec) -> dict:
 
 
 #: blocks the screen may ask again with what was picked on it
-_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair", "daily_line")
+_QUERYABLE = ("query_table", "period_grid", "pick_queue", "cards", "session_totals", "text_pair", "daily_line",
+              "chat")
 
 
 def _start_day(said: str, b, now=None) -> str:
@@ -1384,6 +1390,12 @@ def register(app) -> None:
         if b.type == "pick_queue":                     # the next batch
             return jsonify(_pick_queue(get_db(), spec, b))
         body = _body()
+        if b.type == "chat":                           # open, send, new, delete, settings (features/ask/view.py)
+            from assistant.features.ask import view as ask
+            try:
+                return jsonify(ask.act(get_db(), spec, b, body))
+            except ValueError as e:
+                return _err(str(e))
         if b.type == "daily_line":                     # Shuffle, Suggest, Accept, Reject
             if spec.name in catalog_builtin_names():
                 return _err("a built-in tab keeps no lines")

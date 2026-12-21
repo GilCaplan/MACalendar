@@ -27,6 +27,11 @@ translates one sentence per call and, looking at a picture, says whether a
 drawing is a signature; **Tesseract** (CPU, in-process, `features/translate/ocr.py`)
 reads pages that are scans. Neither is loaded until a document needs it.
 
+The **Ask tab** uses **Qwen 3.6 27B** or **Qwen 3 14B** (`qwen3.6:27b`,
+`qwen3:14b`, Ollama) when installed, else model 3. It answers questions and
+offers commands; it never parses one (`features/ask/chat.py`, `choose_model`).
+Which card any model runs on: `DOCUMENTATION/GPU.md`.
+
 Model 7 is the one model not on the Mac. It never decides anything final: the
 phone books what it reads provisionally and the Mac re-reads every command
 with models 1–3 when it is back, its reading winning (`assistant/offline/`).

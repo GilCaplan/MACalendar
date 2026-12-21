@@ -91,6 +91,23 @@ def reset() -> None:
     _registry = None
 
 
+def unavailable(cfg) -> str:
+    """Why no graphics card can run the command model now, or "". Another
+    computer that lends its model (a helper) counts as being able to."""
+    if cfg.llm_engine != "ollama":
+        return ""
+    try:
+        from assistant.gpu import placement
+        from assistant.model_hosts import router, store
+        base = cfg.ollama.base_url
+        why = placement.blocked(cfg.ollama.model, base)
+        if why and any(hid != store.LOCAL for hid, _url, _h in router.plan(cfg.ollama.model, base)):
+            return ""
+        return why
+    except Exception:
+        return ""
+
+
 def is_reachable(cfg) -> bool:
     """A cheap (1.5 s max) check of whether the configured LLM will actually
     answer right now — moved here from `api/server.py`'s `retry_pending_once`
