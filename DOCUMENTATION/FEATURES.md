@@ -1359,6 +1359,8 @@ covered under **Tag discovery** above — the review/reverse/hide record.
 ### Calendar import & connected calendars
 **What:** Import events from an `.ics` file or scan macOS Calendar.app;
 subscribe read-only to any ICS/webcal link (Gmail, iCloud, Outlook.com…);
+a repeating event there is on every date it falls on, two months back to a year
+ahead (`calendar_sync/repeats.py`), with moved and called-off dates respected;
 connect **Google Calendar** or **Outlook** two-way from **Connected calendars
 on the Mac (More ▸ Connected calendars…) AND the iPhone (Settings › Calendar)** — connect, account + last sync + error,
 two-way switch, disconnect (keep or remove the synced events), Sync now. A

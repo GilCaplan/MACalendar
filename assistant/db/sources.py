@@ -157,6 +157,12 @@ class SourcesMixin:
             )
             return cur.lastrowid, "new"
 
+    def linked_ids_before(self, external_source: str, day: str) -> list[str]:
+        """The feed's ids of its events here before `day` (YYYY-MM-DD)."""
+        with self._conn() as conn:
+            return [r["external_id"] for r in conn.execute(
+                "SELECT external_id FROM events WHERE external_source = ? AND date < ?", (external_source, day))]
+
     def delete_events_not_in(self, external_source: str, keep_external_ids: list[str]) -> int:
         """Remove previously-synced events whose external_id no longer appears upstream.
 
