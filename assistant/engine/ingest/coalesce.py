@@ -85,7 +85,3 @@ def wrap(parts: list[str]) -> str:
     if len(parts) == 1:
         return parts[0]
     return "and".join(f'("{p}")' for p in parts)
-
-
-#: The old private name, kept because tests and the orchestrator import it.
-_wrap = wrap

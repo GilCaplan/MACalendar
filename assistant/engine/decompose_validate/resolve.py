@@ -345,7 +345,7 @@ def _bare_hour(h: int, minute: int, said: str) -> str | None:
     meeting tomorrow at 7" is 19:00 on the fast path and was 07:00 here, and
     the deep path's validate never sees the fast path's value to correct it
     (DEVQA Q28, found 2026-09-19). Gil ruled on 2026-09-20 that a genuine 7 or
-    8 is ASKED about — `object_rules.confirm_bare_hour` does the asking when
+    8 is ASKED about — `object_rules._rule_bare_hour_asks_first` does the asking when
     the client can render it — and this is the answer when nobody can be
     asked: the fast path's reading, so the two agree either way. A stated
     "o'clock" is left alone (it reads AM on both tracks and the corpus agrees),

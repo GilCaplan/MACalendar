@@ -7,22 +7,10 @@ first needed; they are here because they belong to no single stage.
 
 RETIRED FROM `validate.py` (Gil, 2026-09-08) along with the rest of it. The
 original is in `retired/decompose-validate-v1/`.
-
-`bare_hour_pm` is worth a note: it is the same CONVENTION `resolve.py` applies
-(1-6 pm, 7-8 pm with evening words), stated a second time for callers that hold a
-transcript rather than an item. The duplication is deliberate where it is measured
--- the gold restates it too, for the same reason -- but if the convention ever
-changes, both move.
 """
 from __future__ import annotations
 
 import re
-
-_RECUR_WORDS = [
-    (r"\bevery\s*day\b|\bdaily\b", "daily"),
-    (r"\bevery\s+\w+day\b|\bweekly\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days\b", "weekly"),
-    (r"\bevery\s+month\b|\bmonthly\b", "monthly"),
-]
 
 # Cadences the data model cannot express. recurrence is one of daily, weekly,
 # monthly or yearly, so anything else gets rounded to one of those and
@@ -52,14 +40,6 @@ _INCLUSIVE_END = r"\b(through|thru|including|inclusive|up to and including|end o
 
 
 _EXCLUSIVE_END = r"\b(until|till|til|up to|up until|before)\b"
-
-
-_EVENING_WORDS = re.compile(
-    r"\b(dinner|drinks?|beer|pub|bar|party|pregame|pizza|kems|movie|cinema|"
-    r"show|concert|tonight|evening|night|maariv|mincha)\b", re.I)
-
-# Words that name no particular thing; a calendar full of "meeting" cannot be
-# read back. Step 6 consumes this via is_placeholder_title().
 
 
 # Words that name no particular thing; a calendar full of "meeting" cannot be
@@ -150,30 +130,3 @@ def is_placeholder_title(title: str, cfg) -> bool:
     first, _, rest = t.partition(" ")
     return bool(rest) and first in _EMPTY_NOUNS and \
         rest.split(" ", 1)[0] in ("with", "for", "to", "on", "at", "about", "re")
-
-
-def bare_hour_pm(transcript: str, hhmm: str) -> str | None:
-    """'Kems tomorrow at 8' → 20:00. A bare hour 1–8 is far more often PM in
-    calendar speech; 7–8 only when evening words are present."""
-    m = re.match(r"(\d{2}):(\d{2})", hhmm or "")
-    if not m:
-        return None
-    h = int(m.group(1))
-    if not (1 <= h <= 8):
-        return None
-    tl = transcript.lower()
-    if re.search(rf"\b{h}(?::\d{{2}})?\s*(?:am|a\.m\.)\b", tl) or \
-            re.search(rf"\b0?{h}:\d{{2}}\b(?!\s*pm)", tl) and re.search(rf"\b(?:0{h}|{h + 12}):", tl):
-        return None
-    if re.search(rf"\b{h}(?::\d{{2}})?\s*(?:pm|p\.m\.)\b", tl):
-        return None
-    if not re.search(rf"\b(?:at\s+)?{h}(?::\d{{2}})?\b", tl):
-        return None
-    if h <= 6 or _EVENING_WORDS.search(tl):
-        return f"{h + 12:02d}:{m.group(2)}"
-    return None
-
-
-# ---------------------------------------------------------------------------
-# The observance gate (new — the one rule that REFUSES rather than repairs)
-# ---------------------------------------------------------------------------

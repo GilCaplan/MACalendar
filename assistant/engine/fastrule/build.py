@@ -201,13 +201,6 @@ _STORE_OF = {
     "update_todo": "task", "delete_todo": "task", "complete_todo": "task",
 }
 
-#: `complete` has no event form — you do not tick off an appointment. When the
-#: verb says complete and the kind says event, the kind is the thing that was
-#: read from more evidence, so it wins and the operation falls back to update.
-#: This is the `mark X as the Y` collision B1 counted: 122 rows routed to
-#: complete_todo where the ask was create_event, on a DESTRUCTIVE operation.
-_NO_EVENT_FORM = ("complete",)
-
 
 # ---------------------------------------------------------------------------
 # 2 · the object's own fields — title, attendees

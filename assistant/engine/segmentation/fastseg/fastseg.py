@@ -620,7 +620,7 @@ def _lead_has_no_object(text: str, ref: TimeRef,
     other reading: "before" here is used adverbially ("in advance"), and
     "about annual checkup" is a SEPARATE clause naming what the reminder
     concerns, not its object — the correct case to still treat "before" as
-    its own time reference (`_is_reminder_lead_time` is `coordination.py`'s
+    its own time reference (`_REMINDER_LEAD_RE` is `coordination.py`'s
     version of the same distinction, anchored to the whole clause instead of
     to what immediately follows).
     """
