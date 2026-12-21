@@ -1766,14 +1766,16 @@ long, where, who, its category, how it repeats, its notes.
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.
 **Answers in your language** (`tongue.py`, Settings ▸ "Answers in": the question's own language,
-English or Hebrew): the model answers in English, which it reads and reasons in best; for Hebrew,
-code takes every name, day and time out of the answer (names from what the look-ups returned,
-never guessed), the words around them are translated in one call, and a translation that lost,
-moved or changed one, left a word in another alphabet, or said more than the answer is never
-shown: it is tried once more, told what was wrong, then the English stays. The English shows
-while the Hebrew is written, is kept beside it (an "English" button under the answer), and is
-what the model is given back. A Hebrew line reads and sits right to left on the computer and the
-phone, each name held together inside it.
+English or Hebrew): the model answers in English, which it reads and reasons in best. For any
+other language, code takes every name, time and number out of the answer (for Hebrew its days
+too; names come from what the look-ups returned, never guessed), the words around them are
+translated into the question's language in one call, and a translation that lost, moved or
+changed one, left letters of another alphabet in (Hebrew, Arabic, Cyrillic), or said more than
+the answer is never shown: it is tried once more afresh, told what was wrong, then the English
+stays. Asked without this, the model translated event names (Zahnarzt for Dentist). The English
+shows while the translation is written, is kept beside it (an "English" button under the
+answer), and is what the model is given back. A Hebrew or Arabic line reads and sits right to
+left on the computer and the phone, each name held together inside it.
 **Long conversations** are shortened for the model by themselves, right after an
 answer, once they fill 60% of what it can hold; `/compact` does it now and `/clear`
 makes it start fresh (both also in the menu, which says how full it is). Every message
