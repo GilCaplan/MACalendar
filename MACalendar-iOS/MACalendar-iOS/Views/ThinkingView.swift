@@ -542,6 +542,56 @@ struct ThinkingView: View {
         }
     }
 
+    /// One button per row the command wrote; past `GoTo.visible` the rest sit
+    /// in one "N more…" menu, so a long command doesn't stack a dozen buttons.
+    private func goToButtons(_ rows: [VoiceResponse.GoToRow]) -> some View {
+        let only = rows.count == 1
+        let shown = Array(rows.prefix(GoTo.visible))
+        let rest = Array(rows.dropFirst(GoTo.visible))
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(shown, id: \.key) { row in
+                Button { openRow(row) } label: {
+                    Label(GoTo.label(kind: row.kind, title: row.title, date: row.date, only: only),
+                          systemImage: row.isTodo ? "checklist" : "calendar")
+                        .font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
+                .tint(settings.accentColor)
+                .accessibilityHint(row.isTodo ? "Opens it in Tasks" : "Opens its day in the calendar")
+            }
+            if !rest.isEmpty {
+                Menu {
+                    ForEach(rest, id: \.key) { row in
+                        Button(GoTo.label(kind: row.kind, title: row.title, date: row.date, only: false)) {
+                            openRow(row)
+                        }
+                    }
+                } label: {
+                    Label("\(rest.count) more…", systemImage: "ellipsis.circle").font(.callout)
+                }
+            }
+        }
+    }
+
+    /// Close the card and go where the row is: an event's day in the calendar
+    /// (the seam a tapped reminder uses), or the to-do in Tasks (the seam an
+    /// event's linked to-do uses).
+    private func openRow(_ row: VoiceResponse.GoToRow) {
+        dismiss()
+        if row.isTodo {
+            TaskFocus.shared.todoId = row.id
+            FeatureRouter.shared.show("tasks")
+            return
+        }
+        if let d = DateFormatter.isoDay.date(from: row.date) {
+            CalendarNavigator.shared.show(d)
+        } else {
+            CalendarNavigator.shared.reload()
+        }
+        FeatureRouter.shared.show(FeatureRegistry.home)
+    }
+
     @ViewBuilder
     private func resultCard(_ r: VoiceResponse) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -629,6 +679,11 @@ struct ThinkingView: View {
                         }
                     }
                 }
+            }
+            // AT THE BOTTOM, after the question, as on the Mac's card: one
+            // button per row the command wrote, to open it and check it.
+            if let rows = r.goTo, !rows.isEmpty {
+                goToButtons(rows)
             }
         }
         .padding(14)

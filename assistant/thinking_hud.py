@@ -633,17 +633,7 @@ class ThinkingHUD(QWidget):
                "date": row.get("date", ""), "title": row.get("title", "")}
         if single_instance.tell(single_instance.CALENDAR, msg):
             return
-        import platform
-        import subprocess
-        if platform.system() != "Darwin":
-            logger.info("The calendar is not open; start it to see %s", row.get("title"))
-            return
-        try:
-            # The launcher app's bundle id (scripts/build_apps.sh), wherever the
-            # person chose to put the apps.
-            subprocess.Popen(["open", "-b", "com.macalendar.app.launcher"])
-        except OSError as exc:
-            logger.warning("Could not start the calendar: %s", exc)
+        if not self._start_calendar():
             return
         tries = {"n": 0}
         timer = QTimer(self)
@@ -656,6 +646,31 @@ class ThinkingHUD(QWidget):
 
         timer.timeout.connect(_knock)
         timer.start(1000)
+
+    @staticmethod
+    def _start_calendar() -> bool:
+        """Start the calendar window for a "go to" pressed while it is closed.
+
+        On a Mac, the launcher app by its bundle id (scripts/build_apps.sh),
+        wherever the person put the apps. Elsewhere (the Linux PC), the window
+        itself, as its menu entry runs it: this interpreter, `-m assistant.main`,
+        from the checkout, detached so closing the card doesn't close it. It used
+        to only log there, so the button did nothing with the calendar closed."""
+        import platform
+        import subprocess
+        import sys
+        if platform.system() == "Darwin":
+            cmd, cwd = ["open", "-b", "com.macalendar.app.launcher"], None
+        else:
+            cmd = [sys.executable, "-m", "assistant.main"]
+            cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            subprocess.Popen(cmd, cwd=cwd, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            logger.warning("Could not start the calendar: %s", exc)
+            return False
+        return True
 
     def _on_retry(self, pending_id: int) -> None:
         """Re-run a command that was queued while the assistant was offline.
