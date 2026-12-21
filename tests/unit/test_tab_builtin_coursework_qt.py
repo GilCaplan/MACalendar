@@ -154,6 +154,9 @@ def test_no_described_twin_for_a_retired_builtin(qapp):
             super().__init__()
             self._panels, self._stack, self._sidebar = {}, QStackedWidget(), Sidebar()
 
+        def _arrange_nav(self):
+            pass
+
         def _restyle_view_buttons(self):
             pass
 

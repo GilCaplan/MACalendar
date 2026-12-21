@@ -642,6 +642,31 @@ def open_settings(self) -> None:
     # `features:` has an entry for the name.
     from assistant.features import registry as _feature_registry
     tab_boxes: dict = {}
+    # Beside each switch, whether the tab stays in the sidebar or goes under
+    # More tabs (T26, 2026-12-21).
+    front_boxes: dict = {}
+
+    def _tab_row(name: str, cb: QCheckBox) -> None:
+        pin = QCheckBox("Keep in sidebar")
+        pin.setObjectName(f"tab_front_{name}")
+        pin.setChecked(name in self._config.ui.front_tabs)
+        pin.setEnabled(cb.isChecked())
+        cb.toggled.connect(pin.setEnabled)
+        line = QHBoxLayout()
+        line.addWidget(cb)
+        line.addStretch()
+        line.addWidget(pin)
+        tabs.addLayout(line)
+        front_boxes[name] = pin
+
+    def _front_tabs() -> list[str]:
+        """The pinned names; one not listed now (its hub is away) is kept."""
+        kept = [n for n in self._config.ui.front_tabs if n not in front_boxes]
+        return [n for n, pin in front_boxes.items() if pin.isChecked()] + kept
+
+    _tabs_note = QLabel("Calendar and Tasks are always in the sidebar. A tab not kept there is under More tabs.")
+    _tabs_note.setWordWrap(True)
+    tabs.addWidget(_tabs_note)
     for _f in _feature_registry.all_features():
         if _f.pinned or not _f.has_mac_panel:
             continue
@@ -649,7 +674,7 @@ def open_settings(self) -> None:
         _cb.setObjectName(f"tab_cb_{_f.name}")
         _cb.setChecked(_f.visible())
         if _f.name != "account":                 # Account goes last, after your own tabs
-            tabs.addWidget(_cb)
+            _tab_row(_f.name, _cb)
         tab_boxes[_f.name] = _cb
 
     # The person's own tabs, from the last listing, each with its switch:
@@ -660,10 +685,10 @@ def open_settings(self) -> None:
         _cb = QCheckBox(f"Show {_label} tab")
         _cb.setObjectName(f"tab_cb_custom_{_name}")
         _cb.setChecked(_on)
-        tabs.addWidget(_cb)
+        _tab_row(_name, _cb)
         custom_boxes[_name] = (_cb, _on)
     if "account" in tab_boxes:
-        tabs.addWidget(tab_boxes["account"])
+        _tab_row("account", tab_boxes["account"])
 
     def _tab_shown(name: str) -> bool:
         cb = tab_boxes.get(name)
@@ -1932,6 +1957,7 @@ def open_settings(self) -> None:
                        "font_coursework": coursework_spin.value(),
                        "compact_ui": compact_cb.isChecked(),
                        "accent_color": accent_state["hex"],
+                       "front_tabs": _front_tabs(),
                        "show_coursework": _tab_shown("coursework"),
                        "show_workout": _tab_shown("workout"),
                        "show_timer": _tab_shown("timer"),
@@ -2038,6 +2064,7 @@ def open_settings(self) -> None:
                 self._config.ui.font_coursework = coursework_spin.value()
                 self._config.ui.compact_ui = compact_cb.isChecked()
                 self._config.ui.accent_color = accent_state["hex"]
+                self._config.ui.front_tabs = _front_tabs()
                 self._config.ui.show_coursework = _tab_shown("coursework")
                 self._config.ui.show_workout = _tab_shown("workout")
                 self._config.ui.show_timer = _tab_shown("timer")
@@ -2064,6 +2091,8 @@ def open_settings(self) -> None:
                             self.show_toast("Couldn't switch that tab: the assistant is away.")
                         if not _cb.isChecked() and self._view_mode == _name:
                             self._set_view("month")
+                if hasattr(self, "_arrange_nav"):
+                    self._arrange_nav()
                 _styles.set_accent(accent_state["hex"])
                 self._apply_ui_config()
                 self._apply_theme(self._dark)

@@ -21,7 +21,7 @@ final class JudeOnPhoneUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-serverURL", "127.0.0.1:59130", "-vocabOnboardingDone", "1",
                                "-remindersEnabled", "0", "-uitestDefaultPrefs",
-                               "-judeAnswerOnPhone", "1"]
+                               "-judeAnswerOnPhone", "1", "-frontTabs", "jude"]
         app.launch()
         let tab = app.buttons["tab-jude"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 10), "no Jude tab")

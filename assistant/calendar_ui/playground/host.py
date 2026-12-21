@@ -125,6 +125,7 @@ class CustomTabs(QObject):
                 setattr(w, f"_view_btn_{name}", btn)
                 panel.reload()
             self._tabs[name] = {"label": label, "icon": icon}
+        w._arrange_nav()
         w._restyle_view_buttons()
 
     def _edit(self, name: str) -> None:

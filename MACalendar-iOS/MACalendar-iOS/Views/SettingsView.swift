@@ -1828,7 +1828,7 @@ enum SettingsSearch {
         ("Quiet on Shabbat & chagim", .notifications, "silence mute shabbat chag"),
         ("Allow notifications", .notifications, "permission ios notifications off"),
 
-        ("Tabs", .tabs, "show hide tab bar sections"),
+        ("Tabs", .tabs, "show hide pin more order tab bar sections"),
         ("Books on this phone", .books, "library texts download offline reading sefer"),
         ("Photo Finder", .photos, "photos send sync wifi battery charging batch upload pictures"),
 
@@ -1887,6 +1887,7 @@ private struct TabsSettingsList: View {
     @ObservedObject private var visibility = FeatureVisibility.shared
     @ObservedObject private var playground = PlaygroundStore.shared
     @AppStorage(TabOrder.key) private var tabOrder = ""
+    @AppStorage(FrontTabs.key) private var frontTabs = FrontTabs.standard
 
     private struct Row: Identifiable {
         let id: String
@@ -1933,6 +1934,17 @@ private struct TabsSettingsList: View {
                             }
                         }
                         Spacer()
+                        let pinned = FrontTabs.names(frontTabs).contains(r.id)
+                        Button { frontTabs = FrontTabs.toggled(r.id, in: frontTabs) } label: {
+                            Image(systemName: pinned ? "pin.fill" : "pin")
+                                .foregroundColor(pinned ? .accentColor : .secondary)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(!r.on)
+                        .accessibilityLabel(Text(verbatim: pinned ? "Move \(r.label) under More"
+                                                                  : "Keep \(r.label) on the tab bar"))
+                        .accessibilityIdentifier("tab-pin-\(r.id)")
                         Toggle("", isOn: Binding(get: { r.on }, set: { r.set($0) }))
                             .labelsHidden()
                             .accessibilityLabel(Text(verbatim: r.label))
@@ -1948,8 +1960,8 @@ private struct TabsSettingsList: View {
             } header: {
                 Text("Tab bar")
             } footer: {
-                // the switches travel; the order is this phone's
-                Text("Drag to set the order. Switches sync with \(Hub.the).")
+                // the switches travel; the order and the pins are this phone's
+                Text("Pinned tabs are on the bar, the rest under More. Drag to set the order. Switches sync with \(Hub.the).")
             }
             // On "This phone only" the tabs that need the computer are listed, off, with why
             // (Gil, 2026-10-19: "it doesnt even give jude as an option in the first place").

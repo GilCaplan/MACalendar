@@ -11,7 +11,7 @@ final class FlashcardsUITests: XCTestCase {
     func testTheTabExplainsItselfWithNoSetsAndNoMac() {
         let app = XCUIApplication()
         app.launchArguments = ["-serverURL", "127.0.0.1:59999", "-vocabOnboardingDone", "1",
-                               "-remindersEnabled", "0", "-uitestDefaultPrefs"]
+                               "-remindersEnabled", "0", "-uitestDefaultPrefs", "-frontTabs", "flashcards"]
         app.launch()
 
         let tab = app.buttons["tab-flashcards"].firstMatch
