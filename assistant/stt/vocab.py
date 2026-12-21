@@ -861,8 +861,8 @@ class VocabStore:
                     return "phonetic", score
         return None, 0.0
 
-    def _unambiguous(self, window: str, m: int, pre: _Pre, ctx: _Ctx,
-                     dmg, toks, score: float) -> bool:
+    def _unambiguous(self, window: str, pre: _Pre, ctx: _Ctx,
+                     score: float) -> bool:
         """Is this window one entry's word, or the shape of several of them?
 
         The phonetic path has always demanded an unambiguous bucket — "nothing
@@ -1015,7 +1015,7 @@ class VocabStore:
                         i += 1
                         continue
                     if (m >= 2 and self.ARM_UNAMBIGUOUS and reason != "alias"
-                            and not self._unambiguous(window, m, p, ctx, dmg, toks, score)):
+                            and not self._unambiguous(window, p, ctx, score)):
                         i += 1
                         continue
 
