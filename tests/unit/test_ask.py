@@ -488,7 +488,7 @@ def test_the_list_is_read_from_the_calendar_not_from_the_model(st, db):
     call, sent = _model({"content": "Pottery today and the dentist tomorrow.\n\nSHOW events 2031-03-03 2031-03-04"})
     _, a = _ask_at(st, db, "what's on?", call)
     assert a["text"] == "Pottery today and the dentist tomorrow."
-    assert a["cards"]["count"] == "2 events" and a["cards"]["span"] == "Mon 3 Mar to Tue 4 Mar"
+    assert a["cards"]["count"] == "2 events" and a["cards"]["span"] == "3 to 4 Mar"
     assert [(g["title"], g["rows"][0]["title"]) for g in a["cards"]["groups"]] == [("Mon 3 Mar", "Pottery"), ("Tue 4 Mar", "Dentist")]
     assert "SHOW events" in sent[0]["messages"][0]["content"]
 
@@ -536,9 +536,17 @@ def _step(kind, ran, quiet=0.0, now=1000.0):
     (_step("think", 3), False, ""), (_step("wait", 300, 4), False, "goes on by itself"),
     (_step("wait", 300, 60), True, "may be restarting")])
 def test_the_running_step_says_whether_it_is_slow_or_stuck(step, stuck, said):
-    line, is_stuck = progress.how_it_goes(step, progress.usual([], step["kind"], "m"), 1000.0)
+    line, is_stuck = progress.how_it_goes(step, progress.usual([], step["kind"], "m"), 1000.0, lambda: None)
     assert is_stuck == stuck and said in line
     assert progress.told([step], [], 1000.0)[0]["secs"] == round(1000.0 - step["at"], 1)
+
+
+def test_a_busy_card_is_slow_and_an_idle_one_has_stopped():
+    quiet = _step("think", 90, 60)
+    line, stuck = progress.how_it_goes(quiet, 6, 1000.0, lambda: 97)
+    assert not stuck and "97% busy" in line and "after 3 min of silence" in line
+    line, stuck = progress.how_it_goes(quiet, 6, 1000.0, lambda: 0)
+    assert stuck and "idle, so it has probably stopped" in line
 
 
 def test_what_is_usual_is_learned_from_the_answers_before():
@@ -583,13 +591,13 @@ def test_what_to_ask_next_is_never_the_question_just_asked():
 
 def test_an_answer_that_only_lists_becomes_a_sentence():
     card = cards.made("events", [{"date": "2031-03-03", "start": "10:00", "end": "11:00", "title": t} for t in "ab"]
-                      + [{"date": "2031-03-04", "start": "10:00", "end": "11:00", "title": "c"}], "Mon 3 Mar to Tue 4 Mar", TODAY)
+                      + [{"date": "2031-03-04", "start": "10:00", "end": "11:00", "title": "c"}], "3 to 4 Mar", TODAY)
     said = cards.in_a_sentence("You have the following:\n* a\n* b\n* c", card)
     assert said == "a, Mon 3 Mar 10:00 to 11:00; b, Mon 3 Mar 10:00 to 11:00; c, Tue 4 Mar 10:00 to 11:00."
     four = cards.made("events", [{"date": "2031-03-03", "start": "10:00", "end": "11:00", "title": t} for t in "abd"]
-                      + [{"date": "2031-03-04", "start": "10:00", "end": "11:00", "title": "c"}], "Mon 3 Mar to Tue 4 Mar", TODAY)
-    assert cards.said(None, four) == "4 events, Mon 3 Mar to Tue 4 Mar. The fullest day is Mon 3 Mar, with 3."
-    assert cards.said({"kind": "events", "from": "2031-03-03", "to": "2031-03-04"}, None) == "Nothing is on then (Mon 3 Mar to Tue 4 Mar)."
+                      + [{"date": "2031-03-04", "start": "10:00", "end": "11:00", "title": "c"}], "3 to 4 Mar", TODAY)
+    assert cards.said(None, four) == "4 events, 3 to 4 Mar. The fullest day is Mon 3 Mar, with 3."
+    assert cards.said({"kind": "events", "from": "2031-03-03", "to": "2031-03-04"}, None) == "Nothing is on then (3 to 4 Mar)."
     assert cards.in_a_sentence("Busy.\n- a\n- b", card) == "Busy." and cards.in_a_sentence("- a\n- b", None) == "- a\n- b"
 
 
@@ -775,3 +783,17 @@ def test_the_morning_after_a_night_shift_is_not_free(db):
         assert "Night shift, from the night before" in tools.asked_days(db, ALL, "am I free on wednesday?", TODAY, [])
     finally:
         db.delete_event(made)
+
+
+def test_an_answer_from_before_steps_were_timed_still_opens_its_steps():
+    from assistant.features.ask import view
+    t = {"trace": [], "progress": ["Reading your days", "Writing the answer"], "status": "done"}
+    assert [(x["say"], x["state"]) for x in view._steps(t, [])] == [("Reading your days", "done"), ("Writing the answer", "done")]
+    assert view._steps({**t, "status": "thinking"}, []) == []
+
+
+def test_free_time_after_a_night_shift_is_one_stretch():
+    from assistant.features.ask import tools
+    night = {"start": "00:00", "end": "07:00", "title": "Night shift", "since_before": True}
+    assert "free again from 07:00 right through to 22:00" in tools._outside([night], gaps=[{"from": "08:00", "to": "22:00"}])
+    assert "free again from 07:00)" in tools._outside([night], gaps=[{"from": "09:00", "to": "22:00"}])

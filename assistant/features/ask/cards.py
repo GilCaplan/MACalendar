@@ -45,7 +45,14 @@ def day_name(iso: str) -> str:
 
 
 def _days(a: str, b: str) -> str:
-    return day_name(a) if a == b or not b else f"{day_name(a)} to {day_name(b)}"
+    """"Mon 3 Mar", "3 to 9 Mar", "29 Dec to 2 Jan"."""
+    if a == b or not b:
+        return day_name(a)
+    try:
+        x, y = _dt.date.fromisoformat(a[:10]), _dt.date.fromisoformat(b[:10])
+    except ValueError:
+        return f"{a} to {b}"
+    return f"{x.day} to {y.day} {y:%b}" if (x.year, x.month) == (y.year, y.month) else f"{x.day} {x:%b} to {y.day} {y:%b}"
 
 
 def _events(rows: list[dict]) -> list[dict]:

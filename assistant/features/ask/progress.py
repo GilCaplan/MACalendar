@@ -18,6 +18,8 @@ import time
 USUAL = {"load": 10.0, "think": 6.0, "write": 8.0}
 #: quiet for this long, a step that should be talking is worth a word
 QUIET = {"load": 90, "think": 45, "write": 15, "wait": 25}
+#: a call with no word from the model for this long is given up (chat.CALL_TIMEOUT)
+GIVES_UP = 180
 
 
 class Progress:
@@ -29,8 +31,7 @@ class Progress:
     def step(self, say: str, kind: str, *more: str, model: str = "") -> None:
         """The next thing it does; the one before it is finished."""
         now = self.clock()
-        if self.steps and self.steps[-1]["end"] is None:
-            self.steps[-1].update(end=now, live="")
+        self._end(now)
         self.steps.append({"say": say, "kind": kind, "model": model, "at": now, "end": None, "beat": now,
                            "more": [m for m in more if m], "live": ""})
         self._save()
@@ -52,9 +53,14 @@ class Progress:
             self._save()
 
     def finish(self) -> list[dict]:
-        if self.steps and self.steps[-1]["end"] is None:
-            self.steps[-1].update(end=self.clock(), live="")
+        self._end(self.clock())
         return self.steps
+
+    def _end(self, now: float) -> None:
+        """The running step is over; what it last said of itself is kept."""
+        s = self.steps[-1] if self.steps else None
+        if s and s["end"] is None:
+            s.update(end=now, more=s["more"] + ([s["live"].replace(" so far", "") + "."] if s["live"] else []), live="")
 
     def _save(self) -> None:
         self._saved = self.clock()
@@ -73,16 +79,24 @@ def _secs(n: float) -> str:
     return f"{n:.0f} s" if n < 90 else f"{n / 60:.0f} min"
 
 
-def how_it_goes(step: dict, typical: float, now: float) -> tuple[str, bool]:
-    """(one line about the running step, whether it looks stuck)."""
+def how_it_goes(step: dict, typical: float, now: float, card=None) -> tuple[str, bool]:
+    """(one line about the running step, whether it looks stuck). ``card()``
+    is how busy the graphics cards are, in percent, or None: a busy card is a
+    slow answer, an idle one an answer that has stopped."""
     kind, ran, quiet = step["kind"], now - step["at"], now - step["beat"]
+    working = card() if card and kind != "wait" and quiet > min(15, QUIET.get(kind, 15)) else None
+    if working is not None and working >= 20 and quiet < GIVES_UP:
+        return (f"No word for {_secs(quiet)}, but the graphics card is {working}% busy, so it is most likely still working. "
+                f"It gives up by itself after {_secs(GIVES_UP)} of silence."), False
     if quiet > QUIET.get(kind, 1e9):
         return {
             "wait": "It should look again every 5 s and has not. The computer may be restarting.",
             "load": f"Nothing for {_secs(quiet)}. The graphics card may be stuck: cancel and ask again, "
                     "and if it happens twice, restart the computer.",
-        }.get(kind, f"Nothing for {_secs(quiet)}. The model may be stuck, or answering something else first. "
-                    "You can cancel and ask again."), True
+        }.get(kind, f"Nothing for {_secs(quiet)}"
+                    + (", and the graphics card is idle, so it has probably stopped. " if working is not None else
+                       ". The model may be stuck, or answering something else first. ")
+                    + f"Cancel and ask again, or wait: it gives up by itself after {_secs(GIVES_UP)}."), True
     if kind == "wait":
         return "It looks again every 5 s and goes on by itself.", False
     if typical and ran > max(2 * typical, typical + 10):
@@ -92,13 +106,13 @@ def how_it_goes(step: dict, typical: float, now: float) -> tuple[str, bool]:
     return "", False
 
 
-def told(trace: list[dict], past: list[list[dict]], now: float | None = None) -> list[dict]:
+def told(trace: list[dict], past: list[list[dict]], now: float | None = None, card=None) -> list[dict]:
     """The steps as a screen draws them."""
     now = time.time() if now is None else now
     out = []
     for s in trace:
         running = s["end"] is None
-        note, stuck = how_it_goes(s, usual(past, s["kind"], s["model"]), now) if running else ("", False)
+        note, stuck = how_it_goes(s, usual(past, s["kind"], s["model"]), now, card) if running else ("", False)
         out.append({"say": s["say"], "state": ("waiting" if s["kind"] == "wait" else "now") if running else "done",
                     "secs": round(max(0.0, (now if running else s["end"]) - s["at"]), 1),
                     "more": s["more"] + ([s["live"]] if s["live"] else []), "note": note, "stuck": stuck})

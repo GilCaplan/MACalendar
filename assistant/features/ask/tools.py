@@ -171,11 +171,15 @@ def all_day(e: dict) -> bool:
     return a == "00:00" and b in ("23:59", "24:00", "00:00")
 
 
-def _outside(rows: list[dict], lo: str = DAY[0], hi: str = DAY[1]) -> str:
+def _outside(rows: list[dict], lo: str = DAY[0], hi: str = DAY[1], gaps: list[dict] | tuple = ()) -> str:
     """What is on before and after the hours free time is given in. Said in
-    words, because an hour missing from the free list read as a busy one."""
+    words, because an hour missing from the free list read as a busy one. Free
+    time that runs on past `lo` is said as one stretch, not ended at it."""
     timed = [r for r in rows if not all_day(r)]
-    early = [f"{r['start']}-{r['end']} {r['title']}" + (f" (free again from {r['end']})" if r.get("since_before") else "")
+    last = max((r["end"] for r in timed if r["start"] < lo), default="")
+    on = next((f" right through to {g['to']}" for g in gaps if g["from"] == lo and last < lo), "")
+    early = [f"{r['start']}-{r['end']} {r['title']}"
+             + (f" (free again from {r['end']}{on if r['end'] == last else ''})" if r.get("since_before") else "")
              for r in timed if r["start"] < lo]
     late = [f"{r['start']}-{r['end']} {r['title']}" for r in timed if r["end"] > hi or r["end"] < r["start"]]
     return (f"Before {lo}: {'; '.join(early) or 'free, nothing booked'}. "
@@ -485,7 +489,7 @@ def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[
         if hours:
             on_it += f" ({_long(hours)} booked)"
         near = f" ({_NEAR[off]})" if 0 <= off < len(_NEAR) else ""
-        out.append(f"- {day:%A} {iso}{near}: {on_it}. Free from {DAY[0]} to {DAY[1]}: {free}. {_outside(all_todays)}")
+        out.append(f"- {day:%A} {iso}{near}: {on_it}. Free from {DAY[0]} to {DAY[1]}: {free}. {_outside(all_todays, gaps=todays_gaps)}")
     return out
 
 

@@ -11,10 +11,11 @@ The phone's twin is `PlayChat` (PlaygroundBlocks.swift).
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 
-from PyQt6.QtCore import QDate, QEvent, QSize, Qt, QTimer
-from PyQt6.QtGui import QFontMetrics
+from PyQt6.QtCore import QDate, QEvent, QRectF, QSize, Qt, QTimer
+from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -67,7 +68,7 @@ QFrame#pg_chat_composer, QFrame#pg_chat_settings {{
 QFrame#pg_chat_composer QLabel, QFrame#pg_chat_composer QCheckBox, QFrame#pg_chat_composer QFrame,
 QFrame#pg_chat_settings QLabel, QFrame#pg_chat_settings QCheckBox {{ background: transparent; }}
 QFrame#pg_chat_rule {{ background: {c['line']}; border: none; }}
-QFrame#pg_chat_turn_user {{ background: {c['accent']}; border: none; border-radius: 18px; }}
+QFrame#pg_chat_turn_user {{ background: {c['accent']}; border: none; border-radius: 18px; border-bottom-right-radius: 6px; }}
 QFrame#pg_chat_turn_user QLabel {{ background: transparent; color: {c['on']}; }}
 QFrame#pg_chat_turn_user QLabel#pg_chat_text {{ color: {c['on']}; font-weight: 500; }}
 QFrame#pg_chat_turn_assistant QLabel {{ background: transparent; }}
@@ -93,6 +94,8 @@ QToolButton#pg_chat_list {{ font-size: 16px; font-weight: 700; padding: 6px 10px
 QToolButton#pg_chat_list::menu-indicator, QToolButton#pg_chat_more::menu-indicator {{ image: none; }}
 QPushButton#pg_chat_how, QPushButton#pg_chat_show {{ background: transparent; border: none; padding: 4px 0; text-align: left; }}
 QPushButton#pg_chat_how {{ font-size: 12px; color: {c['muted']}; padding: 6px 8px 6px 0; }}
+QPushButton#pg_chat_cancel {{ background: transparent; border: none; padding: 0 0 0 10px; font-size: 13px; font-weight: 600;
+    color: {c['said']}; }}
 QPushButton#pg_chat_how:hover {{ color: {c['text']}; }}
 QPushButton#pg_chat_show {{ font-size: 14px; font-weight: 600; color: {c['said']}; }}
 QToolButton#pg_chat_copy, QToolButton#pg_chat_retry, QToolButton#pg_chat_fork {{
@@ -140,6 +143,29 @@ def _icon_button(icon: str, name: str, tip: str, colour: str) -> QToolButton:
     b.setAccessibleName(tip)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     return b
+
+
+class _Ring(QWidget):
+    """A turning ring: this step is running. Drawn from the clock, so a redraw
+    every second does not make it jump."""
+
+    def __init__(self, colour: str, track: str) -> None:
+        super().__init__()
+        self.colour, self.track = QColor(colour), QColor(track)
+        self.setFixedSize(16, 20)
+        turn = QTimer(self)
+        turn.timeout.connect(self.update)
+        turn.start(60)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(2, 4, 11, 11)
+        p.setPen(QPen(self.track, 2))
+        p.drawEllipse(box)
+        p.setPen(QPen(self.colour, 2))
+        p.drawArc(box, -int(time.monotonic() * 360 % 360) * 16, 110 * 16)
+        p.end()
 
 
 class DataPick(QFrame):
@@ -295,6 +321,7 @@ class Chat(BlockView):
     def build(self):
         self.setStyleSheet(_look(self.ctx.dark))
         self.colours = _colours(self.ctx.dark)
+        self._seen, self._hold = None, False         # what was drawn last; a press keeps the page where it is
         self.shown_how: set = set()                  # answers whose steps are all open
         self.shown_rows: set = set()                 # answers whose days are open
         self.editing: int | None = None              # the question being asked again in other words
@@ -333,6 +360,8 @@ class Chat(BlockView):
         menu = QMenu(self.more)
         self.more.setMenu(menu)
         menu.addAction("Settings", self.toggle_settings)
+        menu.addSeparator()
+        self.before = menu.addMenu("Conversations")
         menu.addSeparator()
         self.of_chat = [menu.addAction("Rename…", self.rename), menu.addAction("Copy the conversation", self.copy_all)]
         sure = menu.addMenu("Delete the conversation")
@@ -498,8 +527,8 @@ class Chat(BlockView):
         bar = self.scroll.verticalScrollBar()        # reading further up is not pulled down by a poll
         turns, at = d.get("turns") or [], bar.value()
         same = (d.get("chat"), len(turns), bool(d.get("thinking")))
-        stay = same == getattr(self, "_seen", None) and at < bar.maximum() - 40
-        self._seen = same
+        stay = same == self._seen and (self._hold or at < bar.maximum() - 40)
+        self._seen, self._hold = same, False
         page = QWidget()
         page.setMaximumWidth(MAX_W)
         col = QVBoxLayout(page)
@@ -552,12 +581,14 @@ class Chat(BlockView):
     def _draw_chats(self) -> None:
         menu, title = self.chats.menu(), "New conversation"
         menu.clear()
+        self.before.clear()
         for c in self.data.get("chats") or []:
             cid, name = c.get("id"), str(c.get("title") or "New conversation")
             a = menu.addAction(name[:60].replace("&", "&&"))
             a.setCheckable(True)
             a.setChecked(cid == self.data.get("chat"))
             a.triggered.connect(lambda _=False, i=cid: self.query({"do": "open", "chat": i}))
+            self.before.addAction(a)                 # the one menu has them too
             if a.isChecked():
                 title = name
         self.chats.setText((title[:40] + "…" if len(title) > 40 else title).replace("&", "&&") + "  ▾")
@@ -634,9 +665,11 @@ class Chat(BlockView):
             running = s.get("state") != "done"
             line = QHBoxLayout()
             line.setSpacing(9)
-            mark = plain("●" if running else "✓", wrap=False)
-            mark.setFixedWidth(14)
-            mark.setStyleSheet(f"color: {self.colours['said']}; font-size: {11 if running else 13}px;")
+            waits = s.get("state") == "waiting"
+            mark = _Ring(self.colours["said"], self.colours["line"]) if running and not waits else plain("◷" if waits else "✓", wrap=False)
+            mark.setFixedWidth(16)
+            if not isinstance(mark, _Ring):
+                mark.setStyleSheet(f"color: {self.colours['said']}; font-size: {16 if waits else 13}px;")
             said = plain(str(s.get("say")))
             said.setObjectName("pg_chat_step")
             said.setStyleSheet(f"font-size: 14px; color: {self.colours['text'] if running else self.ctx.muted};")
@@ -645,6 +678,12 @@ class Chat(BlockView):
             secs = float(s.get("secs") or 0)
             if running or secs >= 0.5:
                 line.addWidget(self._small(f"{secs:.0f} s" if running or secs >= 10 else f"{secs:.1f} s"), 0, Qt.AlignmentFlag.AlignTop)
+            if running:
+                stop = QPushButton("Cancel")
+                stop.setObjectName("pg_chat_cancel")
+                stop.setCursor(Qt.CursorShape.PointingHandCursor)
+                stop.clicked.connect(lambda _=False: self.stop())
+                line.addWidget(stop, 0, Qt.AlignmentFlag.AlignTop)
             col.addLayout(line)
             more = [str(x) for x in s.get("more") or []]
             if more and (all_of_it or running):
@@ -669,11 +708,14 @@ class Chat(BlockView):
         b.setText((opened + "  ▴") if key in kept else (shut + "  ▾"))
         b.setCursor(Qt.CursorShape.PointingHandCursor)
 
-        def press(_on: bool = False) -> None:
-            (kept.discard if key in kept else kept.add)(key)
-            QTimer.singleShot(0, self.draw)          # not from inside the button it takes away
-        b.clicked.connect(press)
+        b.clicked.connect(lambda _=False: self._flip(kept, key))
         return b
+
+    def _flip(self, kept: set, key) -> None:
+        """Open or shut one answer's part, and leave the page where it is."""
+        (kept.discard if key in kept else kept.add)(key)
+        self._hold = True
+        QTimer.singleShot(0, self.draw)              # not from inside the button it takes away
 
     def _working(self, col, t: dict) -> None:
         """The last three steps, or all of them with their details; Cancel beside."""
@@ -682,13 +724,7 @@ class Chat(BlockView):
         if not steps:
             col.addWidget(self._small("Starting…"))
         self._steps(col, steps if opened else steps[-LAST:], opened)
-        foot = QHBoxLayout()
-        foot.addWidget(self._fold(key, self.shown_how, "pg_chat_how", "Show every step", "Show less"))
-        stop = pill("Cancel", "pg_chat_cancel", checkable=False)
-        stop.clicked.connect(lambda _=False: self.stop())
-        foot.addWidget(stop)
-        foot.addStretch(1)
-        col.addLayout(foot)
+        col.addWidget(self._fold(key, self.shown_how, "pg_chat_how", "Show every step", "Show less"), 0, Qt.AlignmentFlag.AlignLeft)
 
     def _days(self, col, t: dict) -> None:
         """The answer's list: a press opens it, one card a day."""
@@ -738,10 +774,9 @@ class Chat(BlockView):
         """Under an answer: the days it covers, how it got there, and what can
         be done with it."""
         row, key, steps = _Flow(spacing=8), t.get("id"), t.get("trace") or []
-        if (t.get("cards") or {}).get("span"):
-            chip = pill(str(t["cards"]["span"]), "pg_chat_span", checkable=False, tip="Show what is on those days")
-            chip.clicked.connect(lambda _=False: ((self.shown_rows.discard if key in self.shown_rows else self.shown_rows.add)(key),
-                                                  QTimer.singleShot(0, self.draw)))
+        for words in filter(None, ((t.get("cards") or {}).get("count"), (t.get("cards") or {}).get("span"))):
+            chip = pill(str(words), "pg_chat_span", checkable=False, tip="Show them")
+            chip.clicked.connect(lambda _=False: self._flip(self.shown_rows, key))
             row.addWidget(chip)
         if steps:
             secs = int(t.get("secs") or 0)

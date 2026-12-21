@@ -47,7 +47,7 @@ from assistant.features.ask import cards as _cards
 from assistant.features.ask import question as _words
 from assistant.features.ask import tools as _tools
 from assistant.features.ask.personas import PERSONAS, manner
-from assistant.features.ask.progress import Progress
+from assistant.features.ask.progress import GIVES_UP, Progress
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ NUM_CTX = 16384
 #: how often an answer waiting for a graphics card looks again
 WAIT_S = 5.0
 #: a call's own limit (the gate's wait does not count against it)
-CALL_TIMEOUT = 180
+CALL_TIMEOUT = GIVES_UP
 #: preferred models, best first (`choose_model` says when one is used)
 PREFERRED = ("qwen3.6:27b", "qwen3:14b")
 MAX_TEXT = 2000
@@ -222,6 +222,19 @@ def _busy(cfg, model: str) -> bool:
         return any(model_protocol.local_busy(lane) for lane in placement.lanes(placement.decide(model, cfg.ollama.base_url)))
     except Exception:  # noqa: BLE001 - only words
         return False
+
+
+def _where(cfg, model: str) -> str:
+    """The card this model answers on, as a person knows it."""
+    from assistant.gpu import cards, placement
+    try:
+        r = placement.decide(model, cfg.ollama.base_url)
+        if r.where == "all":
+            return f"{model}, split over the graphics cards."
+        name = next((c["name"] for c in cards.read() if c["id"] == r.where), "")
+        return f"{model}, on the {name}." if name else f"{model}."
+    except Exception:  # noqa: BLE001 - only words
+        return f"{model}."
 
 
 def _payload(model: str, messages: list, num_predict: int, tools: list | None, ctx: int = NUM_CTX) -> dict:
@@ -544,15 +557,18 @@ class _Heard:
     def __init__(self, store, tid: int, doing: Progress, model: str):
         import time
         self.store, self.tid, self.doing, self.model = store, tid, doing, model
-        self.clock, self.text, self.looked = time.monotonic, "", 0.0
+        self.clock, self.text, self.looked, self.began = time.monotonic, "", 0.0, 0.0
 
     def __call__(self, part: dict) -> None:
         said = (part.get("message") or {}).get("content") or ""
         if said and not self.text:
             self.doing.step("Writing the answer", "write", model=self.model)
+            self.began = self.clock()
         self.text += said
         n = len(self.text.split())
-        self.doing.alive(f"{n} {'word' if n == 1 else 'words'} so far" if n else "")
+        took = self.clock() - self.began
+        self.doing.alive((f"{n} {'word' if n == 1 else 'words'} so far" + (f", about {n / took:.0f} a second" if n > 5 and took > 1 else ""))
+                         if n else "")
         if self.clock() - self.looked > 1:
             self.looked = self.clock()
             if not self.store.alive(self.tid):
@@ -563,6 +579,7 @@ def _ask_model(store, tid: int, cfg, model: str, doing: Progress, call, payload:
     """One model call, with what it was given and how it goes on the steps."""
     given = _tokens(payload["messages"])
     doing.step(say, "think", f"Reading about {given:,} of the {payload['options']['num_ctx']:,} tokens it can hold.",
+               _where(cfg, model) if call is _post else "",
                "Something else is using the model; this goes next." if call is _post and _busy(cfg, model) else "", model=model)
     got = call(cfg, payload, _Heard(store, tid, doing, model)) if call is _post else call(cfg, payload)
     if not store.alive(tid):

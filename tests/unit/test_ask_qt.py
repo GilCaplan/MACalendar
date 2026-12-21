@@ -93,6 +93,27 @@ def test_the_last_three_steps_show_and_a_press_shows_them_all_with_what_they_fou
     assert len(_said(w, "pg_chat_step")) == 4
 
 
+def test_an_earlier_answers_steps_open_and_shut_and_the_page_stays(made):
+    w, _, _ = made
+    w.resize(700, 420)
+    w.data = _data([x for i in range(1, 13, 2) for x in (
+        {"id": i, "role": "user", "text": f"question {i}"},
+        {"id": i + 1, "role": "assistant", "text": f"answer {i}", "status": "done", "trace": TRACE, "secs": 3})])
+    w.draw()
+    QTest.qWait(20)
+    bar = w.scroll.verticalScrollBar()
+    assert len(_said(w, "pg_chat_how", QPushButton)) == 6 and bar.value() == bar.maximum() > 0
+    at = bar.value()
+    _press(w, "pg_chat_how", -2)
+    assert _said(w, "pg_chat_step") == [x["say"] for x in TRACE] and w.shown_how == {10}
+    QTest.qWait(20)
+    assert bar.value() == at < bar.maximum()
+    _press(w, "pg_chat_how", 0)
+    assert w.shown_how == {2, 10}
+    _press(w, "pg_chat_how", -2)
+    assert w.shown_how == {2} and len(_said(w, "pg_chat_step")) == 4
+
+
 def test_a_stuck_answer_says_so_and_can_be_cancelled(made):
     w, asked, _ = made
     w.data = _data([_working(TRACE, note="Nothing for 60 s.", stuck=True)], True)

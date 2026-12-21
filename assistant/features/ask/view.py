@@ -59,10 +59,17 @@ def pick_words(p: dict | None) -> str:
                                   f"\"{p['words']}\"" if p["words"] else "") if x)
 
 
+def _steps(t: dict, past: list) -> list[dict]:
+    """How an answer was reached; one from before steps were timed has their names only."""
+    if t["trace"] or t["status"] in ("waiting", "thinking"):
+        return _progress.told(t["trace"], past, card=_card_busy)
+    return [{"say": say, "state": "done", "secs": 0, "more": [], "note": "", "stuck": False} for say in t["progress"]]
+
+
 def _turn(t: dict, past: list) -> dict:
     return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"],
             "steps": t["steps"], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"]),
-            "picked": pick_words(t["picked"]), "cards": t["cards"], "trace": _progress.told(t["trace"], past),
+            "picked": pick_words(t["picked"]), "cards": t["cards"], "trace": _steps(t, past),
             "secs": round(sum((s["end"] or s["at"]) - s["at"] for s in t["trace"]))}
 
 
@@ -86,6 +93,16 @@ def queue(st: Store) -> list[dict]:
     except Exception:  # noqa: BLE001 - the chat opens without them
         pass
     return rows
+
+
+def _card_busy() -> int | None:
+    """How busy the busiest graphics card is, in percent; None when nothing says."""
+    from assistant.gpu import cards
+    try:
+        said = [int(c["util"]) for c in cards.read() if c.get("util") is not None]
+    except Exception:  # noqa: BLE001 - only words
+        return None
+    return max(said, default=None)
 
 
 def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) -> dict:

@@ -230,6 +230,7 @@ struct PlayChat: View {
         return Menu {
             Button { showSettings = true } label: { Label("Settings", systemImage: "slider.horizontal.3") }
                 .accessibilityIdentifier("pg-chat-settings-toggle")
+            Menu { chatList } label: { Label("Conversations", systemImage: "clock.arrow.circlepath") }
             Divider()
             Button { newName = title; renaming = true } label: { Label("Rename", systemImage: "pencil") }.disabled(!some)
             Button { UIPasteboard.general.string = whole; note = "Copied." } label: {
@@ -247,16 +248,18 @@ struct PlayChat: View {
             .map { ($0["role"].string == "user" ? "You: " : "Ask: ") + $0["text"].string }.joined(separator: "\n\n")
     }
 
-    private var chats: some View {
-        Menu {
-            ForEach(data["chats"].array.indices, id: \.self) { i in
-                let c = data["chats"].array[i]
-                Button { run(["do": "open", "chat": c["id"].string]) } label: {
-                    let name = c["title"].string.isEmpty ? "New conversation" : String(c["title"].string.prefix(60))
-                    if c["id"].string == data["chat"].string { Label(name, systemImage: "checkmark") } else { Text(verbatim: name) }
-                }
+    private var chatList: some View {
+        ForEach(data["chats"].array.indices, id: \.self) { i in
+            let c = data["chats"].array[i]
+            Button { run(["do": "open", "chat": c["id"].string]) } label: {
+                let name = c["title"].string.isEmpty ? "New conversation" : String(c["title"].string.prefix(60))
+                if c["id"].string == data["chat"].string { Label(name, systemImage: "checkmark") } else { Text(verbatim: name) }
             }
-        } label: {
+        }
+    }
+
+    private var chats: some View {
+        Menu { chatList } label: {
             HStack(spacing: 4) {
                 Text(verbatim: title).font(.headline).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
@@ -340,7 +343,8 @@ struct PlayChat: View {
             }
             .foregroundColor(Theme.onAccent)
             .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 18).fill(Color.accentColor))
+            .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18,
+                                               bottomTrailingRadius: 6, topTrailingRadius: 18).fill(Color.accentColor))
         }
     }
 
@@ -375,15 +379,7 @@ struct PlayChat: View {
         let id = Self.id(t), all = openHow.contains(id), trace = t["trace"].array
         if trace.isEmpty { Text("Starting…").font(.subheadline).foregroundColor(.secondary) }
         steps(all ? trace : Array(trace.suffix(Self.last)), all: all)
-        HStack(spacing: 14) {
-            fold(all ? "Show less" : "Show every step", open: all, name: "pg-chat-how") { flip(&openHow, id) }
-            Button("Cancel") { stop() }
-                .font(.footnote)
-                .padding(.horizontal, 13).padding(.vertical, 6)
-                .background(Capsule().stroke(Color.secondary.opacity(0.4)))
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("pg-chat-cancel")
-        }
+        fold(all ? "Show less" : "Show every step", open: all, name: "pg-chat-how") { flip(&openHow, id) }
     }
 
     private func steps(_ trace: [PlayValue], all: Bool) -> some View {
@@ -398,10 +394,15 @@ struct PlayChat: View {
         let secs = s["secs"].number ?? 0
         let more = s["more"].array.map(\.string)
         HStack(alignment: .top, spacing: 9) {
-            Image(systemName: running ? "circle.fill" : "checkmark")
-                .font(.system(size: running ? 8 : 11, weight: .semibold))
-                .foregroundColor(Theme.accentText)
-                .frame(width: 14, height: 20)
+            Group {
+                if running, s["state"].string != "waiting" {
+                    ProgressView().controlSize(.mini).tint(Theme.accentText)
+                } else {
+                    Image(systemName: running ? "clock" : "checkmark").font(.system(size: running ? 14 : 11, weight: .semibold))
+                }
+            }
+            .foregroundColor(Theme.accentText)
+            .frame(width: 16, height: 20)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: s["say"].string).font(.subheadline)
                     .foregroundColor(running ? .primary : .secondary)
@@ -418,9 +419,15 @@ struct PlayChat: View {
             if running || secs >= 0.5 {
                 Text(verbatim: running || secs >= 10 ? "\(Int(secs)) s" : String(format: "%.1f s", secs))
                     .font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                    .padding(.top, 3)
+            }
+            if running {
+                Button("Cancel") { stop() }
+                    .font(.subheadline.weight(.semibold)).foregroundColor(Theme.accentText)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("pg-chat-cancel")
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private func flip(_ kept: inout Set<Int>, _ id: Int) {
@@ -498,9 +505,9 @@ struct PlayChat: View {
     @ViewBuilder private func under(_ t: PlayValue, _ id: Int, _ last: Bool) -> some View {
         let secs = Int(t["secs"].number ?? 0), open = openHow.contains(id)
         FlowLayout(spacing: 12) {
-            if !t["cards"]["span"].string.isEmpty {
+            ForEach([t["cards"]["count"].string, t["cards"]["span"].string].filter { !$0.isEmpty }, id: \.self) { words in
                 Button { withAnimation { flip(&openDays, id) } } label: {
-                    Text(verbatim: t["cards"]["span"].string).font(.caption)
+                    Text(verbatim: words).font(.caption)
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .background(Capsule().stroke(Color.secondary.opacity(0.35)))
                 }
