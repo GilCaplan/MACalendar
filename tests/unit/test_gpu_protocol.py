@@ -195,3 +195,13 @@ def test_a_helpers_card_counts_as_room_for_a_command(monkeypatch):
     assert llm.unavailable(load_config()) == "a game is running"
     monkeypatch.setattr(router, "plan", lambda m, base: [(store.LOCAL, base, {}), ("h1", "http://h", {})])
     assert llm.unavailable(load_config()) == ""
+
+
+def test_a_split_goes_by_what_a_split_was_seen_to_take():
+    """It takes more than the same model on one card, so one that only just
+    fitted by the one-card figure ran past a card's reserve."""
+    cards = [{"id": i, "name": i, "kind": "nvidia", "total_mib": 16000, "free_mib": 6000} for i in "ab"]
+    w = protocol.World(cards=cards, floor={"a": 1000, "b": 1000}, need=lambda m: 9500)
+    assert protocol.plan(w, "m").where == "all"
+    w.split = lambda m: 10500
+    assert protocol.plan(w, "m").where == "none"

@@ -68,6 +68,14 @@ class World:
     off: set[str] = field(default_factory=set)
     need: Callable[[str], int] = lambda m: 0            # MiB for a model, 0 unknown
     command: str = ""                                   # the model your commands use
+    split: Callable[[str], int] | None = None           # MiB a split of it was seen to take, 0 unknown
+
+    def split_need(self, model: str) -> int:
+        """A split takes more than the same model on one card: every card has
+        working room of its own (a 9 GB model took 1.3 GB more on two). Not added
+        to the first guess, which for a large model already covers it: that would
+        send the command model away for nothing."""
+        return (self.split(model) if self.split else 0) or self.need(model)
 
 
 @dataclass(frozen=True)
@@ -202,7 +210,7 @@ def _fit(w: World, model: str, need: int, free: dict[str, int], choice: str, hel
         c = min(singles, key=order)
         return Plan(c["id"], f"fits on {c['name']} (needs {gb(need)}, {gb(free[c['id']])} free)")
     if choice in ("auto", "all"):
-        parts = split_shares(w, need, free)
+        parts = split_shares(w, w.split_need(model), free)
         if parts:
             said = " + ".join(f"{gb(p)} on {names[i]}" for i, p in parts)
             lead = "you chose a split" if choice == "all" else "too big for one card"

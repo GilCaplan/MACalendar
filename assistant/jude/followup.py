@@ -34,6 +34,8 @@ import time
 #: already ranked, are what an answer cites, and the rest only cost context.
 MAX_SOURCES = 12
 SOURCE_CHARS = 700
+#: tokens of the model's context kept for the answer
+ANSWER_TOKENS = 1024
 KEEPALIVE_S = 15
 TIMEOUT_S = 300
 
@@ -54,6 +56,27 @@ def _sources_block(sources: list) -> str:
     return "\n\n".join(lines)
 
 
+def _tokens(text: str) -> int:
+    """About how many tokens, on the safe side: Hebrew takes far more a letter."""
+    plain = sum(1 for c in text if c < "\u0100")
+    return plain // 3 + (len(text) - plain)
+
+
+def fitted(question: str, sources: list, window: list, lang: str, room: int) -> tuple[list, list]:
+    """(sources, turns) that fit in `room` tokens. What does not fit the model
+    server drops without a word, so it is left out here: the oldest turns go
+    first, then the last sources, and the answer cites only what was shown."""
+    sources, window = list(sources[:MAX_SOURCES]), list(window)
+    while sum(_tokens(m["content"]) for m in messages(question, sources, window, lang)) > room:
+        if window:
+            window.pop(0)
+        elif len(sources) > 1:
+            sources.pop()
+        else:
+            break
+    return sources, window
+
+
 def messages(question: str, sources: list, window: list, lang: str = "en") -> list:
     """The chat the model is given: system, sources, the conversation, the question."""
     system = SYSTEM + ("\nAnswer in Hebrew." if lang == "he" else "")
@@ -72,7 +95,7 @@ def _ask(msgs: list, model: str, source: str = "") -> str:
     conf = load_config().ollama
     payload = {"model": model or conf.model, "stream": False, "messages": msgs,
                "keep_alive": conf.keep_alive,
-               "options": {"temperature": 0.3, **model_protocol.seed_options()}}
+               "options": {"temperature": 0.3, "num_predict": ANSWER_TOKENS, **model_protocol.seed_options()}}
     user = msgs[-1]["content"]
     t0 = time.perf_counter()
     try:
@@ -98,8 +121,12 @@ def stream(chat_id: str, question: str, sources: list, window: list, *,
     `keepalive` while it waits — the same reason `proxy.stream` does: silence
     reads as a dead Mac on the phone.
     """
-    msgs = messages(question, sources, window, lang)
-    shown = sources[:MAX_SOURCES]
+    from assistant.api.server import load_config
+    from assistant.gpu import placement
+    cfg = load_config()
+    room = placement.context_for(model or cfg.ollama.model, cfg) - ANSWER_TOKENS
+    shown, window = fitted(question, sources, window, lang, room)
+    msgs = messages(question, shown, window, lang)
     q: queue.Queue = queue.Queue()
     ctx = contextvars.copy_context()
 

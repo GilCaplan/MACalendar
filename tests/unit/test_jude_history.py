@@ -395,3 +395,16 @@ def test_an_answer_the_phone_left_is_finished_and_kept(store, monkeypatch):
         _t.sleep(0.02)
     t = store.turns("c6")[0]
     assert t["answer"] == "first half, second half" and t["kind"] == "answer"
+
+
+def test_a_followup_leaves_out_what_the_context_cannot_hold():
+    """The model server drops what does not fit without a word, sources and all."""
+    sources = [{"ref": f"S{i}", "he_text": "\u05d0" * 700} for i in range(12)]
+    window = [{"question": f"q{i}", "answer": "word " * 400} for i in range(6)]
+    kept, turns = followup.fitted("why?", sources, window, "he", 7168)
+    said = followup.messages("why?", kept, turns, "he")
+    assert sum(followup._tokens(m["content"]) for m in said) <= 7168
+    assert 0 < len(kept) < 12 and turns == []                 # the turns go before the sources
+    assert kept == sources[:len(kept)] and said[-1]["content"] == "why?"
+    few, most = followup.fitted("why?", [{"ref": "S", "text": "short"}], window, "en", 7168)
+    assert len(few) == 1 and most == window                   # nothing goes that did not have to
