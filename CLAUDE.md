@@ -819,8 +819,9 @@ Commit messages explain what was wrong and how it was found, not just what
 changed. Branch rather than committing to `main`. `config.yaml` is gitignored;
 mirror any new setting into `config.example.yaml`.
 
-**Retiring a system version:** when a design is replaced, keep the old one in
-`retired/<version-name>/` — its distinctive files plus a `README` — and tag the
-last commit that ran it (`git tag <version-name>`), so it can be reverted or
-compared. The tag is the full-fidelity truth; the folder is the quick
-reference. Never just delete a superseded brain.
+**Retiring a system version:** when a design is replaced, tag the last commit
+that ran it (`git tag <version-name>`, pushed), delete it from `main`, and add
+its row to `retired/README.md`. That file is the index of everything removed —
+old versions, finished experiments, old board runs — and how to get it back
+(tag `engine-lab-2026-12`). Any `retired/…` path a comment or doc names lives
+there. Never delete a superseded brain without a pushed tag.

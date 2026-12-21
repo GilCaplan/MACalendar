@@ -46,9 +46,9 @@ import urllib.request
 COMMIT = "6e495bf0d371d18b611398f205bf53ddb9b1ad5d"
 URL = (f"https://raw.githubusercontent.com/xliuhw/NLU-Evaluation-Data/{COMMIT}/"
        "AnnotatedData/NLU-Data-Home-Domain-Annotated-All.csv")
-EXP_DIR = pathlib.Path(__file__).resolve().parents[1] / "DOCUMENTATION" / "experiments" / "memory_scaling"
-FIXTURE = EXP_DIR / "hwu64_sample.json"           # raw fetch + sample — provenance/license record
-DATASET_DIR = EXP_DIR / "dataset"                 # what actually gets replayed — see write_histories()
+INPUTS = pathlib.Path(__file__).resolve().parents[1] / "dataset" / "inputs"
+FIXTURE = INPUTS / "hwu64_sample.json"           # raw fetch + sample — provenance/license record
+DATASET_DIR = INPUTS                 # what actually gets replayed — see write_histories()
 
 #: Each size is one *history*: a self-contained, ordered (input, timestamp)
 #: sequence that means something on its own — not a slice that only makes
