@@ -1163,3 +1163,68 @@ def test_an_answer_that_only_picks_a_list_is_asked_for_again(st, db):
     cid = st.new_chat()
     _ask(st, db, "which days do I run?", call, cid)
     assert st.turns(cid)[-1]["text"].startswith("You run on Tuesdays")
+
+
+# ---------------------------------------------------------------- /mcp: a look-up run by hand
+from assistant.features.ask import lookups  # noqa: E402
+
+
+def test_every_look_up_has_a_form_built_from_its_own_fields():
+    got = {f["name"]: f for f in lookups.forms({"calendar": True, "tasks": True})}
+    assert set(got) == set(tools.TOOLS)
+    kinds = {x["name"]: x["kind"] for x in got["free_time"]["fields"]}
+    assert kinds == {"from": "date", "to": "date", "min_minutes": "number", "day_start": "time", "day_end": "time"}
+    due = next(x for x in got["todos"]["fields"] if x["name"] == "due")
+    assert due["kind"] == "choice" and due["options"] == ["overdue", "today", "week"]
+    assert got["workouts"]["on"] is False and all(x["label"] and x["hint"] for f in got.values() for x in f["fields"])
+
+
+@pytest.mark.parametrize("name, raw, says", [
+    ("free_time", {"from": "tomorrow"}, "is a day"),
+    ("free_time", {"day_start": "25:00"}, "is a time"),
+    ("free_time", {"min_minutes": "ten"}, "whole number"),
+    ("free_time", {"min_minutes": True}, "whole number"),
+    ("todos", {"due": "someday"}, "is one of"),
+    ("todos", {"include_done": "yes"}, "on or off"),
+    ("events", {"query": "x" * 300}, "too long"),
+    ("events", {"query": {"$ne": 1}}, "is words"),
+    ("events", {"command": "delete all"}, "no field"),
+    ("drop_table", {}, "no such look-up"),
+    ("events", ["from"], "come as"),
+])
+def test_what_a_form_may_not_hold(name, raw, says):
+    with pytest.raises(ValueError, match=says):
+        lookups.checked(name, raw)
+
+
+def test_a_look_up_is_a_turn_the_model_is_given_until_it_is_switched_off(st, db):
+    day = dt.date.today().isoformat()
+    db.create_event_from_dict({"title": "Pottery", "date": day, "start_time": "10:00", "end_time": "11:00"})
+    got = view.act(db, None, None, {"do": "lookup", "name": "events", "args": {"from": day, "to": day, "query": ""}}, st=st, have=[])
+    asked, found = got["turns"]
+    assert asked["text"] == f"/mcp events from={day} to={day}" and found["text"] == f"Events (from {day}, to {day}): 1 found."
+    assert found["lookup"]["counted"] and found["lookup"]["tokens"] > 10 and found["cards"]["groups"][0]["rows"][0]["title"] == "Pottery"
+    assert "result" not in found["steps"][0]                                    # the screen is not sent the data twice
+    call, sent = _model({"content": "You have pottery."})
+    _ask(st, db, "and what about it?", call, got["chat"])
+    told = [m["content"] for m in sent[0]["messages"]]
+    assert any(m.startswith("They looked this up by hand: Events") and "Pottery" in m for m in told)
+    assert not any(m.startswith("/mcp") or m.startswith("Events (from") for m in told)
+    view.act(db, None, None, {"do": "count", "chat": got["chat"], "id": found["id"], "on": False}, st=st, have=[])
+    sent.clear()
+    call, sent = _model({"content": "ok"})
+    _ask(st, db, "and now?", call, got["chat"])
+    assert not any("Pottery" in m["content"] for m in sent[0]["messages"] if m["role"] == "system" and "by hand" in m["content"])
+    assert view.view(db, None, None, st=st, chat_id=got["chat"], have=[])["turns"][1]["lookup"]["counted"] is False
+    with pytest.raises(ValueError, match="no such look-up"):
+        view.act(db, None, None, {"do": "count", "chat": got["chat"], "id": asked["id"], "on": True}, st=st, have=[])
+
+
+def test_a_look_up_of_a_tab_that_is_off_and_typed_ones(st, db):
+    got = view.act(db, None, None, {"do": "lookup", "name": "workouts", "args": {}}, st=st, have=[])
+    assert got["turns"][-1]["text"] == "Workouts: it is switched off in MAChatbot's settings." and "lookup" not in got["turns"][-1]
+    got = view.act(db, None, None, {"do": "send", "chat": got["chat"], "text": "/mcp"}, st=st, have=[])
+    assert "/mcp free_time" in got["turns"][-1]["text"] and got["turns"][-1]["aside"] == "shown"
+    got = view.act(db, None, None, {"do": "send", "chat": got["chat"], "text": "/mcp find dentist"}, st=st, have=[])
+    assert got["turns"][-1]["text"] == "Find (words dentist): 0 found." or got["turns"][-1]["text"].startswith("Find")
+    assert "lookups" in got["options"] and "mcp" in {c["name"] for c in got["options"]["commands"]}

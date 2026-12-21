@@ -17,6 +17,8 @@ from assistant.features.ask import tools as _tools
 
 #: how a turn is kept out of the model's view: shown only, or told in one line
 SHOWN, ACTED = "shown", "acted"
+#: a look-up run by hand that the model is given (lookups.py); switched off it is SHOWN
+LOOKED = "looked"
 
 #: name -> (what comes after it, what it does). The order they are shown in.
 COMMANDS = {
@@ -30,6 +32,7 @@ COMMANDS = {
     "todos": ("", "Your open to-dos"),
     "find": ("a name", "When it's next, and when it last was"),
     "clashes": ("a day or a week", "Events at the same time; this week if you don't say"),
+    "mcp": ("a look-up", "Run one of the model's look-ups yourself, from a form: no model"),
     "compact": ("", "Shorten this conversation: older messages become short notes the model keeps"),
     "clear": ("", "Start fresh here: the model forgets what was said, and you still see it"),
     "new": ("", "Start a new conversation"),
