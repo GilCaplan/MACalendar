@@ -1104,7 +1104,7 @@ struct SettingsView: View {
                 Task { await api.patchNotifications(["shared_reminders": on]) }
             }))
             .disabled(notifConfig == nil)
-        Text("What people share with you, always in a group of its own: a Shared page on the lock-screen card, a Shared line on the widget, a Shared section at the end of the morning panel. Reminders ring on \(Hub.the).")
+        Text("What people share with you and calendars you linked by address, always in a group of its own: a Shared page on the lock-screen card, a Shared line on the widget, a Shared section at the end of the morning panel. Reminders ring on \(Hub.the).")
             .font(.caption).foregroundColor(.secondary)
     }
 

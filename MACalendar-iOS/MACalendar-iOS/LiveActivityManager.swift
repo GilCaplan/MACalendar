@@ -267,7 +267,7 @@ final class LiveActivityManager {
         }
 
         guard let state = Self.currentCard(now: Date(),
-                                           events: LocalStore.shared.ownEvents(),
+                                           events: LocalStore.shared.notifyingEvents(),
                                            accentHex: Self.accentHex,
                                            todos: LocalStore.shared.ownTodos(),
                                            shared: Self.sharedOnLockScreen
@@ -463,7 +463,7 @@ final class LiveActivityManager {
                     title: e.title.isEmpty ? "Untitled event" : e.title,
                     timeLabel: e.startTime.isEmpty ? "All day" : e.displayTime,
                     owner: e.ownerName ?? "",
-                    colorHex: (e.ownerColor ?? "").isEmpty ? accentHex : (e.ownerColor ?? accentHex))
+                    colorHex: (e.ownerColor ?? "").isEmpty ? (e.isLinked && !e.color.isEmpty ? e.color : accentHex) : (e.ownerColor ?? accentHex))
             }
 
         return UpNextAttributes.ContentState(

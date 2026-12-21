@@ -1295,7 +1295,7 @@ def open_settings(self) -> None:
     # Calendars shared WITH you (Gil, 2026-12-20, amending Q67): shown, but in
     # their own section, and each surface is its own switch — the lock screen
     # on by default, the day panel and per-event reminders off.
-    notif.addWidget(hint("Calendars shared with you — always kept in their own "
+    notif.addWidget(hint("Calendars shared with you, and ones linked by address — always kept in their own "
                          "section, apart from your events and to-dos."))
     notif_shared_cbs = {}
     for _key, _label, _default in (

@@ -39,7 +39,7 @@ import subprocess
 import threading
 import time
 
-from assistant.notify import notify_verdict
+from assistant.notify import notify_verdict, split_linked
 
 logger = logging.getLogger(__name__)
 
@@ -306,6 +306,11 @@ def _tick(db, cfg, now: datetime.datetime, last: datetime.datetime, *,
     except Exception as exc:
         logger.warning("notifier: could not read events: %s", exc)
         return
+    # A calendar linked by its address is somebody else's too: the same switch.
+    events, theirs = split_linked(events, db)
+    if getattr(cfg, "shared_reminders", False):
+        events += [dict(e, title=f"{e.get('title') or ''} · {e['owner_name']}" if e["owner_name"]
+                        else e.get("title")) for e in theirs]
     # What people share with this person, when `shared_reminders` is on (Gil,
     # 2026-12-20): their own group, so the banner says whose. Ids come
     # namespaced per owner, so `reminder_log` keeps them apart from one's own.
