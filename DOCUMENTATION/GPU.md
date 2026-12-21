@@ -18,7 +18,8 @@ card, a context size or how long a model stays loaded.
    description, at the one size that model has in the whole app: `ollama.num_ctx`
    for the command model, `gpu.contexts` for others, else 8192. Ollama takes it
    all at load, so it does not grow with a chat. What a load really took, card by
-   card, is remembered: it says what letting that model go gives back.
+   card, is remembered: it says what letting that model go gives back. A split is
+   remembered apart: it takes more than the same model on one card.
 4. **Where**, first that works: where it is already loaded; one card (without a
    game, then without the command model, then without the screen, then the
    roomiest); split over all the cards, each with room for its own part; the same
@@ -42,6 +43,20 @@ card, a context size or how long a model stays loaded.
    | Jude, Suggest and other buttons | refused with the reason; try again |
 
 A computer lending its model (a model helper) is tried before anything waits.
+
+## Context never outgrows a card
+
+The memory for a model's whole context is taken when it loads, so a long chat
+cannot fill a card later. What can be too long is the text. The model server
+drops that without a word, so each caller keeps inside the context itself:
+
+| Who | How |
+|---|---|
+| Commands | one command and a few past examples: never close |
+| Ask | folds older turns into notes, then shortens the longest rows, and says so |
+| Jude, first answer (its own program) | at most 30 passages and a shortened chat |
+| Jude, follow-up | 12 passages and 6 turns; the oldest turns go first, then the last passages |
+| Translate, Suggest | a few passages, or about thirty example lines, a call |
 
 ## What you see
 

@@ -229,7 +229,7 @@ def _here(sess, path: str, payload: dict, timeout, base_url: str):
                 return got
             logger.warning("the model server answered %s for %s; looking again", got.status_code, model)
             if free is not None:                    # it was loading: it did not fit after all
-                placement.refused(model)
+                placement.refused(model, r.where)
             placement.forget()
     if got is not None:
         return got

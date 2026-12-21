@@ -9,6 +9,7 @@ to a user — and holds:
     models    {model: "auto" | "all" (split) | <device id>}
     off       [device id]  devices nothing may be placed on
     measured  {"model@context": MiB}  what a load really took on the cards
+                                      ("model@context/split" when split)
     placed    {model: "all" | device id}  where each was last sent: a call has to
               say the same again, or the server loads the model anew
 
@@ -165,6 +166,11 @@ def context_for(model: str, cfg=None) -> int:
     return sizes_.get(m, protocol.DEFAULT_CONTEXT)
 
 
+def _key(model: str, where: str = "", cfg=None) -> str:
+    """What a measurement is kept under. A split takes more than one card does."""
+    return f"{name(model)}@{context_for(model, cfg)}" + ("/split" if where == "all" else "")
+
+
 def _describe(base_url: str, model: str) -> tuple[dict, str]:
     """(a model's own description, its weights file). Read once."""
     if model not in _info:
@@ -181,7 +187,7 @@ def need_of(model: str, size: int, data: dict, base_url: str, cfg=None) -> int:
     if not size:
         return 0
     ctx = context_for(model, cfg)
-    seen = data.get("measured", {}).get(f"{name(model)}@{ctx}", 0)
+    seen = data.get("measured", {}).get(_key(model, cfg=cfg), 0)
     return seen or protocol.need_mib(size, _describe(base_url, name(model))[0], ctx)
 
 
@@ -249,7 +255,8 @@ def world(base_url: str, *, data: dict | None = None, max_age: float = CARDS_AGE
     return protocol.World(
         cards=cards, floor=floor, games=games, held=_held(base_url, cards, seen, data["placed"]),
         off=set(data["off"]), command=name(cfg.ollama.model),
-        need=lambda m: need_of(m, known.get(name(m), 0), data, base_url, cfg))
+        need=lambda m: need_of(m, known.get(name(m), 0), data, base_url, cfg),
+        split=lambda m: data["measured"].get(_key(m, "all", cfg), 0))
 
 
 def decide(model: str, base_url: str, *, data: dict | None = None, seen: protocol.World | None = None) -> Route:
@@ -285,8 +292,8 @@ def cannot(w: protocol.World, model: str) -> dict[str, str]:
         no["all"] = "needs two or more cards"
     elif protocol._off(w):
         no["all"] = "a card it would use is switched off"
-    elif not protocol.split_shares(w, need, free):
-        no["all"] = f"needs {protocol.gb(need)} with room for its part on every card"
+    elif not protocol.split_shares(w, w.split_need(name(model)), free):
+        no["all"] = f"needs {protocol.gb(w.split_need(name(model)))} with room for its part on every card"
     return no
 
 
@@ -404,12 +411,12 @@ def before(model: str, r: Route) -> int | None:
     return _free_now()
 
 
-def refused(model: str) -> None:
+def refused(model: str, where: str = "") -> None:
     """A load failed for want of memory: the model needs more than was thought.
     Counted a tenth bigger, within reason; the next load that works puts the
     real figure back."""
     m = name(model)
-    data, key = load(), f"{m}@{context_for(m)}"
+    data, key = load(), _key(m, where)
     size = next((s[m] for _at, s in _tags.values() if m in s), 0)
     if size:
         guess = protocol.need_mib(size, _info.get(m, ({},))[0], context_for(m))
@@ -431,7 +438,7 @@ def after(model: str, r: Route, free: int | None) -> None:
         size = sizes(r.url).get(m, 0)
         guess = protocol.need_mib(size, _info.get(m, ({},))[0], context_for(m)) if size else 0
         shown = next((x for x in the_server().loaded(r.url) if name(x.get("name", "")) == m), {})
-        key = f"{m}@{context_for(m)}"
+        key = _key(m, r.where)
         if shown and (shown.get("size_vram") or 0) < 0.98 * (shown.get("size") or 0):
             logger.warning("%s did not fit on the cards: letting it go", m)
             data["measured"][key] = int(max(guess, data["measured"].get(key, 0)) * 1.15)
