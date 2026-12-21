@@ -130,17 +130,18 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
     s = _chat.settings(st)
     have = _chat.installed(_config()) if have is None else have
     asked = next((t["text"] for t in reversed(turns) if t["role"] == "user"), "")
-    return {"chats": chats, "chat": cid, "summary": (st.chat(cid) or {}).get("summary", "") if cid else "",
+    using = _chat.choose_model(_config(), s["model"], have) if have else ""
+    return {"chats": chats, "chat": cid, "summary": _chat.kept_notes(st, cid) if cid else "",
             "turns": [_turn(t, past) for t in turns], "thinking": busy,
             "before": (came["title"] or "New conversation") if cid and (came := _before(st, cid)) else "",
             "next": _cards.follow_ups(turns[-1]["cards"], asked) if turns and turns[-1]["status"] == "done" else [],
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
             "settings": {k: s[k] for k in ("model", "length", "persona", "traits", "looks")},
-            "using": _chat.choose_model(_config(), s["model"], have) if have else "",
+            "using": using, "full": _chat.fullness(st, cid, _chat.context(_config(), using)) if cid and using else 0,
             "options": _options(s, have, db)}
 
 
-def _command(st: Store, db, cid: str, text: str, runs: bool) -> dict:
+def _command(st: Store, db, cid: str, text: str, runs: bool, call=None, background: bool = True) -> dict:
     """A slash command. Returns {"chat": the conversation to show} and, for one
     that is the engine's, {"run": {"command", "id"}}: the screen that sent it
     gives it to the engine and tells `ran` what it said."""
@@ -150,6 +151,14 @@ def _command(st: Store, db, cid: str, text: str, runs: bool) -> dict:
         if name == "rename":
             st.rename(cid, rest)
         return {"chat": cid if name == "rename" else st.new_chat()}
+    if name == "compact":
+        _chat.shorten(st, db, cid, _config(), call=call, background=background)
+        return {"chat": cid}
+    if name == "clear":
+        st.add_turn(cid, "user", text, aside=_commands.SHOWN)
+        st.add_turn(cid, "assistant", _commands.CLEARED, aside=_commands.SHOWN)
+        st.forget(cid)
+        return {"chat": cid}
     no = "" if name == "help" else _commands.refused(name, rest)
     if name == "help" or no:
         st.add_turn(cid, "user", text, aside=_commands.SHOWN)
@@ -192,7 +201,7 @@ def _put(st: Store, db, cid: str, text, picked, call, background: bool, runs: bo
     if _commands.read(text):
         if st.thinking(cid):
             raise ValueError("the last answer is still being written")
-        return _command(st, db, cid, text, runs)
+        return _command(st, db, cid, text, runs, call, background)
     _chat.start(st, db, cid, text, _config(), picked=picked, call=call, background=background)
     return {"chat": cid}
 

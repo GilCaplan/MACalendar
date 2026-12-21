@@ -12,7 +12,7 @@ import pytest
 from assistant.api import server
 from assistant.exceptions import OllamaUnavailableError
 from assistant.features import registry
-from assistant.features.ask import cards, chat, personas, progress, question, tools, view
+from assistant.features.ask import cards, chat, facts, personas, progress, question, tools, view
 from assistant.features.ask.store import Store
 
 TODAY = dt.date(2031, 3, 3)                 # a Monday far from any other test's rows
@@ -338,7 +338,7 @@ def test_what_does_not_fit_leaves_oldest_first_and_never_the_data_or_the_questio
           {"role": "tool", "content": big}]
     out, cut = chat.within(ms, 1500)
     assert cut and out[0]["content"] == "data" and any(m["content"] == "now?" for m in out)
-    assert out[1]["role"] != "tool" and len(json.dumps(out)) // 3 <= 1500
+    assert out[1]["role"] != "tool" and chat._tokens(out) <= 1500
     assert chat.within(ms, 10 ** 6) == (ms, False)
 
 
@@ -968,3 +968,198 @@ def test_the_guide_has_every_command_and_every_look_up_and_its_drawings(st, db):
     assert all(icons.exists(p["icon"]) for p in parts) and all(p["symbol"] and p["title"] and p["text"] for p in parts)
     off = {i["name"] for p in parts for i in p.get("items", []) if i.get("off")}
     assert "Workouts" in off and "Events" not in off
+
+
+# ---------------------------------------------------------------- long conversations
+def test_a_token_is_counted_by_its_script():
+    """Measured on the 8B model: English 4.9 characters a token, Hebrew 1.05."""
+    en = "The choir meets on the first evening of the week. " * 10
+    he = "המקהלה נפגשת בערב הראשון של השבוע. " * 10
+    assert len(en) / 5 < chat.tokens(en) < len(en) / 3.5
+    assert len(he) * 0.8 < chat.tokens(he) < len(he) * 1.3
+    assert chat.tokens("") == 0
+
+
+def _talk(st, n, text="word " * 40):
+    cid = st.new_chat()
+    for i in range(n):
+        st.add_turn(cid, "user" if i % 2 == 0 else "assistant", f"turn {i} {text}")
+    return cid
+
+
+def test_a_hebrew_conversation_folds_before_it_overflows(st):
+    cid = _talk(st, 10, "שלום וברכה " * 110)                  # about 11,000 tokens, 12,000 characters
+    assert chat.folding(st, cid, chat.NUM_CTX)
+
+
+def test_the_notes_are_written_after_an_answer_not_before_the_next(st, db):
+    cid = _talk(st, 7, "x " * 1300)
+    call, sent = _model({"content": "ok"}, {"content": "NOTES"})
+    assert not chat.folding(st, cid, chat.NUM_CTX)
+    st.add_turn(cid, "assistant", "y " * 1300)
+    st.add_turn(cid, "user", "z " * 1300)
+    st.add_turn(cid, "assistant", "z")
+    monkey = chat.FOLD_AT
+    chat.FOLD_AT = chat._tokens(chat._history(st, cid)) / chat.NUM_CTX + 0.0002       # one more message tips it
+    try:
+        _, t = _ask(st, db, "thanks, and what else is there to say about all of this?", call, cid)
+    finally:
+        chat.FOLD_AT = monkey
+    assert t["text"] and st.chat(cid)["summary"] in ("ok", "NOTES")
+
+
+def test_compact_writes_notes_now_and_says_what_it_freed(st, db):
+    cid = _talk(st, 8)
+    call, sent = _model({"content": "NOTES: the hall is booked"})
+    got = view.act(db, None, None, {"do": "send", "chat": cid, "text": "/compact"}, st=st, call=call, background=False, have=[])
+    asked, said = got["turns"][-2:]
+    assert (asked["text"], said["status"], said["aside"]) == ("/compact", "done", "shown")
+    assert said["text"].startswith("6 older messages are now short notes.")
+    assert got["summary"] == "NOTES: the hall is booked" and [t["folded"] for t in got["turns"][:8]] == [True] * 6 + [False] * 2
+    assert len(sent) == 1 and "turn 0" in sent[0]["messages"][1]["content"] and "turn 7" not in sent[0]["messages"][1]["content"]
+    told = " ".join(m["content"] for m in chat._history(st, cid))
+    assert "NOTES" in told and "turn 7" in told and "turn 0" not in told and "/compact" not in told
+
+
+def test_compact_with_nothing_to_shorten_makes_no_call(st, db):
+    call, sent = _model()
+    got = view.act(db, None, None, {"do": "send", "text": "/compact"}, st=st, call=call, background=False, have=[])
+    assert got["turns"][-1]["text"] == "There is nothing to shorten yet." and not sent and not got["thinking"]
+
+
+def test_a_conversation_longer_than_one_call_can_read_is_folded_in_parts(st, monkeypatch):
+    monkeypatch.setattr(chat, "context", lambda cfg, m: 4000)
+    cid = _talk(st, 20, "word " * 400)
+    call, sent = _model(*[{"content": f"NOTES {i}"} for i in range(9)])
+    assert chat.fold(st, cid, Cfg, "small", call)
+    assert len(sent) > 1 and all(chat._tokens(p["messages"]) + chat.NOTES <= 4000 for p in sent)
+    assert "NOTES 0" in sent[1]["messages"][1]["content"]                     # each part carries the summary so far
+    assert st.chat(cid)["summary"] == f"NOTES {len(sent) - 1}"
+
+
+def test_clear_forgets_and_a_branch_from_above_remembers(st, db):
+    cid = _talk(st, 6)
+    st.set_summary(cid, "OLD NOTES", st.turns(cid)[1]["id"])
+    call, sent = _model({"content": "hello"})
+    got = view.act(db, None, None, {"do": "send", "chat": cid, "text": "/clear"}, st=st, call=call, background=False, have=[])
+    assert not sent and got["summary"] == "" and got["turns"][-1]["text"].startswith("Done.") and len(got["turns"]) == 8
+    assert chat._history(st, cid) == []
+    _ask(st, db, "hello there", call, cid)
+    told = " ".join(m["content"] for m in sent[0]["messages"])
+    assert "hello there" in told and "turn 5" not in told and "OLD NOTES" not in told
+    back = view.act(db, None, None, {"do": "fork", "chat": cid, "id": st.turns(cid)[5]["id"]}, st=st, have=[])
+    assert "turn 0" in " ".join(m["content"] for m in chat._history(st, back["chat"]))
+
+
+def test_notes_being_written_when_it_is_cleared_do_not_come_back(st):
+    cid = _talk(st, 8)
+
+    def call(cfg, payload):
+        st.forget(cid)
+        return {"content": "NOTES"}
+    assert not chat.fold(st, cid, Cfg, "small", call, asked=True)
+    assert st.chat(cid)["summary"] == ""
+
+
+def test_the_screen_is_told_how_full_it_is(st, db):
+    cid = _talk(st, 8, "word " * 400)
+    n = view.view(db, None, None, st=st, chat_id=cid, have=["small"])["full"]
+    assert 10 < n < 60
+    assert view.view(db, None, None, st=st, chat_id=st.new_chat(), have=["small"])["full"] == 0
+
+
+def test_what_they_said_that_fits_the_question_is_repeated_beside_it(st, db):
+    """In the notes only, the model looked for a flight number in the calendar."""
+    cid = st.new_chat()
+    for text in ("I'm allergic to walnuts. What is a good soup?", "My flight number is XY123", "Is a flight cheaper in May?", "hi"):
+        last = st.add_turn(cid, "user", text)
+    assert chat._told(st, cid, "What am I allergic to?") == ""                  # still there word for word
+    st.set_summary(cid, "NOTES", last)
+    assert chat._told(st, cid, "What am I allergic to?").endswith("from it:\nI'm allergic to walnuts.")
+    assert chat._told(st, cid, "what's my flight number?").endswith("from it:\nMy flight number is XY123")
+    assert chat._told(st, cid, "What do I have tomorrow?") == ""
+    call, sent = _model({"content": "XY123"})
+    _ask(st, db, "what's my flight number?", call, cid)
+    assert "My flight number is XY123" in sent[0]["messages"][-1]["content"]
+    st.forget(cid)
+    assert chat._told(st, cid, "What am I allergic to?") == ""
+
+
+def _folded(*facts, summary="About a choir."):
+    return {"content": "\n".join(f"- {f}" for f in facts) + f"\n\nSUMMARY: {summary}"}
+
+
+def test_facts_are_kept_by_code_and_the_summary_is_rewritten(st, monkeypatch):
+    monkeypatch.setattr(facts, "own", lambda text: [])                         # only what the model found
+    cid = st.new_chat()
+    for i in range(6):
+        st.add_turn(cid, "user", f"I'm allergic to walnuts, flight number XY{120 + i}")
+    call, sent = _model(_folded("Allergic to walnuts", "Flight number is XY120"),
+                        _folded("Is allergic to walnuts", "Health: no change", "Budget is 999", summary="Later."))
+    assert chat.fold(st, cid, Cfg, "small", call, keep=4, asked=True) and chat.fold(st, cid, Cfg, "small", call, keep=2, asked=True)
+    got = {f["text"]: f["times"] for f in st.facts(cid)}
+    assert got == {"Is allergic to walnuts": 2, "Flight number is XY120": 1}     # one said twice, one empty, one made up
+    assert st.chat(cid)["summary"] == "Later."
+    assert "- Is allergic to walnuts (came up 2 times)" in chat.kept_notes(st, cid)
+    assert "XY120" in chat._told(st, cid, "what is my flight number?")
+    assert {f["text"]: f["times"] for f in st.facts(cid)}["Flight number is XY120"] == 2          # used once
+    copy = st.fork(cid, 10 ** 9, "branch")
+    assert len(st.facts(copy)) == 2
+    st.forget(cid)
+    assert st.facts(cid) == [] and len(st.facts(copy)) == 2
+
+
+@pytest.mark.parametrize("a, b, one", [
+    ("Allergic to walnuts", "They are allergic to walnuts.", True),
+    ("Flight out is XY318", "Flight back is XY319", False),
+    ("Runs on Tuesday mornings", "Runs on Thursday mornings", False),
+    ("Budget of the choir is 1,850", "The choir's budget is 1850 shekels", True),
+    ("Ruth visits", "Ruth visits from the 12th to the 15th", True),
+    ("Likes tea", "Likes hiking", False),
+])
+def test_when_two_lines_are_one_fact(a, b, one):
+    assert facts.same(a, b) is one and facts.same(b, a) is one
+
+
+def test_what_they_say_of_themselves_is_found_without_the_model():
+    text = "I'm allergic to walnuts. Can you show me my day? Please call me Captain. Show me my week.\nWe decided on the old hall! The budget is 1,850. Nice weather."
+    assert facts.own(text) == ["I'm allergic to walnuts.", "Please call me Captain.", "We decided on the old hall!", "The budget is 1,850."]
+    assert facts.own("\u05d0\u05e0\u05d9 \u05d0\u05d5\u05d4\u05d1 \u05ea\u05d4. \u05de\u05d4 \u05d9\u05e9 \u05dc\u05d9 \u05de\u05d7\u05e8?") == ["\u05d0\u05e0\u05d9 \u05d0\u05d5\u05d4\u05d1 \u05ea\u05d4."]
+
+
+def test_the_fuller_or_the_later_wording_is_kept():
+    rows = facts.merged([], ["Ruth visits from the 12th to the 15th"], "Ruth visits from the 12th to the 15th", 1)
+    assert facts.merged(rows, ["Ruth visits"], "Ruth visits", 2) == [{"text": "Ruth visits from the 12th to the 15th", "times": 2, "last": 2}]
+    rows = facts.merged([], ["Allergic to walnuts"], "allergic to walnuts", 1)
+    assert facts.merged(rows, ["Not allergic to walnuts"], "I am not allergic to walnuts", 2)[0]["text"] == "Not allergic to walnuts"
+    assert facts.merged([], ["I have a plan to execute"], "I love my dog", 1) == []            # made up
+
+
+def test_what_came_up_most_stays_and_the_rest_is_still_found(st):
+    rows = [{"text": f"Likes hobby{i:03d} club{i:03d}", "times": 5 if i == 3 else 1, "last": i} for i in range(300)]
+    given = facts.given(rows, chat.tokens)
+    assert sum(chat.tokens(facts.line(f)) for f in given) <= facts.ROOM and len(given) < 100
+    assert given[0]["times"] == 5 and given[-1]["last"] == 299 and rows[50] not in given
+    assert facts.about(rows, "what is club050?") == [rows[50]] or rows[50] in facts.about(rows, "hobby050")
+    assert len(facts.merged(rows, [], "", 1)) == facts.KEPT
+
+
+def test_what_a_fold_wrote_is_read_whatever_its_shape():
+    assert chat._read_fold("**Facts**\n- Likes tea\n* Has a dog\n\n**SUMMARY:** A chat.") == (["Likes tea", "Has a dog"], "A chat.")
+    assert chat._read_fold("Here are the facts:\n\n1. Likes tea\n2. Has a dog\n\nAnd here is the summary: A chat.") == (["Likes tea", "Has a dog"], "A chat.")
+    assert chat._read_fold("- Likes tea\n- Runs on Tu") == (["Likes tea", "Runs on Tu"], "")       # cut off
+    assert chat._read_fold("just words") == ([], "just words")
+
+
+def test_an_empty_answer_is_asked_for_again_without_tools(st, db):
+    call, sent = _model({"content": ""}, {"content": "Here it is."})
+    cid = st.new_chat()
+    _ask(st, db, "what is on tomorrow?", call, cid)
+    assert st.turns(cid)[-1]["text"].startswith("Here it is") and sent[0].get("tools") and not sent[1].get("tools")
+
+
+def test_an_answer_that_only_picks_a_list_is_asked_for_again(st, db):
+    call, sent = _model({"content": "SHOW nothing"}, {"content": "You run on Tuesdays."})
+    cid = st.new_chat()
+    _ask(st, db, "which days do I run?", call, cid)
+    assert st.turns(cid)[-1]["text"].startswith("You run on Tuesdays")
