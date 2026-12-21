@@ -5,7 +5,8 @@ Gil, 2026-10-01: *"a lot of the datasets seem really small, they should be at
 least 40k with enough variation in the data"* and *"you can have different
 level of the same dataset as well, sometimes can let user choose."*
 
-    base   the committed file, byte-identical to what every recorded number
+    base   the committed file (or, for the two v2 judge files, the file
+           RESTORE brings back: `--restore`), byte-identical to what every recorded number
            was measured on. THE DEFAULT EVERYWHERE.
     10k    base + new material, at least 10,000 rows (v2: 10,000 COMMANDS)
     40k    base + more new material, at least 40,000 rows (v2: 40,000 COMMANDS)
@@ -35,12 +36,19 @@ model-run board is an overnight job at ~1-3 s a row). So:
 """
 from __future__ import annotations
 
+import argparse
+import hashlib
 import importlib
 import json
 import os
 import pathlib
+import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+#: The git checkout a restore reads tags from. Separate from ROOT so a test can
+#: restore into a scratch folder.
+REPO = ROOT
 
 TIERS = ("base", "10k", "40k")
 GROWN = ("10k", "40k")
@@ -77,6 +85,84 @@ SETS = {
         "python -m scripts.gen_realspeech --tier {tier}",
         "scripts.gen_realspeech:write_tier"),
 }
+
+
+#: Base files that are NOT in the tree any more (2026-12-22, T37 lighter main),
+#: and how each comes back. Both are pinned by md5, so a restore can only ever
+#: bring back the exact bytes every recorded number was measured on.
+#:   build  rebuilt by its generator in about a second, byte for byte
+#:   tag    too slow to rebuild (~8 min, and later hand rulings were applied
+#:          to it by `generate_v2 --rule-cases`), so it is read from a
+#:          protected tag (ruleset "Protect engine-lab snapshots")
+RESTORE = {
+    "commands_v2": {
+        "md5": "b88af92a1a3f0eeaee39a69e7011ab6c",
+        "build": "assistant.engine.llmjudge.datasets.v2.generate_v2:write_base_commands"},
+    "judge_v2": {
+        "md5": "605471a877ea48f0b566efbb77f19a78",
+        "tag": "engine-lab-2026-12"},
+}
+#: Set to 1 where a restore MUST work (CI restores before the suite): a test
+#: that cannot get its file then fails instead of skipping.
+REQUIRE_ENV = "MACALENDAR_REQUIRE_RESTORED_DATA"
+
+
+def restore_command(name: str) -> str:
+    return f"python -m scripts.dataset_tiers --restore {name}"
+
+
+def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True,
+                          check=check)
+
+
+def _from_tag(tag: str, rel: str, fetch: bool) -> bytes | None:
+    have = _git("cat-file", "-e", f"refs/tags/{tag}^{{commit}}", check=False)
+    if have.returncode and fetch:
+        # --depth only where the checkout is already shallow (CI): on a full
+        # clone it would turn the repository shallow.
+        shallow = _git("rev-parse", "--is-shallow-repository",
+                       check=False).stdout.strip() == b"true"
+        _git("fetch", "--no-tags", *(["--depth=1"] if shallow else []), "origin",
+             f"refs/tags/{tag}:refs/tags/{tag}", check=False)
+        have = _git("cat-file", "-e", f"refs/tags/{tag}^{{commit}}", check=False)
+    if have.returncode:
+        return None
+    got = _git("show", f"refs/tags/{tag}:{rel}", check=False)
+    return got.stdout if got.returncode == 0 else None
+
+
+def ensure_base(name: str, fetch: bool = True) -> pathlib.Path:
+    """The base file of set `name`, brought back first if it is one of the
+    untracked ones in RESTORE and is missing. A restored file that does not
+    match its md5 is refused and not left on disk. A set that cannot be
+    restored stops with the command that would do it."""
+    rel = SETS[name][0]
+    path = ROOT / rel
+    spec = RESTORE.get(name)
+    if path.exists() or not spec:
+        return path
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if "build" in spec:
+        mod, fn = spec["build"].split(":")
+        print(f"· {name}: rebuilding {path.name} from its generator", file=sys.stderr,
+              flush=True)
+        getattr(importlib.import_module(mod), fn)(tmp)
+        data = tmp.read_bytes()
+    else:
+        data = _from_tag(spec["tag"], rel, fetch)
+        if data is None:
+            raise SystemExit(
+                f"{name}: {rel} is not in the tree; it is kept at the tag "
+                f"{spec['tag']}.\n  restore it with:  {restore_command(name)}")
+        tmp.write_bytes(data)
+    if hashlib.md5(data).hexdigest() != spec["md5"]:
+        tmp.unlink(missing_ok=True)
+        raise SystemExit(f"{name}: the restored {path.name} does not match its "
+                         f"pinned md5 {spec['md5']}; refused")
+    os.replace(tmp, path)
+    return path
 
 
 def check_tier(tier: str) -> str:
@@ -138,7 +224,7 @@ def resolve(name: str, tier: str = "base", build: bool = True) -> pathlib.Path:
     and that is not something to start silently from inside a board.
     """
     rel, cmd, builder = SETS[name]
-    base = ROOT / rel
+    base = ensure_base(name)
     if check_tier(tier) == "base" or is_fresh(base, tier):
         return tier_path(base, tier)
     if build and builder:
@@ -169,3 +255,19 @@ def add_argument(ap, flag: str = "--data-tier") -> None:
                          "(gitignored, built on demand where cheap). See "
                          "scripts/dataset_tiers.py for which fits smoke / "
                          "iterate / confirm.")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Bring back a base file that is "
+                                 "not in the tree (see RESTORE).")
+    ap.add_argument("--restore", nargs="+", choices=sorted(RESTORE), required=True)
+    a = ap.parse_args(argv)
+    for name in a.restore:
+        path = ensure_base(name)
+        print(f"{name}: {path.relative_to(ROOT)} "
+              f"md5 {hashlib.md5(path.read_bytes()).hexdigest()}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

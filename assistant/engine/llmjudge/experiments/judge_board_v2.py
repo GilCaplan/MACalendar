@@ -5,6 +5,9 @@
 
 `datasets/v2/judge_cases_v2.jsonl` (README there): a gold object per ask
 built by the real converter, one defect planted per case, plus clean cases.
+The file is not in the tree since 2026-12-22: the board restores it from the
+tag `engine-lab-2026-12` when it is missing (md5-checked), or stops naming
+`python -m scripts.dataset_tiers --restore judge_v2` if it cannot.
 Three things this board does that `judge_board.py` (v1) does not, each because
 the set can carry it:
 

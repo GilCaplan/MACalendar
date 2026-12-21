@@ -26,12 +26,19 @@ their 40k tier is tested directly. The two CASE tiers run the converter over
 every grown command (~20 min for v1, ~50 min for v2) and are never built here:
 their generator-side prefix property is tested on the sources, and the files
 themselves are checked when they are present (skipped otherwise — CI has none).
+
+The two v2 BASE files left the tree on 2026-12-22 (T37): `commands_v2` is
+rebuilt by its generator and `judge_cases_v2` comes back from a protected tag,
+both through `dataset_tiers.ensure_base` and both pinned by md5. A test that
+cannot get one skips naming the restore command, except where
+`MACALENDAR_REQUIRE_RESTORED_DATA=1` (CI, which restores first): there it fails.
 """
 from __future__ import annotations
 
 import collections
 import hashlib
 import json
+import os
 
 import pytest
 
@@ -49,7 +56,12 @@ BASE = {
 
 
 def _base_path(name):
-    return T.ROOT / T.SETS[name][0]
+    try:
+        return T.ensure_base(name, fetch=False)
+    except SystemExit as e:
+        if os.environ.get(T.REQUIRE_ENV) == "1":
+            pytest.fail(str(e))
+        pytest.skip(str(e))
 
 
 def _base_rows(name):
@@ -110,7 +122,8 @@ def test_tier_paths_and_freshness(tmp_path):
 
 
 def test_resolve_defaults_to_base_and_never_builds_a_case_tier(monkeypatch, tmp_path):
-    assert T.resolve("judge_v2") == _base_path("judge_v2")
+    want = _base_path("judge_v2")           # restored from the tag first, no network
+    assert T.resolve("judge_v2") == want
     # point the case set at an empty folder: resolve must STOP with the command
     rel = str((tmp_path / "judge_cases_v2.jsonl").relative_to(tmp_path))
     (tmp_path / rel).write_text("{}\n")
@@ -119,6 +132,66 @@ def test_resolve_defaults_to_base_and_never_builds_a_case_tier(monkeypatch, tmp_
     with pytest.raises(SystemExit) as e:
         T.resolve("judge_v2", "40k")
     assert "generate_v2 --tier 40k" in str(e.value)
+
+
+# ---------------------------------------------------------------------------
+# the two v2 base files that are not in the tree (T37, 2026-12-22)
+# ---------------------------------------------------------------------------
+
+def test_the_restore_pins_are_the_base_pins():
+    assert set(T.RESTORE) == {"commands_v2", "judge_v2"}
+    for name, spec in T.RESTORE.items():
+        assert spec["md5"] == BASE[name][1], name
+
+
+def test_the_v2_base_files_are_not_tracked():
+    import subprocess
+    rels = [T.SETS[n][0] for n in T.RESTORE]
+    out = subprocess.run(["git", "-C", str(T.REPO), "ls-files", "--", *rels],
+                         capture_output=True, text=True, check=True).stdout
+    assert out == "", f"back in the tree: {out}"
+    ignored = subprocess.run(["git", "-C", str(T.REPO), "check-ignore", *rels],
+                             capture_output=True, text=True).stdout.split()
+    assert sorted(ignored) == sorted(rels), "a restored base file is not gitignored"
+
+
+def test_a_missing_commands_file_is_rebuilt_byte_for_byte(monkeypatch, tmp_path):
+    monkeypatch.setattr(T, "ROOT", tmp_path)
+    path = T.ensure_base("commands_v2", fetch=False)
+    assert path == tmp_path / T.SETS["commands_v2"][0]
+    assert hashlib.md5(path.read_bytes()).hexdigest() == BASE["commands_v2"][1]
+    assert not list(path.parent.glob("*.tmp"))
+
+
+def test_a_restore_that_does_not_match_its_md5_is_refused(monkeypatch, tmp_path):
+    monkeypatch.setattr(T, "ROOT", tmp_path)
+    monkeypatch.setitem(T.RESTORE, "commands_v2", dict(T.RESTORE["commands_v2"], md5="0" * 32))
+    with pytest.raises(SystemExit, match="does not match"):
+        T.ensure_base("commands_v2", fetch=False)
+    folder = tmp_path / T.SETS["commands_v2"][0]
+    assert not folder.exists() and not list(folder.parent.glob("*"))
+
+
+def test_a_case_file_that_cannot_be_restored_names_the_command(monkeypatch, tmp_path):
+    monkeypatch.setattr(T, "ROOT", tmp_path)
+    monkeypatch.setitem(T.RESTORE, "judge_v2", dict(T.RESTORE["judge_v2"], tag="no-such-tag-t37"))
+    with pytest.raises(SystemExit) as e:
+        T.ensure_base("judge_v2", fetch=False)
+    assert "python -m scripts.dataset_tiers --restore judge_v2" in str(e.value)
+    assert "no-such-tag-t37" in str(e.value)
+
+
+def test_the_case_file_comes_back_from_its_tag(monkeypatch, tmp_path):
+    """The real tag, read without the network (CI fetched it first)."""
+    monkeypatch.setattr(T, "ROOT", tmp_path)
+    try:
+        path = T.ensure_base("judge_v2", fetch=False)
+    except SystemExit as e:
+        if os.environ.get(T.REQUIRE_ENV) == "1":
+            pytest.fail(str(e))
+        pytest.skip(str(e))
+    assert hashlib.md5(path.read_bytes()).hexdigest() == BASE["judge_v2"][1]
+    assert path.read_bytes().count(b"\n") == BASE["judge_v2"][0]
 
 
 # ---------------------------------------------------------------------------

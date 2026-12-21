@@ -279,10 +279,10 @@ deterministic by seed); the generator is the artefact.
 | LLMJudge v1 cases `judge_cases.jsonl` | base | 1,800 | 1,800 | 347 | 900 | 900 |
 | | 10k | 10,000 | 10,000 | 1,452 | 6,282 | 3,718 |
 | | 40k | 40,000 | 40,000 | 1,453 | 21,199 | 18,801 |
-| LLMJudge v2 commands `commands_v2.jsonl` | base | 5,292 | 5,229 | 189 | 2,520 | 2,772 |
+| LLMJudge v2 commands `commands_v2.jsonl` (rebuilt on demand, not in the tree) | base | 5,292 | 5,229 | 189 | 2,520 | 2,772 |
 | | 10k | 10,013 | 9,950 | 251 | 4,849 | 5,164 |
 | | 40k | 40,018 | 39,955 | 771 | 19,046 | 20,972 |
-| LLMJudge v2 cases `judge_cases_v2.jsonl` | base | 11,187 | 4,924 | 189 | 5,385 | 5,802 |
+| LLMJudge v2 cases `judge_cases_v2.jsonl` (restored from tag `engine-lab-2026-12`, not in the tree) | base | 11,187 | 4,924 | 189 | 5,385 | 5,802 |
 | | 10k | 19,888 | 9,016 | 251 | 9,732 | 10,156 |
 | | 40k | 80,428 | 36,644 | 771 | 38,279 | 42,149 |
 | personas `personas.jsonl` (TEST-ONLY) | base | 2,520 | 2,520 | 241 | 0 | 2,520 |

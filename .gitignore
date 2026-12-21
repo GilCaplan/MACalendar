@@ -122,6 +122,12 @@ assistant/engine/decompose_validate/datasets/chain/tiers/
 # chunk checkpoints in the same folders.
 assistant/engine/llmjudge/datasets/tiers/
 assistant/engine/llmjudge/datasets/v2/tiers/
+# The v2 judge BASE files left the tree on 2026-12-22 (T37): commands_v2 is
+# rebuilt byte for byte by its generator, judge_cases_v2 is kept at the tag
+# engine-lab-2026-12. `python -m scripts.dataset_tiers --restore <name>`
+# brings either back (md5 pinned); boards and tests do it on their own.
+assistant/engine/llmjudge/datasets/v2/commands_v2.jsonl
+assistant/engine/llmjudge/datasets/v2/judge_cases_v2.jsonl
 dataset/personas/tiers/
 dataset/realspeech/tiers/
 

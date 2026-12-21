@@ -91,7 +91,8 @@ def load_fastrule() -> list:
 
 def load_v2() -> list:
     out = []
-    for l in V2.open():
+    from scripts.dataset_tiers import ensure_base
+    for l in ensure_base("commands_v2").open():   # rebuilt when missing
         r = json.loads(l)
         for a in r["asks"]:
             if a.get("action") not in ("create_event", "create_todo") or not a.get("item"):
