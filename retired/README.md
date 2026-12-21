@@ -71,6 +71,20 @@ Findings that were written up are still on `main`, in that stage's
 - `DOCUMENTATION/experiments/engine_compare/`: scored runs from the early cycles.
 - `DOCUMENTATION/experiments/checkpoints/logs/`.
 
+### Data that comes back on its own (2026-12-22)
+
+Two big LLMJudge v2 files left `main` but are still read by boards and tests.
+They come back by themselves when something asks for them, each checked
+against its md5 (`scripts/dataset_tiers.py`, `RESTORE`):
+
+| File | How it comes back |
+|---|---|
+| `assistant/engine/llmjudge/datasets/v2/commands_v2.jsonl` (8.9 MB) | rebuilt by `generate_v2.py`, byte for byte, in about a second |
+| `assistant/engine/llmjudge/datasets/v2/judge_cases_v2.jsonl` (8.3 MB) | copied from the tag `engine-lab-2026-12` |
+
+By hand: `python -m scripts.dataset_tiers --restore commands_v2 judge_v2`.
+Both are gitignored, so a restored copy never goes back into a commit.
+
 ## Still on main
 
 The current board for each stage, the data sets those boards and the tests

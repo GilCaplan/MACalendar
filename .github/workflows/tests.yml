@@ -195,10 +195,18 @@ jobs:
         # config.yaml is gitignored; the suite needs one to exist.
         run: cp config.example.yaml config.yaml
 
+      - name: Restore the judge v2 data that is not in the tree
+        # commands_v2 is rebuilt by its generator; judge_cases_v2 is read from
+        # the protected tag engine-lab-2026-12. Both are md5-pinned
+        # (scripts/dataset_tiers.py RESTORE). With REQUIRE below, a test that
+        # cannot get them FAILS instead of skipping.
+        run: python -m scripts.dataset_tiers --restore commands_v2 judge_v2
+
       - name: Run core tests
         env:
           QT_QPA_PLATFORM: offscreen
           PART: core
+          MACALENDAR_REQUIRE_RESTORED_DATA: "1"
           SHARD: ${{ matrix.shard }}/3
         # Integration tests skip without Ollama, which CI has none of.
         run: scripts/run_tests.sh -v

@@ -26,11 +26,13 @@ from __future__ import annotations
 
 import collections
 import json
+import os
 
 import pytest
 
 from assistant.engine.llmjudge.datasets.v2 import banks, damage, voices
 from assistant.engine.llmjudge.datasets.v2 import generate_v2 as gen
+from scripts import dataset_tiers as T
 
 
 @pytest.fixture(scope="module")
@@ -280,8 +282,17 @@ def test_every_recurrence_is_one_of_the_four_cadences(rows):
 # ---------------------------------------------------------------------------
 
 def _jsonl(path):
-    if not path.exists():
-        pytest.skip(f"{path.name} not generated")
+    """The committed-then-untracked file (T37, 2026-12-22): `commands_v2` is
+    rebuilt by the generator, `judge_cases_v2` restored from its tag. Missing
+    and unrestorable is a skip that names the command, or a FAILURE where
+    MACALENDAR_REQUIRE_RESTORED_DATA=1 (CI restores before the suite)."""
+    name = {gen.COMMANDS: "commands_v2", gen.CASES: "judge_v2"}[path]
+    try:
+        path = T.ensure_base(name, fetch=False)
+    except SystemExit as e:
+        if os.environ.get(T.REQUIRE_ENV) == "1":
+            pytest.fail(str(e))
+        pytest.skip(str(e))
     return [json.loads(l) for l in path.open() if l.strip()]
 
 

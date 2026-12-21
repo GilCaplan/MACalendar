@@ -358,8 +358,20 @@ is deliberate — a family naming "on tuesday" resolves to today, and one naming
     damage.py        the sixteen named operations, each with its provenance
     mutations.py     the thirteen plants, and `apply()` — the board uses this
     verify_v2.py     the five refusals and the diversity printout
-    commands_v2.jsonl   one command per line
-    judge_cases_v2.jsonl one case per line
+    commands_v2.jsonl   one command per line      } not in the tree since 2026-12-22:
+    judge_cases_v2.jsonl one case per line        } restored on demand, see below
+
+**The two data files are not in the tree** (2026-12-22, lighter main). Anything
+that reads them through `scripts/dataset_tiers.py` brings them back first, each
+checked against its md5: `commands_v2.jsonl` is rebuilt by `generate_v2.py`
+byte for byte in about a second, and `judge_cases_v2.jsonl` is copied from the
+protected tag `engine-lab-2026-12` (it took ~8 minutes to plant and carries the
+later `--rule-cases` rulings, so it is kept rather than rebuilt). By hand:
+`python -m scripts.dataset_tiers --restore commands_v2 judge_v2`. Both are
+gitignored. A full base regeneration (`generate_v2` with no flags) still
+rewrites both in place, and then the md5 pins in `RESTORE` and in
+`tests/unit/test_judge_persona_dataset_tiers.py` have to move with it, and a
+new tag has to hold the new case file.
 
 ### Row schemas
 

@@ -904,7 +904,9 @@ def build_command_tier(tier: str, seed: int = SEED, variants: int = 4,
     from scripts.dataset_tiers import GROWN, TARGET
     if tier not in GROWN:
         raise ValueError(f"{tier!r} is not a grown tier")
-    base_rows = base_rows if base_rows is not None else _base_rows_from_file(COMMANDS)
+    if base_rows is None:
+        from scripts.dataset_tiers import ensure_base
+        base_rows = _base_rows_from_file(ensure_base("commands_v2"))
     seen = {r["text"] for r in base_rows}
     n = len(base_rows)
     wants = {t: TARGET[t] - len(base_rows) for t in GROWN}
@@ -938,8 +940,19 @@ def _dumps(r: dict) -> str:
     return json.dumps(r, sort_keys=True, separators=(",", ":"))
 
 
+def write_base_commands(path: pathlib.Path | None = None, seed: int = SEED) -> pathlib.Path:
+    """Write the base `commands_v2.jsonl`. It is not in the tree since
+    2026-12-22: this rebuilds it byte for byte (md5 pinned in
+    `scripts/dataset_tiers.RESTORE`), and `dataset_tiers.ensure_base` calls it
+    whenever a board or test asks for the file and it is missing."""
+    path = path or COMMANDS
+    write_jsonl(path, build_commands(seed))
+    return path
+
+
 def write_command_tier(tier: str, seed: int = SEED) -> pathlib.Path:
-    from scripts.dataset_tiers import write_tier
+    from scripts.dataset_tiers import ensure_base, write_tier
+    ensure_base("commands_v2")
     rows = build_command_tier(tier, seed)
     return write_tier(COMMANDS, tier, rows, dumps=_dumps)
 
@@ -961,7 +974,9 @@ def write_case_tier(tier: str, seed: int = SEED, progress: bool = True) -> pathl
     10k are a prefix of 40k's and each chunk is planted sequentially, the 10k
     cases are exactly the 40k cases whose command is in the 10k tier.
     """
-    from scripts.dataset_tiers import is_fresh, tier_path, write_tier
+    from scripts.dataset_tiers import ensure_base, is_fresh, tier_path, write_tier
+    ensure_base("commands_v2")
+    ensure_base("judge_v2")
     if not is_fresh(COMMANDS, tier):
         write_command_tier(tier, seed)
     base_n = sum(1 for l in COMMANDS.open() if l.strip())
@@ -1044,7 +1059,8 @@ def main() -> int:
     if a.commands_only:
         return 0
     if a.rule_cases:
-        cases = [json.loads(l) for l in CASES.open()]
+        from scripts.dataset_tiers import ensure_base
+        cases = [json.loads(l) for l in ensure_base("judge_v2").open()]
         cases, n_changed = rule_cases(cases, rows)
         write_jsonl(CASES, cases)
         print(f"  rule_cases: {n_changed} of {len(cases)} cases moved with the rulings "
