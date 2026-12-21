@@ -10,10 +10,6 @@ from __future__ import annotations
 
 import time
 
-#: The columns History reads, in order.
-ACTIVITY_COLUMNS = ("id", "at", "kind", "action", "record_type", "event_id", "todo_id",
-                    "what", "source", "device", "machine")
-
 
 class ActivityMixin:
     """History's own rows: one per thing done by hand or by upload."""

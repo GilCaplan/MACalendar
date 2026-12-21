@@ -30,13 +30,6 @@ class SourcesMixin:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def get_calendar_source(self, source_id: int) -> dict | None:
-        with self._conn() as conn:
-            row = conn.execute(
-                "SELECT * FROM calendar_sources WHERE id = ?", (source_id,)
-            ).fetchone()
-        return dict(row) if row else None
-
     def get_calendar_source_by_kind(self, kind: str) -> dict | None:
         """There's only ever one 'outlook' source (a single account) —
         this avoids callers fetching the whole table just to find it."""

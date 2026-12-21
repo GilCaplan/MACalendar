@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 from assistant.calendar_ui import icons as _icons
 from assistant.calendar_ui.scrollbars import own_scrollbars
 from assistant.jude.ui import markdown as _md
-from assistant.jude.ui.sources import SourcesView
+from assistant.jude.ui.sources import SourcesView, _escape
 from assistant.jude.ui.trace import TracePanel
 
 # Fast enough that the answer reads as live, slow enough that a whole
@@ -46,11 +46,6 @@ EXAMPLES = [
     ("Talmudic Debate", "What is the debate between Beit Hillel and Beit Shammai?"),
     ("Kabbalah", "What does Kabbalah teach about the nature of the soul?"),
 ]
-
-
-def _escape(text) -> str:
-    return (str(text or "").replace("&", "&amp;")
-            .replace("<", "&lt;").replace(">", "&gt;"))
 
 
 class _Card(QFrame):
