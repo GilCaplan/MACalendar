@@ -610,7 +610,8 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
     if world:
         near = "(This is not about their data: answer it from what you know, and end with SHOW nothing.)"
     if _HEBREW.search(asked):
-        near += "\nThey wrote in Hebrew: answer in Hebrew, and keep every name exactly as it is written in the data."
+        # in Hebrew these models put a workshop where the grandchildren were (2026-12-21)
+        near += "\nThey wrote in Hebrew. Answer in English, and keep every name exactly as it is written in the data."
     if near:                                       # right beside the question, where a small model still sees it
         messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n\n[Added by the app, for this question]\n" + near.strip()}
     offered = [] if world or _words.small_talk(asked) else _tools.offered(s["tabs"])

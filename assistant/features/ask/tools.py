@@ -354,6 +354,7 @@ def find(db, args: dict, today) -> dict:
     rows = [{"when": "later" if i else "next", **r} for i, r in enumerate(ahead[:5])] + [
         {"when": "before" if i else "last", **r} for i, r in enumerate(reversed((behind + over)[-5:]))]
     return {"rows": rows, "count": len(ahead) + len(behind) + len(over), "coming": len(ahead), "past_year": len(behind) + len(over),
+            **({"last_one_booked": f"{ahead[-1]['day']} {ahead[-1]['date']}"} if len(ahead) > 1 else {}),
             **({} if rows else {"note": "nowhere in the calendar, a year back and a year ahead"})}
 
 
@@ -444,11 +445,14 @@ def named_in(db, question: str, today) -> list[str]:
     said there was no dentist, two weeks before it (2026-12-21)."""
     out, seen = [], set()
     for w in _names(question):
-        for r in find(db, {"query": w}, today)["rows"]:
+        got = find(db, {"query": w}, today)
+        for r in got["rows"]:
             if r["id"] in seen or not re.search(rf"\b{re.escape(w)}", r["title"].lower()):
                 continue
             seen.add(r["id"])
-            out.append(f"{r['title']}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['when']})")
+            out.append(f"{r['title']}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['when']}"
+                       + (f", {got['coming']} still to come, the last on {got['last_one_booked']}"
+                          if r["when"] == "next" and got.get("last_one_booked") else "") + ")")
     return out[:8]
 
 

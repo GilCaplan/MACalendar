@@ -596,7 +596,7 @@ def test_an_answer_that_only_lists_becomes_a_sentence():
 @pytest.mark.parametrize("said, left, kind", [
     ("Free all day.\nSHOW free 2031-03-03 2031-03-04", "Free all day.", "free"),
     ("The form is late. SHOW todos", "The form is late.", "todos"), ("Hi.\n**SHOW nothing**", "Hi.", "nothing"),
-    ("I can show events here.", "I can show events here.", None)])
+    ("NOTHING ON, BRO. SHOW EVENTS Tuesday 22 December", "NOTHING ON, BRO.", "events"), ("I can show events here.", "I can show events here.", None)])
 def test_the_show_line_never_reaches_the_person(said, left, kind):
     text, asked = cards.split(said)
     assert text == left and (asked or {}).get("kind") == kind
@@ -609,6 +609,7 @@ def test_sums_searches_and_clashes_are_done_here(db):
         ("Pottery talk", "2031-03-03", "10:30", "11:30"), ("Barber", "2031-01-20", "12:00", "12:30"))]
     try:
         week = {"from": "2031-03-03", "to": "2031-03-09"}
+        assert "2 still to come, the last on Thursday 2031-03-06" in tools.glance(db, ALL, TODAY, None, "until when are my night shifts?")
         got = tools.run(db, "event_totals", week, ALL, TODAY)
         assert got["rows"][0] == {"title": "Night shift", "times": 2, "total": "16 h"}
         clash = tools.run(db, "clashes", week, ALL, TODAY)["rows"]
@@ -623,7 +624,7 @@ def test_sums_searches_and_clashes_are_done_here(db):
 
 @pytest.mark.parametrize("q, a, b", [
     ("am I free tomorrow?", 1, 1), ("what's on this week", 0, 5), ("anything next week?", 6, 12), ("on thursday evening?", 3, 3),
-    ("the next 14 days", 0, 13), ("this weekend", 4, 5), ("last month", -30, -3), ("what should I do?", None, None),
+    ("the next 14 days", 0, 13), ("this weekend", 4, 5), ("מה יש לי מחר?", 1, 1), ("מה יש לי ביום שישי?", 4, 4), ("מה בשבוע הבא?", 6, 12), ("last month", -30, -3), ("what should I do?", None, None),
     ("monday or friday?", None, None)])
 def test_the_days_a_question_names(q, a, b):
     got = tools.days_in(q, TODAY)

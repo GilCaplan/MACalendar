@@ -578,7 +578,8 @@ struct PlayChat: View {
 
     /// One card: the data picked, when that is open, and the box under it.
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let empty = !thinking && text.trimmingCharacters(in: .whitespaces).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
             if picking, editing == nil {
                 picker
                 Divider()
@@ -603,8 +604,9 @@ struct PlayChat: View {
                     .accessibilityIdentifier("pg-chat-box")
                 Button { if thinking { stop() } else { send() } } label: {
                     Image(systemName: thinking ? "stop.circle.fill" : "arrow.up.circle.fill").font(.title2)
+                        .foregroundColor(empty ? .secondary : .accentColor)
                 }
-                .disabled(!thinking && text.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(empty)
                 .accessibilityLabel(thinking ? "Stop" : "Send")
                 .accessibilityIdentifier("pg-chat-send")
             }

@@ -19,10 +19,10 @@ SAYS = ("The screen shows the matching events, to-dos or free time under your an
         "exactly one of: SHOW events <first day> <last day> / SHOW free <first day> <last day> / SHOW todos / "
         "SHOW nothing. Days are YYYY-MM-DD.")
 #: on a line of its own as told, or run on after the last sentence as some models write it
-_SHOW = re.compile(r"[ \t*_`(\[]*\bSHOW[ :*_`]+(events|free|todos|nothing)\b(?:[^\n\d.]{0,12}(\d{4}-\d\d-\d\d))?"
-                   r"(?:[^\n\d.]{0,12}(\d{4}-\d\d-\d\d))?[*_`)\].]*")
+_SHOW = re.compile(r"[ \t*_`(\[]*\bSHOW[ :*_`]+((?i:events|free|todos|nothing))\b(?:[^\n\d.]{0,12}(\d{4}-\d\d-\d\d))?"
+                   r"(?:[^\n\d.]{0,12}(\d{4}-\d\d-\d\d))?[^\n]*")
 #: the same line with something it cannot show ("SHOW day_info 2031-03-03")
-_LEFT = re.compile(r"[ \t*_`(\[]*\bSHOW[ :*_`]+[a-z_]+[^\n]*$")
+_LEFT = re.compile(r"[ \t*_`(\[]*\bSHOW[ :*_`]+(?:[a-z_]+|[A-Z_]+\b)[^\n]*$")
 _RTL, _STRONG = re.compile(r"[\u0590-\u08ff]"), re.compile(r"[A-Za-z\u00c0-\u024f\u0400-\u04ff]|[\u0590-\u08ff]")
 
 

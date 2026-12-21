@@ -14,10 +14,23 @@ _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "augu
            "november", "december")
 
 
+#: Hebrew day words as the English ones below, the longer first
+_HEBREW_DAYS = tuple((words, f" {english} ") for words, english in (
+    (r"\u05de\u05d7\u05e8\u05ea\u05d9\u05d9\u05dd", "day after tomorrow"), (r"\u05de\u05d7\u05e8", "tomorrow"),
+    (r"\u05d0\u05ea\u05de\u05d5\u05dc", "yesterday"), (r"\u05d4\u05d9\u05d5\u05dd", "today"),
+    (r"(?:\u05d1|\u05dc)?\u05e9\u05d1\u05d5\u05e2 \u05d4\u05d1\u05d0", "next week"), (r"\u05d4\u05e9\u05d1\u05d5\u05e2", "this week"),
+    (r"\u05d9\u05d5\u05dd \u05e8\u05d0\u05e9\u05d5\u05df", "sunday"), (r"\u05d9\u05d5\u05dd \u05e9\u05e0\u05d9", "monday"),
+    (r"\u05d9\u05d5\u05dd \u05e9\u05dc\u05d9\u05e9\u05d9", "tuesday"), (r"\u05d9\u05d5\u05dd \u05e8\u05d1\u05d9\u05e2\u05d9", "wednesday"),
+    (r"\u05d9\u05d5\u05dd \u05d7\u05de\u05d9\u05e9\u05d9", "thursday"), (r"\u05d9\u05d5\u05dd \u05e9\u05d9\u05e9\u05d9", "friday"),
+    (r"(?:\u05d9\u05d5\u05dd |\u05d1)\u05e9\u05d1\u05ea", "saturday")))
+
+
 def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     """The days a question names, when it does so in plain words. Only to READ
     them early and to show the right ones: a command's dates are the engine's."""
     q, one = question.lower(), _dt.timedelta(days=1)
+    for words, english in _HEBREW_DAYS:
+        q = re.sub(words, english, q)
     at = lambda n, m=0: (today + n * one, today + (n + m) * one)                      # noqa: E731
     if re.search(r"(?<!day )\b(?:after|since|until|till|before|from) (?:this |next |last )?(?:week|month|today|tomorrow|yesterday|"
                  + "|".join(_WEEKDAYS) + r")\b", q):
