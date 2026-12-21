@@ -366,6 +366,25 @@ crashed EVERY route (the per-request user binding read it with
 `silent=True`, which does not catch `RecursionError`); `server._Request`
 makes it a malformed body like any other.
 
+**Draft with AI** (T24, 2026-12-21): say what to add — "dentist Tuesday 3pm,
+call the bank" — and the upload box fills with the JSON for it, to read, edit
+and then Upload. `POST /upload/draft {text}` makes ONE schema-constrained call
+to the local model (`upload/draft.py`; the shape is built from `schema.py`'s
+own field lists, given today's date and the person's categories) and answers
+`{json, problems, ignored, warnings, count}`. It writes NOTHING: `problems` is
+the upload's own validators run dry. The model is given a two-week table of
+dates (it miscounted weekdays without one) and must copy, per item, the words
+it came from (`said`, taken off after). Code then holds the answer to those
+words: a second item for the same words (a series written out day by day) is
+dropped and counted, an item not in the text is a warning, an event whose hour
+the text never says becomes a to-do on its day, weekdays and repeats that
+disagree are put right, and a lone weekday a week late ("by friday") is moved
+to the soonest. Probed on the local model: ~15-30 s a draft, and over 2 min
+when it writes a weekday series out day by day. Not the engine and not a second parser: the result is a file the
+person checks, and `POST /upload` judges it like any other. On the Mac, the
+line and button at the top of the upload dialog; on the iPhone, the first
+section of Add or upload (it needs the hub's model, so offline it says so).
+
 **Nothing already there is added twice** (Gil, 2026-12-01; the BULK paths
 only: this upload, applying a saved plan, and the Mac's calendar importer;
 forms and voice make exactly what was asked). An event is a duplicate of one
@@ -661,7 +680,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |
 | backend | [Update everything](#update-everything) ▸ auto-reinstall | the Mac renews the phone app's weekly free profile by itself, every 6 days | `scripts/macalendar-autoreload.sh` |
 | hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed; what was done by hand or by upload | `features/account/history.py`, `calendar_ui/history_view.py`, `HistoryView.swift` |
-| backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
+| backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent; Draft with AI writes the file from words | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |
 | UI | [Direct editing & undo](#direct-manipulation-editing--undo) | drag-reschedule/resize, dbl-click create, ⌘Z | views, `window.py` |
 | UI | [Morning briefing](#morning-briefing) | Brief Me: today summarised + spoken | `day_view.py` |

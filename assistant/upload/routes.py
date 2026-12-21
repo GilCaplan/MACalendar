@@ -57,6 +57,35 @@ def upload():
         return _err(str(e), 400)
 
 
+@blueprint.post("/upload/draft")
+def upload_draft():
+    """Draft with AI (T24): `{text}` -> `{json, problems, ignored, warnings,
+    count}`. One model call writes a file from the words; NOTHING is written
+    to the calendar — the person reads it and presses Upload, which checks
+    it as strictly as any file."""
+    from assistant import model_protocol
+    from assistant.api.server import load_config
+    from assistant.exceptions import AssistantError
+    from assistant.upload import draft
+
+    body = request.get_json(silent=True) or {}
+    text = body.get("text")
+    if not isinstance(text, str):
+        return _err("write what to add first", 400)
+    try:
+        from assistant.actions.calendar import categories as _cat
+        names = [c["name"] for c in _cat.all_categories() if c.get("name")]
+    except Exception:
+        names = []                              # a draft without them still works
+    try:
+        with model_protocol.serving(body.get("source") or "mac"):
+            return jsonify(draft.draft(text, load_config(), categories=names))
+    except ValueError as e:                     # fixed text: empty or too long
+        return _err(str(e), 400)
+    except AssistantError:
+        return _err("the model is not answering; try again in a moment", 503)
+
+
 @blueprint.get("/upload/format")
 def upload_format():
     """The format, word for word, for the phone's "Copy format" button."""

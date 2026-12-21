@@ -19,6 +19,8 @@ struct UploadSheet: View {
     @State private var picking = false
     @State private var result = ""
     @State private var busy = false
+    @State private var ask = ""
+    @State private var drafting = false
 
     /// The server's own cap, checked here first so a big file is refused at once.
     static let maxBytes = 1024 * 1024
@@ -44,6 +46,21 @@ struct UploadSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    TextField("e.g. dentist Tuesday 3pm, call the bank", text: $ask, axis: .vertical)
+                        .lineLimit(1...4)
+                        .accessibilityIdentifier("upload-draft-ask")
+                    Button { Task { await draft() } } label: {
+                        Label(drafting ? "Drafting…" : "Draft with AI", systemImage: "sparkles")
+                    }
+                    .disabled(drafting || ask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("upload-draft")
+                } header: {
+                    Text("Draft with AI")
+                } footer: {
+                    Text("Say what to add; the AI writes the JSON below for you to read and edit. "
+                         + "Nothing is added until you press Upload.")
+                }
                 Section {
                     Button { picking = true } label: { Label("Choose a JSON file", systemImage: "doc") }
                         .accessibilityIdentifier("upload-choose")
@@ -105,6 +122,41 @@ struct UploadSheet: View {
         }
         UIPasteboard.general.string = format
         result = "The JSON format is copied."
+    }
+
+    /// The words to the hub's model (`POST /upload/draft`, T24), which writes
+    /// a file and applies nothing: the JSON lands in the box below, and only
+    /// Upload sends it. A model call, so it is given a long wait; with no
+    /// hub there is no model to ask, and it says so rather than queueing.
+    private func draft() async {
+        drafting = true; defer { drafting = false }
+        let words = ask.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let data = try await api.request("/upload/draft", method: "POST",
+                                             body: ["text": words, "source": "ios"],
+                                             timeout: Self.draftWait)
+            let got = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            result = Self.draftSummary(got)
+            if (got["count"] as? Int ?? 0) > 0, let json = got["json"] as? String { text = json }
+        } catch APIError.offline, APIError.badURL {
+            result = "Drafting needs the server's AI; connect to it and try again."
+        } catch {
+            result = "No draft: " + ((error as? APIError)?.serverSentence ?? error.localizedDescription)
+        }
+    }
+
+    /// A draft is a model writing a whole file: longer than a quick model call.
+    static let draftWait: TimeInterval = 180
+
+    /// What the draft came to: how many items, then anything the upload
+    /// would refuse or the person should check (the same words as the Mac).
+    static func draftSummary(_ got: [String: Any]) -> String {
+        let n = got["count"] as? Int ?? 0
+        guard n > 0 else { return "The AI found nothing to add in that. Say a day, a time, or a thing to do." }
+        var lines = ["Drafted \(n) item\(n == 1 ? "" : "s"). Read it, edit it if you like, then Upload."]
+        lines += (got["problems"] as? [String]) ?? []
+        lines += (got["warnings"] as? [String]) ?? []
+        return lines.joined(separator: "\n")
     }
 
     private func load(_ url: URL) {
