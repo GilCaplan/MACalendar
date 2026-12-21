@@ -27,7 +27,6 @@ from assistant.calendar_ui import view_prefs as _vp
 from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WEEKEND_BG, WHITE
 from assistant.hebrew_calendar import enumerate_holidays, hebrew_day_label
 
-DAY_HEADERS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 #: a Month chip's text never grows past this (points), whatever the Month size
 PILL_MAX_PT = 10
 #: weekday() → short name; the header's order comes from view_prefs.

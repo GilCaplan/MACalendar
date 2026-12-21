@@ -67,7 +67,6 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
-    QPushButton,
     QRadioButton,
     QScrollArea,
     QSizePolicy,
@@ -83,6 +82,10 @@ from PyQt6.QtWidgets import (
 from assistant.calendar_ui import styles as _styles
 from assistant.calendar_ui.feature_panel import FeaturePanel
 from assistant.calendar_ui.scrollbars import own_scrollbars
+from assistant.calendar_ui.widget_kit import button as _button
+from assistant.calendar_ui.widget_kit import clear as _clear
+from assistant.calendar_ui.widget_kit import label as _label
+from assistant.calendar_ui.widget_kit import repolish as _repolish
 from assistant.features.flashcards import cardformat, fsrs
 from assistant.features.flashcards.cardformat import CardError
 from assistant.features.flashcards.remote import for_this_machine
@@ -273,24 +276,6 @@ QLabel#fc_num {{ color: {p['muted']}; font-family: {_styles.MONO_FONT}; }}
 """
 
 
-def _repolish(w: QWidget) -> None:
-    w.style().unpolish(w)
-    w.style().polish(w)
-    w.update()
-
-
-def _clear(layout) -> None:
-    while layout.count():
-        it = layout.takeAt(0)
-        w = it.widget()
-        if w is not None:
-            w.hide()
-            w.setParent(None)
-            w.deleteLater()
-        elif it.layout() is not None:
-            _clear(it.layout())
-
-
 def _card_font(w: QWidget, px: int, bold: bool = False) -> None:
     """The card face's serif, set as a stylesheet: the app-wide sheet gives
     every QWidget a 13px UI font, and a sheet beats setFont()."""
@@ -302,25 +287,6 @@ def _card_font(w: QWidget, px: int, bold: bool = False) -> None:
 def _align(rtl: bool) -> Qt.AlignmentFlag:
     h = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
     return h | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
-
-
-def _label(text: str = "", name: str = "", *, wrap: bool = True) -> QLabel:
-    lab = QLabel(text)
-    if name:
-        lab.setObjectName(name)
-    lab.setWordWrap(wrap)
-    return lab
-
-
-def _button(text: str, name: str = "", cb: Callable | None = None, *, focus: bool = False) -> QPushButton:
-    b = QPushButton(text)
-    if name:
-        b.setObjectName(name)
-    if cb is not None:
-        b.clicked.connect(lambda _=False: cb())
-    if not focus:
-        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    return b
 
 
 def _ui_state():
@@ -493,10 +459,6 @@ class Tile(QFrame):
         self.body.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         row.addWidget(self.num, 0, Qt.AlignmentFlag.AlignTop)
         row.addWidget(self.body, 1)
-
-    def set_number(self, s: str) -> None:
-        self.num.setText(s)
-        self.num.setVisible(bool(s))
 
     def set_state(self, state: str) -> None:
         self.setProperty("state", state)

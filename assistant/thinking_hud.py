@@ -382,7 +382,7 @@ class ThinkingHUD(QWidget):
     def mark_moved(self) -> None:
         self._moved = True
 
-    def _fits(self, pos: tuple[int, int], area) -> bool:
+    def _fits(self, area) -> bool:
         """Is there room for the card anywhere near where it was left?"""
         return area.width() >= self.width() and area.height() >= self.height()
 
@@ -425,7 +425,7 @@ class ThinkingHUD(QWidget):
         area = screen.availableGeometry()
         if self._moved:
             saved = _load_position()
-            if saved and self._fits(saved, area):
+            if saved and self._fits(area):
                 # Clamped, not trusted: a position saved against a screen you no
                 # longer have — an unplugged monitor, a resolution change — left
                 # the card drawn off the edge, invisible, with nothing to say so.

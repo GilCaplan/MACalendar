@@ -41,9 +41,7 @@ _MACOS_CALENDAR_DB = os.path.expanduser(
 _FALLBACK_CALENDAR_ROOT = os.path.expanduser("~/Library/Calendars")
 
 
-def _normalize_dt(
-    value: str, tzid: str | None = None
-) -> tuple[str | None, str | None, str | None]:
+def _normalize_dt(value: str) -> tuple[str | None, str | None, str | None]:
     """Parse an iCal DATE or DATETIME value.
 
     Returns (date_str, start_time_str, end_time_str) where the last two
@@ -135,19 +133,15 @@ def _build_event_dict(raw: dict) -> dict | None:
     location = get("LOCATION")[0].replace("\\,", ",")
 
     # DTSTART
-    dtstart_val, dtstart_params = get("DTSTART")
-    tzid = None
-    m = re.search(r"TZID=([^;:]+)", dtstart_params)
-    if m:
-        tzid = m.group(1)
-
-    date_str, start_time, _ = _normalize_dt(dtstart_val, tzid)
+    # A TZID parameter is not read: a zoned time is taken as wall-clock time.
+    dtstart_val = get("DTSTART")[0]
+    date_str, start_time, _ = _normalize_dt(dtstart_val)
     if not date_str:
         return None  # Can't parse date — skip
 
     # DTEND
     dtend_val = get("DTEND")[0]
-    _, end_time, _ = _normalize_dt(dtend_val, tzid)
+    _, end_time, _ = _normalize_dt(dtend_val)
 
     # All-day event: use 00:00 – 23:59
     if not start_time:

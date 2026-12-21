@@ -526,8 +526,6 @@ class _InfoDot(QLabel):
 
     def __init__(self, heading: str, body: str, theme: _Theme, parent=None) -> None:
         super().__init__("ⓘ", parent)   # ⓘ
-        self._heading = heading
-        self._body = body
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         # Rich text so the tooltip wraps instead of running off the screen edge.
         self._rich = (f"<div style='max-width:260px'><b>{heading}</b><br>{body}</div>")

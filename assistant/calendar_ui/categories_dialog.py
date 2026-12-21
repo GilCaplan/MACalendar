@@ -68,7 +68,6 @@ class CategoryEditDialog(QDialog):
         super().__init__(parent)
         self._is_new = category is None
         category = category or {"name": "", "color": "#64748b", "alt": "#475569", "keywords": []}
-        self._original_name = category["name"]
         self.setWindowTitle("Add category" if self._is_new else f"Edit “{category['name']}”")
         self.setMinimumWidth(420)
 
