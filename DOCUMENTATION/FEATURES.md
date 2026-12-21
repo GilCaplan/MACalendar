@@ -366,6 +366,31 @@ crashed EVERY route (the per-request user binding read it with
 `silent=True`, which does not catch `RecursionError`); `server._Request`
 makes it a malformed body like any other.
 
+**Draft with AI** (T24, 2026-12-21): say what to add — "dentist Tuesday 3pm,
+call the bank" — and the upload box fills with the JSON for it, to read, edit
+and then Upload. `POST /upload/draft {text}` makes ONE schema-constrained call
+to the local model (`upload/draft.py`; the shape is built from `schema.py`'s
+own field lists, given today's date and the person's categories) and answers
+`{json, problems, ignored, warnings, count}`. It writes NOTHING: `problems` is
+the upload's own validators run dry. The model is given a two-week table of
+dates (it miscounted weekdays without one), must decide `repeats` right after
+copying the item's own words (`said`), and both are taken off after. **A series
+is one item** (Gil, 2026-12-21): code reads the item's words plus the clause of
+the text it came from, and the repeat they say wins — "every weekday" is
+weekly Mon-Fri, "mondays", "every month", "every morning"; a series the model
+wrote out day by day is folded back into one, on the weekdays its copies fell
+on, but two exams with one title stay two. Also from the words: an hour the
+text never says makes a to-do, a non-date or an end not after the start is
+dropped, a lone weekday a week late ("by friday") moves to the soonest, a
+priority nobody gave goes, "every other week" is written weekly with a
+warning, and an item not in the text is a warning. Probe (12 phrasings, local
+model): ~15-35 s a draft, ~100 s when it writes a series out before it is
+folded; a list cap to stop that was tried and dropped, because the copies
+filled it and pushed the next item out. Not the engine and not a second parser: the result is a file the
+person checks, and `POST /upload` judges it like any other. On the Mac, the
+line and button at the top of the upload dialog; on the iPhone, the first
+section of Add or upload (it needs the hub's model, so offline it says so).
+
 **Nothing already there is added twice** (Gil, 2026-12-01; the BULK paths
 only: this upload, applying a saved plan, and the Mac's calendar importer;
 forms and voice make exactly what was asked). An event is a duplicate of one
@@ -661,7 +686,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | backend | [Update everything](#update-everything) | one command or shortcut updates the PC, the Mac and the iPhone | `assistant/host/update_all.py` |
 | backend | [Update everything](#update-everything) ▸ auto-reinstall | the Mac renews the phone app's weekly free profile by itself, every 6 days | `scripts/macalendar-autoreload.sh` |
 | hybrid | [History](#history-what-was-done-where-and-how) | every command, by device, spoken or typed, and what the hub fixed; what was done by hand or by upload | `features/account/history.py`, `calendar_ui/history_view.py`, `HistoryView.swift` |
-| backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent | `assistant/upload/` |
+| backend | [JSON upload](#json-upload-of-events-and-to-dos) | many events and to-dos from one JSON file, checked, idempotent; Draft with AI writes the file from words | `assistant/upload/` |
 | UI | [Design system & theming](#design-system--theming) | light/dark, live accent, fonts, toasts | `styles.py`, `Theme.swift` |
 | UI | [Direct editing & undo](#direct-manipulation-editing--undo) | drag-reschedule/resize, dbl-click create, ⌘Z | views, `window.py` |
 | UI | [Morning briefing](#morning-briefing) | Brief Me: today summarised + spoken | `day_view.py` |
