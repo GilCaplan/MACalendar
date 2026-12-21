@@ -108,8 +108,8 @@ them.
     python -m assistant.engine.label.experiments.classifier_board --data-tier 40k
     python -m assistant.engine.label.experiments.rebuild_board --data-tier 20k
 
-`--data-tier` is on `train.py` and on `classifier_board`, `rebuild_board`,
-`event_fallback_bar`, `embed_latency` and `title_emoji_board`. Tier files live
+`--data-tier` is on `train.py` and on `classifier_board`, `rebuild_board`
+and `title_emoji_board`. Tier files live
 in `datasets/tiers/<tier>/` (gitignored, ~6 MB a set at 40k, each with a
 `MANIFEST.json`); `generate.load_rows(kind, tier)` builds a missing tier in
 about a second and rebuilds one whose generator has changed since. Note that

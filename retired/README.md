@@ -1,0 +1,77 @@
+# Removed from main, kept at a tag
+
+Old versions of the engine, finished experiments and old board results were
+removed from `main` on 2026-12-21 to keep it small. Nothing was lost: all of it
+is at the tag **`engine-lab-2026-12`**, which is protected on GitHub.
+
+If a comment or doc names a path that is not on `main`, look for it there.
+
+## Getting something back
+
+    git fetch origin tag engine-lab-2026-12
+
+    # look, without changing anything
+    git ls-tree -r --name-only engine-lab-2026-12 retired/
+    git show engine-lab-2026-12:retired/old-brain-v1/README.md
+
+    # bring one file or folder back into this checkout
+    git checkout engine-lab-2026-12 -- retired/fastrule-v1
+
+    # open the whole project as it was, in its own folder
+    git worktree add ../engine-lab engine-lab-2026-12
+
+An experiment measures the engine beside it. Run from the worktree, it measures
+the engine of December 2026; bring the file back to `main` to measure today's.
+
+## What was removed
+
+### Old versions (`retired/`)
+
+| Folder at the tag | What it was |
+|---|---|
+| `retired/old-brain-v1/` | the assistant before the engine |
+| `retired/deepsystem/` | the design of the first deep track |
+| `retired/fastrule-v1/` | the first FastRule |
+| `retired/segmentation-old-seg/` | the segmenter before FastSeg |
+| `retired/decompose-validate-v1/` | the first decompose and validate stage |
+| `retired/llmjudge-grounding-call/` | the judge's own model call, which changed no outcome |
+| `retired/jude-bridge-v1/` | the first Jude integration |
+| `retired/rumps-menu-bar/` | the first menu bar app |
+
+### One-off experiments
+
+| File at the tag | What it looked at |
+|---|---|
+| `assistant/engine/fastrule/experiments/b1_ceiling.py` | the most FastRule could handle |
+| `assistant/engine/fastrule/experiments/b3_live_chain.py` | FastRule in the live chain |
+| `assistant/engine/label/experiments/embed_latency.py` | embedding speed |
+| `assistant/engine/label/experiments/event_fallback_bar.py` | the event label fallback bar (kept at 0.35) |
+| `assistant/engine/label/experiments/label_board.py` | an early label board |
+| `assistant/engine/llmjudge/experiments/handcrafted_board.py` | the judge on handwritten cases |
+| `assistant/engine/llmjudge/experiments/x1_variants.py` | ways to write the retry text |
+| `assistant/engine/segmentation/experiments/batch_sizing.py` | how many asks to give the model at once |
+| `assistant/engine/segmentation/experiments/gate_sizing.py` | sizing the segmentation gate |
+| `assistant/engine/segmentation/experiments/pos_sizing.py` | sizing part-of-speech rules |
+| `assistant/engine/segmentation/experiments/tag_head.py` | a trained tag classifier |
+| `assistant/engine/segmentation/experiments/tag_structural.py` | structural tag rules |
+| `assistant/engine/segmentation/experiments/verb_vectors.py` | verb embeddings |
+| `scripts/deep_rescue.py` | comparing two dataset runs |
+| `scripts/seed_memory_from_history.py` | one-time command memory seeding |
+| `scripts/vocab_threshold_sweep.py` | vocabulary match thresholds |
+
+Findings that were written up are still on `main`, in that stage's
+`experiments/RESULTS.md` or `ARCHITECTURE.md`, or in `dataset/RESULTS.md`.
+
+### Old results
+
+- `assistant/engine/*/experiments/runs/`: every judge, Board D and kind-router
+  run except the latest full one of each, which stays as the comparison point.
+- `DOCUMENTATION/experiments/memory_scaling/`: raw runs, and its copies of the
+  data now read from `dataset/inputs/`.
+- `DOCUMENTATION/experiments/engine_compare/`: scored runs from the early cycles.
+- `DOCUMENTATION/experiments/checkpoints/logs/`.
+
+## Still on main
+
+The current board for each stage, the data sets those boards and the tests
+read, the label data the Teach tab retrains from, and every `RESULTS.md`.

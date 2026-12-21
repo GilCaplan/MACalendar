@@ -67,6 +67,8 @@ DOCUMENTATION/WEEKLY_REVIEW.md
 DOCUMENTATION/ASSISTANT_AUDIT.md.json
 dataset/baseline/
 dataset/experiments/
+# what scripts/build_memory_scaling_pool.py writes as it goes
+DOCUMENTATION/experiments/memory_scaling/build.log
 dataset/snapshots/*/
 
 # Run archives: data stays local (manifests stay tracked as the identity record)

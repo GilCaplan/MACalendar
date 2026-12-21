@@ -206,8 +206,7 @@ never seen in train in any arrangement. Gold goes through the base set's own
 tiers" has the bank, the guard and what was left out.
 
 Every board here takes `--size` (default `base`): `fastrule_shape`,
-`fastrule6k`, `stage_board`; `b1_ceiling` / `b3_live_chain` read
-`FASTRULE_SIZE`; and `scripts/` `atomicity_board`, `atomizer_board`,
+`fastrule6k`, `stage_board`; and `scripts/` `atomicity_board`, `atomizer_board`,
 `cross_store_board`, `invariance_board`, `kind_board`. A missing tier is built
 on demand into the gitignored `datasets/tiers/`, or by
 `python -m assistant.engine.fastrule.datasets.generate --size 40k`.
@@ -268,8 +267,8 @@ fastrule/
                       size tiers (files gitignored under datasets/tiers/)
     experiments/      RESULTS.md (the run log) · stage_board.py (THE STAGE's
                       board, attributed) · fastrule_shape.py (the FRONT DOOR's
-                      board) · gold.py · fastrule6k.py · fast_sandbox.py ·
-                      b1_ceiling.py · b3_live_chain.py
+                      board) · gold.py · fastrule6k.py · fast_sandbox.py
+                      (b1_ceiling, b3_live_chain: retired/README.md)
 ```
 
 **Two boards, and they measure DIFFERENT BOXES** — do not compare them:
