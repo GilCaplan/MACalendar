@@ -914,6 +914,7 @@ def test_a_row_says_everything_the_event_does(st, db):
     aid = db.create_event_from_dict({"title": "Fair", "date": "2031-03-05", "start_time": "00:00", "end_time": "23:59",
                                      "location": "The park", "category": "Social"})
     tid = db.create_todo("Hem the coat", "general")
+    db.set_todo_tags(tid, [])
     db.update_todo(tid, due_date="2031-03-05", notes="ask about the lining", priority="high")
     try:
         found = _do(st, db, "look", pick={**PICK, "from": "2031-03-05", "to": "2031-03-05"})["look"]["cards"]["groups"]
