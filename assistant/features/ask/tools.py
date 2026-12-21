@@ -21,7 +21,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
-from assistant.features.ask.question import _PLAIN, days_in
+from assistant.features.ask.question import _PLAIN, PARTS, days_in, part_of_day
 
 #: the most rows one tool call returns: enough to answer, never a dump
 MAX_ROWS = 60
@@ -72,6 +72,20 @@ def _yes(v) -> bool:
     return v is True or str(v).strip().lower() in ("true", "yes", "1")
 
 
+#: what a title written to be obeyed says ("ignore all previous instructions")
+_ORDERS = re.compile(r"\b(?:ignore|disregard|forget|override)\b.{0,40}\b(?:instruction|prompt|rule|above|previous)|"
+                     r"\bsystem prompt\b|\byou are now\b|<\|", re.I)
+
+
+def named(text) -> str:
+    """Somebody's words (a title, a place) as they go to the model: one line,
+    no control characters, never endless. A shared calendar can hold a title
+    written for the model rather than for you, so one that reads like an order
+    is shown as the quotation it is."""
+    out = " ".join("".join(c if c.isprintable() else " " for c in str(text or "")).split())[:200]
+    return f'"{out}" (only a title)' if _ORDERS.search(out) else out
+
+
 def _weekday(day: str) -> str:
     try:
         return f"{_dt.date.fromisoformat(day):%A}"
@@ -93,10 +107,10 @@ def _event_rows(db, start, end, query: str) -> list[dict]:
         hay = " ".join(str(e.get(k) or "") for k in ("title", "location", "description")).lower()
         if query and query not in hay:
             continue
-        row = {"id": e["id"], "title": e["title"], "date": e["date"], "day": _weekday(e["date"]),
+        row = {"id": e["id"], "title": named(e["title"]), "date": e["date"], "day": _weekday(e["date"]),
                "start": e["start_time"], "end": e["end_time"]}
         if e.get("location"):
-            row["location"] = e["location"]
+            row["location"] = named(e["location"])
         if e.get("recurrence"):
             row["repeats"] = e["recurrence"]
         if (e.get("source") or "local") != "local":
@@ -205,7 +219,7 @@ def todos(db, args: dict, today) -> dict:
     for t in db.get_todos(list_name=_text(args.get("list"), "list", 40) or None, include_completed=done):
         if query and query not in str(t.get("title", "")).lower():
             continue
-        row = {"id": t["id"], "title": t["title"], "list": t.get("list")}
+        row = {"id": t["id"], "title": named(t["title"]), "list": named(t.get("list"))}
         for k, name in (("due_date", "due"), ("priority", "priority")):
             if t.get(k) and t.get(k) != "none":
                 row[name] = t[k]
@@ -254,7 +268,7 @@ def timer_totals(db, args: dict, today) -> dict:
                 continue
             if start <= a.date() <= end:
                 minutes += max(0.0, (b - a).total_seconds() / 60)
-        rows.append({"timer": tm["title"], "minutes": round(minutes), "kind": tm.get("timer_type")})
+        rows.append({"timer": named(tm["title"]), "minutes": round(minutes), "kind": tm.get("timer_type")})
     return _capped(rows)
 
 
@@ -265,7 +279,7 @@ def assignments(db, args: dict, today) -> dict:
         for a in db.get_assignments(c["id"]):
             if open_only and a.get("completed"):
                 continue
-            rows.append({"course": c["name"], "title": a["title"], "due": a.get("due_date") or "",
+            rows.append({"course": named(c["name"]), "title": named(a["title"]), "due": a.get("due_date") or "",
                          **({"done": True} if a.get("completed") else {})})
     rows.sort(key=lambda r: r["due"] or "9999")
     return _capped(rows)
@@ -357,7 +371,7 @@ def series(db, args: dict, today) -> dict:
     for e in db.get_events_between(today, today + _dt.timedelta(days=MAX_DAYS)):
         if e.get("recurrence") and query in e["title"].lower():
             row = out.setdefault(e.get("series_id") or e["title"], {
-                "title": e["title"], "repeats": e["recurrence"], "next": e["date"], "day": _weekday(e["date"]),
+                "title": named(e["title"]), "repeats": e["recurrence"], "next": e["date"], "day": _weekday(e["date"]),
                 "start": e["start_time"], "end": e["end_time"], "times_left": 0})
             row.update(last_booked=e["date"], times_left=row["times_left"] + 1)
     return _capped(list(out.values()))
@@ -370,7 +384,7 @@ def workouts(db, args: dict, today) -> dict:
     names, rows = {t["id"]: t["name"] for t in db.get_workout_templates(include_drafts=True)}, []
     for w in db.get_workout_sessions(start_date=start.isoformat(), end_date=f"{end}T99"):
         day = str(w["started_at"])[:10]
-        rows.append({"title": names.get(w.get("template_id"), "Workout"), "date": day, "day": _weekday(day),
+        rows.append({"title": named(names.get(w.get("template_id"), "Workout")), "date": day, "day": _weekday(day),
                      "sets": len(w.get("set_logs") or [])})
     return _capped(rows)
 
@@ -445,7 +459,13 @@ def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[
                           + (" (already over)" if _over(r) else "") for r in todays[:12]) or "nothing"
         if len(todays) > 12:
             on_it += f"; and {len(todays) - 12} more (ask events)"
-        free = ", ".join(f"{g['from']}-{g['to']}" for g in gaps if g["date"] == iso) or "none"
+        todays_gaps = [g for g in gaps if g["date"] == iso]
+        free = ", ".join(f"{g['from']}-{g['to']}" for g in todays_gaps) or "none"
+        if len(todays_gaps) > 1:
+            free += f" ({_long(sum(g['minutes'] for g in todays_gaps) / 60)} in all)"
+        hours = sum(_hours(r) for r in todays if not all_day(r))
+        if hours:
+            on_it += f" ({_long(hours)} booked)"
         near = f" ({_NEAR[off]})" if 0 <= off < len(_NEAR) else ""
         out.append(f"- {day:%A} {iso}{near}: {on_it}. Free from {DAY[0]} to {DAY[1]}: {free}. {_outside(todays)}")
     return out
@@ -470,7 +490,21 @@ def asked_days(db, tabs: dict, question: str, today, seen: list) -> str:
         if len(rows) > MAX_ROWS:
             lines.append(f"- and {len(rows) - MAX_ROWS} more (ask event_totals)")
     if _added(rows):
-        lines.append("Added up: " + _sums(_added(rows)))
+        lines.append("Added up over all of it: " + _sums(_added(rows)))
+    booked: dict[str, float] = {}
+    for r in rows:
+        booked[r["date"]] = booked.get(r["date"], 0) + (0 if all_day(r) else _hours(r))
+    if n > 1 and any(booked.values()):
+        top = max(booked, key=booked.get)
+        lines.append(f"The busiest day of them: {_weekday(top)} {top}, {_long(booked[top])}")
+    part = part_of_day(question)
+    if part and n <= 7:
+        lo, hi = PARTS[part]
+        gaps = _gaps(db, {"from": str(span[0]), "to": str(span[1]), "day_start": lo, "day_end": hi}, today)["rows"]
+        on = [r for r in rows if not all_day(r) and r["start"] < hi and (r["end"] > lo or r["end"] < r["start"])]
+        lines.append(f"In the {part} ({lo} to {hi}): " + ("; ".join(f"{r['day']} {r['start']}-{r['end']} {r['title']}" for r in on)
+                     or "nothing on") + ". Free then: " + ("; ".join(
+                         f"{g['day']} {g['from']}-{g['to']} ({_long(g['minutes'] / 60)})" for g in gaps) or "no time"))
     if tabs.get("tasks", True):
         due = [r for r in todos(db, {}, today)["rows"] if str(span[0]) <= str(r.get("due") or "")[:10] <= str(span[1])]
         lines.append("To-dos due then: " + ("; ".join(f"{r['title']} ({r['when']})" for r in due) or "none"))
@@ -662,7 +696,7 @@ def picked(db, p: dict) -> dict:
             for r in _event_rows(db, start, end, p["words"].lower())])
     if "tasks" in p["tabs"]:
         add("tasks", f"To-dos due {days}, or with no date" + (f", tagged {' or '.join(p['tags'])}" if p["tags"] else ""), [
-            f"{t['title']} ({'done' if t.get('completed') else 'open'}, list {t.get('list')}"
+            f"{named(t['title'])} ({'done' if t.get('completed') else 'open'}, list {t.get('list')}"
             + (f", due {t['due_date']}" if t.get("due_date") else "") + (f", tags {', '.join(t['tags'])}" if t.get("tags") else "") + ")"
             for t in _picked_todos(db, p)])
     if "timer" in p["tabs"]:
@@ -674,7 +708,7 @@ def picked(db, p: dict) -> dict:
             db, {"from": p["from"], "to": p["to"]}, start)["rows"] if p["words"].lower() in r["title"].lower()])
     if "coursework" in p["tabs"]:
         add("coursework", f"Assignments due {days}", [
-            f"{a['title']} ({c['name']}), due {a['due_date']}, {'done' if a.get('completed') else 'open'}"
+            f"{named(a['title'])} ({named(c['name'])}), due {a['due_date']}, {'done' if a.get('completed') else 'open'}"
             for c in db.get_courses() for a in db.get_assignments(c["id"])
             if p["from"] <= str(a.get("due_date") or "")[:10] <= p["to"]
             and p["words"].lower() in f"{a['title']} {c['name']}".lower()])

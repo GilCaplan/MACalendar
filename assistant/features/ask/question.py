@@ -86,6 +86,28 @@ def small_talk(question: str) -> bool:
     return bool(_SMALL.fullmatch(question.strip()))
 
 
+#: "what does ... mean?", "who was ...": a question about the world
+_WORLD = re.compile(r"(?:what(?:'s|\u2019s| is| are| was| were| does| do)|who(?:'s| is| was| wrote)|why (?:is|are|do|does|did)|"
+                    r"how (?:do|does|did|to)|explain|define|translate)\b", re.I)
+_MINE = re.compile(r"\b(?:i|i'm|i've|me|my|mine|we|our|us|you|your|on|due|overdue|free|busy|next|left|open|until|booked|calendar|"
+                   r"schedule|plans?|events?|meetings?|tasks?|to-?dos?|lists?|clash\w*|shabbat|holidays?|fast)\b", re.I)
+
+
+def about_the_world(question: str, today: _dt.date) -> bool:
+    """Plainly not about their data: a small model told to answer only from the
+    data said it had none about the capital of France."""
+    return bool(_WORLD.match(question.strip()) and not _MINE.search(question) and not days_in(question, today))
+
+
+#: part of a day -> its hours, as asked about
+PARTS = {"morning": ("06:00", "12:00"), "afternoon": ("12:00", "18:00"), "evening": ("18:00", "23:00")}
+
+
+def part_of_day(question: str) -> str:
+    said = [p for p in PARTS if re.search(rf"\b{p}s?\b", question.lower())]
+    return said[0] if len(said) == 1 else ""
+
+
 def as_asked(name: str, args: dict, takes, question: str, today: _dt.date) -> tuple[str, dict]:
     """A model's lookup held to the question: the days it names, whatever days
     the model worked out ("next week" came back as Tuesday to Monday, and
