@@ -783,7 +783,7 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
 
 #: tries at a translation before the English is kept; a second try is told what was wrong
 INTO_TRIES = 2
-RETRY_TEMPERATURE = float(os.environ.get("MACALENDAR_INTO_RETRY_T", "0.6"))
+RETRY_TEMPERATURE = 0.6
 
 
 #: "... in Hebrew" said in another language: written by the model itself it came out half Thai (2026-12-22)
