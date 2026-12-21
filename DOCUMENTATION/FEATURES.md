@@ -373,14 +373,20 @@ to the local model (`upload/draft.py`; the shape is built from `schema.py`'s
 own field lists, given today's date and the person's categories) and answers
 `{json, problems, ignored, warnings, count}`. It writes NOTHING: `problems` is
 the upload's own validators run dry. The model is given a two-week table of
-dates (it miscounted weekdays without one) and must copy, per item, the words
-it came from (`said`, taken off after). Code then holds the answer to those
-words: a second item for the same words (a series written out day by day) is
-dropped and counted, an item not in the text is a warning, an event whose hour
-the text never says becomes a to-do on its day, weekdays and repeats that
-disagree are put right, and a lone weekday a week late ("by friday") is moved
-to the soonest. Probed on the local model: ~15-30 s a draft, and over 2 min
-when it writes a weekday series out day by day. Not the engine and not a second parser: the result is a file the
+dates (it miscounted weekdays without one), must decide `repeats` right after
+copying the item's own words (`said`), and both are taken off after. **A series
+is one item** (Gil, 2026-12-21): code reads the item's words plus the clause of
+the text it came from, and the repeat they say wins — "every weekday" is
+weekly Mon-Fri, "mondays", "every month", "every morning"; a series the model
+wrote out day by day is folded back into one, on the weekdays its copies fell
+on, but two exams with one title stay two. Also from the words: an hour the
+text never says makes a to-do, a non-date or an end not after the start is
+dropped, a lone weekday a week late ("by friday") moves to the soonest, a
+priority nobody gave goes, "every other week" is written weekly with a
+warning, and an item not in the text is a warning. Probe (12 phrasings, local
+model): ~15-35 s a draft, ~100 s when it writes a series out before it is
+folded; a list cap to stop that was tried and dropped, because the copies
+filled it and pushed the next item out. Not the engine and not a second parser: the result is a file the
 person checks, and `POST /upload` judges it like any other. On the Mac, the
 line and button at the top of the upload dialog; on the iPhone, the first
 section of Add or upload (it needs the hub's model, so offline it says so).

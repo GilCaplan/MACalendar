@@ -32,10 +32,11 @@ def _fake(answer):
 def test_the_models_shape_only_names_fields_the_upload_takes():
     s = draft.json_schema()["properties"]
     ev, td = s["events"]["items"], s["todos"]["items"]
-    assert set(ev["properties"]) - {"said"} <= schema._EVENT_FIELDS
-    assert set(td["properties"]) - {"said"} <= schema._TODO_FIELDS
-    assert ev["required"] == ["said", "title", "date", "start_time", "end_time"]
-    assert ev["properties"]["recurrence"]["enum"] == list(schema.RECURRENCES)
+    assert set(ev["properties"]) - set(draft.MODEL_ONLY) <= schema._EVENT_FIELDS
+    assert set(td["properties"]) - set(draft.MODEL_ONLY) <= schema._TODO_FIELDS
+    assert ev["required"] == ["said", "repeats", "title", "date", "start_time", "end_time"]
+    assert ev["properties"]["repeats"]["enum"] == ["once", *schema.RECURRENCES]
+    assert list(ev["properties"])[:2] == ["said", "repeats"]     # decided before the date
     assert td["properties"]["priority"]["enum"] == list(schema.PRIORITIES)
 
 
@@ -68,9 +69,48 @@ def test_the_draft_writes_nothing_to_the_calendar():
 
 def test_what_the_upload_would_refuse_is_named_before_uploading():
     call, _ = _fake({"events": [{"title": "Gym", "date": "2026-12-22", "start_time": "09:00",
-                                 "end_time": "08:00"}], "todos": []})
-    out = draft.draft("gym tomorrow at 9", None, today=TODAY, call=call)
-    assert out["problems"] == ["Event 1: end_time must be after start_time"]
+                                 "end_time": "10:00", "recurrence": "weekly", "recur_days": ["funday"]}],
+                     "todos": []})
+    out = draft.draft("gym every week at 9", None, today=TODAY, call=call)
+    assert out["problems"] == ["Event 1: recur_days must be weekday names, e.g. sunday"]
+
+
+def test_an_end_not_after_the_start_and_a_date_that_is_not_one_are_dropped():
+    call, _ = _fake({"events": [{"said": "dinner thursday 8pm", "title": "Dinner", "date": "2026-12-24",
+                                 "start_time": "20:00", "end_time": "20:00", "recurrence_end": "never"}],
+                     "todos": []})
+    out = draft.draft("dinner thursday 8pm", None, today=TODAY, call=call)
+    assert json.loads(out["json"])["events"] == [{"title": "Dinner", "date": "2026-12-24",
+                                                  "start_time": "20:00"}]
+    assert out["problems"] == []                  # the upload gives it an hour
+
+
+def test_the_clause_beside_a_bare_said_decides_the_repeat():
+    evs = [{"said": "standup", "repeats": "daily", "title": "standup", "date": "2026-12-21",
+            "start_time": "09:30", "end_time": "09:45"},
+           {"said": "pay rent", "repeats": "yearly", "title": "pay rent", "date": "2027-01-01",
+            "start_time": "09:00", "end_time": "10:00"},
+           {"said": "swim", "repeats": "once", "title": "swim", "date": "2026-12-21",
+            "start_time": "06:30", "end_time": "07:30"}]
+    call, _ = _fake({"events": evs, "todos": [{"said": "pay rent", "title": "pay rent",
+                                               "due_date": "2027-01-01"}]})
+    out = draft.draft("standup every weekday 9:30, pay rent on the 1st of every month, "
+                      "swim mondays and thursdays at 6:30", None, today=TODAY, call=call)
+    doc = json.loads(out["json"])
+    standup, swim = doc["events"]
+    assert standup["recurrence"] == "weekly" and standup["recur_days"] == \
+        ["monday", "tuesday", "wednesday", "thursday", "friday"]
+    assert swim["recurrence"] == "weekly" and swim["recur_days"] == ["monday", "thursday"]
+    # rent's 09:00 was never said: one to-do, not an event and a to-do
+    assert doc["todos"] == [{"title": "pay rent", "due_date": "2027-01-01"}]
+
+
+def test_every_other_week_is_said_to_be_written_weekly():
+    call, _ = _fake({"events": [{"said": "sync every other tuesday 10am", "repeats": "weekly",
+                                 "title": "Sync", "date": "2026-12-22", "start_time": "10:00",
+                                 "end_time": "11:00", "recur_days": ["tuesday"]}], "todos": []})
+    out = draft.draft("sync every other tuesday 10am", None, today=TODAY, call=call)
+    assert any("every other week" in w for w in out["warnings"])
 
 
 def test_a_title_the_words_never_said_is_pointed_out_not_removed():
@@ -88,7 +128,7 @@ def test_said_is_taken_off_and_a_series_written_day_by_day_is_one_item():
     doc = json.loads(out["json"])
     assert len(doc["events"]) == 1 and "said" not in doc["events"][0]
     assert doc["events"][0]["recurrence"] == "weekly"         # "every" in its own words
-    assert out["warnings"] == ["2 copies of the same item were left out"] and out["problems"] == []
+    assert out["warnings"] == ["2 copies of the same item were folded into one (a series is one item)"] and out["problems"] == []
 
 
 def test_a_time_nobody_said_makes_a_to_do_on_that_day():
@@ -208,4 +248,44 @@ def test_every_monday_written_as_one_day_becomes_the_series():
     out = draft.draft("piano lesson every monday 17:00", None, today=TODAY, call=call)
     ev = json.loads(out["json"])["events"]
     assert len(ev) == 1 and ev[0]["recurrence"] == "weekly" and ev[0]["recur_days"] == ["monday"]
-    assert out["warnings"] == ["1 copy of the same item was left out"]
+    assert out["warnings"] == ["1 copy of the same item was folded into one (a series is one item)"]
+
+
+def test_a_series_written_out_day_by_day_is_put_back_as_one_series():
+    # different words per copy, no recurrence: the days it fell on make the series
+    evs = [{"said": f"gym every sunday and wednesday 7am ({d})", "repeats": "once", "title": "Gym",
+            "date": d, "start_time": "07:00", "end_time": "08:00"}
+           for d in ("2026-12-27", "2026-12-23", "2026-12-30", "2027-01-03")]
+    call, _ = _fake({"events": evs, "todos": []})
+    out = draft.draft("gym every sunday and wednesday 7am", None, today=TODAY, call=call)
+    ev = json.loads(out["json"])["events"]
+    assert ev == [{"title": "Gym", "date": "2026-12-23", "start_time": "07:00", "end_time": "08:00",
+                   "recurrence": "weekly", "recur_days": ["wednesday", "sunday"]}]
+    assert out["problems"] == []
+
+
+def test_repeats_is_the_recurrence_and_once_is_none():
+    call, _ = _fake({"events": [{"said": "yoga daily 6am", "repeats": "daily", "title": "Yoga",
+                                 "date": "2026-12-22", "start_time": "06:00", "end_time": "07:00"},
+                                {"said": "lunch friday 1pm", "repeats": "once", "title": "Lunch",
+                                 "date": "2026-12-25", "start_time": "13:00", "end_time": "14:00"}],
+                     "todos": []})
+    ev = json.loads(draft.draft("yoga daily 6am, lunch friday 1pm", None, today=TODAY, call=call)["json"])["events"]
+    assert ev[0]["recurrence"] == "daily" and "recurrence" not in ev[1] and "repeats" not in ev[1]
+
+
+def test_two_exams_with_one_title_and_hour_stay_two():
+    evs = [{"said": f"exam {d} at 9", "repeats": "once", "title": "Exam", "date": d,
+            "start_time": "09:00", "end_time": "12:00"} for d in ("2027-01-12", "2027-01-19")]
+    call, _ = _fake({"events": evs, "todos": []})
+    ev = json.loads(draft.draft("exam jan 12 at 9 and jan 19 at 9", None, today=TODAY, call=call)["json"])["events"]
+    assert [e["date"] for e in ev] == ["2027-01-12", "2027-01-19"] and "recurrence" not in ev[0]
+
+
+
+def test_a_priority_nobody_gave_is_dropped():
+    call, _ = _fake({"events": [], "todos": [{"said": "call mom", "title": "Call mom", "priority": "low"},
+                                             {"said": "urgent: file taxes", "title": "File taxes",
+                                              "priority": "high"}]})
+    doc = json.loads(draft.draft("call mom, urgent: file taxes", None, today=TODAY, call=call)["json"])
+    assert doc["todos"] == [{"title": "Call mom"}, {"title": "File taxes", "priority": "high"}]

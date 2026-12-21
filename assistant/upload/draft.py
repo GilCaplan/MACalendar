@@ -28,21 +28,30 @@ _TIME = {"type": "string", "pattern": r"^([01]\d|2[0-3]):[0-5]\d$"}
 #: the person's own words for one item, copied — not part of the upload
 #: format: it is how the answer is held to the text, and taken off after
 _SAID = {"type": "string"}
+#: what the model writes that the upload format does not have: taken off
+#: (`repeats` becomes `recurrence`)
+MODEL_ONLY = ("said", "repeats")
 
 
 def json_schema() -> dict:
     """The model's output shape, built from the upload's own field lists so
-    the two cannot drift (a test holds every property to `schema.py`)."""
+    the two cannot drift (a test holds every property to `schema.py`).
+    No cap on the lists: one (maxItems) was tried to stop a series being
+    written out day by day, and the copies filled it and pushed the NEXT item
+    out of its place — a dinner lost its time. Slow beats wrong."""
     event = {
         "type": "object",
         "properties": {
-            "said": _SAID, "title": {"type": "string"}, "date": _DATE,
+            # "repeats" straight after the words, so the model decides it is a
+            # series BEFORE writing a date — written later, it wrote the
+            # series out day by day and noticed after (15 standups)
+            "said": _SAID, "repeats": {"type": "string", "enum": ["once", *schema.RECURRENCES]},
+            "title": {"type": "string"}, "date": _DATE,
             "start_time": _TIME, "end_time": _TIME, "location": {"type": "string"},
-            "recurrence": {"type": "string", "enum": list(schema.RECURRENCES)},
-            "recurrence_end": _DATE,
             "recur_days": {"type": "array", "items": {"type": "string"}},
+            "recurrence_end": _DATE,
         },
-        "required": ["said", "title", "date", "start_time", "end_time"],
+        "required": ["said", "repeats", "title", "date", "start_time", "end_time"],
     }
     todo = {
         "type": "object",
@@ -67,8 +76,9 @@ An item with a day AND a time of day is an event; anything else is a to-do
 Dates are YYYY-MM-DD and times are 24-hour HH:MM. Take every date for a weekday
 or "tomorrow" from the table of dates below, never working one out yourself:
 a weekday alone ("friday", "by friday") is the soonest one in the table.
-Something that repeats at a time of day ("every sunday 7am") is ONE event:
-date is its first day, recurrence is daily|weekly|monthly|yearly, recur_days
+Something that repeats at a time of day ("every sunday 7am") is ONE event
+with repeats daily|weekly|monthly|yearly (anything else: repeats "once"):
+date is its first day, recur_days
 (weekday names, e.g. "sunday") only with weekly ("every weekday" is weekly,
 monday to friday), and recurrence_end only when the text says when it stops.
 Never write a repeating thing out day by day. Titles are short, in the
@@ -130,14 +140,41 @@ def _hour_said(start, text: str) -> bool:
     return any(int(n) in hours for n in re.findall(r"(?<![\d:])(\d{1,2})(?=\D|$)", text))
 
 
+def _clause(text: str, title: str) -> str:
+    """The part of the text an item came from — the comma, semicolon or
+    line holding most of its title's words. The model's "said" is often just
+    the title ("standup"), and the repeat or the time is beside it."""
+    want = _words(title)
+    best, score = "", 0
+    for part in re.split(r"[,;\n]|\.\s|\band then\b", text):
+        n = len(_words(part) & want)
+        if n > score:
+            best, score = part.strip(), n
+    return best
+
+
 def _repair(kind: str, item: dict, said: str, text: str, today) -> str:
-    """Three readings the model gets wrong, corrected from the words, never
-    from a guess: a time the text never says (the event becomes a to-do on
-    its day), weekdays and repeats that disagree ("every monday" with no
-    repeat is weekly; two or more days is weekly; one day alone is the day), and a lone weekday
-    pushed a week late ("by friday" is this friday; "next friday" is left)."""
+    """What the model gets wrong, corrected from the words — the item's
+    "said" plus the clause of the text it came from — never from a guess:
+
+    - a value that is not a date ("never") is dropped, an end not after the
+      start too (the upload then makes it an hour);
+    - a time the text never says makes the event a to-do on its day;
+    - the repeat the words say wins over the model's: "every weekday"
+      (Mon-Fri), "every month", "daily" / "every morning", "every monday" /
+      "mondays", two or more weekdays; ONE weekday with no repeat word is
+      the day it is on, not a series;
+    - a lone weekday pushed a week late ("by friday" is this friday;
+      "next friday" is left alone)."""
+    said = f"{said} {_clause(text, str(item.get('title', '')))}"
     words = set(re.findall(r"[a-z]+", said.lower()))
-    if kind == "events" and not _hour_said(item.get("start_time"), text):
+    for k in ("recurrence_end", "date", "due_date"):          # "never", "tbd": not a date, so not said
+        if k in item and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(item[k])):
+            item.pop(k)
+    if kind == "events" and str(item.get("end_time", "")) <= str(item.get("start_time", "")):
+        item.pop("end_time", None)                 # no real end: the upload makes it an hour
+    if kind == "events" and (not item.get("start_time") or not item.get("date")
+                             or not _hour_said(item.get("start_time"), said.strip() or text)):
         # a time nobody said ("call the bank" at 09:00): a to-do on that day
         day = item.get("date")
         for k in ("date", "start_time", "end_time", "location", "recurrence",
@@ -146,7 +183,18 @@ def _repair(kind: str, item: dict, said: str, text: str, today) -> str:
         if day:
             item["due_date"] = day
         kind = "todos"
-    named = [d for d in _WEEKDAYS if d in words]
+    named = [d for d in _WEEKDAYS if d in words or d + "s" in words]
+    if any(d + "s" in words for d in _WEEKDAYS):
+        words = words | {"every"}                  # "mondays" is every monday
+    if kind == "events" and ("weekdays" in words or words >= {"every", "weekday"}):
+        item["recurrence"], item["recur_days"] = "weekly", list(_WEEKDAYS[:5])   # "every weekday"
+    if kind == "events" and ("monthly" in words or {"every", "month"} <= words):
+        item["recurrence"] = "monthly"
+        item.pop("recur_days", None)
+    if kind == "events" and not named and ("daily" in words or "every" in words
+                                           and words & {"day", "morning", "evening", "night"}):
+        item["recurrence"] = "daily"
+        item.pop("recur_days", None)
     if kind == "events" and "every" in words and named and not item.get("recurrence"):
         item["recurrence"], item["recur_days"] = "weekly", named     # "every monday", written as one day
     if kind == "events" and item.get("recur_days") and not item.get("recurrence"):
@@ -155,6 +203,8 @@ def _repair(kind: str, item: dict, said: str, text: str, today) -> str:
             item["recurrence"] = "weekly"      # "every sunday and wednesday": one event can't be on two days
         else:
             item.pop("recur_days")             # "thursday" is the day, not a repeat
+    if kind == "todos" and not words & {"urgent", "important", "asap", "priority", "urgently"}:
+        item.pop("priority", None)                 # a priority nobody gave
     key = "date" if kind == "events" else "due_date"
     if len(named) == 1 and not words & (_REPEAT_WORDS | {"next", "after", "following"}) \
             and isinstance(item.get(key), str):
@@ -168,6 +218,51 @@ def _repair(kind: str, item: dict, said: str, text: str, today) -> str:
     return kind
 
 
+def _series(events: list, saids: list) -> tuple[list, int]:
+    """A series the model wrote out day by day, put back as ONE series:
+    events with the same title and start on different days become the first
+    of them, repeating weekly on the weekdays they fell on (daily when they
+    cover all seven) — when the words say it repeats, or every copy has the
+    same words. Two exams with one title and hour stay two. (merged, copies)"""
+    groups: dict = {}
+    for ev, said in zip(events, saids):
+        key = (str(ev.get("title", "")).lower().strip(), ev.get("start_time"))
+        groups.setdefault(key, []).append((ev, said))
+    out, copies = [], 0
+    for ev, said in zip(events, saids):
+        group = groups[(str(ev.get("title", "")).lower().strip(), ev.get("start_time"))]
+        if len(group) == 1:
+            out.append(ev)
+            continue
+        if group[0][0] is not ev:
+            continue                                # folded into the first
+        said_all = {s for _, s in group}
+        repeating = any(set(re.findall(r"[a-z]+", s)) & _REPEAT_WORDS for s in said_all) \
+            or (len(said_all) == 1 and said_all != {""})
+        dates = sorted({e.get("date") for e, _ in group if isinstance(e.get("date"), str)})
+        if not repeating or len(dates) < 2:
+            out.extend(e for e, _ in group)
+            continue
+        copies += len(group) - 1
+        if ev.get("recurrence"):                    # already a series: the rest are its days
+            out.append(dict(ev, date=dates[0]))
+            continue
+        try:
+            days = sorted({_dt.date.fromisoformat(d).weekday() for d in dates})
+        except ValueError:
+            out.extend(e for e, _ in group)
+            continue
+        first = dict(ev, date=dates[0])
+        if len(days) == 7:
+            first["recurrence"] = "daily"
+            first.pop("recur_days", None)
+        else:
+            first["recurrence"] = "weekly"
+            first["recur_days"] = [_WEEKDAYS[d] for d in days]
+        out.append(first)
+    return out, copies
+
+
 def _tidy(raw: dict, text: str, today) -> tuple[dict, list[str]]:
     """(the file a person reads, warnings). Each item's "said" is used, then
     taken off: an item whose words are not in the text is pointed out (said,
@@ -177,6 +272,7 @@ def _tidy(raw: dict, text: str, today) -> tuple[dict, list[str]]:
     version comes first; an empty list is left out."""
     told, seen, repeats = _words(text), set(), 0
     lists: dict = {"events": [], "todos": []}
+    saids: dict = {"events": [], "todos": []}
     doubtful: list = []
     for key in ("events", "todos"):
         for item in raw.get(key) or []:
@@ -184,24 +280,42 @@ def _tidy(raw: dict, text: str, today) -> tuple[dict, list[str]]:
                 continue
             said = str(item.pop("said", "") or "").strip()
             mark = " ".join(said.lower().split())
-            if said and mark in seen:
-                repeats += 1
+            if key == "todos" and said and mark in seen:
+                repeats += 1                    # the same to-do twice
                 continue
             seen.add(mark)
+            rep = item.pop("repeats", None)
+            if rep in schema.RECURRENCES and not item.get("recurrence"):
+                item["recurrence"] = rep
             item = {k: v for k, v in item.items() if v not in ("", [], None, "null")}
             kind = _repair(key, item, said, text, today)
             lists[kind].append(item)
+            saids[kind].append(mark)
             words = _words(said) or _words(str(item.get("title", "")))
             if words and len(words & told) * 2 < len(words):
                 doubtful.append(item)
+    lists["events"], copies = _series(lists["events"], saids["events"])
+    repeats += copies
+    once, todos = set(), []
+    for t in lists["todos"]:                    # an event turned to-do may now be a to-do twice
+        mark = (str(t.get("title", "")).lower().strip(), t.get("due_date"))
+        if mark in once:
+            repeats += 1
+            continue
+        once.add(mark)
+        todos.append(t)
+    lists["todos"] = todos
     out: dict = {"version": schema.VERSION}
     out.update({k: v for k, v in lists.items() if v})
     warnings = [f"{'Event' if k == 'events' else 'To-do'} {i + 1}: it is not in your text — check it"
                 for k, v in lists.items() for i, item in enumerate(v)
                 if any(item is d for d in doubtful)]
+    if re.search(r"\bevery (other|second|2nd)\b|\bbiweekly\b|\bfortnight", text, re.I):
+        warnings.append("every other week is not a repeat the calendar keeps: it is written "
+                        "weekly, so edit it or delete the weeks between")
     if repeats:
         warnings.append(f"{repeats} {'copy' if repeats == 1 else 'copies'} of the same item "
-                        f"{'was' if repeats == 1 else 'were'} left out")
+                        f"{'was' if repeats == 1 else 'were'} folded into one (a series is one item)")
     return out, warnings
 
 
