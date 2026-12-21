@@ -568,15 +568,20 @@ class LocalStore: ObservableObject {
     /// local notifications.
     func allEvents() -> [CalendarEvent] { events + localSeriesOccurrences() }
 
-    /// What may NOTIFY — reminders, the lock-screen card, the widget: this
-    /// person's own rows only, never a calendar shared with them (Gil,
-    /// 2026-09-28: "notifications should only be the main user").
+    /// This person's own calendar, not one another user shares with them. A linked
+    /// calendar's rows ARE in it (they can be edited here), so what notifies asks
+    /// `notifyingEvents` instead.
     func ownEvents() -> [CalendarEvent] { events.filter { $0.shared != true } }
 
-    /// What people share with this person — shown on the lock-screen card and
+    /// What may NOTIFY in the person's own part of the lock-screen card and the
+    /// widget: never a calendar shared with them (Gil, 2026-09-28: "notifications
+    /// should only be the main user"), nor one linked by its address (2026-12-21).
+    func notifyingEvents() -> [CalendarEvent] { ownEvents().filter { !$0.isLinked } }
+
+    /// What people share with this person, a linked calendar included — shown on the lock-screen card and
     /// the widget in a group of its OWN, when that switch is on (Gil,
     /// 2026-12-20, amending the "never" above).
-    func sharedEvents() -> [CalendarEvent] { events.filter { $0.shared == true } }
+    func sharedEvents() -> [CalendarEvent] { events.filter { $0.shared == true || $0.isLinked } }
 
     // MARK: Series made on this phone
     //
@@ -766,7 +771,7 @@ class LocalStore: ObservableObject {
         let snapshot = WidgetSnapshot(
             generated: now,
             accentHex: accent,
-            items: Self.widgetItems(now: now, events: ownEvents(), accentHex: accent),
+            items: Self.widgetItems(now: now, events: notifyingEvents(), accentHex: accent),
             shared: LiveActivityManager.sharedOnLockScreen
                 ? Self.widgetItems(now: now, events: sharedEvents(), accentHex: accent) : nil)
 

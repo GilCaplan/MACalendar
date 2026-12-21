@@ -68,12 +68,51 @@ struct PlaygroundTabView: View {
     @EnvironmentObject var api: APIClient
     @ObservedObject private var store = PlaygroundStore.shared
 
+    /// One block's doors: its data, and how it asks and acts.
+    private func context(_ block: PlayValue, _ data: PlayValue, _ set: String, _ tab: PlayValue) -> PlayBlockContext {
+        let fields = tab["fields"].array
+        return PlayBlockContext(
+            block: block, data: data,
+            fields: set.isEmpty ? fields : tab["sets"][set].array,
+            act: { action, values, rowId in
+                Task { await store.act(tab: name, action: action, values: values,
+                                       rowId: rowId, recordSet: set, api: api) }
+            },
+            ask: { action, values, rowId, reload in
+                await store.ask(tab: name, action: action, values: values, rowId: rowId,
+                                recordSet: set, reload: reload, api: api)
+            },
+            askIn: { other, action, values, rowId in
+                await store.ask(tab: name, action: action, values: values, rowId: rowId,
+                                recordSet: other, reload: false, api: api)
+            },
+            fieldsOf: { other in other.isEmpty ? fields : tab["sets"][other].array },
+            tab: name)
+    }
+
+    /// The tab is one conversation: it takes the whole screen, its box at the bottom.
+    static func isChat(_ tab: PlayValue) -> Bool {
+        tab["blocks"].array.count == 1 && tab["blocks"].array[0]["type"].string == "chat"
+    }
+
     var body: some View {
         let view = store.view(name)
         let tab = view["tab"]
         let data = view["data"]
         let fields = tab["fields"].array
         StackNavigation {
+            Group {
+            if Self.isChat(tab) {
+                let block = tab["blocks"].array[0]
+                VStack(alignment: .leading, spacing: 6) {
+                    if let why = store.refusal {
+                        Text(verbatim: why).font(.footnote).foregroundColor(.red)
+                            .accessibilityIdentifier("pg-refusal")
+                    }
+                    PlayChat(ctx: context(block, data[block["id"].string.isEmpty ? "0" : block["id"].string], "", tab), fills: true)
+                }
+                .padding(.horizontal)
+            } else {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -125,23 +164,7 @@ struct PlaygroundTabView: View {
                         } else if fold == nil || isOpen(fold!.key, fold!.block) {
                         // a block of another record set reads that set's fields and writes to it
                         let set = block["set"].string
-                        PlayBlocks.view(PlayBlockContext(
-                            block: block, data: data[key],
-                            fields: set.isEmpty ? fields : tab["sets"][set].array,
-                            act: { action, values, rowId in
-                                Task { await store.act(tab: name, action: action, values: values,
-                                                       rowId: rowId, recordSet: set, api: api) }
-                            },
-                            ask: { action, values, rowId, reload in
-                                await store.ask(tab: name, action: action, values: values, rowId: rowId,
-                                                recordSet: set, reload: reload, api: api)
-                            },
-                            askIn: { other, action, values, rowId in
-                                await store.ask(tab: name, action: action, values: values, rowId: rowId,
-                                                recordSet: other, reload: false, api: api)
-                            },
-                            fieldsOf: { other in other.isEmpty ? fields : tab["sets"][other].array },
-                            tab: name))
+                        PlayBlocks.view(context(block, data[key], set, tab))
                         }
                     }
                     // A long tab (a day's reading) ends with the way back up
@@ -230,6 +253,8 @@ struct PlaygroundTabView: View {
                     })
                     .padding(.bottom, 24)
                 }
+            }
+            }
             }
             .navigationTitle(Text(verbatim: tab["label"].string.isEmpty ? name : tab["label"].string))
             // inline: the large title's empty band sat between the title and the first block

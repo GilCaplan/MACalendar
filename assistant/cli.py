@@ -121,23 +121,19 @@ def check_llm() -> Check:
     engine = cfg.llm_engine
     if engine == "ollama":
         try:
-            import requests
-            r = requests.get(f"{cfg.ollama.base_url}/api/tags", timeout=3)
-            names = [m.get("name", "") for m in r.json().get("models", [])]
+            from assistant.gpu.server import the_server
+            names = [m.get("name", "") for m in the_server().installed(cfg.ollama.base_url)]
             want = cfg.ollama.model
             pulled = any(n.startswith(want.split(":")[0]) for n in names)
             c.add(True, f"ollama reachable at {cfg.ollama.base_url}")
             c.add(pulled, f"model {want} {'pulled' if pulled else 'NOT pulled'}")
             if pulled:
                 # listed != working — confirm it actually generates a token.
-                # Gated: it is a real completion, so `assistant doctor` run while
-                # a board is going would otherwise add one more contender to the
-                # queue it is trying to report on.
+                # Through the one door, like every call: it waits its turn, and
+                # goes to the card the model is on instead of loading it again.
                 from assistant import model_protocol
-                with model_protocol.hold():
-                    g = requests.post(f"{cfg.ollama.base_url}/api/generate",
-                                      json={"model": want, "prompt": "hi", "stream": False,
-                                            "options": {"num_predict": 1}}, timeout=30)
+                g = model_protocol.route_post("/api/generate", {"model": want, "prompt": "hi", "stream": False,
+                                                                "options": {"num_predict": 1}}, 30, cfg.ollama.base_url)
                 c.add(g.ok and bool(g.json().get("response") is not None),
                       "model generates (a real one-token completion)")
         except Exception as e:

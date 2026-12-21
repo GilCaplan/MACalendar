@@ -319,3 +319,84 @@ def run(db, name: str, args, tabs: dict, today) -> dict:
         return tool[1](db, args, today)
     except ToolError as e:
         return {"error": str(e)}
+
+
+# ---------------------------------------------------------------- data picked by hand
+#: rows of one tab that go with a question; past it the screen and the model are told
+PICK_ROWS = 200
+
+
+def checked_pick(raw, db) -> dict | None:
+    """The person's own pick of data, checked: {from, to, tabs, tags?, words?}.
+    None for no pick. The same fixed reads as the tools, never SQL from a
+    screen. A tab picked by hand is read even when it is off for the model:
+    that switch is about what the model may go and look at by itself."""
+    if not raw:
+        return None
+    if not isinstance(raw, dict):
+        raise ToolError("the data to use is {from, to, tabs, tags, words}")
+    start, end = _span(raw, _dt.date.today())
+    tabs = raw.get("tabs") if isinstance(raw.get("tabs"), list) else []
+    if not tabs or any(t not in TABS for t in tabs):
+        raise ToolError("tick at least one of: " + ", ".join(TABS))
+    known = {t["name"] for t in db.get_tags()}
+    tags = [str(t) for t in raw.get("tags") or []] if isinstance(raw.get("tags"), list) else []
+    if any(t not in known for t in tags):
+        raise ToolError("there is no such tag")
+    return {"from": start.isoformat(), "to": end.isoformat(), "tabs": [t for t in TABS if t in tabs],
+            "tags": tags, "words": _text(raw.get("words"), "words")}
+
+
+def _picked_todos(db, p: dict) -> list[dict]:
+    """To-dos due in the days picked, and those with no date (they are open on
+    every one of them); with tags, only those carrying one of them."""
+    rows = []
+    for t in db.get_todos(include_completed=True):
+        due = str(t.get("due_date") or "")[:10]
+        if due and not p["from"] <= due <= p["to"] or (not due and t.get("completed")):
+            continue
+        if p["tags"] and not set(p["tags"]) & set(t.get("tags") or []):
+            continue
+        if p["words"].lower() not in str(t.get("title") or "").lower():
+            continue
+        rows.append(t)
+    return rows
+
+
+def picked(db, p: dict) -> dict:
+    """What a pick finds: {"text": for the model, "found": {tab: rows}}.
+    Read when the question is answered, so a question that waited is answered
+    from today's data."""
+    start, end = _dt.date.fromisoformat(p["from"]), _dt.date.fromisoformat(p["to"])
+    lines, found = [], {}
+
+    def add(tab: str, about: str, rows: list[str]) -> None:
+        found[tab] = len(rows)
+        lines.append(f"{about} ({len(rows)}):")
+        lines.extend(f"- {r}" for r in rows[:PICK_ROWS])
+        if len(rows) > PICK_ROWS:
+            lines.append(f"- and {len(rows) - PICK_ROWS} more, left out")
+        if not rows:
+            lines.append("- none")
+    days = f"{p['from']} to {p['to']}"
+    if "calendar" in p["tabs"]:
+        add("calendar", f"Events, {days}", [
+            f"{r['day']} {r['date']} {r['start']}-{r['end']} {r['title']}"
+            + (f", at {r['location']}" if r.get("location") else "") + (f", {r['repeats']}" if r.get("repeats") else "")
+            for r in _event_rows(db, start, end, p["words"].lower())])
+    if "tasks" in p["tabs"]:
+        add("tasks", f"To-dos due {days}, or with no date" + (f", tagged {' or '.join(p['tags'])}" if p["tags"] else ""), [
+            f"{t['title']} ({'done' if t.get('completed') else 'open'}, list {t.get('list')}"
+            + (f", due {t['due_date']}" if t.get("due_date") else "") + (f", tags {', '.join(t['tags'])}" if t.get("tags") else "") + ")"
+            for t in _picked_todos(db, p)])
+    if "timer" in p["tabs"]:
+        add("timer", f"Time tracked, {days}", [
+            f"{r['timer']}: {r['minutes']} minutes" for r in timer_totals(db, {"from": p["from"], "to": p["to"]}, start)["rows"]
+            if r["minutes"] and p["words"].lower() in r["timer"].lower()])
+    if "coursework" in p["tabs"]:
+        add("coursework", f"Assignments due {days}", [
+            f"{a['title']} ({c['name']}), due {a['due_date']}, {'done' if a.get('completed') else 'open'}"
+            for c in db.get_courses() for a in db.get_assignments(c["id"])
+            if p["from"] <= str(a.get("due_date") or "")[:10] <= p["to"]
+            and p["words"].lower() in f"{a['title']} {c['name']}".lower()])
+    return {"text": "\n".join(lines), "found": found}

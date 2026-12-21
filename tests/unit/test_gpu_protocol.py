@@ -16,14 +16,14 @@ NEED = {"cmd": 6000, "mid": 9000, "large": 12000, "split": 20000, "giant": 60000
 def world(a=15900, b=15900, *, held=(), games=None, off=(), screen=B, total=16300, cards=(A, B)):
     """Two 16 GB cards, the screen on the second, with a and b MiB free."""
     free, games = {A: a, B: b}, games or {}
-    devs = [{"id": i, "kind": "nvidia", "name": f"Card {i[-1].upper()}", "usable": True, "display": i == screen,
-             "total_mib": total, "free_mib": free[i], "backend": "cuda"} for i in cards]
+    devs = [{"id": i, "index": n, "kind": "nvidia", "name": f"Card {i[-1].upper()}", "usable": True, "display": i == screen,
+             "total_mib": total, "free_mib": free[i], "backend": "cuda"} for n, i in enumerate(cards)]
     floor = {i: 1024 + (1536 if i == screen else 0) + (2048 if i in games else 0) for i in cards}
-    return World(cards=devs, floor=floor, games=games, off=set(off), served=set(cards), command="cmd",
+    return World(cards=devs, floor=floor, games=games, off=set(off), command="cmd",
                  held=[Held(*h) for h in held], need=lambda m: NEED.get(m, 0))
 
 
-CMD_ON_A = ("cmd", "ua", A, "9999")
+CMD_ON_A = ("cmd", A, "9999")
 
 
 # ---------------------------------------------------------------- how much
@@ -82,18 +82,18 @@ def test_a_loaded_model_stays_where_it_is():
 
 
 def test_least_recently_used_leaves_first_and_the_command_model_last():
-    held = [CMD_ON_A, ("old", "ub", B, "2026-01-01"), ("new", "ub", B, "2026-02-01")]
+    held = [CMD_ON_A, ("old", B, "2026-01-01"), ("new", B, "2026-02-01")]
     NEED.update(old=6000, new=6000)
     p = plan(world(a=1500, b=3900, held=held), "mid")
     assert [h.model for h in p.evict] == ["old", "new"] and p.where == B
-    p = plan(world(a=9900, b=9900, held=[CMD_ON_A, ("mid", "ub", B, "1")]), "split")
+    p = plan(world(a=9900, b=9900, held=[CMD_ON_A, ("mid", B, "1")]), "split")
     assert p.where == "all" and "mid" in [h.model for h in p.evict]
 
 
 def test_only_what_had_to_leave_leaves():
     """The older model is on the card the new one does not go to: it is kept."""
     NEED.update(tiny=2000)
-    held = [("tiny", "ua", A, "1"), ("large", "ub", B, "2")]
+    held = [("tiny", A, "1"), ("large", B, "2")]
     p = plan(world(a=6000, b=3900, held=held), "large2" if NEED.setdefault("large2", 12000) else "")
     assert p.where == B and [h.model for h in p.evict] == ["large"]
 
@@ -103,14 +103,14 @@ def test_one_card_or_three_work_by_the_same_rules():
     assert plan(world(cards=(A,)), "split").where == "none"
     w = world()
     w.cards.append({**w.cards[0], "id": "GPU-cccc", "name": "Card C", "free_mib": 15900})
-    w.floor["GPU-cccc"], w.served = 1024, {*w.served, "GPU-cccc"}
+    w.floor["GPU-cccc"] = 1024
     NEED["wide"] = 34000
     assert plan(w, "wide").where == "all" and len(plan(w, "wide").shares) == 3
 
 
 # ---------------------------------------------------------------- a game
 def test_a_game_moves_a_split_model_off_unless_there_is_margin():
-    split = ("split", "u", "all", "1")
+    split = ("split", "all", "1")
     tight = world(a=2200, b=900, held=[split], games={B: "a game"})
     assert "a game" in protocol.unsafe(tight, tight.held[0])
     roomy = world(a=6000, b=6000, held=[split], games={B: "a game"})
@@ -123,7 +123,7 @@ def test_the_command_model_stays_on_the_card_without_the_game():
 
 
 def test_the_command_model_on_the_games_card_moves_to_the_other():
-    w = world(a=15900, b=400, held=[("cmd", "ub", B, "9")], games={B: "a game"})
+    w = world(a=15900, b=400, held=[("cmd", B, "9")], games={B: "a game"})
     p = plan(w, "cmd")
     assert p.where == A and [h.where for h in p.evict] == [B]
 
@@ -155,18 +155,18 @@ def kept(monkeypatch):
 
 def test_the_keeper_lets_a_split_model_go_when_a_game_starts(kept):
     gone, loaded = kept
-    w = world(a=2200, b=900, held=[CMD_ON_A, ("split", "u", "all", "1")], games={B: "a game"})
-    did = keeper.step("u", seen=(w, {}), now=1000)
+    w = world(a=2200, b=900, held=[CMD_ON_A, ("split", "all", "1")], games={B: "a game"})
+    did = keeper.step("u", seen=w, now=1000)
     assert gone == ["split"] and loaded == [] and "a game" in did[0]
 
 
 def test_the_keeper_brings_the_command_model_back_only_into_free_room(kept):
     gone, loaded = kept
-    keeper.step("u", seen=(world(), {}), now=1000)
-    keeper.step("u", seen=(world(), {}), now=1010)                 # not hammered when a load fails
+    keeper.step("u", seen=world(), now=1000)
+    keeper.step("u", seen=world(), now=1010)                 # not hammered when a load fails
     assert loaded == ["cmd"]
-    full = world(a=2000, b=2000, held=[("split", "u", "all", "1")])
-    keeper.step("u", seen=(full, {}), now=5000)
+    full = world(a=2000, b=2000, held=[("split", "all", "1")])
+    keeper.step("u", seen=full, now=5000)
     assert loaded == ["cmd"] and gone == []                       # nothing pushed out for it
 
 

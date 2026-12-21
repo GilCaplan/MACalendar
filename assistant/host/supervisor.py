@@ -138,10 +138,10 @@ def model_ready(name: str | None = None) -> bool | None:
     """Is the assistant's model downloaded? None when ollama is not answering."""
     name = name or model_name()
     try:
-        tags = _get(f"http://127.0.0.1:{OLLAMA_PORT}/api/tags")
+        from assistant.gpu.server import the_server
+        have = {m.get("name", "") for m in the_server().installed(f"http://127.0.0.1:{OLLAMA_PORT}")}
     except Exception:
         return None
-    have = {m.get("name", "") for m in tags.get("models", [])}
     return name in have or (":" not in name and f"{name}:latest" in have)
 
 
@@ -177,11 +177,12 @@ class Stack:
         on a model helper: it runs only the model (DEVQA Q70)."""
         widen_path()
         did = []
-        exe = ollama_path()
-        if exe and not port_open(OLLAMA_PORT) and "ollama" not in self.started:
-            self.started["ollama"] = subprocess.Popen(
-                [exe, "serve"], stdout=self._log("ollama"), stderr=subprocess.STDOUT)
-            did.append("ollama")
+        if "ollama" not in self.started:
+            from assistant.gpu import server
+            proc = server.start(self._log("ollama"))
+            if proc:
+                self.started["ollama"] = proc
+                did.append("ollama")
         if api and not port_open(self.port) and "api" not in self.started:
             # --reload: editing the assistant restarts it by itself, as the
             # launcher's copy does (CLAUDE.md, "The API reloads itself").

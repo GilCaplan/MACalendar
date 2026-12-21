@@ -94,6 +94,10 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
     // still says can_edit.
     var isReadOnly: Bool { canEdit == false }
 
+    /// From a calendar linked by its address (a team's): somebody else's, though its
+    /// rows sit in this person's calendar. The Mac's `notify.linked`.
+    var isLinked: Bool { source == "ics" && (externalSource ?? "").hasPrefix("ics:") }
+
     /// "Dana · " before someone else's row — display only.
     var ownerPrefix: String {
         (shared == true && !(ownerName ?? "").isEmpty) ? "\(ownerName!) · " : ""

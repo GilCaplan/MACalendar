@@ -1,5 +1,6 @@
 """Configuration loading and validation."""
 
+import copy
 import os
 from typing import Literal
 
@@ -63,16 +64,11 @@ class OllamaConfig(BaseModel):
 
 
 class GpuConfig(BaseModel):
-    """Per-card ollama servers for Settings ▸ GPU (assistant/gpu/). The CHOICES
-    (mode, which card each model uses) are not here: they live in the
-    placement store, changed from Settings."""
-    #: Card ollama servers this computer already runs: {card uuid or index: url}.
-    #: Empty: the app starts its own when a model is placed on a card.
-    servers: dict[str, str] = {}
-    #: May the app start `ollama serve` per card (only in auto/manual mode)?
-    start_servers: bool = True
-    #: The ports it starts them on: this + the card's index.
-    card_port_base: int = 11440
+    """Models on the graphics cards (assistant/gpu/). The CHOICES (mode, which card
+    each model uses) are not here: they live in the placement store, changed
+    from Settings."""
+    #: The program that runs the models (assistant/gpu/server.py, SERVERS).
+    server: str = "ollama"
     #: {model: context size}: one size per model for the whole app, taken in
     #: graphics memory when the model loads. The command model's is
     #: `ollama.num_ctx`; a model with none here gets 8192.
@@ -833,6 +829,21 @@ class AppConfig(BaseModel):
         return v
 
 
+#: {path: (its size and time, what it says)}: parsing takes 18 ms, and one model
+#: call reads the settings a dozen times
+_read: dict[str, tuple[tuple[int, int], object]] = {}
+
+
+def _parsed(path: str):
+    """The file's own words, parsed again only when it has changed."""
+    at = os.stat(path)
+    stamp = (at.st_mtime_ns, at.st_size)
+    if _read.get(path, (None,))[0] != stamp:
+        with open(path) as f:
+            _read[path] = (stamp, yaml.safe_load(f))
+    return copy.deepcopy(_read[path][1])
+
+
 def load_config(path: str = "config.yaml") -> AppConfig:
     """Load and validate config from a YAML file.
 
@@ -860,8 +871,7 @@ def load_config(path: str = "config.yaml") -> AppConfig:
         )
 
     try:
-        with open(path) as f:
-            data = yaml.safe_load(f)
+        data = _parsed(path)
     except yaml.YAMLError as e:
         raise ConfigError(f"Invalid YAML in {path}: {e}") from e
 

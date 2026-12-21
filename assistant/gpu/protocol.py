@@ -45,12 +45,18 @@ UNKNOWN_KV_PART = 0.15
 
 @dataclass(frozen=True)
 class Held:
-    """A model in memory. ``where`` is a device id, or "all" for the ordinary
-    ollama, which may have it on any of the cards. ``last`` orders them by use."""
+    """A model in memory. ``where`` is a device id, or "all" for a split (and
+    for one nobody could find). ``last`` orders them by use."""
     model: str
-    url: str
     where: str
     last: str = ""
+    parts: tuple[tuple[str, int], ...] = ()             # MiB on each device, as the driver says
+
+    def on(self, cards: list[dict]) -> set[str]:
+        """The devices it is on: as seen, else the one named, else any."""
+        if self.parts:
+            return {i for i, _m in self.parts}
+        return {c["id"] for c in cards if self.where in ("all", c["id"])}
 
 
 @dataclass
@@ -60,8 +66,6 @@ class World:
     games: dict[str, str] = field(default_factory=dict)       # device id -> what is playing
     held: list[Held] = field(default_factory=list)
     off: set[str] = field(default_factory=set)
-    reached: Callable[[dict], bool] = lambda c: True    # can the ordinary ollama use it
-    served: set[str] = field(default_factory=set)       # devices with an ollama of their own
     need: Callable[[str], int] = lambda m: 0            # MiB for a model, 0 unknown
     command: str = ""                                   # the model your commands use
 
@@ -127,13 +131,18 @@ def _split_cards(w: World) -> list[dict]:
     return [c for c in w.cards if c.get("kind") == "nvidia" and c.get("usable", True)]
 
 
+def _off(w: World) -> bool:
+    """A device a split would use is switched off."""
+    return any(c["id"] in w.off for c in w.cards if c.get("usable", True))
+
+
 def split_shares(w: World, need: int, free: dict[str, int]) -> list[tuple[str, int]] | None:
     """Each card's part of a model split over all of them, or None when it may
     not be. Ollama divides by free memory, so the parts are worked out the same
     way, and EACH must leave its card's reserve: 12 GB on one card and 2 GB on
     the other is not 7 and 7."""
     cards = _split_cards(w)
-    if len(cards) < 2 or any(c["id"] in w.off for c in w.cards if w.reached(c)):
+    if len(cards) < 2 or _off(w):
         return None
     total = sum(max(0, free[c["id"]]) for c in cards)
     if not total:
@@ -143,10 +152,12 @@ def split_shares(w: World, need: int, free: dict[str, int]) -> list[tuple[str, i
 
 
 def unsafe(w: World, h: Held) -> str:
-    """Why a loaded model must leave where it is, or "". Only a game moves a
-    model: loading is slow, so on a card with none it stays."""
-    on = [c["id"] for c in (_split_cards(w) if h.where == "all" else w.cards)
-          if h.where in ("all", c["id"])]
+    """Why a loaded model must leave where it is, or "": its card was switched
+    off, or a game came to it. Nothing else moves a model: loading is slow."""
+    on = h.on(_split_cards(w) if h.where == "all" else w.cards)
+    for c in w.cards:
+        if c["id"] in on and c["id"] in w.off:
+            return f"{c['name']} was switched off"
     for c in w.cards:
         i = c["id"]
         if i in on and i in w.games and (c.get("free_mib") or 0) < w.floor.get(i, 0):
@@ -157,11 +168,19 @@ def unsafe(w: World, h: Held) -> str:
 def _freed(w: World, free: dict[str, int], h: Held) -> dict[str, int]:
     """Free memory once ``h`` is let go."""
     out, need = dict(free), w.need(h.model)
+    if h.parts:
+        for i, m in h.parts:
+            if i in out:
+                out[i] += m
+        return out
     if h.where in out:
         out[h.where] += need
     elif h.where == "all":
         cards = _split_cards(w)
-        used = {c["id"]: max(0, (c.get("total_mib") or 0) - free[c["id"]]) for c in cards}
+        # its part on each card: what is used there beside the models known to be there
+        alone = {c["id"]: sum(w.need(x.model) for x in w.held if x.where == c["id"]) for c in cards}
+        used = {c["id"]: max(0, (c.get("total_mib") or 0) - (c.get("free_mib") or 0) - alone[c["id"]])
+                for c in cards}
         total = sum(used.values()) or 1
         for i, u in used.items():
             out[i] += need * u // total
@@ -177,7 +196,7 @@ def _fit(w: World, model: str, need: int, free: dict[str, int], choice: str, hel
         i = c["id"]
         return (i in w.games, i in home, bool(c.get("display")), w.floor.get(i, 0) - free[i])
     singles = [c for c in w.cards if not c.get("integrated") and not c.get("base") and c["id"] not in w.off
-               and c.get("usable", True) and c["id"] in w.served and choice in ("auto", c["id"])
+               and c.get("usable", True) and choice in ("auto", c["id"])
                and free[c["id"]] - need >= w.floor.get(c["id"], 0)]
     if choice != "all" and singles:
         c = min(singles, key=order)
@@ -208,15 +227,14 @@ def plan(w: World, model: str, choice: str = "auto") -> Plan:
             lead, choice = f"{c['name']} is switched off, so ", "auto"
         elif c.get("base"):
             return Plan(choice, f"you chose {c['name']}")
-    if choice == "all" and any(c["id"] in w.off for c in w.cards if w.reached(c)):
+    if choice == "all" and _off(w):
         lead, choice = "a split would use a card you switched off, so ", "auto"
 
     free = {c["id"]: c.get("free_mib") or 0 for c in w.cards}
     held, leaving = list(w.held), []
     for h in [h for h in held if h.model == model]:
         elsewhere = choice != "auto" and h.where != choice
-        switched_off = h.where in w.off or (
-            h.where == "all" and any(c["id"] in w.off for c in w.cards if w.reached(c)))
+        switched_off = h.where in w.off or (h.where == "all" and _off(w))
         why = unsafe(w, h)
         if not elsewhere and not switched_off and not why:
             on = "" if h.where == "all" else f" on {names.get(h.where, h.where)}"
@@ -240,7 +258,7 @@ def plan(w: World, model: str, choice: str = "auto") -> Plan:
             return Plan(got.where, lead + got.why, tuple(gone), got.shares)
     for c in w.cards:
         if (c.get("integrated") or c.get("base")) and c["id"] not in w.off and c.get("usable", True) \
-                and (c.get("base") or c["id"] in w.served and (c.get("free_mib") or 0) >= need + w.floor.get(c["id"], 0)):
+                and (c.get("base") or (c.get("free_mib") or 0) >= need + w.floor.get(c["id"], 0)):
             return Plan(c["id"], lead + f"{c['name']} shares the computer's memory and has room", tuple(leaving))
     if choice != "auto":
         there = "the cards together" if choice == "all" else names[choice]

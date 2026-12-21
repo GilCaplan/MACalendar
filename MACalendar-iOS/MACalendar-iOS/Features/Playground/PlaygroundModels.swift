@@ -433,6 +433,12 @@ enum PlayAction {
             if let tabs = values["tabs"] as? [String: Bool] {
                 body["tabs"] = Dictionary(uniqueKeysWithValues: tabs.prefix(20).map { (String($0.key.prefix(20)), $0.value) })
             }
+            if let p = values["pick"] as? [String: Any] {              // the days, tabs, tags and words picked for a question
+                var pick: [String: Any] = [:]
+                for k in ["from", "to", "words"] { pick[k] = String((p[k] as? String ?? "").prefix(80)) }
+                for k in ["tabs", "tags"] { pick[k] = (p[k] as? [String] ?? []).prefix(40).map { String($0.prefix(40)) } }
+                body["pick"] = pick
+            }
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", body)
         case "block.query" where !r.isEmpty && values["detail"] != nil:
             return ("POST", "/tabs/\(t)/blocks/\(r)/query", ["item": String("\(values["item"] ?? "")".prefix(64)),

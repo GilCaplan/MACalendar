@@ -116,7 +116,7 @@ def test_health_check_returns_false_when_ollama_down(monkeypatch, isolated_regis
     import requests
     parser = _make_parser(isolated_registry, sample_config)
     monkeypatch.setattr(
-        "requests.Session.get",
+        "requests.get",
         lambda *a, **kw: (_ for _ in ()).throw(requests.ConnectionError()),
     )
     assert parser.health_check() is False

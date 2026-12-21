@@ -159,6 +159,30 @@ def _shared_owners(cfg, surface: str) -> set:
         return set()
 
 
+def linked(row: dict) -> bool:
+    """From a calendar linked by its address (a team's, a class's): somebody
+    else's calendar, kept as rows in this person's own. It notifies as a
+    SHARED one does. Gil's shared calendar was exactly this (2026-12-21,
+    "notifications are still showing shared calendar"), and the switches
+    looked only at other users of the app. A Google or Outlook account signed
+    in to is the person's own, and is not this."""
+    return row.get("source") == "ics" and str(row.get("external_source") or "").startswith("ics:")
+
+
+def split_linked(rows: list[dict], db) -> tuple[list[dict], list[dict]]:
+    """(the person's own rows, the linked calendars' with the calendar's name)."""
+    theirs = [r for r in rows if linked(r)]
+    if not theirs:
+        return list(rows), []
+    try:
+        names = {f"ics:{s['id']}": str(s.get("label") or "") for s in db.get_calendar_sources()}
+    except Exception:                                  # noqa: BLE001 - unnamed, still apart
+        logger.debug("no calendar names", exc_info=True)
+        names = {}
+    return ([r for r in rows if not linked(r)],
+            [dict(r, owner_name=names.get(r["external_source"], "")) for r in theirs])
+
+
 def annotate(rows: list[dict], cfg=None) -> list[dict]:
     """Add reminder_minutes/notify_at/notify_suppressed_reason to event
     payloads — the serialization hook GET /events* runs every row through."""
@@ -174,6 +198,12 @@ def annotate(rows: list[dict], cfg=None) -> list[dict]:
             if subscribed is None:
                 subscribed = _shared_owners(cfg, "reminders")
             if r.get("owner_id") not in subscribed:
+                r["notify_at"], r["notify_suppressed_reason"] = None, "shared"
+                r.setdefault("reminder_minutes", None)
+                continue
+            r["notify_group"] = "shared"
+        elif linked(r):
+            if not getattr(cfg, "shared_reminders", False):
                 r["notify_at"], r["notify_suppressed_reason"] = None, "shared"
                 r.setdefault("reminder_minutes", None)
                 continue
@@ -287,7 +317,7 @@ def build_digest(day: datetime.date, cfg, db=None, shared=None) -> dict:
         db = get_db()
 
     fires_at, suppressed = digest_verdict(day, cfg)
-    events = list(db.get_events_for_day(day) or [])
+    events, theirs = split_linked(list(db.get_events_for_day(day) or []), db)
     # A DATED task belongs to its due date. An UNDATED one is "outstanding",
     # which is a today concept — carrying it onto every future day made
     # `?date=` a week out claim three tasks that are not that day's business.
@@ -305,6 +335,8 @@ def build_digest(day: datetime.date, cfg, db=None, shared=None) -> dict:
     except Exception:
         oc_lines = []
     sh_events, sh_todos = shared or ([], [])
+    if getattr(cfg, "shared_day_panel", False):
+        sh_events = list(sh_events) + theirs
     sh_ev, sh_td = digest_lines([dict(e, shared=True) for e in sh_events],
                                 [dict(t, shared=True) for t in sh_todos])
     sh_lines = sh_ev + sh_td

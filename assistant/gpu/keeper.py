@@ -6,6 +6,7 @@ start a game, or when a game ends. So this one:
 - lets a model go when a game has come to its card and the reserve is gone. A
   model split over the cards is the usual one; the command model on the card
   WITHOUT the game stays, because loading it again is slow;
+- lets go what is on a card that was switched off;
 - loads the command model again when it is on no card and there is room for it
   without pushing anything else out.
 
@@ -34,7 +35,7 @@ def step(base_url: str, *, seen=None, now: float | None = None) -> list[str]:
     if placement.passthrough():
         return []
     now = time.time() if now is None else now
-    w, _urls = seen or placement.world(base_url)
+    w = seen or placement.world(base_url)
     did = []
     leaving = [(h, why) for h in w.held if (why := protocol.unsafe(w, h))]
     for h, why in leaving:
@@ -42,11 +43,11 @@ def step(base_url: str, *, seen=None, now: float | None = None) -> list[str]:
         did.append(f"let go of {h.model}: {why}")
     if not leaving and w.command and not any(h.model == w.command for h in w.held) \
             and now - _tried["at"] >= RETRY_S and w.need(w.command):
-        p = protocol.plan(w, w.command)
-        if p.where != "none" and not p.evict:
+        r = placement.decide(w.command, base_url, seen=w)
+        if r.plan and r.where != "none" and not r.plan.evict:
             _tried["at"] = now
             _load(w.command, base_url)
-            did.append(f"loaded {w.command}: {p.why}")
+            did.append(f"loaded {w.command}: {r.why}")
     for line in did:
         logger.info("gpu keeper: %s", line)
     return did

@@ -554,9 +554,8 @@ def create_app() -> Flask:
         llm_status = "ok"
         if cfg.llm_engine == "ollama":
             try:
-                import requests as _rq
-                r = _rq.get(f"{cfg.ollama.base_url}/api/tags", timeout=1.5)
-                names = [m.get("name", "") for m in r.json().get("models", [])]
+                from assistant.gpu.server import the_server
+                names = [m.get("name", "") for m in the_server().installed(cfg.ollama.base_url)]
                 llm_status = "ok" if any(n.startswith(cfg.ollama.model.split(":")[0]) for n in names) \
                     else f"model {cfg.ollama.model} not pulled"
             except Exception:

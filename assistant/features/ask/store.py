@@ -6,7 +6,8 @@
               status (done|thinking|waiting|error|removed; waiting = no graphics
               card has room yet) · progress (JSON: what it is doing, in order) ·
               touched (when its writer last said it was alive) ·
-              folded (1 = in the summary now)
+              folded (1 = in the summary now) · picked (JSON: the data a
+              question was asked with, when the person picked it)
     settings  key · value (JSON)
 
 What you asked is yours: the file lives with your other stores in
@@ -30,7 +31,8 @@ CREATE TABLE IF NOT EXISTS turns (
     text TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL DEFAULT '[]',
     proposals TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'done',
     progress TEXT NOT NULL DEFAULT '[]', touched TEXT NOT NULL DEFAULT '',
-    folded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+    folded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+    picked TEXT NOT NULL DEFAULT 'null');
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -46,6 +48,8 @@ class Store:
         self.path = path
         with self._conn() as c:
             c.executescript(_SCHEMA)
+            if "picked" not in {r["name"] for r in c.execute("PRAGMA table_info(turns)")}:   # made before 2026-12-21
+                c.execute("ALTER TABLE turns ADD COLUMN picked TEXT NOT NULL DEFAULT 'null'")
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=10)
@@ -84,10 +88,10 @@ class Store:
             c.execute("UPDATE turns SET folded = 1 WHERE chat_id = ? AND id <= ?", (cid, folded_up_to))
 
     # ---------------------------------------------------------------- turns
-    def add_turn(self, cid: str, role: str, text: str, status: str = "done") -> int:
+    def add_turn(self, cid: str, role: str, text: str, status: str = "done", picked: dict | None = None) -> int:
         with _lock, self._conn() as c:
-            cur = c.execute("INSERT INTO turns (chat_id, role, text, status, created_at, touched) "
-                            "VALUES (?,?,?,?,?,?)", (cid, role, text, status, _now(), _now()))
+            cur = c.execute("INSERT INTO turns (chat_id, role, text, status, created_at, touched, picked) "
+                            "VALUES (?,?,?,?,?,?,?)", (cid, role, text, status, _now(), _now(), json.dumps(picked)))
             c.execute("UPDATE chats SET updated_at = ?, title = CASE WHEN title = '' THEN ? ELSE title END "
                       "WHERE id = ?", (_now(), text[:80] if role == "user" else "", cid))
             return int(cur.lastrowid)
@@ -129,7 +133,7 @@ class Store:
         out = []
         for r in rows:
             d = dict(r)
-            for k in ("steps", "proposals", "progress"):
+            for k in ("steps", "proposals", "progress", "picked"):
                 d[k] = json.loads(d[k] or "[]")
             out.append(d)
         return out

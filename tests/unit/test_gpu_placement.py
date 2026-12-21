@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from assistant.gpu import cards, placement, protocol
+from assistant.gpu import cards, placement, protocol, server
+from assistant.gpu.ollama import ALL_LAYERS, Ollama
 
 BASE = "http://127.0.0.1:11434"
 BIG = {"index": 0, "id": "GPU-aaaa", "uuid": "GPU-aaaa", "kind": "nvidia", "name": "Card A",
@@ -19,20 +20,17 @@ SMALL = {"index": 1, "id": "GPU-bbbb", "uuid": "GPU-bbbb", "kind": "nvidia", "na
          "total_mib": 8000, "free_mib": 7000}
 #: an integrated GPU: its memory is the computer's RAM
 IGPU = {"index": 0, "id": "amd-0000:0a:00.0", "kind": "amd", "name": "AMD iGPU", "integrated": True,
-        "total_mib": 30000, "free_mib": 30000, "usable": True}
-URLS = {"GPU-aaaa": "http://127.0.0.1:11440", "GPU-bbbb": "http://127.0.0.1:11441",
-        "amd-0000:0a:00.0": "http://127.0.0.1:11442"}
+        "total_mib": 30000, "free_mib": 30000, "usable": True, "backend": "vulkan"}
 GB = 2**30
 
 
-def go(model="m", *, mode="auto", models=None, off=(), size=4 * GB, held=(), cards_=(BIG, SMALL), up=True):
+def go(model="m", *, mode="auto", models=None, off=(), size=4 * GB, held=(), cards_=(BIG, SMALL)):
     """Where a call goes on an invented computer. ``held``: (model, device id | "all")."""
     data = {"mode": mode, "models": models or {}, "off": list(off), "measured": {}}
     w = protocol.World(cards=[dict(c) for c in cards_], floor={c["id"]: 1024 for c in cards_},
-                       held=[protocol.Held(m, BASE if at == "all" else URLS[at], at) for m, at in held],
-                       off=set(off), reached=placement.reached, served={c["id"] for c in cards_ if not c.get("base")},
+                       held=[protocol.Held(m, at) for m, at in held], off=set(off),
                        need=lambda m: protocol.need_mib(size, None, 8192) if size else 0, command="cmd")
-    return placement.decide(model, BASE, data=data, seen=(w, URLS), ensure=lambda _c, _u: up)
+    return placement.decide(model, BASE, data=data, seen=w)
 
 
 @pytest.fixture(autouse=True)
@@ -60,15 +58,15 @@ def test_no_model_is_ever_sent_to_the_processor():
     """Every route either puts every layer on a GPU or is refused."""
     for off in ((), ("GPU-aaaa",), ("GPU-aaaa", "GPU-bbbb")):
         for size in (1 * GB, 4 * GB, 14 * GB, 40 * GB):
-            for up in (True, False):
-                r = go(size=size, off=off, up=up)
-                assert r.where == "none" or r.options == {"num_gpu": placement.ALL_LAYERS}, (off, size, up)
+            r = go(size=size, off=off)
+            assert r.where == "none" or r.options["num_gpu"] == ALL_LAYERS, (off, size)
 
 
 def test_a_card_a_split_or_a_refusal_with_its_reason():
-    assert (go(size=4 * GB).where, go(size=4 * GB).url) == ("GPU-aaaa", URLS["GPU-aaaa"])
-    r = go(size=14 * GB)
-    assert (r.url, r.where) == (BASE, "all") and "Card A" in r.why and "Card B" in r.why
+    r = go(size=4 * GB)
+    assert (r.where, r.options) == ("GPU-aaaa", {"num_gpu": ALL_LAYERS, "main_gpu": 0})
+    r = go(size=14 * GB)                                           # a split names no card
+    assert (r.where, r.options) == ("all", {"num_gpu": ALL_LAYERS}) and "Card A" in r.why and "Card B" in r.why
     r = go(size=40 * GB)
     assert r.where == "none" and "needs" in r.why and "to spare" in r.why
 
@@ -76,8 +74,6 @@ def test_a_card_a_split_or_a_refusal_with_its_reason():
 def test_a_switched_off_card_is_never_used_not_even_by_a_split():
     assert go(off=["GPU-aaaa"], size=4 * GB).where == "GPU-bbbb"
     assert go(off=["GPU-aaaa"], size=14 * GB).where == "none"
-    # its server down, the ordinary ollama could reach the card switched off: refused
-    assert go(off=["GPU-aaaa"], size=4 * GB, up=False).where == "none"
 
 
 def test_manual_sends_a_model_to_the_card_or_the_split_chosen_for_it():
@@ -95,8 +91,6 @@ def test_a_choice_that_cannot_be_followed_falls_back_and_says_why():
     assert off.where == "GPU-aaaa" and "switched off" in off.why
     full = go(mode="manual", models={"m": "GPU-bbbb"}, size=9 * GB)
     assert full.where == "GPU-aaaa" and "doesn't fit on Card B" in full.why
-    down = go(mode="manual", models={"m": "GPU-bbbb"}, size=2 * GB, up=False)
-    assert (down.url, down.options) == (BASE, {"num_gpu": placement.ALL_LAYERS})
 
 
 def test_no_cards_is_a_refusal_not_the_processor(monkeypatch):
@@ -108,16 +102,8 @@ def test_no_cards_is_a_refusal_not_the_processor(monkeypatch):
         placement.route("m", BASE)
 
 
-def test_a_cards_own_server_cannot_reach_another_card_another_way():
-    """Found live: pinned by CUDA, it still saw the other card through Vulkan
-    and loaded the model there."""
-    line = "1, GPU-cccc, Card C, 16000, 100, 15900, 40, 20, 300, 0, 00000000:02:00.0"
-    (card,) = cards.parse(line)
-    assert card["env"] == {"CUDA_VISIBLE_DEVICES": "GPU-cccc", "OLLAMA_VULKAN": "0"}
-
-
 def test_after_letting_a_model_go_the_cards_are_read_again(monkeypatch):
-    held = protocol.Held("old", "u", "GPU-aaaa")
+    held = protocol.Held("old", "GPU-aaaa")
     plans = [placement.Route("a", "GPU-aaaa", "", plan=protocol.Plan("GPU-aaaa", "", (held,))),
              placement.Route("b", "GPU-bbbb", "", plan=protocol.Plan("GPU-bbbb", ""))]
     gone = []
@@ -159,7 +145,7 @@ def test_choices_round_trip_and_a_bad_file_reads_as_the_default(tmp_path, monkey
     monkeypatch.setenv("MACALENDAR_GPU_PLACEMENT", str(tmp_path / "p.json"))
     placement.save({"mode": "manual", "models": {"m": "GPU-aaaa"}, "off": ["GPU-bbbb"], "measured": {"m@8192": 5000}})
     assert placement.load() == {"mode": "manual", "models": {"m": "GPU-aaaa"}, "off": ["GPU-bbbb"],
-                                "ports": {}, "measured": {"m@8192": 5000}}
+                                "measured": {"m@8192": 5000}, "placed": {}}
     (tmp_path / "p.json").write_text("{not json")
     assert placement.load() == placement._empty()
 
@@ -168,20 +154,27 @@ CPU = {"id": "cpu", "kind": "cpu", "name": "Test CPU", "cores": 8, "total_mib": 
        "free_mib": 20000}
 
 
+class Away(Ollama):
+    def up(self, url):
+        return False
+
+    def loaded(self, url):
+        return []
+
+
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     # its own store: a mode saved here must not reach the router's tests
     monkeypatch.setenv("MACALENDAR_GPU_PLACEMENT", str(tmp_path / "gpu.json"))
     from assistant.api.server import create_app
-    from assistant.gpu import routes, servers
+    from assistant.gpu import routes
     monkeypatch.setattr(routes._cards, "read", lambda max_age=0: [dict(BIG), dict(SMALL)])
-    monkeypatch.setattr(servers, "urls", lambda cs, cfg=None: {c["id"]: URLS[c["id"]] for c in cs})
     monkeypatch.setattr(routes._cards, "cpu", lambda: dict(CPU))
-    monkeypatch.setattr(servers, "up", lambda url, max_age=0: False)
-    monkeypatch.setattr(placement, "sizes", lambda base, others=(): {"small": 2 * GB, "huge": 14 * GB})
-    monkeypatch.setattr(placement, "_describe", lambda m, urls: {})
-    monkeypatch.setattr(placement, "_floors", lambda cs: ({c["id"]: 1024 for c in cs}, {}))
-    monkeypatch.setattr(servers, "loaded", lambda url: [])
+    monkeypatch.setattr(server, "_one", {"ollama": Away()})
+    monkeypatch.setattr(placement, "sizes", lambda base: {"small": 2 * GB, "huge": 14 * GB})
+    monkeypatch.setattr(placement, "_describe", lambda base, m: ({}, ""))
+    monkeypatch.setattr(placement, "_reading", lambda cs: None)
+    monkeypatch.setattr(placement, "_floors", lambda cs, seen: ({c["id"]: 1024 for c in cs}, {}))
     monkeypatch.setattr(routes, "_free_old", lambda models: None)
     monkeypatch.setattr(routes, "_app_jobs_here", lambda: [])   # not this computer's Whisper
     return create_app().test_client()
@@ -224,30 +217,6 @@ def quiet(monkeypatch):
     monkeypatch.setattr(cards, "read", lambda max_age=0: [dict(BIG), dict(SMALL)])
 
 
-def test_a_call_to_a_card_that_does_not_answer_is_placed_again(monkeypatch, quiet):
-    """The door every generating call goes through (model_hosts.router): a
-    server that is down slows a command but never loses one."""
-    import requests
-
-    from assistant.gpu import servers
-    from assistant.model_hosts import router
-    calls, downs = [], []
-
-    class Session:
-        def post(self, url, json=None, timeout=None, headers=None):
-            calls.append((url, json["options"]["num_gpu"]))
-            if url.startswith(URLS["GPU-bbbb"]):
-                raise requests.ConnectionError("down")
-            return _answers()
-
-    monkeypatch.setattr(placement, "route", lambda m, base: placement.Route(
-        BASE if downs else URLS["GPU-bbbb"], "GPU-bbbb", "", {"num_gpu": 999}))
-    monkeypatch.setattr(servers, "mark_down", downs.append)
-    assert router.post("/api/chat", {"model": "m"}, 30, BASE, session=Session()).status_code == 200
-    assert calls == [(f"{URLS['GPU-bbbb']}/api/chat", 999), (f"{BASE}/api/chat", 999)]
-    assert downs == [URLS["GPU-bbbb"]]
-
-
 def test_a_call_that_waited_its_turn_is_placed_again(monkeypatch, quiet):
     """A game can take the room while a call queues behind another."""
     import contextlib
@@ -255,32 +224,18 @@ def test_a_call_that_waited_its_turn_is_placed_again(monkeypatch, quiet):
     from assistant import model_protocol
     from assistant.model_hosts import router
     routes, sent = ["GPU-aaaa", "GPU-bbbb", "GPU-bbbb", "GPU-bbbb"], []
-    monkeypatch.setattr(placement, "route", lambda m, base: (lambda w: placement.Route(URLS[w], w, ""))(routes.pop(0)))
+    monkeypatch.setattr(placement, "route", lambda m, base: (lambda w: placement.Route(BASE, w, "", {"main_gpu": w}))(routes.pop(0)))
     monkeypatch.setattr(model_protocol, "hold", lambda kind=None, lanes=None: contextlib.nullcontext(5000))
 
     class Session:
         def post(self, url, json=None, timeout=None, headers=None):
-            sent.append(url)
+            sent.append(json["options"]["main_gpu"])
             return _answers()
     router.post("/api/chat", {"model": "m"}, 30, BASE, session=Session())
-    assert sent == [f"{URLS['GPU-bbbb']}/api/chat"]
+    assert sent == ["GPU-bbbb"]
 
 
 # -- other kinds of device (Gil: "support the integrated cpu and other types") --
-
-def test_auto_prefers_a_card_then_a_split_then_the_integrated_gpu():
-    devs = (BIG, SMALL, IGPU)
-    assert go(size=4 * GB, cards_=devs).where == "GPU-aaaa"
-    assert go(size=14 * GB, cards_=devs).where == "all"
-    r = go(size=20 * GB, cards_=devs)              # too big for the cards together
-    assert r.where == "amd-0000:0a:00.0" and "shares the computer's memory" in r.why
-    assert go(size=40 * GB, cards_=devs).where == "none"
-
-
-def test_with_a_card_switched_off_a_big_model_goes_to_the_integrated_gpu_not_a_split():
-    r = go(size=16 * GB, cards_=(BIG, SMALL, IGPU), off=["GPU-bbbb"])
-    assert r.where == "amd-0000:0a:00.0"
-
 
 def test_a_device_ollama_cannot_drive_is_never_chosen():
     broken = dict(IGPU, usable=False, why="the installed Ollama has no Vulkan support")
@@ -296,10 +251,10 @@ def test_an_apple_chip_is_chosen_on_the_ordinary_ollama_never_pinned():
     assert go(cards_=(chip,)).where == "apple"
 
 def test_a_device_without_room_for_a_model_cannot_be_picked():
-    def no(size, cards_=(BIG, SMALL, IGPU), off=(), held=()):
+    def no(size, cards_=(BIG, SMALL), off=(), held=()):
         w = protocol.World(cards=[dict(c) for c in cards_], floor={c["id"]: 1024 for c in cards_}, off=set(off),
-                           reached=placement.reached, need=lambda m: protocol.need_mib(size, None, 8192),
-                           held=[protocol.Held(m, "u", at) for m, at in held])
+                           need=lambda m: protocol.need_mib(size, None, 8192),
+                           held=[protocol.Held(m, at) for m, at in held])
         return placement.cannot(w, "m")
     assert set(no(8 * GB)) == {"GPU-bbbb"} and "to spare" in no(8 * GB)["GPU-bbbb"]
     # what is loaded there would be let go: its memory is room
@@ -310,23 +265,12 @@ def test_a_device_without_room_for_a_model_cannot_be_picked():
 
 
 def test_the_server_refuses_a_device_the_model_will_not_fit_on(client, monkeypatch):
-    monkeypatch.setattr(placement, "sizes", lambda base, others=(): {"big": 9 * GB})
+    monkeypatch.setattr(placement, "sizes", lambda base: {"big": 9 * GB})
     got = client.get("/gpu").get_json()
     assert "GPU-bbbb" in got["models"][0]["cannot"]
     r = client.put("/gpu", json={"models": {"big": "GPU-bbbb"}})
     assert r.status_code == 409 and "won't fit" in r.get_json()["error"]
     assert client.put("/gpu", json={"models": {"big": "GPU-aaaa"}}).status_code == 200
-
-
-def test_each_device_keeps_its_own_port_when_others_come_and_go(tmp_path, monkeypatch):
-    from assistant.gpu import servers
-    monkeypatch.setenv("MACALENDAR_GPU_PLACEMENT", str(tmp_path / "p.json"))
-    first = servers.port_for(["GPU-aaaa", "GPU-bbbb", "amd-x"], 11440)
-    assert sorted(first.values()) == [11440, 11441, 11442]
-    # GPU-aaaa drops off the bus; the others keep theirs, and it keeps its own
-    again = servers.port_for(["GPU-bbbb", "amd-x"], 11440)
-    assert again["GPU-bbbb"] == first["GPU-bbbb"] and again["amd-x"] == first["amd-x"]
-    assert servers.port_for(["GPU-aaaa", "new"], 11440)["new"] == 11443
 
 
 def _drm(tmp_path, slot, vendor, vram_mib, gtt_mib=0, temp=None):
@@ -344,7 +288,7 @@ def _drm(tmp_path, slot, vendor, vram_mib, gtt_mib=0, temp=None):
     (card / "device").symlink_to(pci)
 
 
-def test_the_kernel_files_list_amd_and_intel_gpus_with_how_to_pin_each(tmp_path):
+def test_the_kernel_files_list_amd_and_intel_gpus_with_what_drives_each(tmp_path):
     _drm(tmp_path, "0000:01:00.0", "0x10de", 16000)                 # NVIDIA: nvidia-smi's
     _drm(tmp_path, "0000:03:00.0", "0x1002", 16368, temp=50)        # discrete AMD
     _drm(tmp_path, "0000:0a:00.0", "0x1002", 512, gtt_mib=31000)    # AMD APU
@@ -359,11 +303,7 @@ def test_the_kernel_files_list_amd_and_intel_gpus_with_how_to_pin_each(tmp_path)
     assert not disc["integrated"] and disc["free_mib"] == 16368 - 256 and disc["temp_c"] == 50
     assert apu["integrated"] and apu["total_mib"] == 31512 and apu["free_mib"] == 20000
     assert intel["integrated"]
-    # no ROCm in this ollama: Vulkan, this vendor's driver only, its n-th device
-    assert disc["env"]["VK_DRIVER_FILES"] == "/icd/amd.json"
-    assert (disc["env"]["GGML_VK_VISIBLE_DEVICES"], apu["env"]["GGML_VK_VISIBLE_DEVICES"]) == ("0", "1")
-    assert disc["env"]["CUDA_VISIBLE_DEVICES"] == "-1"
-    assert apu["env"]["OLLAMA_IGPU_ENABLE"] == "1" and "OLLAMA_IGPU_ENABLE" not in disc["env"]
+    assert disc["backend"] == apu["backend"] == "vulkan" and disc["usable"] and apu["usable"]
     # with ROCm installed, the discrete AMD card uses it; the APU stays on Vulkan
     (lib / "rocm").mkdir()
     got = {d["id"]: d for d in cards.sysfs(str(tmp_path / "drm"), lib=str(lib),
@@ -384,26 +324,12 @@ def test_the_processor_is_always_a_device():
     assert c["id"] == "cpu" and c["cores"] >= 1 and c["name"]
 
 
-def test_a_test_run_never_starts_a_real_device_server(monkeypatch):
-    """A suite once started an ollama on a real card through a leaked mode
-    and left it there for hours: under pytest, ensure() refuses."""
-    import os
-
-    from assistant.gpu import servers
-    assert os.environ.get("MACALENDAR_GPU_NO_START") == "1"
-    monkeypatch.setattr(servers, "up", lambda url, max_age=0: False)
-    started = []
-    monkeypatch.setattr(servers.subprocess, "Popen", lambda *a, **k: started.append(a))
-    assert servers.ensure(dict(BIG, env={}), "http://127.0.0.1:11440") is False
-    assert started == []
-
-
 # -- the review of 2026-12-19: each case below was a way to lose or misplace a call
 
 def test_an_integrated_gpu_switched_off_changes_nothing_for_the_cards():
     """The ordinary ollama never uses an integrated GPU, so switching one off
     must not stop a split or reload a model it holds."""
-    three = (BIG, SMALL, IGPU)
+    three = (BIG, SMALL, dict(IGPU, usable=False))
     r = go(off=[IGPU["id"]], held=[("m", "all")], cards_=three)
     assert r.where == "all" and "already loaded" in r.why
     assert go(off=[IGPU["id"]], size=14 * GB, cards_=three).where == "all"
@@ -422,7 +348,7 @@ def test_a_model_that_is_not_installed_gets_ollamas_own_answer():
 
 def test_a_malformed_store_reads_as_the_default_and_never_stops_a_call(tmp_path, monkeypatch):
     monkeypatch.setenv("MACALENDAR_GPU_PLACEMENT", str(tmp_path / "p.json"))
-    for bad in ('{"mode": "auto", "ports": {"GPU-x": "abc"}}', '{"models": []}', "[1, 2]"):
+    for bad in ('{"mode": "auto", "measured": {"m@1": "abc"}}', '{"models": []}', "[1, 2]"):
         (tmp_path / "p.json").write_text(bad)
         assert placement.load() == placement._empty(), bad
         assert "main" in placement.lanes(placement.Route(BASE, "ollama", ""))
@@ -447,26 +373,6 @@ def test_a_failed_model_list_is_asked_again_soon(monkeypatch):
     assert len(asked) == 2                          # but not 30 s later either
 
 
-def test_a_card_server_out_of_memory_is_counted_bigger_and_placed_again(monkeypatch, quiet):
-    from assistant.gpu import servers
-    from assistant.model_hosts import router
-    calls, downs, grown = [], [], []
-
-    class Session:
-        def post(self, url, json=None, timeout=None, headers=None):
-            calls.append(url)
-            return _answers(500 if url.startswith(URLS["GPU-bbbb"]) else 200)
-
-    monkeypatch.setattr(placement, "before", lambda m, r: 15000)          # it was being loaded
-    monkeypatch.setattr(placement, "refused", grown.append)
-    monkeypatch.setattr(placement, "route", lambda m, base: placement.Route(
-        *((URLS["GPU-aaaa"], "GPU-aaaa") if grown else (URLS["GPU-bbbb"], "GPU-bbbb")), ""))
-    monkeypatch.setattr(servers, "mark_down", downs.append)
-    assert router.post("/api/chat", {"model": "m"}, 30, BASE, session=Session()).status_code == 200
-    assert calls == [f"{URLS['GPU-bbbb']}/api/chat", f"{URLS['GPU-aaaa']}/api/chat"] and grown == ["m"]
-    assert downs == []          # it is running: "down" would make the next call start another
-
-
 def test_a_helper_out_of_memory_is_set_aside_and_this_computer_takes_the_call(monkeypatch):
     from assistant.model_hosts import router, store
 
@@ -488,33 +394,6 @@ def test_a_helper_out_of_memory_is_set_aside_and_this_computer_takes_the_call(mo
     assert downs == [("h1", "answered 500")] and calls[-1] == f"{BASE}/api/chat"
 
 
-def test_a_card_server_that_will_not_start_is_not_retried_on_every_call(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from assistant.gpu import servers
-    from assistant.host import supervisor
-    monkeypatch.delenv("MACALENDAR_GPU_NO_START", raising=False)
-    started = []
-
-    class FakePopen:                                # never a real ollama
-        def __init__(self, *a, **k):
-            started.append(a)
-
-        def poll(self):
-            return 1
-    monkeypatch.setattr(servers.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(servers, "up", lambda url, max_age=0: False)
-    monkeypatch.setattr(servers, "_run_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(servers, "START_WAIT_S", 0.01)
-    monkeypatch.setattr(servers, "_failed", {})
-    monkeypatch.setattr(supervisor, "ollama_path", lambda: "/nonexistent/ollama")
-    cfg = SimpleNamespace(servers={}, start_servers=True)
-    card = dict(BIG, env={"CUDA_VISIBLE_DEVICES": "GPU-aaaa"})
-    assert not servers.ensure(card, URLS["GPU-aaaa"], cfg)
-    assert not servers.ensure(card, URLS["GPU-aaaa"], cfg)
-    assert len(started) == 1
-
-
 def test_a_new_mode_frees_what_the_cards_hold(client, monkeypatch):
     import threading
 
@@ -531,7 +410,7 @@ def test_a_new_mode_frees_what_the_cards_hold(client, monkeypatch):
 
 def test_a_call_on_an_apple_chip_queues_with_the_ordinary_ollama(tmp_path, monkeypatch):
     monkeypatch.setenv("MACALENDAR_GPU_PLACEMENT", str(tmp_path / "p.json"))
-    placement.save({"mode": "manual", "models": {"m": "apple"}, "off": [], "ports": {}})
+    placement.save({"mode": "manual", "models": {"m": "apple"}, "off": []})
     apple = {"id": "apple", "kind": "apple", "integrated": True, "backend": "metal",
              "base": True, "usable": True, "name": "Apple GPU"}
     monkeypatch.setattr(cards, "read", lambda max_age=0: [dict(apple)])
@@ -545,7 +424,6 @@ def test_an_intel_arc_card_is_a_card_not_integrated(tmp_path, monkeypatch):
     (lib / "vulkan").mkdir(parents=True)
     (d,) = cards.sysfs(str(tmp_path / "drm"), lib=str(lib), icd=lambda k: "/icd.json", ram=lambda: 1)
     assert not d["integrated"] and d["name"] == "Intel Arc A770"
-    assert "OLLAMA_IGPU_ENABLE" not in d["env"]
 
 
 def test_devices_are_numbered_in_pci_order_not_by_card_name(tmp_path):
@@ -556,50 +434,6 @@ def test_devices_are_numbered_in_pci_order_not_by_card_name(tmp_path):
     by = {d["slot"]: d for d in cards.sysfs(str(tmp_path / "drm"), lib=str(lib),
                                              icd=lambda k: "/icd.json", ram=lambda: 1)}
     assert (by["0000:03:00.0"]["index"], by["0000:0b:00.0"]["index"]) == (0, 1)
-
-
-def test_sizes_come_from_a_card_server_when_the_ordinary_ollama_is_stopped(monkeypatch):
-    """Found live on 2026-12-19: the ordinary ollama stopped, every size read
-    as unknown, and every call went to the server that was not running."""
-    import requests
-    monkeypatch.setattr(placement, "_tags", {})
-
-    class Tags:
-        def json(self):
-            return {"models": [{"name": "m:latest", "size": 4 * GB}]}
-
-    def get(url, timeout=None):
-        if url.startswith(BASE):
-            raise requests.ConnectionError("stopped")
-        return Tags()
-    monkeypatch.setattr(requests, "get", get)
-    assert placement.sizes(BASE, [URLS["GPU-aaaa"]]) == {"m": 4 * GB}
-
-
-def test_a_call_the_stopped_ordinary_ollama_refuses_runs_on_a_card_server_that_is_up(monkeypatch, quiet):
-    import requests
-
-    from assistant.gpu import servers
-    from assistant.model_hosts import router
-    calls = []
-
-    class Session:
-        def post(self, url, json=None, timeout=None, headers=None):
-            calls.append((url, json))
-            if url.startswith(BASE):
-                raise requests.ConnectionError("stopped")
-            return _answers()
-
-    monkeypatch.setattr(placement, "route", lambda m, base: placement.Route(BASE, "all", "", {"num_gpu": 999}))
-    monkeypatch.setattr(placement, "load", lambda: {**placement._empty(), "off": [SMALL["id"]]})
-    monkeypatch.setattr(servers, "urls", lambda cs, cfg=None: {c["id"]: URLS[c["id"]] for c in cs})
-    monkeypatch.setattr(servers, "up", lambda url, max_age=0: True)
-    router.post("/api/chat", {"model": "m"}, 30, BASE, session=Session())
-    assert calls[-1] == (f"{URLS['GPU-aaaa']}/api/chat", {"model": "m", "options": {"num_gpu": 999}})
-    # none up: the error stands
-    monkeypatch.setattr(servers, "up", lambda url, max_age=0: False)
-    with pytest.raises(requests.ConnectionError):
-        router.post("/api/chat", {"model": "m"}, 30, BASE, session=Session())
 
 
 # -- the rest of the app follows the page too (Gil, 2026-12-19: "the gpu in
@@ -752,3 +586,66 @@ def test_llmseg_goes_through_the_one_door(monkeypatch):
                         lambda path, payload, timeout, base: sent.append((path, base)) or R())
     assert llmseg._call_model_impl("hi") == "ok"
     assert sent == [("/api/chat", llmseg.BASE_URL)]
+
+
+# -- one server per computer (Gil, 2026-12-21), whatever program it is
+
+def test_the_server_uses_the_graphics_cards_or_else_vulkan():
+    """With both it saw every card twice, and loaded a model on the other one."""
+    igpu, card = dict(IGPU), dict(BIG, backend="cuda", usable=True)
+    devs = cards._one_server([card, dict(IGPU)])
+    assert devs[1]["usable"] is False and "graphics card" in devs[1]["why"]
+    env = Ollama().environment(devs)
+    assert env["OLLAMA_VULKAN"] == "0" and env["OLLAMA_SCHED_SPREAD"] == "1"
+    env = Ollama().environment(cards._one_server([igpu]))
+    assert igpu["usable"] and env["OLLAMA_VULKAN"] == env["OLLAMA_IGPU_ENABLE"] == "1"
+
+
+def test_a_computer_with_only_an_integrated_gpu_uses_it():
+    r = go(size=20 * GB, cards_=(IGPU,))
+    assert r.where == IGPU["id"] and r.options == {"num_gpu": ALL_LAYERS}
+    assert go(size=40 * GB, cards_=(IGPU,)).where == "none"
+
+
+def test_a_second_server_is_never_started(monkeypatch, tmp_path):
+    from assistant.host import supervisor
+    started, there = [], [True]
+    monkeypatch.setattr(server.subprocess, "Popen", lambda *a, **k: started.append((a, k)) or "it")
+    monkeypatch.setattr(supervisor, "port_open", lambda port: there[0])
+    monkeypatch.setattr(supervisor, "ollama_path", lambda: "/x/ollama")
+    monkeypatch.setattr(cards, "read", lambda max_age=0: [])
+    assert server.start(None) is None                              # a suite starts none at all
+    monkeypatch.delenv("MACALENDAR_GPU_NO_START")
+    assert server.start(None) is None and started == []            # there is one already
+    there[0] = False
+    assert server.start(None) == "it" and started[0][0] == (["/x/ollama", "serve"],)
+
+
+def test_another_program_can_be_the_server(monkeypatch):
+    """Everything above the contract stays as it is: its calls go through `send`."""
+    from assistant.model_hosts import router
+
+    class Other(Away):
+        def options(self, where, devices):
+            return {"device": where}
+
+        def send(self, session, url, path, payload, timeout):
+            sent.append((path, payload["options"]["device"]))
+            return _answers()
+    sent = []
+    monkeypatch.setattr(server, "SERVERS", {"ollama": ("nowhere", "X")})
+    monkeypatch.setattr(server, "_one", {"ollama": Other()})
+    w = protocol.World(cards=[dict(BIG)], need=lambda m: 1000)
+    monkeypatch.delenv("MACALENDAR_GPU_PASSTHROUGH", raising=False)
+    monkeypatch.setattr(placement, "world", lambda *a, **k: w)
+    monkeypatch.setattr(placement, "before", lambda m, r: None)
+    router.post("/api/chat", {"model": "m", "messages": []}, 30, BASE)
+    assert sent == [("/api/chat", "GPU-aaaa")]
+
+
+def test_a_process_belongs_to_the_server_that_started_it(tmp_path):
+    """Another ollama's copy of the same model is not ours."""
+    o = Ollama()
+    blob = "sha256-" + "a" * 64
+    o.weights_of = lambda pid, url: {1: blob, 2: blob, 3: ""}[pid]
+    assert o.parts(BASE, {"A": {1: 500, 3: 900}, "B": {2: 700}}) == {blob: {"A": 500, "B": 700}}

@@ -157,8 +157,8 @@ def test_what_it_did_not_start_it_never_stops(tmp_path):
 
 
 def test_the_model_is_recognised_with_or_without_its_tag(monkeypatch):
-    monkeypatch.setattr(supervisor, "_get",
-                        lambda url, **k: {"models": [{"name": "llama3.1:8b"}, {"name": "qwen:latest"}]})
+    from assistant.gpu.ollama import Ollama
+    monkeypatch.setattr(Ollama, "installed", lambda self, url: [{"name": "llama3.1:8b"}, {"name": "qwen:latest"}])
     assert supervisor.model_ready("llama3.1:8b") is True
     assert supervisor.model_ready("qwen") is True
     assert supervisor.model_ready("mistral:7b") is False
