@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "ask",
-  "label": "Ask",
+  "label": "MAChatbot",
   "icon": "bubble.left.and.text.bubble.right",
   "order": 65,
   "fields": [],

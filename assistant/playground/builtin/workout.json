@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "workout",
-  "label": "Workout",
+  "label": "MACWorkout",
   "icon": "figure.strengthtraining.traditional",
   "order": 30,
   "fields": [],

@@ -67,7 +67,7 @@ struct RankerView: View {
     var body: some View {
         StackNavigation {
             content
-                .navigationTitle("Ranker")
+                .navigationTitle("MACRanker")
                 .toolbar { toolbar }
         }
         .task { await load() }

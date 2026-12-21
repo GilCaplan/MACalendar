@@ -21,7 +21,7 @@ final class ShownHoursUITests: XCTestCase {
         app.launch()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 3) { allow.tap() }
-        let calendarTab = app.tabBars.buttons["Calendar"]
+        let calendarTab = app.tabBars.buttons["MACalendar"]
         if calendarTab.waitForExistence(timeout: 5) { calendarTab.tap() }
 
         for mode in ["Week", "Day"] {

@@ -84,7 +84,7 @@ struct ContentView: View {
     }
 
     /// The narrowest a tab may be before the row has to scroll instead.
-    private static let minTabWidth: CGFloat = 58
+    private static let minTabWidth: CGFloat = 64
 
     private var customTabBar: some View {
         let bar = barTabs, more = moreTabs
@@ -169,12 +169,12 @@ struct ContentView: View {
     private func tabBarLabel(label: String, icon: String, selected: Bool) -> some View {
         VStack(spacing: 3) {
             Image(systemName: icon).font(.system(size: 21))
-            // One line, shrinking a little rather than truncating: "Coursework"
+            // One line, shrinking a little rather than truncating: "MACFlashcards"
             // is the longest label and is what made the row look crowded.
             Text(label)
                 .font(.system(size: 10))
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.8)
         }
         .foregroundColor(selected ? settings.accentColor : .secondary)
         .frame(minWidth: Self.minTabWidth)

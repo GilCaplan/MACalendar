@@ -9,7 +9,7 @@ class TasksFeature(Feature):
     """The task list. Pinned for the same reason as the calendar."""
 
     name = "tasks"
-    label = "Tasks"
+    label = "MACTasks"
     icon = "checklist"
     mac_icon = "clipboard_check"
     order = 10

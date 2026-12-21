@@ -9,7 +9,7 @@ class WorkoutFeature(Feature):
     """Templates, live sessions and history."""
 
     name = "workout"
-    label = "Workout"
+    label = "MACWorkout"
     icon = "figure.strengthtraining.traditional"
     mac_icon = "dumbbell"
     order = 30

@@ -708,7 +708,7 @@ class FlashcardsView(FeaturePanel):
         v.setSpacing(10)
 
         top = QHBoxLayout()
-        title = _label("Flashcards", "fc_title", wrap=False)
+        title = _label("MACFlashcards", "fc_title", wrap=False)
         top.addWidget(title)
         top.addStretch(1)
         self._import_btn = _button("Import…", "", self._import)

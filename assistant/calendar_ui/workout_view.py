@@ -1119,7 +1119,7 @@ class WorkoutView(FeaturePanel):
         top_layout.setContentsMargins(16, 8, 16, 8)
         top_layout.setSpacing(6)
 
-        heading = QLabel("Workout")
+        heading = QLabel("MACWorkout")
         f = QFont()
         f.setPointSize(15)
         f.setWeight(QFont.Weight.DemiBold)

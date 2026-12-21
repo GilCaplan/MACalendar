@@ -1,4 +1,4 @@
-"""What Ask can do, part by part, for "What Ask can do" in its menu.
+"""What the tab can do, part by part, for "What MAChatbot can do" in its menu.
 
 The words, and a small sample each part is SHOWN with (`steps`, `cards`,
 `question`, `pills`, `button`): the screen draws samples with the same pieces it draws a

@@ -477,7 +477,7 @@ class Chat(BlockView):
 
     def build(self):
         self._dressed = None                         # the looks its stylesheet was made for
-        self.guide: list[dict] | None = None         # "What Ask can do", while it is open
+        self.guide: list[dict] | None = None         # "What MAChatbot can do", while it is open
         self.colours = _colours(self.ctx.dark)
         self._seen, self._hold = None, False         # what was drawn last; a press keeps the page where it is
         self.shown_how: set = set()                  # given answers whose steps are open
@@ -514,14 +514,14 @@ class Chat(BlockView):
         """One bar: everything about this conversation, its name in the middle
         with the others behind it, and a new one."""
         top = QHBoxLayout()
-        self.more = _icon_button("list", "pg_chat_more", "This conversation, and Ask's settings", self.ctx.muted)
+        self.more = _icon_button("list", "pg_chat_more", "This conversation, and MAChatbot's settings", self.ctx.muted)
         self.more.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.more.setText("•••")
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.more)
         self.more.setMenu(menu)
         menu.addAction("Settings", self.toggle_settings)
-        menu.addAction("What Ask can do", self.open_guide)
+        menu.addAction("What MAChatbot can do", self.open_guide)
         menu.addSeparator()
         self.before = menu.addMenu("Conversations")
         menu.addSeparator()
@@ -706,7 +706,7 @@ class Chat(BlockView):
             self.query({"do": "rename", "title": name.strip()})
 
     def copy_all(self) -> None:
-        said = [("You: " if t.get("role") == "user" else "Ask: ") + str(t.get("text") or "") for t in self.data.get("turns") or []]
+        said = [("You: " if t.get("role") == "user" else "MAChatbot: ") + str(t.get("text") or "") for t in self.data.get("turns") or []]
         QApplication.clipboard().setText("\n\n".join(said))
         self.note.setText("Copied.")
 
@@ -996,7 +996,7 @@ class Chat(BlockView):
     def _guide(self, col) -> None:
         """Every part of Ask, a card each, shown with the pieces it is made of."""
         top = QHBoxLayout()
-        name = plain("What Ask can do", wrap=False)
+        name = plain("What MAChatbot can do", wrap=False)
         name.setObjectName("pg_chat_hello")
         top.addWidget(name)
         top.addStretch(1)

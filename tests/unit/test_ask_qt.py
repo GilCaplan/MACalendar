@@ -358,7 +358,7 @@ def test_the_guide_opens_from_the_menu_and_a_command_in_it_goes_to_the_box(made)
     w, asked, answers = made
     parts = guide.parts({"calendar": True})
     answers.append({**_data(), "guide": parts})
-    next(a for a in w.more.menu().actions() if a.text() == "What Ask can do").trigger()
+    next(a for a in w.more.menu().actions() if a.text() == "What MAChatbot can do").trigger()
     assert asked[-1][1]["do"] == "guide"
     assert _said(w, "pg_chat_guide_title") == [p["title"] for p in parts]
     assert w.scroll.verticalScrollBar().value() == 0

@@ -9,7 +9,7 @@ class FlashcardsFeature(Feature):
     """Subjects of sets of cards, studied one set, several or all at once."""
 
     name = "flashcards"
-    label = "Flashcards"
+    label = "MACFlashcards"
     icon = "rectangle.on.rectangle.angled"
     mac_icon = "flashcards"
     order = 25          # beside Coursework: both are studying

@@ -18,7 +18,7 @@ from tests.unit.test_translate_core import SAMPLE, make_docx
 
 def test_translate_is_registered():
     f = registry.get("translate")
-    assert f is not None and f.label == "Translate" and f.order == 55
+    assert f is not None and f.label == "MACTranslate" and f.order == 55
 
 
 @pytest.fixture

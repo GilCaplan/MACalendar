@@ -81,7 +81,7 @@ def look(db, tabs: dict, name: str, rest: str, today: _dt.date) -> tuple[str, di
     week = (today, today + _dt.timedelta(days=(5 - today.weekday()) % 7))          # to Saturday, as "this week" is
     needs = "tasks" if name == "todos" else "calendar"
     if not tabs.get(needs, _tools.DEFAULT_TABS.get(needs)):
-        return f"Ask may not read {'your to-dos' if needs == 'tasks' else 'the calendar'}: it is switched off in Ask's settings.", None
+        return f"MAChatbot may not read {'your to-dos' if needs == 'tasks' else 'the calendar'}: it is switched off in MAChatbot's settings.", None
     if name == "find":
         got = _tools.run(db, "find", {"query": rest}, tabs, today)
         card = _cards.build(db, tabs, None, [("find", {"query": rest}, got)], today)

@@ -9,7 +9,7 @@ class RankerFeature(Feature):
     """Rank any table by a recipe, narrowed to the numbers read from a picture."""
 
     name = "ranker"
-    label = "Ranker"
+    label = "MACRanker"
     icon = "list.number"
     mac_icon = "ranking"
     order = 45

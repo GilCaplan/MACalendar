@@ -1,6 +1,6 @@
 """How the parts of a conversation look: your question, the answer, and the steps
 between them, each with its own shape and colour so one is never taken for
-another (Gil, 2026-12-21: "so its obvious its not text"). Picked in Ask's
+another (Gil, 2026-12-21: "so its obvious its not text"). Picked in the tab's
 settings, drawn by the desktop (`chat_block.py`) and the phone (`PlaygroundChat.swift`).
 """
 from __future__ import annotations

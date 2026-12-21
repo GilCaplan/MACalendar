@@ -14,7 +14,7 @@ class AskFeature(Feature):
     tab is data on both platforms; the brain behind it is `chat.py`."""
 
     name = "ask"
-    label = "Ask"
+    label = "MAChatbot"
     icon = "bubble.left.and.text.bubble.right"
     mac_icon = "help_circle"
     order = 65

@@ -180,7 +180,7 @@ final class OfflineSyncUITests: XCTestCase {
                           "the Coursework tab did not appear after switching it on")
         }
         app.buttons["tab-coursework"].tap()
-        XCTAssertTrue(app.navigationBars["Coursework"].waitForExistence(timeout: 10),
+        XCTAssertTrue(app.navigationBars["MACoursework"].waitForExistence(timeout: 10),
                       "the Coursework tab did not open")
         return app
     }

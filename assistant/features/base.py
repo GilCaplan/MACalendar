@@ -47,7 +47,9 @@ class Feature(ABC):  # noqa: B024 — ABC marks it not-for-direct-use; every fie
     #: used magic ints and tag 3 was left as a hole when Settings stopped being
     #: a tab, which taught nobody anything and confused everybody.
     name: str = ""
-    #: What a person calls it.
+    #: What a person calls it: MAC and the name, with one C when the name starts
+    #: with one (Gil, 2026-12-21: MACalendar, MACTimer). `test_tab_names.py`
+    #: holds it, the shipped description and the phone's registry to that.
     label: str = ""
     #: SF Symbol name. The Mac panel carries its own icon; this one is the
     #: phone's, because SF Symbols is the vocabulary its tab bar speaks.

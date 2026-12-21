@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "flashcards",
-  "label": "Flashcards",
+  "label": "MACFlashcards",
   "icon": "rectangle.on.rectangle.angled",
   "order": 25,
   "fields": [],

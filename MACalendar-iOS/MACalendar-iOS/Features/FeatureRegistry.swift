@@ -93,58 +93,58 @@ enum FeatureRegistry {
     /// Every feature, in display order. `order` must match
     /// `assistant/features/<name>/feature.py` — it is the same surface.
     static let all: [Feature] = [
-        Feature(name: "calendar", label: "Calendar", icon: "calendar",
+        Feature(name: "calendar", label: "MACalendar", icon: "calendar",
                 order: 0, pinned: true,
                 make: { AnyView(CalendarTabView()) }),
-        Feature(name: "tasks", label: "Tasks", icon: "checklist",
+        Feature(name: "tasks", label: "MACTasks", icon: "checklist",
                 order: 10, pinned: true,
                 // drawn from its shipped description (T9: the hand-built screen retired)
                 make: { AnyView(PlaygroundTabView(name: "tasks")) }),
-        Feature(name: "coursework", label: "Coursework", icon: "graduationcap",
+        Feature(name: "coursework", label: "MACoursework", icon: "graduationcap",
                 order: 20,
                 // drawn from its shipped description (T9: the hand-built screen retired)
                 make: { AnyView(PlaygroundTabView(name: "coursework")) }),
         // Studied offline from the phone's own copy of every set
         // (FlashcardStore); answers queue for the Mac like any write.
-        Feature(name: "flashcards", label: "Flashcards",
+        Feature(name: "flashcards", label: "MACFlashcards",
                 icon: "rectangle.on.rectangle.angled", order: 25,
                 make: { AnyView(FlashcardsView()) }),
-        Feature(name: "workout", label: "Workout",
+        Feature(name: "workout", label: "MACWorkout",
                 icon: "figure.strengthtraining.traditional", order: 30,
                 make: { AnyView(WorkoutView()) }),
-        Feature(name: "timer", label: "Timer", icon: "timer",
+        Feature(name: "timer", label: "MACTimer", icon: "timer",
                 order: 40,
                 // drawn from its shipped description (T9: the hand-built screen retired)
                 make: { AnyView(PlaygroundTabView(name: "timer")) }),
         // Ranks on the phone itself (DEVQA Q90); the Mac only syncs.
-        Feature(name: "ranker", label: "Ranker", icon: "list.number",
+        Feature(name: "ranker", label: "MACRanker", icon: "list.number",
                 order: 45,
                 make: { AnyView(RankerView()) }),
-        Feature(name: "teach", label: "Teach", icon: "brain.head.profile",
+        Feature(name: "teach", label: "MACTeach", icon: "brain.head.profile",
                 order: 50, needsMac: true,
                 // drawn from its shipped description (T9: the hand-built screen retired)
                 make: { AnyView(PlaygroundTabView(name: "teach")) }),
-        Feature(name: "translate", label: "Translate", icon: "character.book.closed",
+        Feature(name: "translate", label: "MACTranslate", icon: "character.book.closed",
                 order: 55,
                 make: { AnyView(TranslateView()) }),
         // A tab on the phone, ON by default with a Mac paired; on the Mac it
         // is a separate app, so its switch is this phone's alone (perDevice).
         // The tab says how to install Jude on the Mac if it isn't.
         // assistant/jude/ARCHITECTURE.md.
-        Feature(name: "jude", label: "Jude", icon: "books.vertical",
+        Feature(name: "jude", label: "MACJude", icon: "books.vertical",
                 order: 60,
                 note: "Needs Jude on \(Hub.the); the tab says how.",
                 needsMac: true, perDevice: true,
                 make: { AnyView(JudeView()) }),
         // A conversation about your own data (T25), drawn from its shipped
         // description; the hub's model answers, so it needs the Mac.
-        Feature(name: "ask", label: "Ask", icon: "bubble.left.and.text.bubble.right",
+        Feature(name: "ask", label: "MAChatbot", icon: "bubble.left.and.text.bubble.right",
                 order: 65, needsMac: true,
                 make: { AnyView(PlaygroundTabView(name: "ask")) }),
         // The admin's dashboard, or a person's own account page (DEVQA Q65).
         // A Settings switch like the others; hiding it hides no control —
         // Settings › Account reaches the same pages, sign-out included.
-        Feature(name: "account", label: "Account", icon: "person.crop.circle",
+        Feature(name: "account", label: "MACAccount", icon: "person.crop.circle",
                 order: 90,
                 note: "Your account and sharing.",
                 needsMac: true,

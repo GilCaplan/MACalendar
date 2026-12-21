@@ -54,7 +54,7 @@ struct FlashcardsView: View {
     var body: some View {
         StackNavigation {
             content
-                .navigationTitle("Flashcards")
+                .navigationTitle("MACFlashcards")
                 .toolbar { toolbar }
         }
         .task { await store.refresh(api: api) }

@@ -24,7 +24,7 @@ from assistant.features.base import Feature
 
 class AccountFeature(Feature):
     name = "account"
-    label = "Account"
+    label = "MACAccount"
     icon = "person.crop.circle"
     mac_icon = "user_circle"
     order = 90

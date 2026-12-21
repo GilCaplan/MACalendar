@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "tasks",
-  "label": "Tasks",
+  "label": "MACTasks",
   "icon": "checklist",
   "order": 10,
   "fields": [],

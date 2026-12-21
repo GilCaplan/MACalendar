@@ -610,8 +610,8 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
             lines.append(f"- and {got['count'] - GLANCE_TODOS} more (ask todos)")
     off = [t for t in TABS if t not in on]
     if off:
-        seen.append("Not read, switched off in Ask's settings: " + ", ".join(off))
-        lines.append("Switched off in Ask's settings, so you cannot see them: "
+        seen.append("Not read, switched off in MAChatbot's settings: " + ", ".join(off))
+        lines.append("Switched off in MAChatbot's settings, so you cannot see them: "
                      + "; ".join(f"{t} ({TABS[t]})" for t in off))
     return "\n".join(lines)
 

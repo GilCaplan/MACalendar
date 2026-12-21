@@ -308,7 +308,7 @@ def test_switching_tabs_with_unsaved_changes_asks_first(qapp, api, tabs):
 def test_a_built_in_is_read_only_and_duplicates_into_a_tab_of_your_own(qapp, api, tabs):
     ed = TabEditor(tabs)
     ed.show()
-    pick_tab(ed, "Tasks (built-in)")
+    pick_tab(ed, "MACTasks (built-in)")
     assert ed.findChild(QLabel, "ed_readonly").isVisible()
     assert not ed.save_btn.isEnabled() and not ed.delete_btn.isEnabled()
     for name in ("ed_up", "ed_down", "ed_remove", "ed_add_field", "ed_add_block"):
@@ -316,7 +316,7 @@ def test_a_built_in_is_read_only_and_duplicates_into_a_tab_of_your_own(qapp, api
     assert not ed.props.findChild(QLineEdit, "prop_label").isEnabled()
     assert ed.json_edit.isReadOnly()
     click(ed.duplicate_btn)
-    assert ed.draft["name"] == "tasks_copy" and ed.draft["label"] == "Tasks (copy)"
+    assert ed.draft["name"] == "tasks_copy" and ed.draft["label"] == "MACTasks (copy)"
     assert ed.props.findChild(QLineEdit, "prop_name").isEnabled()
     assert ed.save_btn.isEnabled() and status(ed) == "Ready to save."
     click(ed.save_btn)

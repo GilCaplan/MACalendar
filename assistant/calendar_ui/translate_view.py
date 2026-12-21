@@ -398,7 +398,7 @@ class TranslateView(FeaturePanel):
 
         bar = QHBoxLayout()
         bar.setSpacing(10)
-        title = QLabel("Translate")
+        title = QLabel("MACTranslate")
         title.setObjectName("translateTitle")
         bar.addWidget(title)
         bar.addSpacing(8)

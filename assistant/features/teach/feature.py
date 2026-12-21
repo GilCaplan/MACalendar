@@ -13,7 +13,7 @@ class TeachFeature(Feature):
     oversight, and the manifest reports it so a client need not guess."""
 
     name = "teach"
-    label = "Teach"
+    label = "MACTeach"
     icon = "brain.head.profile"
     mac_icon = "idea"
     order = 50

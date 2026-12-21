@@ -21,7 +21,7 @@ struct PlayChat: View {
     @State private var text = ""
     @State private var note = ""
     @State private var showSettings = false
-    /// "What Ask can do", part by part, while it is open
+    /// "What MAChatbot can do", part by part, while it is open
     @State private var guide: [PlayValue] = []
     @State private var showGuide = false
     @Environment(\.colorScheme) private var scheme
@@ -280,7 +280,7 @@ struct PlayChat: View {
         return Menu {
             Button { showSettings = true } label: { Label("Settings", systemImage: "slider.horizontal.3") }
                 .accessibilityIdentifier("pg-chat-settings-toggle")
-            Button { Task { await openGuide() } } label: { Label("What Ask can do", systemImage: "sparkles") }
+            Button { Task { await openGuide() } } label: { Label("What MAChatbot can do", systemImage: "sparkles") }
                 .accessibilityIdentifier("pg-chat-guide")
             Menu { chatList } label: { Label("Conversations", systemImage: "clock.arrow.circlepath") }
             Divider()
@@ -291,13 +291,13 @@ struct PlayChat: View {
             Button(role: .destructive) { deleting = true } label: { Label("Delete", systemImage: "trash") }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-delete")
         } label: { Image(systemName: "ellipsis.circle") }
-            .accessibilityLabel("This conversation, and Ask's settings")
+            .accessibilityLabel("This conversation, and MAChatbot's settings")
             .accessibilityIdentifier("pg-chat-more")
     }
 
     private var whole: String {
         data["turns"].array.filter { !$0["text"].string.isEmpty }
-            .map { ($0["role"].string == "user" ? "You: " : "Ask: ") + $0["text"].string }.joined(separator: "\n\n")
+            .map { ($0["role"].string == "user" ? "You: " : "MAChatbot: ") + $0["text"].string }.joined(separator: "\n\n")
     }
 
     private var chatList: some View {
@@ -921,7 +921,7 @@ struct PlayChat: View {
                     }
                 }
             }
-            .navigationTitle("Ask")
+            .navigationTitle("MAChatbot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSettings = false } } }
         }
@@ -954,7 +954,7 @@ struct PlayChat: View {
                 }
                 .padding(16)
             }
-            .navigationTitle("What Ask can do")
+            .navigationTitle("What MAChatbot can do")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showGuide = false } } }
         }
