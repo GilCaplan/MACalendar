@@ -1765,6 +1765,14 @@ long, where, who, its category, how it repeats, its notes.
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.
+**Long conversations** are shortened for the model by themselves, right after an
+answer, once they fill 60% of what it can hold; `/compact` does it now and `/clear`
+makes it start fresh (both also in the menu, which says how full it is). Every message
+stays on screen. What is folded becomes two things (`facts.py`): **facts**, one line
+each, which code keeps, joins when they say the same and counts each time they come up
+(the most used are always given to the model, 600 tokens of them; the rest are still
+found by a question that names them), and a **summary**, which the model may rewrite.
+A question also gets, beside it, what you said earlier in the same words.
 **What Ask can do** (the menu, `guide.py`) explains each part with the piece itself.
 **Magic words** play here too; one on its own is played, not asked.
 **Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`

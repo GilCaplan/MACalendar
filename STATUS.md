@@ -36,6 +36,10 @@ FIRST even with the Mac reachable, on its own copy, without waiting; the Mac
 checks in the background and its rows replace the phone's.
 `assistant/offline/PROTOCOL.md`; agreement at `GET /offline/agreement`.
 
+**Old versions, finished experiments and old board runs left `main` on
+2026-12-21** — at the tag `engine-lab-2026-12`; `retired/README.md` is the index
+and says how to get one back.
+
 **Engine improvement is PAUSED (Gil, 2026-09-28)** to gather real-usage data
 before the next cycle — no engine cycles until he restarts them.
 

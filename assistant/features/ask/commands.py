@@ -30,6 +30,8 @@ COMMANDS = {
     "todos": ("", "Your open to-dos"),
     "find": ("a name", "When it's next, and when it last was"),
     "clashes": ("a day or a week", "Events at the same time; this week if you don't say"),
+    "compact": ("", "Shorten this conversation: older messages become short notes the model keeps"),
+    "clear": ("", "Start fresh here: the model forgets what was said, and you still see it"),
     "new": ("", "Start a new conversation"),
     "rename": ("a name", "Name this conversation"),
     "help": ("", "Show this list"),
@@ -41,6 +43,10 @@ _EXAMPLE = {"action": "move the dentist to Friday at 10", "event": "dentist Frid
             "find": "dentist", "rename": "Planning the week"}
 _SLASH = re.compile(r"/([A-Za-z]+)(?:\s+(.*))?$", re.S)
 MAX_COMMAND = 200
+
+
+CLEARED = ("Done. I no longer read anything above this line, so tell me again what matters. It stays here for you to read; "
+           "to get it back, branch from a message above.")
 
 
 def options() -> list[dict]:
