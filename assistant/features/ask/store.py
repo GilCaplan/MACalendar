@@ -182,6 +182,10 @@ class Store:
                       (fields.get("text"), fields.get("status"), js["steps"], js["proposals"],
                        js["progress"], js["trace"], js["cards"], fields.get("english"), _now(), tid))
 
+    def set_aside(self, tid: int, aside: str) -> None:
+        with _lock, self._conn() as c:
+            c.execute("UPDATE turns SET aside = ? WHERE id = ?", (aside, tid))
+
     def alive(self, tid: int) -> bool:
         """Is this answer still wanted? Not when it was removed or its chat deleted."""
         with self._conn() as c:

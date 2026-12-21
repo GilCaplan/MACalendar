@@ -17,6 +17,8 @@ block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
     back      {chat}               a branch nobody has written in, taken back
     retry     {chat}               the last answer, written again
     rename    {chat, title}
+    lookup    {chat?, name, args}  one of the model's look-ups run by hand (`/mcp`), no model
+    count     {chat, id, on}       whether the model is given what that look-up found
     ran       {chat, id, text}     what the engine said to a command (`run` in the
                                    answer to `send`: the screen gives it to the
                                    engine; `runs: true` says it can)
@@ -40,6 +42,7 @@ from assistant.features.ask import chat as _chat
 from assistant.features.ask import commands as _commands
 from assistant.features.ask import guide as _guide
 from assistant.features.ask import looks as _looks
+from assistant.features.ask import lookups as _lookups
 from assistant.features.ask import progress as _progress
 from assistant.features.ask import tools as _tools
 from assistant.features.ask.store import Store
@@ -78,16 +81,26 @@ def _steps(t: dict, past: list) -> list[dict]:
 
 def _turn(t: dict, past: list) -> dict:
     return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"],
-            "steps": t["steps"], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"]),
+            "steps": [{k: v for k, v in x.items() if k != "result"} for x in t["steps"]], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"]),
             "aside": t["aside"], "picked": pick_words(t["picked"]), "cards": t["cards"], "trace": _steps(t, past),
             "english": t.get("english") or "",
-            "secs": round(sum((s["end"] or s["at"]) - s["at"] for s in t["trace"]))}
+            "secs": round(sum((s["end"] or s["at"]) - s["at"] for s in t["trace"])),
+            **_looked(t)}
+
+
+def _looked(t: dict) -> dict:
+    """A look-up run by hand: whether the model is given it, and its size."""
+    steps = [s for s in t["steps"] if isinstance(s, dict) and "result" in s and "error" not in s["result"]]
+    if t["role"] != "assistant" or not steps:
+        return {}
+    return {"lookup": {"counted": t["aside"] == _commands.LOOKED,
+                       "tokens": sum(_chat.tokens(_lookups.for_model(s)) for s in steps)}}
 
 
 def _options(s: dict, have: list[str], db=None) -> dict:
     return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS), "tongues": _chat.TONGUES,
             "said": {"auto": "The best one with room", **{n: about for n, (about, _how) in _chat.PERSONAS.items()}},
-            "commands": _commands.options(), "looks": _looks.options(),
+            "commands": _commands.options(), "looks": _looks.options(), "lookups": _lookups.forms(s["tabs"]),
             "models": ["auto", *[m for m in have if m]],
             "tabs": [{"name": k, "about": v, "on": bool(s["tabs"].get(k))} for k, v in _tools.TABS.items()],
             "tags": [t["name"] for t in db.get_tags()] if db is not None else []}
@@ -152,6 +165,13 @@ def _command(st: Store, db, cid: str, text: str, runs: bool, call=None, backgrou
         if name == "rename":
             st.rename(cid, rest)
         return {"chat": cid if name == "rename" else st.new_chat()}
+    if name == "mcp":
+        tool, _sp, more = rest.partition(" ")
+        if tool:
+            return _lookup(st, db, cid, tool, _lookups.typed(tool, more), text)
+        st.add_turn(cid, "user", text, aside=_commands.SHOWN)
+        st.add_turn(cid, "assistant", _lookups.list_text(_chat.settings(st)["tabs"]), aside=_commands.SHOWN)
+        return {"chat": cid}
     if name == "compact":
         _chat.shorten(st, db, cid, _config(), call=call, background=background)
         return {"chat": cid}
@@ -179,6 +199,33 @@ def _command(st: Store, db, cid: str, text: str, runs: bool, call=None, backgrou
     st.add_turn(cid, "user", text)
     st.update_turn(st.add_turn(cid, "assistant", said), cards=card)
     return {"chat": cid}
+
+
+def _lookup(st: Store, db, cid: str, name: str, raw, typed: str = "") -> dict:
+    """One look-up run by hand: no model. What it found is a turn with its list,
+    and the model is given it until it is switched off (`count`)."""
+    args = _lookups.checked(name, raw)
+    if st.thinking(cid):
+        raise ValueError("the last answer is still being written")
+    tabs, today = _chat.settings(st)["tabs"], _dt.date.today()
+    got = _tools.run(db, name, args, tabs, today)
+    if "error" in got and got["error"].startswith("there is no tool"):
+        got = {"error": "it is switched off in MAChatbot's settings"}
+    shown = " ".join(f"{k}={'yes' if v is True else v}" for k, v in args.items())
+    st.add_turn(cid, "user", typed or f"/mcp {name} {shown}".strip(), aside=_commands.SHOWN)
+    tid = st.add_turn(cid, "assistant", _lookups.said(name, args, got),
+                      aside=_commands.SHOWN if "error" in got else _commands.LOOKED)
+    st.update_turn(tid, cards=None if "error" in got else _cards.build(db, tabs, None, [(name, args, got)], today),
+                   steps=[{"tool": name, "args": args, "result": got}])
+    return {"chat": cid}
+
+
+def _count(st: Store, cid: str, body: dict) -> None:
+    """A look-up's switch: is the model given what it found?"""
+    turn = next((t for t in st.turns(cid) if str(t["id"]) == str(body.get("id"))), None)
+    if turn is None or not any("result" in s and "error" not in s["result"] for s in turn["steps"]):
+        raise ValueError("no such look-up")
+    st.set_aside(turn["id"], _commands.LOOKED if body.get("on") is True else _commands.SHOWN)
 
 
 def _ran(st: Store, cid: str, body: dict) -> None:
@@ -284,6 +331,14 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             raise ValueError("this branch has been used, so it stays")
         st.delete_chat(cid)
         return view(db, spec, b, st=st, chat_id=before["id"], have=have)
+    if do == "lookup":
+        if not cid or not st.chat(cid):
+            cid = st.new_chat()
+        got = _lookup(st, db, cid, str(body.get("name") or ""), body.get("args") or {})
+        return view(db, spec, b, st=st, chat_id=got["chat"], have=have)
+    if do == "count":
+        _count(st, cid, body)
+        return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "ran":
         _ran(st, cid, body)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
@@ -308,4 +363,4 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             changed["looks"] = {part: {**now[part], **changed["looks"].get(part, {})} for part in now}
         st.set_settings(changed)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
-    raise ValueError("do is one of: open, look, guide, send, new, delete, edit, fork, retry, rename, back, ran, settings, remove")
+    raise ValueError("do is one of: open, look, guide, send, new, delete, edit, fork, retry, rename, back, lookup, count, ran, settings, remove")

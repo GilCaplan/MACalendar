@@ -691,6 +691,34 @@ def open_settings(self) -> None:
     if "account" in tab_boxes:
         _tab_row("account", tab_boxes["account"])
 
+    # The colour of MAC in every tab's name, on this computer and the phone
+    # (Gil, 2026-12-22: one colour for all of them, "can edit in settings").
+    from assistant.features import settings as _feature_settings
+    mac_row = QHBoxLayout()
+    mac_row.addWidget(QLabel("Colour of MAC in the tab names:"))
+    mac_swatch = QPushButton()
+    mac_swatch.setObjectName("mac_colour")
+    mac_swatch.setFixedSize(28, 16)
+    mac_swatch.setToolTip("Click to change")
+
+    def _paint_mac(hex_: str) -> None:
+        mac_swatch.setProperty("hex", hex_)
+        mac_swatch.setStyleSheet(f"background: {hex_}; border-radius: 4px; border: none;")
+    _paint_mac(_feature_settings.mac_colour())
+
+    def _pick_mac() -> None:
+        _c = QColorDialog.getColor(QColor(mac_swatch.property("hex")), dialog, "Colour of MAC in the tab names")
+        if _c.isValid():
+            _paint_mac(_c.name())
+    mac_swatch.clicked.connect(lambda _c=False: _pick_mac())
+    mac_row.addWidget(mac_swatch)
+    mac_reset = QPushButton("Default")
+    mac_reset.setObjectName("mac_colour_reset")
+    mac_reset.clicked.connect(lambda _c=False: _paint_mac(_feature_settings.DEFAULT_MAC_COLOUR))
+    mac_row.addWidget(mac_reset)
+    mac_row.addStretch(1)
+    tabs.addLayout(mac_row)
+
     def _tab_shown(name: str) -> bool:
         cb = tab_boxes.get(name)
         return cb.isChecked() if cb is not None else True
@@ -2082,6 +2110,12 @@ def open_settings(self) -> None:
                 self._config.ui.thinking_corner = thinking_corner_combo.currentData()
                 self._config.audio.review_before_send = review_cb.isChecked()
                 self._config.audio.review_seconds = review_spin.value()
+                _mac = str(mac_swatch.property("hex") or "")
+                if _mac != _feature_settings.mac_colour():
+                    # the default is saved as nothing, so a later default can change it
+                    _feature_settings.set_mac_colour("" if _mac == _feature_settings.DEFAULT_MAC_COLOUR else _mac)
+                    if hasattr(self, "_restyle_view_buttons"):
+                        self._restyle_view_buttons()
                 for _mode, _cb in tab_boxes.items():
                     _visible = _cb.isChecked()
                     _feature_registry.get(_mode).set_visible(_visible)

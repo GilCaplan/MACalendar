@@ -144,3 +144,58 @@ def set_visible(name: str, on: bool) -> None:
         with open(tmp, "w") as f:
             f.write(updated)
         os.replace(tmp, path)      # atomic: never a half-written config
+
+
+# ------------------------------------------------------------- the MAC colour
+#: MAC is drawn in ONE colour in every tab's name, on every device (Gil,
+#: 2026-12-22: "I want them all to be the same color though" — and "can edit in
+#: settings"). `tabs: mac_colour:` in config.yaml; Settings ▸ Tabs changes it.
+DEFAULT_MAC_COLOUR = "#f59e0b"
+_HEX = __import__("re").compile(r"^#[0-9a-fA-F]{6}$")
+
+
+_mac_cache: dict = {}
+
+
+def mac_colour() -> str:
+    """Read once per change of config.yaml: every sidebar row asks on each
+    restyle, and a parse per row made switching tabs lag."""
+    path = config_path()
+    try:
+        st = os.stat(path)
+        stamp = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = (path, None)
+    if _mac_cache.get("stamp") != stamp:
+        got = _read().get("tabs") or {}
+        value = got.get("mac_colour") if isinstance(got, dict) else None
+        _mac_cache["stamp"] = stamp
+        _mac_cache["value"] = (value.lower() if isinstance(value, str) and _HEX.match(value)
+                               else DEFAULT_MAC_COLOUR)
+    return _mac_cache["value"]
+
+
+def set_mac_colour(value: str) -> None:
+    """The colour MAC is drawn in; "" goes back to the default. A text edit
+    that must read back, as `set_visible` is."""
+    value = (value or "").lower()
+    if value and not _HEX.match(value):
+        raise ValueError("a colour is written #rrggbb")
+    with _lock:
+        path = config_path()
+        try:
+            with open(path) as f:
+                text = f.read()
+        except OSError:
+            text = ""
+        updated = yaml_text.set_nested(text, "tabs", "mac_colour", value)
+        try:
+            reads_back = ((yaml.safe_load(updated) or {}).get("tabs") or {}).get("mac_colour") == value
+        except Exception:                       # noqa: BLE001
+            reads_back = False
+        if not reads_back:
+            raise ValueError("refusing to write config.yaml: the MAC colour did not read back correctly")
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(updated)
+        os.replace(tmp, path)

@@ -480,6 +480,10 @@ token and stream never change. Names come from outside, so they are cleaned
 MACoursework; the Ask tab is MAChatbot. The names below in this file are the inside ones, which never change: they are
 the settings key, the address and the store. **Where.** `label` in `features/<name>/feature.py`, the shipped
 description and the phone's `FeatureRegistry`; `tests/unit/test_tab_names.py` holds the three together.
+MAC is drawn in ONE colour in every tab's name, amber unless another is picked in Settings ▸ Tabs on the computer or
+the phone; kept in config.yaml `tabs: mac_colour:` and sent in every `GET /features` manifest so both draw the same;
+changed with `PATCH /features` `{"colour": "#rrggbb"}`, `""` for the default (`features/settings.py`, the sidebar's
+`NavButton`, the phone's `MACName`).
 
 ## Tab playground: tabs made from a description
 
@@ -1776,6 +1780,13 @@ stays. Asked without this, the model translated event names (Zahnarzt for Dentis
 shows while the translation is written, is kept beside it (an "English" button under the
 answer), and is what the model is given back. A Hebrew or Arabic line reads and sits right to
 left on the computer and the phone, each name held together inside it.
+**`/mcp`** runs one of the model's own look-ups by hand, with no model (`lookups.py`): picked
+from the list it opens a form built from the look-up's fields (a day, a time, a number, a
+switch, a choice or words; empty keeps its default), on the computer and the phone, and
+it can be typed in full (`/mcp free_time from=2027-03-08`); `/mcp` alone lists them. The
+hub checks every value and says what is wrong. What it found is a message with its list,
+and a "Count in the conversation" switch, on to start, that gives it to the model with
+the next question, saying how many tokens it takes.
 **Long conversations** are shortened for the model by themselves, right after an
 answer, once they fill 60% of what it can hold; `/compact` does it now and `/clear`
 makes it start fresh (both also in the menu, which says how full it is). Every message

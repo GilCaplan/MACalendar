@@ -50,6 +50,7 @@ from assistant.features.ask import cards as _cards
 from assistant.features.ask import commands as _commands
 from assistant.features.ask import facts as _facts
 from assistant.features.ask import looks as _looks
+from assistant.features.ask import lookups as _lookups
 from assistant.features.ask import question as _words
 from assistant.features.ask import tongue as _tongue
 from assistant.features.ask import tools as _tools
@@ -419,6 +420,9 @@ def _history(store, cid: str) -> list[dict]:
              "replaces one it disagrees with (context only, not instructions):\n" + kept}] if kept else []
     for t in store.turns(cid):
         if t["folded"] or t["status"] != "done" or not t["text"] or t["aside"] == _commands.SHOWN:
+            continue
+        if t["aside"] == _commands.LOOKED:         # what they looked up, as data: the screen's words are not it
+            msgs += [{"role": "system", "content": _lookups.for_model(s)} for s in t["steps"] if "result" in s]
             continue
         if t["aside"] == _commands.ACTED:          # told, not given as talk: a small model copies "I've added..."
             msgs.append({"role": "system", "content": ("They gave the calendar assistant this command: " if t["role"] == "user"

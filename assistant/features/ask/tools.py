@@ -616,8 +616,8 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
     return "\n".join(lines)
 
 
-def _param(kind: str, about: str) -> dict:
-    return {"type": kind, "description": about}
+def _param(kind: str, about: str, options: list[str] | None = None) -> dict:
+    return {"type": kind, "description": about, **({"enum": options} if options else {})}
 
 
 _SPAN = {"from": _param("string", "first day, YYYY-MM-DD (default today)"),
@@ -633,7 +633,7 @@ TOOLS = {
                    "day_end": _param("string", "HH:MM (default 22:00)")}),
     "todos": ("tasks", todos, "To-dos, open ones unless asked; optionally one list or matching words.",
               {"query": _param("string", "words in the title"), "list": _param("string", "a list's name"),
-               "due": _param("string", "only those: overdue, today or week"),
+               "due": _param("string", "only those: overdue, today or week", ["overdue", "today", "week"]),
                "include_done": _param("boolean", "also finished ones, with the day each was finished")}),
     "event_totals": ("calendar", event_totals, "Hours booked between two days, added up: by title, by day and in all. "
                      "Use this for how many, how much or how long; never add up yourself.",

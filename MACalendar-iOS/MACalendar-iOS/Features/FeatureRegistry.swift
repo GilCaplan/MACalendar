@@ -189,6 +189,27 @@ final class FeatureVisibility: ObservableObject {
     @Published var lastRefusal: String?
 
     private static let storeKey = "featureVisibility"
+    private static let macColourKey = "macColour"
+    /// `DEFAULT_MAC_COLOUR` in assistant/features/settings.py — the same amber.
+    static let defaultMacColour = "#f59e0b"
+
+    /// The colour of MAC in every tab's name (Gil, 2026-12-22: one colour for
+    /// all, "can edit in settings"), as the Mac last said or as picked here.
+    @Published private(set) var macColour: String =
+        UserDefaults.standard.string(forKey: "macColour") ?? FeatureVisibility.defaultMacColour
+
+    /// A colour picked here: at once on this phone, then on the Mac, queued
+    /// when it is away. "" goes back to the default.
+    func setMacColour(_ hex: String, api: APIClient) {
+        let value = hex.lowercased()
+        macColour = value.isEmpty ? Self.defaultMacColour : value
+        UserDefaults.standard.set(macColour, forKey: Self.macColourKey)
+        Task {
+            do { try await api.setMacColour(value) } catch {
+                LocalStore.shared.enqueue(method: "PATCH", path: "/features", body: ["colour": value])
+            }
+        }
+    }
 
     private init() {
         var stored: [String: Bool] = [:]
@@ -327,6 +348,11 @@ final class FeatureVisibility: ObservableObject {
             map = updated
             persist()
         }
+        // every manifest carries the same MAC colour; older Macs send none
+        if let c = manifests.compactMap({ $0.colour }).first(where: { !$0.isEmpty }), c != macColour {
+            macColour = c
+            UserDefaults.standard.set(macColour, forKey: Self.macColourKey)
+        }
         // Done after the local merge so the UI settles first; each PATCH makes
         // our value explicit on the Mac, so this happens once, not every poll.
         for (feature, on) in toPush {
@@ -433,5 +459,27 @@ enum FrontTabs {
     static func toggled(_ name: String, in saved: String) -> String {
         let now = names(saved)
         return (now.contains(name) ? now.filter { $0 != name } : now + [name]).joined(separator: ",")
+    }
+}
+
+/// A tab's name with its MAC in colour, one colour for every tab (Gil,
+/// 2026-12-22). A name without MAC, or no colour, is plain.
+struct MACName: View {
+    let label: String
+    let colour: String
+    var size: CGFloat = 10
+
+    var body: some View {
+        Group {
+            if label.hasPrefix("MAC"), let mac = Color(hex: colour) {
+                Text("MAC").foregroundColor(mac).fontWeight(.semibold) + Text(String(label.dropFirst(3)))
+            } else {
+                Text(label)
+            }
+        }
+        .font(.system(size: size))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .accessibilityLabel(label)
     }
 }

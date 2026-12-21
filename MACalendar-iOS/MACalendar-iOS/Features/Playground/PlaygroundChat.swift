@@ -50,6 +50,11 @@ struct PlayChat: View {
     @State private var deleting = false
     /// polls in a row nobody answered
     @State private var missed = 0
+    /// /mcp: the look-up form, which look-up, and what is filled in (empty: its own default)
+    @State private var lookingUp = false
+    @State private var lookupName = ""
+    @State private var lookupValues: [String: String] = [:]
+    @State private var lookupSwitches: Set<String> = []
     @FocusState private var typing: Bool
 
     private var data: PlayValue { shown ?? ctx.data }
@@ -669,6 +674,22 @@ struct PlayChat: View {
                 .accessibilityHint("Shows this answer as the model wrote it, or in Hebrew")
                 .accessibilityIdentifier("pg-chat-english")
             }
+            if !t["lookup"].object.isEmpty {                // a look-up run by hand: is the model given it?
+                let on = t["lookup"]["counted"].bool, tokens = Int(t["lookup"]["tokens"].number ?? 0)
+                Button { run(["do": "count", "id": id, "on": !on]) } label: {
+                    Label("Count in the conversation · about \(tokens) tokens",
+                          systemImage: on ? "checkmark.circle.fill" : "circle")
+                        .font(.caption).foregroundColor(on ? Theme.accentText : .secondary)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Capsule().fill(Color.accentColor.opacity(on ? 0.18 : 0)))
+                        .overlay(Capsule().stroke(Color.secondary.opacity(0.35)))
+                }
+                .buttonStyle(.plain)
+                .disabled(thinking)
+                .accessibilityHint("On: the model is given what this found when you ask next. Off: it is only shown here.")
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("pg-chat-lookup-count")
+            }
             small("doc.on.doc", "Copy this answer", "pg-chat-copy") {
                 UIPasteboard.general.string = t["text"].string
                 note = "Copied."
@@ -756,6 +777,10 @@ struct PlayChat: View {
                 picker.task(id: pickKey) { await look() }
                 Divider()
             }
+            if lookingUp, editing == nil {
+                lookupForm
+                Divider()
+            }
             if !offers.isEmpty { commands }
             HStack(alignment: .bottom, spacing: 8) {
                 if editing != nil {
@@ -794,12 +819,129 @@ struct PlayChat: View {
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.secondary.opacity(0.2)))
     }
 
+    /// `/mcp`: one of the model's look-ups run by hand, no model (T28). Its fields
+    /// come from the look-up's own (the Mac's ask/lookups.py `forms`); the hub
+    /// checks every value and says what is wrong under the box.
+    private var lookupForm: some View {
+        let forms = data["options"]["lookups"].array
+        let form = forms.first { $0["name"].string == lookupName } ?? forms.first { $0["on"].bool } ?? .null
+        let fields = form["fields"].array
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("Look up").font(.subheadline.weight(.bold))
+                Menu {
+                    ForEach(forms.indices, id: \.self) { i in
+                        let f = forms[i]
+                        Button(f["label"].string + (f["on"].bool ? "" : " (off in settings)")) {
+                            lookupName = f["name"].string
+                            lookupValues = [:]
+                            lookupSwitches = []
+                        }
+                        .disabled(!f["on"].bool)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(verbatim: form["label"].string)
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }
+                    .font(.subheadline.weight(.semibold)).foregroundColor(Theme.accentText)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                }
+                .accessibilityIdentifier("pg-chat-lookup-which")
+                Spacer(minLength: 0)
+                Button { withAnimation { lookingUp = false } } label: {
+                    Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundColor(.secondary)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("pg-chat-lookup-close")
+            }
+            if !form["about"].string.isEmpty {
+                Text(verbatim: form["about"].string).font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(fields.indices, id: \.self) { i in lookupField(fields[i]) }
+            HStack {
+                Spacer()
+                Button("Look up") { runLookup(form) }
+                    .accentProminent()
+                    .controlSize(.small)
+                    .disabled(!form["on"].bool || thinking)
+                    .accessibilityIdentifier("pg-chat-lookup-go")
+            }
+        }
+    }
+
+    private func lookupField(_ x: PlayValue) -> some View {
+        let name = x["name"].string, label = x["label"].string, kind = x["kind"].string
+        let typed = Binding(get: { lookupValues[name] ?? "" }, set: { lookupValues[name] = $0 })
+        return Group {
+            if kind == "switch" {
+                Toggle(label, isOn: Binding(get: { lookupSwitches.contains(name) },
+                                            set: { on in if on { lookupSwitches.insert(name) } else { lookupSwitches.remove(name) } }))
+                    .font(.footnote)
+            } else if kind == "choice" {
+                HStack {
+                    Text(verbatim: label).font(.caption).foregroundColor(.secondary)
+                    Spacer()
+                    Picker(label, selection: typed) {
+                        Text("Any").tag("")
+                        ForEach(x["options"].array.map(\.string), id: \.self) { o in Text(verbatim: o.capitalized).tag(o) }
+                    }
+                    .pickerStyle(.menu)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Text(verbatim: label).font(.caption).foregroundColor(.secondary)
+                        .frame(width: 96, alignment: .leading)
+                    TextField(["date": "2027-03-08", "time": name.hasSuffix("end") ? "22:00" : "08:00",
+                               "number": "a number"][kind] ?? "words", text: typed)
+                        .font(.footnote)
+                        .textFieldStyle(.roundedBorder)
+                        .keyboardType(kind == "number" ? .numberPad : kind == "date" || kind == "time" ? .numbersAndPunctuation : .default)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                }
+            }
+        }
+        .accessibilityHint(x["hint"].string)
+        .accessibilityIdentifier("pg-chat-lookup-\(name)")
+    }
+
+    /// The form's look-up, run on the hub; the form closes once it has run.
+    private func runLookup(_ form: PlayValue) {
+        var args: [String: Any] = [:]
+        for x in form["fields"].array {
+            let n = x["name"].string
+            if x["kind"].string == "switch" {
+                if lookupSwitches.contains(n) { args[n] = true }
+            } else if let v = lookupValues[n]?.trimmingCharacters(in: .whitespaces), !v.isEmpty {
+                args[n] = v
+            }
+        }
+        note = ""
+        let before = data["turns"].array.count
+        Task {
+            await query(["do": "lookup", "name": form["name"].string, "args": args])
+            if data["turns"].array.count > before {
+                withAnimation { lookingUp = false }
+                lookupValues = [:]
+                lookupSwitches = []
+            }
+        }
+    }
+
     /// The commands, and what each does; a tap writes it, or sends one that needs no more.
     private var commands: some View {
         let list = VStack(alignment: .leading, spacing: 0) {
             ForEach(offers.indices, id: \.self) { i in
                 let c = offers[i], name = "/" + c["name"].string
-                Button { if c["takes"].string.isEmpty { send(name) ; text = "" } else { text = name + " "; typing = true } } label: {
+                Button {
+                    if c["name"].string == "mcp" { text = ""; typing = false; withAnimation { lookingUp = true } }  // its form; it can still be typed
+                    else if c["takes"].string.isEmpty { send(name) ; text = "" } else { text = name + " "; typing = true }
+                } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(verbatim: name).font(.subheadline.weight(.semibold)).foregroundColor(Theme.accentText)
                             .frame(width: 88, alignment: .leading)
