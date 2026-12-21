@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CallKit
 import Foundation
 import Speech
 
@@ -69,11 +70,16 @@ class VoiceRecorder: NSObject, ObservableObject {
     var transcribe = false
     /// Called on the main actor when a stop word or silence ends the recording.
     var onAutoStop: (() -> Void)?
+    /// Called on the main actor when the mic could not be used: a call holds
+    /// it, another app took it, or iOS refused the session (`MicGate`). The
+    /// recording has already ended (`isRecording` false) when this runs.
+    var onRefused: ((String) -> Void)?
 
     /// Why the recording ended. A spoken stop word is an explicit "go", so the
     /// caller sends immediately instead of showing the Redo / Add more / Send
     /// countdown — saying "execute" and then waiting three seconds is silly.
-    enum StopReason { case manual, stopWord, silence, cancelled }
+    /// `.interrupted`: a call or Siri took the mic mid-take; what was heard so far is kept.
+    enum StopReason { case manual, stopWord, silence, cancelled, interrupted }
     private(set) var stopReason: StopReason = .manual
 
     private let engine = AVAudioEngine()
@@ -88,6 +94,7 @@ class VoiceRecorder: NSObject, ObservableObject {
         set { pcmLock.lock(); pcmStore = newValue; pcmLock.unlock() }
     }
     private var configObserver: NSObjectProtocol?
+    private var interruptionObserver: NSObjectProtocol?
     // Touched from the audio tap thread; the converter is created before the tap starts.
     private nonisolated(unsafe) var converter: AVAudioConverter?
     private nonisolated let targetFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
@@ -128,7 +135,20 @@ class VoiceRecorder: NSObject, ObservableObject {
 
     // MARK: - Start / stop
 
-    func start(resume: Bool = false) {
+    /// Whether a call is in progress right now (phone, FaceTime, any CallKit VoIP app).
+    static func callActive() -> Bool {
+        CXCallObserver().calls.contains { !$0.hasEnded }
+    }
+
+    /// Starts recording. Returns false, and does not start, when the mic can't be
+    /// used right now (`MicGate`). The reason also goes to `onRefused`.
+    @discardableResult
+    func start(resume: Bool = false) -> Bool {
+        if let why = MicGate.refusal(callActive: Self.callActive(),
+                                     inputAvailable: AVAudioSession.sharedInstance().isInputAvailable) {
+            onRefused?(why)
+            return false
+        }
         heardBefore = resume ? liveText : ""
         segmentsDone = ""; lastPartial = ""
         heardFinal = false
@@ -141,13 +161,49 @@ class VoiceRecorder: NSObject, ObservableObject {
         isRecording = true
         let token = UUID()
         startToken = token
+        // iOS refuses the session while a call holds the mic. That refusal used
+        // to be swallowed by `try?` and the engine started anyway, on a dead
+        // input, which closed the app (MicGate). Now a refusal ends the take.
+        let sessionOn = SessionResult()
         AudioSessionQueue.run({ session in
-            try? session.setCategory(.record, mode: .measurement, options: [.duckOthers])
-            try? session.setActive(true, options: .notifyOthersOnDeactivation)
+            do {
+                try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+                sessionOn.ok = true
+            } catch {
+                sessionOn.ok = false
+            }
         }, then: { [weak self] in
             guard let self, self.startToken == token, self.isRecording else { return }
+            guard sessionOn.ok else { self.refuse(Self.callActive() ? MicGate.duringCall : MicGate.busy); return }
             self.startEngine()
         })
+        return true
+    }
+
+    /// Whether the session switched on, written on the session queue and read
+    /// after it on the main actor (`AudioSessionQueue.run` orders the two).
+    private final class SessionResult: @unchecked Sendable { var ok = false }
+
+    /// The mic was taken mid-take (a call, Siri, another app). Stop listening
+    /// and keep what was heard: the caller sends or reviews it, as after silence.
+    private func interrupted() {
+        guard isRecording, !stopping else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        if onAutoStop == nil {
+            _ = stop()          // nobody to hand it to: just let go of the mic
+        } else {
+            autoStop(reason: .interrupted)
+        }
+    }
+
+    /// End the take because the mic can't be used, and say why.
+    private func refuse(_ why: String) {
+        teardown()
+        pcm = Data()
+        stopReason = .cancelled
+        onRefused?(why)
     }
 
     /// The mic, once the session is on.
@@ -181,7 +237,7 @@ class VoiceRecorder: NSObject, ObservableObject {
             }
         }
 
-        tapAndRun()
+        guard tapAndRun() else { return }
 
         // iOS stops the engine when the audio route or format changes under it
         // — AirPods connecting, a call, another app taking the mic — and never
@@ -194,8 +250,22 @@ class VoiceRecorder: NSObject, ObservableObject {
                 Task { @MainActor in
                     guard let self, self.isRecording, !self.stopping else { return }
                     self.restarts += 1
-                    self.tapAndRun()
+                    self.tapAndRun(restart: true)
                 }
+            }
+        }
+
+        // A call (or Siri) arriving mid-take. The configuration-change re-tap
+        // above would otherwise install a tap on the dead input the call left,
+        // which is the same crash by another door. Stop, keeping what was said:
+        // the caller treats it like silence and sends or reviews it.
+        if interruptionObserver == nil {
+            interruptionObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+            ) { [weak self] note in
+                let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+                Task { @MainActor in self?.interrupted() }
             }
         }
 
@@ -212,9 +282,17 @@ class VoiceRecorder: NSObject, ObservableObject {
 
     /// (Re)install the tap at the input's CURRENT format and run the engine —
     /// at the start, and again after iOS reconfigures it mid-recording.
-    private func tapAndRun() {
+    @discardableResult
+    private func tapAndRun(restart: Bool = false) -> Bool {
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
+        // 0 Hz / 0 channels means no usable input (a call, or another app has
+        // it). installTap at that format aborts the app, so end the take instead.
+        // At the start nothing was said yet: refuse. Mid-take, keep the words.
+        guard MicGate.usable(sampleRate: inFormat.sampleRate, channels: inFormat.channelCount) else {
+            if restart { interrupted() } else { refuse(Self.callActive() ? MicGate.duringCall : MicGate.busy) }
+            return false
+        }
         converter = AVAudioConverter(from: inFormat, to: targetFormat)
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in
@@ -228,7 +306,13 @@ class VoiceRecorder: NSObject, ObservableObject {
             }
         }
         engine.prepare()
-        try? engine.start()
+        do {
+            try engine.start()
+        } catch {
+            if restart { interrupted() } else { refuse(Self.callActive() ? MicGate.duringCall : MicGate.busy) }
+            return false
+        }
+        return true
     }
 
     /// One buffer's loudness into the meter: dBFS mapped −55…−10 dB onto 0…1,
@@ -301,6 +385,7 @@ class VoiceRecorder: NSObject, ObservableObject {
         // a cancel drops it at once.
         if !keepHearing { task?.cancel(); task = nil; request = nil; finishHearing() }
         if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
+        if let o = interruptionObserver { NotificationCenter.default.removeObserver(o); interruptionObserver = nil }
         isRecording = false
         level = 0
         AudioSessionQueue.run { try? $0.setActive(false, options: .notifyOthersOnDeactivation) }

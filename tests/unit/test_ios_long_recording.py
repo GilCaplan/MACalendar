@@ -65,5 +65,5 @@ def test_the_swift_keeps_segments_by_the_same_rule():
     assert "o.count >= 3" in rule and "n.count * 2 < o.count" in rule
     assert "!o.prefix(2).elementsEqual(n.prefix(2))" in rule
     # a new take starts with nothing carried over
-    start = SRC.split("func start(resume: Bool = false) {", 1)[1].split("\n    }\n", 1)[0]
+    start = SRC.split("func start(resume: Bool = false) -> Bool {", 1)[1].split("\n    }\n", 1)[0]
     assert 'segmentsDone = ""; lastPartial = ""' in start

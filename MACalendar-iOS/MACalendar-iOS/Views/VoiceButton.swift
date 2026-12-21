@@ -474,6 +474,13 @@ struct VoiceButton: View {
                     recorder.stopWordsEnabled = settings.stopWordsEnabled
                     recorder.silenceStopSeconds = settings.silenceStopEnabled ? settings.silenceStopSeconds : 0
                     recorder.onAutoStop = { [self] in finishRecording() }
+                    // The mic can't be used (a call, another app): say so and
+                    // go back to idle, at every start below as well (MicGate).
+                    recorder.onRefused = { [self] why in
+                        status = .idle
+                        showHint(ReplyHint(code: "mic_unavailable", headline: why,
+                                           body: MicGate.body(for: why)))
+                    }
                     // Stop talking before listening. The synthesizer holds the
                     // audio session in .playback, so a reply still being read
                     // out talks over the recording and the session is in the

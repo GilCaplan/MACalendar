@@ -846,6 +846,8 @@ struct JudeView: View {
                 }
             }
         } else {
+            // A call or another app holding the mic: say so, never crash (MicGate).
+            recorder.onRefused = { why in dictateError = "\(why). \(MicGate.body(for: why))" }
             recorder.start()
         }
     }
