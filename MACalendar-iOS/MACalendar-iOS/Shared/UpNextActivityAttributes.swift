@@ -58,6 +58,14 @@ struct UpNextAttributes: ActivityAttributes {
         /// lock-screen card, not the calendar.
         var items: [AgendaItem]
 
+        /// The next event on a LATER day, its label saying which ("Tomorrow,
+        /// Tue · 09:30 – 10:00"). Shown under "Nothing more today" once
+        /// `items` is empty: the page of the person's own events stays first
+        /// when their day is over, instead of leaving the card to what others
+        /// share (Gil, 2026-12-21). Sent all day, because the card rolls to
+        /// that page by itself (`rolled(at:)`).
+        var comingUp: AgendaItem? = nil
+
         /// `items[_].id` of the event currently running, or nil when nothing
         /// is. Named explicitly rather than "the first item", because a Live
         /// Activity view only redraws when the app pushes new content — it
@@ -164,9 +172,10 @@ extension UpNextAttributes.ContentState {
     // then — when any to-do is open today — one TO-DO page, then back to the
     // top. `offset` is the page number.
 
-    /// How many event windows there are: one per starting row.
+    /// How many event windows there are: one per starting row, and one that
+    /// says the day is over when nothing is left of it.
     var eventPages: Int {
-        items.isEmpty ? 0 : max(items.count - UpNextAttributes.visibleRows, 0) + 1
+        items.isEmpty ? 1 : max(items.count - UpNextAttributes.visibleRows, 0) + 1
     }
 
     var hasTodoPage: Bool { !(todos ?? []).isEmpty }
@@ -249,7 +258,7 @@ extension UpNextAttributes.ContentState {
         Array(items.dropFirst(windowStart).prefix(UpNextAttributes.visibleRows))
     }
 
-    /// "1–2 of 5" on an event page, "To-do" on a to-do page.
+    /// "1–2 of 5" on an event page ("More" when the day is over), "To-do" on a to-do page.
     var positionLabel: String {
         if onSharedPage {
             return sharedPages > 1 ? "Shared \(sharedSubpage + 1)/\(sharedPages)" : "Shared"
@@ -257,6 +266,7 @@ extension UpNextAttributes.ContentState {
         if onTodoPage {
             return todoSubpages > 1 ? "To-do \(todoSubpage + 1)/\(todoSubpages)" : "To-do"
         }
+        if items.isEmpty { return "More" }
         let first = windowStart + 1
         let last = min(windowStart + UpNextAttributes.visibleRows, items.count)
         return "\(first)–\(last) of \(items.count)"

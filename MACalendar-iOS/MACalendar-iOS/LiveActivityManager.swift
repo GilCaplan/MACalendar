@@ -405,7 +405,7 @@ final class LiveActivityManager {
 
         let midnight = Calendar.current.startOfDay(for: now).addingTimeInterval(86_400)
 
-        let slots: [Slot] = events.compactMap { e in
+        let timed: [Slot] = events.compactMap { e in
             // An all-day / timeless row has no clock position to place.
             guard !e.startTime.isEmpty,
                   let start = ReminderScheduler.parseLocal("\(e.date)T\(e.startTime)")
@@ -418,30 +418,33 @@ final class LiveActivityManager {
             if end <= start { end = end.addingTimeInterval(86_400) }
             return Slot(event: e, start: start, end: end)
         }
-        // Today's remaining events only — this card is an agenda for the
-        // day, not a peek at tomorrow.
-        .filter { $0.end > now && $0.start < midnight }
         .sorted { $0.start < $1.start }
+        // Today's remaining events only: the card is an agenda for the day. The
+        // one after them is named only once the day is over (`comingUp`).
+        let slots = timed.filter { $0.end > now && $0.start < midnight }
+        let after = timed.first { $0.start >= midnight && $0.start < midnight.addingTimeInterval(comingUpWithin) }
 
         let running = slots.last { $0.start <= now && now < $0.end }
         let next    = slots.first { $0.start > now && $0.start <= now.addingTimeInterval(horizon) }
         let todoLines = Self.todaysTodos(now: now, todos: todos)
         let generalLines = Self.generalTodos(now: now, todos: todos, excluding: todoLines)
         // With no event running or coming up, the card still has a job when a
-        // to-do is open today (Gil, 2026-09-24): it shows just the to-do page.
+        // to-do is open today (Gil, 2026-09-24): the to-dos, after the page that
+        // says the day's events are over.
         guard running != nil || next != nil || !todoLines.isEmpty else { return nil }
 
-        let items = slots.prefix(maxAgendaItems).map { slot -> UpNextAttributes.ContentState.AgendaItem in
+        func line(_ slot: Slot, day: String = "") -> UpNextAttributes.ContentState.AgendaItem {
             let e = slot.event
             return UpNextAttributes.ContentState.AgendaItem(
                 id: e.id,
                 title: e.title.isEmpty ? "Untitled event" : e.title,
                 start: slot.start,
                 end: slot.end,
-                timeLabel: e.displayTime,
+                timeLabel: day + Self.timeLabel(e),
                 location: e.location,
                 colorHex: e.color.isEmpty ? accentHex : e.color)
         }
+        let items = slots.prefix(maxAgendaItems).map { line($0) }
 
         // What others share today, still to come or running, on its own page
         // (Gil, 2026-12-20). An all-day row says so; whose it is travels along.
@@ -461,13 +464,14 @@ final class LiveActivityManager {
                 UpNextAttributes.ContentState.SharedLine(
                     id: e.id,
                     title: e.title.isEmpty ? "Untitled event" : e.title,
-                    timeLabel: e.startTime.isEmpty ? "All day" : e.displayTime,
+                    timeLabel: Self.timeLabel(e),
                     owner: e.ownerName ?? "",
                     colorHex: (e.ownerColor ?? "").isEmpty ? (e.isLinked && !e.color.isEmpty ? e.color : accentHex) : (e.ownerColor ?? accentHex))
             }
 
         return UpNextAttributes.ContentState(
             items: Array(items),
+            comingUp: after.map { line($0, day: Self.dayLabel($0.start, midnight: midnight) + " · ") },
             currentId: running?.event.id,
             staleDate: running?.end ?? next?.start ?? (todoLines.isEmpty ? now : midnight),
             todos: todoLines.isEmpty ? nil : Array(todoLines.prefix(UpNextAttributes.sentTodos)),
@@ -477,6 +481,24 @@ final class LiveActivityManager {
             shared: sharedLines.isEmpty ? nil : Array(sharedLines.prefix(UpNextAttributes.sentShared)),
             sharedCount: sharedLines.isEmpty ? nil : sharedLines.count
         )
+    }
+
+    /// How far ahead the card looks for the event it names once today's are over.
+    static let comingUpWithin: TimeInterval = 7 * 86_400
+
+    /// "All day", or its hours: an imported all-day event is stored as 00:00–23:59.
+    static func timeLabel(_ e: CalendarEvent) -> String {
+        e.startTime.isEmpty || FeedChips.isAllDay(e) ? "All day" : e.displayTime
+    }
+
+    /// "Tomorrow, Tue" or "Thu 24 Dec". Tomorrow names its weekday too: a card
+    /// nobody updated is still on the lock screen after midnight.
+    static func dayLabel(_ day: Date, midnight: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        let tomorrow = day < midnight.addingTimeInterval(86_400)
+        f.dateFormat = tomorrow ? "EEE" : "EEE d MMM"
+        return (tomorrow ? "Tomorrow, " : "") + f.string(from: day)
     }
 
     /// The General list's open to-dos that are not already on Today's page:
@@ -530,7 +552,7 @@ final class LiveActivityManager {
     @available(iOS 16.1, *)
     static func sameCard(_ a: UpNextAttributes.ContentState,
                          _ b: UpNextAttributes.ContentState) -> Bool {
-        a.currentId == b.currentId && a.items == b.items && a.staleDate == b.staleDate
+        a.currentId == b.currentId && a.items == b.items && a.comingUp == b.comingUp && a.staleDate == b.staleDate
             && a.todos == b.todos && a.todoCount == b.todoCount
             && a.general == b.general && a.generalCount == b.generalCount
             && a.shared == b.shared && a.sharedCount == b.sharedCount

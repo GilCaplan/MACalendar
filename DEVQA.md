@@ -1068,6 +1068,12 @@ before you rule:
   refresh is asked for at each boundary; exact updates with the phone locked
   would need an APNs push, which is put to him rather than assumed.
 
+  **2026-12-21, inside the locked shape (Gil asked).** *"we should still have my
+  normal calendar objects showing in the notifications."* His last event had
+  ended, so only the Shared page was left and his own calendar looked removed.
+  His own page is now always first: when the day is over it says "Nothing more
+  today" and names the next event within a week. Shared stays separate, after it.
+
 - **2026-09-17 — Q22: a RANGE date is asked about, never guessed** (Gil). What
   should `"book yoga class next week"` mean, when the recogniser hands back a
   span (21–28 Sep) and not a day? Options put to him were: take the soonest day,

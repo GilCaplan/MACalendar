@@ -2552,7 +2552,10 @@ lighter version of the same — no countdown number, current always outranking
 next. **This shape is LOCKED** (Gil, 2026-09-18; DEVQA Q23): the agenda was
 chosen over a countdown with both built and rendered side by side, so it is
 not up for redesign and a ticking number must not come back unless he asks
-for one. Bug fixes inside it are ordinary work. **Clearing it keeps it cleared** (Gil, 2026-09-17: *"if i clear it, it
+for one. Bug fixes inside it are ordinary work. **Your own calendar is always the
+first page** (Gil, 2026-12-21): once today's events are over it says "Nothing more
+today" and names the next one within a week; what others share stays on its own
+page after it. **Clearing it keeps it cleared** (Gil, 2026-09-17: *"if i clear it, it
 shouldn't reappear"*): dismissing a Live Activity records nothing, so the next
 sync used to start a fresh card within seconds of the swipe. A dismissal now
 writes `agendaCardSuppressedUntil` and the card returns at **06:00** the next
