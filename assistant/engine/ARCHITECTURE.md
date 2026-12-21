@@ -279,6 +279,34 @@ ordinal (`the 20th of November`, `segmentation/ARCHITECTURE.md` §8.2) — has
 since been fixed in FastSeg's `_TIME_PATTERNS` (the "MONTH + ORDINAL in the
 'of' order" entry).
 
+## Open findings, and what to protect
+
+From the engine audit of 2026-09-07 (`DOCUMENTATION/ENGINE_AUDIT.md`, now
+kept at the tag `engine-lab-2026-12`, see `retired/README.md`). Re-checked against the code on 2026-12-22; the rest of its
+findings are closed or describe code that is gone.
+
+| | Still open | Where |
+|---|---|---|
+| P2 | three readers decide "is this a question?" and can disagree | `llmjudge/gatekeeper.py` `_INTERROGATIVE_RE`; `decompose_validate/object_rules.py` `_QUESTION_START`, `_QUERY_OPENER` |
+| P5 | cadence: decompose_validate now uses `assistant.intent.recurrence`, but still keeps its own `_UNSUPPORTED_CADENCE` table | `decompose_validate/text_helpers.py` |
+| P10 | several places decide event or to-do | `segmentation/fastseg/fastseg.py` `_lexicon_kind`, `tag`; `decompose_validate/kind_router.py` |
+
+All three are one shape: one question answered in several places, free to
+disagree. Engine work is paused, so they wait; fixing one is a design change
+(CLAUDE.md, "implementation fixes yes, design changes no").
+
+What the audit said to protect, and where each lives now:
+
+- the frozen stage contracts, enforced by `tests/unit/test_engine_contracts.py`
+- the honest-failure ladder: nothing is invented (`llmjudge/rescue.py`
+  `task_fallback` / `event_fallback`, `llmjudge/llm_fallback.py`
+  `_guard_inventions` / `_grounded_title`)
+- a blocked item is reported, never dropped (`it.blocked` in `__init__.py`)
+- a rule keeps the real command that bought it in its docstring
+- shared readers live in `assistant/intent/` (`lead_time.py`, `recurrence.py`)
+- `Stage` looks its function up at every call (`component.py`): binding it
+  early silently ignores a patched stage
+
 ## Where to read next
 
 | | |

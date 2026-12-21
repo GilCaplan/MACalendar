@@ -1,7 +1,8 @@
 """Coordination-type check — is this "and" joining two THINGS or two ASKS?
 
 The multi-intent literature's core finding (F5 / research sweep, see
-DOCUMENTATION/experiments/FASTRULE_RESEARCH.md idea 1): splitting on the
+DOCUMENTATION/experiments/FASTRULE_RESEARCH.md idea 1, kept at the tag
+engine-lab-2026-12): splitting on the
 position of conjunctions alone cannot tell "meeting with Tal and Sam"
 (NP-coordination — one event, two guests) from "book the gym and remind me
 to buy milk" (clause-coordination — two asks). The dependency parse can:

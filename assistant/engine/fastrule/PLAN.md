@@ -378,6 +378,8 @@ files" could reasonably be read as including them:
   records of runs that actually happened. Rewriting them to match the new design
   would destroy the audit trail and break the rule that *a measured number must
   cite a run that still exists*. They are history; they stay as written.
+  (`ENGINE_AUDIT.md` left main on 2026-12-22 and is kept, unchanged, at the tag
+  `engine-lab-2026-12`.)
 - **`retired/fastrule-v1/README.md`, `retired/deepsystem/OBJECT_BRAIN_DESIGN.md`** —
   the retiring convention exists so a superseded design stays readable as itself.
 - **`DOCUMENTATION/artifacts/explorer.html`** — Gil, this session: *"ignore
