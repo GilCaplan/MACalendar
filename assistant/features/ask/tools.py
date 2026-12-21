@@ -119,6 +119,15 @@ def _event_rows(db, start, end, query: str) -> list[dict]:
     return rows
 
 
+def _nights(db, start, end) -> list[dict]:
+    """What runs on into these days from the evening before: an entry is filed
+    under the day it starts, so the morning after a night shift looked free."""
+    one = _dt.timedelta(days=1)
+    return [{**r, "date": (_dt.date.fromisoformat(r["date"]) + one).isoformat(), "start": "00:00", "since_before": True,
+             "title": r["title"] + ", from the night before"}
+            for r in _event_rows(db, start - one, end - one, "") if "00:00" < r["end"] < r["start"]]
+
+
 def events(db, args: dict, today) -> dict:
     query = _text(args.get("query"), "query").lower()
     year = (today, today + _dt.timedelta(days=365))
@@ -146,7 +155,7 @@ def free_time(db, args: dict, today) -> dict:
             out.update(note="none in those hours, but these are free on the same days", other_hours=whole)
     start, end = _span(args, today)
     lo, hi = str(args.get("day_start") or DAY[0]), str(args.get("day_end") or DAY[1])
-    rows = _event_rows(db, start, end, "")
+    rows = _nights(db, start, end) + _event_rows(db, start, end, "")
     out["other_times"] = {d: _outside([r for r in rows if r["date"] == d], lo, hi)
                           for d in ((start + _dt.timedelta(days=i)).isoformat() for i in range(min(7, (end - start).days + 1)))}
     return out
@@ -166,7 +175,8 @@ def _outside(rows: list[dict], lo: str = DAY[0], hi: str = DAY[1]) -> str:
     """What is on before and after the hours free time is given in. Said in
     words, because an hour missing from the free list read as a busy one."""
     timed = [r for r in rows if not all_day(r)]
-    early = [f"{r['start']}-{r['end']} {r['title']}" for r in timed if r["start"] < lo]
+    early = [f"{r['start']}-{r['end']} {r['title']}" + (f" (free again from {r['end']})" if r.get("since_before") else "")
+             for r in timed if r["start"] < lo]
     late = [f"{r['start']}-{r['end']} {r['title']}" for r in timed if r["end"] > hi or r["end"] < r["start"]]
     return (f"Before {lo}: {'; '.join(early) or 'free, nothing booked'}. "
             f"After {hi}: {'; '.join(late) or 'free, nothing booked'}")
@@ -187,7 +197,10 @@ def _gaps(db, args: dict, today) -> dict:
     busy: dict[str, list[tuple[str, str]]] = {}
     for e in db.get_events_between(start, end):
         if not all_day(e):
-            busy.setdefault(e["date"], []).append((e["start_time"], e["end_time"]))
+            # one that ends after midnight fills the rest of its own day
+            busy.setdefault(e["date"], []).append((e["start_time"], e["end_time"] if e["end_time"] > e["start_time"] else "24:00"))
+    for e in _nights(db, start, end):
+        busy.setdefault(e["date"], []).append((e["start"], e["end"]))
     rows, day = [], start
 
     def mins(t: str) -> int:
@@ -454,7 +467,8 @@ def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[
     for i in range(n):
         day = start + _dt.timedelta(days=i)
         iso, off = day.isoformat(), (day - today).days
-        todays = [r for r in rows if r["date"] == iso]
+        all_todays = [r for r in rows if r["date"] == iso]
+        todays = [r for r in all_todays if not r.get("since_before")]
         on_it = "; ".join(f"all day {r['title']}" if all_day(r) else f"{r['start']}-{r['end']} {r['title']}"
                           + (" (already over)" if _over(r) else "") for r in todays[:12]) or "nothing"
         if len(todays) > 12:
@@ -467,7 +481,7 @@ def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[
         if hours:
             on_it += f" ({_long(hours)} booked)"
         near = f" ({_NEAR[off]})" if 0 <= off < len(_NEAR) else ""
-        out.append(f"- {day:%A} {iso}{near}: {on_it}. Free from {DAY[0]} to {DAY[1]}: {free}. {_outside(todays)}")
+        out.append(f"- {day:%A} {iso}{near}: {on_it}. Free from {DAY[0]} to {DAY[1]}: {free}. {_outside(all_todays)}")
     return out
 
 
@@ -483,7 +497,7 @@ def asked_days(db, tabs: dict, question: str, today, seen: list) -> str:
     seen.append(f"The days you asked about, {days_said(*span)}: {len(rows)} event{'s' if len(rows) != 1 else ''}")
     lines = [f"The question is about {span[0]:%A} {span[0]}" + (f" to {span[1]:%A} {span[1]}" if n > 1 else "") + ". All there is then:"]
     if n <= 7:
-        lines += day_lines(rows, _gaps(db, {"from": str(span[0]), "to": str(span[1])}, today)["rows"], span[0], n, today)
+        lines += day_lines(rows + _nights(db, *span), _gaps(db, {"from": str(span[0]), "to": str(span[1])}, today)["rows"], span[0], n, today)
     else:
         lines += [f"- {r['day']} {r['date']}: " + ("all day" if all_day(r) else f"{r['start']}-{r['end']}") + f" {r['title']}"
                   for r in rows[:MAX_ROWS]] or ["- nothing"]
@@ -534,7 +548,7 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
         gaps = _gaps(db, {"from": today.isoformat(), "to": end.isoformat()}, today)["rows"]
         seen.append(f"Calendar: {len(rows)} events in the next {GLANCE_DAYS} days")
         lines.append("Calendar, the coming days (all there is):")
-        lines += day_lines(rows, gaps, today, GLANCE_DAYS, today)
+        lines += day_lines(rows + _nights(db, today, end), gaps, today, GLANCE_DAYS, today)
         added = _added(rows)
         if added:
             lines.append("Added up over those days: " + _sums(added))

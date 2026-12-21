@@ -52,9 +52,12 @@ class Store:
         with self._conn() as c:
             c.executescript(_SCHEMA)
             have = {r["name"] for r in c.execute("PRAGMA table_info(turns)")}
-            for name, empty in (("picked", "null"), ("trace", "[]"), ("cards", "null")):     # a file made before them
-                if name not in have:
-                    c.execute(f"ALTER TABLE turns ADD COLUMN {name} TEXT NOT NULL DEFAULT '{empty}'")
+            if "picked" not in have:                 # a file made before these
+                c.execute("ALTER TABLE turns ADD COLUMN picked TEXT NOT NULL DEFAULT 'null'")
+            if "trace" not in have:
+                c.execute("ALTER TABLE turns ADD COLUMN trace TEXT NOT NULL DEFAULT '[]'")
+            if "cards" not in have:
+                c.execute("ALTER TABLE turns ADD COLUMN cards TEXT NOT NULL DEFAULT 'null'")
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=10)
@@ -93,9 +96,10 @@ class Store:
         """A new conversation with every turn of this one before turn `before`.
         The old one stays whole."""
         new = self.new_chat(title)
-        cols = "role, text, steps, proposals, status, progress, touched, folded, created_at, picked, trace, cards"
         with _lock, self._conn() as c:
-            n = c.execute(f"INSERT INTO turns (chat_id, {cols}) SELECT ?, {cols} FROM turns "
+            n = c.execute("INSERT INTO turns (chat_id, role, text, steps, proposals, status, progress, touched, folded, "
+                          "created_at, picked, trace, cards) SELECT ?, role, text, steps, proposals, status, progress, "
+                          "touched, folded, created_at, picked, trace, cards FROM turns "
                           "WHERE chat_id = ? AND id < ? AND status NOT IN ('thinking', 'waiting') ORDER BY id",
                           (new, cid, before)).rowcount
             # its notes stand for turns it has, or it gets the turns themselves

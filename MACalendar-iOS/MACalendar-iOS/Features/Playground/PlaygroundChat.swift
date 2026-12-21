@@ -356,8 +356,7 @@ struct PlayChat: View {
                 ForEach(t["proposals"].array.indices, id: \.self) { i in
                     let command = t["proposals"].array[i].string
                     Button { confirm(command) } label: { Text(verbatim: "Do it: \(command.prefix(80))") }
-                        .buttonStyle(.borderedProminent)
-                        .foregroundColor(Theme.onAccent)
+                        .accentProminent()
                         .disabled(confirmed.contains(command))
                         .accessibilityIdentifier("pg-chat-confirm")
                 }
