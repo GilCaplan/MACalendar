@@ -526,6 +526,12 @@ class Chat(BlockView):
         self.before = menu.addMenu("Conversations")
         menu.addSeparator()
         self.of_chat = [menu.addAction("Rename…", self.rename), menu.addAction("Copy the conversation", self.copy_all)]
+        self.shorten = menu.addAction("Shorten for the model", lambda: self.send("/compact"))
+        self.shorten.setToolTip("Older messages become short notes the model keeps. You still see all of them.")
+        forget = menu.addAction("Make the model forget it", lambda: self.send("/clear"))
+        forget.setToolTip("It starts fresh from here. Your messages stay on screen.")
+        menu.setToolTipsVisible(True)
+        self.of_chat += [self.shorten, forget]
         sure = menu.addMenu("Delete the conversation")
         sure.addAction("Yes, delete it", self.delete)
         self.of_chat.append(sure.menuAction())
@@ -811,6 +817,8 @@ class Chat(BlockView):
         self.send_button.setAccessibleName("Stop" if thinking else "Send")
         for a in self.of_chat:
             a.setEnabled(bool(turns) and not thinking)
+        full = int(d.get("full") or 0)
+        self.shorten.setText("Shorten for the model" + (f" ({full}% full)" if full else ""))
         if self.editing is None:
             self.note.setText("" if thinking or d.get("using") else "The model is away.")
         if thinking and not self.timer.isActive():
@@ -821,9 +829,12 @@ class Chat(BlockView):
     def _conversation(self, col) -> None:
         d, turns = self.data, self.data.get("turns") or []
         if d.get("summary"):
-            folded = self._small("Earlier turns are folded into notes, to keep the model fast:\n" + str(d["summary"]))
-            folded.setObjectName("pg_chat_summary")
-            col.addWidget(folded)
+            col.addWidget(self._fold("kept", self.shown_how, "pg_chat_how", "What it remembers from earlier",
+                                     "What it remembers from earlier"), 0, Qt.AlignmentFlag.AlignLeft)
+            if "kept" in self.shown_how:
+                kept = self._small(str(d["summary"]))
+                kept.setObjectName("pg_chat_summary")
+                col.addWidget(kept)
         for t in turns:
             row = QHBoxLayout()                      # not an alignment: that would cut a bubble of two lines to one
             if t.get("role") == "user":

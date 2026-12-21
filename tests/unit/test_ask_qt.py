@@ -379,3 +379,28 @@ def test_a_magic_word_plays_here_as_anywhere_and_is_asked_only_with_more_to_it(m
     QTest.keyClicks(w.box, "when is the dog walk?")
     QTest.keyClick(w.box, Qt.Key.Key_Return)
     assert asked[-1][1]["text"] == "when is the dog walk?" and heard[-1] == ("when is the dog walk?", False)
+
+
+def test_the_menu_shortens_and_forgets_and_says_how_full(made):
+    w, asked, answers = made
+    spoken = {**_data([{"id": 1, "role": "user", "text": "hi"}, {"id": 2, "role": "assistant", "text": "Hello.", "status": "done", "trace": []}]), "full": 41}
+    w.data = spoken
+    w.draw()
+    names = {a.text(): a for a in w.more.menu().actions()}
+    names["Shorten for the model (41% full)"].trigger()
+    assert (asked[-1][1]["do"], asked[-1][1]["text"]) == ("send", "/compact")
+    w.data = spoken
+    w.draw()
+    {a.text(): a for a in w.more.menu().actions()}["Make the model forget it"].trigger()
+    assert asked[-1][1]["text"] == "/clear"
+
+
+def test_what_it_remembers_is_folded_until_it_is_pressed(made):
+    w, asked, answers = made
+    w.data = {**_data([{"id": 1, "role": "user", "text": "hi"}, {"id": 2, "role": "assistant", "text": "Hello.", "status": "done", "trace": []}]),
+              "summary": "- Likes tea (came up 2 times)\nA chat about tea."}
+    w.draw()
+    assert _said(w, "pg_chat_summary") == []
+    QTest.mouseClick(next(b for b in w.scroll.widget().findChildren(QAbstractButton, "pg_chat_how") if "remembers" in b.text()), Qt.MouseButton.LeftButton)
+    QTest.qWait(20)
+    assert "Likes tea (came up 2 times)" in _said(w, "pg_chat_summary")[0]

@@ -6,7 +6,7 @@
               status (done|thinking|waiting|error|removed; waiting = no graphics
               card has room yet) · progress (JSON: what it is doing, in order) ·
               touched (when its writer last said it was alive) ·
-              folded (1 = in the summary now) · picked (JSON: the data a
+              folded (1 = in the summary now, 2 = cleared) · picked (JSON: the data a
               question was asked with, when the person picked it) ·
               trace (JSON: the steps with their times, `progress.py`; `progress`
               is only their words) · cards (JSON: the list under the answer)
@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS turns (
     folded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
     picked TEXT NOT NULL DEFAULT 'null', trace TEXT NOT NULL DEFAULT '[]',
     cards TEXT NOT NULL DEFAULT 'null', aside TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS facts (
+    chat_id TEXT NOT NULL, text TEXT NOT NULL, times INTEGER NOT NULL DEFAULT 1, last INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -90,6 +92,7 @@ class Store:
     def delete_chat(self, cid: str) -> None:
         with _lock, self._conn() as c:
             c.execute("DELETE FROM turns WHERE chat_id = ?", (cid,))
+            c.execute("DELETE FROM facts WHERE chat_id = ?", (cid,))
             c.execute("DELETE FROM chats WHERE id = ?", (cid,))
 
     def rename(self, cid: str, title: str) -> None:
@@ -109,9 +112,10 @@ class Store:
                           (new, cid, before)).rowcount
             c.execute("UPDATE chats SET came_from = ? WHERE id = ?", (cid, new))
             # its notes stand for turns it has, or it gets the turns themselves
-            whole = c.execute("SELECT 1 FROM turns WHERE chat_id = ? AND folded = 1 AND id >= ?", (cid, before)).fetchone()
+            whole = c.execute("SELECT 1 FROM turns WHERE chat_id = ? AND folded > 0 AND id >= ?", (cid, before)).fetchone()
             if n and not whole:
                 c.execute("UPDATE chats SET summary = (SELECT summary FROM chats WHERE id = ?) WHERE id = ?", (cid, new))
+                c.execute("INSERT INTO facts (chat_id, text, times, last) SELECT ?, text, times, last FROM facts WHERE chat_id = ?", (new, cid))
             else:
                 c.execute("UPDATE turns SET folded = 0 WHERE chat_id = ?", (new,))
         return new
@@ -120,12 +124,38 @@ class Store:
         with _lock, self._conn() as c:
             c.execute("DELETE FROM turns WHERE id = ?", (tid,))
 
-    def set_summary(self, cid: str, summary: str, folded_up_to: int) -> None:
-        """Earlier turns folded into `summary`: they stay readable in the
-        chat, but only the summary goes to the model from now on."""
+    def forget(self, cid: str) -> None:
+        """Nothing said so far goes to the model again; it stays on screen."""
         with _lock, self._conn() as c:
+            c.execute("UPDATE chats SET summary = '' WHERE id = ?", (cid,))
+            c.execute("UPDATE turns SET folded = 2 WHERE chat_id = ?", (cid,))
+            c.execute("DELETE FROM facts WHERE chat_id = ?", (cid,))
+
+    def facts(self, cid: str) -> list[dict]:
+        """What was said that must not get lost (facts.py): text, how many
+        times it came up, and the turn it last did."""
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT rowid AS id, text, times, last FROM facts WHERE chat_id = ? ORDER BY rowid", (cid,))]
+
+    def used(self, ids: list[int]) -> None:
+        """These facts were wanted for a question: they came up once more."""
+        with _lock, self._conn() as c:
+            c.executemany("UPDATE facts SET times = times + 1 WHERE rowid = ?", [(i,) for i in ids])
+
+    def set_summary(self, cid: str, summary: str, folded_up_to: int, facts: list[dict] | None = None) -> bool:
+        """Earlier turns folded into `summary`: they stay readable in the
+        chat, but only the summary, and `facts`, go to the model from now on. False, and
+        nothing kept, when they were cleared while the notes were written."""
+        with _lock, self._conn() as c:
+            if not c.execute("SELECT 1 FROM turns WHERE chat_id = ? AND id = ? AND folded = 0", (cid, folded_up_to)).fetchone():
+                return False
             c.execute("UPDATE chats SET summary = ? WHERE id = ?", (summary, cid))
-            c.execute("UPDATE turns SET folded = 1 WHERE chat_id = ? AND id <= ?", (cid, folded_up_to))
+            if facts is not None:
+                c.execute("DELETE FROM facts WHERE chat_id = ?", (cid,))
+                c.executemany("INSERT INTO facts (chat_id, text, times, last) VALUES (?,?,?,?)",
+                              [(cid, f["text"], f["times"], f["last"]) for f in facts])
+            c.execute("UPDATE turns SET folded = 1 WHERE chat_id = ? AND id <= ? AND folded = 0", (cid, folded_up_to))
+        return True
 
     # ---------------------------------------------------------------- turns
     def add_turn(self, cid: str, role: str, text: str, status: str = "done", picked: dict | None = None, aside: str = "") -> int:
@@ -158,7 +188,7 @@ class Store:
         """The questions waiting for a graphics card, in every chat, oldest first."""
         with self._conn() as c:
             rows = c.execute(
-                "SELECT t.id, t.chat_id, t.progress, t.touched, t.created_at, (SELECT q.text FROM turns q WHERE "
+                "SELECT t.id, t.chat_id, t.progress, t.touched, t.created_at, t.aside = 'shown' AS notes, (SELECT q.text FROM turns q WHERE "
                 "q.chat_id = t.chat_id AND q.role = 'user' AND q.id < t.id ORDER BY q.id DESC LIMIT 1) AS question "
                 "FROM turns t WHERE t.status = 'waiting' ORDER BY t.id").fetchall()
         return [{**dict(r), "progress": json.loads(r["progress"] or "[]")} for r in rows]

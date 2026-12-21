@@ -288,12 +288,21 @@ struct PlayChat: View {
             Button { UIPasteboard.general.string = whole; note = "Copied." } label: {
                 Label("Copy the conversation", systemImage: "doc.on.doc")
             }.disabled(!some)
+            Button { send("/compact") } label: {
+                Label("Shorten for the model" + (full > 0 ? " (\(full)% full)" : ""), systemImage: "arrow.down.right.and.arrow.up.left")
+            }.disabled(!some)
+                .accessibilityIdentifier("pg-chat-compact")
+            Button { send("/clear") } label: { Label("Make the model forget it", systemImage: "eraser") }.disabled(!some)
+                .accessibilityIdentifier("pg-chat-clear")
             Button(role: .destructive) { deleting = true } label: { Label("Delete", systemImage: "trash") }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-delete")
         } label: { Image(systemName: "ellipsis.circle") }
             .accessibilityLabel("This conversation, and MAChatbot's settings")
             .accessibilityIdentifier("pg-chat-more")
     }
+
+    /// How much of what the model can hold this conversation takes, in percent.
+    private var full: Int { Int(data["full"].string) ?? 0 }
 
     private var whole: String {
         data["turns"].array.filter { !$0["text"].string.isEmpty }
@@ -340,8 +349,11 @@ struct PlayChat: View {
         let turns = data["turns"].array
         VStack(alignment: .leading, spacing: 18) {
             if !data["summary"].string.isEmpty {
-                Text(verbatim: "Earlier turns are folded into notes, to keep the model fast:\n" + data["summary"].string)
-                    .font(.caption).foregroundColor(.secondary)
+                DisclosureGroup("What it remembers from earlier") {
+                    Text(verbatim: data["summary"].string)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                }
+                .font(.caption).foregroundColor(.secondary).tint(.secondary)
             }
             if turns.isEmpty { hello }
             ForEach(turns.indices, id: \.self) { i in

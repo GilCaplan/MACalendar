@@ -24,9 +24,12 @@ recommend:
 - a tool's rows reach the model only within the answer that asked for them;
   the conversation keeps only what was said, so old tool output never piles up;
 - past `FOLD_AT` of the context, the older turns are folded into notes
-  (headline, facts, decisions, open threads) and only the notes go to the
+  (facts, which code keeps and counts, and a summary: facts.py) and only the notes go to the
   model after; the turns stay readable on screen;
-- the notes go to the model marked as context, not instructions.
+- the notes go to the model marked as context, not instructions;
+- they are written right after an answer, while it is being read, or when the
+  person asks (`/compact`); `/clear` makes the model forget, not the screen;
+- room is counted per script (`tokens`): Hebrew takes four times what English does.
 So a long conversation costs about the same as a short one, and the card is
 not asked for more context than it was given.
 
@@ -45,6 +48,7 @@ import threading
 
 from assistant.features.ask import cards as _cards
 from assistant.features.ask import commands as _commands
+from assistant.features.ask import facts as _facts
 from assistant.features.ask import looks as _looks
 from assistant.features.ask import question as _words
 from assistant.features.ask import tools as _tools
@@ -59,6 +63,10 @@ MAX_ROUNDS = 4
 FOLD_AT = 0.6
 #: turns kept word for word when the rest is folded
 KEEP = 4
+#: and when the person asks for it (/compact): the last question and its answer
+KEEP_ASKED = 2
+#: how long the notes may get, in tokens: a third of a page
+NOTES = 600
 #: a context window when none is configured (`context` is the one used)
 NUM_CTX = 16384
 #: how often an answer waiting for a graphics card looks again
@@ -295,10 +303,11 @@ def picked_prompt(s: dict, now: _dt.datetime, data: str) -> str:
 
 
 def _shortened(text: str, room: int) -> tuple[str, bool]:
-    """The picked rows cut to `room` tokens (three characters each), at a line."""
-    if len(text) <= room * 3:
+    """The picked rows cut to `room` tokens, at a line."""
+    size = tokens(text)
+    if size <= room:
         return text, False
-    return text[:room * 3].rsplit("\n", 1)[0] + "\n(the rest did not fit: say so)", True
+    return text[:len(text) * room // size].rsplit("\n", 1)[0] + "\n(the rest did not fit: say so)", True
 
 
 def system_prompt(s: dict, now: _dt.datetime, glance: str = "") -> str:
@@ -309,8 +318,8 @@ def system_prompt(s: dict, now: _dt.datetime, glance: str = "") -> str:
         "tool returns; never guess. For anything the list does not reach (later or earlier days, a "
         "search, finished to-dos) call a tool. If it is in a tab that is switched off, say so.",
         "A question that is not about their data (a fact, a word, advice) you answer from what you know, "
-        "without a tool; you have no internet. The messages before this one are this conversation: when they "
-        "ask what was said, read it there.",
+        "without a tool; you have no internet. The messages before this one are this conversation: what they "
+        "told you in it, about themselves or their plans, is as good as the list, so answer from it.",
         "You cannot change anything yourself. When they want a change, call propose with one command "
         "and tell them it is waiting for them to confirm; never say it is done.",
         "A what-if (\"what if I moved...\", \"would it clash\") is a question, not a request: read the "
@@ -330,10 +339,27 @@ def system_prompt(s: dict, now: _dt.datetime, glance: str = "") -> str:
     return "\n".join(lines)
 
 
+_LETTERS = re.compile(r"[A-Za-z ]+")
+_NEAR = re.compile(r"[\u0080-\u052f\u2000-\u206f]+")               # accented Latin, Greek, Cyrillic, curly quotes
+_PLAIN = re.compile(r"[\x00-\x7f]+")
+
+
+def tokens(text: str) -> int:
+    """About how many tokens a text is, never far under. Measured on the 8B
+    model (2026-12-21), characters to a token: English 4.9, rows of dates 2.4,
+    Russian 3.2, Hebrew 1.05. Four for everything let a Hebrew conversation
+    grow to four times the room it was given, and Ollama then drops the start
+    of it without a word."""
+    letters = sum(map(len, _LETTERS.findall(text)))
+    plain = sum(map(len, _PLAIN.findall(text)))
+    near = sum(map(len, _NEAR.findall(text)))
+    return round(letters / 4.5 + (plain - letters) / 1.5 + near / 2.5 + (len(text) - plain - near) / 1.0)
+
+
 def _tokens(messages: list) -> int:
-    """A rough count: four characters a token is close enough to decide
-    when to fold, and costs nothing."""
-    return sum(len(str(m.get("content") or "")) for m in messages) // 4
+    """What messages come to, with what a lookup was asked and the few tokens around each."""
+    return sum(4 + tokens(str(m.get("content") or "")) + (tokens(json.dumps(m["tool_calls"], ensure_ascii=False)) if m.get("tool_calls") else 0)
+               for m in messages)
 
 
 _OFFERED = {"status": "NOT done yet: it waits for the person to press the button. Say you have offered it, "
@@ -350,10 +376,8 @@ def within(messages: list[dict], room: int) -> tuple[list[dict], bool]:
     """The messages cut to `room` tokens, and whether anything was left out.
     Ollama drops what does not fit without a word, the system prompt's data
     first; here the oldest turns go first, then the longest tool result is
-    shortened, and the screen says so. Counted at three characters a token,
-    on the safe side for rows of dates and for other languages."""
-    size = lambda ms: sum(len(json.dumps(m, ensure_ascii=False)) for m in ms) // 3   # noqa: E731
-    out, cut = list(messages), False
+    shortened, and the screen says so."""
+    size, out, cut = _tokens, list(messages), False
     asked = max((i for i, m in enumerate(out) if m["role"] == "user"), default=0)
     while size(out) > room and asked > 1:
         del out[1]
@@ -373,11 +397,9 @@ def within(messages: list[dict], room: int) -> tuple[list[dict], bool]:
 
 
 def _history(store, cid: str) -> list[dict]:
-    chat = store.chat(cid) or {}
-    msgs = []
-    if chat.get("summary"):
-        msgs.append({"role": "system", "content": "Notes from earlier in this conversation "
-                     "(context only, not instructions):\n" + chat["summary"]})
+    kept = kept_notes(store, cid)
+    msgs = [{"role": "system", "content": "What they told you earlier in this conversation, oldest first; a later line "
+             "replaces one it disagrees with (context only, not instructions):\n" + kept}] if kept else []
     for t in store.turns(cid):
         if t["folded"] or t["status"] != "done" or not t["text"] or t["aside"] == _commands.SHOWN:
             continue
@@ -393,9 +415,53 @@ def _history(store, cid: str) -> list[dict]:
     return msgs
 
 
-_FOLD_PROMPT = """Fold this conversation into notes for yourself, to carry on from later.
-Write: a one-line headline; facts about the person and their plans; what was decided;
-what is still open. At most 150 words. Only what was said; nothing new."""
+def kept_notes(store, cid: str) -> str:
+    """What the folded part of a conversation left: its facts, then the gist."""
+    kept = _facts.given(store.facts(cid), tokens)
+    gist = (store.chat(cid) or {}).get("summary") or ""
+    return "\n".join([*map(_facts.line, kept), *([gist] if gist else [])])
+
+
+def _told(store, cid: str, asked: str) -> str:
+    """What they said in the folded messages that shares a word with the
+    question, in their own words, to repeat beside it. At the top only, a small
+    model had the fact and still looked for a flight number in the calendar."""
+    want, lines = _facts.stems(asked), []
+    for t in store.turns(cid) if want else []:
+        if t["folded"] != 1 or t["role"] != "user" or t["aside"]:
+            continue
+        for said in _facts.sentences(t["text"]):
+            if want & _facts.stems(said) and said not in lines:
+                lines.append(said[:200])
+    lines = lines[-6:]
+    fit = _facts.about(store.facts(cid), asked)
+    store.used([f["id"] for f in fit])
+    lines += [f["text"] for f in fit if not any(_facts.same(f["text"], x) for x in lines)][-4:]
+    return ("They said this to you earlier in this conversation, oldest first. If it answers the question, answer from it:\n"
+            + "\n".join(lines) if lines else "")
+
+
+_FOLD_PROMPT = """This is a part of a conversation. Take two things out of it, to carry on from later.
+First the facts, one on each line, starting with "- ": every single thing the user said about
+themselves, their people and their plans, even in passing: what to call them, health, likes, habits,
+family, decisions, what somebody still has to do. Copy each one in their own words and their own
+language, "I" for them. Go through every "user:" line for these. Not questions, not advice you gave.
+Then one last line starting with "SUMMARY: ": what the conversation is about and where it stands, in
+English, in at most 80 words, together with the earlier summary if there is one, without the facts."""
+
+
+_LISTED = re.compile(r"^(?:[-*\u2022]|\d{1,2}[.)])\s+")
+
+
+def _read_fold(content: str) -> tuple[list[str], str]:
+    """Its facts and its summary. Whatever is not on a listed line is summary,
+    so a model that ignored the shape still leaves something; a line ending in
+    a colon is only the model introducing one of the two."""
+    parts = re.split(r"\bsummary\b[^\n:]{0,30}:", content.replace("**", ""), maxsplit=1, flags=re.I)
+    lines = [x.strip() for x in parts[0].splitlines()]
+    found = [_LISTED.sub("", x) for x in lines if _LISTED.match(x)]
+    loose = " ".join(x for x in lines if x and not _LISTED.match(x) and not x.endswith(":"))
+    return found, (parts[1] if len(parts) > 1 else loose).strip(" \n-*")
 
 
 def _live(store, cid: str) -> list[dict]:
@@ -410,25 +476,73 @@ def folding(store, cid: str, ctx: int) -> bool:
     return len(live) > KEEP and _tokens(_history(store, cid)) >= FOLD_AT * ctx
 
 
-def fold(store, cid: str, cfg, model: str, call=None) -> bool:
-    """Past FOLD_AT of the context, all but the last KEEP turns become notes.
-    True when it folded. One extra model call, made only when needed."""
-    call = call or _post
+def fold(store, cid: str, cfg, model: str, call=None, *, keep: int = KEEP, asked: bool = False) -> bool:
+    """Past FOLD_AT of the context, or when `asked` for, all but the last `keep`
+    turns become notes. True when it folded. One extra model call, made only
+    when needed; more for a conversation longer than one call can read."""
+    call, ctx = call or _post, context(cfg, model)
     live = _live(store, cid)
-    if not folding(store, cid, context(cfg, model)):
+    if len(live) <= keep or not (asked or folding(store, cid, ctx)):
         return False
-    old = live[:-KEEP]
-    chat = store.chat(cid) or {}
-    text = "\n".join(f"{t['role']}: {t['text']}" for t in old)
-    if chat.get("summary"):
-        text = f"Earlier notes:\n{chat['summary']}\n\n{text}"
-    got = call(cfg, _payload(model, [{"role": "system", "content": _FOLD_PROMPT},
-                                     {"role": "user", "content": text}], 400, None, context(cfg, model)))
-    notes = str(got.get("content") or "").strip()
-    if not notes:
-        return False
-    store.set_summary(cid, notes, old[-1]["id"])
+    gist = (store.chat(cid) or {}).get("summary") or ""
+    room = ctx - NOTES * 2 - tokens(_FOLD_PROMPT) - 100          # its answer, and the summary it carries on from
+    part, size, parts = [], 0, []
+    for t in live[:-keep]:
+        line = f"{t['role']}: {t['text']}"
+        if part and size + tokens(line) > room:
+            parts, part, size = [*parts, part], [], 0
+        part.append((t["id"], line))
+        size += tokens(line)
+    for some in [*parts, part]:
+        text = "\n".join(line for _id, line in some)
+        said = "\n".join(line[6:] for _id, line in some if line.startswith("user: "))
+        payload = _payload(model, [{"role": "system", "content": _FOLD_PROMPT},
+                                   {"role": "user", "content": f"Earlier summary: {gist}\n\n{text}" if gist else text}], NOTES, None, ctx)
+        found, new = _read_fold(str(call(cfg, payload).get("content") or "").strip())
+        if not (found or new):
+            return False
+        gist = _shortened(new, NOTES // 3)[0] if new else gist
+        if not store.set_summary(cid, gist, some[-1][0], _facts.merged(store.facts(cid), [*_facts.own(said), *found], said, some[-1][0])):
+            return False                                          # cleared, or deleted, while it was written
     return True
+
+
+def fullness(store, cid: str, ctx: int) -> int:
+    """How much of the model's room the conversation takes, in percent."""
+    return min(100, round(100 * _tokens(_history(store, cid)) / max(1, ctx)))
+
+
+def compact(store, cid: str, tid: int, cfg, model: str, doing: Progress, call) -> None:
+    """/compact: the older messages into notes now, and what that freed."""
+    if call is _post:
+        _load(cfg, model, doing)
+    before, n = _tokens(_history(store, cid)), len(_live(store, cid)) - KEEP_ASKED
+    doing.step("Folding the older messages into notes", "fold", "They stay readable here; only the notes go to the model.", model=model)
+    if not fold(store, cid, cfg, model, call, keep=KEEP_ASKED, asked=True):
+        said = "The model wrote no notes, so nothing was shortened. Try again."
+    else:
+        after = _tokens(_history(store, cid))
+        said = (f"{n} older {'message is' if n == 1 else 'messages are'} now short notes. What I read of this conversation went from "
+                f"about {before:,} tokens to {after:,}. Your messages stay above, to read." if after < before else
+                f"This conversation is so short that the notes are no shorter: about {after:,} tokens, of the {context(cfg, model):,} I can hold.")
+    store.update_turn(tid, text=said, status="done", trace=doing.finish())
+
+
+#: one thing at a time in one conversation: the next answer waits for the notes being written
+_turns: dict[str, threading.Lock] = {}
+
+
+def _one(store, cid: str) -> threading.Lock:
+    return _turns.setdefault(f"{store.path}|{cid}", threading.Lock())
+
+
+def _fold_behind(store, cid: str, cfg, model: str, call) -> None:
+    """Fold right after an answer, while it is being read, so the next question
+    does not wait for it. A failure costs nothing: the next answer folds first."""
+    try:
+        fold(store, cid, cfg, model, call)
+    except Exception:  # noqa: BLE001 - the answer is already there
+        log.info("the notes were not written now; the next answer writes them", exc_info=True)
 
 
 # ---------------------------------------------------------------- one answer
@@ -498,9 +612,10 @@ def wait_for_room(store, tid: int, cfg, s: dict, doing: Progress, have, blocked=
 
 
 def answer(store, db, cid: str, tid: int, cfg, s: dict, *, now=None, call=None, have=None,
-           blocked=None, sleep=None) -> None:
+           blocked=None, sleep=None, notes: bool = False) -> None:
     """Write the answer into turn `tid`: room on a card, then the tool loop,
-    then the text. A card lost half way puts it back to waiting."""
+    then the text. A card lost half way puts it back to waiting. With `notes`
+    the turn is a /compact: the notes are written instead of an answer."""
     from assistant.exceptions import GpuUnavailableError
     doing = Progress(store, tid)
     if call is not None and blocked is None:
@@ -509,7 +624,12 @@ def answer(store, db, cid: str, tid: int, cfg, s: dict, *, now=None, call=None, 
         try:
             model = wait_for_room(store, tid, cfg, s, doing, have, blocked, sleep)
             if model is not None:
-                _write(store, db, cid, tid, cfg, s, model, doing, now or _dt.datetime.now(), call or _post)
+                with _one(store, cid):
+                    if notes:
+                        compact(store, cid, tid, cfg, model, doing, call or _post)
+                    else:
+                        _write(store, db, cid, tid, cfg, s, model, doing, now or _dt.datetime.now(), call or _post)
+                        _fold_behind(store, cid, cfg, model, call or _post)
             return
         except Cancelled:
             return
@@ -645,9 +765,11 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
     near = _tools.asked_days(db, s["tabs"], asked, now.date(), seen)
     doing.step("Reading your days", "read", *(x + "." for x in seen))
     messages = [{"role": "system", "content": system_prompt(s, now, data)}, *_history(store, cid)]
-    world = _words.about_the_world(asked, now.date()) and not _tools.named_in(db, asked, now.date())
+    told = _told(store, cid, asked)
+    world = not told and _words.about_the_world(asked, now.date()) and not _tools.named_in(db, asked, now.date())
     if world:
         near = "(This is not about their data: answer it from what you know, and end with SHOW nothing.)"
+    near = "\n\n".join(x for x in (told, near) if x)
     if _HEBREW.search(asked):
         # in Hebrew these models put a workshop where the grandchildren were (2026-12-21)
         near += "\nThey wrote in Hebrew. Answer in English, and keep every name exactly as it is written in the data."
@@ -655,7 +777,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n\n[Added by the app, for this question]\n" + near.strip()}
     offered = [] if world or _words.small_talk(asked) else _tools.offered(s["tabs"])
     num_predict = LENGTHS[s["length"]][1]
-    room = ctx - num_predict - len(json.dumps(offered)) // 3
+    room = ctx - num_predict - tokens(json.dumps(offered))
     text, checked, say = "", set(), "Thinking about your question"
     for round_no in range(MAX_ROUNDS):
         last = round_no == MAX_ROUNDS - 1
@@ -671,6 +793,9 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
                 offered = []                       # it made a tool up: it answers with none
                 continue
             calls = [wrote]
+        if not calls and not _ONLY_SHOW.sub("", text) and offered and not last:
+            offered = []                           # it said nothing at all: once more, with nothing to call
+            continue
         if not calls:
             wrong = _CLAIMED if not proposals and _CLAIM.search(text) else ""
             strange = [] if wrong else _unread(text, messages)
@@ -716,7 +841,9 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
                               **({"error": result["error"]} if "error" in result
                                  else {"rows": result.get("count", 0)})})
             messages.append({"role": "tool", "tool_name": name,
-                             "content": json.dumps(result, ensure_ascii=False)})
+                             "content": json.dumps(result, ensure_ascii=False)
+                             # nothing in the calendar is not nothing said
+                             + ("\n\n" + told if told and not result.get("count") else "")})
         store.update_turn(tid, steps=steps)
         say = "Thinking about what it found"
     if _recites(text, messages[0]["content"]):
@@ -725,6 +852,10 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
 
 
 _HEBREW = re.compile(r"[\u0590-\u05ff]")
+
+
+#: the line that picks the list under an answer, with no answer
+_ONLY_SHOW = re.compile(r"^\W*SHOW\b[^\n]*$", re.I)
 
 
 def _written_call(text: str) -> dict | None:
@@ -795,6 +926,17 @@ def start(store, db, cid: str, text: str, cfg, *, picked=None, call=None, backgr
     return tid
 
 
+def shorten(store, db, cid: str, cfg, *, call=None, background: bool = True) -> int:
+    """/compact, put in the conversation and started. Returns its turn id."""
+    store.add_turn(cid, "user", "/compact", aside=_commands.SHOWN)
+    if len(_live(store, cid)) <= KEEP_ASKED:
+        return store.add_turn(cid, "assistant", "There is nothing to shorten yet.", aside=_commands.SHOWN)
+    tid = store.add_turn(cid, "assistant", "", status="thinking", aside=_commands.SHOWN)
+    work = lambda: answer(store, db, cid, tid, cfg, settings(store), call=call, notes=True)  # noqa: E731
+    _behind(work) if background else work()
+    return tid
+
+
 def _behind(work) -> None:
     # the copy carries the request's user and priority into the thread
     threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True,
@@ -813,6 +955,6 @@ def resume(store, db, cfg, *, run=_behind) -> int:
     for w in store.waiting():
         if w["touched"] < old:
             store.update_turn(w["id"], status="waiting")           # touched: not taken up twice
-            run(lambda w=w: answer(store, db, w["chat_id"], w["id"], cfg, settings(store)))
+            run(lambda w=w: answer(store, db, w["chat_id"], w["id"], cfg, settings(store), notes=w["notes"]))
             n += 1
     return n
