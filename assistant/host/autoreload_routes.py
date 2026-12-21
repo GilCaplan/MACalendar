@@ -121,8 +121,8 @@ def register(app) -> None:
                     if isinstance(b[k], bool) or not isinstance(b[k], int):
                         raise ValueError(f"{k} is a whole number")
                     kw[k] = b[k]
-            if autoreload.available():
-                autoreload.update(**kw) if kw else None
+            if kw and autoreload.available():
+                autoreload.update(**kw)
         except ValueError as e:
             return _err(str(e))
         return _answer("PATCH", "/autoreload", kw, autoreload.status)

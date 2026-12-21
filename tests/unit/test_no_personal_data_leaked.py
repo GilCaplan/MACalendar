@@ -33,7 +33,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 #: Every repo-relative path this project's own code auto-writes real user
 #: transcripts into. Keep this in sync with `assistant/pipeline.py`'s
-#: `_append_nlu_log` / `_append_scenario_bug` hardcoded paths and
+#: `_append_nlu_log` hardcoded path (SCENARIO_BUG.md is an archive now) and
 #: `scripts/weekly_review.py`'s documented `--out` default — a new one of
 #: these that isn't added here is exactly the miss this test exists to catch.
 PERSONAL_DATA_PATHS = (

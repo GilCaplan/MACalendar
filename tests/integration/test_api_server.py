@@ -6,7 +6,7 @@ Real SQLite DB (temp file, real schema/migrations — same CalendarDB class
 production uses), real ActionRegistry, real RuleBasedParser. The only things
 mocked are `load_config` (avoid requiring a real config.yaml on disk),
 `get_db` (point at an isolated temp DB instead of ~/.assistant_tools/calendar.db),
-and Pipeline._append_nlu_log/_append_scenario_bug (server.py's _run_transcript
+and Pipeline._append_nlu_log (server.py's _run_transcript
 spawns these unconditionally in a background thread on every call — without
 mocking them, every test run appends real entries to the git-tracked
 DOCUMENTATION/*.md files). No network calls happen for rule-fast-path
@@ -29,12 +29,11 @@ from assistant.pipeline import Pipeline
 def no_markdown_writes(monkeypatch):
     """Prevent tests from appending to the real DOCUMENTATION/*.md files.
 
-    server.py's _run_transcript fires these as background threads on every
+    server.py's _run_transcript fires this as a background thread on every
     call (success or failure) — without this, every test run pollutes the
-    git-tracked NLU tracking / scenario bug logs with synthetic test transcripts.
+    git-tracked NLU tracking log with synthetic test transcripts.
     """
     monkeypatch.setattr(Pipeline, "_append_nlu_log", MagicMock())
-    monkeypatch.setattr(Pipeline, "_append_scenario_bug", MagicMock())
 
 
 def _register_real_actions(isolated_registry) -> None:
