@@ -1769,6 +1769,13 @@ long, where, who, its category, how it repeats, its notes.
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.
+**`/mcp`** runs one of the model's own look-ups by hand, with no model (`lookups.py`): picked
+from the list it opens a form built from the look-up's fields (a day, a time, a number, a
+switch, a choice or words; empty keeps its default), on the computer and the phone, and
+it can be typed in full (`/mcp free_time from=2027-03-08`); `/mcp` alone lists them. The
+hub checks every value and says what is wrong. What it found is a message with its list,
+and a "Count in the conversation" switch, on to start, that gives it to the model with
+the next question, saying how many tokens it takes.
 **Long conversations** are shortened for the model by themselves, right after an
 answer, once they fill 60% of what it can hold; `/compact` does it now and `/clear`
 makes it start fresh (both also in the menu, which says how full it is). Every message

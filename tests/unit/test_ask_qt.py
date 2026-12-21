@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("PyQt6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QLabel, QPushButton  # noqa: E402
 
@@ -404,3 +404,63 @@ def test_what_it_remembers_is_folded_until_it_is_pressed(made):
     QTest.mouseClick(next(b for b in w.scroll.widget().findChildren(QAbstractButton, "pg_chat_how") if "remembers" in b.text()), Qt.MouseButton.LeftButton)
     QTest.qWait(20)
     assert "Likes tea (came up 2 times)" in _said(w, "pg_chat_summary")[0]
+
+
+# ---------------------------------------------------------------- /mcp: a look-up run by hand, from a form
+def _with_lookups(w):
+    from assistant.features.ask import lookups
+    forms = lookups.forms({"calendar": True, "tasks": True})
+    w.data = {**_data(), "options": {**OPTIONS, "commands": [*COMMANDS, {"name": "mcp", "takes": "a look-up", "about": "x"}],
+                                     "lookups": forms}}
+    w.draw()
+    return forms
+
+
+def test_slash_mcp_opens_a_form_built_from_the_look_ups_own_fields(made):
+    from PyQt6.QtWidgets import QLineEdit
+    w, asked, answers = made
+    _with_lookups(w)
+    QTest.keyClicks(w.box, "/mc")
+    QTest.mouseClick(w.slash.widget().findChildren(QPushButton)[0], Qt.MouseButton.LeftButton)
+    assert w.lookup.isVisible() and w.box.text() == "" and not asked
+    which = w.lookup.findChild(QComboBox, "pg_chat_lookup_which")
+    off = [which.itemText(i) for i in range(which.count()) if not which.model().item(i).isEnabled()]
+    assert off and all(t.endswith("(off in settings)") for t in off)          # a look-up whose tab is off can't be picked
+    which.setCurrentIndex(which.findData("free_time"))
+    day = w.lookup.findChild(QLineEdit, "pg_chat_lookup_from")
+    QTest.keyClicks(day, "2027-03-08")
+    QTest.keyClicks(w.lookup.findChild(QLineEdit, "pg_chat_lookup_min_minutes"), "30")
+    answers.append(_data([{"id": 1, "role": "user", "text": "/mcp free_time from=2027-03-08 min_minutes=30"}]))
+    QTest.mouseClick(w.lookup.findChild(QPushButton, "pg_chat_lookup_go"), Qt.MouseButton.LeftButton)
+    assert asked[-1] == ("chat.query", {"chat": "a" * 12, "do": "lookup", "name": "free_time",
+                                        "args": {"from": "2027-03-08", "min_minutes": "30"}}, "chat")
+    assert not w.lookup.isVisible()                                             # it ran, so the form closes
+
+
+def test_a_choice_and_a_switch_and_a_refusal_keeps_the_form(made):
+    w, asked, answers = made
+    _with_lookups(w)
+    w.open_lookup()
+    which = w.lookup.findChild(QComboBox, "pg_chat_lookup_which")
+    which.setCurrentIndex(which.findData("todos"))
+    due = w.lookup.findChild(QComboBox, "pg_chat_lookup_due")
+    assert [due.itemText(i) for i in range(due.count())] == ["Any", "Overdue", "Today", "Week"]
+    due.setCurrentIndex(2)
+    box = w.lookup.findChild(QCheckBox, "pg_chat_lookup_include_done")
+    QTest.mouseClick(box, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(8, box.height() // 2))
+    w.ctx.ask = lambda *a, **k: (asked.append(a), None)[1]                      # refused: the panel says why
+    QTest.mouseClick(w.lookup.findChild(QPushButton, "pg_chat_lookup_go"), Qt.MouseButton.LeftButton)
+    assert asked[-1][1]["args"] == {"due": "today", "include_done": True}
+    assert w.lookup.isVisible()                                                 # what was filled in is kept
+
+
+def test_a_look_up_answer_has_a_count_switch_that_starts_on(made):
+    w, asked, answers = made
+    w.data = _data([{"id": 1, "role": "user", "text": "/mcp events"},
+                    {"id": 2, "role": "assistant", "text": "Events: 1 found.", "status": "done", "aside": "looked",
+                     "lookup": {"counted": True, "tokens": 42}}])
+    w.draw()
+    count = w.scroll.widget().findChildren(QPushButton, "pg_chat_lookup_count")[0]
+    assert count.isChecked() and "42 tokens" in count.text()
+    _press(w, "pg_chat_lookup_count", kind=QPushButton)
+    assert asked[-1] == ("chat.query", {"chat": "a" * 12, "do": "count", "id": 2, "on": False}, "chat")

@@ -144,7 +144,13 @@ QComboBox::drop-down {{ border: none; width: 30px; }}
 QComboBox::down-arrow {{ image: url({_styles.glyph_file('down', c['muted'])}); width: 14px; height: 14px; }}
 QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c['muted']}; border-radius: 5px; background: transparent; }}
 QCheckBox::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; image: url({_styles.glyph_file('tick', c['on'])}); }}
-QDateEdit, QLineEdit#pg_chat_pick_words {{ background: transparent; border: 1px solid {c['line']}; border-radius: 10px;
+QLabel#pg_chat_lookup_title {{ font-size: 13px; font-weight: 700; color: {c['text']}; }}
+QLabel#pg_chat_lookup_about, QLabel#pg_chat_lookup_label {{ font-size: 12px; color: {c['muted']}; }}
+QPushButton#pg_chat_lookup_go {{ background: {c['accent']}; color: {c['on']}; border: none; border-radius: 14px;
+    padding: 6px 16px; font-size: 13px; font-weight: 600; }}
+QPushButton#pg_chat_lookup_go:hover {{ background: {_styles.BLUE_HOVER}; }}
+QLineEdit[lookup="true"], QFrame#pg_chat_lookup QComboBox, QFrame#pg_chat_lookup QCheckBox {{ color: {c['text']}; }}
+QDateEdit, QLineEdit#pg_chat_pick_words, QLineEdit[lookup="true"] {{ background: transparent; border: 1px solid {c['line']}; border-radius: 10px;
     padding: 5px 9px; font-size: 12px; selection-background-color: {c['accent']}; selection-color: {c['on']}; }}
 """
 
@@ -463,6 +469,134 @@ class DataPick(QFrame):
         self.fold(self.folded)
 
 
+class LookupForm(QFrame):
+    """`/mcp`: one of the model's look-ups run by hand, no model (T28). Its
+    fields are built from the look-up's own (`ask/lookups.py` `forms`): a day,
+    a time, a number, a switch, a choice or words. Empty means the look-up's
+    own default. The server checks every value; a refusal is said under the
+    chat and the form stays as it was."""
+
+    def __init__(self, on_run: Callable[[str, dict], bool], on_close: Callable[[], object]) -> None:
+        super().__init__()
+        self.setObjectName("pg_chat_lookup")
+        self.on_run = on_run
+        self.forms: list[dict] = []
+        self.inputs: dict[str, QWidget] = {}
+        col = QVBoxLayout(self)
+        col.setContentsMargins(6, 6, 6, 4)
+        col.setSpacing(6)
+        top = QHBoxLayout()
+        title = plain("Look up", wrap=False)
+        title.setObjectName("pg_chat_lookup_title")
+        self.which = QComboBox()
+        self.which.setObjectName("pg_chat_lookup_which")
+        self.which.setAccessibleName("Which look-up")
+        self.which.currentIndexChanged.connect(lambda _i: self._fields())
+        shut = QToolButton()
+        shut.setObjectName("pg_chat_lookup_close")
+        shut.setText("✕")
+        shut.setToolTip("Close")
+        shut.clicked.connect(lambda _=False: on_close())
+        top.addWidget(title)
+        top.addWidget(self.which, 1)
+        top.addWidget(shut)
+        col.addLayout(top)
+        self.about = plain("")
+        self.about.setObjectName("pg_chat_lookup_about")
+        col.addWidget(self.about)
+        self.grid = QGridLayout()
+        self.grid.setHorizontalSpacing(10)
+        self.grid.setVerticalSpacing(6)
+        col.addLayout(self.grid)
+        go_row = QHBoxLayout()
+        go_row.addStretch(1)
+        self.go = QPushButton("Look up")
+        self.go.setObjectName("pg_chat_lookup_go")
+        self.go.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.go.clicked.connect(lambda _=False: self.run())
+        go_row.addWidget(self.go)
+        col.addLayout(go_row)
+
+    def offer(self, forms: list[dict]) -> None:
+        """The look-ups the server offers; the one picked stays picked."""
+        if forms == self.forms:
+            return
+        now = self.name()
+        self.forms = list(forms)
+        self.which.blockSignals(True)
+        self.which.clear()
+        for f in self.forms:
+            self.which.addItem(str(f["label"]) + ("" if f.get("on") else " (off in settings)"), f["name"])
+            if not f.get("on"):
+                self.which.model().item(self.which.count() - 1).setEnabled(False)
+        names = [f["name"] for f in self.forms]
+        first_on = next((i for i, f in enumerate(self.forms) if f.get("on")), 0)
+        self.which.setCurrentIndex(names.index(now) if now in names else first_on)
+        self.which.blockSignals(False)
+        self._fields()
+
+    def name(self) -> str:
+        return str(self.which.currentData() or "")
+
+    def _form(self) -> dict:
+        return next((f for f in self.forms if f["name"] == self.name()), {})
+
+    def _fields(self) -> None:
+        while self.grid.count():
+            w = self.grid.takeAt(0).widget()
+            if w is not None:                        # out of the tree now: a stale field is never found by name
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        self.inputs = {}
+        f = self._form()
+        self.about.setText(str(f.get("about") or ""))
+        self.go.setEnabled(bool(f.get("on")))
+        for i, x in enumerate(f.get("fields") or []):
+            kind, hint = x.get("kind"), str(x.get("hint") or "")
+            if kind == "switch":
+                w = QCheckBox(str(x["label"]))
+            elif kind == "choice":
+                w = QComboBox()
+                w.addItem("Any", "")
+                for o in x.get("options") or []:
+                    w.addItem(str(o).capitalize(), o)
+            else:
+                w = QLineEdit()
+                w.setProperty("lookup", True)
+                w.setMaxLength(200)
+                w.setPlaceholderText({"date": "2027-03-08", "time": "22:00" if x["name"].endswith("end") else "08:00",
+                                      "number": "a number"}.get(kind, "words"))
+                w.returnPressed.connect(lambda: self.run())
+            w.setObjectName(f"pg_chat_lookup_{x['name']}")
+            self.inputs[x["name"]] = w
+            w.setToolTip(hint)
+            w.setAccessibleName(str(x["label"]))
+            if kind != "switch":
+                lab = plain(str(x["label"]), wrap=False)
+                lab.setObjectName("pg_chat_lookup_label")
+                self.grid.addWidget(lab, i // 2, (i % 2) * 2)
+            self.grid.addWidget(w, i // 2, (i % 2) * 2 + 1)
+
+    def value(self) -> dict:
+        """What is filled in; empty is left out, so the look-up's default is used."""
+        out: dict = {}
+        for name, w in self.inputs.items():
+            if isinstance(w, QCheckBox):
+                if w.isChecked():
+                    out[name] = True
+            elif isinstance(w, QComboBox):
+                if w.currentData():
+                    out[name] = w.currentData()
+            elif w.text().strip():
+                out[name] = w.text().strip()
+        return out
+
+    def run(self) -> None:
+        if self.name() and self.go.isEnabled():
+            self.on_run(self.name(), self.value())
+
+
 @block("chat")
 class Chat(BlockView):
     """The conversation, how each answer was found folded under it, a proposed
@@ -557,6 +691,7 @@ class Chat(BlockView):
         col.setContentsMargins(8, 4, 8, 4)
         col.setSpacing(4)
         self.pick = DataPick(self.look)
+        self.lookup = LookupForm(self.run_lookup, lambda: self.lookup.hide())
         rule = QFrame()
         rule.setObjectName("pg_chat_rule")
         rule.setFixedHeight(1)
@@ -564,7 +699,7 @@ class Chat(BlockView):
         self.slash.setObjectName("pg_chat_slash")
         self.slash.setWidgetResizable(True)
         self.slash.setFrameShape(QFrame.Shape.NoFrame)
-        for w in (self.pick, rule, self.slash):
+        for w in (self.pick, self.lookup, rule, self.slash):
             w.hide()
             col.addWidget(w)
         row = QHBoxLayout()
@@ -605,7 +740,8 @@ class Chat(BlockView):
         return row
 
     # ------------------------------------------------------------ talking to the server
-    def query(self, values: dict) -> None:
+    def query(self, values: dict):
+        """The server's answer drawn, and returned; None when refused or away."""
         values = {"chat": self.data.get("chat") or "", **values}
         if values.get("do") in ("send", "edit"):
             values["runs"] = True
@@ -620,6 +756,7 @@ class Chat(BlockView):
             self.missed += 1
             if self.missed >= 3:                     # the answer goes on where it is written
                 self.note.setText("Can't reach the computer that answers. It goes on there; this looks again every second.")
+        return got
 
     def offer_commands(self, typed: str) -> None:
         """While a command is being typed: those it could be, and what each does."""
@@ -652,13 +789,32 @@ class Chat(BlockView):
         self.slash.setVisible(bool(fits))
 
     def take_command(self, c: dict) -> None:
-        """One picked from the list: sent, or waiting for what comes after it."""
+        """One picked from the list: sent, or waiting for what comes after it.
+        /mcp opens its form instead (it can still be typed in full)."""
+        if c.get("name") == "mcp":
+            self.box.clear()
+            self.open_lookup()
+            return
         if c.get("takes"):
             self.box.setText(f"/{c['name']} ")
             self.box.setFocus()
         else:
             self.send(f"/{c['name']}")
             self.box.clear()
+
+    def open_lookup(self) -> None:
+        self.lookup.offer((self.data.get("options") or {}).get("lookups") or [])
+        self.lookup.show()
+
+    def run_lookup(self, name: str, args: dict) -> bool:
+        """The form's look-up, run on the server; the form closes once it has run."""
+        if self.data.get("thinking"):
+            self.note.setText("Wait for the answer being written.")
+            return False
+        got = self.query({"do": "lookup", "name": name, "args": args})
+        if got is not None:
+            self.lookup.hide()
+        return got is not None
 
     def run_command(self, chat: str, run: dict) -> None:
         """A slash command, to the engine as typed text, off the window's thread;
@@ -791,6 +947,8 @@ class Chat(BlockView):
         self._draw_settings()
         opts = d.get("options") or {}
         self.pick.offer(opts.get("tabs") or [], opts.get("tags") or [])
+        if self.lookup.isVisibleTo(self):
+            self.lookup.offer(opts.get("lookups") or [])
         bar = self.scroll.verticalScrollBar()        # reading further up is not pulled down by a poll
         turns, at = d.get("turns") or [], bar.value()
         same = (d.get("chat"), len(turns), bool(d.get("thinking")), self.guide is not None)
@@ -1134,6 +1292,15 @@ class Chat(BlockView):
             chip = pill(str(words), "pg_chat_span", checkable=False, tip="Show them")
             chip.clicked.connect(lambda _=False: self._flip(self.shown_rows, key))
             row.addWidget(chip)
+        if t.get("lookup"):                          # a look-up run by hand: is the model given it?
+            seen = t["lookup"]
+            tokens = int(seen.get("tokens") or 0)
+            count = pill(f"Count in the conversation · about {tokens} tokens", "pg_chat_lookup_count",
+                         on=bool(seen.get("counted")),
+                         tip="On: the model is given what this found when you ask next. Off: it is only shown here.")
+            count.setEnabled(not self.data.get("thinking"))
+            count.toggled.connect(lambda on, key=key: self.query({"do": "count", "id": key, "on": on}))
+            row.addWidget(count)
         if steps:
             secs = int(t.get("secs") or 0)
             row.addWidget(self._fold(key, self.shown_how, "pg_chat_how", "How it answered" + (f", {secs} s" if secs else ""),
