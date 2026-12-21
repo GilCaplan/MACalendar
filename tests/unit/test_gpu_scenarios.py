@@ -4,6 +4,7 @@ as thousands of random turns, each checked against the rules."""
 from __future__ import annotations
 
 import pytest
+import requests
 
 from assistant.gpu import placement, protocol
 from tests.unit.gpu_machine import BASE, CMD, FILES, Machine
@@ -31,19 +32,15 @@ def test_a_game_on_the_other_card_never_touches_the_command_model(pc):
         pc.games[B] = size
         pc.keep()
         assert pc.where(CMD) == {A} and pc.call(CMD) is None
-    assert pc.loads == [(pc.url(A), CMD)] and not pc.unloads
+    assert pc.loads == [CMD] and not pc.unloads
 
 
-def test_that_holds_when_the_command_model_began_in_the_ordinary_ollama(pc):
-    """As it is after an update: the ordinary ollama had it, on one card."""
-    pc.load(BASE, CMD)
-    pc.used[(BASE, CMD)] = 1
-    home = pc.where(CMD)
+def test_that_holds_when_nobody_told_the_app_where_the_command_model_is(pc):
+    """After an update, or another program's call: the driver says which card."""
+    pc.load(CMD, 0)
+    pc.games[B] = 14900
     pc.keep()
-    pc.games[B if home == {A} else A] = 14900
-    before = len(pc.loads)
-    pc.keep()
-    assert pc.where(CMD) and len(pc.loads) == before
+    assert pc.where(CMD) == {A} and not pc.unloads
 
 
 def test_a_game_sends_a_split_model_away_and_it_comes_back_after(pc):
@@ -123,18 +120,27 @@ def test_a_split_is_a_split_even_where_one_card_could_hold_it(pc):
     assert pc.where("mid") == {A, B} and all(pc.free(i) >= pc.floor(i) for i in (A, B))
 
 
-def test_what_a_split_gives_back_is_remembered_not_guessed(pc):
-    """In the store, so every process of the app knows it: a game on a card was
-    being counted as part of the model there."""
+def test_what_a_split_takes_on_each_card_is_the_drivers_word(pc):
+    """A guess at it counted a game on a card as part of the model there."""
     pc.call("wide")
     pc.games[B] = 1000
-    held = next(h for h in placement.world(BASE)[0].held if h.model == "wide")
-    assert {i: abs(m - pc.mem[(held.url, "wide")][i]) < 50 for i, m in held.parts} == {A: True, B: True}
+    held = next(h for h in placement.world(BASE).held if h.model == "wide")
+    assert dict(held.parts) == pc.mem["wide"]
 
 
-def test_a_dead_card_server_is_not_the_end(pc):
-    pc.dead.add(pc.url(A))
-    assert pc.call(CMD) is None and pc.where(CMD) == {B}
+def test_a_loaded_model_is_never_loaded_again_by_a_second_call(pc):
+    """The card is a LOAD option: another one, or none, loads the model anew."""
+    pc.settings(mode="manual", models={"mid": "all", CMD: B})
+    for _ in range(3):
+        assert pc.call(CMD) is None and pc.call("mid") is None
+        pc.keep()
+    assert sorted(pc.loads) == sorted([CMD, "mid"])
+
+
+def test_a_server_that_is_away_is_an_error_not_a_refusal(pc):
+    pc.dead = True
+    with pytest.raises(requests.ConnectionError):
+        pc.call(CMD)
 
 
 def test_choices_per_model_are_followed_or_said(pc):
@@ -163,12 +169,12 @@ def _could_ever(pc: Machine, model: str) -> bool:
     off = set(placement.load()["off"])
     on = [i for i in pc.on() if i not in off]
     free = {i: pc.free(i) + sum(w.get(i, 0) for w in pc.mem.values()) for i in pc.on()}
-    if any(free[i] - need >= pc.floor(i) + 200 and pc.answers(pc.url(i)) for i in on):
+    if any(free[i] - need >= pc.floor(i) + 200 for i in on):
         return True
     if len(pc.on()) < 2 or off & set(pc.on()):
         return False
     total = sum(free.values())
-    return pc.answers(BASE) and all(free[i] - need * free[i] / total >= pc.floor(i) + 200 for i in free)
+    return all(free[i] - need * free[i] / total >= pc.floor(i) + 200 for i in free)
 
 
 @pytest.mark.parametrize("seed", range(40))
@@ -180,7 +186,7 @@ def test_random_turns_keep_every_rule(monkeypatch, tmp_path, seed):
     models = [CMD, CMD, "embed", "mid", "large", "wide"]
     for turn in range(120):
         what = rnd.choice(["call"] * 8 + ["game", "game", "quit", "quit", "other", "drop", "back", "back",
-                                          "off", "on", "on", "keep", "keep", "server", "serverup", "serverup"])
+                                          "off", "on", "on", "keep", "keep"])
         dev = rnd.choice(pc.ids)
         log.append((what, dev))
         about = f"seed {seed} turn {turn}: {log[-8:]} mem={pc.mem} games={pc.games} other={pc.other}"
@@ -200,10 +206,10 @@ def test_random_turns_keep_every_rule(monkeypatch, tmp_path, seed):
                     assert pc.free(i) >= pc.floor(i) - 100, f"{model} ate the reserve of {i}; {about}"
                     assert i not in off, f"{model} is on a card switched off; {about}"
             if said is not None:
-                lost = [k for k in before if k not in pc.mem and k[1] != model
+                lost = [k for k in before if k not in pc.mem and k != model
                         and not any(i in games_before or i in off for i in before[k])]
                 assert not lost, f"threw out {lost} and still refused; {about}"
-            if said is None and before.get(next((k for k in before if k[1] == model), None)) and not pc.games and not off:
+            if said is None and before.get(model) and not pc.games and not off:
                 assert len(pc.loads) == loads, f"{model} was loaded again; {about}"
         elif what == "game":
             pc.games[dev] = min(rnd.choice([1500, 4000, 9000, 14000]), pc.free(dev))
@@ -220,17 +226,10 @@ def test_random_turns_keep_every_rule(monkeypatch, tmp_path, seed):
             pc.settings(off=sorted({*placement.load()["off"], dev}))
         elif what == "on":
             pc.settings(off=[i for i in placement.load()["off"] if i != dev])
-        elif what == "server" and rnd.random() < 0.5:
-            url = pc.url(dev)
-            pc.dead.add(url)
-            for k in [k for k in pc.mem if k[0] == url]:
-                del pc.mem[k]
-        elif what == "serverup":
-            pc.dead.discard(pc.url(dev))
         elif what == "keep":
             before = {k: dict(w) for k, w in pc.mem.items()}
             pc.keep()
-            for (url, m), on in before.items():
-                if (url, m) not in pc.mem and url != BASE:
+            for m, on in before.items():
+                if m not in pc.mem:
                     off = placement.load()["off"]
                     assert any(pc.games.get(i) or i in off for i in on), f"the keeper let {m} go with no game on its card; {about}"

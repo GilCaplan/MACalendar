@@ -5,18 +5,18 @@ or cpu's" — and every reading is this computer's own: a phone, a Mac and a PC
 each choose for their own hardware, and none of it changes which device reads
 a command.
 
-    kind      how it was found        how one ollama is given it alone
-    nvidia    nvidia-smi              CUDA_VISIBLE_DEVICES=<uuid>
-    amd       /sys/class/drm (Linux)  ROCm build: ROCR_VISIBLE_DEVICES=<n>;
-                                      else Vulkan, the AMD driver only
-    intel     /sys/class/drm (Linux)  Vulkan, the Intel driver only
-    apple     a Mac on Apple silicon  — (one GPU; the ordinary ollama uses it)
-    cpu       always                  — (any server, with num_gpu 0)
+    kind      how it was found        what drives it
+    nvidia    nvidia-smi              CUDA
+    amd       /sys/class/drm (Linux)  ROCm when this ollama has it, else Vulkan
+    intel     /sys/class/drm (Linux)  Vulkan
+    apple     a Mac on Apple silicon  Metal (one GPU, always used)
+    cpu       always                  never a language model
 
 Discrete and integrated are both listed; an integrated GPU's memory is the
 computer's RAM, so its free memory is what the RAM has free. A device the
 installed ollama cannot drive (no Vulkan in this build, no driver file) is
-listed with the reason and cannot be chosen.
+listed with the reason and cannot be chosen; so is a Vulkan device beside a
+graphics card, because the one model server drives one of the two (`ollama.py`).
 
 A card that has fallen off the bus is not listed: none of the readers can
 reach it, and a missing card is exactly one that must not be sent work.
@@ -58,12 +58,6 @@ def _num(text):
 
 # -- NVIDIA ---------------------------------------------------------------------
 
-#: Pinning a card by CUDA or ROCm hides the others from that library only:
-#: Vulkan still lists every card. Found live on 2026-12-21, the first card's
-#: server put a model on the second one.
-NO_VULKAN = {"OLLAMA_VULKAN": "0"}
-
-
 def parse(out: str) -> list[dict]:
     """nvidia-smi's csv (noheader, nounits) -> one device per card it reached."""
     cards = []
@@ -82,7 +76,7 @@ def parse(out: str) -> list[dict]:
         if slot:
             card["slot"] = slot
         card.update(id=card["uuid"], kind="nvidia", integrated=False, backend="cuda",
-                    env=dict(NO_VULKAN, CUDA_VISIBLE_DEVICES=card["uuid"]), usable=True, why="")
+                    usable=True, why="")
         cards.append(card)
     return cards
 
@@ -254,31 +248,18 @@ def sysfs(root: str = "/sys/class/drm", lib: str | None = "", icd=None,
 
 
 def _how(d: dict, lib: str | None, icd) -> None:
-    """How an ollama is given only this device, or why it cannot be."""
+    """What drives this device in the installed ollama, or why nothing can."""
     backends = set(os.listdir(lib)) if lib and os.path.isdir(lib) else set()
     if d["kind"] == "amd" and not d["integrated"] and any(b.startswith("rocm") for b in backends):
-        d.update(backend="rocm", usable=True, why="",
-                 env=dict(NO_VULKAN, CUDA_VISIBLE_DEVICES="-1", ROCR_VISIBLE_DEVICES=str(d["index"])))
+        d.update(backend="rocm", usable=True, why="")
         return
-    driver = icd(d["kind"])
     if "vulkan" not in backends:
-        d.update(backend="vulkan", usable=False, env={},
-                 why="the installed Ollama has no Vulkan support")
-    elif not driver:
-        d.update(backend="vulkan", usable=False, env={},
+        d.update(backend="vulkan", usable=False, why="the installed Ollama has no Vulkan support")
+    elif not icd(d["kind"]):
+        d.update(backend="vulkan", usable=False,
                  why=f"no Vulkan driver for {d['kind'].upper()} is installed")
     else:
-        # Only this vendor's Vulkan driver is loaded, so the other vendors'
-        # cards are invisible to this server, and of the vendor's own the
-        # n-th; CUDA and ROCm are switched off for it.
-        d.update(backend="vulkan", usable=True, why="", env={
-            "CUDA_VISIBLE_DEVICES": "-1", "ROCR_VISIBLE_DEVICES": "-1",
-            "OLLAMA_VULKAN": "1", "VK_DRIVER_FILES": driver, "VK_ICD_FILENAMES": driver,
-            "GGML_VK_VISIBLE_DEVICES": str(d["index"]),
-            # ollama drops an integrated GPU unless told to keep it, and then
-            # runs on the processor without a word (found 2026-12-15, the
-            # first real run on one: 0 MB in GPU memory)
-            **({"OLLAMA_IGPU_ENABLE": "1"} if d["integrated"] else {})})
+        d.update(backend="vulkan", usable=True, why="")
 
 
 # -- Apple and the processor -------------------------------------------------------
@@ -301,7 +282,7 @@ def apple() -> list[dict]:
              "name": (_sysctl("machdep.cpu.brand_string") or "Apple silicon") + " GPU",
              "total_mib": None if total is None else total // 2**20, "free_mib": None,
              "temp_c": None, "power_w": None,
-             "backend": "metal", "usable": True, "why": "", "env": {}, "base": True}]
+             "backend": "metal", "usable": True, "why": "", "base": True}]
 
 
 def cpu() -> dict:
@@ -329,6 +310,20 @@ def cpu() -> dict:
             "util": None if load is None else min(load, 100)}
 
 
+#: the libraries the one server uses when any device has them
+STRONG = ("cuda", "rocm", "metal")
+
+
+def _one_server(devices: list[dict]) -> list[dict]:
+    """The one model server drives the graphics cards by their own library, and
+    then no Vulkan device: with both it would see every card twice."""
+    if any(d["backend"] in STRONG and d["usable"] for d in devices):
+        for d in devices:
+            if d["backend"] not in STRONG and d["usable"]:
+                d.update(usable=False, why="models run on this computer's graphics card instead")
+    return devices
+
+
 # -- all of them -----------------------------------------------------------------------
 
 def read(max_age: float = MAX_AGE_S, runner: Callable[[], str] | None = None) -> list[dict]:
@@ -346,7 +341,7 @@ def read(max_age: float = MAX_AGE_S, runner: Callable[[], str] | None = None) ->
             devices += sysfs()
         except Exception:
             pass
-    devices += apple()
+    devices = _one_server(devices + apple())
     if platform.system() == "Linux":
         try:
             screen = displays()

@@ -119,11 +119,10 @@ class Helper:
 
     # -- what it says about itself --------------------------------------------
     def info(self) -> dict:
-        import requests
+        from assistant.gpu.server import the_server
         models = {}
         try:
-            tags = requests.get(f"{self.upstream}/api/tags", timeout=1.5).json()
-            models = {m.get("name", ""): m.get("digest", "") for m in tags.get("models", [])}
+            models = {m.get("name", ""): m.get("digest", "") for m in the_server().installed(self.upstream)}
         except Exception:
             pass
         return {"gate": GATE_PROTOCOL, "name": self.name, "os": os_name(),

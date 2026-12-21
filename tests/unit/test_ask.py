@@ -377,3 +377,85 @@ def test_the_client_maps_the_two_actions():
     assert (m, path, body) == ("POST", "/tabs/ask/blocks/chat/query", {"do": "send", "text": "hi"})
     m, path, body = client.request_for("ask", "chat.confirm", {"command": "buy  milk"}, None)
     assert (m, path) == ("POST", "/voice/text") and body["transcript"] == "buy milk"
+
+
+# ---------------------------------------------------------------- data picked by hand
+PICK = {"from": "2031-03-01", "to": "2031-03-31", "tabs": ["calendar", "tasks"], "tags": [], "words": ""}
+
+
+def test_picked_data_goes_with_the_question_and_the_tools_do_not(st, db):
+    """Gil: query the relevant dates and tags, send the result with the prompt,
+    and turn the tools off so the model only has to answer."""
+    call, sent = _model({"content": "Two."})
+    cid = st.new_chat()
+    chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call, background=False)
+    assert len(sent) == 1 and "tools" not in sent[0]
+    system = sent[0]["messages"][0]["content"]
+    assert "Pottery" in system and "Dentist" in system and "Water the ferns" in system
+    assert "propose" not in system and "call a tool" not in system
+    question, done = st.turns(cid)
+    assert question["picked"]["from"] == "2031-03-01" and done["text"] == "Two." and done["status"] == "done"
+    assert "2 from calendar" in done["progress"][-1]
+    chat.start(st, db, cid, "and on tuesday?", Cfg, call=call, background=False)     # the next one is not tied to it
+    assert sent[1]["tools"] and st.turns(cid)[2]["picked"] is None
+
+
+def test_a_pick_is_filtered_by_day_tag_and_words(db):
+    db.create_tag("garden")
+    ids = [db.create_todo(t, "general") for t in ("Prune the roses", "Buy soil", "Old thing")]
+    db.set_todo_tags(ids[0], ["garden"])
+    db.update_todo(ids[2], due_date="2030-01-01")
+    try:
+        look = lambda **k: tools.picked(db, tools.checked_pick({**PICK, **k}, db))     # noqa: E731
+        both = look()["text"]
+        assert "Prune the roses" in both and "Buy soil" in both and "Old thing" not in both
+        tagged = look(tabs=["tasks"], tags=["garden"])
+        assert tagged["found"] == {"tasks": 1} and "Prune the roses" in tagged["text"]
+        assert look(words="pott")["found"] == {"calendar": 1, "tasks": 0}
+        assert look(tabs=["calendar"], **{"from": "2031-03-04"})["found"] == {"calendar": 1}
+    finally:
+        for i in ids:
+            db.delete_todo(i)
+        db.delete_tag("garden")
+
+
+@pytest.mark.parametrize("bad", [{"tabs": []}, {"tabs": ["secrets"]}, {"tags": ["no such tag"]}, {"from": "soon"},
+                                 {"from": "2031-04-01"}, {"to": "2039-01-01"}, {"words": "x" * 81}])
+def test_a_pick_that_makes_no_sense_is_refused_before_a_conversation_is_made(st, db, bad):
+    for do in ("send", "look"):
+        with pytest.raises(ValueError):
+            view.act(db, None, None, {"do": do, "text": "hi", "pick": {**PICK, **bad}}, st=st, have=[])
+    assert st.chats() == []
+
+
+def test_look_says_what_a_pick_finds_and_asks_no_model(st, db):
+    got = view.act(db, None, None, {"do": "look", "pick": PICK}, st=st, have=[])
+    assert got["look"]["found"]["calendar"] == 2 and "Pottery" in got["look"]["text"] and got["turns"] == []
+
+
+def test_more_than_fits_is_cut_at_a_row_and_said(st, db, monkeypatch):
+    rows = "\n".join(f"- row {i}" for i in range(9000))
+    monkeypatch.setattr(tools, "picked", lambda db, p: {"text": rows, "found": {"calendar": 9000}})
+    call, sent = _model({"content": "Many."})
+    cid = st.new_chat()
+    chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call, background=False)
+    system = sent[0]["messages"][0]["content"]
+    assert system.endswith("(the rest did not fit: say so)") and len(system) // 3 < chat.NUM_CTX
+    assert "did not fit" in st.turns(cid)[-1]["progress"][-1]
+
+
+def test_a_store_made_before_picks_still_opens(tmp_path):
+    import sqlite3
+    p = tmp_path / "old.db"
+    with sqlite3.connect(p) as c:
+        c.execute("CREATE TABLE turns (id INTEGER PRIMARY KEY, chat_id TEXT, role TEXT, text TEXT, steps TEXT DEFAULT '[]', "
+                  "proposals TEXT DEFAULT '[]', status TEXT, progress TEXT DEFAULT '[]', touched TEXT DEFAULT '', "
+                  "folded INTEGER DEFAULT 0, created_at TEXT)")
+        c.execute("INSERT INTO turns (chat_id, role, text, status) VALUES ('a', 'user', 'hi', 'done')")
+    assert Store(str(p)).turns("a")[0]["picked"] is None
+
+
+def test_the_client_sends_a_pick_and_nothing_else_in_it():
+    from assistant.playground import client
+    _m, _p, body = client.request_for("ask", "chat.query", {"do": "send", "text": "hi", "pick": {**PICK, "sql": "DROP"}}, "chat")
+    assert body["pick"] == PICK

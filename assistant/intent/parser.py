@@ -213,16 +213,15 @@ class IntentParser:
                 # is never held up by a board.
                 from assistant import model_protocol
                 from assistant.gpu import placement
+                from assistant.gpu.server import the_server
                 # Warm it where Settings ▸ GPU will send its calls, or the
                 # first command loads it a second time on another card.
                 where = placement.route(model, conf.base_url)
                 with model_protocol.hold(lanes=placement.lanes(where)):
-                    self._session.post(
-                        f"{where.url}/api/generate",
-                        json=placement.apply(where, {"model": model, "keep_alive": conf.keep_alive,
-                                                     "options": {"num_ctx": conf.num_ctx}}),
-                        timeout=120,
-                    )
+                    the_server().send(
+                        self._session, where.url, "/api/generate",
+                        placement.apply(where, {"model": model, "keep_alive": conf.keep_alive,
+                                                "options": {"num_ctx": conf.num_ctx}}), 120)
                 logger.info("Ollama model %s warmed (keep_alive=%s)", model, conf.keep_alive)
             except Exception as e:
                 logger.warning("Ollama warm-up of %s failed: %s", model, e)
@@ -612,8 +611,8 @@ class IntentParser:
     def health_check(self) -> bool:
         if self.config.llm_engine == "ollama":
             try:
-                resp = self._session.get(f"{self.config.ollama.base_url}/api/tags", timeout=5)
-                return resp.status_code == 200
+                from assistant.gpu.server import the_server
+                return the_server().up(self.config.ollama.base_url)
             except Exception:
                 return False
         return True # Assume cloud models are healthy if internet exists

@@ -4276,13 +4276,18 @@ struct PlayCountField: View {
 }
 
 
-/// Ask (T25, the Mac's `blocks.Chat`): the conversation, each answer's tool
-/// calls under it, a proposed change as a button that sends the command to
+/// Ask (T25, the Mac's `chat_block.Chat`): the conversation, each answer's tool
+/// calls folded under it, a proposed change as a button that sends the command to
 /// the engine like typed text, a box to ask, the conversation list and the
 /// settings. An answer is written on the hub in the background, so while one
 /// is, this asks again every 1.5 s and draws what it has.
+///
+/// Data can be PICKED for a question (days, tabs, tags, words): the model then
+/// gets those rows and no tools (`do: look` shows what it finds first).
 struct PlayChat: View {
     let ctx: PlayBlockContext
+    /// alone on its tab: the conversation scrolls and the box stays at the bottom
+    var fills = false
     @EnvironmentObject var api: APIClient
     @State private var shown: PlayValue?
     @State private var text = ""
@@ -4290,8 +4295,20 @@ struct PlayChat: View {
     @State private var showSettings = false
     @State private var traits = ""
     @State private var confirmed: Set<String> = []
+    @State private var picking = false
+    @State private var from = Date()
+    @State private var to = Calendar.current.date(byAdding: .day, value: 6, to: Date()) ?? Date()
+    @State private var pickTabs: Set<String>?
+    @State private var pickTags: Set<String> = []
+    @State private var words = ""
+    @State private var found: PlayValue?
+    /// answers whose steps are unfolded
+    @State private var openHow: Set<Int> = []
 
     private var data: PlayValue { shown ?? ctx.data }
+    /// asked with one tap when a conversation is empty (the Mac's SUGGESTIONS)
+    static let suggestions = ["What's on this week?", "When am I free tomorrow?", "What's due soon?",
+                              "What should I do first today?"]
     static let pollSeconds: UInt64 = 1_500_000_000
     /// a tool call as a person names it (the Mac's CHAT_TOOL_WORDS)
     static let toolWords = ["events": "events", "free_time": "free time", "todos": "to-dos",
@@ -4326,11 +4343,47 @@ struct PlayChat: View {
         }
     }
 
-    private func send() {
-        let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func send(_ suggested: String = "") {
+        let q = (suggested.isEmpty ? text : suggested).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !data["thinking"].bool else { return }
+        var asked: [String: Any] = ["do": "send", "text": q]
+        if picking {
+            guard !ticked.isEmpty else { note = "Tick what to look in first."; return }
+            asked["pick"] = pick
+        }
         text = ""
-        Task { await query(["do": "send", "text": q]); await poll() }
+        note = ""
+        Task { await query(asked); await poll() }
+    }
+
+    /// The tabs ticked for a pick; until one is touched, those Ask may read.
+    private var ticked: Set<String> {
+        pickTabs ?? Set(data["options"]["tabs"].array.filter { $0["on"].bool }.map { $0["name"].string })
+    }
+
+    private var pick: [String: Any] {
+        ["from": Self.day(from), "to": Self.day(to), "words": words.trimmingCharacters(in: .whitespaces),
+         "tabs": Array(ticked), "tags": Array(pickTags)]
+    }
+
+    static func day(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+
+    /// What a pick finds, before anything is asked.
+    private func look() async {
+        await query(["do": "look", "pick": pick])
+        found = data["look"].isNull ? nil : data["look"]
+    }
+
+    static func foundLine(_ look: PlayValue) -> String {
+        let names = ["calendar": "events", "tasks": "to-dos", "timer": "timers", "coursework": "assignments"]
+        return "Found " + look["found"].object.sorted { $0.key < $1.key }
+            .map { "\(Int($0.value.number ?? 0)) \(names[$0.key] ?? $0.key)" }.joined(separator: ", ")
     }
 
     /// A proposed change, to the engine as typed text (read on the phone
@@ -4357,7 +4410,13 @@ struct PlayChat: View {
                             Task { await query(["do": "open", "chat": c["id"].string]) }
                         }
                     }
-                } label: { Label("Conversations", systemImage: "list.bullet") }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(verbatim: title).font(.headline).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    }
+                    .foregroundColor(.primary)
+                }
                     .accessibilityIdentifier("pg-chat-list")
                 Spacer()
                 Button { Task { await query(["do": "new"]) } } label: { Image(systemName: "square.and.pencil") }
@@ -4370,56 +4429,159 @@ struct PlayChat: View {
                     }.accessibilityIdentifier("pg-chat-delete")
                 }
             }
-            if showSettings { settings }
+            if showSettings {
+                if fills { ScrollView { settings }.frame(maxHeight: 320) } else { settings }
+            }
             queue
+            if fills {
+                ScrollViewReader { proxy in
+                    ScrollView { conversation }
+                        .scrollDismissesKeyboard(.interactively)
+                        .onAppear { proxy.scrollTo("pg-chat-end", anchor: .bottom) }
+                        .onChange(of: "\(data["turns"].array.count) \(data["thinking"].bool) \(data["chat"].string)") { _ in
+                            withAnimation { proxy.scrollTo("pg-chat-end", anchor: .bottom) }
+                        }
+                }
+            } else {
+                conversation
+            }
+            if picking { picker }
+            composer
+            Text(verbatim: data["waiting"].bool ? "Waiting for a graphics card" : data["thinking"].bool ? "Writing an answer…" : !note.isEmpty ? note
+                 : data["using"].string.isEmpty ? "The model is away." : "Using \(data["using"].string)")
+                .font(.caption2).foregroundColor(.secondary)
+                .padding(.leading, 12)
+                .padding(.bottom, fills ? 8 : 0)
+        }
+        .task { traits = data["settings"]["traits"].string; await poll() }
+    }
+
+    @ViewBuilder private var conversation: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if !data["summary"].string.isEmpty {
                 Text(verbatim: "Earlier turns are folded into notes, to keep the model fast:\n" + data["summary"].string)
                     .font(.caption2).foregroundColor(.secondary)
             }
             if data["turns"].array.isEmpty {
-                Text("Ask what's on this week, when you're free, what's due, or how much time went where. "
-                     + "It looks at your own data and changes nothing until you say so.")
-                    .font(.footnote).foregroundColor(.secondary)
+                hello
             }
-            ForEach(data["turns"].array.indices, id: \.self) { i in turn(data["turns"].array[i]) }
-            HStack {
-                TextField(ctx.block["prompt"].string.isEmpty ? "Ask about your days, to-dos or time"
-                          : ctx.block["prompt"].string, text: $text, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { send() }
-                    .accessibilityIdentifier("pg-chat-box")
-                Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                    .disabled(data["thinking"].bool || text.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityIdentifier("pg-chat-send")
-            }
-            Text(verbatim: data["waiting"].bool ? "Waiting for a graphics card" : data["thinking"].bool ? "Writing an answer…" : !note.isEmpty ? note
-                 : data["using"].string.isEmpty ? "The model is away." : "Using \(data["using"].string)")
-                .font(.caption2).foregroundColor(.secondary)
+            ForEach(data["turns"].array.indices, id: \.self) { i in turn(data["turns"].array[i]).id(i) }
+            Color.clear.frame(height: 1).id("pg-chat-end")
         }
-        .task { traits = data["settings"]["traits"].string; await poll() }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The name of the conversation that is open.
+    private var title: String {
+        let c = data["chats"].array.first { $0["id"].string == data["chat"].string }
+        let name = c?["title"].string ?? ""
+        return name.isEmpty ? "New conversation" : name
+    }
+
+    /// An empty conversation: what to ask, one tap away.
+    private var hello: some View {
+        VStack(spacing: 12) {
+            Text("What do you want to know?").font(.title2.bold())
+            Text("It looks at your own data, and changes nothing until you say so.")
+                .font(.footnote).foregroundColor(.secondary)
+            ForEach(Self.suggestions, id: \.self) { s in
+                Button { send(s) } label: {
+                    Text(verbatim: s).font(.subheadline)
+                        .padding(.horizontal, 16).padding(.vertical, 9)
+                        .background(Capsule().stroke(Color.secondary.opacity(0.35)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pg-chat-suggestion")
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, fills ? 90 : 12)
+    }
+
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            Button { withAnimation { picking.toggle() } } label: {
+                Image(systemName: picking ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    .font(.title3)
+            }
+            .accessibilityLabel("Pick data")
+            .accessibilityIdentifier("pg-chat-pick-toggle")
+            TextField(ctx.block["prompt"].string.isEmpty ? "Ask about your days, to-dos or time"
+                      : ctx.block["prompt"].string, text: $text, axis: .vertical)
+                .lineLimit(1...4)
+                .onSubmit { send() }
+                .accessibilityIdentifier("pg-chat-box")
+            Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                .disabled(data["thinking"].bool || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityIdentifier("pg-chat-send")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 22).fill(Color(.secondarySystemBackground)))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.secondary.opacity(0.2)))
+    }
+
+    /// The days, tabs, tags and words a question is asked with.
+    private var picker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                DatePicker("From", selection: $from, displayedComponents: .date).labelsHidden()
+                Text("to").foregroundColor(.secondary)
+                DatePicker("To", selection: $to, in: from..., displayedComponents: .date).labelsHidden()
+                Spacer()
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(data["options"]["tabs"].array.map { $0["name"].string }, id: \.self) { name in
+                        chip(name == "tasks" ? "To-dos" : name.capitalized, on: ticked.contains(name)) {
+                            var now = ticked
+                            if now.contains(name) { now.remove(name) } else { now.insert(name) }
+                            pickTabs = now
+                        }
+                    }
+                    ForEach(data["options"]["tags"].array.map(\.string), id: \.self) { tag in
+                        chip("#" + tag, on: pickTags.contains(tag)) {
+                            if pickTags.contains(tag) { pickTags.remove(tag) } else { pickTags.insert(tag) }
+                        }
+                    }
+                }
+            }
+            HStack {
+                TextField("Only with these words (optional)", text: $words)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("pg-chat-pick-words")
+                Button("Look") { Task { await look() } }
+                    .disabled(ticked.isEmpty)
+                    .accessibilityIdentifier("pg-chat-pick-look")
+            }
+            if let found {
+                Text(verbatim: Self.foundLine(found)).font(.caption).foregroundColor(.secondary)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.08)))
+    }
+
+    private func chip(_ label: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
+            Text(verbatim: label).font(.caption)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .foregroundColor(on ? Theme.onAccent : .primary)
+                .background(Capsule().fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private func turn(_ t: PlayValue) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(t["role"].string == "user" ? "You" : "Ask").font(.caption.weight(.semibold))
+            if !t["picked"].string.isEmpty {
+                Text(verbatim: "With " + t["picked"].string).font(.caption2).foregroundColor(.secondary)
+            }
             if !t["text"].string.isEmpty {
                 Text(verbatim: t["text"].string).textSelection(.enabled)
             }
-            // what it did, or is doing, in order; the last one is where it is now
-            let doing = t["progress"].array.map(\.string)
-            let busy = t["status"].string == "thinking" || t["status"].string == "waiting"
-            ForEach(doing.indices, id: \.self) { i in
-                Label { Text(verbatim: doing[i]) } icon: {
-                    Image(systemName: busy && i == doing.count - 1 ? "hourglass" : "checkmark")
-                }
-                .font(.caption2).foregroundColor(.secondary)
-            }
-            let steps = t["steps"].array.map(Self.step)
-            if !steps.isEmpty {
-                Text(verbatim: "Looked at: " + steps.joined(separator: "; "))
-                    .font(.caption2).foregroundColor(.secondary)
-            }
+            how(t)
             ForEach(t["proposals"].array.indices, id: \.self) { i in
                 let command = t["proposals"].array[i].string
                 Button { confirm(command) } label: { Text(verbatim: "Do it: \(command.prefix(80))") }
@@ -4429,7 +4591,46 @@ struct PlayChat: View {
             }
             if t["status"].string == "thinking" { ProgressView() }
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, t["role"].string == "user" ? 14 : 2)
+        .padding(.vertical, t["role"].string == "user" ? 10 : 2)
+        .background(RoundedRectangle(cornerRadius: 18)
+            .fill(t["role"].string == "user" ? Color.accentColor.opacity(0.18) : Color.clear))
+        .padding(.leading, t["role"].string == "user" ? 40 : 0)
+        .frame(maxWidth: .infinity, alignment: t["role"].string == "user" ? .trailing : .leading)
+    }
+
+    /// What it did for this answer, in order: open while it is being written,
+    /// then folded under one small line.
+    @ViewBuilder private func how(_ t: PlayValue) -> some View {
+        let doing = t["progress"].array.map(\.string)
+        let steps = t["steps"].array.map(Self.step)
+        let busy = t["status"].string == "thinking" || t["status"].string == "waiting"
+        let id = Int(t["id"].number ?? 0)
+        if !doing.isEmpty || !steps.isEmpty {
+            if !busy {
+                Button {
+                    withAnimation { if openHow.contains(id) { openHow.remove(id) } else { openHow.insert(id) } }
+                } label: {
+                    Label("How it answered", systemImage: openHow.contains(id) ? "chevron.down" : "chevron.right")
+                        .font(.caption)
+                }
+                .buttonStyle(.plain).foregroundColor(.secondary)
+                .accessibilityIdentifier("pg-chat-how")
+            }
+            if busy || openHow.contains(id) {
+                // the last one is where it is now
+                ForEach(doing.indices, id: \.self) { i in
+                    Label { Text(verbatim: doing[i]) } icon: {
+                        Image(systemName: busy && i == doing.count - 1 ? "hourglass" : "checkmark")
+                    }
+                    .font(.caption2).foregroundColor(.secondary)
+                }
+                if !steps.isEmpty {
+                    Text(verbatim: "Looked at: " + steps.joined(separator: "; "))
+                        .font(.caption2).foregroundColor(.secondary)
+                }
+            }
+        }
     }
 
     /// Everything waiting for the model, each with its reason and a Remove.

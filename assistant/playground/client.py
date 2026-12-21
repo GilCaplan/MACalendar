@@ -492,7 +492,7 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "DELETE", f"/plans/applications/{rid}", None
     if action == "plan.save" and rid:
         return "PUT", f"/plans/{rid}", values
-    if action == "chat.query" and rid:                 # Ask's chat block: open, send, new, delete, settings
+    if action == "chat.query" and rid:                 # Ask's chat block (features/ask/view.py says what `do` may be)
         body = {"do": str(values.get("do") or "open")[:10]}
         for k, cap in (("chat", 12), ("text", 2000), ("length", 10), ("persona", 10),
                        ("traits", 300), ("model", 80)):
@@ -500,6 +500,10 @@ def request_for(tab: str, action: str, values: dict | None = None,
                 body[k] = str(values[k])[:cap]
         if isinstance(values.get("tabs"), dict):
             body["tabs"] = {str(k)[:20]: bool(v) for k, v in list(values["tabs"].items())[:20]}
+        if isinstance(values.get("pick"), dict):           # the days, tabs, tags and words picked for a question
+            p = values["pick"]
+            body["pick"] = {**{k: str(p.get(k) or "")[:80] for k in ("from", "to", "words")},
+                            **{k: [str(x)[:40] for x in (p.get(k) or [])[:40]] for k in ("tabs", "tags")}}
         return "POST", f"/tabs/{t}/blocks/{rid}/query", body
     if action == "chat.confirm":                       # a change Ask proposed: to the engine, as typed
         return "POST", "/voice/text", {"transcript": " ".join(str(values.get("command") or "").split())[:200],

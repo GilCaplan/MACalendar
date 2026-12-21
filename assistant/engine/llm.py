@@ -117,8 +117,8 @@ def is_reachable(cfg) -> bool:
     if cfg.llm_engine != "ollama":
         return True
     try:
-        import requests as _rq
-        return _rq.get(f"{cfg.ollama.base_url}/api/tags", timeout=1.5).ok
+        from assistant.gpu.server import the_server
+        return the_server().up(cfg.ollama.base_url)
     except Exception:
         return False
 

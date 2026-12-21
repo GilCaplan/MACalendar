@@ -167,29 +167,21 @@ device reads a command. (Gil, 2026-12-15: "not every person who uses this app ha
 the same specs as me"; 2026-12-21: "shouldnt use any llm model on cpu".)
 
 **Where.** `assistant/gpu/` (`cards` — nvidia-smi, the kernel's
-`/sys/class/drm` files for AMD and Intel, Apple, the processor; `servers` —
-one ollama per device, ports kept per device; `protocol` — the rules;
+`/sys/class/drm` files for AMD and Intel, Apple, the processor; `server` —
+the one model server, `ollama` its first kind; `protocol` — the rules;
 `placement` — the store, carrying a decision out; `keeper` — the rules between
 calls; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
 (`_here`: the door every call on this machine goes through asks
 `placement.route`), `intent/parser.py` (warm-up loads where calls will go),
 `calendar_ui/gpu_panel.py`, `settings_dialog.py`, `config.py` `GpuConfig`.
 
-**How.** Ollama cannot pin a model to a device inside one server, so each
-device gets its own ollama that sees only it: NVIDIA by
-`CUDA_VISIBLE_DEVICES=<uuid>`; a discrete AMD card by ROCm when the installed
-ollama has it; anything else through Vulkan with only that vendor's driver file
-loaded (`VK_DRIVER_FILES`) and `GGML_VK_VISIBLE_DEVICES`, CUDA hidden, and for
-an integrated GPU `OLLAMA_IGPU_ENABLE=1` — without it ollama drops the iGPU and
-runs on the processor without a word (found on the first real run). Started by
-the app the first time a model is placed there (or declared in `gpu.servers`),
-detached, sharing the model folder; each device keeps the port it was first
-given, so a card dropping off never sends one device's models to another's
-server. A card's server has Vulkan off (`OLLAMA_VULKAN=0`): pinned by CUDA alone
-it still saw the other card that way and put a model there (found live,
-2026-12-21). An Apple chip is the ordinary ollama's own. Verified on the PC
-2026-12-15: a small model placed on an integrated AMD GPU ran 29/29 layers there
-(~17 tokens/s) with the NVIDIA card's processes unchanged. **One queue per device** (`model_protocol.hold(lanes=…)`, `placement.lanes`):
+**How.** One ollama per computer holds every model (`gpu/server.py`; Gil,
+2026-12-21: "only one ollama service per device"). Each call names its card
+(`main_gpu`, every layer), or none for a split. Whether the program is Ollama is
+known only to `gpu/ollama.py`: another one is a class beside it and
+config.yaml ▸ `gpu.server`. What each model really takes on each card is read
+from the driver. On a computer with a graphics card its integrated GPU runs no
+models; without one, Vulkan is used. **One queue per device** (`model_protocol.hold(lanes=…)`, `placement.lanes`):
 a call on one card does not wait for a call on another; a model split across
 cards takes all their lanes. The gate
 in front of ollama (`integrations/ollama_gate.py`) places Jude's calls and a
@@ -1746,13 +1738,16 @@ length, its manner (four, plus your own words) and the model. Chats are kept
 and can be deleted.
 **Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`
 what it may read, `store.py` the chats, `view.py` the screen's actions), the
-playground's `chat` block, `playground/builtin/ask.json`, `PlayChat` on iOS.
+playground's `chat` block (`playground/chat_block.py`), `playground/builtin/ask.json`, `PlayChat` on iOS.
 The chats are in `ask_chats.db` in your own folder (`MACALENDAR_ASK`).
-**How:** Three rules, because a small local model breaks each one if it is
-only asked nicely:
+**How:** Rules in code, because a small local model breaks one it is only asked
+to keep:
 - **It reads, never writes.** Five fixed, typed reads, no SQL. A change is a
   command you confirm, sent to the engine as if typed. An answer that says it
   offered a change without doing so is sent back once, then corrected on screen.
+- **You can pick the data instead** (Data, in the box at the bottom): days, tabs,
+  tags and words. Look shows what that finds. The question then carries those rows
+  and the model gets no tools, so all it does is answer.
 - **It is shown the data.** Every question carries the coming eight days (events
   and free gaps) and the open to-dos, read by code; the tools reach the rest.
 - **Its memory stays small.** Rows a tool returned are dropped after the answer;

@@ -5,7 +5,8 @@ answers for its one `chat` block — `view` when the tab is read, `act` for the
 block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
 
     open      {chat?}              a conversation (the newest when none named)
-    send      {chat?, text}        a question; the answer is written in the
+    look      {pick}               what a pick of data finds, before asking
+    send      {chat?, text, pick?} a question, with the data picked for it; the answer is written in the
                                    background, so the screen polls `open`
     new       {}                   an empty conversation
     delete    {chat}               a conversation, gone
@@ -28,6 +29,10 @@ from assistant.features.ask.store import Store
 _ID = re.compile(r"^[0-9a-f]{12}$")
 
 
+#: how much of what a pick found the screen is sent
+LOOK_CHARS = 4000
+
+
 def store() -> Store:
     from assistant.features.ask.routes import store_path
     return Store(store_path())
@@ -38,15 +43,25 @@ def _config():
     return load_config()
 
 
+def pick_words(p: dict | None) -> str:
+    """A pick in one line, as the screen shows it."""
+    if not p:
+        return ""
+    return " · ".join(x for x in (", ".join(p["tabs"]), f"{p['from']} to {p['to']}", ", ".join("#" + t for t in p["tags"]),
+                                  f"\"{p['words']}\"" if p["words"] else "") if x)
+
+
 def _turn(t: dict) -> dict:
     return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"],
-            "steps": t["steps"], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"])}
+            "steps": t["steps"], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"]),
+            "picked": pick_words(t["picked"])}
 
 
-def _options(s: dict, have: list[str]) -> dict:
+def _options(s: dict, have: list[str], db=None) -> dict:
     return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS),
             "models": ["auto", *[m for m in have if m]],
-            "tabs": [{"name": k, "about": v, "on": bool(s["tabs"].get(k))} for k, v in _tools.TABS.items()]}
+            "tabs": [{"name": k, "about": v, "on": bool(s["tabs"].get(k))} for k, v in _tools.TABS.items()],
+            "tags": [t["name"] for t in db.get_tags()] if db is not None else []}
 
 
 def queue(st: Store) -> list[dict]:
@@ -79,7 +94,7 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
             "settings": {k: s[k] for k in ("model", "length", "persona", "traits")},
             "using": _chat.choose_model(_config(), s["model"], have) if have else "",
-            "options": _options(s, have)}
+            "options": _options(s, have, db)}
 
 
 def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, background: bool = True,
@@ -99,10 +114,17 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             raise ValueError("say which conversation")
         st.delete_chat(cid)
         return view(db, spec, b, st=st, have=have)
+    if do == "look":
+        pick = _tools.checked_pick(body.get("pick") or {"tabs": []}, db)
+        got = _tools.picked(db, pick)
+        return {**view(db, spec, b, st=st, chat_id=cid, have=have),
+                "look": {"found": got["found"], "text": got["text"][:LOOK_CHARS], "words": pick_words(pick)}}
     if do == "send":
+        _tools.checked_pick(body.get("pick"), db)           # refused before a conversation is made for it
         if not cid or not st.chat(cid):
             cid = st.new_chat()
-        _chat.start(st, db, cid, str(body.get("text") or ""), _config(), call=call, background=background)
+        _chat.start(st, db, cid, str(body.get("text") or ""), _config(), picked=body.get("pick"),
+                    call=call, background=background)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "remove":
         try:
@@ -122,4 +144,4 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             changed["tabs"] = {**_chat.settings(st)["tabs"], **changed["tabs"]}
         st.set_settings(changed)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
-    raise ValueError("do is one of: open, send, new, delete, settings, remove")
+    raise ValueError("do is one of: open, look, send, new, delete, settings, remove")

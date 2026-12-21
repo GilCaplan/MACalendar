@@ -48,8 +48,8 @@ def local_models(base_url: str, max_age: float = CHECK_S) -> dict[str, str]:
     if time.time() - _local["at"] < max_age:
         return _local["models"]
     try:
-        tags = _get_json(f"{base_url}/api/tags")
-        models = {m.get("name", ""): m.get("digest", "") for m in tags.get("models", [])}
+        from assistant.gpu.server import the_server
+        models = {m.get("name", ""): m.get("digest", "") for m in the_server().installed(base_url)}
     except Exception:
         models = _local["models"]
     _local.update(models=models, at=time.time())
@@ -205,15 +205,13 @@ def _here(sess, path: str, payload: dict, timeout, base_url: str):
     taken the room meanwhile. Raises ``GpuUnavailableError`` when no card has
     room; it is never sent to the processor.
 
-    A card's server that cannot be reached is set aside and the ordinary ollama
-    takes the call; when the ordinary ollama is the one not running, a device
-    server already up does. One that answers 5xx (out of memory: another
-    program took the card after it was read) is asked again somewhere else."""
-    import requests
-
+    A server that answers 5xx while loading (out of memory: another program took
+    the card after it was read) is asked again somewhere else. One that is not
+    running raises ``requests.ConnectionError``."""
     from assistant import model_protocol
     from assistant.exceptions import GpuUnavailableError
-    from assistant.gpu import placement, servers
+    from assistant.gpu import placement
+    from assistant.gpu.server import the_server
     model = str(payload.get("model") or "")
     got = None
     for _attempt in range(3):
@@ -221,31 +219,18 @@ def _here(sess, path: str, payload: dict, timeout, base_url: str):
         with model_protocol.hold(lanes=placement.lanes(r)) as waited:
             if waited > REPLAN_MS:
                 now = placement.route(model, base_url)
-                if (now.url, now.where) != (r.url, r.where):
+                if now.where != r.where:
                     continue
                 r = now
             free = placement.before(model, r)
-            try:
-                got = sess.post(f"{r.url}{path}", json=placement.apply(r, payload), timeout=timeout)
-            except requests.ConnectionError:
-                if r.url != base_url:
-                    servers.mark_down(r.url)
-                    logger.warning("%s not answering", r.url)
-                    continue
-                other = placement.spare(base_url, r)
-                if other is None:
-                    raise
-            else:
-                if r.where == placement.PASSTHROUGH or got.status_code < 500:
-                    placement.after(model, r, free)
-                    return got
-                logger.warning("%s answered %s for %s; looking again", r.url, got.status_code, model)
-                if free is not None:                # it was loading: it did not fit after all
-                    placement.refused(model)
-                placement.forget()
-                continue
-        with model_protocol.hold(lanes=placement.lanes(other)):
-            return sess.post(f"{other.url}{path}", json=placement.apply(other, payload), timeout=timeout)
+            got = the_server().send(sess, r.url, path, placement.apply(r, payload), timeout)
+            if r.where == placement.PASSTHROUGH or got.status_code < 500:
+                placement.after(model, r, free)
+                return got
+            logger.warning("the model server answered %s for %s; looking again", got.status_code, model)
+            if free is not None:                    # it was loading: it did not fit after all
+                placement.refused(model)
+            placement.forget()
     if got is not None:
         return got
     raise GpuUnavailableError("No graphics card can take the model now: its server is not answering")

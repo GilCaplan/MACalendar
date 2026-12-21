@@ -398,6 +398,7 @@ class TabPanel(FeaturePanel):
                 for n, o in enumerate(spec.get("options") or []):
                     for bid in o.get("show") or []:
                         self._switched[str(bid)] = (sk, n)
+        fills = False                          # one block that takes the whole tab
         for i, spec in enumerate(tab.get("blocks") or []):
             if not isinstance(spec, dict):
                 continue
@@ -420,7 +421,8 @@ class TabPanel(FeaturePanel):
             except Exception:                  # noqa: BLE001 - one bad block, not a blank tab
                 logger.exception("tab %s: a block failed to draw", self.feature_name)
                 w = blocks.unknown(spec, ctx)
-            self._lay.addWidget(w)
+            fills = getattr(w, "fills", False) and len(tab["blocks"]) == 1
+            self._lay.addWidget(w, 1 if fills else 0)
             if key in self._switched:
                 sk, n = self._switched[key]
                 self._switch_blocks.setdefault(sk, []).append((n, w))
@@ -445,4 +447,5 @@ class TabPanel(FeaturePanel):
             # ...only when there is a way down to come back from (Tasks drew it under three rows)
             foot.setVisible(bar.maximum() > 0)
             bar.rangeChanged.connect(lambda _lo, hi, b=foot: b.setVisible(hi > 0) if not _gone(b) else None)
-        self._lay.addStretch(1)
+        if not fills:
+            self._lay.addStretch(1)

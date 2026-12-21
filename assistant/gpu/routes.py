@@ -17,7 +17,7 @@ import threading
 from flask import jsonify, request
 
 from assistant.gpu import cards as _cards
-from assistant.gpu import placement, servers
+from assistant.gpu import placement, server
 from assistant.pairing.routes import is_local
 
 logger = logging.getLogger(__name__)
@@ -42,17 +42,16 @@ def snapshot() -> dict:
     section, and every model with where it would run now and why."""
     base = _base()
     data = placement.load()
-    w, urls = seen = placement.world(base, data=data)
+    w = placement.world(base, data=data)
     cards, off = w.cards, set(data["off"])
-    sizes = placement.sizes(base, urls.values())
+    sizes = placement.sizes(base)
     held_by: dict[str, list[str]] = {}
     for h in w.held:
         held_by.setdefault(h.model, []).append("loaded" if h.where == "all" else h.where)
     cpu = _cards.cpu()
     models = []
     for m, size in sorted(sizes.items()):
-        # Reading where it WOULD go must not start a server: that is for a call.
-        r = placement.decide(m, base, data=data, seen=seen, ensure=lambda _c, _u: True)
+        r = placement.decide(m, base, data=data, seen=w)
         models.append({"name": m, "size_mib": size // 2**20, "need_mib": w.need(m),
                        "context": placement.context_for(m),
                        "choice": data["models"].get(m, "auto") if data["models"].get(m) != "cpu" else "auto",
@@ -61,13 +60,11 @@ def snapshot() -> dict:
     models += _app_rows(data, cards)
     devices = []
     for c in cards:
-        url = urls.get(c["id"])
         devices.append({k: c.get(k) for k in (
             "id", "kind", "name", "index", "integrated", "backend", "usable", "why",
             "total_mib", "free_mib", "temp_c", "power_w", "util")}
             | {"on": c["id"] not in off, "display": bool(c.get("display")), "game": w.games.get(c["id"], ""),
-               "reserve_mib": w.floor.get(c["id"], 0), "server": url,
-               "server_up": bool(url) and servers.up(url), "base": bool(c.get("base"))})
+               "reserve_mib": w.floor.get(c["id"], 0), "base": bool(c.get("base"))})
     return {
         "kind": _cards.kind(cards),
         "cards": devices,
@@ -75,7 +72,8 @@ def snapshot() -> dict:
         "mode": data["mode"],
         "modes": [{"id": k, "text": v} for k, v in MODE_TEXT.items()],
         "models": models,
-        "base_url": base,
+        "server": {"url": base, "up": server.the_server().up(base),
+                   "name": server.the_server().name},
         "split": sum(1 for c in cards if c["kind"] == "nvidia") > 1,
     }
 
@@ -118,9 +116,8 @@ def register(app) -> None:
                 if why:
                     return _err(f"{m} won't fit there: {why}", 409)
                 data["models"][placement.name(str(m))] = choice
-        # snapshot() above may have given a new device its port, and a load may
-        # have been measured meanwhile: keep both.
-        data.update({k: placement.load()[k] for k in ("ports", "measured", "parts")})
+        # A load may have been placed and measured meanwhile: keep that.
+        data.update({k: placement.load()[k] for k in ("measured", "placed")})
         placement.save(data)
         # The app's own parts (Whisper, photos, NMT) load themselves where the
         # page says on their next use; there is no ollama copy to free.
@@ -189,13 +186,13 @@ def _free_old(models: list[str] | None) -> None:
     None = every model loaded anywhere (the mode or the cards changed)."""
     base = _base()
     try:
-        w, _urls = seen = placement.world(base, max_age=0)
+        w = placement.world(base, max_age=0)
         for h in w.held:
             if models is not None and h.model not in models:
                 continue
-            r = placement.decide(h.model, base, seen=seen, ensure=lambda _c, _u: True)
-            if (r.url, r.where) != (h.url, h.where):
-                servers.unload(h.url, h.model, lanes=placement.lanes(placement.Route(h.url, h.where, "")))
+            r = placement.decide(h.model, base, seen=w)
+            if r.where != h.where:
+                server.unload(base, h.model, lanes=placement.lanes(placement.Route(base, h.where, "")))
         placement.forget()
     except Exception:  # noqa: BLE001 - keep_alive frees it in the end
         logger.warning("could not free what moved", exc_info=True)

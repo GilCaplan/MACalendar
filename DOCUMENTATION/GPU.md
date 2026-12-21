@@ -23,18 +23,14 @@ card, a context size or how long a model stays loaded.
    game, then without the command model, then without the screen, then the
    roomiest); split over all the cards, each with room for its own part; the same
    after letting go of loaded models, least recently used first and the command
-   model last; an integrated GPU or Apple chip. It is decided again when a call's
-   turn comes, if it had to wait, and after anything is let go. A split has a
-   server of its own that spreads a model (`servers.SPLIT`): an ordinary ollama
-   puts one whole on a card wherever it fits, whatever that card was to keep. A
-   card whose server does not start is passed over for the next one.
+   model last; an integrated GPU or Apple chip, on a computer
+   with no graphics card. It is decided again when a call's turn comes, if it had
+   to wait, and after anything is let go.
 5. **What stays loaded:** the command model always. Any other loads at its first
    call and leaves `gpu.keep_loaded` (10 minutes) after its last.
 6. **A game** makes a split model leave when the reserve on that card is gone,
    within a few seconds (`keeper.py`). A model on a card with no game stays. The
-   command model on the game's card moves to another card with room. Found in the
-   ordinary ollama (after an update), it is moved to a card's own server, where it
-   is known which card it is on.
+   command model on the game's card moves to another card with room.
 7. **No room anywhere:** the request waits, with the reason.
 
    | Asked by | What it does |
@@ -68,10 +64,30 @@ A computer lending its model (a model helper) is tried before anything waits.
 - **Remove**, on anything waiting: in Ask (questions and saved commands), or by
   deleting a Translate job.
 - **Ask's settings:** the model, or automatic (the largest with room).
-- **config.yaml ▸ gpu:** `contexts`, `keep_loaded`.
+- **config.yaml ▸ gpu:** `contexts`, `keep_loaded`, `server`.
 
 The app's own small parts (Whisper, photos, NMT) are not language models: they go
 to the screen's card, else the processor, unless you choose (`APP_JOBS`).
+
+## One model server per computer
+
+One ollama holds every model on every card. The app starts it only when the
+computer has none (a service, a Terminal's or Ollama's own app is used as it is)
+and never a second. Each call says where its model belongs:
+
+- **One card:** `main_gpu`, with every layer asked for, so a load with no room
+  fails instead of spilling over.
+- **A split:** every layer and no card. The server must run with
+  `OLLAMA_SCHED_SPREAD=1`, or a model small enough for one card goes on one card.
+  The app starts it that way; a service of your own needs that line and
+  `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
+
+A card is part of the load, so a call naming another card reloads the model.
+
+**Another program instead of Ollama:** write a `ModelServer`
+(`assistant/gpu/server.py`: start it, list its models, put one on a card, free it,
+send a call), add it to `SERVERS`, and name it in config.yaml ▸ `gpu.server`. The
+rules on this page, the queue and Settings do not change.
 
 ## What it cannot do
 
@@ -90,7 +106,7 @@ Splitting gives room, not speed: the cards take turns, each running its own
 layers.
 
 Code: `protocol` (rules) · `placement` (reads the computer, carries it out) ·
-`keeper` (between calls) · `servers` (one ollama per card) · `cards`, `guard`
-(readings) · `model_hosts/router.py` (the one door). Tests: `test_gpu_protocol`,
+`keeper` (between calls) · `server` (the one model server) · `ollama` (how
+Ollama does it) · `cards`, `guard` (readings) · `model_hosts/router.py` (the one door). Tests: `test_gpu_protocol`,
 `test_gpu_placement`, `test_gpu_scenarios` (this page as events on a pretend
 computer, and random ones), `test_gpu_lanes`, `test_gpu_panel_qt`, `test_ask`.
