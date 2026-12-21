@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.calendar_ui import styles as _styles
+from assistant.calendar_ui.scrollbars import own_scrollbars
 
 #: name -> the class that draws it. Filled by `@block`.
 BLOCKS: dict[str, type] = {}
@@ -5020,7 +5021,7 @@ class Chat(BlockView):
         self.settings.setObjectName("pg_chat_settings")
         self.settings.hide()
         self.lay.addWidget(self.settings)
-        self.scroll = QScrollArea()
+        self.scroll = own_scrollbars(QScrollArea())
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumHeight(320)
         self.lay.addWidget(self.scroll, 1)

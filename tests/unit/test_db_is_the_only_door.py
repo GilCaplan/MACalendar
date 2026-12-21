@@ -20,6 +20,7 @@ ALLOWED = {
     # Separate stores, each its own file with its own schema and _conn().
     "assistant/intent/memory.py": "the command memory (memory.db)",
     "assistant/features/flashcards/store.py": "the flashcard decks (their own file)",
+    "assistant/features/ask/store.py": "Ask's conversations and settings (ask_chats.db, per user)",
     "assistant/jude/history.py": "Jude's chat history (its own file)",
     "assistant/photos/store.py": "Photo Finder's index and face data (its own 0600 file, per user)",
     "assistant/features/translate/jobs.py": "Translate's jobs and segments (translations.db, per user)",

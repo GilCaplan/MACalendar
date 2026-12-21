@@ -89,14 +89,12 @@ class Store:
             return int(cur.lastrowid)
 
     def update_turn(self, tid: int, **fields) -> None:
-        allowed = {"text", "status", "steps", "proposals"}
-        sets = {k: (json.dumps(v) if k in ("steps", "proposals") else v)
-                for k, v in fields.items() if k in allowed}
-        if not sets:
-            return
+        """Change what is given (text, status, steps, proposals); the rest stays."""
+        js = {k: json.dumps(fields[k]) if k in fields else None for k in ("steps", "proposals")}
         with _lock, self._conn() as c:
-            c.execute(f"UPDATE turns SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
-                      (*sets.values(), tid))
+            c.execute("UPDATE turns SET text = COALESCE(?, text), status = COALESCE(?, status), "
+                      "steps = COALESCE(?, steps), proposals = COALESCE(?, proposals) WHERE id = ?",
+                      (fields.get("text"), fields.get("status"), js["steps"], js["proposals"], tid))
 
     def turns(self, cid: str) -> list[dict]:
         with self._conn() as c:
