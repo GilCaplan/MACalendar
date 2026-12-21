@@ -306,12 +306,13 @@ class Sidebar(QWidget):
     def apply_first_day(self) -> None:
         """Settings ▸ Appearance ▸ Week starts on — the mini-calendar too."""
         self._mini_cal.apply_first_day()
-    def add_nav(self, label: str, glyph: str = "•") -> QPushButton:
+    def add_nav(self, label: str, glyph: str = "•", feature: str = "") -> QPushButton:
         """One section row; the window styles it and wires what it opens.
         The glyph becomes a fixed-size ICON (`nav_icon`), not text: as text,
         symbols of different widths ("▦", "✓", "◷", "◉") started every label
         at a different place (Gil, 2026-09-29: "these icons are not aligned")."""
-        btn = QPushButton("  " + label)
+        btn = NavButton("  " + label)
+        btn.setProperty("feature", feature)
         btn.setObjectName("nav_item")
         btn.setProperty("glyph", glyph)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -386,3 +387,45 @@ class Sidebar(QWidget):
     def _on_date_selected(self) -> None:
         qd = self._mini_cal.selectedDate()
         self.date_selected.emit(datetime.date(qd.year(), qd.month(), qd.day()))
+
+
+class NavButton(QPushButton):
+    """A sidebar row whose name begins with MAC, drawn with MAC in colour —
+    one colour for every tab, changed in Settings ▸ Tabs (`features.settings.
+    mac_colour`; Gil, 2026-12-22).
+    Its text is the plain name, for tests and screen readers; a row with no
+    colour is a plain button."""
+
+    colour = ""
+    dark = False
+    #: the rest of the name's colour, as the window styles the row: a style
+    #: sheet's colour does not reach the palette, and light mode drew it white
+    ink = ""
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        name = self.text().strip()
+        if not (self.colour and name.startswith("MAC")):
+            return super().paintEvent(event)
+        from PyQt6.QtGui import QColor, QPainter
+        from PyQt6.QtWidgets import QStyle, QStyleOptionButton
+        p = QPainter(self)
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        opt.text, opt.icon = "", QIcon()
+        self.style().drawControl(QStyle.ControlElement.CE_PushButtonBevel, opt, p, self)
+        x, mid = 10, self.height() // 2
+        size = self.iconSize()
+        if not self.icon().isNull():
+            self.icon().paint(p, x, mid - size.height() // 2, size.width(), size.height())
+            x += size.width() + 8
+        p.setFont(self.font())
+        metrics = p.fontMetrics()
+        base = mid + (metrics.ascent() - metrics.descent()) // 2
+        mac = QColor(self.colour)
+        # a shade lighter on a dark ground and darker on a light one, so it reads on both
+        p.setPen(mac.lighter(125) if self.dark else mac.darker(118))
+        p.drawText(x, base, "MAC")
+        wide = metrics.horizontalAdvance("MAC")
+        p.setPen(QColor(self.ink) if self.ink else self.palette().buttonText().color())
+        p.drawText(x + wide, base, metrics.elidedText(name[3:], Qt.TextElideMode.ElideRight, self.width() - x - wide - 6))
+        p.end()

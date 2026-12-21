@@ -1924,6 +1924,20 @@ private struct TabsSettingsList: View {
                 }
             }
             Section {
+                // one colour for MAC in every tab's name, the same on the computer (Gil, 2026-12-22)
+                ColorPicker(selection: Binding(
+                    get: { Color(hex: visibility.macColour) ?? .orange },
+                    set: { if let hex = $0.hexString { visibility.setMacColour(hex, api: api) } }),
+                            supportsOpacity: false) {
+                    MACName(label: "MACTasks", colour: visibility.macColour, size: 16)
+                }
+                .accessibilityIdentifier("mac-colour")
+                Button("Default colour") { visibility.setMacColour("", api: api) }
+                    .accessibilityIdentifier("mac-colour-reset")
+            } header: {
+                Text("Colour of MAC")
+            }
+            Section {
                 ForEach(rows) { r in
                     HStack(spacing: 12) {
                         Image(systemName: r.icon).foregroundColor(.accentColor).frame(width: 26)

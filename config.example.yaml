@@ -436,3 +436,8 @@ google_calendar:
 # microsoft:
 #   client_id: "00000000-0000-0000-0000-000000000000"
 #   tenant_id: "common"
+
+# The colour of MAC in every tab's name (Settings > Tabs, on the PC or the
+# phone). Leave it out for the default amber.
+# tabs:
+#   mac_colour: "#f59e0b"
