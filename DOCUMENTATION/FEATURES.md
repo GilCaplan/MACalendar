@@ -713,6 +713,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | hybrid | [Flashcards](#flashcards) | subjects → sets → cards, seven card types, study one set / some / all mixed, FSRS review; cards made by hand, imported, or dropped in by an agent | `assistant/features/flashcards/`, `flashcards_view.py`, `Features/Flashcards/` |
 | hybrid | [Translate](#translate) | a PDF, Word, PowerPoint, Excel or text file, or a picture, into Hebrew or English, the same layout out; every model call local | `assistant/features/translate/`, `translate_view.py`, `Features/Translate/` |
 | hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker_view.py`, `Features/Ranker/` |
+| hybrid | [Ask](#ask--a-conversation-about-your-own-days) | a chat about your calendar and to-dos: questions, what-ifs, and changes offered for you to confirm; local model, read-only | `assistant/features/ask/`, `playground/builtin/ask.json` |
 | hybrid | [Jude](#jude--the-judaic-study-assistant) | Torah/Talmud/halacha study assistant — a separate repo, hosted as an integration | `assistant/jude/`, `assistant/integrations/`, `MACalendar-iOS/.../Jude/` |
 | hybrid | [iOS app & offline](#ios-app--offline-queues) | full client, 3 offline queues, Tailscale | `MACalendar-iOS/` |
 | hybrid | [Health CLI & heartbeats](#heartbeats--the-health-cli) | `assistant doctor`, 6 layers | `cli.py`, `heartbeat.py` |
@@ -1701,6 +1702,33 @@ design — `has_mac_panel = False`, reported in the manifest.
 **How:** Declared once to the feature registry like every tab; answers land in
 the label-feedback store the personal model is fitted on, and a refit still
 passes the promotion gate.
+
+### Ask — a conversation about your own days
+**What:** A chat tab on the Mac app and the phone. Ask what is on, when you are
+free, what is still open, or "what if I moved choir to tomorrow?". It can offer
+a change; a button does it. In the tab's settings: which tabs it may see
+(calendar and to-dos on, timer and coursework off to begin with), the answer's
+length, its manner (four, plus your own words) and the model. Chats are kept
+and can be deleted.
+**Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`
+what it may read, `store.py` the chats, `view.py` the screen's actions), the
+playground's `chat` block, `playground/builtin/ask.json`, `PlayChat` on iOS.
+The chats are in `ask_chats.db` in your own folder (`MACALENDAR_ASK`).
+**How:** Three rules, because a small local model breaks each one if it is
+only asked nicely:
+- **It reads, never writes.** Five fixed, typed reads, no SQL. A change is a
+  command you confirm, sent to the engine as if typed. An answer that says it
+  offered a change without doing so is sent back once, then corrected on screen.
+- **It is shown the data.** Every question carries the coming eight days (events
+  and free gaps) and the open to-dos, read by code; the tools reach the rest.
+- **Its memory stays small.** Rows a tool returned are dropped after the answer;
+  a long chat's older turns are folded into notes, and stay on screen.
+
+Answers are written in the background, so a slow one survives a closed screen.
+**Which model:** automatic picks Qwen 3.6 27B, else Qwen 3 14B, when it fits on
+ONE graphics card; with no card, the 14B on the processor (about 5-40 s an
+answer); else the assistant's own. Tried on a handful of questions about an
+invented week, which is a probe, not a measurement.
 
 ### Jude — the Judaic study assistant
 **What:** Ask about Torah, Talmud, halacha, midrash and machshava; a cited

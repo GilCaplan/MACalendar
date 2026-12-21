@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "ask",
+  "label": "Ask",
+  "icon": "bubble.left.and.text.bubble.right",
+  "order": 65,
+  "fields": [],
+  "blocks": [
+    {"type": "chat", "id": "chat", "source": "ask", "prompt": "Ask about your days, to-dos or time"}
+  ]
+}
