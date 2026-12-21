@@ -11,6 +11,7 @@ The phone's twin is `PlayChat` (PlaygroundBlocks.swift).
 """
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 
@@ -109,7 +110,7 @@ QPushButton#pg_chat_cancel {{ background: transparent; border: none; padding: 0 
     color: {c['said']}; }}
 QPushButton#pg_chat_how:hover {{ color: {c['text']}; }}
 QPushButton#pg_chat_show {{ font-size: 14px; font-weight: 600; color: {c['said']}; }}
-QToolButton#pg_chat_copy, QToolButton#pg_chat_retry, QToolButton#pg_chat_fork {{
+QToolButton#pg_chat_copy, QToolButton#pg_chat_retry, QToolButton#pg_chat_fork, QToolButton#pg_chat_english {{
     font-size: 12px; color: {c['muted']}; padding: 4px 8px; }}
 QPushButton#pg_chat_back {{ background: transparent; border: none; padding: 4px 0; font-size: 13px; font-weight: 600; color: {c['said']}; }}
 QToolButton#pg_chat_pick_toggle {{ background: {_soft(c['accent'], 0.16)}; color: {c['said']}; border-radius: 15px;
@@ -198,6 +199,16 @@ QFrame#pg_chat_step_box { background: transparent; border: none; }""")
 QFrame#pg_chat_step_box QLabel {{ background: transparent; border: none; }}
 QFrame#pg_chat_step_box QLabel#pg_chat_mark {{ color: {ink}; }}
 """
+
+
+_STRONG = re.compile(r"[A-Za-z\u00c0-\u024f\u0370-\u04ff\u0590-\u05ff\u0600-\u06ff\u200f]")
+
+
+def _reads_rtl(words: str) -> bool:
+    """Does it read right to left? By its first strong letter, as a reader takes it:
+    a Hebrew question with an English name in it, or an answer put into Hebrew."""
+    first = _STRONG.search(words)
+    return bool(first) and ("\u0590" <= first[0] <= "\u06ff" or first[0] == "\u200f")
 
 
 def pill(text: str, name: str, *, on: bool = False, tip: str = "", checkable: bool = True) -> QPushButton:
@@ -617,6 +628,7 @@ class Chat(BlockView):
         self.shown_how: set = set()                  # given answers whose steps are open
         self.shown_now: set = set()                  # the one being written: every step, not the last three
         self.shown_rows: set = set()                 # answers whose days are open
+        self.shown_english: set = set()              # answers put into Hebrew, shown in the English they were written in
         self.editing: int | None = None              # the question being asked again in other words
         self.missed = 0                              # polls in a row nobody answered
         self.timer = QTimer(self)
@@ -1077,9 +1089,17 @@ class Chat(BlockView):
             with_.setStyleSheet("font-size: 12px;")
             col.addWidget(with_)
         if t.get("text"):
-            said = plain(str(t["text"]))
+            english = str(t.get("english") or "")
+            words = english if english and t.get("id") in self.shown_english else str(t["text"])
+            if _reads_rtl(words) and not words.startswith("\u200f"):
+                words = "\u200f" + words               # Qt took the line as left to right, its "?" on the wrong end
+            said = plain(words)
             said.setObjectName("pg_chat_text")
             said.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            if _reads_rtl(words):                     # Hebrew (T27): it reads, and sits, right to left
+                said.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+                # absolute: a plain AlignRight is mirrored to the left under right to left
+                said.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter)
             col.addWidget(said)
         if mine:                                     # as wide as its words, up to a line that reads well
             font = self.font()
@@ -1305,6 +1325,14 @@ class Chat(BlockView):
             secs = int(t.get("secs") or 0)
             row.addWidget(self._fold(key, self.shown_how, "pg_chat_how", "How it answered" + (f", {secs} s" if secs else ""),
                                      "How it answered"))
+        if t.get("english"):                         # put into Hebrew: the English it was written in, a click away
+            flip = QToolButton()
+            flip.setObjectName("pg_chat_english")
+            flip.setText("Hebrew" if key in self.shown_english else "English")
+            flip.setToolTip("Show this answer as the model wrote it" if key not in self.shown_english else "Show it in Hebrew")
+            flip.setCursor(Qt.CursorShape.PointingHandCursor)
+            flip.clicked.connect(lambda _=False, key=key: self._flip(self.shown_english, key))
+            row.addWidget(flip)
         for name, words, tip, do in (
                 ("copy", "Copy", "Copy this answer", lambda: (QApplication.clipboard().setText(str(t.get("text") or "")),
                                                               self.note.setText("Copied."))),
@@ -1385,11 +1413,13 @@ class Chat(BlockView):
         form.setContentsMargins(18, 14, 18, 14)
         form.setVerticalSpacing(9)
         s, opts = self.data.get("settings") or {}, self.data.get("options") or {}
-        for key, label in (("length", "Answer length"), ("persona", "Talks as"), ("model", "Model")):
+        for key, label in (("length", "Answer length"), ("persona", "Talks as"), ("tongue", "Answers in"), ("model", "Model")):
             box = QComboBox()
             box.setObjectName(f"pg_chat_{key}")
-            for v in opts.get(key + "s") or []:
-                box.addItem((opts.get("said") or {}).get(v) or (str(v) if key == "model" else str(v).capitalize()), v)
+            named = opts.get(key + "s") or []          # a list, or {value: words} (tongues)
+            for v in named:
+                box.addItem(named[v] if isinstance(named, dict) else
+                            (opts.get("said") or {}).get(v) or (str(v) if key == "model" else str(v).capitalize()), v)
             box.setCurrentIndex(max(0, box.findData(s.get(key))))
             box.activated.connect(lambda i, k=key, b=box: self.query({"do": "settings", k: b.itemData(i)}))
             form.addRow(label, box)

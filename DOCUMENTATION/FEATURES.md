@@ -1769,6 +1769,17 @@ long, where, who, its category, how it repeats, its notes.
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.
+**Answers in your language** (`tongue.py`, Settings ▸ "Answers in": the question's own language,
+English or Hebrew): the model answers in English, which it reads and reasons in best. For any
+other language, code takes every name, time and number out of the answer (for Hebrew its days
+too; names come from what the look-ups returned, never guessed), the words around them are
+translated into the question's language in one call, and a translation that lost, moved or
+changed one, left letters of another alphabet in (Hebrew, Arabic, Cyrillic), or said more than
+the answer is never shown: it is tried once more afresh, told what was wrong, then the English
+stays. Asked without this, the model translated event names (Zahnarzt for Dentist). The English
+shows while the translation is written, is kept beside it (an "English" button under the
+answer), and is what the model is given back. A Hebrew or Arabic line reads and sits right to
+left on the computer and the phone, each name held together inside it.
 **`/mcp`** runs one of the model's own look-ups by hand, with no model (`lookups.py`): picked
 from the list it opens a form built from the look-up's fields (a day, a time, a number, a
 switch, a choice or words; empty keeps its default), on the computer and the phone, and

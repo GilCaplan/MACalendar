@@ -41,6 +41,8 @@ struct PlayChat: View {
     /// The answer being written: every step, not the last three. Shut again once it is there.
     @State private var openNow: Set<Int> = []
     @State private var openDays: Set<Int> = []
+    /// answers put into Hebrew, shown in the English they were written in (T27)
+    @State private var openEnglish: Set<Int> = []
     /// the question being asked again in other words
     @State private var editing: Int?
     @State private var renaming = false
@@ -442,8 +444,15 @@ struct PlayChat: View {
 
     private func boxed(_ t: PlayValue, _ id: Int) -> some View {
         let l = look("answer"), box = l.shape == "box"
+        let english = t["english"].string
+        let words = !english.isEmpty && openEnglish.contains(id) ? english : t["text"].string
+        let rtl = words.hasPrefix("\u{200F}")             // put into Hebrew: it reads, and sits, right to left
         return VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: t["text"].string).textSelection(.enabled)
+            // leading is the right edge inside a right-to-left environment
+            Text(verbatim: words).textSelection(.enabled)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
             if !Self.busy(t) {
                 ForEach(t["proposals"].array.indices, id: \.self) { i in
                     let command = t["proposals"].array[i].string
@@ -655,6 +664,15 @@ struct PlayChat: View {
                     flip(&openHow, id)
                 }
                 .padding(.vertical, 5)
+            }
+            if !t["english"].string.isEmpty {               // put into Hebrew: the English it was written in, a tap away
+                Button { withAnimation { flip(&openEnglish, id) } } label: {
+                    Text(openEnglish.contains(id) ? "Hebrew" : "English").font(.caption).foregroundColor(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 5)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows this answer as the model wrote it, or in Hebrew")
+                .accessibilityIdentifier("pg-chat-english")
             }
             if !t["lookup"].object.isEmpty {                // a look-up run by hand: is the model given it?
                 let on = t["lookup"]["counted"].bool, tokens = Int(t["lookup"]["tokens"].number ?? 0)
@@ -1050,6 +1068,17 @@ struct PlayChat: View {
                                 Text(verbatim: !said.isEmpty ? said : key == "model" ? v : v.capitalized).tag(v)
                             }
                         }
+                    }
+                    // "Answers in" (T27): {value: words} from the hub, in this order
+                    let tongues = opts["tongues"].object
+                    if !tongues.isEmpty {
+                        Picker("Answers in", selection: Binding(get: { s["tongue"].string.isEmpty ? "same" : s["tongue"].string },
+                                                                set: { v in Task { await query(["do": "settings", "tongue": v]) } })) {
+                            ForEach(["same", "english", "hebrew"].filter { tongues[$0] != nil }, id: \.self) { v in
+                                Text(verbatim: tongues[v]?.string ?? v).tag(v)
+                            }
+                        }
+                        .accessibilityIdentifier("pg-chat-tongue")
                     }
                     TextField("In a line, how it should talk", text: $traits)
                         .onSubmit { Task { await query(["do": "settings", "traits": String(traits.prefix(300))]) } }

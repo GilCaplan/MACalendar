@@ -22,7 +22,7 @@ block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
     ran       {chat, id, text}     what the engine said to a command (`run` in the
                                    answer to `send`: the screen gives it to the
                                    engine; `runs: true` says it can)
-    settings  {length?, persona?, traits?, model?, tabs?, looks?}
+    settings  {length?, persona?, tongue?, traits?, model?, tabs?, looks?}
     guide     {}                   what Ask can do, part by part
     remove    {kind, id}           one request nobody wants any more: a question
                                    ("ask"), waiting or being answered, or a
@@ -83,6 +83,7 @@ def _turn(t: dict, past: list) -> dict:
     return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"],
             "steps": [{k: v for k, v in x.items() if k != "result"} for x in t["steps"]], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"]),
             "aside": t["aside"], "picked": pick_words(t["picked"]), "cards": t["cards"], "trace": _steps(t, past),
+            "english": t.get("english") or "",
             "secs": round(sum((s["end"] or s["at"]) - s["at"] for s in t["trace"])),
             **_looked(t)}
 
@@ -97,7 +98,7 @@ def _looked(t: dict) -> dict:
 
 
 def _options(s: dict, have: list[str], db=None) -> dict:
-    return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS),
+    return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS), "tongues": _chat.TONGUES,
             "said": {"auto": "The best one with room", **{n: about for n, (about, _how) in _chat.PERSONAS.items()}},
             "commands": _commands.options(), "looks": _looks.options(), "lookups": _lookups.forms(s["tabs"]),
             "models": ["auto", *[m for m in have if m]],
@@ -149,7 +150,7 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
             "before": (came["title"] or "New conversation") if cid and (came := _before(st, cid)) else "",
             "next": _cards.follow_ups(turns[-1]["cards"], asked) if turns and turns[-1]["status"] == "done" else [],
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
-            "settings": {k: s[k] for k in ("model", "length", "persona", "traits", "looks")},
+            "settings": {k: s[k] for k in ("model", "length", "persona", "tongue", "traits", "looks")},
             "using": using, "full": _chat.fullness(st, cid, _chat.context(_config(), using)) if cid and using else 0,
             "options": _options(s, have, db)}
 
@@ -353,7 +354,7 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             st.cancel(rid)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "settings":
-        values = {k: body[k] for k in ("length", "persona", "traits", "model", "tabs", "looks") if k in body}
+        values = {k: body[k] for k in ("length", "persona", "tongue", "traits", "model", "tabs", "looks") if k in body}
         changed = _chat.checked_settings(values)
         if "tabs" in changed:
             changed["tabs"] = {**_chat.settings(st)["tabs"], **changed["tabs"]}
