@@ -811,3 +811,9 @@ def test_find_says_the_next_one_first_and_that_it_is_today():
     got = tools.find(db, {"query": "kiln"}, day)
     assert next(iter(got)) == "the_next_one" and got["the_next_one"] == "Monday 2031-03-03 (today), 23:00-23:30"
     assert len(made) == 2 and "the_next_one" not in tools.find(db, {"query": "nowhere"}, day)
+
+
+def test_a_hebrew_title_in_a_step_keeps_its_hours_after_it():
+    assert chat._plain_line("\u2022 Yoga, 1 h") == "\u2022 Yoga, 1 h"
+    title = "\u05d0\u05e1\u05d9\u05e4\u05ea \u05d4\u05d5\u05e8\u05d9\u05dd"
+    assert chat._plain_line(f"\u2022 {title}, 1 h 30 min") == f"\u200e\u2022 \u2068{title}\u2069, 1 h 30 min"

@@ -514,6 +514,7 @@ def answer(store, db, cid: str, tid: int, cfg, s: dict, *, now=None, call=None, 
 
 
 #: a tool as the steps name it
+_HEBREW_WORDS = re.compile("[\u0590-\u05ff][\u0590-\u05ff\\s'\"\\-]*[\u0590-\u05ff]|[\u0590-\u05ff]")
 _LOOKS = {"event_totals": "Adding up hours", "find": "Looking a year back and ahead", "clashes": "Looking for clashes",
           "day_info": "Checking holidays and Shabbat times", "series": "Looking at what repeats",
           "workouts": "Looking up workouts", "events": "Looking up events", "free_time": "Looking for free time", "todos": "Looking up to-dos",
@@ -530,12 +531,18 @@ def _looked(name: str, args: dict, result: dict) -> tuple[str, list[str]]:
     if "error" in result:
         return said, [f"That lookup was refused: {result['error']}."]
     rows = result.get("rows") or []
-    more = [f"{result.get('count', 0)} found" + (":" if rows else ".")] + [f"\u2022 {_row_said(r)}" for r in rows[:6]]
+    more = [f"{result.get('count', 0)} found" + (":" if rows else ".")] + [_plain_line(f"\u2022 {_row_said(r)}") for r in rows[:6]]
     if len(rows) > 6:
         more.append(f"and {result.get('count', len(rows)) - 6} more")
     if result.get("all_together"):
         more.append(f"{result['all_together']} in all.")
     return said, more + ([f"{result['note'][:1].upper()}{result['note'][1:]}."] if result.get("note") else [])
+
+
+def _plain_line(said: str) -> str:
+    """A line that reads left to right with a Hebrew title in it: the title is
+    held together, or the hours after it swap places with it."""
+    return "\u200e" + _HEBREW_WORDS.sub("\u2068\\g<0>\u2069", said) if _HEBREW_WORDS.search(said) else said
 
 
 def _row_said(r: dict) -> str:
