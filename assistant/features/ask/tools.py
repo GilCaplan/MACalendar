@@ -171,15 +171,11 @@ def all_day(e: dict) -> bool:
     return a == "00:00" and b in ("23:59", "24:00", "00:00")
 
 
-def _outside(rows: list[dict], lo: str = DAY[0], hi: str = DAY[1], gaps: list[dict] | tuple = ()) -> str:
+def _outside(rows: list[dict], lo: str = DAY[0], hi: str = DAY[1]) -> str:
     """What is on before and after the hours free time is given in. Said in
-    words, because an hour missing from the free list read as a busy one. Free
-    time that runs on past `lo` is said as one stretch, not ended at it."""
+    words, because an hour missing from the free list read as a busy one."""
     timed = [r for r in rows if not all_day(r)]
-    last = max((r["end"] for r in timed if r["start"] < lo), default="")
-    on = next((f" right through to {g['to']}" for g in gaps if g["from"] == lo and last < lo), "")
-    early = [f"{r['start']}-{r['end']} {r['title']}"
-             + (f" (free again from {r['end']}{on if r['end'] == last else ''})" if r.get("since_before") else "")
+    early = [f"{r['start']}-{r['end']} {r['title']}" + (f" (free again from {r['end']})" if r.get("since_before") else "")
              for r in timed if r["start"] < lo]
     late = [f"{r['start']}-{r['end']} {r['title']}" for r in timed if r["end"] > hi or r["end"] < r["start"]]
     return (f"Before {lo}: {'; '.join(early) or 'free, nothing booked'}. "
@@ -191,8 +187,10 @@ def _gaps(db, args: dict, today) -> dict:
     if (end - start).days > 31:
         raise ToolError("free time reads at most 31 days at a time")
     lo, hi = str(args.get("day_start") or DAY[0]), str(args.get("day_end") or DAY[1])
-    if not (re.fullmatch(r"\d{2}:\d{2}", lo) and re.fullmatch(r"\d{2}:\d{2}", hi)) or hi <= lo:
+    if not (re.fullmatch(r"\d{2}:\d{2}", lo) and re.fullmatch(r"\d{2}:\d{2}", hi)):
         raise ToolError("day_start and day_end are times, HH:MM, end after start")
+    if hi <= lo:                                         # "from 7" sent as 07:00 to 07:00: from then on
+        hi = DAY[1] if lo < DAY[1] else "24:00"
     try:
         least = int(args.get("min_minutes") or 30)
     except (TypeError, ValueError):
@@ -357,7 +355,10 @@ def find(db, args: dict, today) -> dict:
     ahead = [r for r in ahead if not _over(r)]
     rows = [{"when": "later" if i else "next", **r} for i, r in enumerate(ahead[:5])] + [
         {"when": "before" if i else "last", **r} for i, r in enumerate(reversed((behind + over)[-5:]))]
-    return {"rows": rows, "count": len(ahead) + len(behind) + len(over), "coming": len(ahead), "past_year": len(behind) + len(over),
+    # said first and with the day in words: a small model given a list skipped tonight's
+    first = {} if not ahead else {"the_next_one": f"{ahead[0]['day']} {ahead[0]['date']}" + (
+        " (today)" if ahead[0]["date"] == today.isoformat() else "") + ("" if all_day(ahead[0]) else f", {ahead[0]['start']}-{ahead[0]['end']}")}
+    return {**first, "rows": rows, "count": len(ahead) + len(behind) + len(over), "coming": len(ahead), "past_year": len(behind) + len(over),
             **({"last_one_booked": f"{ahead[-1]['day']} {ahead[-1]['date']}"} if len(ahead) > 1 else {}),
             **({} if rows else {"note": "nowhere in the calendar, a year back and a year ahead"})}
 
@@ -469,6 +470,17 @@ def _sums(added: list[dict]) -> str:
     return "; ".join(f"{a['title']} {a['total']}" + (f" ({a['times']} times)" if a["times"] > 1 else "") for a in added[:8])
 
 
+def _from_the_shift(gaps: list[dict], rows: list[dict]) -> list[dict]:
+    """After a night shift the free time starts when it ends. Cut at 08:00, both
+    models said to sleep "from 07:00 to 08:00" (2026-12-21)."""
+    early = [r for r in rows if not all_day(r) and r["start"] < DAY[0]]
+    end = max((r["end"] for r in early), default="")
+    if not gaps or gaps[0]["from"] != DAY[0] or not end < DAY[0] or not any(r.get("since_before") and r["end"] == end for r in early):
+        return gaps
+    more = 60 * int(DAY[0][:2]) + int(DAY[0][3:]) - 60 * int(end[:2]) - int(end[3:])
+    return [{**gaps[0], "from": end, "minutes": gaps[0]["minutes"] + more}, *gaps[1:]]
+
+
 def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[str]:
     """A line a day: what is on, what is free, and before and after the day's hours."""
     out = []
@@ -481,7 +493,7 @@ def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[
                           + (" (already over)" if _over(r) else "") for r in todays[:12]) or "nothing"
         if len(todays) > 12:
             on_it += f"; and {len(todays) - 12} more (ask events)"
-        todays_gaps = [g for g in gaps if g["date"] == iso]
+        todays_gaps = _from_the_shift([g for g in gaps if g["date"] == iso], all_todays)
         free = ", ".join(f"{g['from']}-{g['to']}" for g in todays_gaps) or "none"
         if len(todays_gaps) > 1:
             free += f" ({_long(sum(g['minutes'] for g in todays_gaps) / 60)} in all)"
@@ -489,7 +501,9 @@ def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[
         if hours:
             on_it += f" ({_long(hours)} booked)"
         near = f" ({_NEAR[off]})" if 0 <= off < len(_NEAR) else ""
-        out.append(f"- {day:%A} {iso}{near}: {on_it}. Free from {DAY[0]} to {DAY[1]}: {free}. {_outside(all_todays, gaps=todays_gaps)}")
+        woke = todays_gaps[0]["from"] if todays_gaps and todays_gaps[0]["from"] < DAY[0] else ""
+        around = _outside(all_todays).replace(f" (free again from {woke})", "") if woke else _outside(all_todays)
+        out.append(f"- {day:%A} {iso}{near}: {on_it}. Free from {woke or DAY[0]} to {DAY[1]}: {free}. {around}")
     return out
 
 

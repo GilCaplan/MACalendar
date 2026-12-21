@@ -792,8 +792,22 @@ def test_an_answer_from_before_steps_were_timed_still_opens_its_steps():
     assert view._steps({**t, "status": "thinking"}, []) == []
 
 
-def test_free_time_after_a_night_shift_is_one_stretch():
+def test_free_time_after_a_night_shift_starts_when_it_ends():
     from assistant.features.ask import tools
     night = {"start": "00:00", "end": "07:00", "title": "Night shift", "since_before": True}
-    assert "free again from 07:00 right through to 22:00" in tools._outside([night], gaps=[{"from": "08:00", "to": "22:00"}])
-    assert "free again from 07:00)" in tools._outside([night], gaps=[{"from": "09:00", "to": "22:00"}])
+    day = [{"from": "08:00", "to": "22:00", "minutes": 840}]
+    assert tools._from_the_shift(day, [night]) == [{"from": "07:00", "to": "22:00", "minutes": 900}]
+    assert tools._from_the_shift(day, []) == day                 # an ordinary day keeps its hours
+    late = [{"from": "09:00", "to": "22:00", "minutes": 780}]
+    assert tools._from_the_shift(late, [night]) == late
+
+
+def test_find_says_the_next_one_first_and_that_it_is_today():
+    from assistant.api import server
+    from assistant.features.ask import tools
+    db = server.get_db()
+    day = dt.date(2031, 3, 3)
+    made = [db.create_event_from_dict({"title": "Kiln", "date": str(day + dt.timedelta(i)), "start_time": "23:00", "end_time": "23:30"}) for i in (0, 1)]
+    got = tools.find(db, {"query": "kiln"}, day)
+    assert next(iter(got)) == "the_next_one" and got["the_next_one"] == "Monday 2031-03-03 (today), 23:00-23:30"
+    assert len(made) == 2 and "the_next_one" not in tools.find(db, {"query": "nowhere"}, day)
