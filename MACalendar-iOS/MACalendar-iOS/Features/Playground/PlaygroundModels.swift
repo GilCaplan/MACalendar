@@ -85,8 +85,10 @@ enum PlayCounter {
     }
 
     /// The press's own answer (`POST /counters/<id>/press`) on the card: exact,
-    /// and here even when the tab cannot be read again.
+    /// and here even when the tab cannot be read again. Only when it speaks of the
+    /// count on the card: the answer to an earlier tap of a quick run is behind it.
     static func settled(_ card: PlayValue, answer: PlayValue) -> PlayValue {
+        guard answer["count"].number == card["count"].number else { return card }
         var o = card.object
         for k in counts + ["payout"] where answer[k].number != nil { o[k] = answer[k] }
         return .obj(o)

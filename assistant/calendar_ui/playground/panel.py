@@ -9,12 +9,13 @@ line saying so.
 """
 from __future__ import annotations
 
+import collections
 import logging
 import threading
 from urllib.parse import quote
 
 from PyQt6 import sip
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -66,8 +67,15 @@ def _gone(widget) -> bool:
         return True
 
 
+#: a counter's + and -: drawn on the card at once, sent behind it
+TAPS = {"counter.add": 1, "counter.subtract": -1}
+#: the tab is read again this long after the last tap of a run
+TAP_REST_MS = 600
+
+
 class TabPanel(FeaturePanel):
-    _loaded = pyqtSignal(object, str)          # (view or None, error sentence)
+    _loaded = pyqtSignal(object, str, int)     # (view or None, error sentence, the taps made when it was asked for)
+    _tapped = pyqtSignal(str, int, object, str)  # (item id, by, answer or None, error sentence)
     _answered = pyqtSignal(object, object, str)  # (callback, answer or None, error sentence)
 
     def __init__(self, name: str, label: str, client, *, dark: bool = False,
@@ -86,6 +94,15 @@ class TabPanel(FeaturePanel):
         self._loading = False                  # a read on its way (showEvent does not start a second)
         self._pending_reveal = None            # (item id, missing) until the first draw
         self._loaded.connect(self._on_loaded)
+        self._taps = 0                         # taps ever made: a view asked for before the last one is old
+        self._unsent: collections.deque = collections.deque()
+        self._waiting = 0                      # taps not answered yet
+        self._sender: threading.Thread | None = None
+        self._tapped.connect(self._on_tapped)
+        self._rest = QTimer(self)
+        self._rest.setSingleShot(True)
+        self._rest.setInterval(TAP_REST_MS)
+        self._rest.timeout.connect(self._after_taps)
         self._answered.connect(self._on_answered)
 
         outer = QVBoxLayout(self)
@@ -170,18 +187,22 @@ class TabPanel(FeaturePanel):
 
     # ------------------------------------------------------------ data
     def _fetch(self) -> None:
+        taps = self._taps
         try:
             view = self._client.view(self.feature_name)
-            self._loaded.emit(view, "")
+            self._loaded.emit(view, "", taps)
             self._client.keep_copies(view)     # a task's files, when every device keeps them
         except TabError as e:
-            self._loaded.emit(None, str(e))
+            self._loaded.emit(None, str(e), taps)
         except Exception:                      # noqa: BLE001 - a tab never takes the window down
             logger.exception("tab %s could not be read", self.feature_name)
-            self._loaded.emit(None, "This tab could not be read.")
+            self._loaded.emit(None, "This tab could not be read.", taps)
 
-    def _on_loaded(self, view, error: str) -> None:
+    def _on_loaded(self, view, error: str, taps: int) -> None:
         self._loading = False
+        if view is not None and (taps != self._taps or self._waiting):
+            self._rest.start()                 # read before the last tap: it would undo it on screen
+            return
         self._say(error)
         self._edit_btn.setVisible(self.on_edit is not None)
         if view is not None:
@@ -305,6 +326,8 @@ class TabPanel(FeaturePanel):
     def act(self, action: str, values: dict | None = None, row_id=None, record_set: str = "") -> bool:
         """The one door a block acts through. False (and the reason shown)
         when the server refused or is away."""
+        if action in TAPS and row_id is not None:
+            return self._tap(action, str(row_id))
         try:
             self._client.act(self.feature_name, action, values, row_id, record_set)
         except TabError as e:
@@ -313,6 +336,64 @@ class TabPanel(FeaturePanel):
         self._say("")
         self.reload()
         return True
+
+    def _tap(self, action: str, item_id: str) -> bool:
+        """A counter's + or -. It used to hold the window until the server
+        answered and then redraw the whole tab, every tap (Gil, 2026-12-21:
+        "the counter is laggy"). Now the card moves at once, the taps go one
+        after another behind it, and the tab is read once they stop."""
+        self._taps += 1
+        self._waiting += 1
+        self._say("")
+        self._move_count(item_id, by=TAPS[action])
+        self._unsent.append((action, item_id))
+        if self._sync:
+            self._send_taps()
+        elif self._sender is None or not self._sender.is_alive():
+            # not a daemon: closing the window still sends what was tapped
+            self._sender = threading.Thread(target=self._send_taps, name=f"tab-{self.feature_name}-taps")
+            self._sender.start()
+        return True
+
+    def _send_taps(self) -> None:
+        while self._unsent:
+            action, item_id = self._unsent.popleft()
+            answer, error = None, ""
+            try:
+                answer = self._client.act(self.feature_name, action, None, item_id, "")
+            except TabError as e:
+                error = str(e)
+            except Exception:                  # noqa: BLE001 - a tab never takes the window down
+                logger.exception("tab %s: %s failed", self.feature_name, action)
+                error = "That did not work. Try again in a minute."
+            try:
+                self._tapped.emit(item_id, TAPS[action], answer, error)
+            except RuntimeError:               # the window closed meanwhile: still send the rest
+                pass
+
+    def _on_tapped(self, item_id: str, by: int, answer, error: str) -> None:
+        self._waiting -= 1
+        if error:                              # not counted: taken off the card again
+            self._move_count(item_id, by=-by)
+            self._say(error)
+        elif isinstance(answer, dict):
+            self._move_count(item_id, answer=answer)
+            self._rest.start()
+        if self._unsent and not self._sync and not (self._sender and self._sender.is_alive()):
+            self._sender = threading.Thread(target=self._send_taps, name=f"tab-{self.feature_name}-taps")
+            self._sender.start()               # tapped just as the last run ended
+
+    def _move_count(self, item_id: str, by: int = 0, answer: dict | None = None) -> None:
+        for w in self._body.findChildren(blocks.Cards):
+            if w.spec.get("source") == "counters":
+                w.move_count(item_id, by, answer)
+
+    def _after_taps(self) -> None:
+        # not under a button held down: a redraw there would swallow the click
+        if self._waiting or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._rest.start()
+        else:
+            self.reload()
 
     def ask_later(self, action: str, values: dict | None, row_id, done) -> None:
         """`ask`, off the window's thread, for an answer that takes a while (a

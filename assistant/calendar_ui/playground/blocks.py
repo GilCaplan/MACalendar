@@ -3593,6 +3593,29 @@ class Cards(BlockView):
         self.info_box = box                              # held: a test reads it
         box.open()
 
+    def move_count(self, item_id: str, by: int = 0, answer: dict | None = None) -> None:
+        """A counter's tap on its card, in place: the counts by `by` and the
+        money by its price (`PlayCounter.tapped` on the phone), or the money
+        the press's own `answer` says, when it speaks of the count shown (an
+        answer to an earlier tap of a quick run does not)."""
+        for item in self.data.get("items") or []:
+            if str(item.get("id")) != item_id:
+                continue
+            if answer is None:
+                for k in ("count", "today_count", "total_count"):
+                    item[k] = (item.get(k) or 0) + by
+                price = float((item.get("settings") or {}).get("price_per_unit") or 0)
+                item["payout"] = round(float(item.get("payout") or 0) + by * price, 2)
+            elif answer.get("count") == item.get("count") and answer.get("payout") is not None:
+                item["payout"] = answer["payout"]
+            for card in self.findChildren(QFrame, "pg_card"):
+                if card.property("item_id") != item_id:
+                    continue
+                for k in self.data.get("keys") or []:
+                    lab = card.findChild(QLabel, f"pg_card_{k.get('key')}")
+                    if lab is not None and k.get("kind") != "due":
+                        lab.setText(fmt_value(k.get("kind", "text"), item.get(k.get("key")), item))
+
     def _update_live(self):
         for lab, key, item in self._live:
             lab.setText(fmt_value("duration", item.get(key), item))
