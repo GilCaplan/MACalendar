@@ -416,3 +416,22 @@ enum TabOrder {
         }.map(\.element)
     }
 }
+
+// MARK: - Which tabs are on the bar
+
+/// The tabs kept on the bar after Calendar and Tasks; the rest are one tap further, under More
+/// (Gil, 2026-12-21, choosing it over the scrolling row: "tabs feel cluttered"). Kept on this phone,
+/// like the order; the computer's sidebar keeps its own (`ui.front_tabs`), with the same default.
+enum FrontTabs {
+    static let key = "frontTabs"
+    static let standard = "timer,ask"
+
+    static func names(_ saved: String) -> [String] {
+        saved.split(separator: ",").map(String.init)
+    }
+
+    static func toggled(_ name: String, in saved: String) -> String {
+        let now = names(saved)
+        return (now.contains(name) ? now.filter { $0 != name } : now + [name]).joined(separator: ",")
+    }
+}

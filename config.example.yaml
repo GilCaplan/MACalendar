@@ -284,6 +284,7 @@ ui:
   font_tasks: 13
   font_coursework: 13
   compact_ui: false
+  front_tabs: [timer, ask]  # tabs kept in the sidebar after Calendar and Tasks; the rest are under "More tabs"
   show_week_numbers: true   # ISO week number column in the month grid
   accent_color: "#f5a524"   # hex; brand accent used app-wide (also editable from Settings → Accent Color)
   show_thinking: true       # show the assistant's stage-by-stage thinking HUD while a command runs.

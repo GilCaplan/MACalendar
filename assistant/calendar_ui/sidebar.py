@@ -243,6 +243,7 @@ class Sidebar(QWidget):
 
     new_event_clicked = pyqtSignal()
     date_selected     = pyqtSignal(datetime.date)
+    more_toggled      = pyqtSignal()               # the window restyles the rows
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -266,7 +267,25 @@ class Sidebar(QWidget):
         self._nav = QVBoxLayout()
         self._nav.setContentsMargins(0, 0, 0, 0)
         self._nav.setSpacing(2)
-        layout.addLayout(self._nav)
+        sections = QVBoxLayout()                    # one list: the rows, then More tabs
+        sections.setSpacing(2)
+        sections.addLayout(self._nav)
+        layout.addLayout(sections)
+        # The tabs not pinned, folded under one row (T26): `arrange` fills it.
+        self.more_btn = self.add_nav("More tabs", "▸")
+        self.more_btn.setObjectName("nav_item")
+        self._nav.removeWidget(self.more_btn)
+        sections.addWidget(self.more_btn)
+        self._more_box = QWidget()
+        self._more_box.setObjectName("more_box")
+        self._more_box.setStyleSheet("QWidget#more_box { background: transparent; }")
+        self._more = QVBoxLayout(self._more_box)
+        self._more.setContentsMargins(12, 0, 0, 0)
+        self._more.setSpacing(2)
+        sections.addWidget(self._more_box)
+        self.more_open = False
+        self.more_btn.clicked.connect(lambda: self.open_more(not self.more_open))
+        self.open_more(False)
 
         # Mini calendar
         self._mini_cal = MiniCalendar()
@@ -311,6 +330,36 @@ class Sidebar(QWidget):
         self._last_row = btn
         self._nav.removeWidget(btn)
         self._nav.addWidget(btn)
+
+    def arrange(self, front: list[QPushButton], more: list[QPushButton]) -> None:
+        """The rows in order: `front` always in sight, `more` under More tabs.
+        A row switched off stays hidden wherever it goes."""
+        for box, rows in ((self._nav, front), (self._more, more)):
+            for btn in rows:
+                off = self._switched_off(btn)
+                for old in (self._nav, self._more):
+                    old.removeWidget(btn)
+                box.addWidget(btn)
+                btn.setVisible(not off)
+        self.open_more(self.more_open)
+
+    def open_more(self, on: bool) -> None:
+        """Unfold or fold More tabs; the row itself goes when nothing is under it."""
+        rows = [self._more.itemAt(i).widget() for i in range(self._more.count())]
+        any_row = any(not self._switched_off(b) for b in rows)
+        self.more_open = on
+        self.more_btn.setProperty("glyph", "▾" if on else "▸")
+        self.more_btn.setVisible(any_row)
+        self._more_box.setVisible(any_row and on)
+        self.more_toggled.emit()
+
+    def under_more(self, btn: QPushButton | None) -> bool:
+        return btn is not None and self._more.indexOf(btn) >= 0
+
+    @staticmethod
+    def _switched_off(btn: QPushButton) -> bool:
+        # isHidden() alone is also true of a row never shown yet
+        return btn.isHidden() and btn.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)
 
     @staticmethod
     def nav_icon(glyph: str, color: str) -> QIcon:

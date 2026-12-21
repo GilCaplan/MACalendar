@@ -197,6 +197,9 @@ class _Window(QWidget):
         if mode in self._panels:
             self._stack.setCurrentWidget(self._panels[mode])
 
+    def _arrange_nav(self):
+        pass
+
     def _restyle_view_buttons(self):
         pass
 

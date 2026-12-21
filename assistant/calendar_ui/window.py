@@ -910,6 +910,10 @@ class CalendarWindow(QMainWindow):
         cal = getattr(self, "_nav_calendar_btn", None)
         if cal is not None:
             self._style_nav_btn(cal, on_calendar)
+        side = getattr(self, "_sidebar", None)
+        if side is not None:                    # folded over the tab on screen: More is lit for it
+            self._style_nav_btn(side.more_btn, not side.more_open
+                                and side.under_more(getattr(self, f"_view_btn_{mode}", None)))
         # the date controls mean nothing on a panel
         for w in getattr(self, "_calendar_only", ()):
             w.setVisible(on_calendar)
@@ -954,9 +958,24 @@ class CalendarWindow(QMainWindow):
             if feature is not None and not feature.pinned:
                 btn.setVisible(feature.visible())
             setattr(self, f"_view_btn_{mode}", btn)
-        account = getattr(self, "_view_btn_account", None)
-        if account is not None:
-            self._sidebar.keep_last(account)
+        self._arrange_nav()
+        self._sidebar.more_toggled.connect(self._restyle_view_buttons)
+
+    def _arrange_nav(self) -> None:
+        """Calendar, Tasks and the tabs pinned in Settings ▸ Tabs in sight; the
+        rest under More tabs. Account ends its group, after your own tabs."""
+        pinned = self._config.ui.front_tabs if self._config else ["timer", "ask"]
+        front, more, seen = [self._nav_calendar_btn], [], set()
+        modes = [m for _label, m in self._toolbar_modes()[4:]]
+        for mode in sorted(modes, key=lambda m: m == "account"):
+            btn = getattr(self, f"_view_btn_{mode}", None)
+            if btn is None or mode in seen:
+                continue
+            seen.add(mode)
+            feature = _features.get(mode)
+            always = feature is not None and feature.pinned
+            (front if always or mode in pinned else more).append(btn)
+        self._sidebar.arrange(front, more)
 
     def _update_theme_btn(self) -> None:
         # Show the icon for what the mode will switch TO — drawn, like the gear

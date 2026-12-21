@@ -13,15 +13,12 @@ final class RankerUITests: XCTestCase {
                                "-remindersEnabled", "0", "-uitestDefaultPrefs"]
         app.launch()
 
-        var tab = app.buttons["tab-ranker"].firstMatch
-        if !tab.waitForExistence(timeout: 10) {
-            // Past the fifth tab, iOS folds the rest under More.
-            let more = app.tabBars.buttons["More"].firstMatch
-            XCTAssertTrue(more.waitForExistence(timeout: 5), "no Ranker tab and no More")
-            more.tap()
-            tab = app.staticTexts["Ranker"].firstMatch
-            XCTAssertTrue(tab.waitForExistence(timeout: 5), "no Ranker under More")
-        }
+        // Not pinned on a fresh install: under More.
+        let more = app.buttons["tab-more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "no More on the tab bar")
+        more.tap()
+        let tab = app.buttons["Ranker"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "no Ranker under More")
         tab.tap()
 
         let sentence = app.staticTexts["ranker-empty"].firstMatch

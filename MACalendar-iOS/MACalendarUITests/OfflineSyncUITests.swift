@@ -157,6 +157,7 @@ final class OfflineSyncUITests: XCTestCase {
             // The offline strip is this test's reading of the queue; it is off
             // by default since 2026-10-10 (Settings ▸ Your Mac shows it instead).
             "-showConnectionBanner", "1",
+            "-frontTabs", "coursework",
         ]
         app.launch()
         dismissSystemAlertIfPresent()

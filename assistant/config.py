@@ -215,6 +215,9 @@ class UIConfig(BaseModel):
     font_coursework: int = 13
     compact_ui: bool = False
     accent_color: str = "#f5a524"  # hex; brand accent used app-wide (Settings → Accent Color)
+    # The tabs kept in the sidebar after Calendar and Tasks; the rest sit under
+    # "More tabs" (T26, 2026-12-21). Settings ▸ Tabs; the phone keeps its own.
+    front_tabs: list[str] = ["timer", "ask"]
     show_coursework: bool = True  # toggled off from Settings to hide the Coursework tab entirely
     show_week_numbers: bool = True  # ISO week number column in the month grid
     # Same per-tab switches the phone has (iOS Settings › Tabs)

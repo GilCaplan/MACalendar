@@ -42,8 +42,8 @@ struct ContentView: View {
     @State private var unreviewed = 0
     @State private var showReview = false
     // Settings moved OUT of the tab set (Gil, 2026-09-17: "I don't want
-    // More -> Settings, just Settings" — every content tab, Jude included,
-    // has to be a direct peer with no fold-away menu in between). It is a
+    // More -> Settings, just Settings"), and it stays out of More now that
+    // the bar has one. It is a
     // sheet from a persistent gear button instead, one tap from any tab.
     @State private var showSettings = false
     /// The pending-changes queue, opened from the offline banner or Settings.
@@ -68,46 +68,46 @@ struct ContentView: View {
     }
     @AppStorage(TabOrder.key) private var tabOrder = ""
 
-    /// A native `TabView` folds anything past 5 items into "More", which is
-    /// exactly the thing being avoided here — so this isn't one. Every
-    /// content tab is ALWAYS a direct, equal button; if there are more than
-    /// fit the screen at once, the row scrolls rather than hiding any of
-    /// them behind an extra tap. Settings pins to the trailing edge, outside
-    /// the scrolling region, so it never needs a scroll either.
+    /// The bar: Calendar, Tasks and the tabs pinned in Settings ▸ Tabs, then More with the rest,
+    /// then Settings (Gil, 2026-12-21; until then every tab was on the bar and the row scrolled).
+    /// Settings stays a direct tap of its own, never inside More. With more pinned than fit, the
+    /// pinned part scrolls; More and Settings sit outside it and never do.
+    @AppStorage(FrontTabs.key) private var frontTabs = FrontTabs.standard
+
+    private var barTabs: [Feature] {
+        let names = FrontTabs.names(frontTabs)
+        return contentTabs.filter { $0.pinned || names.contains($0.name) }
+    }
+    private var moreTabs: [Feature] {
+        let onBar = Set(barTabs.map(\.name))
+        return contentTabs.filter { !onBar.contains($0.name) }
+    }
+
     /// The narrowest a tab may be before the row has to scroll instead.
     private static let minTabWidth: CGFloat = 58
 
     private var customTabBar: some View {
-        GeometryReader { geo in
-            // Settings is pinned outside the scrolling region, so it is taken
-            // off the top and the content tabs share what is left.
-            let reserved = Self.minTabWidth + 9          // the button + its divider
+        let bar = barTabs, more = moreTabs
+        return GeometryReader { geo in
+            // More and Settings are taken off the top; the pinned tabs share what is left.
+            let reserved = Self.minTabWidth * (more.isEmpty ? 1 : 2) + 9     // the buttons + the divider
             let available = max(geo.size.width - reserved, 0)
-            let fits = CGFloat(contentTabs.count) * Self.minTabWidth <= available
+            let fits = CGFloat(bar.count) * Self.minTabWidth <= available
 
             HStack(spacing: 0) {
                 Group {
                     if fits {
-                        // They fit, so SPREAD them across the width.
-                        //
-                        // This used to be a ScrollView unconditionally, and a
-                        // horizontal ScrollView aligns its content to the
-                        // LEADING edge — so five tabs in a row sized for eight
-                        // clumped to the left and left a dead gap before the
-                        // divider. Hiding a tab made that gap BIGGER, which is
-                        // precisely when the row is supposed to look tidier.
+                        // They fit, so SPREAD them across the width: a ScrollView here
+                        // clumps them at the leading edge and leaves a dead gap.
                         HStack(spacing: 0) {
-                            ForEach(contentTabs) { feature in
+                            ForEach(bar) { feature in
                                 tabBarButton(feature).frame(maxWidth: .infinity)
                             }
                         }
                     } else {
-                        // Genuinely too many to show at once: scroll rather
-                        // than squeeze them into something unreadable, and
-                        // still never fold any away behind a "More" tab.
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 0) {
-                                ForEach(contentTabs) { feature in
+                                ForEach(bar) { feature in
                                     // room between labels, so "Daily reading" and the next never run together
                                     tabBarButton(feature).padding(.horizontal, 5)
                                 }
@@ -116,6 +116,8 @@ struct ContentView: View {
                     }
                 }
                 .frame(width: available)
+
+                if !more.isEmpty { moreButton(more).frame(width: Self.minTabWidth) }
 
                 Divider().frame(height: 30)
                 Button { showSettings = true } label: {
@@ -131,6 +133,25 @@ struct ContentView: View {
         .padding(.bottom, 2)
         .background(Color(.secondarySystemBackground))
         .overlay(Divider(), alignment: .top)
+    }
+
+    /// The tabs that are not on the bar. While one of them is open the button is that tab, lit,
+    /// so the bar always says where you are; tapping it still opens the list.
+    private func moreButton(_ tabs: [Feature]) -> some View {
+        let open = tabs.first { $0.name == selectedFeature }
+        return Menu {
+            ForEach(tabs) { feature in
+                Button { router.show(feature.name) } label: {
+                    Label(feature.label, systemImage: feature.icon)
+                }
+                .accessibilityIdentifier("tab-\(feature.name)")
+            }
+        } label: {
+            tabBarLabel(label: open?.label ?? "More", icon: open?.icon ?? "ellipsis.circle",
+                        selected: open != nil)
+        }
+        .accessibilityIdentifier("tab-more")
+        .accessibilityLabel(open.map { "More tabs, \($0.label) open" } ?? "More tabs")
     }
 
     private func tabBarButton(_ feature: Feature) -> some View {

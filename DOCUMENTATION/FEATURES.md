@@ -772,7 +772,11 @@ The editor reads the block types and each one's properties off `spec.py`
 
 ### Navigation chrome
 **What:** Sidebar with one-click New Event and a mini month calendar
-(wheel-scroll months, fade transitions); toolbar prev/next/Today, an eliding
+(wheel-scroll months, fade transitions). Tabs (T26, 2026-12-21): Calendar, Tasks
+and the pinned ones (Timer and Ask to start) stay in sight, the rest are under
+**More tabs** in the sidebar and **More** on the phone's bar, which shows the open
+tab while one of them is on screen. Pinned in Settings ▸ Tabs, on each device by
+itself (`ui.front_tabs`; the phone's `FrontTabs`). Toolbar prev/next/Today, an eliding
 title with Hebrew-date suffix, and segmented view tabs (Month / Week / Day /
 Tasks / Timer / Coursework / Workout — the last three hideable in settings).
 **Where:** `calendar_ui/sidebar.py`, `calendar_ui/window.py`.
