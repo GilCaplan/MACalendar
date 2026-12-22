@@ -64,12 +64,12 @@ def load() -> dict:
 
 
 def _this_checkout() -> str:
-    """HEAD of the checkout the PC runs, when it is on main; else ""."""
+    """HEAD of the checkout the PC runs, when it is on the devices' branch; else ""."""
     try:
         git = ["git", "-C", str(ua.REPO)]
         branch = subprocess.run(git + ["rev-parse", "--abbrev-ref", "HEAD"],
                                 capture_output=True, text=True, timeout=10).stdout.strip()
-        if branch != "main":
+        if branch != ua.branch_of():
             return ""
         return subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True,
                               timeout=10).stdout.strip()
@@ -85,10 +85,12 @@ def save(state: dict) -> None:
     tmp.replace(p)
 
 
-def main_head() -> str:
-    """main's newest commit on GitHub, or "" when it cannot be read."""
+def main_head(branch: str | None = None) -> str:
+    """The devices' branch's newest commit on GitHub (main, or dev while
+    testing: `update.branch`), or "" when it cannot be read."""
+    branch = branch or ua.branch_of()
     try:
-        out = subprocess.run(["git", "-C", str(ua.REPO), "ls-remote", "origin", "refs/heads/main"],
+        out = subprocess.run(["git", "-C", str(ua.REPO), "ls-remote", "origin", f"refs/heads/{branch}"],
                              capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -109,7 +111,7 @@ def _run_step(device: str, head: str, cfg) -> tuple[str, str]:
     """(status, note) of update_all's own step for one device."""
     r = ua.Run(dry=False)
     if device == "pc":
-        ua.update_pc(r, target=head)
+        ua.update_pc(r, target=head, branch=ua.branch_of(cfg))
     elif device == "mac":
         ua.update_mac(cfg, r)
     else:
@@ -163,7 +165,7 @@ def tick(state: dict, head: str, *, gate=ci_gate.gate, step=None, busy=pc_busy,
             s["result"], s["at"] = f"waiting: checks {verdict}", now
             if verdict == ci_gate.RED:
                 say_once("checks red", f"MACalendar: {LABEL[device]} stays put",
-                         f"main {short}'s checks for the {LABEL[device]} are red: {'; '.join(why[:2])}")
+                         f"{short}'s checks for the {LABEL[device]} are red: {'; '.join(why[:2])}")
             continue
         if device == "pc" and busy():
             s["result"], s["at"] = "waiting: in use", now
@@ -171,7 +173,7 @@ def tick(state: dict, head: str, *, gate=ci_gate.gate, step=None, busy=pc_busy,
         status, note = step(device, head)
         if status == ua.OK:
             s.update(installed=head, tried="", tries=0, result=f"updated to {short}", at=now)
-            notify(f"MACalendar: {LABEL[device]} updated", f"now on main {short}")
+            notify(f"MACalendar: {LABEL[device]} updated", f"now on {ua.branch_of(cfg)} {short}")
         elif status == ua.FAILED:
             s["tries"] = s["tries"] + 1 if s["tried"] == head else 1
             s["tried"] = head
@@ -229,7 +231,7 @@ def snapshot(head: str | None = None, timer=None) -> dict:
     """What Settings ▸ Server ▸ Automatic updates draws."""
     head = main_head() if head is None else head
     state = load()
-    return {"available": sys.platform != "darwin", "main": head,
+    return {"available": sys.platform != "darwin", "main": head, "branch": ua.branch_of(),
             "timer": (timer or timer_state)(),
             "devices": [{"device": d, "label": LABEL[d], **{k: state[d][k] for k in
                          ("installed", "result", "at", "paused", "tries")},
@@ -237,7 +239,7 @@ def snapshot(head: str | None = None, timer=None) -> dict:
 
 
 def status_lines(state: dict, head: str) -> list[str]:
-    out = [f"main is {head[:8] or '(unreadable)'}"]
+    out = [f"{ua.branch_of()} is {head[:8] or '(unreadable)'}"]
     for d in DEVICES:
         s = state[d]
         on = (s["installed"] or "?")[:8]

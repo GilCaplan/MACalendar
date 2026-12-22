@@ -156,6 +156,7 @@ update:
   mac_key: "~/.ssh/id_ed25519_mac"
   mac_checkout: ""        # e.g. ~/Projects/MACalendar on the Mac
   mac_python: "python3.11"
+  branch: "main"          # what every device runs and updates to: "dev" to test what is not on main yet
   iphone_build_id: ""     # the phone's UDID: xcrun devicectl list devices --json-output -
   iphone_device_id: ""    # the phone's devicectl identifier (same listing)
 

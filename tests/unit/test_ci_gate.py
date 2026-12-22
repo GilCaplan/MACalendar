@@ -48,15 +48,15 @@ def test_a_check_is_matched_by_name_not_by_prefix_of_another():
 
 def test_update_all_skips_a_device_whose_checks_are_red():
     r = ua.Run(dry=False)
-    assert not ua.ci_allows(r, "mac", "Mac", gate=lambda key: (ci_gate.RED, ["mac: failure"]))
+    assert not ua.ci_allows(r, "mac", "Mac", gate=lambda key, ref="main": (ci_gate.RED, ["mac: failure"]))
     assert r.results == [("Mac", ua.SKIPPED, r.results[0][2])]
     assert "mac: failure" in r.results[0][2] and "--skip-ci" in r.results[0][2]
 
 
 def test_update_all_goes_on_when_the_checks_cannot_be_read():
     r = ua.Run(dry=False)
-    assert ua.ci_allows(r, "pc", "PC", gate=lambda key: (ci_gate.UNKNOWN, ["no gh"]))
-    assert ua.ci_allows(r, "pc", "PC", gate=lambda key: (ci_gate.GREEN, []))
+    assert ua.ci_allows(r, "pc", "PC", gate=lambda key, ref="main": (ci_gate.UNKNOWN, ["no gh"]))
+    assert ua.ci_allows(r, "pc", "PC", gate=lambda key, ref="main": (ci_gate.GREEN, []))
     assert r.results == []
 
 

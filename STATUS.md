@@ -255,8 +255,8 @@ the start, gets one yes, and then runs them through, 3 before 4.
    growth (PR #67), and reads OK.
 3. **Old branches — DONE 2026-11-01** (Gil ran the delete; the remote holds
    `main` only). Run the same line again after a batch of merges: `git fetch
-   --prune origin && git branch -r --merged origin/main | grep -v -E
-   'origin/(main|HEAD)' | sed 's#origin/##' | xargs git push origin --delete`.
+   --prune origin && git branch -r --merged origin/dev | grep -v -E
+   'origin/(main|dev|HEAD)' | sed 's#origin/##' | xargs git push origin --delete`.
 4. **Ranker history scrub — DONE 2026-12-01 from the PC** (Gil: "yes, scrub").
    A copy was saved first (the Mac's Desktop `kingdoms.html`, and
    `~/.assistant_tools` on the PC; same checksum); `git filter-repo` on a full

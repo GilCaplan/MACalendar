@@ -664,6 +664,9 @@ class UpdateConfig(BaseModel):
     mac_python: str = "python3.11"  # what stage one picks on the Mac
     iphone_build_id: str = ""       # xcodebuild destination id (the phone's UDID)
     iphone_device_id: str = ""      # devicectl device id
+    # the branch every device runs and updates to (Gil, 2026-12-22): "dev" while
+    # testing, main reached only by a dev -> main PR with every check green
+    branch: str = "main"
 
 
 class HistoryConfig(BaseModel):

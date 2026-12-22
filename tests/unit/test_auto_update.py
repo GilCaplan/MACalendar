@@ -113,7 +113,7 @@ def test_the_pc_is_updated_to_the_commit_whose_checks_were_read(monkeypatch):
     """main may move between reading the checks and updating: the PC
     fast-forwards to the checked commit, not to whatever main is now."""
     calls = []
-    monkeypatch.setattr(ua, "update_pc", lambda r, target="": calls.append(target)
+    monkeypatch.setattr(ua, "update_pc", lambda r, target="", branch="main": calls.append(target)
                         or r.done("PC", ua.OK, "x"))
     assert au._run_step("pc", HEAD, cfg=None) == (ua.OK, "x")
     assert calls == [HEAD]

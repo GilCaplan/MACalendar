@@ -405,3 +405,18 @@ def test_the_mac_paths_are_one_shell_word_each():
     job = ua.iphone_job("/x; id", "B; id", "D")
     assert "cd '/x; id' || exit 3" in job and "cd '/x; id'/MACalendar-iOS" in job
     assert "id='B; id'" in job
+
+
+def test_every_device_follows_the_branch_config_names(monkeypatch):
+    """Gil, 2026-12-22: the devices run dev while it is tested. `update.branch`
+    names it, and the PC, the Mac and the phone build all move to that branch."""
+    from types import SimpleNamespace
+
+    from assistant.host import update_all as ua
+    assert ua.branch_of(SimpleNamespace(branch="dev")) == "dev" and ua.branch_of(SimpleNamespace(branch="")) == "main"
+    job = ua.iphone_job("~/m", "b", "d", branch="dev")
+    assert "git fetch -q origin dev && git checkout -q dev && git merge --ff-only -q origin/dev" in job
+    assert "origin/main" not in job
+    r = ua.Run(dry=True)
+    ua.update_pc(r, branch="dev")
+    assert r.results[-1][2].startswith("on dev")

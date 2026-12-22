@@ -402,10 +402,11 @@ filters out by default.
 **CI is one check per device slice** (2026-12-19; a macOS job no GitHub machine
 picked up is rerun by `rerun-no-machine.yml`): core, desktop UI, phone
 (macOS: the Swift parity tests, which skip on Linux), phone launch (the
-simulator launch, its own machine so the two run side by side), mac. A device installs when ITS checks on main are green —
+simulator launch, its own machine so the two run side by side), mac. A device installs when ITS checks on the branch
+`update.branch` names (`dev`, Gil 2026-12-22) are green —
 `assistant/host/ci_gate.py` holds the map and `update_all` asks it first.
 `assistant/host/auto_update.py` (a timer on the PC, which controls every
-device) applies it on its own: each device moves to main when its checks pass.
+device) applies it on its own: each device moves when its checks pass.
 
 **Dependencies are LOCKED in `uv.lock`** (2026-12-19): change `pyproject.toml`,
 then run `uv lock` and commit both — CI fails a stale lock (`uv lock --check`),
@@ -818,8 +819,12 @@ re-asking AND before changing what it settled.
 ## Conventions
 
 Commit messages explain what was wrong and how it was found, not just what
-changed. Branch rather than committing to `main`; a PR is squash-merged (the
-only button GitHub offers since 2026-12-22). `config.yaml` is gitignored;
+changed. **Work lands on `dev`, and `main` only through `dev`** (Gil,
+2026-12-22): branch from `dev`, PR into `dev` (squash; the Linux checks — the
+Mac and phone jobs run once, on the promotion); every device runs `dev`. `main`
+changes only by a PR from `dev` with every check green (the `from dev` job
+refuses any other head), squash-merged too; then merge `main` back into
+`dev` so the two never drift apart. `config.yaml` is gitignored;
 mirror any new setting into `config.example.yaml`.
 
 **Retiring a system version:** when a design is replaced, tag the last commit
