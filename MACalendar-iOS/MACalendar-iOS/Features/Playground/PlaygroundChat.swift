@@ -22,8 +22,13 @@ struct PlayChat: View {
     @State private var note = ""
     @State private var showSettings = false
     /// "What MAChatbot can do", part by part, while it is open
-    @State private var guide: [PlayValue] = []
-    @State private var showGuide = false
+    /// the guide's cards, carried INTO the sheet: a sheet opened by a flag drew the list as it was before
+    /// it arrived, so it opened empty on the phone (2026-12-22)
+    @State private var guideShown: GuideCards?
+    struct GuideCards: Identifiable {
+        let id = UUID()
+        let cards: [PlayValue]
+    }
     @Environment(\.colorScheme) private var scheme
     @State private var traits = ""
     @State private var confirmed: Set<String> = []
@@ -281,7 +286,7 @@ struct PlayChat: View {
                 run(["do": "open", "chat": chat])
             }, current: data["chat"].string)
         }
-        .sheet(isPresented: $showGuide) { guidePage }
+        .sheet(item: $guideShown) { g in guidePage(g.cards) }
         .alert("Name this conversation", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Save") { run(["do": "rename", "title": newName]) }
@@ -1168,12 +1173,11 @@ struct PlayChat: View {
     private func openGuide() async {
         guard let got = await ctx.ask("chat.query", ["do": "guide", "chat": data["chat"].string], ctx.block["id"].string, false),
               !got["guide"].array.isEmpty else { note = "The guide did not open. Try again in a minute."; return }
-        guide = got["guide"].array
-        showGuide = true
+        guideShown = GuideCards(cards: got["guide"].array)
     }
 
     /// Every part of Ask, a card each, shown with the pieces it is made of.
-    private var guidePage: some View {
+    private func guidePage(_ guide: [PlayValue]) -> some View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -1183,7 +1187,7 @@ struct PlayChat: View {
             }
             .navigationTitle("What MAChatbot can do")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showGuide = false } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { guideShown = nil } } }
         }
     }
 
@@ -1208,7 +1212,7 @@ struct PlayChat: View {
             FlowLayout(spacing: 8) {
                 ForEach(g["pills"].array.map(\.string), id: \.self) { menuChip($0) }
                 ForEach(g["tries"].array.map(\.string), id: \.self) { q in
-                    Button { showGuide = false; send(q) } label: {
+                    Button { guideShown = nil; send(q) } label: {
                         Text(verbatim: q).font(.footnote).foregroundColor(Theme.accentText)
                             .padding(.horizontal, 13).padding(.vertical, 7)
                             .background(Capsule().stroke(Color.accentColor))
@@ -1226,7 +1230,7 @@ struct PlayChat: View {
     private func guideItems(_ items: [PlayValue]) -> some View {
         ForEach(items.indices, id: \.self) { i in
             let it = items[i], type = it["type"].string
-            Button { showGuide = false; text = type; typing = true } label: {
+            Button { guideShown = nil; text = type; typing = true } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(verbatim: it["name"].string).font(.footnote.weight(.semibold))
                         .foregroundColor(type.isEmpty ? .primary : Theme.accentText)
