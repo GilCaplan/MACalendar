@@ -1752,8 +1752,9 @@ passes the promotion gate.
 free, what is still open, or "what if I moved choir to tomorrow?". It can offer
 a change; a button does it. In its settings: which tabs it may see (calendar and
 to-dos on; timer, coursework and workout off to begin with), the answer's length,
-who it talks as (four manners or five invented characters, plus your own words)
-and the model.
+its tone (four manners or five invented characters, plus your own words)
+and the model. On the phone the settings button sits beside New, at the top of
+the chat (also in the title's menu).
 **On screen, the same on every device:** the answer in a sentence, and the days
 behind it one press away as cards read from your calendar; one quiet line under
 it (the days it covers, how long it took, and one ••• for Copy, Write it again and

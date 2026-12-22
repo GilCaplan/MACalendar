@@ -1550,7 +1550,7 @@ class Chat(BlockView):
         form.setContentsMargins(18, 14, 18, 14)
         form.setVerticalSpacing(9)
         s, opts = self.data.get("settings") or {}, self.data.get("options") or {}
-        for key, label in (("length", "Answer length"), ("persona", "Talks as"), ("tongue", "Answers in"), ("model", "Model")):
+        for key, label in (("length", "Answer length"), ("persona", "Tone"), ("tongue", "Answers in"), ("model", "Model")):
             box = QComboBox()
             box.setObjectName(f"pg_chat_{key}")
             named = opts.get(key + "s") or []          # a list, or {value: words} (tongues)
