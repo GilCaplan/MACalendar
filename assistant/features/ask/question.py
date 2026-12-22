@@ -23,13 +23,55 @@ _HEBREW_DAYS = tuple((words, f" {english} ") for words, english in (
     (r"\u05d9\u05d5\u05dd \u05e9\u05dc\u05d9\u05e9\u05d9", "tuesday"), (r"\u05d9\u05d5\u05dd \u05e8\u05d1\u05d9\u05e2\u05d9", "wednesday"),
     (r"\u05d9\u05d5\u05dd \u05d7\u05de\u05d9\u05e9\u05d9", "thursday"), (r"\u05d9\u05d5\u05dd \u05e9\u05d9\u05e9\u05d9", "friday"),
     (r"(?:\u05d9\u05d5\u05dd |\u05d1)\u05e9\u05d1\u05ea", "saturday")))
+#: Hebrew month names as the English ones, "ב" (in) taken off: "30 בדצמבר" is "30 december"
+_HEBREW_MONTHS = tuple((rf"(?<![\u05d0-\u05ea])\u05d1?{words}(?![\u05d0-\u05ea])", f" {english} ") for words, english in zip((
+    "\u05d9\u05e0\u05d5\u05d0\u05e8", "\u05e4\u05d1\u05e8\u05d5\u05d0\u05e8", "\u05de\u05e8\u05e5", "\u05d0\u05e4\u05e8\u05d9\u05dc",
+    "\u05de\u05d0\u05d9", "\u05d9\u05d5\u05e0\u05d9", "\u05d9\u05d5\u05dc\u05d9", "\u05d0\u05d5\u05d2\u05d5\u05e1\u05d8",
+    "\u05e1\u05e4\u05d8\u05de\u05d1\u05e8", "\u05d0\u05d5\u05e7\u05d8\u05d5\u05d1\u05e8", "\u05e0\u05d5\u05d1\u05de\u05d1\u05e8",
+    "\u05d3\u05e6\u05de\u05d1\u05e8"), _MONTHS))
+_MONTH = "|".join(_MONTHS)
+_TH = r"(?:st|nd|rd|th)"
+#: a date said in words: "30 december", "the 30th of december", "december 30th", "the 30th"
+_DATED = (re.compile(rf"\b(?:the\s+)?(\d{{1,2}}){_TH}?\s+(?:of\s+)?({_MONTH})\b"),
+          re.compile(rf"\b({_MONTH})\s+(?:the\s+)?(\d{{1,2}}){_TH}?\b(?!:)"),
+          re.compile(rf"\bthe\s+(\d{{1,2}}){_TH}\b"))
+#: a date after one of these is one end of the days asked about, not the day itself
+_ONE_SIDE = re.compile(r"\b(?:after|since|until|till|before|from|to|through)\s+(?:the\s+)?$")
+
+
+def _nearest(today: _dt.date, day: int, months: list[tuple[int, int]]) -> _dt.date | None:
+    """Of the (year, month) given, the real date on `day` nearest today."""
+    out = []
+    for y, m in months:
+        try:
+            out.append(_dt.date(y, m, day))
+        except ValueError:
+            pass
+    return min(out, key=lambda d: abs((d - today).days), default=None)
+
+
+def _dated(q: str, today: _dt.date):
+    """The one date a question says in words (it wins over a weekday said with it:
+    "wednesday 30 december" was read as the coming wednesday); False when it says
+    one that cannot be, or one end of a span; None when it says none."""
+    for i, pat in enumerate(_DATED):
+        if not (m := pat.search(q)):
+            continue
+        if _ONE_SIDE.search(q[:m.start()]):
+            return False
+        if i == 2:                                      # "the 30th": this month, the last or the next
+            months = [((today.year * 12 + today.month - 1 + k) // 12, (today.month - 1 + k) % 12 + 1) for k in (-1, 0, 1)]
+            return _nearest(today, int(m[1]), months) or False
+        day, month = (m[1], m[2]) if i == 0 else (m[2], m[1])
+        return _nearest(today, int(day), [(today.year + k, _MONTHS.index(month) + 1) for k in (-1, 0, 1)]) or False
+    return None
 
 
 def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     """The days a question names, when it does so in plain words. Only to READ
     them early and to show the right ones: a command's dates are the engine's."""
     q, one = question.lower(), _dt.timedelta(days=1)
-    for words, english in _HEBREW_DAYS:
+    for words, english in _HEBREW_DAYS + _HEBREW_MONTHS:
         q = re.sub(words, english, q)
     at = lambda n, m=0: (today + n * one, today + (n + m) * one)                      # noqa: E731
     if re.search(r"(?<!day )\b(?:after|since|until|till|before|from) (?:this |next |last )?(?:week|month|today|tomorrow|yesterday|"
@@ -40,6 +82,8 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
             return (_dt.date.fromisoformat(m[1]),) * 2
         except ValueError:
             return None
+    if (said := _dated(q, today)) is not None:
+        return (said, said) if said else None
     if m := re.search(r"\b(?:next|coming) (\d{1,2}) (day|week)s?\b", q):
         return at(0, min(int(m[1]) * (7 if m[2] == "week" else 1), 366) - 1)
     if m := re.search(r"\b(?:last|past) (\d{1,2}) (day|week)s?\b", q):
