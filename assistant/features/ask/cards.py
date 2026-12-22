@@ -230,6 +230,7 @@ def said(asked: dict | None, card: dict | None) -> str:
     rows = [(g, r) for g in card["groups"] for r in g["rows"]]
     if len(rows) <= 3 and card["kind"] != "free" and not card["left"]:
         words = [f"{r['title']}" + (f", {g['title']} {r['at']} to {r['to']}" if r["at"] else
+                                    f", all day {g['title']}" if card["kind"] == "events" else   # an event is never "due"
                                     "" if g["title"] == "No date" else f" ({g['title'].lower() if g['title'] == 'Overdue' else 'due ' + g['title'][4:]})")
                  for g, r in rows] + [f"{t}, all of {g['title']}" for g in card["groups"] for t in g["tags"]]
         return "; ".join(words) + "."
@@ -309,5 +310,10 @@ def tidy(text: str, card: dict | None = None) -> str:
         t for g in (card or {}).get("groups", []) for t in g["tags"]}
     for name in sorted((n for n in names if _RTL.search(n)), key=len, reverse=True):
         out = out.replace(name, f"\u2068{name}\u2069")
-    mark = "\u200f" if _RTL.match(first[0]) else "\u200e"
+
+    # the answer's way by its OWN words, the held titles left out: "פא עם עמית (due 22 Dec);
+    # Work, Tue 22 Dec 09:30 to 18:00." began with a Hebrew title and was laid out right
+    # to left, its hours and full stop at the wrong ends (Gil's phone, 2026-12-22)
+    own = _STRONG.search(re.sub("\u2068[^\u2069]*\u2069", "", out)) or first
+    mark = "\u200f" if _RTL.match(own[0]) else "\u200e"
     return "\n".join(mark + line if line else line for line in out.split("\n"))
