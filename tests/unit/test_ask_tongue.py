@@ -217,3 +217,63 @@ def test_the_phone_lists_the_languages_in_the_hubs_order():
     from assistant.features.ask import view
     got = view._options({"tabs": {}}, [])
     assert got["tongue_order"][:3] == ["same", "english", "hebrew"] and set(got["tongue_order"]) == set(got["tongues"])
+
+
+def test_each_language_is_translated_by_its_best_model_when_it_can_be(monkeypatch):
+    """Gil, 2026-12-22: "whatever model is best per translation configuration".
+    The answering model writes the English; the language's best translates it,
+    when installed with room on a card, else the answering model does."""
+    from assistant.features.ask import chat
+    monkeypatch.setattr(chat, "INTO_BEST", {"hebrew": ("best:1", "next:2")})
+    free = lambda m: ""                                                    # noqa: E731
+    full = lambda m: "no room" if m == "best:1" else ""                     # noqa: E731
+    assert chat.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], free) == "best:1"
+    assert chat.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], full) == "next:2"
+    assert chat.into_model(None, "Hebrew", "answering:1", [], free) == "answering:1"
+    assert chat.into_model(None, "Hebrew", "next:2", ["best:1", "next:2"], full) == "next:2"
+    assert chat.into_model(None, "German", "answering:1", ["best:1"], free) == "answering:1"
+
+
+def test_a_model_chosen_by_hand_translates_too(monkeypatch):
+    from assistant.features.ask import chat
+    monkeypatch.setattr(chat, "INTO_BEST", {"hebrew": ("best:1",)})
+    used = []
+    monkeypatch.setattr(chat, "translated", lambda cfg, by, *a: used.append(by) or "")
+    for setting, want in (("auto", "best:1"), ("mine:1", "mine:1")):
+        into = chat._into(None, {"tongue": "hebrew", "model": setting}, "what is on today?", "mine:1", None,
+                          have=["best:1"], blocked=lambda m: "")
+        into("text", [])
+        assert used[-1] == want
+
+
+def test_old_chats_go_to_recently_deleted_unless_pinned_or_filed(tmp_path, monkeypatch):
+    """Gil, 2026-12-22: "every week we clean up all the chats ... configurable for
+    the user in the settings of the tab". Keep chats: a chat quiet that long goes
+    to Recently deleted (30 days to bring it back); pinned or filed chats stay."""
+    import datetime as dt
+
+    from assistant.features.ask import chat, view
+    from assistant.features.ask.store import Store
+    keep_st = Store(str(tmp_path / "ask.db"))
+    old = (dt.datetime.now() - dt.timedelta(days=9)).isoformat(timespec="seconds")
+    ids = {name: keep_st.new_chat(name) for name in ("quiet", "pinned", "filed", "fresh", "busy")}
+    with keep_st._conn() as c:
+        for name in ("quiet", "pinned", "filed", "busy"):
+            c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (old, ids[name]))
+    keep_st.pin(ids["pinned"], True)
+    keep_st.move([ids["filed"]], keep_st.new_folder("Kept"))
+    keep_st.add_turn(ids["busy"], "assistant", "", status="thinking")
+    with keep_st._conn() as c:
+        c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (old, ids["busy"]))
+    assert chat.settings(keep_st)["keep"] == "week"
+    keep_st.set_settings({"keep": "forever"})
+    view.panel(keep_st)
+    assert keep_st.counts()["deleted"] == 0
+    keep_st.set_settings({"keep": "week"})
+    view.panel(keep_st)
+    gone = {r["id"] for r in keep_st.listing(deleted=True, limit=50)[0]}
+    assert gone == {ids["quiet"]}
+    assert keep_st.restore([ids["quiet"]]) == 1
+    import pytest
+    with pytest.raises(ValueError):
+        chat.checked_settings({"keep": "daily"})

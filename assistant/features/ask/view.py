@@ -106,8 +106,8 @@ def _steps(t: dict, past: list) -> list[dict]:
     return [{"say": say, "state": "done", "secs": 0, "more": [], "note": "", "stuck": False} for say in t["progress"]]
 
 
-def _turn(t: dict, past: list) -> dict:
-    return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"],
+def _turn(t: dict, past: list, flagged: set | frozenset = frozenset()) -> dict:
+    return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"], "flagged": t["id"] in flagged,
             "steps": [{k: v for k, v in x.items() if k != "result"} for x in t["steps"]], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"]),
             "aside": t["aside"], "picked": pick_words(t["picked"]), "cards": t["cards"], "trace": _steps(t, past),
             "english": t.get("english") or "",
@@ -126,6 +126,7 @@ def _looked(t: dict) -> dict:
 
 def _options(s: dict, have: list[str], db=None) -> dict:
     return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS), "tongues": _chat.TONGUES, "tongue_order": list(_chat.TONGUES),
+            "keeps": {k: words for k, (words, _days) in _chat.KEEPS.items()}, "keep_order": list(_chat.KEEPS),
             "said": {"auto": "The best one with room", **{n: about for n, (about, _how) in _chat.PERSONAS.items()}},
             "commands": _commands.options(), "looks": _looks.options(), "lookups": _lookups.forms(s["tabs"]),
             "models": ["auto", *[m for m in have if m]],
@@ -166,6 +167,7 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
     if db is not None:
         _chat.resume(st, db, _config())
     turns = st.turns(cid) if cid else []
+    flagged = st.flagged(cid) if cid else set()
     busy = any(t["status"] in ("thinking", "waiting") for t in turns)
     past = st.traces() if busy else []
     s = _chat.settings(st)
@@ -173,11 +175,11 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
     asked = next((t["text"] for t in reversed(turns) if t["role"] == "user"), "")
     using = _chat.choose_model(_config(), s["model"], have) if have else ""
     return {"chats": chats, "chat": cid, "summary": _chat.kept_notes(st, cid) if cid else "",
-            "turns": [_turn(t, past) for t in turns], "thinking": busy,
+            "turns": [_turn(t, past, flagged) for t in turns], "thinking": busy,
             "before": (came["title"] or "New conversation") if cid and (came := _before(st, cid)) else "",
             "next": _cards.follow_ups(turns[-1]["cards"], asked) if turns and turns[-1]["status"] == "done" else [],
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
-            "settings": {k: s[k] for k in ("model", "length", "persona", "tongue", "traits", "looks", "files_on", "files_at")},
+            "settings": {k: s[k] for k in ("model", "length", "persona", "tongue", "keep", "traits", "looks", "files_on", "files_at")},
             "files": {"at": _files.place(s) or "", "default": _files.DEFAULT_PLACE},
             "using": using, "full": _chat.fullness(st, cid, _chat.context(_config(), using)) if cid and using else 0,
             "options": _options(s, have, db)}
@@ -323,7 +325,9 @@ def _revise(st: Store, db, do: str, cid: str, body: dict, call, background: bool
 
 def panel(st: Store, folder: str = "", offset: int = 0, deleted: bool = False) -> dict:
     """What the chats panel shows: every folder with how many chats it holds,
-    the pinned chats, and one page of a folder's chats (or of Recently deleted)."""
+    the pinned chats, and one page of a folder's chats (or of Recently deleted).
+    Chats older than Keep chats go to Recently deleted first."""
+    st.expire(_chat.KEEPS[_chat.settings(st)["keep"]][1])
     st.purge()
     rows, more = st.listing(folder=folder, offset=offset, limit=PAGE, deleted=deleted)
     n = st.counts()
@@ -528,8 +532,16 @@ def _act(db, spec, b, body: dict, *, st: Store, do: str, call, background: bool,
         else:
             st.cancel(rid)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
+    if do == "flag":                                  # "This answer is wrong", or not after all
+        try:
+            tid = int(body.get("id"))
+        except (TypeError, ValueError):
+            raise ValueError("say which answer") from None
+        if not st.flag(tid, body.get("on", True) is not False):
+            raise ValueError("only a written answer can be marked wrong")
+        return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "settings":
-        values = {k: body[k] for k in ("length", "persona", "tongue", "traits", "model", "tabs", "looks", "files_on", "files_at")
+        values = {k: body[k] for k in ("length", "persona", "tongue", "keep", "traits", "model", "tabs", "looks", "files_on", "files_at")
                   if k in body}
         changed = _chat.checked_settings(values)
         if "tabs" in changed:

@@ -91,7 +91,13 @@ TONGUES = {"same": "Same as my question", "english": "English", "hebrew": "Hebre
            "spanish": "Spanish", "german": "German", "french": "French", "russian": "Russian", "arabic": "Arabic"}
 #: the alphabet each one is written in, for the check that nothing was left in another
 _SCRIPT_OF = {"spanish": "latin", "german": "latin", "french": "latin", "russian": "cyrillic", "arabic": "arabic"}
-DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "", "tongue": "same",
+#: Settings ▸ "Keep chats": a chat left this long since its last message goes to
+#: Recently deleted (and from there for good after `store.KEEP_DELETED_DAYS`).
+#: Pinned chats and chats put in a folder are kept on purpose and never go
+#: (Gil, 2026-12-22: "every week we clean up all the chats ... configurable").
+KEEPS = {"week": ("1 week", 7), "month": ("1 month", 30), "3months": ("3 months", 91),
+         "year": ("1 year", 365), "forever": ("Until I delete them", 0)}
+DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "", "tongue": "same", "keep": "week",
             "tabs": dict(_tools.DEFAULT_TABS), "looks": _looks.DEFAULTS,
             "files_on": True, "files_at": ""}     # chats kept as files on the hub too (files.py, T35)
 TRAITS_MAX = 300
@@ -123,6 +129,8 @@ def settings(store) -> dict:
         s["persona"] = DEFAULTS["persona"]
     if s["tongue"] not in TONGUES:
         s["tongue"] = DEFAULTS["tongue"]
+    if s["keep"] not in KEEPS:
+        s["keep"] = DEFAULTS["keep"]
     if not isinstance(s.get("files_on"), bool):
         s["files_on"] = DEFAULTS["files_on"]
     if not isinstance(s.get("files_at"), str):
@@ -147,6 +155,10 @@ def checked_settings(values: dict) -> dict:
         if values["tongue"] not in TONGUES:
             raise ValueError("tongue is one of: " + ", ".join(TONGUES))
         out["tongue"] = values["tongue"]
+    if "keep" in values:
+        if values["keep"] not in KEEPS:
+            raise ValueError("keep is one of: " + ", ".join(KEEPS))
+        out["keep"] = values["keep"]
     if "files_on" in values:
         if not isinstance(values["files_on"], bool):
             raise ValueError("files_on is true or false")
@@ -854,12 +866,42 @@ def wants_hebrew(s: dict, asked: str) -> bool:
     return (target(s, asked) or ("", ""))[1] == "hebrew"
 
 
-def _into(cfg, s: dict, asked: str, model: str, call):
+#: Who puts the English answer into each language: the best on the T27 bench
+#: first (300 answers per language, every name, time and number kept), then the
+#: next. The answering model writes the English whatever it is; the language's
+#: own best translates it (Gil, 2026-12-22: "whatever model is best per
+#: translation configuration"). A language not here, or none of its list
+#: installed with room on a card, is translated by the answering model.
+#: Measured 2026-12-22 (the same answers per language, seeded; ok = every name,
+#: time and number in place): Hebrew gemma4 287/300 vs qwen3:14b 258/300, and
+#: on the first 100 95 vs 85. Spanish 93 vs 98, German 97 vs 99, French 97 vs
+#: 100, Russian 96 vs 96: there the answering model (qwen3) stays.
+INTO_BEST: dict[str, tuple[str, ...]] = {"hebrew": ("gemma4:12b", "qwen3:14b")}
+
+
+def into_model(cfg, language: str, model: str, have=None, blocked=None) -> str:
+    """The model that translates into `language` ("Hebrew", "German"...): its
+    best installed one with room on a card, else `model`, the one answering."""
+    best = INTO_BEST.get(language.lower(), ())
+    if not best or (model in best[:1]):
+        return model
+    have = installed(cfg) if have is None else have
+    blocked = blocked or (lambda m: no_room(cfg, m))
+    for m in best:
+        if m == model:
+            return model
+        if m in have and not blocked(m):
+            return m
+    return model
+
+
+def _into(cfg, s: dict, asked: str, model: str, call, have=None, blocked=None):
     """How the English answer is put into the language wanted, or None when it stays English."""
     goal = target(s, asked)
     if goal is None:
         return None
-    return lambda text, names: translated(cfg, model, call, text, names, *goal)
+    by = into_model(cfg, goal[0], model, have, blocked) if s.get("model", "auto") == "auto" else model
+    return lambda text, names: translated(cfg, by, call, text, names, *goal)
 
 
 def hebrew(cfg, model: str, call, text: str, names) -> str:

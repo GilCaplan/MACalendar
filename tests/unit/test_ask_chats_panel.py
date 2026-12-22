@@ -375,3 +375,41 @@ def test_the_list_of_written_files_says_what_it_is(st, place):
     files.sync(st, chat.settings(st))
     man = json.load(open(os.path.join(place, files.MANIFEST)))
     assert "only the files listed" in man["about"] and len(man["chats"]) == 1
+
+
+def test_keep_chats_is_set_from_the_screens_and_offered_to_them(st):
+    """The setting is chosen on the PC and the phone through `do: settings`; a
+    key missing from that route's list was ignored without a word."""
+    got = _act(st, do="settings", keep="month")
+    assert got["settings"]["keep"] == "month"
+    assert got["options"]["keeps"]["forever"] and got["options"]["keep_order"][0] == "week"
+    with pytest.raises(ValueError):
+        _act(st, do="settings", keep="daily")
+
+
+def test_an_answer_marked_wrong_is_kept_for_the_weekly_review(st):
+    """Recommendation 1 (2026-12-22): Ask's numbers came only from written test
+    conversations. "This answer is wrong" keeps the question, the answer and its
+    look-ups apart from the chat, so clearing old chats leaves the evidence, and
+    scripts/ask_review.py reports the flag rate from real use."""
+    from scripts import ask_review
+    cid = st.new_chat("t")
+    st.add_turn(cid, "user", "what's on friday?")
+    tid = st.add_turn(cid, "assistant", "Nothing on Friday.")
+    st.update_turn(tid, steps=[{"tool": "events", "args": {}, "rows": 0}])
+    got = _act(st, do="flag", chat=cid, id=tid)
+    assert next(t for t in got["turns"] if t["id"] == tid)["flagged"]
+    st.throw_away([cid])
+    st.purge(ids=[cid])                                         # the chat is gone for good
+    said = ask_review.report(st.path, 7)
+    assert "1 answers written" not in said and "1 marked wrong" in said
+    assert "what's on friday?" in said and "looked up: events" in said and "no rate yet" in said
+    cid = st.new_chat("u")
+    st.add_turn(cid, "user", "and saturday?")
+    tid2 = st.add_turn(cid, "assistant", "Free.")
+    _act(st, do="flag", chat=cid, id=tid2)
+    _act(st, do="flag", chat=cid, id=tid2, on=False)
+    assert st.flagged(cid) == set()
+    q = st.add_turn(cid, "user", "x")
+    with pytest.raises(ValueError):
+        _act(st, do="flag", chat=cid, id=q)
