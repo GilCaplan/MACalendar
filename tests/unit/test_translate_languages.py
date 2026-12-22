@@ -260,3 +260,24 @@ def test_the_scan_bench_draws_its_pages_with_their_truth():
         assert page.words and im.width > 1000
         assert all(b[2] > b[0] and b[3] > b[1] for _, b in page.words)
     assert kinds == {"phone", "tabs", "document"}
+
+
+def test_a_price_keeps_its_sign_and_a_page_its_number():
+    """Scan bench (600 drawn pages): documents kept 77% of their numbers and
+    money signs. A "₪" or "€" has no letter, so it was cut off a line's end as a
+    speck; a page number alone on its line, read at 83, went with the specks."""
+    from assistant.features.translate.formats import scan
+    from assistant.features.translate.ocr import Word
+
+    def w(text, x0, x1, y0=100, y1=140, sure=95, line=0):
+        return Word(text, (x0, y0, x1, y1), sure, line, y1, [])
+
+    body = [w("Transfer", 100, 300, line=1), w("today", 320, 420, line=1),
+            w("Balance", 100, 280, 200, 240, line=2), w("212", 300, 370, 200, 240, line=2), w("$", 380, 400, 200, 240, line=2)]
+    kept = [x.text for x in scan._believed(body + [w("€", 900, 925, 100, 140, sure=93, line=1)], 1.0)[0]]
+    assert "€" in kept and "$" in kept
+    # the page's number at its foot stays; a tick read as "9." between two lines does not
+    foot = w("-26-", 500, 540, 900, 915, sure=83, line=9)           # small type, as page numbers are
+    assert "-26-" in [x.text for x in scan._believed(body + [foot], 1.0)[0]]
+    tick = w("9.", 40, 70, 160, 190, sure=83, line=5)
+    assert "9." not in [x.text for x in scan._believed(body + [tick], 1.0)[0]]

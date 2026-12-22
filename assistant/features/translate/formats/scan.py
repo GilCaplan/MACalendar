@@ -26,7 +26,7 @@ MOST = 5000          # pixels on the long side: a poster is not read at 300 dpi
 SURE = 60            # a line read with less confidence than this is left as it is
 WORD_SURE = 35
 KEEP_DAYS = 30       # a page read is kept on disk this long, then read again if asked
-READING = 2          # raise when how a page is read changes: pages kept on disk are read again
+READING = 3          # raise when how a page is read changes: pages kept on disk are read again
 
 # Where pages already read are kept, so a job that stopped (a restart, a crash)
 # does not read its scan again. Set by the job worker to a folder beside its
@@ -695,8 +695,9 @@ def _believed(words: list, scale: float) -> tuple[list, int]:
         # Specks, pieces of a logo and pen strokes come out as odd signs at a
         # line's ends. Inside a line every word stays: left out, it would stand
         # in the original's language in the middle of the translation.
-        good = [w.sure >= (WORD_SURE if _letters(w.text) > 1 else SURE) and bool(re.search(r"\w", w.text))
-                for w in ws]
+        good = [w.sure >= (WORD_SURE if _letters(w.text) > 1 else SURE) and (bool(re.search(r"\w", w.text))
+                                                                          or _money(ws, k))
+                for k, w in enumerate(ws)]
         if not any(good):
             continue
         ws = ws[good.index(True):len(good) - good[::-1].index(True)]
@@ -715,7 +716,8 @@ def _believed(words: list, scale: float) -> tuple[list, int]:
                 and min(w.box[3] - w.box[1] for w in ws) > 1.6 * usual:
             continue
         if _trust(ws) < (SURE if _size(ws, scale) < 26 else 90) or _size(ws, scale) < 4.8 \
-                or max(_letters(w.text) for w in ws) < 3 and (_trust(ws) < 85 or not _typed(ws)):
+                or max(_letters(w.text) for w in ws) < 3 and (_trust(ws) < (75 if _page_number(ws, words) else 85)
+                                                              or not _typed(ws)):
             unread += any(_letters(w.text) > 2 for w in ws)
             continue
         kept += ws
@@ -755,7 +757,8 @@ def _without_icons(ws: list) -> list:
             short = len(w.text.strip())
             if gap > tall and (short <= 2 and (high > 1.3 or high < 0.6 or not re.search(r"[^\W_]", w.text)
                                                or _cluster(ws, end, tall))
-                               or short == 3 and high > 1.5):       # a logo read as "lon" or "Mer"
+                               or short == 3 and high > 1.5) \
+                    and not (_money(ws, end % len(ws)) and 0.6 <= high <= 1.3):   # a price's sign, letter-sized
                 ws = ws[1:] if end == 0 else ws[:-1]
                 break
         else:
@@ -772,6 +775,28 @@ def _cluster(ws: list, end: int, tall: float) -> bool:
     n, m = ws[end + step], ws[end + 2 * step]
     gap = max(m.box[0] - n.box[2], n.box[0] - m.box[2])
     return len(n.text.strip()) <= 2 and gap > 0.9 * tall
+
+
+def _money(ws: list, k: int) -> bool:
+    """A currency sign beside a number ("₪ 7", "212 $"), or read surely at a
+    line's end (its number read as a line of its own; at a line's start, before
+    a word, a screenshot's logo was read as "₪"). It has no letter and no
+    digit, so it was trimmed off the line's end as a speck, and the price came
+    out without its money (scan bench: 96 of the 162 numbers and signs lost on
+    the TRAIN documents)."""
+    return ws[k].text.strip() in ("₪", "$", "€", "£") and (ws[k].sure >= 90 and k == len(ws) - 1 or any(
+        re.search(r"\d", ws[j].text) for j in (k - 1, k + 1) if 0 <= j < len(ws)))
+
+
+def _page_number(ws: list, words: list) -> bool:
+    """A line that is one number and nothing else, above or below every other
+    word on the page: "-26-", "12". Read a little less surely than a word (83-84
+    on the bench), it was dropped with the specks. Only at the page's top or
+    foot: in the middle of a screenshot a tick read as "9." is a line alone too."""
+    if len(ws) != 1 or not re.fullmatch(r"[-–—(\[]?\d{1,4}[.)\]–—-]?", ws[0].text.strip()):
+        return False
+    others = [w for w in words if w.line != ws[0].line]
+    return not others or ws[0].box[3] <= min(w.box[1] for w in others) or ws[0].box[1] >= max(w.box[3] for w in others)
 
 
 def _typed(ws: list) -> bool:
