@@ -1,5 +1,5 @@
 """Each device installs only when main's checks for IT are green (2026-12-19):
-the phone waits on checks + core + phone, the Mac and the PC on the desktop UI
+the phone waits on checks + core + phone + phone launch, the Mac and the PC on the desktop UI
 too, and nobody installs past a red core."""
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ def run(name, conclusion="success", status="completed"):
 
 
 ALL_GREEN = [run("checks"), run("core (1/2)"), run("core (2/2)"), run("desktop UI (1/3)"),
-             run("desktop UI (2/3)"), run("desktop UI (3/3)"), run("phone"), run("mac"), run("changes")]
+             run("desktop UI (2/3)"), run("desktop UI (3/3)"), run("phone"), run("phone launch"), run("mac"),
+             run("changes")]
 
 
 def test_all_green_lets_every_device_install():
@@ -63,3 +64,14 @@ def test_a_dry_run_never_reaches_github():
     def boom(key):
         raise AssertionError("a dry run asked GitHub")
     assert ua.ci_allows(ua.Run(dry=True), "iphone", "iPhone", gate=boom)
+
+
+def test_the_launch_is_its_own_check_and_a_skipped_one_passes():
+    """`phone launch` runs beside `phone` (2026-12-22) and is skipped, whole,
+    on a PR that does not touch the phone. "phone" must not match it."""
+    red = [r if r["name"] != "phone launch" else run("phone launch", "failure") for r in ALL_GREEN]
+    assert ci_gate.verdict("iphone", red) == (ci_gate.RED, ["phone launch: failure"])
+    skipped = [r if r["name"] != "phone launch" else run("phone launch", "skipped") for r in ALL_GREEN]
+    assert ci_gate.verdict("iphone", skipped)[0] == ci_gate.GREEN
+    missing = [r for r in ALL_GREEN if r["name"] != "phone launch"]
+    assert ci_gate.verdict("iphone", missing)[0] == ci_gate.PENDING
