@@ -87,7 +87,14 @@ def is_scan(page) -> bool:
 
 
 def codes(among: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(c for c in (languages.get(a).ocr for a in among) if c))
+    """The reader's names for these languages, those whose file is on this
+    machine: French ticked and its file missing, a Hebrew scan was refused
+    whole (Gil's phone, 2026-12-22). None of them there: all, so that
+    `ocr.missing` says which file to install."""
+    import os
+    every = tuple(dict.fromkeys(c for c in (languages.get(a).ocr for a in among) if c))
+    here = tuple(c for c in every if os.path.exists(os.path.join(ocr.data_dir(), f"{c}.traineddata")))
+    return here or every
 
 
 def shoot(page) -> tuple:
