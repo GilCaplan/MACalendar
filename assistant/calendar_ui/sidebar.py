@@ -255,8 +255,12 @@ class Sidebar(QWidget):
         layout.setContentsMargins(12, 16, 12, 16)
         layout.setSpacing(14)
 
+        self._layout = layout
+        self.rail = False                           # folded to a strip of icons (`set_rail`)
+
         # New Event button
         new_btn = QPushButton("+ New Event")
+        self._new_btn = new_btn
         new_btn.setObjectName("primary")
         new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         new_btn.clicked.connect(self.new_event_clicked)
@@ -299,6 +303,29 @@ class Sidebar(QWidget):
 
         layout.addStretch()
 
+
+    #: the strip's width, folded (T35: a tab with its own side panel, Ask's chats)
+    RAIL_W = 56
+    WIDE_W = 240
+
+    def set_rail(self, on: bool) -> None:
+        """Fold to a strip of the tabs' icons, or open out again. A tab with
+        a side panel of its own asks for it (`FeaturePanel.wants_rail`), so the
+        two panels are one column's width, not two (Gil, 2026-12-22)."""
+        if on == self.rail:
+            return
+        self.rail = on
+        self.setFixedWidth(self.RAIL_W if on else self.WIDE_W)
+        self._layout.setContentsMargins(*((8, 16, 8, 16) if on else (12, 16, 12, 16)))
+        self._new_btn.setText("+" if on else "+ New Event")
+        self._new_btn.setToolTip("New event" if on else "")
+        self._mini_cal.setVisible(not on)
+        self._countdowns.setVisible(not on)
+        self._more.setContentsMargins(0 if on else 12, 0, 0, 0)
+        for btn in self.findChildren(NavButton):
+            btn.rail = on
+            btn.setToolTip(btn.text().strip() if on else "")
+            btn.update()
 
     def refresh_countdowns(self) -> None:
         self._countdowns.reload()
@@ -402,9 +429,12 @@ class NavButton(QPushButton):
     #: sheet's colour does not reach the palette, and light mode drew it white
     ink = ""
 
+    #: folded to a strip: the icon alone, in the middle; the name is its tooltip
+    rail = False
+
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
         name = self.text().strip()
-        if not (self.colour and name.startswith("MAC")):
+        if not self.rail and not (self.colour and name.startswith("MAC")):
             return super().paintEvent(event)
         from PyQt6.QtGui import QColor, QPainter
         from PyQt6.QtWidgets import QStyle, QStyleOptionButton
@@ -415,6 +445,16 @@ class NavButton(QPushButton):
         self.style().drawControl(QStyle.ControlElement.CE_PushButtonBevel, opt, p, self)
         x, mid = 10, self.height() // 2
         size = self.iconSize()
+        if self.rail:
+            if not self.icon().isNull():
+                self.icon().paint(p, (self.width() - size.width()) // 2, mid - size.height() // 2,
+                                  size.width(), size.height())
+            else:                                   # More tabs: its arrow
+                p.setFont(self.font())
+                p.setPen(QColor(self.ink) if self.ink else self.palette().buttonText().color())
+                p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, str(self.property("glyph") or "⋯"))
+            p.end()
+            return
         if not self.icon().isNull():
             self.icon().paint(p, x, mid - size.height() // 2, size.width(), size.height())
             x += size.width() + 8

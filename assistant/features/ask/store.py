@@ -16,7 +16,7 @@
               it finds a word inside a longer one, which Hebrew needs, since
               ב, ה, ו, ל and ש are written onto the word they belong to)
 
-A chat sits in one folder ('' = none), may be pinned, and when deleted waits
+A chat sits in one folder ('' = none; a branch starts in its chat's), may be pinned, and when deleted waits
 in Recently deleted (`deleted_at`) for `KEEP_DELETED_DAYS` before it goes.
 
 What you asked is yours: the file lives with your other stores in
@@ -107,6 +107,9 @@ class Store:
                 c.execute("ALTER TABLE chats ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
                 c.execute("ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
                 c.execute("ALTER TABLE chats ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''")
+            if "branch_of" not in {r["name"] for r in c.execute("PRAGMA table_info(chats)")}:
+                # where a branch came from, for good (`came_from` is cleared once it is used)
+                c.execute("ALTER TABLE chats ADD COLUMN branch_of TEXT NOT NULL DEFAULT ''")
             self.fts = self._index(c)
 
     def _backup(self, why: str) -> None:
@@ -150,7 +153,7 @@ class Store:
                       (cid, title[:80], _now(), _now()))
         return cid
 
-    _ROW = "id, title, updated_at, folder, pinned, came_from"
+    _ROW = "id, title, updated_at, folder, pinned, came_from, branch_of"
 
     def chats(self, limit: int = 50) -> list[dict]:
         """The newest chats that are not deleted, wherever they are filed."""
@@ -359,7 +362,8 @@ class Store:
                           "touched, folded, created_at, picked, trace, cards, aside FROM turns "
                           "WHERE chat_id = ? AND id < ? AND status NOT IN ('thinking', 'waiting') ORDER BY id",
                           (new, cid, before)).rowcount
-            c.execute("UPDATE chats SET came_from = ? WHERE id = ?", (cid, new))
+            c.execute("UPDATE chats SET came_from = ?, branch_of = ?, folder = (SELECT folder FROM chats WHERE id = ?) "
+                      "WHERE id = ?", (cid, cid, cid, new))
             # its notes stand for turns it has, or it gets the turns themselves
             whole = c.execute("SELECT 1 FROM turns WHERE chat_id = ? AND folded > 0 AND id >= ?", (cid, before)).fetchone()
             if n and not whole:

@@ -31,6 +31,9 @@ def made():
     asked, answers = [], []
 
     def ask(action, values=None, rid=None, **kw):
+        if (values or {}).get("do") in ("list", "search"):   # the chats panel's own reading (T35): not the chat's
+            return {"panel": {"folders": [], "pinned": [], "chats": [{"id": "a" * 12, "title": "Week"}], "more": False,
+                              "loose": 1, "binned": 0}, "found": {"q": "", "found": []}}
         asked.append((action, values, rid))
         return answers.pop(0) if answers else _data()
     w = blocks.make({"type": "chat", "id": "chat"}, _data(), blocks.Ctx(tab={}, act=lambda *a: True, ask=ask,

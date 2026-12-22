@@ -236,6 +236,16 @@ def test_a_forked_chat_is_found_too(st):
     assert {r["chat"] for r in _act(st, do="search", q="pottery")["found"]["found"]} == {a, b}
 
 
+def test_a_branch_starts_in_its_chats_folder_and_remembers_where_it_came_from(st):
+    work = st.new_folder("Work")
+    a = _chat(st, "x", "q one", "answer one")
+    st.move([a], work)
+    b = st.fork(a, 10_000, "branch")
+    st.add_turn(b, "user", "said in the branch")          # used: `came_from` goes, `branch_of` stays
+    got = st.chat(b)
+    assert got["folder"] == work and got["came_from"] == "" and got["branch_of"] == a
+
+
 # ------------------------------------------------------------------ upgrade
 def test_an_old_file_is_upgraded_with_a_copy_kept_and_its_messages_indexed(tmp_path):
     path = str(tmp_path / "old.db")

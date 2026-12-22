@@ -42,6 +42,11 @@ from PyQt6.QtWidgets import QWidget
 class FeaturePanel(QWidget):
     """One feature's panel in the calendar window's stack."""
 
+    #: True while the panel has a side panel of its own (Ask's chats, T35):
+    #: the window folds its sidebar to a strip of icons while it is on screen.
+    #: A panel that changes it calls `window().refresh_rail()`.
+    wants_rail = False
+
     #: Matches `assistant/features/<name>/feature.py`. The registry uses it to
     #: tie a panel to its visibility flag and its toolbar button, so it must be
     #: the same string the config, the API and both clients use.
