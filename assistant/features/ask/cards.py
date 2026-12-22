@@ -280,6 +280,12 @@ def follow_ups(card: dict | None, question: str) -> list[str]:
     return [q for q in out if q.lower().rstrip("?") != said][:3]
 
 
+#: what a model writes for a screen that draws markdown: a code fence, a table's rule and its rows
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_RULE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+_ROW = re.compile(r"^\s*\|.*\|\s*$")
+
+
 def tidy(text: str, card: dict | None = None) -> str:
     """The model's words as a screen shows them, which draws no markdown: no
     stars or hashes, one kind of bullet, and every line in the direction of
@@ -287,6 +293,11 @@ def tidy(text: str, card: dict | None = None) -> str:
     other side, and the times after a title swapped places."""
     lines = []
     for line in text.splitlines():
+        if _FENCE.match(line) or _RULE.match(line):
+            continue                               # ``` and |---|---| draw as themselves on a plain screen (T31)
+        if _ROW.match(line):                       # | a | b | -> a · b
+            line = " \u00b7 ".join(c.strip() for c in line.strip().strip("|").split("|") if c.strip())
+        line = re.sub(r"`([^`\n]+)`", r"\1", line)
         line = re.sub(r"^(\s*)#{1,6}\s+", r"\1", line)
         line = re.sub(r"^\s*[*+\-\u2022]\s+", "\u2022 ", line)
         lines.append(re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m[1] or m[2], line).rstrip())

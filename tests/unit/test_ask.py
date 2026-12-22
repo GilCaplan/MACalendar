@@ -554,6 +554,14 @@ def test_the_words_carry_no_markdown_and_keep_their_side():
     assert cards.tidy("2 * 3 is 6") == "2 * 3 is 6"
 
 
+def test_a_long_answer_with_a_table_or_code_reads_as_plain_lines():
+    """T31: the answer is drawn as plain text on the PC and the phone, so a
+    markdown table showed its pipes and dashes, and code its backticks."""
+    said = cards.tidy("Your week:\n\n| Day | Event |\n|---|:---:|\n| Mon | Yoga |\n\n```\nfree_time\n```\n---\nAsk `todos`.")
+    assert said == "Your week:\n\nDay \u00b7 Event\nMon \u00b7 Yoga\n\nfree_time\nAsk todos."
+    assert cards.tidy("a | b") == "a | b" and cards.tidy("1 - 2 = -1") == "1 - 2 = -1"
+
+
 # ---------------------------------------------------------------- slow or stuck
 def _step(kind, ran, quiet=0.0, now=1000.0):
     return {"say": "x", "kind": kind, "model": "m", "at": now - ran, "end": None, "beat": now - quiet, "more": [], "live": ""}
