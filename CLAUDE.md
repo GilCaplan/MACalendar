@@ -399,7 +399,8 @@ filters out by default.
     scripts/run_tests.sh              # what CI runs: tests/, each Qt file in its own process
     PART=core|ui|phone|mac scripts/run_tests.sh   # one device's slice, as CI runs it
 
-**CI is one check per device slice** (2026-12-19): core, desktop UI, phone
+**CI is one check per device slice** (2026-12-19; a macOS job no GitHub machine
+picked up is rerun by `rerun-no-machine.yml`): core, desktop UI, phone
 (macOS: the Swift parity tests, which skip on Linux), phone launch (the
 simulator launch, its own machine so the two run side by side), mac. A device installs when ITS checks on main are green —
 `assistant/host/ci_gate.py` holds the map and `update_all` asks it first.
@@ -817,7 +818,8 @@ re-asking AND before changing what it settled.
 ## Conventions
 
 Commit messages explain what was wrong and how it was found, not just what
-changed. Branch rather than committing to `main`. `config.yaml` is gitignored;
+changed. Branch rather than committing to `main`; a PR is squash-merged (the
+only button GitHub offers since 2026-12-22). `config.yaml` is gitignored;
 mirror any new setting into `config.example.yaml`.
 
 **Retiring a system version:** when a design is replaced, tag the last commit
