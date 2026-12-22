@@ -1774,7 +1774,8 @@ long, where, who, its category, how it repeats, its notes.
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.
 **Answers in your language** (`tongue.py`, Settings ▸ "Answers in": the question's own language,
-English or Hebrew): the model answers in English, which it reads and reasons in best. For any
+English, Hebrew, Spanish, German, French, Russian or Arabic; the last five offered once 291-299
+of 300 answers each came out translated with every name, time and number in place): the model answers in English, which it reads and reasons in best. For any
 other language, code takes every name, time and number out of the answer (for Hebrew its days
 too; names come from what the look-ups returned, never guessed), the words around them are
 translated into the question's language in one call, and a translation that lost, moved or

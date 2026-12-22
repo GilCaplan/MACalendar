@@ -125,7 +125,7 @@ def _looked(t: dict) -> dict:
 
 
 def _options(s: dict, have: list[str], db=None) -> dict:
-    return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS), "tongues": _chat.TONGUES,
+    return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS), "tongues": _chat.TONGUES, "tongue_order": list(_chat.TONGUES),
             "said": {"auto": "The best one with room", **{n: about for n, (about, _how) in _chat.PERSONAS.items()}},
             "commands": _commands.options(), "looks": _looks.options(), "lookups": _lookups.forms(s["tabs"]),
             "models": ["auto", *[m for m in have if m]],

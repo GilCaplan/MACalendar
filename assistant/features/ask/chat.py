@@ -85,7 +85,12 @@ LENGTHS = {
     "detailed": ("Answer fully: walk through what you found and what stands out.", 1500),
 }
 #: Settings ▸ "Answers in" (T27): the question's own language, or always one
-TONGUES = {"same": "Same as my question", "english": "English", "hebrew": "Hebrew"}
+TONGUES = {"same": "Same as my question", "english": "English", "hebrew": "Hebrew",
+           # measured before they were offered (T27 bench, 2026-12-22): 291-299 of 300 answers each
+           # came out translated with every name, time and number in place
+           "spanish": "Spanish", "german": "German", "french": "French", "russian": "Russian", "arabic": "Arabic"}
+#: the alphabet each one is written in, for the check that nothing was left in another
+_SCRIPT_OF = {"spanish": "latin", "german": "latin", "french": "latin", "russian": "cyrillic", "arabic": "arabic"}
 DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "", "tongue": "same",
             "tabs": dict(_tools.DEFAULT_TABS), "looks": _looks.DEFAULTS,
             "files_on": True, "files_at": ""}     # chats kept as files on the hub too (files.py, T35)
@@ -798,7 +803,8 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
     english = ""
     if into is not None and text != PRIVATE:
         store.update_turn(tid, text=text, cards=card, **kept)      # still thinking: the English is read meanwhile
-        goal = "Hebrew" if wants_hebrew(s, asked_in) else "your language"
+        named = (target(s, asked_in) or ("", ""))[0]
+        goal = named if named and " " not in named else "your language"
         doing.step(f"Putting it into {goal}", "write", "Names, times and numbers stay as they are; only the words around them change.")
         he = into(text, list(dict.fromkeys([*names_in(found, card), *read])))
         if he:
@@ -827,6 +833,8 @@ def target(s: dict, asked: str) -> tuple[str, str] | None:
     tongue = s.get("tongue", "same")
     if tongue == "english":
         return None
+    if tongue in _SCRIPT_OF:
+        return TONGUES[tongue], _SCRIPT_OF[tongue]
     if tongue == "hebrew" or _HEBREW.search(asked) or _IN_HEBREW.search(asked):
         return "Hebrew", "hebrew"
     if _tongue.is_english(asked):

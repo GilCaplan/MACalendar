@@ -1133,7 +1133,9 @@ struct PlayChat: View {
                     if !tongues.isEmpty {
                         Picker("Answers in", selection: Binding(get: { s["tongue"].string.isEmpty ? "same" : s["tongue"].string },
                                                                 set: { v in Task { await query(["do": "settings", "tongue": v]) } })) {
-                            ForEach(["same", "english", "hebrew"].filter { tongues[$0] != nil }, id: \.self) { v in
+                            // the hub's order; an older hub sends none (Spanish to Arabic added 2026-12-22)
+                            ForEach((opts["tongue_order"].array.map { $0.string }.isEmpty ? ["same", "english", "hebrew"]
+                                     : opts["tongue_order"].array.map { $0.string }).filter { tongues[$0] != nil }, id: \.self) { v in
                                 Text(verbatim: tongues[v]?.string ?? v).tag(v)
                             }
                         }

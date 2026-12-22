@@ -198,3 +198,22 @@ def test_the_language_is_named_not_shown_the_question(asked, named):
     assert tongue.language_of(asked) == named
     from assistant.features.ask import chat
     assert chat.target({"tongue": "same"}, asked)[0] in (named, "Hebrew")
+
+
+@pytest.mark.parametrize("tongue, named, script", [
+    ("spanish", "Spanish", "latin"), ("german", "German", "latin"), ("french", "French", "latin"),
+    ("russian", "Russian", "cyrillic"), ("arabic", "Arabic", "arabic")])
+def test_the_measured_languages_can_be_picked_whatever_the_question_is_in(tongue, named, script):
+    """Offered once measured: 291-299 of 300 answers each came out translated with every
+    name, time and number in place (T27 bench, 2026-12-22). English and Hebrew were all."""
+    assert chat.TONGUES[tongue] == named
+    assert chat.target({"tongue": tongue}, "what do I have tomorrow?") == (named, script)
+    assert chat.checked_settings({"tongue": tongue}) == {"tongue": tongue}
+
+
+def test_the_phone_lists_the_languages_in_the_hubs_order():
+    from tests.unit._ios_sources import ios_source
+    assert 'opts["tongue_order"]' in ios_source("PlaygroundChat.swift")
+    from assistant.features.ask import view
+    got = view._options({"tabs": {}}, [])
+    assert got["tongue_order"][:3] == ["same", "english", "hebrew"] and set(got["tongue_order"]) == set(got["tongues"])
