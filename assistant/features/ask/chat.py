@@ -779,7 +779,7 @@ def _ask_model(store, tid: int, cfg, model: str, doing: Progress, call, payload:
 
 
 def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list, asked_in: str, now,
-          into=None, **kept) -> None:
+          into=None, read=(), **kept) -> None:
     """The answer, its list, and the steps, on the turn. With `into` the
     English answer is shown at once and put into Hebrew behind it."""
     text, asked = _cards.split(text)
@@ -800,7 +800,7 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
         store.update_turn(tid, text=text, cards=card, **kept)      # still thinking: the English is read meanwhile
         goal = "Hebrew" if wants_hebrew(s, asked_in) else "your language"
         doing.step(f"Putting it into {goal}", "write", "Names, times and numbers stay as they are; only the words around them change.")
-        he = into(text, names_in(found, card))
+        he = into(text, list(dict.fromkeys([*names_in(found, card), *read])))
         if he:
             text, english = he, text
         else:
@@ -1003,8 +1003,9 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         proposals.append(asked_change)             # they asked for it and the model only said so (T35 lab)
         doing.step("Offering a change", "look", f"For you to confirm: {asked_change}")
         text = text.replace("\n\n" + NOT_OFFERED, "")
-    _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals,
-          into=_into(cfg, s, asked, model, call))
+    into = _into(cfg, s, asked, model, call)
+    _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals, into=into,
+          read=_tools.names_read(db, s["tabs"], now.date(), asked) if into is not None else ())
 
 
 _HEBREW = re.compile(r"[\u0590-\u05ff]")

@@ -150,6 +150,25 @@ def test_a_german_question_gets_german_around_the_name_as_stored(st, db):  # noq
     assert a["english"] == "You have Dentist from 09:00 to 09:30."
 
 
+def test_a_name_read_only_in_the_glance_is_kept_as_stored(st, db):  # noqa: F811
+    """T27 lab, 2026-12-22: answered from the days in front of it, with no look-up,
+    the German answer had their Pottery and Water the ferns put into German:
+    only looked-up names were kept. Every name it was shown is kept now."""
+    def german(marked):
+        return re.sub(r"[A-Za-z]+", "wort", marked)
+    call, sent = _with_translator({"content": "Today you have Pottery, and Water the ferns is still open."}, translate=german)
+
+    def both(cfg, payload):
+        if payload["messages"][0]["content"].startswith("Translate to everyday German"):
+            sent.append(payload)
+            return {"content": german(payload["messages"][-1]["content"])}
+        return call(cfg, payload)
+    _cid, a = _ask_at(st, db, "Was habe ich heute?", both)
+    marked = sent[-1]["messages"][-1]["content"]
+    assert "Pottery" not in marked and "ferns" not in marked
+    assert "\u2068Pottery\u2069" in a["text"] and "\u2068Water the ferns\u2069" in a["text"]
+
+
 def test_a_cyrillic_translation_with_latin_words_left_in_is_refused():
     marked, kept = tongue.lock("You have Dentist at 09:00.", ["Dentist"], days=False)
     assert tongue.unlock("\u0423 \u0432\u0430\u0441 [#1] \u0432 [#2].", marked, kept, "cyrillic")[0]

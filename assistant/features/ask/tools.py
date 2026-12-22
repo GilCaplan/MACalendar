@@ -709,6 +709,27 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
     return "\n".join(lines)
 
 
+def names_read(db, tabs: dict, today, question: str = "") -> list[str]:
+    """Every name the glance and the asked days put in front of the model: an
+    answer that names one read there, and never looked it up, had it put into
+    German (T27 lab, 2026-12-22), since only looked-up names were kept."""
+    out: list[str] = []
+    if tabs.get("calendar", DEFAULT_TABS.get("calendar", True)):
+        end = today + _dt.timedelta(days=GLANCE_DAYS - 1)
+        spans = [(today, end)]
+        span = days_in(question, today) if question else None
+        if span and (span[1] - span[0]).days <= 62:
+            spans.append(span)
+        for a, b in spans:
+            out += [str(r["title"]) for r in _event_rows(db, a, b, "") if r.get("title")]
+        for w in _names(question) if question else []:
+            out += [str(r["title"]) for r in find(db, {"query": w}, today)["rows"] if r.get("title")]
+    if tabs.get("tasks", DEFAULT_TABS.get("tasks", True)):
+        for r in todos(db, {}, today)["rows"]:
+            out += [str(r[k]) for k in ("title", "list") if r.get(k)]
+    return list(dict.fromkeys(out))
+
+
 def _param(kind: str, about: str, options: list[str] | None = None) -> dict:
     return {"type": kind, "description": about, **({"enum": options} if options else {})}
 
