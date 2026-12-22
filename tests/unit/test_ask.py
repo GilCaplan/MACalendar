@@ -1496,3 +1496,12 @@ def test_a_name_is_found_in_the_other_alphabet_but_not_every_word_that_sounds_al
     finally:
         for i in made:
             db.delete_event(i)
+
+
+def test_every_model_is_asked_not_to_think():
+    """Only qwen3 was told not to think: gemma4 chosen in the settings spent its
+    whole budget thinking and the answer came back empty (300 of 300 in the
+    Hebrew bench, 2026-12-22)."""
+    from assistant.features.ask import chat
+    for m in ("qwen3:14b", "gemma4:12b", "llama3.1:8b"):
+        assert chat._payload(m, [], 100, None, 4096)["think"] is False
