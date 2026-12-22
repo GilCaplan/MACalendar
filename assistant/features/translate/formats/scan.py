@@ -679,6 +679,8 @@ def _believed(words: list, scale: float) -> tuple[list, int]:
     kept, unread = [], 0
     for w in words:
         _narrow(w)
+    real = [w.box[3] - w.box[1] for w in words if _letters(w.text) >= 3]       # icons skew a short page's
+    usual = statistics.median(real) if real else float("inf")
     for ws in lines.values():
         ws = sorted(ws, key=lambda w: w.box[0])
         ws = [w for w in ws if (w.box[3] - w.box[1]) < 2.5 * max(1, w.box[2] - w.box[0]) / max(1, len(w.text))
@@ -707,6 +709,11 @@ def _believed(words: list, scale: float) -> tuple[list, int]:
         ws = [w for w in ws if w.text.strip("|_-—~‘’'`. ") or w.text in (".", "-", "—")]
         if not ws:
             continue
+        # a line that is only an icon: a tab bar's ring above its label read as "O"
+        # (scan bench). No digit in it, so a page number alone on its line stays.
+        if len(ws) <= 2 and all(len(w.text.strip()) <= 2 and not re.search(r"\d", w.text) for w in ws) \
+                and min(w.box[3] - w.box[1] for w in ws) > 1.6 * usual:
+            continue
         if _trust(ws) < (SURE if _size(ws, scale) < 26 else 90) or _size(ws, scale) < 4.8 \
                 or max(_letters(w.text) for w in ws) < 3 and (_trust(ws) < 85 or not _typed(ws)):
             unread += any(_letters(w.text) > 2 for w in ws)
@@ -734,8 +741,10 @@ def _without_icons(ws: list) -> list:
     and "₪", and they were translated, and made the line read as bold. An icon
     stands apart at the line's end (more than a line's height from the next
     word, where words are half that), is one or two signs, and is either no
-    letter, or not letter-sized (a logo is taller, a chevron shorter), or read
-    unsurely. A list's "2." stands close to its text, as tall as it, and stays."""
+    letter, or not letter-sized (a logo is taller, a chevron shorter), or one
+    of two such pieces in a row (a logo read as "0." then "₪"). A list's "2."
+    is one piece before its words and stays, at any gap: unsure readings and
+    ink measured nothing apart (scan bench, 600 pages, 2026-12-22)."""
     while len(ws) > 1:
         for end, then in ((0, 1), (-1, -2)):
             w, n = ws[end], ws[then]
@@ -743,13 +752,26 @@ def _without_icons(ws: list) -> list:
             tall = statistics.median(o.box[3] - o.box[1] for o in (ws[1:] if end == 0 else ws[:-1]))
             gap = max(w.box[0] - n.box[2], n.box[0] - w.box[2])
             high = (w.box[3] - w.box[1]) / max(1, tall)
-            if len(w.text.strip()) <= 2 and gap > tall and (
-                    high > 1.3 or high < 0.6 or not re.search(r"[^\W_]", w.text) or w.sure < 90):
+            short = len(w.text.strip())
+            if gap > tall and (short <= 2 and (high > 1.3 or high < 0.6 or not re.search(r"[^\W_]", w.text)
+                                               or _cluster(ws, end, tall))
+                               or short == 3 and high > 1.5):       # a logo read as "lon" or "Mer"
                 ws = ws[1:] if end == 0 else ws[:-1]
                 break
         else:
             return ws
     return ws
+
+
+def _cluster(ws: list, end: int, tall: float) -> bool:
+    """The piece at `end` is followed, inward, by another short piece that also
+    stands apart from the words: two fragments of one picture."""
+    step = 1 if end == 0 else -1
+    if len(ws) < 3:
+        return False
+    n, m = ws[end + step], ws[end + 2 * step]
+    gap = max(m.box[0] - n.box[2], n.box[0] - m.box[2])
+    return len(n.text.strip()) <= 2 and gap > 0.9 * tall
 
 
 def _typed(ws: list) -> bool:

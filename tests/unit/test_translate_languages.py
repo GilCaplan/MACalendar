@@ -247,3 +247,16 @@ def test_a_screenshots_icons_are_not_read_as_words_and_a_list_number_is():
                                          (("T", 362, 394), ("e", 393, 420), ("s", 426, 450), ("t", 454, 471), ("s", 475, 716))])
     scan._narrow(word)
     assert word.box[2] < 520 and word.letters[-1][1][2] < 520
+
+
+def test_the_scan_bench_draws_its_pages_with_their_truth():
+    """The icon rule is measured on many drawn pages, not one screenshot; the
+    bench must still draw each kind with every word and icon it put there."""
+    from assistant.features.translate.experiments import scan_bench
+    kinds = set()
+    for seed in range(5):
+        page, im = scan_bench.make(seed)
+        kinds.add(page.kind)
+        assert page.words and im.width > 1000
+        assert all(b[2] > b[0] and b[3] > b[1] for _, b in page.words)
+    assert kinds == {"phone", "tabs", "document"}
