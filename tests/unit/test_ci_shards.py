@@ -81,3 +81,22 @@ def test_the_runner_deals_qt_files_out_and_knows_its_parts():
     assert 'MACALENDAR_SHARD="$SHARD"' in runner and "k % n" in runner, "Qt files dealt out too"
     for part in ("core", "ui", "phone", "mac"):
         assert part in runner.split("case \"$PART\" in", 1)[1].split("esac", 1)[0]
+
+
+def test_a_job_no_machine_picked_up_is_run_again_and_a_real_failure_is_not():
+    """2026-12-22: macOS jobs cancelled before their first step for want of a
+    GitHub machine left main red and the phone's install waiting."""
+    wf = yaml.safe_load((ROOT / ".github/workflows/rerun-no-machine.yml").read_text(encoding="utf-8"))
+    trig = wf[True] if True in wf else wf["on"]
+    assert trig["workflow_run"]["workflows"] == [_workflow()["name"]], "it must watch the Tests workflow by its name"
+    assert wf["permissions"] == {"actions": "write"}
+    script = wf["jobs"]["rerun"]["steps"][0]["run"]
+    assert '(.steps | length) == 0' in script, "only jobs that never started"
+    assert 'if [ "$failed" -gt 0 ]' in script and "exit 0" in script, "a real failure is never rerun"
+    assert 'ATTEMPT" -ge 4' in script, "a cap, or a run that never gets a machine loops"
+    assert script.rstrip().endswith('gh run rerun "$RUN" --failed -R "$REPO"')
+
+
+def test_the_simulator_launch_runs_only_when_the_phone_changed():
+    job = _workflow()["jobs"]["phone-launch"]
+    assert job["if"] == "needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'"
