@@ -772,6 +772,18 @@ struct PlayChat: View {
                 Label(openHow.contains(id) ? "Hide how it answered" : "How it answered", systemImage: "list.bullet.indent")
             }
         }
+        if t["status"].string == "done" {
+            // kept with its question for the weekly review, so the next fix is aimed at real misses
+            let on = !t["flagged"].bool
+            Button {
+                run(["do": "flag", "id": id, "on": on])
+                note = on ? "Marked wrong: it goes into the weekly review." : "No longer marked wrong."
+            } label: {
+                Label(on ? "This answer is wrong" : "Not wrong after all",
+                      systemImage: on ? "hand.thumbsdown" : "hand.thumbsdown.fill")
+            }
+            .accessibilityIdentifier("pg-chat-flag")
+        }
     }
 
     /// A branch nothing has been said in yet can be taken back.

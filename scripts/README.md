@@ -58,6 +58,7 @@ Scripts that are no longer used are kept at the tag `engine-lab-2026-12`
 | `sweep_monitor.py` | watches a sweep and archives it as it goes |
 | `run_board.py` | the full metric board for a loop run |
 | `plot_loop.py` | plots the loop's history |
+| `ask_review.py` | the Ask tab's weekly review: answers marked wrong, the flag rate, each with its question |
 | `weekly_review.py` | the weekly real-usage review, from the command memory |
 | `weekly_review.sh` | runs it every Wednesday (launchd, Mac) |
 

@@ -1488,6 +1488,14 @@ class Chat(BlockView):
             if t.get("trace"):
                 menu.addAction("Hide how it answered" if key in self.shown_how else "How it answered",
                                lambda: self._flip(self.shown_how, key))
+            if t.get("status") == "done":
+                # kept with its question for the weekly review, so the next fix is aimed at real misses
+                on = not t.get("flagged")
+                a = menu.addAction("This answer is wrong" if on else "Not wrong after all",
+                                   lambda: (self.query({"do": "flag", "id": key, "on": on}),
+                                            self.note.setText("Marked wrong: it goes into the weekly review." if on
+                                                              else "No longer marked wrong.")))
+                a.setObjectName("pg_chat_flag")
         return menu
 
     def _ask_next(self, col) -> None:

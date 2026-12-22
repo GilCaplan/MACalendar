@@ -1816,7 +1816,7 @@ model (SQLite's FTS5 index, trigrams, so a Hebrew word with a letter written ont
 found too), lights them up, and opens the chat at that message. Below it: Pinned,
 folders within folders, the chats in no folder by Today / This week / Earlier, Show more
 for every older one, and Recently deleted, where a chat waits 30 days and can be put
-back (Delete has Undo). **Keep chats** (Settings, default 1 week; 1 month, 3 months, 1 year or until deleted): a chat with nothing said in it that long goes to Recently deleted by itself; pinned chats and chats in a folder are always kept (`store.expire`). A branch sits under the chat it came from. Drag a chat onto a
+back (Delete has Undo). **Keep chats** (Settings, default 1 week; 1 month, 3 months, 1 year or until deleted): a chat with nothing said in it that long goes to Recently deleted by itself; pinned chats and chats in a folder are always kept (`store.expire`). **This answer is wrong** (an answer's menu, PC and phone): the question, the answer and its look-ups are kept apart for 90 days (`store.flags`), and `python -m scripts.ask_review` prints the week's flag rate and each one marked. A branch sits under the chat it came from. Drag a chat onto a
 folder, rename in place, right-click (hold on the phone) to pin or "Move to"; deleting a
 folder moves its chats up one. Several at once: Shift- or Ctrl-click on the computer,
 Select on the phone, then move or delete them together. **Chats as files** (`files.py`, Settings): every chat is

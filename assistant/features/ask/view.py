@@ -106,8 +106,8 @@ def _steps(t: dict, past: list) -> list[dict]:
     return [{"say": say, "state": "done", "secs": 0, "more": [], "note": "", "stuck": False} for say in t["progress"]]
 
 
-def _turn(t: dict, past: list) -> dict:
-    return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"],
+def _turn(t: dict, past: list, flagged: set | frozenset = frozenset()) -> dict:
+    return {"id": t["id"], "role": t["role"], "text": t["text"], "status": t["status"], "flagged": t["id"] in flagged,
             "steps": [{k: v for k, v in x.items() if k != "result"} for x in t["steps"]], "progress": t["progress"], "proposals": t["proposals"], "folded": bool(t["folded"]),
             "aside": t["aside"], "picked": pick_words(t["picked"]), "cards": t["cards"], "trace": _steps(t, past),
             "english": t.get("english") or "",
@@ -167,6 +167,7 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
     if db is not None:
         _chat.resume(st, db, _config())
     turns = st.turns(cid) if cid else []
+    flagged = st.flagged(cid) if cid else set()
     busy = any(t["status"] in ("thinking", "waiting") for t in turns)
     past = st.traces() if busy else []
     s = _chat.settings(st)
@@ -174,7 +175,7 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
     asked = next((t["text"] for t in reversed(turns) if t["role"] == "user"), "")
     using = _chat.choose_model(_config(), s["model"], have) if have else ""
     return {"chats": chats, "chat": cid, "summary": _chat.kept_notes(st, cid) if cid else "",
-            "turns": [_turn(t, past) for t in turns], "thinking": busy,
+            "turns": [_turn(t, past, flagged) for t in turns], "thinking": busy,
             "before": (came["title"] or "New conversation") if cid and (came := _before(st, cid)) else "",
             "next": _cards.follow_ups(turns[-1]["cards"], asked) if turns and turns[-1]["status"] == "done" else [],
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
@@ -530,6 +531,14 @@ def _act(db, spec, b, body: dict, *, st: Store, do: str, call, background: bool,
             get_memory().resolve_pending(rid, "dismissed")
         else:
             st.cancel(rid)
+        return view(db, spec, b, st=st, chat_id=cid, have=have)
+    if do == "flag":                                  # "This answer is wrong", or not after all
+        try:
+            tid = int(body.get("id"))
+        except (TypeError, ValueError):
+            raise ValueError("say which answer") from None
+        if not st.flag(tid, body.get("on", True) is not False):
+            raise ValueError("only a written answer can be marked wrong")
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "settings":
         values = {k: body[k] for k in ("length", "persona", "tongue", "keep", "traits", "model", "tabs", "looks", "files_on", "files_at")

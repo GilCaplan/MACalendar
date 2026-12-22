@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS turns (
 CREATE TABLE IF NOT EXISTS facts (
     chat_id TEXT NOT NULL, text TEXT NOT NULL, times INTEGER NOT NULL DEFAULT 1, last INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS flags (
+    turn_id INTEGER PRIMARY KEY, chat_id TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
+    steps TEXT NOT NULL DEFAULT '[]', at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS folders (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, parent TEXT NOT NULL DEFAULT '',
     position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
@@ -69,6 +72,9 @@ CREATE TRIGGER IF NOT EXISTS search_out AFTER DELETE ON turns BEGIN
 
 #: how long a deleted chat waits in Recently deleted
 KEEP_DELETED_DAYS = 30
+#: how long an answer marked wrong is kept, with its question and steps, after
+#: its chat is gone: the weekly review and the lab read them (`flags`)
+KEEP_FLAGS_DAYS = 90
 #: the longest name a folder may have
 FOLDER_CHARS = 60
 #: how deep folders go
@@ -219,6 +225,10 @@ class Store:
                 gone = [i for i in ids if c.execute("SELECT 1 FROM chats WHERE id = ? AND deleted_at != ''", (i,)).fetchone()]
         for i in gone:
             self.delete_chat(i)
+        if ids is None:
+            since = (_dt.datetime.now() - _dt.timedelta(days=KEEP_FLAGS_DAYS)).isoformat(timespec="seconds")
+            with _lock, self._conn() as c:
+                c.execute("DELETE FROM flags WHERE at < ?", (since,))
         return len(gone)
 
     def expire(self, days: int) -> int:
@@ -233,6 +243,41 @@ class Store:
                 "UPDATE chats SET deleted_at = ? WHERE deleted_at = '' AND pinned = 0 AND folder = '' AND updated_at < ? "
                 "AND id NOT IN (SELECT chat_id FROM turns WHERE status IN ('thinking', 'waiting'))",
                 (_now(), since)).rowcount
+
+    def flag(self, tid: int, on: bool) -> bool:
+        """Mark an answer wrong (or not after all). A copy of the question, the
+        answer and the look-ups it made is kept apart, so clearing old chats
+        does not take the evidence with it. False when it is not a written answer."""
+        with _lock, self._conn() as c:
+            t = c.execute("SELECT chat_id, text, steps FROM turns WHERE id = ? AND role = 'assistant' AND status = 'done'",
+                          (tid,)).fetchone()
+            if t is None:
+                return False
+            if not on:
+                c.execute("DELETE FROM flags WHERE turn_id = ?", (tid,))
+                return True
+            q = c.execute("SELECT text FROM turns WHERE chat_id = ? AND role = 'user' AND id < ? ORDER BY id DESC LIMIT 1",
+                          (t["chat_id"], tid)).fetchone()
+            c.execute("INSERT OR REPLACE INTO flags (turn_id, chat_id, question, answer, steps, at) VALUES (?,?,?,?,?,?)",
+                      (tid, t["chat_id"], q["text"] if q else "", t["text"], t["steps"], _now()))
+            return True
+
+    def flagged(self, cid: str) -> set[int]:
+        with self._conn() as c:
+            return {r[0] for r in c.execute("SELECT turn_id FROM flags WHERE chat_id = ?", (cid,))}
+
+    def flags(self, days: int) -> list[dict]:
+        """The answers marked wrong in the last `days`, newest first."""
+        since = (_dt.datetime.now() - _dt.timedelta(days=days)).isoformat(timespec="seconds")
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM flags WHERE at >= ? ORDER BY at DESC", (since,))]
+
+    def answered(self, days: int) -> int:
+        """How many answers were written in the last `days` (chats deleted since and gone are not counted)."""
+        since = (_dt.datetime.now() - _dt.timedelta(days=days)).isoformat(timespec="seconds")
+        with self._conn() as c:
+            return int(c.execute("SELECT COUNT(*) FROM turns WHERE role = 'assistant' AND status = 'done' "
+                                 "AND created_at >= ?", (since,)).fetchone()[0])
 
     def pin(self, cid: str, on: bool) -> None:
         with _lock, self._conn() as c:
