@@ -48,14 +48,17 @@ LAB = pathlib.Path(os.environ.get("TRANSLATE_LAB",
                                   pathlib.Path.home() / ".cache" / "macalendar-translate-lab"))
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 
-LANG = {"en": ("English", "eng_Latn"), "he": ("Hebrew", "heb_Hebr")}
+LANG = {"en": ("English", "eng_Latn"), "he": ("Hebrew", "heb_Hebr"),
+        # the other languages the tab has files for, measured before they are offered (Gil, 2026-12-22)
+        "fr": ("French", "fra_Latn"), "ru": ("Russian", "rus_Cyrl"), "ar": ("Arabic", "arb_Arab")}
+_OTHERS = ("en-fr", "fr-en", "en-ru", "ru-en", "en-ar", "ar-en")
 
 # name -> (kind, model, directions it can do)
 ARMS = {
     "opus-mt": ("nmt", {"en-he": "opus-mt-en-he", "he-en": "opus-mt-tc-big-he-en"}, ("en-he", "he-en")),
     "nllb-1.3B": ("nllb", "nllb-200-distilled-1.3B", ("en-he", "he-en")),
     "nllb-3.3B": ("nllb", "nllb-200-3.3B", ("en-he", "he-en")),
-    "gemma4": ("llm", "gemma4:12b", ("en-he", "he-en")),
+    "gemma4": ("llm", "gemma4:12b", ("en-he", "he-en", *_OTHERS)),
     "mistral-small": ("llm", "mistral-small3.2:24b", ("en-he", "he-en")),
     "qwen3-30b": ("llm", "qwen3:30b-a3b", ("en-he", "he-en")),
     "qwen3.6-27b": ("llm", "qwen3.6:27b", ("en-he", "he-en")),
@@ -118,11 +121,17 @@ def tags_ok(src: str, out: str) -> bool:
     return not stack
 
 
+#: each target's own letters; Latin for English and French
+_OWN = {"he": HEB, "ar": re.compile(r"[\u0600-\u06ff]"), "ru": re.compile(r"[\u0400-\u04ff]")}
+_ANY = re.compile(r"[\u0590-\u05ff\u0600-\u06ff\u0400-\u04ffA-Za-z]")
+
+
 def script_ok(out: str, tgt: str) -> bool:
-    h, l = len(HEB.findall(out)), len(LAT.findall(out))
-    if h + l == 0:
+    """Most of its letters are the target's own alphabet."""
+    every = len(_ANY.findall(out))
+    if not every:
         return True
-    return (h / (h + l) >= 0.6) if tgt == "he" else (l / (h + l) >= 0.6)
+    return len(_OWN.get(tgt, LAT).findall(out)) / every >= 0.6
 
 
 # ---------------------------------------------------------------- engines
