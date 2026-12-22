@@ -1789,6 +1789,10 @@ question names, its look-ups and picked rows): place, who, category, reminder, i
 how it repeats, and its notes (whole for a few days, a line each for many). Empty fields are
 left out. Before this it read only the hours and the title, and asked what to pack for a trip
 it never saw the trip's own "Pack sport clothes".
+The same holds in every tab it reads: a to-do's notes, quantity, files and linked event; a
+timer's sessions, rate, earnings and session notes; a workout's length, skipped sets, each
+exercise as done ("Squat: 8 reps at 60 kg") and notes; an assignment's course number,
+partners and linked event.
 **`/mcp`** runs one of the model's own look-ups by hand, with no model (`lookups.py`): picked
 from the list it opens a form built from the look-up's fields (a day, a time, a number, a
 switch, a choice or words; empty keeps its default), on the computer and the phone, and

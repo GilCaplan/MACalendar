@@ -148,6 +148,34 @@ def note(text, most: int = NOTE) -> str:
     return out if len(out) <= most else out[:most].rsplit(" ", 1)[0] + "\u2026"
 
 
+def _attached(t: dict) -> list[dict]:
+    import json
+    try:
+        raw = json.loads(t.get("attachments") or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [a for a in raw if isinstance(a, dict) and a.get("name")] if isinstance(raw, list) else []
+
+
+def _listed(raw) -> list[str]:
+    """A JSON list kept as text ("[]" when empty), as names."""
+    import json
+    try:
+        got = json.loads(raw or "[]") if isinstance(raw, str) else raw or []
+    except ValueError:
+        return []
+    return [named(str(x.get("name") if isinstance(x, dict) else x)) for x in got if x] if isinstance(got, list) else []
+
+
+def todo_fields(r: dict) -> str:
+    """A to-do's own fields, beside its title in a line the model reads."""
+    bits = [f"priority {r['priority']}" if r.get("priority") else "", " ".join("#" + x for x in r.get("tags") or []),
+            f"{r['quantity']} of them" if r.get("quantity") else "", f"for the event {r['event']}" if r.get("event") else "",
+            f"files: {', '.join(r['files'][:5])}" if r.get("files") else "", f"notes: {r['notes']}" if r.get("notes") else ""]
+    bits = [b for b in bits if b]
+    return f"; {'; '.join(bits)}" if bits else ""
+
+
 def fields(r: dict) -> str:
     """An event's own fields, beside its time and title in a line the model reads."""
     bits = [f"at {r['location'][:60]}" if r.get("location") else "", f"with {r['with'][:80]}" if r.get("with") else "",
@@ -290,6 +318,32 @@ def said(g: dict) -> str:
             else f"after {g['from']}" if b else f"{g['from']}-{g['to']}")
 
 
+def _todo_row(db, t: dict, today) -> dict:
+    """A to-do as the model is given it."""
+    row = {"id": t["id"], "title": named(t["title"]), "list": named(t.get("list"))}
+    for k, name in (("due_date", "due"), ("priority", "priority")):
+        if t.get(k) and t.get(k) != "none":
+            row[name] = t[k]
+    if t.get("tags"):
+        row["tags"] = t["tags"]
+    # every field it has a value in, none it is empty in (Gil, 2026-12-22)
+    if (t.get("quantity") or 1) > 1:
+        row["quantity"] = t["quantity"]
+    if t.get("linked_event_id") and (e := db.get_event(t["linked_event_id"])):
+        row["event"] = f"{named(e['title'])} {e['date']} {e['start_time']}"
+    files = [str(a.get("name") or "") for a in _attached(t)]
+    if files:
+        row["files"] = files
+    if (said := note(t.get("notes"))):
+        row["notes"] = said
+    if t.get("completed"):
+        row["done"] = True
+        row["finished"] = str(t.get("completed_at") or "")[:10]
+    elif row.get("due"):
+        row["when"] = due_in(row["due"], today)
+    return row
+
+
 def todos(db, args: dict, today) -> dict:
     query = _text(args.get("query"), "query").lower()
     done, only = _yes(args.get("include_done")), _text(args.get("due"), "due", 20).lower()
@@ -300,21 +354,13 @@ def todos(db, args: dict, today) -> dict:
     for t in db.get_todos(list_name=_text(args.get("list"), "list", 40) or None, include_completed=done):
         if query and query not in str(t.get("title", "")).lower():
             continue
-        row = {"id": t["id"], "title": named(t["title"]), "list": named(t.get("list"))}
-        for k, name in (("due_date", "due"), ("priority", "priority")):
-            if t.get(k) and t.get(k) != "none":
-                row[name] = t[k]
-        if t.get("tags"):
-            row["tags"] = t["tags"]
-        if t.get("completed"):
-            row["done"] = True
-            row["finished"] = str(t.get("completed_at") or "")[:10]
-        elif row.get("due"):
-            row["when"] = due_in(row["due"], today)
+        row = _todo_row(db, t, today)
         due = str(row.get("due") or "")[:10]
         if only and (not due or due >= iso if only == "overdue" else due != iso if only == "today" else not iso <= due <= week):
             continue
         rows.append(row)
+    if len(rows) > FEW:                            # many at once: a line of each note
+        rows = [{**r, "notes": note(r["notes"], NOTE_SHORT)} if r.get("notes") else r for r in rows]
     out = _capped(sorted(rows, key=lambda r: r.get("due") or "9999"))
     if only and not rows:
         # asked what to do first, a small model looked only at today and said "nothing"
@@ -338,7 +384,7 @@ def timer_totals(db, args: dict, today) -> dict:
     start, end = _span(args, today)
     rows = []
     for tm in db.get_timers():
-        minutes = 0.0
+        minutes, times, said = 0.0, 0, []
         for s in db.get_timer_sessions(tm["id"]):
             if not s.get("end_time"):
                 continue
@@ -349,7 +395,19 @@ def timer_totals(db, args: dict, today) -> dict:
                 continue
             if start <= a.date() <= end:
                 minutes += max(0.0, (b - a).total_seconds() / 60)
-        rows.append({"timer": named(tm["title"]), "minutes": round(minutes), "kind": tm.get("timer_type")})
+                times += 1
+                said += [x for x in (named(s.get("title") or ""), note(s.get("notes"), NOTE_SHORT)) if x]
+        row = {"timer": named(tm["title"]), "minutes": round(minutes), "kind": tm.get("timer_type")}
+        # every field it has a value in, none it is empty in (Gil, 2026-12-22)
+        if times:
+            row["sessions"] = times
+        if tm.get("hourly_rate"):
+            row["rate"] = f"{tm['hourly_rate']:g} {tm.get('currency') or ''} an hour".replace("  ", " ")
+            if minutes:
+                row["earned"] = f"{tm['hourly_rate'] * minutes / 60:.2f} {tm.get('currency') or ''}".strip()
+        if said:
+            row["notes"] = list(dict.fromkeys(said))[:5]
+        rows.append(row)
     return _capped(rows)
 
 
@@ -360,8 +418,16 @@ def assignments(db, args: dict, today) -> dict:
         for a in db.get_assignments(c["id"]):
             if open_only and a.get("completed"):
                 continue
-            rows.append({"course": named(c["name"]), "title": named(a["title"]), "due": a.get("due_date") or "",
-                         **({"done": True} if a.get("completed") else {})})
+            row = {"course": named(c["name"]), "title": named(a["title"]), "due": a.get("due_date") or "",
+                   **({"done": True} if a.get("completed") else {})}
+            # every field it has a value in, none it is empty in (Gil, 2026-12-22)
+            if str(c.get("number") or "").strip():
+                row["course_number"] = c["number"]
+            if (partners := _listed(c.get("partners"))):
+                row["partners"] = partners
+            if a.get("calendar_event_id") and (e := db.get_event(a["calendar_event_id"])):
+                row["event"] = f"{named(e['title'])} {e['date']} {e['start_time']}"
+            rows.append(row)
     rows.sort(key=lambda r: r["due"] or "9999")
     return _capped(rows)
 
@@ -471,11 +537,39 @@ def workouts(db, args: dict, today) -> dict:
     start = _day(args.get("from") or (today - _dt.timedelta(days=30)).isoformat(), "from")
     start, end = _span({"from": start.isoformat(), "to": args.get("to") or today.isoformat()}, today)
     names, rows = {t["id"]: t["name"] for t in db.get_workout_templates(include_drafts=True)}, []
+    moves = {x["id"]: x["name"] for x in db.get_workout_exercises()}
     for w in db.get_workout_sessions(start_date=start.isoformat(), end_date=f"{end}T99"):
         day = str(w["started_at"])[:10]
-        rows.append({"title": named(names.get(w.get("template_id"), "Workout")), "date": day, "day": _weekday(day),
-                     "sets": len(w.get("set_logs") or [])})
+        row = {"title": named(names.get(w.get("template_id"), "Workout")), "date": day, "day": _weekday(day),
+               "sets": len(w.get("set_logs") or [])}
+        # every field it has a value in, none it is empty in (Gil, 2026-12-22)
+        try:
+            took = (_dt.datetime.fromisoformat(w["ended_at"]) - _dt.datetime.fromisoformat(w["started_at"])).total_seconds()
+            if took > 0:
+                row["minutes"] = round(took / 60)
+        except (TypeError, ValueError):
+            pass
+        done = [x for x in w.get("set_logs") or [] if not x.get("skipped")]
+        if len(done) < row["sets"]:
+            row["skipped"] = row["sets"] - len(done)
+        by: dict[str, list] = {}
+        for x in done:
+            by.setdefault(named(moves.get(x.get("exercise_id"), "")) or "an exercise", []).append(_set_said(x))
+        if by:
+            row["exercises"] = [f"{k}: {', '.join(v)}" for k, v in by.items()]
+        if (said := note(w.get("notes"), NOTE_SHORT)):
+            row["notes"] = said
+        rows.append(row)
     return _capped(rows)
+
+
+def _set_said(x: dict) -> str:
+    """One set as done: "8 reps at 60 kg", "45 s", "400 m"."""
+    bits = [f"{x['actual_reps']} reps" if x.get("actual_reps") else "",
+            f"{x['actual_seconds']} s" if x.get("actual_seconds") else "",
+            f"{x['actual_distance_m']:g} m" if x.get("actual_distance_m") else "",
+            f"at {x['actual_weight_kg']:g} kg" if x.get("actual_weight_kg") else ""]
+    return " ".join(b for b in bits if b) or "done"
 
 
 def day_info(db, args: dict, today) -> dict:
@@ -622,7 +716,7 @@ def asked_days(db, tabs: dict, question: str, today, seen: list) -> str:
                          f"{g['day']} {g['from']}-{g['to']} ({_long(g['minutes'] / 60)})" for g in gaps) or "no time"))
     if tabs.get("tasks", True):
         due = [r for r in todos(db, {}, today)["rows"] if str(span[0]) <= str(r.get("due") or "")[:10] <= str(span[1])]
-        lines.append("To-dos due then: " + ("; ".join(f"{r['title']} ({r['when']})" for r in due) or "none"))
+        lines.append("To-dos due then: " + ("; ".join(f"{r['title']} ({r['when']}{todo_fields(r)})" for r in due) or "none"))
     return "\n".join(lines)
 
 
@@ -721,7 +815,7 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
         got = todos(db, {}, today)
         seen.append(f"To-dos: {got['count']} open")
         lines.append(f"Open to-dos ({got['count']} in all):")
-        lines += [f"- {r['title']} (in the list called {r['list']})" + (f", due {r['due']}, {r['when']}" if r.get("due") else "")
+        lines += [f"- {r['title']} (in the list called {r['list']}{todo_fields(r)})" + (f", due {r['due']}, {r['when']}" if r.get("due") else "")
                   for r in got["rows"][:GLANCE_TODOS]] or ["- none"]
         if got["count"] > GLANCE_TODOS:
             lines.append(f"- and {got['count'] - GLANCE_TODOS} more (ask todos)")
@@ -897,21 +991,26 @@ def picked(db, p: dict) -> dict:
     if "tasks" in p["tabs"]:
         todo = _picked_todos(db, p)
         add("tasks", f"To-dos due {days}, or with no date" + (f", tagged {' or '.join(p['tags'])}" if p["tags"] else ""), [
-            f"{named(t['title'])} ({'done' if t.get('completed') else 'open'}, list {t.get('list')}"
-            + (f", due {t['due_date']}" if t.get("due_date") else "") + (f", tags {', '.join(t['tags'])}" if t.get("tags") else "") + ")"
-            for t in todo])
+            f"{r['title']} ({'done' if r.get('done') else 'open'}, list {r['list']}"
+            + (f", due {r['due']}" if r.get("due") else "") + todo_fields(r) + ")"
+            for r in (_todo_row(db, t, start) for t in todo)])
         sections["tasks"] = [{"id": t["id"], "title": named(t["title"]), "due": t.get("due_date") or "", "done": bool(t.get("completed"))} for t in todo]
     if "timer" in p["tabs"]:
         add("timer", f"Time tracked, {days}", [
-            f"{r['timer']}: {r['minutes']} minutes" for r in timer_totals(db, {"from": p["from"], "to": p["to"]}, start)["rows"]
+            f"{r['timer']}: {r['minutes']} minutes" + "".join(f", {k} {', '.join(v) if isinstance(v, list) else v}"
+                                                            for k, v in r.items() if k in ("sessions", "rate", "earned", "notes"))
+            for r in timer_totals(db, {"from": p["from"], "to": p["to"]}, start)["rows"]
             if r["minutes"] and p["words"].lower() in r["timer"].lower()])
     if "workout" in p["tabs"]:
-        add("workout", f"Workouts, {days}", [f"{r['day']} {r['date']} {r['title']}, {r['sets']} sets" for r in workouts(
+        add("workout", f"Workouts, {days}", [f"{r['day']} {r['date']} {r['title']}, {r['sets']} sets" + "".join(
+            f"; {k} {'; '.join(v) if isinstance(v, list) else v}" for k, v in r.items() if k in ("minutes", "skipped", "exercises", "notes"))
+            for r in workouts(
             db, {"from": p["from"], "to": p["to"]}, start)["rows"] if p["words"].lower() in r["title"].lower()])
     if "coursework" in p["tabs"]:
         add("coursework", f"Assignments due {days}", [
-            f"{named(a['title'])} ({named(c['name'])}), due {a['due_date']}, {'done' if a.get('completed') else 'open'}"
-            for c in db.get_courses() for a in db.get_assignments(c["id"])
-            if p["from"] <= str(a.get("due_date") or "")[:10] <= p["to"]
-            and p["words"].lower() in f"{a['title']} {c['name']}".lower()])
+            f"{r['title']} ({r['course']}), due {r['due']}, {'done' if r.get('done') else 'open'}" + "".join(
+                f", {k.replace('_', ' ')} {', '.join(v) if isinstance(v, list) else v}" for k, v in r.items()
+                if k in ("course_number", "partners", "event"))
+            for r in assignments(db, {"include_done": True}, start)["rows"]
+            if p["from"] <= str(r["due"])[:10] <= p["to"] and p["words"].lower() in f"{r['title']} {r['course']}".lower()])
     return {"text": "\n".join(lines), "found": found, "rows": sections}

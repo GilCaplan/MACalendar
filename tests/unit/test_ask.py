@@ -1039,6 +1039,59 @@ def test_the_computer_sends_a_look_up_whole_and_leaves_checking_to_the_hub():
 
 
 # ------------------------------------------------------------ details, looks and the guide
+def test_every_tab_gives_the_model_each_field_with_a_value_and_none_empty(db):
+    """Gil, 2026-12-22: "same for fields in todo's ... and also check for other
+    tabs it would have access to". To-dos lost their notes, quantity, files and
+    event; timers their rate and session notes; workouts what was done; assignments
+    the course number, partners and event."""
+    eid = db.create_event_from_dict({"title": "Trip", "date": "2031-03-05", "start_time": "18:00", "end_time": "20:00"})
+    tid = db.create_todo("Pack", "general")
+    db.update_todo(tid, notes="sport clothes", quantity=2, attachments='[{"id": "a1", "name": "list.pdf"}]')
+    with db._conn() as conn:
+        conn.execute("UPDATE todos SET linked_event_id = ? WHERE id = ?", (eid, tid))
+    bare = db.create_todo("Call", "general")
+    timer = db.create_timer("Client", hourly_rate=100, currency="ILS")
+    sid = db.create_timer_session(timer, title="Design review", start_time="2031-03-03T08:00:00")
+    db.update_timer_session(sid, end_time="2031-03-03T08:30:00", notes="sent the drafts")
+    db.create_workout_exercise("ex-squat", "Squat")
+    db.create_workout_session({"id": "w1", "started_at": "2031-03-02T07:00:00", "ended_at": "2031-03-02T07:45:00",
+                               "notes": "knee fine", "set_logs": [
+                                   {"id": "s1", "exercise_id": "ex-squat", "type": "reps", "actual_reps": 8, "actual_weight_kg": 60},
+                                   {"id": "s2", "exercise_id": "ex-squat", "type": "reps", "skipped": True}]})
+    course = db.create_course("0368-2157", "Algorithms", "#123456", ["Noa"])
+    aid = db.create_assignment(course, "Sheet 3", "2031-03-05")
+    db.update_assignment(aid, calendar_event_id=eid)
+    try:
+        rows = {r["title"]: r for r in tools.run(db, "todos", {}, ALL, TODAY)["rows"]}
+        assert rows["Pack"]["notes"] == "sport clothes" and rows["Pack"]["quantity"] == 2
+        assert rows["Pack"]["files"] == ["list.pdf"] and rows["Pack"]["event"] == "Trip 2031-03-05 18:00"
+        assert set(rows["Call"]) <= {"id", "title", "list"}                    # nothing it is empty in
+        assert "Pack (in the list called general; 2 of them; for the event Trip 2031-03-05 18:00; files: list.pdf; notes: sport clothes)" \
+            in tools.glance(db, ALL, TODAY)
+        t = next(r for r in tools.run(db, "timer_totals", {"from": "2031-03-03", "to": "2031-03-03"}, ALL, TODAY)["rows"]
+                 if r["timer"] == "Client")
+        assert t["minutes"] == 30 and t["sessions"] == 1 and t["earned"] == "50.00 ILS"
+        assert t["notes"] == ["Design review", "sent the drafts"]
+        w = tools.run(db, "workouts", {"from": "2031-03-02", "to": "2031-03-02"}, ALL, TODAY)["rows"][0]
+        assert w["minutes"] == 45 and w["skipped"] == 1 and w["notes"] == "knee fine"
+        assert w["exercises"] == ["Squat: 8 reps at 60 kg"]
+        a = next(r for r in tools.run(db, "assignments", {}, ALL, TODAY)["rows"] if r["title"] == "Sheet 3")
+        assert a["course_number"] == "0368-2157" and a["partners"] == ["Noa"] and a["event"] == "Trip 2031-03-05 18:00"
+        text = tools.picked(db, {"from": "2031-03-02", "to": "2031-03-05", "tabs": ["tasks", "timer", "workout", "coursework"],
+                                 "tags": [], "words": ""})["text"]
+        assert "notes: sport clothes" in text and "earned 50.00 ILS" in text and "Squat: 8 reps at 60 kg" in text
+        assert "partners Noa" in text and "None" not in text
+    finally:
+        for x in (tid, bare):
+            db.delete_todo(x)
+        db.delete_event(eid)
+        db.delete_timer(timer)
+        db.delete_workout_session("w1")
+        db.delete_course(course)
+        with db._conn() as conn:
+            conn.execute("DELETE FROM workout_exercises WHERE id = 'ex-squat'")
+
+
 def test_a_row_says_everything_the_event_does(st, db):
     eid = db.create_event_from_dict({"title": "Fitting", "date": "2031-03-05", "start_time": "10:00", "end_time": "11:30", "category": "Social",
                                      "location": "12 Main Street", "attendees": "Dana",
