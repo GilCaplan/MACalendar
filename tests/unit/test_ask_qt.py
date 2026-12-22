@@ -62,6 +62,35 @@ def _press(w, name, n=-1, kind=QAbstractButton):
     QTest.qWait(5)                                       # it is drawn again after the press
 
 
+def _click_in(menu, action):
+    act = next(a for a in menu.actions() if a.objectName() == action)
+    QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(act).center())
+    QTest.qWait(20)
+
+
+def _choose(w, action, button="pg_chat_answer_more", n=-1):
+    """Open a ••• button's menu, then click the item named `action` in it. Opened
+    with popup, not the button's own exec, which waits and froze CI (2026-12-22)."""
+    b = w.scroll.widget().findChildren(QAbstractButton, button)[n]
+    menu = b.menu()
+    menu.popup(b.mapToGlobal(b.rect().bottomLeft()))
+    QTest.qWait(20)
+    _click_in(menu, action)
+
+
+def _right_click(w, turn_role, action, n=-1):
+    """Right-click a message's words (a real event), then the item named `action`."""
+    from PyQt6.QtGui import QContextMenuEvent
+    from PyQt6.QtWidgets import QMenu
+    frame = w.scroll.widget().findChildren(QFrame, "pg_chat_turn_" + turn_role)[n]
+    words = frame.findChildren(QLabel)[-1]               # on the words: they pass it up to the message
+    QApplication.sendEvent(words, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, words.rect().center(),
+                                                    words.mapToGlobal(words.rect().center())))
+    QTest.qWait(20)
+    menu = next(m for m in w.findChildren(QMenu) if m.isVisible())
+    _click_in(menu, action)
+
+
 def _working(steps, **last):
     return {"id": 2, "role": "assistant", "text": "", "status": "thinking", "trace": steps[:-1] + [{**steps[-1], "state": "now", **last}]}
 
@@ -150,10 +179,11 @@ def test_a_question_is_edited_an_answer_written_again_and_a_talk_branched(made):
     answers += [talk] * 4
     w.data = talk
     w.draw()
-    _press(w, "pg_chat_retry")
-    _press(w, "pg_chat_fork")
+    _choose(w, "pg_chat_retry")                          # one ••• under the answer (pick A, 2026-12-22)
+    _choose(w, "pg_chat_fork")
     assert [a[1]["do"] for a in asked] == ["retry", "fork"] and asked[-1][1]["id"] == 2
-    _press(w, "pg_chat_edit")
+    assert not w.scroll.widget().findChildren(QAbstractButton, "pg_chat_edit")   # no pencil beside a question
+    _right_click(w, "user", "pg_chat_edit")
     assert w.box.text() == "free friday?"
     QTest.keyClick(w.box, Qt.Key.Key_Escape)
     assert w.box.text() == ""

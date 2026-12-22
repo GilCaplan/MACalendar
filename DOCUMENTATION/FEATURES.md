@@ -1755,13 +1755,16 @@ to-dos on; timer, coursework and workout off to begin with), the answer's length
 who it talks as (four manners or five invented characters, plus your own words)
 and the model.
 **On screen, the same on every device:** the answer in a sentence, and the days
-behind it one press away as cards read from your calendar; the days it covers;
-Copy, Ask again and Branch under it; two or three questions to ask next. While it
+behind it one press away as cards read from your calendar; one quiet line under
+it (the days it covers, how long it took, and one ••• for Copy, Write it again and
+Branch, also on a hold or right-click); no box around an answer unless chosen in
+Settings; two or three questions to ask next (in the + menu by the box on the
+phone). Hold or right-click a question to ask it again in other words. While it
 works, its last three steps, or all of them with what each found, how long each
 took, and a line when it is slower than usual or looks stuck; Cancel beside.
 A question can be asked again in other words: that starts a new conversation and
 keeps the old one. A branch nothing was said in can be taken back (Go back).
-Conversations are renamed, copied and deleted from one menu.
+Conversations are renamed, copied and deleted from one menu, which the chat's title opens on the phone.
 **Each part has its own shape and colour**: the question a bubble, the answer a
 rounded box, every step a small square box. All three can be changed in Ask's
 settings (`looks.py`). A row carries what the event says beside its title: how

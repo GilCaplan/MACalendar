@@ -468,6 +468,8 @@ struct MACName: View {
     let label: String
     let colour: String
     var size: CGFloat = 10
+    /// how small it may get to stay on one line
+    var shrink: CGFloat = 0.8
 
     var body: some View {
         Group {
@@ -479,7 +481,7 @@ struct MACName: View {
         }
         .font(.system(size: size))
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .minimumScaleFactor(shrink)
         .accessibilityLabel(label)
     }
 }

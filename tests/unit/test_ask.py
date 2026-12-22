@@ -1050,6 +1050,18 @@ def test_a_look_is_changed_one_part_at_a_time_and_kept(st, db):
     assert _do(st, db, "open")["settings"]["looks"] == looks.DEFAULTS
 
 
+def test_answers_have_no_box_by_default_even_where_the_old_box_was_saved(st, db):
+    from assistant.features.ask import looks
+    assert looks.DEFAULTS["answer"]["shape"] == "plain"                   # Gil's pick A, 2026-12-22
+    st.set_settings({"looks": {"answer": dict(looks.OLD_ANSWER), "steps": {"shape": "line", "colour": "violet"}}})
+    got = _do(st, db, "open")["settings"]["looks"]                        # saved before, by a change to any part
+    assert got["answer"] == looks.DEFAULTS["answer"] and got["steps"] == {"shape": "line", "colour": "violet"}
+    _do(st, db, "settings", looks={"answer": {"shape": "box"}})             # chosen now: kept
+    assert _do(st, db, "open")["settings"]["looks"]["answer"]["shape"] == "box"
+    _do(st, db, "settings", looks={"question": {"shape": "square"}})
+    assert set(st.settings()["looks"]) == {"answer", "steps", "question"}    # only what was chosen is saved
+
+
 def test_each_part_starts_out_unlike_the_others():
     from assistant.features.ask import looks
     assert len({v["colour"] for v in looks.DEFAULTS.values()}) == 3

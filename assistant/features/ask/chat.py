@@ -92,9 +92,24 @@ DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "
 TRAITS_MAX = 300
 
 
+def _looks_moved(store) -> dict:
+    """The saved settings, the answer's old default look let go of once. Answers
+    lost their box by default (Gil's pick A, 2026-12-22), but a change to ANY
+    look used to save every part, so "box" sat saved for anyone who had touched
+    one and the new default never reached them. A saved look equal to the old
+    default cannot be told from one never chosen, so it follows the new one."""
+    saved = store.settings()
+    looks = saved.get("looks")
+    if saved.get("looks_v") != _looks.VERSION and isinstance(looks, dict):
+        looks = {k: v for k, v in looks.items() if not (k == "answer" and v == _looks.OLD_ANSWER)}
+        store.set_settings({"looks": looks, "looks_v": _looks.VERSION})
+        saved = {**saved, "looks": looks}
+    return saved
+
+
 def settings(store) -> dict:
     """The tab's settings, defaults filled in, values checked."""
-    s = {**DEFAULTS, **store.settings()}
+    s = {**DEFAULTS, **_looks_moved(store)}
     s["tabs"] = {**_tools.DEFAULT_TABS, **(s.get("tabs") if isinstance(s.get("tabs"), dict) else {})}
     s["looks"] = _looks.filled(s.get("looks"))
     if s["length"] not in LENGTHS:

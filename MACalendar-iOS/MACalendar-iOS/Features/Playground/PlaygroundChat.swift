@@ -235,13 +235,13 @@ struct PlayChat: View {
     @ViewBuilder var body: some View {
         if fills {
             page.toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { HStack(spacing: 14) { chatsButton; more } }
-                ToolbarItem(placement: .principal) { chats }
+                ToolbarItem(placement: .navigationBarLeading) { chatsButton }
+                ToolbarItem(placement: .principal) { more }
                 ToolbarItem(placement: .navigationBarTrailing) { new }
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                HStack { chatsButton; more; Spacer(); chats; Spacer(); new }
+                HStack { chatsButton; Spacer(); more; Spacer(); new }
                 page
             }
         }
@@ -327,8 +327,15 @@ struct PlayChat: View {
                 .accessibilityIdentifier("pg-chat-clear")
             Button(role: .destructive) { deleting = true } label: { Label("Delete", systemImage: "trash") }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-delete")
-        } label: { Image(systemName: "ellipsis.circle") }
-            .accessibilityLabel("This conversation, and MAChatbot's settings")
+        } label: {
+            // the title IS the menu (Gil's pick A, 2026-12-22): one control where there were two
+            HStack(spacing: 4) {
+                Text(verbatim: title).font(.headline).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundColor(.secondary)
+            }
+            .foregroundColor(.primary)
+        }
+            .accessibilityLabel("\(title): this conversation, and MAChatbot's settings")
             .accessibilityIdentifier("pg-chat-more")
     }
 
@@ -355,17 +362,6 @@ struct PlayChat: View {
                 if c["id"].string == data["chat"].string { Label(name, systemImage: "checkmark") } else { Text(verbatim: name) }
             }
         }
-    }
-
-    private var chats: some View {
-        Menu { chatList } label: {
-            HStack(spacing: 4) {
-                Text(verbatim: title).font(.headline).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-            }
-            .foregroundColor(.primary)
-        }
-        .accessibilityIdentifier("pg-chat-list")
     }
 
     private var new: some View {
@@ -400,7 +396,6 @@ struct PlayChat: View {
                 }
                 .id("pg-turn-\(Self.id(turns[i]))")
             }
-            if !thinking, turns.last?["aside"].string.isEmpty == true { askNext }
             goBack
             alsoWaiting
             Color.clear.frame(height: 1).id("pg-chat-end")
@@ -433,15 +428,20 @@ struct PlayChat: View {
     /// A question: a solid bubble, and asking it again in other words.
     private func asked(_ t: PlayValue) -> some View {
         HStack(alignment: .center, spacing: 6) {
-            Spacer(minLength: 36)
-            Button { editing = Self.id(t); text = t["text"].string; typing = true } label: {
-                Image(systemName: "pencil").font(.body.weight(.semibold)).foregroundColor(.secondary).padding(6)
-            }
-            .buttonStyle(.plain)
-            .disabled(thinking)
-            .accessibilityLabel("Ask this again in other words")
-            .accessibilityIdentifier("pg-chat-edit")
+            Spacer(minLength: 48)
             bubble(t)
+                .contextMenu {                       // hold: no pencil beside every question (pick A)
+                    Button { editing = Self.id(t); text = t["text"].string; typing = true } label: {
+                        Label("Ask again in other words", systemImage: "pencil")
+                    }.disabled(thinking)
+                    Button { UIPasteboard.general.string = t["text"].string; note = "Copied." } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
+                }
+                .accessibilityIdentifier("pg-chat-edit")
+                .accessibilityAction(named: "Ask again in other words") {
+                    if !thinking { editing = Self.id(t); text = t["text"].string; typing = true }
+                }
         }
     }
 
@@ -465,7 +465,7 @@ struct PlayChat: View {
     @ViewBuilder private func answer(_ t: PlayValue, last: Bool) -> some View {
         let id = Self.id(t)
         VStack(alignment: .leading, spacing: 10) {
-            if !t["text"].string.isEmpty { boxed(t, id) }
+            if !t["text"].string.isEmpty { boxed(t, id).contextMenu { answerActions(t, id, last) } }
             if Self.busy(t) {
                 working(t)
             } else {
@@ -518,7 +518,7 @@ struct PlayChat: View {
     private struct Look { var shape: String; var ink: Color; var solid: Color; var accent: Bool; var grey: Bool }
 
     private func look(_ part: String) -> Look {
-        let base = ["question": ("bubble", "accent"), "answer": ("box", "grey"), "steps": ("box", "blue")][part] ?? ("box", "grey")
+        let base = ["question": ("bubble", "accent"), "answer": ("plain", "grey"), "steps": ("box", "blue")][part] ?? ("box", "grey")
         let mine = data["settings"]["looks"][part]
         let shape = mine["shape"].string.isEmpty ? base.0 : mine["shape"].string
         let name = mine["colour"].string.isEmpty ? base.1 : mine["colour"].string
@@ -680,29 +680,35 @@ struct PlayChat: View {
         .background(RoundedRectangle(cornerRadius: 14).fill(ground))
     }
 
-    /// The days it covers, how it got there, and what can be done with it.
+    /// One quiet line under an answer (pick A, 2026-12-22): the list it found and how long it took, each a
+    /// tap to open; copy, again and branch in one ••• menu, the same one holding the answer opens.
     @ViewBuilder private func under(_ t: PlayValue, _ id: Int, _ last: Bool) -> some View {
         let secs = Int(t["secs"].number ?? 0), open = openHow.contains(id)
-        FlowLayout(spacing: 12) {
+        FlowLayout(spacing: 10) {
             ForEach([t["cards"]["count"].string, t["cards"]["span"].string].filter { !$0.isEmpty }, id: \.self) { words in
                 Button { withAnimation { flip(&openDays, id) } } label: {
-                    Text(verbatim: words).font(.caption)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Capsule().stroke(Color.secondary.opacity(0.35)))
+                    HStack(spacing: 2) {
+                        Text(verbatim: words)
+                        Image(systemName: openDays.contains(id) ? "chevron.up" : "chevron.right").font(.caption2)
+                    }
+                    .font(.caption).foregroundColor(.secondary).padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("pg-chat-span")
             }
             if !t["trace"].array.isEmpty {
-                fold("How it answered" + (secs > 0 && !open ? ", \(secs) s" : ""), open: open, name: "pg-chat-how") {
-                    flip(&openHow, id)
+                Button { withAnimation { flip(&openHow, id) } } label: {
+                    Text(open ? "How it answered" : secs > 0 ? "\(secs) s" : "How")
+                        .font(.caption).foregroundColor(open ? Theme.accentText : .secondary).padding(.vertical, 4)
                 }
-                .padding(.vertical, 5)
+                .buttonStyle(.plain)
+                .accessibilityLabel(open ? "Hide how it answered" : "How it answered" + (secs > 0 ? ", \(secs) seconds" : ""))
+                .accessibilityIdentifier("pg-chat-how")
             }
             if !t["english"].string.isEmpty {               // put into Hebrew: the English it was written in, a tap away
                 Button { withAnimation { flip(&openEnglish, id) } } label: {
                     Text(openEnglish.contains(id) ? "Hebrew" : "English").font(.caption).foregroundColor(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 5)
+                        .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Shows this answer as the model wrote it, or in Hebrew")
@@ -711,58 +717,46 @@ struct PlayChat: View {
             if !t["lookup"].object.isEmpty {                // a look-up run by hand: is the model given it?
                 let on = t["lookup"]["counted"].bool, tokens = Int(t["lookup"]["tokens"].number ?? 0)
                 Button { run(["do": "count", "id": id, "on": !on]) } label: {
-                    Label("Count in the conversation · about \(tokens) tokens",
-                          systemImage: on ? "checkmark.circle.fill" : "circle")
-                        .font(.caption).foregroundColor(on ? Theme.accentText : .secondary)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Capsule().fill(Color.accentColor.opacity(on ? 0.18 : 0)))
-                        .overlay(Capsule().stroke(Color.secondary.opacity(0.35)))
+                    Label("Counted · \(tokens) tokens", systemImage: on ? "checkmark.circle.fill" : "circle")
+                        .font(.caption).foregroundColor(on ? Theme.accentText : .secondary).padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
                 .disabled(thinking)
+                .accessibilityLabel("Count in the conversation, about \(tokens) tokens")
                 .accessibilityHint("On: the model is given what this found when you ask next. Off: it is only shown here.")
                 .accessibilityAddTraits(on ? .isSelected : [])
                 .accessibilityIdentifier("pg-chat-lookup-count")
             }
-            small("doc.on.doc", "Copy this answer", "pg-chat-copy") {
-                UIPasteboard.general.string = t["text"].string
-                note = "Copied."
+            Menu { answerActions(t, id, last) } label: {
+                Image(systemName: "ellipsis").font(.footnote).foregroundColor(.secondary)
+                    .frame(width: 32, height: 24).contentShape(Rectangle())
             }
-            if last, t["aside"].string.isEmpty {
-                small("arrow.clockwise", "Write this answer again", "pg-chat-retry") { run(["do": "retry"]) }.disabled(thinking)
-            }
-            if t["status"].string == "done" {
-                small("arrow.triangle.branch", "Go on from here in a new conversation", "pg-chat-fork") {
-                    run(["do": "fork", "id": id])
-                }.disabled(thinking)
-            }
+            .accessibilityLabel("This answer: copy, again, branch")
+            .accessibilityIdentifier("pg-chat-answer-more")
         }
     }
 
-    private func small(_ icon: String, _ said: String, _ name: String, _ tap: @escaping () -> Void) -> some View {
-        Button(action: tap) {
-            Image(systemName: icon).font(.footnote).foregroundColor(.secondary)
-                .frame(width: 28, height: 26).contentShape(Rectangle())
+    /// What can be done with one answer: in its ••• menu, and when it is held.
+    @ViewBuilder private func answerActions(_ t: PlayValue, _ id: Int, _ last: Bool) -> some View {
+        Button { UIPasteboard.general.string = t["text"].string; note = "Copied." } label: {
+            Label("Copy", systemImage: "doc.on.doc")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(said)
-        .accessibilityIdentifier(name)
-    }
-
-    /// Two or three things to ask after the last answer.
-    @ViewBuilder private var askNext: some View {
-        let next = data["next"].array.map(\.string)
-        if !next.isEmpty {
-            FlowLayout(spacing: 8) {
-                ForEach(next, id: \.self) { q in
-                    Button { send(q) } label: {
-                        Text(verbatim: q).font(.footnote).foregroundColor(Theme.accentText)
-                            .padding(.horizontal, 13).padding(.vertical, 7)
-                            .background(Capsule().stroke(Color.accentColor))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("pg-chat-next")
-                }
+        .accessibilityIdentifier("pg-chat-copy")
+        if last, t["aside"].string.isEmpty {
+            Button { run(["do": "retry"]) } label: { Label("Write it again", systemImage: "arrow.clockwise") }
+                .disabled(thinking)
+                .accessibilityIdentifier("pg-chat-retry")
+        }
+        if t["status"].string == "done" {
+            Button { run(["do": "fork", "id": id]) } label: {
+                Label("Go on from here in a new conversation", systemImage: "arrow.triangle.branch")
+            }
+            .disabled(thinking)
+            .accessibilityIdentifier("pg-chat-fork")
+        }
+        if !t["trace"].array.isEmpty {
+            Button { withAnimation { flip(&openHow, id) } } label: {
+                Label(openHow.contains(id) ? "Hide how it answered" : "How it answered", systemImage: "list.bullet.indent")
             }
         }
     }
@@ -821,15 +815,7 @@ struct PlayChat: View {
                     Button { editing = nil; text = "" } label: { Image(systemName: "xmark.circle").font(.title3) }
                         .accessibilityLabel("Keep the question as it was")
                 } else {
-                    Button { withAnimation { picking.toggle() } } label: {
-                        Label("Data", systemImage: "magnifyingglass").font(.footnote.weight(.semibold))
-                            .foregroundColor(Theme.accentText)
-                            .padding(.horizontal, 11).padding(.vertical, 7)
-                            .background(Capsule().fill(Color.accentColor.opacity(picking ? 0.3 : 0.16)))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Pick data")
-                    .accessibilityIdentifier("pg-chat-pick-toggle")
+                    plusMenu
                 }
                 TextField(ctx.block["prompt"].string.isEmpty ? "Ask about your days, to-dos or time"
                           : ctx.block["prompt"].string, text: $text, axis: .vertical)
@@ -851,6 +837,32 @@ struct PlayChat: View {
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 22).fill(Color(.secondarySystemBackground)))
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.secondary.opacity(0.2)))
+    }
+
+    /// One + where the Data pill was (pick A): pick data, run a look-up by hand, the commands, and
+    /// what to ask next, which no longer sits as a row of pills under every answer.
+    private var plusMenu: some View {
+        let next = thinking ? [] : data["next"].array.map(\.string)
+        return Menu {
+            Button { withAnimation { picking.toggle() } } label: {
+                Label(picking ? "Hide the data picked" : "Pick data", systemImage: "magnifyingglass")
+            }
+            .accessibilityIdentifier("pg-chat-pick-toggle")
+            Button { text = ""; withAnimation { lookingUp = true } } label: { Label("Look something up", systemImage: "list.bullet.rectangle") }
+            Button { text = "/"; typing = true } label: { Label("Commands", systemImage: "slash.circle") }
+            if !next.isEmpty {
+                Section("Ask next") {
+                    ForEach(next, id: \.self) { q in
+                        Button(q) { send(q) }.accessibilityIdentifier("pg-chat-next")
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: picking || lookingUp ? "plus.circle.fill" : "plus.circle").font(.title2)
+                .foregroundColor(picking || lookingUp ? .accentColor : .secondary)
+        }
+        .accessibilityLabel("Data, look-ups, commands and what to ask next")
+        .accessibilityIdentifier("pg-chat-plus")
     }
 
     /// `/mcp`: one of the model's look-ups run by hand, no model (T28). Its fields

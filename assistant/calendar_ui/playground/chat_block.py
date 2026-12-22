@@ -110,8 +110,13 @@ QPushButton#pg_chat_cancel {{ background: transparent; border: none; padding: 0 
     color: {c['said']}; }}
 QPushButton#pg_chat_how:hover {{ color: {c['text']}; }}
 QPushButton#pg_chat_show {{ font-size: 14px; font-weight: 600; color: {c['said']}; }}
-QToolButton#pg_chat_copy, QToolButton#pg_chat_retry, QToolButton#pg_chat_fork, QToolButton#pg_chat_english {{
-    font-size: 12px; color: {c['muted']}; padding: 4px 8px; }}
+QToolButton#pg_chat_answer_more, QToolButton#pg_chat_english {{
+    font-size: 12px; color: {c['muted']}; padding: 4px 8px; background: transparent; border: none; }}
+QToolButton#pg_chat_answer_more {{ font-size: 15px; font-weight: 700; }}
+QToolButton#pg_chat_answer_more::menu-indicator {{ image: none; }}
+QPushButton#pg_chat_span {{ background: transparent; border: none; padding: 4px 2px; font-size: 12px; color: {c['muted']}; }}
+QPushButton#pg_chat_span:hover {{ color: {c['text']}; }}
+QToolButton#pg_chat_answer_more:hover, QToolButton#pg_chat_english:hover {{ color: {c['text']}; }}
 QPushButton#pg_chat_back {{ background: transparent; border: none; padding: 4px 0; font-size: 13px; font-weight: 600; color: {c['said']}; }}
 QToolButton#pg_chat_pick_toggle {{ background: {_soft(c['accent'], 0.16)}; color: {c['said']}; border-radius: 15px;
     padding: 6px 13px 6px 10px; font-size: 13px; font-weight: 600; }}
@@ -124,6 +129,7 @@ QFrame#pg_chat_composer QFrame#pg_chat_day {{ background: {c['card']}; }}
 QFrame#pg_chat_composer QFrame#pg_chat_day QLabel#pg_chat_tag {{ background: {c['line']}; border-radius: 9px; padding: 2px 9px; font-size: 12px; }}
 QFrame#pg_chat_composer QWidget#qt_scrollarea_vcontainer, QFrame#pg_chat_composer QScrollBar:vertical {{ background: transparent; border: none; }}
 QScrollArea#pg_chat_slash, QScrollArea#pg_chat_slash > QWidget > QWidget {{ background: transparent; border: none; }}
+QScrollArea#pg_chat_scroll, QScrollArea#pg_chat_scroll > QWidget > QWidget {{ background: transparent; border: none; }}
 QLabel#pg_chat_slash_name {{ font-size: 13px; font-weight: 600; color: {c['said']}; }}
 QLabel#pg_chat_slash_about {{ font-size: 13px; color: {c['muted']}; }}
 QPushButton#pg_chat_slash_row {{ background: transparent; border: none; border-radius: 9px; }}
@@ -658,6 +664,7 @@ class Chat(BlockView):
         self.settings.hide()
         main.addWidget(self.settings)
         self.scroll = own_scrollbars(QScrollArea())
+        self.scroll.setObjectName("pg_chat_scroll")    # see-through: answers have no box of their own now (pick A)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setMinimumHeight(120)
@@ -772,8 +779,8 @@ class Chat(BlockView):
                                         "Pick the days, tabs and tags to ask about. The model gets just those, and looks "
                                         "nothing up.", self.colours["said"])
         self.pick_button.setCheckable(True)
-        self.pick_button.setText("Data")
-        self.pick_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.pick_button.setAccessibleName("Pick data")
+        self.pick_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)   # its icon: pick A
         self.pick_button.toggled.connect(lambda on: (self.pick.setVisible(on), self.pick.look_soon()))
         self.pick_button.toggled.connect(rule.setVisible)
         self.box = QLineEdit()
@@ -1073,11 +1080,14 @@ class Chat(BlockView):
             row = QHBoxLayout()                      # not an alignment: that would cut a bubble of two lines to one
             if t.get("role") == "user":
                 row.addStretch(1)
-                again = _icon_button("pencil", "pg_chat_edit", "Ask this again in other words", self.ctx.muted)
-                again.setEnabled(not d.get("thinking"))
-                again.clicked.connect(lambda _=False, t=t: self.edit(t))
-                row.addWidget(again, 0, Qt.AlignmentFlag.AlignVCenter)
-            row.addWidget(self._turn(t, t is turns[-1]))
+            turn = self._turn(t, t is turns[-1])
+            # no pencil or buttons beside every message (Gil's pick A, 2026-12-22): right-click it
+            for lab in turn.findChildren(QLabel):    # selectable words would show their own menu over it
+                lab.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+            turn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            turn.customContextMenuRequested.connect(
+                lambda at, t=t, w=turn, last=t is turns[-1]: self._menu_at(self._turn_menu(t, last), w.mapToGlobal(at)))
+            row.addWidget(turn)
             col.addLayout(row)
         if not turns:
             self._hello(col)
@@ -1143,7 +1153,7 @@ class Chat(BlockView):
             box = QFrame()
             box.setObjectName("pg_chat_answer")
             col = QVBoxLayout(box)
-            boxed = str(((self.data.get("settings") or {}).get("looks") or {}).get("answer", {}).get("shape") or "box")
+            boxed = str(((self.data.get("settings") or {}).get("looks") or {}).get("answer", {}).get("shape") or "plain")
             col.setContentsMargins(*{"box": (16, 12, 16, 12), "line": (14, 2, 4, 2)}.get(boxed, (2, 0, 2, 0)))
             col.setSpacing(8)
             box.setVisible(bool(t.get("text")))
@@ -1388,7 +1398,7 @@ class Chat(BlockView):
             row.addWidget(count)
         if steps:
             secs = int(t.get("secs") or 0)
-            row.addWidget(self._fold(key, self.shown_how, "pg_chat_how", "How it answered" + (f", {secs} s" if secs else ""),
+            row.addWidget(self._fold(key, self.shown_how, "pg_chat_how", f"{secs} s" if secs else "How it answered",
                                      "How it answered"))
         if t.get("english"):                         # put into Hebrew: the English it was written in, a click away
             flip = QToolButton()
@@ -1398,24 +1408,48 @@ class Chat(BlockView):
             flip.setCursor(Qt.CursorShape.PointingHandCursor)
             flip.clicked.connect(lambda _=False, key=key: self._flip(self.shown_english, key))
             row.addWidget(flip)
-        for name, words, tip, do in (
-                ("copy", "Copy", "Copy this answer", lambda: (QApplication.clipboard().setText(str(t.get("text") or "")),
-                                                              self.note.setText("Copied."))),
-                ("retry", "Ask again", "Write this answer again", lambda: self.query({"do": "retry"})),
-                ("fork", "Branch", "Go on from here in a new conversation", lambda: self.query({"do": "fork", "id": key}))):
-            if name == "retry" and (not last or t.get("aside")) or name == "fork" and t.get("status") != "done":
-                continue
-            b = QToolButton()
-            b.setObjectName(f"pg_chat_{name}")
-            b.setText(words)
-            b.setToolTip(tip)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setEnabled(name == "copy" or not self.data.get("thinking"))
-            b.clicked.connect(lambda _=False, do=do: do())
-            row.addWidget(b)
+        more = QToolButton()
+        more.setObjectName("pg_chat_answer_more")
+        more.setText("•••")
+        more.setToolTip("Copy, write it again, or go on from here (or right-click the answer)")
+        more.setAccessibleName("This answer: copy, again, branch")
+        more.setCursor(Qt.CursorShape.PointingHandCursor)
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        more.setMenu(self._turn_menu(t, last, more))
+        row.addWidget(more)
         col.addLayout(row)
         if key in self.shown_how:
             self._steps(col, steps, True)
+
+    @staticmethod
+    def _menu_at(menu: QMenu, at) -> None:
+        """Shown without waiting on it (exec would hold the poll and a redraw up), and gone once shut."""
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.popup(at)
+
+    def _turn_menu(self, t: dict, last: bool, parent=None) -> QMenu:
+        """What can be done with one message: its ••• menu, and a right-click on it."""
+        menu, key, busy = QMenu(parent or self), t.get("id"), bool(self.data.get("thinking"))
+        text = str(t.get("text") or "")
+        if t.get("role") == "user":
+            again = menu.addAction("Ask again in other words", lambda: self.edit(t))
+            again.setObjectName("pg_chat_edit")
+            again.setEnabled(not busy)
+        copy = menu.addAction("Copy", lambda: (QApplication.clipboard().setText(text), self.note.setText("Copied.")))
+        copy.setObjectName("pg_chat_copy")
+        if t.get("role") != "user":
+            if last and not t.get("aside"):
+                a = menu.addAction("Write it again", lambda: self.query({"do": "retry"}))
+                a.setObjectName("pg_chat_retry")
+                a.setEnabled(not busy)
+            if t.get("status") == "done":
+                a = menu.addAction("Go on from here in a new conversation", lambda: self.query({"do": "fork", "id": key}))
+                a.setObjectName("pg_chat_fork")
+                a.setEnabled(not busy)
+            if t.get("trace"):
+                menu.addAction("Hide how it answered" if key in self.shown_how else "How it answered",
+                               lambda: self._flip(self.shown_how, key))
+        return menu
 
     def _ask_next(self, col) -> None:
         """Two or three things to ask after the last answer."""
