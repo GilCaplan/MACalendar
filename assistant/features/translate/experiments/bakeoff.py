@@ -216,7 +216,15 @@ class LLM:
         payload = {"model": self.model, "messages": self.prompt(batch), "stream": False,
                    "think": False, "keep_alive": "5m",
                    "options": {"temperature": 0, "num_ctx": 8192, **model_protocol.seed_options()}}
-        r = model_protocol.route_post("/api/chat", payload, 600, OLLAMA)
+        from assistant.exceptions import GpuUnavailableError
+        for _wait in range(120):               # live use keeps its room: wait for the card, up to 30 min
+            try:
+                r = model_protocol.route_post("/api/chat", payload, 600, OLLAMA)
+                break
+            except GpuUnavailableError:
+                time.sleep(15)
+        else:
+            raise GpuUnavailableError(f"{self.model}: the card stayed busy for 30 minutes")
         r.raise_for_status()
         return parse_numbered(r.json().get("message", {}).get("content", ""), len(batch))
 
