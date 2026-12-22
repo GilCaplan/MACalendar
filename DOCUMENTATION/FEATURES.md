@@ -1804,7 +1804,8 @@ folders within folders, the chats in no folder by Today / This week / Earlier, S
 for every older one, and Recently deleted, where a chat waits 30 days and can be put
 back (Delete has Undo). A branch sits under the chat it came from. Drag a chat onto a
 folder, rename in place, right-click (hold on the phone) to pin or "Move to"; deleting a
-folder moves its chats up one. **Chats as files** (`files.py`, Settings): every chat is
+folder moves its chats up one. Several at once: Shift- or Ctrl-click on the computer,
+Select on the phone, then move or delete them together. **Chats as files** (`files.py`, Settings): every chat is
 also kept as one Markdown file, in folders like the panel's, on the computer that
 answers (default `~/Documents/MACalendar Chats`). One way: changing the files there
 changes nothing in the app, and it only ever moves or removes files it wrote.
