@@ -20,7 +20,29 @@ final class PlaygroundStore: ObservableObject {
     static let shared = PlaygroundStore()
 
     @Published private(set) var tabs: [PlayTab] = []
-    @Published private(set) var views: [String: PlayValue] = [:]
+    /// Not published: every tab used to redraw on a change to ANY tab's view —
+    /// the whole app twice per counter tap (the tap, then its answer), so quick
+    /// taps lagged (Gil, 2026-12-22: "counter in mactimer tab feels slow and
+    /// buggy"). Each tab watches its own (`watch`), and only a real change moves it.
+    private(set) var views: [String: PlayValue] = [:]
+
+    /// One tab's view changed: what that tab, and only it, watches.
+    final class TabWatch: ObservableObject { @Published fileprivate(set) var tick = 0 }
+    private var watches: [String: TabWatch] = [:]
+    func watch(_ name: String) -> TabWatch {
+        if let w = watches[name] { return w }
+        let w = TabWatch()
+        watches[name] = w
+        return w
+    }
+
+    /// A tab's view, changed: its watchers redraw, nobody else, and nobody when
+    /// it is the same as before.
+    private func put(_ name: String, _ v: PlayValue?) {
+        guard views[name] != v else { return }
+        views[name] = v
+        watch(name).tick += 1
+    }
     /// The server's own sentence when it refused something, shown on the tab.
     @Published var refusal: String?
 
@@ -133,7 +155,7 @@ final class PlaygroundStore: ObservableObject {
                 cached[name] = v
             }
         }
-        views = cached
+        for name in Set(views.keys).union(cached.keys) { put(name, cached[name]) }
     }
 
     private func save(_ value: PlayValue, to url: URL) {
@@ -151,7 +173,7 @@ final class PlaygroundStore: ObservableObject {
         let gone = Set(tabs.filter { !$0.builtin }.map(\.name)).subtracting(mine.array.map { $0["name"].string })
         for name in gone {
             try? FileManager.default.removeItem(at: viewURL(name))
-            views[name] = nil
+            put(name, nil)
         }
         load()
         FeatureRouter.shared.bounceOffMissing()
@@ -167,7 +189,7 @@ final class PlaygroundStore: ObservableObject {
         guard let data = try? await api.request(path),
               let v = try? JSONDecoder().decode(PlayValue.self, from: data) else { return false }
         guard asked == taps[name, default: 0], unanswered[name, default: 0] == 0 else { return false }
-        views[name] = v
+        put(name, v)
         save(v, to: viewURL(name))
         await PlayFiles.keepCopies(view: v, api: api)       // a task's files, when every device keeps them
         return true
@@ -194,7 +216,7 @@ final class PlaygroundStore: ObservableObject {
              api: APIClient) async {
         guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
                                            recordSet: recordSet) else { return }
-        refusal = nil
+        if refusal != nil { refusal = nil }
         // a new item is drawn at once under a local name, so the answer can find it again
         let local = Self.madeBy[action] == nil ? "" : UUID().uuidString
         applyLocally(tab: tab, action: action, values: values, rowId: rowId, recordSet: recordSet, local: local)
@@ -253,7 +275,7 @@ final class PlaygroundStore: ObservableObject {
             data[key] = .obj(block)
         }
         view["data"] = .obj(data)
-        views[tab] = .obj(view)
+        put(tab, .obj(view))      // an answer behind the taps changes nothing: no redraw
     }
 
     /// A new item's answer, on the cached view: its id from the server (`id`),
@@ -277,7 +299,7 @@ final class PlaygroundStore: ObservableObject {
         var o = view.object
         o["data"] = .obj(data)
         view = .obj(o)
-        views[tab] = view
+        put(tab, view)
     }
 
     /// A new to-do as its cards show it, from the Add task form's own choices
@@ -314,7 +336,7 @@ final class PlaygroundStore: ObservableObject {
              recordSet: String = "", reload: Bool = false, api: APIClient) async -> PlayValue? {
         // a task's files: a file picked on this phone, or this phone's copy (PlayFiles), not a JSON body
         if action == "attachment.add" || action == "attachment.open" {
-            refusal = nil
+            if refusal != nil { refusal = nil }
             do {
                 if action == "attachment.add", let file = values["file"] as? URL {
                     try await PlayFiles.upload(api: api, todo: rowId ?? "", file: file)
@@ -332,7 +354,7 @@ final class PlaygroundStore: ObservableObject {
         }
         guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
                                            recordSet: recordSet) else { return nil }
-        refusal = nil
+        if refusal != nil { refusal = nil }
         do {
             // An answer worth keeping on a train (a label, a grade) waits in the
             // offline queue like any write; the block moves on with an empty answer.
@@ -426,6 +448,6 @@ final class PlaygroundStore: ObservableObject {
         var o = view.object
         o["data"] = .obj(data)
         view = .obj(o)
-        views[tab] = view
+        put(tab, view)
     }
 }

@@ -67,6 +67,13 @@ struct PlaygroundTabView: View {
     let name: String
     @EnvironmentObject var api: APIClient
     @ObservedObject private var store = PlaygroundStore.shared
+    /// This tab's own view: a change to another tab no longer redraws this one.
+    @ObservedObject private var watch: PlaygroundStore.TabWatch
+
+    init(name: String) {
+        self.name = name
+        _watch = ObservedObject(wrappedValue: PlaygroundStore.shared.watch(name))
+    }
 
     /// One block's doors: its data, and how it asks and acts.
     private func context(_ block: PlayValue, _ data: PlayValue, _ set: String, _ tab: PlayValue) -> PlayBlockContext {
