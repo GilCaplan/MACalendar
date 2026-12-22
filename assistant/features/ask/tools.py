@@ -480,6 +480,8 @@ def named_in(db, question: str, today) -> list[str]:
 
 #: what every question carries: the coming days, and at most so many to-dos
 GLANCE_DAYS, GLANCE_TODOS = 8, 30
+#: overlaps listed in the glance before "ask clashes"
+GLANCE_CLASHES = 10
 _NEAR = ("today", "tomorrow", "the day after tomorrow")
 
 
@@ -573,6 +575,57 @@ def days_said(a, b) -> str:
     return one(a) if a == b else f"{one(a)} to {one(b)}"
 
 
+#: a time said in a question: "14:00", "at 2pm", "to 3:30 pm"
+_CLOCK = re.compile(r"\b(\d{1,2})(?::(\d\d))?\s*(am|pm|a\.m\.|p\.m\.)|\b(\d{1,2}):(\d\d)\b", re.I)
+_MOVE = re.compile(r"\b(?:move|moved|moving|shift|push|put)\b", re.I)
+
+
+def _clock(question: str) -> str:
+    """The first time of day a question says, as HH:MM; "" when it says none."""
+    for m in _CLOCK.finditer(question):
+        if m[4]:
+            h, mins = int(m[4]), int(m[5])
+        else:
+            h, mins = int(m[1]) % 12 + (12 if m[3].lower().startswith("p") else 0), int(m[2] or 0)
+        if h < 24 and mins < 60:
+            return f"{h:02d}:{mins:02d}"
+    return ""
+
+
+def _mins(hhmm: str) -> int:
+    h, m = hhmm.split(":")[:2]
+    return int(h) * 60 + int(m)
+
+
+def at_the_time(db, question: str, today) -> list[str]:
+    """When a question names one day and a time, what is booked then, worked
+    out here; and for "move X to 15:00", what X would overlap there. A small
+    model said a 14:00 slot was free with Yoga at 14:00, and moved a haircut onto
+    a meeting "without a clash" (T35 lab, 2026-12-22)."""
+    span, at = days_in(question, today), _clock(question)
+    if not span or span[0] != span[1] or not at:
+        return []
+    day = span[0]
+    rows = [r for r in _event_rows(db, day, day, "") if not all_day(r) and r["start"] and r["end"]]
+    said = f"{_weekday(day.isoformat())} {day.isoformat()}"
+    q = question.lower()
+    moving = [r for r in rows if _MOVE.search(question) and any(
+        len(w) > 2 and w not in _PLAIN and re.search(rf"\b{re.escape(w)}", q) for w in re.findall(r"\w+", r["title"].lower()))]
+    if moving:
+        r = moving[0]
+        length = max(_mins(r["end"]) - _mins(r["start"]), 0) if r["end"] > r["start"] else 60
+        start = _mins(at)
+        end = start + length
+        new = f"{at}-{end // 60 % 24:02d}:{end % 60:02d}"
+        hit = [o for o in rows if o["id"] != r["id"] and _mins(o["start"]) < end and start < _mins(o["end"])]
+        return [f"Worked out for the question: {r['title']} moved to {new} on {said} would overlap "
+                + ("; ".join(f"{o['title']} {o['start']}-{o['end']}" for o in hit) if hit else "nothing") + "."]
+    now = [o for o in rows if _mins(o["start"]) <= _mins(at) < _mins(o["end"])]
+    return [f"Worked out for the question: at {at} on {said} " + (
+        "you are in " + "; ".join(f"{o['title']} {o['start']}-{o['end']}" for o in now) + ", so you are NOT free then"
+        if now else "nothing is booked") + "."]
+
+
 def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") -> str:
     """The coming days and the open to-dos, read by CODE for every question.
 
@@ -595,6 +648,14 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
         added = _added(rows)
         if added:
             lines.append("Added up over those days: " + _sums(added))
+        # worked out here: "14:00-15:30 and 15:00-15:30 do not overlap", said a model (T35 lab)
+        both = clashing(db, today, end)
+        lines.append("Overlapping in those days (worked out, all there is): " + ("; ".join(
+            f"{a['day']} {a['date']}: {a['title']} {a['start']}-{a['end']} and {b['title']} {b['start']}-{b['end']}"
+            for a, b in both[:GLANCE_CLASHES]) or "none") + (f"; and {len(both) - GLANCE_CLASHES} more (ask clashes)"
+                                                           if len(both) > GLANCE_CLASHES else ""))
+        if question:
+            lines += at_the_time(db, question, today)
         near = named_in(db, question, today) if question else []
         if near:
             seen.append("Found by name, a year either way: " + "; ".join(near[:3]))
@@ -608,6 +669,9 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
                   for r in got["rows"][:GLANCE_TODOS]] or ["- none"]
         if got["count"] > GLANCE_TODOS:
             lines.append(f"- and {got['count'] - GLANCE_TODOS} more (ask todos)")
+        # a to-do "due tomorrow" was called overdue (T35 lab): say which are, in code
+        late = [r["title"] for r in got["rows"] if str(r.get("when") or "").startswith("overdue")]
+        lines.append("Overdue, due before today: " + ("; ".join(late) if late else "none"))
     off = [t for t in TABS if t not in on]
     if off:
         seen.append("Not read, switched off in MAChatbot's settings: " + ", ".join(off))

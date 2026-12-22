@@ -630,6 +630,30 @@ def test_sums_searches_and_clashes_are_done_here(db):
             db.delete_event(i)
 
 
+def test_overlaps_overdue_and_a_named_time_are_worked_out_for_the_model(db):
+    day = (TODAY + dt.timedelta(days=4)).isoformat()                       # a Friday
+    made = [db.create_event_from_dict({"title": t, "date": day, "start_time": a, "end_time": b}) for t, a, b in (
+        ("Board meeting", "14:00", "15:30"), ("Call with Ravid", "15:00", "15:30"), ("Haircut", "10:00", "10:30"))]
+    late = db.create_todo("Send the invoice", "today", due_date=(TODAY - dt.timedelta(days=2)).isoformat())
+    soon = db.create_todo("Water the ferns", "today", due_date=(TODAY + dt.timedelta(days=1)).isoformat())
+    try:
+        seen = tools.glance(db, ALL, TODAY)
+        assert f"Friday {day}: Board meeting 14:00-15:30 and Call with Ravid 15:00-15:30" in seen
+        assert "Overdue, due before today: Send the invoice\n" in seen + "\n" and "Water the ferns" not in seen.split("Overdue")[1]
+        busy = tools.glance(db, ALL, TODAY, None, "Am I free on Friday at 2pm?")
+        assert "at 14:00 on Friday " + day + " you are in Board meeting 14:00-15:30, so you are NOT free then" in busy
+        assert "at 12:00 on Friday " + day + " nothing is booked" in tools.glance(db, ALL, TODAY, None, "free on friday at 12:00?")
+        moved = tools.glance(db, ALL, TODAY, None, "What if I moved the haircut on Friday to 15:00?")
+        assert f"Haircut moved to 15:00-15:30 on Friday {day} would overlap Board meeting 14:00-15:30; Call with Ravid 15:00-15:30" in moved
+        assert "would overlap nothing" in tools.glance(db, ALL, TODAY, None, "what if I move the haircut on friday to 17:00")
+        assert "Worked out for the question" not in tools.glance(db, ALL, TODAY, None, "what's on friday?")
+    finally:
+        for i in made:
+            db.delete_event(i)
+        for t in (late, soon):
+            db.delete_todo(t)
+
+
 @pytest.mark.parametrize("q, a, b", [
     ("am I free tomorrow?", 1, 1), ("what's on this week", 0, 5), ("anything next week?", 6, 12), ("on thursday evening?", 3, 3),
     ("the next 14 days", 0, 13), ("this weekend", 4, 5), ("מה יש לי מחר?", 1, 1), ("מה יש לי ביום שישי?", 4, 4), ("מה בשבוע הבא?", 6, 12), ("last month", -30, -3), ("what should I do?", None, None),
@@ -637,6 +661,19 @@ def test_sums_searches_and_clashes_are_done_here(db):
 def test_the_days_a_question_names(q, a, b):
     got = tools.days_in(q, TODAY)
     assert got == (None if a is None else (TODAY + dt.timedelta(days=a), TODAY + dt.timedelta(days=b)))
+
+
+@pytest.mark.parametrize("q, want", [
+    ("What's on Wednesday 12 March?", "2031-03-12"),      # the date wins: it was read as the coming wednesday
+    ("what's on Friday the 14th?", "2031-03-14"), ("what's on 12 March?", "2031-03-12"), ("anything on March 20th?", "2031-03-20"),
+    ("and the 2nd of April?", "2031-04-02"), ("what about the 28th", "2031-02-28"), ("what did I have on 1 January", "2031-01-01"),
+    ("what's on 2 January?", "2031-01-02"), ("and on 20 December?", "2030-12-20"),
+    ("\u05de\u05d4 \u05d9\u05e9 \u05dc\u05d9 \u05d1-12 \u05d1\u05de\u05e8\u05e5?", "2031-03-12"),
+    ("what's on the 31st of February?", None), ("anything until 20 March?", None), ("I have 3 meetings", None),
+    ("lunch at March 5 10:00", "2031-03-05")])
+def test_a_date_said_in_words_is_that_day(q, want):
+    got = tools.days_in(q, TODAY)
+    assert got == (None if want is None else (dt.date.fromisoformat(want),) * 2)
 
 
 # ---------------------------------------------------------------- going back in a conversation
