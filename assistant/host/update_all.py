@@ -104,7 +104,9 @@ def update_pc(r: Run, target: str = "", branch: str = "main") -> None:
     if on != branch and not r.dry:
         return r.done("PC", NEEDS_YOU, f"this checkout is on '{on}', not {branch}. "
                       f"Switch it to {branch}, then run Update again.")
-    r.sh(git + ["fetch", "-q", "origin"])
+    # The branch by name into its remote ref: a clone made single-branch
+    # (main) never fetches dev with a bare `fetch origin`.
+    r.sh(git + ["fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"])
     before = r.sh(git + ["rev-parse", "HEAD"]).stdout.strip()
     # `target`: the exact commit whose checks were read (auto_update), not
     # whatever main became in between.
@@ -282,7 +284,9 @@ def iphone_job(checkout: str, build_id: str, device_id: str,
     # (2026-12-03: a launch crash that was already fixed on main, installed again).
     b = shlex.quote(branch)
     return (f"cd {checkout} || exit 3\n"
-            f"git fetch -q origin {b} && git checkout -q {b} && git merge --ff-only -q origin/{b} "
+            f"git fetch -q origin +refs/heads/{b}:refs/remotes/origin/{b} "
+            f"&& {{ git checkout -q {b} 2>/dev/null || git checkout -q -b {b} origin/{b}; }} "
+            f"&& git merge --ff-only -q origin/{b} "
             "|| { echo CODE_BEHIND; exit 7; }\n"
             "echo BUILDING_AT $(git rev-parse --short HEAD)\n"
             f"cd {checkout}/MACalendar-iOS || exit 3\n"
