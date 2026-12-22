@@ -87,9 +87,9 @@ def test_env_var_overrides_ollama_model(tmp_path, monkeypatch):
 
 def test_env_var_overrides_stt_engine(tmp_path, monkeypatch):
     path = _write_config(tmp_path, VALID_YAML)
-    monkeypatch.setenv("ASSISTANT_STT_ENGINE", "google")
+    monkeypatch.setenv("ASSISTANT_STT_ENGINE", "mlx")
     config = load_config(path)
-    assert config.stt_engine == "google"
+    assert config.stt_engine == "mlx"
 
 
 # ---------------------------------------------------------------------------

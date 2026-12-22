@@ -47,12 +47,8 @@ def _build_stt(config: AppConfig):
     if config.stt_engine == "mlx":
         from assistant.stt.mlx_whisper_stt import MlxWhisperSTT
         return MlxWhisperSTT(config.mlx_whisper)
-    if config.stt_engine == "whisper":
-        from assistant.stt.whisper_stt import WhisperSTT
-        return WhisperSTT(config.whisper)
-    else:
-        from assistant.stt.google_stt import GoogleSTT
-        return GoogleSTT(config.google_stt)
+    from assistant.stt.whisper_stt import WhisperSTT
+    return WhisperSTT(config.whisper)
 
 
 def _identity(port: int) -> tuple:

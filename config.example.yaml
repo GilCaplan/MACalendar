@@ -16,9 +16,6 @@ mlx_whisper:
   model: "mlx-community/whisper-base-mlx"
   language: "en"
 
-google_stt:
-  api_key: null            # null = free tier (no key needed)
-
 # "ollama" = free, local (default)
 # "openai" = requires API key (GPT-4o)
 # "gemini" = requires API key (Gemini 1.5 Pro)

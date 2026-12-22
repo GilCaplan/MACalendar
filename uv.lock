@@ -67,14 +67,12 @@ dependencies = [
     { name = "pypdfium2" },
     { name = "pyqt6" },
     { name = "python-dateutil" },
-    { name = "pytz" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scikit-learn", version = "1.10.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "segno" },
     { name = "sounddevice" },
-    { name = "speechrecognition" },
     { name = "tokenizers" },
     { name = "uharfbuzz" },
     { name = "zeroconf" },
@@ -142,7 +140,6 @@ requires-dist = [
     { name = "pytest-mock", marker = "extra == 'dev'" },
     { name = "python-dateutil", specifier = ">=2.9.0" },
     { name = "python-pptx", marker = "extra == 'dev'", specifier = ">=1.0" },
-    { name = "pytz", specifier = "==2024.1" },
     { name = "pyyaml", specifier = "==6.0.2" },
     { name = "recognizers-text-date-time", marker = "extra == 'dev'", specifier = ">=1.0.2a0" },
     { name = "recognizers-text-date-time", marker = "extra == 'nlp'", specifier = ">=1.0.2a0" },
@@ -154,7 +151,6 @@ requires-dist = [
     { name = "soundfile", marker = "extra == 'dev'", specifier = ">=0.12" },
     { name = "spacy", marker = "extra == 'dev'", specifier = ">=3.7,<4.0" },
     { name = "spacy", marker = "extra == 'nlp'", specifier = ">=3.7,<4.0" },
-    { name = "speechrecognition", specifier = "==3.11.0" },
     { name = "tesserocr", marker = "extra == 'scan'", specifier = ">=2.8" },
     { name = "tokenizers", specifier = ">=0.15" },
     { name = "uharfbuzz", specifier = ">=0.40" },
@@ -2987,15 +2983,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pytz"
-version = "2024.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/90/26/9f1f00a5d021fff16dee3de13d43e5e978f3d58928e129c3a62cf7eb9738/pytz-2024.1.tar.gz", hash = "sha256:2a29735ea9c18baf14b448846bde5a48030ed267578472d8955cd0e7443a9812", size = 316214, upload-time = "2024-02-02T01:18:41.693Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/9c/3d/a121f284241f08268b21359bd425f7d4825cffc5ac5cd0e1b3d82ffd2b10/pytz-2024.1-py2.py3-none-any.whl", hash = "sha256:328171f4e3623139da4983451950b28e95ac706e13f3f2630a879749e7a8b319", size = 505474, upload-time = "2024-02-02T01:18:37.283Z" },
-]
-
-[[package]]
 name = "pyyaml"
 version = "6.0.2"
 source = { registry = "https://pypi.org/simple" }
@@ -3624,19 +3611,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/67/3d/926db774c9c98acf66cb4ed7faf6c377746f3e00b84b700d0868b95d0712/spacy-loggers-1.0.5.tar.gz", hash = "sha256:d60b0bdbf915a60e516cc2e653baeff946f0cfc461b452d11a4d5458c6fe5f24", size = 20811, upload-time = "2023-09-11T12:26:52.323Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/33/78/d1a1a026ef3af911159398c939b1509d5c36fe524c7b644f34a5146c4e16/spacy_loggers-1.0.5-py3-none-any.whl", hash = "sha256:196284c9c446cc0cdb944005384270d775fdeaf4f494d8e269466cfa497ef645", size = 22343, upload-time = "2023-09-11T12:26:50.586Z" },
-]
-
-[[package]]
-name = "speechrecognition"
-version = "3.11.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "requests" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/e1/3d/bf00cd546c028f54c9d3271e04c2231b958b243d4c5faa7227e32fce48cc/speechrecognition-3.11.0.tar.gz", hash = "sha256:a5ecc0bb61d7d9bf0ca70427cd4fea07c38e26c647b5577137596033677b5f34", size = 32851187, upload-time = "2024-10-20T09:22:48.608Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/42/eb/1c355b5d94e8944cc02aabbcd3c9121eb00cfd6b44867eabc5888c8ec5f9/SpeechRecognition-3.11.0-py2.py3-none-any.whl", hash = "sha256:a5be29ae95852969045c3c0d1dc0ed49cf48246d899a39591abbc75ff17ccb86", size = 32845885, upload-time = "2024-10-20T09:22:41.805Z" },
 ]
 
 [[package]]
