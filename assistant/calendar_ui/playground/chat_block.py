@@ -15,8 +15,8 @@ import re
 import time
 from collections.abc import Callable
 
-from PyQt6.QtCore import QDate, QEvent, QRectF, QSize, Qt, QTimer
-from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen
+from PyQt6.QtCore import QDate, QEvent, QRectF, QSettings, QSize, Qt, QTimer
+from PyQt6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -634,32 +634,85 @@ class Chat(BlockView):
         self.timer = QTimer(self)
         self.timer.setInterval(self.POLL_MS)
         self.timer.timeout.connect(lambda: self.query({"do": "open"}))
-        self.lay.setSpacing(10)
-        self.lay.addLayout(self._header())
+        self.focus_turn = None                       # a message to bring into sight (a search found it)
+        self._side_seen = None                       # the chats the panel last drew
+        from assistant.calendar_ui.playground import chats_panel as _side
+        outer = QHBoxLayout()
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(14)
+        self.lay.addLayout(outer, 1)
+        self.side = _side.ChatsPanel(self._ask_quietly, self.query, self.open_chat, self.colours)
+        self.side.setVisible(self.side_open)
+        outer.addWidget(self.side)
+        main = QVBoxLayout()
+        outer.addLayout(main, 1)
+        self._keys = _side.shortcuts(self, self.side, lambda: self.query({"do": "new"}))
+        toggle = QShortcut(QKeySequence("Ctrl+B"), self)
+        toggle.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        toggle.activated.connect(self.toggle_side)
+        self._keys.append(toggle)
+        main.setSpacing(10)
+        main.addLayout(self._header())
         self.settings = QFrame()
         self.settings.setObjectName("pg_chat_settings")
         self.settings.hide()
-        self.lay.addWidget(self.settings)
+        main.addWidget(self.settings)
         self.scroll = own_scrollbars(QScrollArea())
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setMinimumHeight(120)
         # it gives way, not the box: what it would like to be is no reason to scroll the whole tab
         self.scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-        self.lay.addWidget(self.scroll, 1)
-        self.lay.addLayout(self._centred(self._composer()))
+        main.addWidget(self.scroll, 1)
+        main.addLayout(self._centred(self._composer()))
         self.note = plain("")
         self.note.setObjectName("pg_chat_note")
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.note.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
-        self.lay.addWidget(self.note)
+        main.addWidget(self.note)
         self.draw()
+
+    # ------------------------------------------------------------ the chats panel (T35)
+    @property
+    def side_open(self) -> bool:
+        """Is the chats panel shown? Kept on this computer between runs."""
+        return str(QSettings("MACalendar", "ask").value("chats_panel", "true")).lower() != "false"
+
+    @property
+    def wants_rail(self) -> bool:
+        """The window folds its sidebar to icons while the chats panel is open."""
+        return self.side_open
+
+    def toggle_side(self) -> None:
+        on = not self.side_open
+        QSettings("MACalendar", "ask").setValue("chats_panel", "true" if on else "false")
+        self.side.setVisible(on)
+        self.side_button.setChecked(on)
+        if on:
+            self.side.reload()
+        refresh = getattr(self.window(), "refresh_rail", None)
+        if callable(refresh):
+            refresh()
+
+    def _ask_quietly(self, values: dict):
+        """The server's answer, drawing nothing: the panel's lists and searches."""
+        values = {"chat": self.data.get("chat") or "", **values}
+        return self.ctx.ask("chat.query", values, self.spec.get("id") or "") if self.ctx.ask else None
+
+    def open_chat(self, cid: str, turn=None) -> None:
+        self.focus_turn = turn
+        self.query({"do": "open", "chat": cid})
 
     # ------------------------------------------------------------ the parts that stay
     def _header(self) -> QHBoxLayout:
         """One bar: everything about this conversation, its name in the middle
         with the others behind it, and a new one."""
         top = QHBoxLayout()
+        self.side_button = _icon_button("folder", "pg_chats_toggle", "Your chats   Ctrl+B", self.ctx.muted)
+        self.side_button.setCheckable(True)
+        self.side_button.setChecked(self.side_open)
+        self.side_button.clicked.connect(lambda _=False: self.toggle_side())
+        top.addWidget(self.side_button)
         self.more = _icon_button("list", "pg_chat_more", "This conversation, and MAChatbot's settings", self.ctx.muted)
         self.more.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.more.setText("•••")
@@ -956,6 +1009,12 @@ class Chat(BlockView):
         d = self.data
         self._dress()
         self._draw_chats()
+        self.side.set_current(str(d.get("chat") or ""))
+        seen = tuple((c.get("id"), c.get("title"), c.get("folder"), c.get("pinned")) for c in d.get("chats") or [])
+        if seen != self._side_seen:                  # a chat came, went, was renamed or moved: the panel asks again
+            self._side_seen = seen
+            if self.side_open:
+                self.side.reload_soon()
         self._draw_settings()
         opts = d.get("options") or {}
         self.pick.offer(opts.get("tabs") or [], opts.get("tags") or [])
@@ -979,6 +1038,11 @@ class Chat(BlockView):
         body.setLayout(outer)
         self.scroll.setWidget(body)
         go = (lambda: bar.setValue(at)) if stay else (lambda: bar.setValue(0)) if self.guide is not None else self._to_end
+        if self.focus_turn is not None:              # a search found it: that message, not the end
+            want, self.focus_turn = self.focus_turn, None
+            hit = next((f for f in body.findChildren(QFrame) if f.property("turn") == want), None)
+            if hit is not None:
+                go = lambda h=hit: self.scroll.ensureWidgetVisible(h, 0, 60)  # noqa: E731
         go()
         QTimer.singleShot(0, go)                     # its height is known only once laid out
         thinking = bool(d.get("thinking"))
@@ -1070,6 +1134,7 @@ class Chat(BlockView):
         mine = t.get("role") == "user"
         w = QFrame()
         w.setObjectName("pg_chat_turn_" + str(t.get("role")))
+        w.setProperty("turn", t.get("id"))
         col = QVBoxLayout(w)
         col.setContentsMargins(*((16, 10, 16, 10) if mine else (0, 0, 0, 0)))
         col.setSpacing(8)
@@ -1401,6 +1466,44 @@ class Chat(BlockView):
             line.addWidget(b)
             col.addLayout(line)
 
+    def _files_row(self, s: dict) -> QHBoxLayout:
+        """Every chat kept as a file too, in folders like the panel's, on the
+        computer that answers (T35). One way: changing the files changes nothing here."""
+        import os
+
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QDesktopServices
+        files = self.data.get("files") or {}
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        keep = QCheckBox("Keep")
+        keep.setObjectName("pg_chat_files_on")
+        keep.setChecked(bool(s.get("files_on", True)))
+        keep.setToolTip("One file per chat, in folders like your chat folders, on the computer that answers. "
+                        "Changing the files there does not change your chats.")
+        # sent once the click is over: the answer redraws this form, and the box with it
+        keep.toggled.connect(lambda on: QTimer.singleShot(0, lambda: self.query({"do": "settings", "files_on": on})))
+        place = QLineEdit(str(s.get("files_at") or ""))
+        place.setObjectName("pg_chat_files_at")
+        place.setPlaceholderText(str(files.get("default") or ""))
+        place.setToolTip("A folder inside your home folder. Empty: the one shown.")
+        place.setEnabled(keep.isChecked())
+        def placed() -> None:
+            typed = place.text().strip()
+            if typed != str(s.get("files_at") or ""):
+                QTimer.singleShot(0, lambda: self.query({"do": "settings", "files_at": typed}))
+        place.editingFinished.connect(placed)
+        at = str(files.get("at") or "")
+        show = QPushButton("Open")
+        show.setObjectName("pg_chat_files_open")
+        show.setToolTip(at)
+        show.setVisible(bool(at) and os.path.isdir(at))          # only where the files are: this computer
+        show.clicked.connect(lambda _=False: QDesktopServices.openUrl(QUrl.fromLocalFile(at)))
+        row.addWidget(keep)
+        row.addWidget(place, 1)
+        row.addWidget(show)
+        return row
+
     def _draw_settings(self) -> None:
         now = (self.data.get("settings"), self.data.get("options"))
         if now == getattr(self, "_settings_drawn", None):
@@ -1441,6 +1544,7 @@ class Chat(BlockView):
             box.toggled.connect(lambda on, n=name: self.query({"do": "settings", "tabs": {n: on}}))
             may_read.addWidget(box, i // 3, i % 3)
         form.addRow("It may read", may_read)
+        form.addRow("Chats as files", self._files_row(s))
         looks = opts.get("looks") or {}
         for part in looks.get("parts") or []:        # what each looks like: its shape, then its colour
             name, row = str(part.get("name")), QHBoxLayout()

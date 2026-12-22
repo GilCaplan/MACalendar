@@ -426,14 +426,22 @@ enum PlayAction {
         case "plan.unapply" where !r.isEmpty: return ("DELETE", "/plans/applications/\(r)", nil)
         case "plan.save" where !r.isEmpty: return ("PUT", "/plans/\(r)", values)
         case "chat.query" where !r.isEmpty:                                 // Ask's chat block (the Mac's client.py)
-            var body: [String: Any] = ["do": String((values["do"] as? String ?? "open").prefix(10))]
+            var body: [String: Any] = ["do": String((values["do"] as? String ?? "open").prefix(16))]   // folder_rename is 13
             for (k, cap) in [("chat", 12), ("text", 2000), ("length", 10), ("persona", 10), ("tongue", 10), ("traits", 300), ("model", 80),
-                             ("kind", 10), ("id", 20), ("title", 80)] {
+                             ("kind", 10), ("id", 20), ("title", 80),
+                             ("folder", 12), ("parent", 12), ("q", 200), ("offset", 8), ("files_at", 300)] {
                 if let v = values[k] as? String { body[k] = String(v.prefix(cap)) }
                 if let v = values[k] as? Int { body[k] = String(v) }       // which message: edit, branch, cancel
             }
             if values["runs"] as? Bool == true { body["runs"] = true }     // it passes a slash command to the engine
-            if let n = values["name"] as? String { body["name"] = String(n.prefix(40)) }   // a look-up run by hand (/mcp)
+            if let n = values["name"] as? String { body["name"] = String(n.prefix(60)) }   // a look-up run by hand (/mcp), or a folder's name
+            if let ids = values["chats"] as? [String] {                // the chats one press moves, deletes or brings back (T35)
+                body["chats"] = ids.prefix(500).map { String($0.prefix(12)) }
+            }
+            for k in ["deleted", "files_on"] {                          // Recently deleted; chats kept as files
+                if let b = values[k] as? Bool { body[k] = b }
+            }
+            if let p = values["position"] as? Int { body["position"] = p }   // where a folder goes among its neighbours
             if let a = values["args"] as? [String: Any] {               // not cut short: the server refuses too long in words
                 var args: [String: Any] = [:]
                 for (k, v) in a.prefix(12) { args[String(k.prefix(40))] = (v is Bool || v is Int) ? v : String("\(v)".prefix(1000)) }

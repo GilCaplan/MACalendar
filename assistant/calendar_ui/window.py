@@ -1180,6 +1180,7 @@ class CalendarWindow(QMainWindow):
             "agenda": self._agenda_view,
         }.get(mode) or self._panels.get(mode) or self._month_view
         self._stack.setCurrentWidget(widget)
+        self.refresh_rail()
         if mode in self._CALENDAR_MODES:
             self._last_calendar_mode = mode
         self._restyle_view_buttons()
@@ -1196,6 +1197,14 @@ class CalendarWindow(QMainWindow):
                     "Click or press Ctrl+J to toggle the microphone"
                 )
         self._navigate()
+
+    def refresh_rail(self) -> None:
+        """The sidebar folds to a strip of icons while the panel on screen has
+        a side panel of its own (`FeaturePanel.wants_rail`; Ask's chats, T35)."""
+        side = getattr(self, "_sidebar", None)
+        stack = getattr(self, "_stack", None)
+        if side is not None and stack is not None:
+            side.set_rail(bool(getattr(stack.currentWidget(), "wants_rail", False)))
 
     def _title_with_hebrew(self, base: str, representative_date: datetime.date) -> str:
         """Append/replace *base* with the Hebrew month+year per the configured

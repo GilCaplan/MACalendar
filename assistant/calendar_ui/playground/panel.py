@@ -154,6 +154,12 @@ class TabPanel(FeaturePanel):
             self.reload()
 
     # ------------------------------------------------------------ contract
+    @property
+    def wants_rail(self) -> bool:
+        """While its one block has a side panel open (Ask's chats, T35)."""
+        block = getattr(self, "_rail_block", None)
+        return bool(block is not None and getattr(block, "wants_rail", False))
+
     def reload(self) -> None:
         self._loading = True
         if self._sync:
@@ -539,3 +545,7 @@ class TabPanel(FeaturePanel):
             bar.rangeChanged.connect(lambda _lo, hi, b=foot: b.setVisible(hi > 0) if not _gone(b) else None)
         if not fills:
             self._lay.addStretch(1)
+        self._rail_block = w if fills else None    # its one block may have a side panel of its own
+        refresh = getattr(self.window(), "refresh_rail", None)
+        if callable(refresh):
+            refresh()

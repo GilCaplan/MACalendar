@@ -87,7 +87,8 @@ LENGTHS = {
 #: Settings ▸ "Answers in" (T27): the question's own language, or always one
 TONGUES = {"same": "Same as my question", "english": "English", "hebrew": "Hebrew"}
 DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "", "tongue": "same",
-            "tabs": dict(_tools.DEFAULT_TABS), "looks": _looks.DEFAULTS}
+            "tabs": dict(_tools.DEFAULT_TABS), "looks": _looks.DEFAULTS,
+            "files_on": True, "files_at": ""}     # chats kept as files on the hub too (files.py, T35)
 TRAITS_MAX = 300
 
 
@@ -102,6 +103,10 @@ def settings(store) -> dict:
         s["persona"] = DEFAULTS["persona"]
     if s["tongue"] not in TONGUES:
         s["tongue"] = DEFAULTS["tongue"]
+    if not isinstance(s.get("files_on"), bool):
+        s["files_on"] = DEFAULTS["files_on"]
+    if not isinstance(s.get("files_at"), str):
+        s["files_at"] = ""
     return s
 
 
@@ -122,6 +127,13 @@ def checked_settings(values: dict) -> dict:
         if values["tongue"] not in TONGUES:
             raise ValueError("tongue is one of: " + ", ".join(TONGUES))
         out["tongue"] = values["tongue"]
+    if "files_on" in values:
+        if not isinstance(values["files_on"], bool):
+            raise ValueError("files_on is true or false")
+        out["files_on"] = values["files_on"]
+    if "files_at" in values:
+        from assistant.features.ask import files as _files
+        out["files_at"] = _files.checked_place(values["files_at"])
     if "traits" in values:
         t = " ".join(str(values["traits"] or "").split())
         if len(t) > TRAITS_MAX:
@@ -779,6 +791,8 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
         else:
             doing.more("It did not come out right, or there was nothing to change, so the answer stays in English.")
     store.update_turn(tid, text=text, english=english, status="done", cards=card, trace=doing.finish(), **kept)
+    from assistant.features.ask import files as _files
+    _files.soon(store.path)                                       # the chat's file gets the answer too
 
 
 #: tries at a translation before the English is kept; a second try is told what was wrong
