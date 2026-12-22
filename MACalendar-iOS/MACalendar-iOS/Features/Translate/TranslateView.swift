@@ -83,12 +83,16 @@ struct TranslateView: View {
             Button {
                 withAnimation { choosing.toggle() }
             } label: {
+                // what comes back said outright, and that it can be changed: "Auto" with a
+                // bare chevron said neither (Gil, 2026-12-22)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(directionLabel)
+                        Text("Translate").font(.caption).foregroundStyle(.secondary)
+                        Text(directionLabel).fontWeight(.semibold)
                         Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
+                    Text(choosing ? "Done" : "Change").font(.subheadline).foregroundStyle(.tint)
                     Image(systemName: choosing ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())
@@ -109,7 +113,7 @@ struct TranslateView: View {
                         .accessibilityIdentifier("translate-languages")
                     }
                 }
-                row("Direction") {
+                row("Translate") {
                     Picker("Direction", selection: $direction) {
                         ForEach(options.directions.indices, id: \.self) { Text(options.directions[$0].label).tag($0) }
                     }
@@ -136,7 +140,7 @@ struct TranslateView: View {
     }
 
     private var directionLabel: String {
-        options.directions.indices.contains(direction) ? options.directions[direction].label : "Auto"
+        options.directions.indices.contains(direction) ? options.directions[direction].label : "Either way"
     }
 
     /// "Same format · David · Match the original": what a new document gets.

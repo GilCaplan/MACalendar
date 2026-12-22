@@ -6,7 +6,7 @@ never translates in the window's process: what was sent goes on there with the
 tab, or the whole window, closed. Every request runs off the UI
 thread; the answer comes back through a signal.
 
-    [ Document | Text ]   direction: Auto / English → Hebrew / Hebrew → English
+    [ Document | Text ]   Translate: English ⇄ Hebrew, either way / English → Hebrew / … [Languages]
                           output:    Same format / PDF / Word / Text / Picture (PNG, JPEG)
                           look:      Fonts (a menu, one section per language offered,
                                      the translation's first), text size, signatures
@@ -422,19 +422,21 @@ class TranslateView(FeaturePanel):
         bar.addWidget(seg)
         bar.addStretch(1)
         self.direction = QComboBox()
-        self.direction.setToolTip("The language of the original is read from the document unless you name it")
+        self.direction.setToolTip("What it is translated into. Either way: the language you wrote is found and "
+                                  "it comes back in the other one. Languages ▾ picks which languages these are")
         self.direction.currentIndexChanged.connect(self._direction_picked)
         self.output = QComboBox()
         for shown, value in OUTPUTS:
             self.output.addItem(shown, value)
         self.output.currentIndexChanged.connect(self._output_changed)
         self.output.setToolTip("Which kind of file the translation comes back as")
-        self._dir_label = QLabel("Direction")
+        self._dir_label = QLabel("Translate")
         self._out_label = QLabel("Output")
         for w in (self._dir_label, self._out_label):
             w.setObjectName("translateMuted")
         bar.addWidget(self._dir_label)
         bar.addWidget(self.direction)
+        bar.addWidget(self._languages_button())        # beside what it changes, in both modes
         bar.addWidget(self._out_label)
         bar.addWidget(self.output)
         root.addLayout(bar)
@@ -466,6 +468,19 @@ class TranslateView(FeaturePanel):
         self.apply_theme(dark)
 
     # ------------------------------------------------------------ building
+    def _languages_button(self) -> QPushButton:
+        """Which languages to translate between: the measured ones, two or more
+        (Gil, 2026-12-22). Beside the direction, which it changes: kept with the
+        document's look it was out of sight in Text mode."""
+        self.langs_btn = QPushButton("Languages")
+        self.langs_btn.setObjectName("translateLanguages")
+        self.langs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.langs_btn.setToolTip("The languages you translate between, here and on the phone")
+        self.langs_menu = QMenu(self.langs_btn)
+        self.langs_menu.aboutToShow.connect(self._fill_languages)
+        self.langs_btn.setMenu(self.langs_menu)
+        return self.langs_btn
+
     def _build_look(self) -> QWidget:
         """Fonts and text size for the files sent next; remembered on this
         computer. "Apply look" sets a finished translation again with them."""
@@ -474,15 +489,6 @@ class TranslateView(FeaturePanel):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
         row.addStretch(1)
-        # which languages to translate between: the measured ones, two or more (Gil, 2026-12-22)
-        self.langs_btn = QPushButton("Languages")
-        self.langs_btn.setObjectName("translateLanguages")
-        self.langs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.langs_btn.setToolTip("The languages you translate between, here and on the phone")
-        self.langs_menu = QMenu(self.langs_btn)
-        self.langs_menu.aboutToShow.connect(self._fill_languages)
-        self.langs_btn.setMenu(self.langs_menu)
-        row.addWidget(self.langs_btn)
         self.look_fields = QHBoxLayout()               # filled by `_offer`
         self.look_fields.setSpacing(10)
         row.addLayout(self.look_fields)

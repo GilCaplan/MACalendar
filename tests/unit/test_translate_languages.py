@@ -169,11 +169,11 @@ def test_an_answer_left_in_the_source_is_caught_even_in_one_alphabet():
 
 def test_what_is_offered_follows_the_settings():
     two = languages.options(settings("en", "he", fonts={"he": "frank"}))
-    assert [d["label"] for d in two["directions"]] == ["Auto", "English → Hebrew", "Hebrew → English"]
+    assert [d["label"] for d in two["directions"]] == ["English \u21c4 Hebrew, either way", "English → Hebrew", "Hebrew → English"]
     assert two["defaults"]["fonts"] == {"en": "times", "he": "frank"}
     more = languages.options(settings("he", "en", "ru"))
     assert [(d["label"], d["tgt"]) for d in more["directions"]] == [
-        ("To Hebrew", "he"), ("To English", "en"), ("To Russian", "ru")]
+        ("Into Hebrew", "he"), ("Into English", "en"), ("Into Russian", "ru")]
     with pytest.raises(ValueError, match="Unknown language"):
         languages.active(settings("en", "xx"))
 
