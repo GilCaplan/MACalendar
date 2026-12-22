@@ -424,7 +424,7 @@ def test_the_menu_shortens_and_forgets_and_says_how_full(made):
     assert (asked[-1][1]["do"], asked[-1][1]["text"]) == ("send", "/compact")
     w.data = spoken
     w.draw()
-    {a.text(): a for a in w.more.menu().actions()}["Make the model forget it"].trigger()
+    {a.text(): a for a in w.more.menu().actions()}["Clear: start a new chat"].trigger()
     assert asked[-1][1]["text"] == "/clear"
 
 
@@ -526,3 +526,27 @@ def test_a_look_up_answer_has_a_count_switch_that_starts_on(made):
     assert count.isChecked() and "42 tokens" in count.text()
     _press(w, "pg_chat_lookup_count", kind=QPushButton)
     assert asked[-1] == ("chat.query", {"chat": "a" * 12, "do": "count", "id": 2, "on": False}, "chat")
+
+
+def test_settings_close_when_something_else_is_pressed(made):
+    """Gil, 2026-12-22: "on pc when i press settings the moment i press to open
+    something else close that". A press inside them, or in one of their own
+    lists, keeps them open."""
+    w, _asked, _ = made
+    w.toggle_settings()
+    assert w.settings.isVisible()
+    box = w.settings.findChild(QComboBox)
+    QTest.mouseClick(box, Qt.MouseButton.LeftButton)            # opens its list: a popup of its own
+    QApplication.processEvents()
+    assert w.settings.isVisible()
+    box.hidePopup()
+    QTest.mouseClick(w.settings, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert w.settings.isVisible()
+    QTest.mouseClick(w.box, Qt.MouseButton.LeftButton)          # somewhere else: they close
+    QApplication.processEvents()
+    QApplication.processEvents()
+    assert not w.settings.isVisible() and w._closer is None
+    w.toggle_settings()
+    assert w.settings.isVisible()                               # and open again as before
+    w.toggle_settings()

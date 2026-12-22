@@ -239,7 +239,9 @@ struct PlayChat: View {
                 ToolbarItem(placement: .principal) { more }
                 // the settings in sight, not only in the title's menu: "I don't see
                 // chat settings like tone or persona" (Gil, 2026-12-22)
-                ToolbarItem(placement: .navigationBarTrailing) { HStack(spacing: 14) { settingsButton; new } }
+                // a group, so the system spaces them as it spaces any two buttons (Gil: "spacing on
+                // top bar in chat tab is awkward", one HStack in one item, 2026-12-22)
+                ToolbarItemGroup(placement: .navigationBarTrailing) { settingsButton; new }
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -325,7 +327,7 @@ struct PlayChat: View {
                 Label("Shorten for the model" + (full > 0 ? " (\(full)% full)" : ""), systemImage: "arrow.down.right.and.arrow.up.left")
             }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-compact")
-            Button { send("/clear") } label: { Label("Make the model forget it", systemImage: "eraser") }.disabled(!some)
+            Button { send("/clear") } label: { Label("Clear: start a new chat", systemImage: "eraser") }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-clear")
             Button(role: .destructive) { deleting = true } label: { Label("Delete", systemImage: "trash") }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-delete")
@@ -693,7 +695,9 @@ struct PlayChat: View {
     @ViewBuilder private func under(_ t: PlayValue, _ id: Int, _ last: Bool) -> some View {
         let secs = Int(t["secs"].number ?? 0), open = openHow.contains(id)
         FlowLayout(spacing: 10) {
-            ForEach([t["cards"]["count"].string, t["cards"]["span"].string].filter { !$0.isEmpty }, id: \.self) { words in
+            // one button, "2 free times · Wed 23 Dec": two that opened the same list read as two things
+            let listed = [t["cards"]["count"].string, t["cards"]["span"].string].filter { !$0.isEmpty }.joined(separator: " · ")
+            ForEach(listed.isEmpty ? [] : [listed], id: \.self) { words in
                 Button { withAnimation { flip(&openDays, id) } } label: {
                     HStack(spacing: 2) {
                         Text(verbatim: words)
@@ -736,8 +740,9 @@ struct PlayChat: View {
                 .accessibilityIdentifier("pg-chat-lookup-count")
             }
             Menu { answerActions(t, id, last) } label: {
-                Image(systemName: "ellipsis").font(.footnote).foregroundColor(.secondary)
-                    .frame(width: 32, height: 24).contentShape(Rectangle())
+                // the size and colour of the words beside it, on their line ("look out of place", 2026-12-22)
+                Image(systemName: "ellipsis").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+                    .padding(.vertical, 4).padding(.horizontal, 6).contentShape(Rectangle())
             }
             .accessibilityLabel("This answer: copy, again, branch")
             .accessibilityIdentifier("pg-chat-answer-more")

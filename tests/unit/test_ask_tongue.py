@@ -43,7 +43,7 @@ def test_names_days_and_times_are_taken_out_and_come_back_as_they_were():
 
 
 @pytest.mark.parametrize("said, wrong", [
-    ("\u05d9\u05e9 [#2] [#1] [#3], \u05d5\u05d0\u05d6 [#4].", "not in its place"),       # two swapped
+    ("\u05d9\u05e9 [#4] [#2] [#3], \u05d5\u05d0\u05d6 [#1].", "not in its place"),       # two names swapped
     ("\u05d9\u05e9 [#1] [#2], \u05d5\u05d0\u05d6 [#4].", "not in its place"),             # one lost
     ("\u05d9\u05e9 [#1] [#2] [#3] 5, \u05d5\u05d0\u05d6 [#4].", "number changed"),          # a number made up
     ("\u05d9\u05e9 [#1] [#2] [#3], then [#4].", "another language"),                   # a word left in English
@@ -139,13 +139,13 @@ def test_a_german_question_gets_german_around_the_name_as_stored(st, db):  # noq
                                   translate=german)
 
     def both(cfg, payload):                                # the German translator is asked in its own words
-        if payload["messages"][0]["content"].startswith("Translate to everyday the same language"):
+        if payload["messages"][0]["content"].startswith("Translate to everyday German"):
             sent.append(payload)
             return {"content": german(payload["messages"][-1]["content"])}
         return call(cfg, payload)
     _cid, a = _ask_at(st, db, "Was habe ich morgen?", both)
     asked = sent[-1]["messages"]
-    assert 'this question: "Was habe ich morgen?"' in asked[0]["content"] and "Dentist" not in asked[-1]["content"]
+    assert 'everyday German' in asked[0]["content"] and "Dentist" not in asked[-1]["content"]
     assert "\u2068Dentist\u2069" in a["text"] and not a["text"].startswith("\u200f")   # left to right, the name kept
     assert a["english"] == "You have Dentist from 09:00 to 09:30."
 
@@ -154,3 +154,28 @@ def test_a_cyrillic_translation_with_latin_words_left_in_is_refused():
     marked, kept = tongue.lock("You have Dentist at 09:00.", ["Dentist"], days=False)
     assert tongue.unlock("\u0423 \u0432\u0430\u0441 [#1] \u0432 [#2].", marked, kept, "cyrillic")[0]
     assert tongue.unlock("\u0423 \u0432\u0430\u0441 [#1] at [#2].", marked, kept, "cyrillic")[1] == "a word was left in another language"
+
+
+def test_things_of_different_kinds_may_change_places_as_the_language_orders_them():
+    """T27 bench, 2026-12-22: "a [2]-hour [Yoga] event" is "an event [Yoga] of [2]
+    hours" in Hebrew; the English order was required, and right translations
+    were thrown away. Two names, or two times, still may not swap."""
+    marked, kept = tongue.lock("You have a 2-hour Yoga event, then Dentist.", ["Yoga", "Dentist"])
+    assert marked == "You have a [#1]-hour [#2] event, then [#3]."
+    he, wrong = tongue.unlock("\u05d9\u05e9 \u05dc\u05da \u05d0\u05d9\u05e8\u05d5\u05e2 [#2] \u05e9\u05dc [#1] \u05e9\u05e2\u05d5\u05ea, \u05d5\u05d0\u05d6 [#3].", marked, kept)
+    assert not wrong and he.index("Yoga") < he.index("2") < he.index("Dentist")
+    _he, wrong = tongue.unlock("\u05d9\u05e9 \u05dc\u05da \u05d0\u05d9\u05e8\u05d5\u05e2 [#3] \u05e9\u05dc [#1] \u05e9\u05e2\u05d5\u05ea, \u05d5\u05d0\u05d6 [#2].", marked, kept)
+    assert "not in its place" in wrong
+
+
+@pytest.mark.parametrize("asked, named", [
+    ("Was habe ich am Dienstag?", "German"), ("¿Qué tengo el martes?", "Spanish"),
+    ("Qu'est-ce que j'ai mardi ?", "French"), ("Что у меня во вторник?", "Russian"),
+    ("ماذا لدي يوم الثلاثاء؟", "Arabic"), ("Cosa ho domani?", "Italian"), ("O que tenho hoje?", "Portuguese"),
+])
+def test_the_language_is_named_not_shown_the_question(asked, named):
+    """Given the question to say which language, the translator translated the
+    question in place of the answer ("What do I have on Tuesday?", T27 bench)."""
+    assert tongue.language_of(asked) == named
+    from assistant.features.ask import chat
+    assert chat.target({"tongue": "same"}, asked)[0] in (named, "Hebrew")

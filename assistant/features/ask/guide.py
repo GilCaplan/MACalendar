@@ -73,7 +73,7 @@ def parts(tabs: dict) -> list[dict]:
                  "shape and colour of questions, answers and steps."},
         {"icon": "memory", "symbol": "tray.full", "title": "Long conversations",
          "text": "The model can only hold so much at once. When a conversation fills up, what you told it is kept as a list "
-                 "of facts, the ones that come up most first, and the rest becomes a short summary. You still see every message. /compact does it now, /clear makes the model start fresh. The menu says how full it is.",
+                 "of facts, the ones that come up most first, and the rest becomes a short summary. You still see every message. /compact does it now, /clear starts a new, empty chat. The menu says how full it is.",
          "pills": ["/compact", "/clear"]},
         {"icon": "hourglass", "symbol": "hourglass", "title": "When it waits",
          "text": "One graphics card answers everything. When it is busy your question waits its turn, says why, and goes on by itself. "

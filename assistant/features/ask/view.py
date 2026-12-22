@@ -204,10 +204,10 @@ def _command(st: Store, db, cid: str, text: str, runs: bool, call=None, backgrou
         _chat.shorten(st, db, cid, _config(), call=call, background=background)
         return {"chat": cid}
     if name == "clear":
-        st.add_turn(cid, "user", text, aside=_commands.SHOWN)
-        st.add_turn(cid, "assistant", _commands.CLEARED, aside=_commands.SHOWN)
-        st.forget(cid)
-        return {"chat": cid}
+        # the chat clears: a new, empty one, and this one stays in the list. It used to answer
+        # "Done. I no longer read anything above this line..." over a screen that still showed it all
+        # (Gil, 2026-12-22: "/clear should clear chat not say what it does")
+        return {"chat": st.new_chat() if st.turns(cid) else cid}
     no = "" if name == "help" else _commands.refused(name, rest)
     if name == "help" or no:
         st.add_turn(cid, "user", text, aside=_commands.SHOWN)

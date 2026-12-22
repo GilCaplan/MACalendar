@@ -79,9 +79,9 @@ def test_events_free_time_and_todos_read_the_calendar(db):
     assert tools.run(db, "events", {"from": "2031-03-03", "to": "2031-03-04", "query": "pott"}, ALL, TODAY)["count"] == 1
     gaps = tools.run(db, "free_time", {"from": "2031-03-03", "to": "2031-03-03"}, ALL, TODAY)["rows"]
     assert gaps == [{"date": "2031-03-03", "day": "Monday", "from": "08:00", "to": "10:00", "minutes": 120,
-                     "open_start": True, "said": "until 10:00"},
+                     "open_start": True, "said": "before 10:00"},
                     {"date": "2031-03-03", "day": "Monday", "from": "11:00", "to": "22:00", "minutes": 660,
-                     "open_end": True, "said": "from 11:00 on"}]
+                     "open_end": True, "said": "after 11:00"}]
     assert tools.run(db, "todos", {"query": "ferns"}, ALL, TODAY)["rows"][0]["title"] == "Water the ferns"
 
 
@@ -119,7 +119,7 @@ def test_every_question_carries_the_days_and_the_open_todos(st, db):
     tid = st.add_turn(cid, "assistant", "", status="thinking")
     chat.answer(st, db, cid, tid, Cfg, chat.settings(st), now=NOW, call=call, have=[])
     system = sent[0]["messages"][0]["content"]
-    assert "Monday 2031-03-03 (today): 10:00-11:00 Pottery (1 h booked). Free: until 10:00, from 11:00 on." in system
+    assert "Monday 2031-03-03 (today): 10:00-11:00 Pottery (1 h booked). Free: before 10:00, after 11:00." in system
     assert "Tuesday 2031-03-04 (tomorrow): 09:00-09:30 Dentist" in system
     assert "Water the ferns (in the list called today)" in system
     assert "cannot see them: timer" in system
@@ -479,7 +479,7 @@ def test_an_hour_outside_the_day_is_said_to_be_free_and_an_all_day_entry_takes_n
     try:
         text = tools.glance(db, ALL, TODAY)
         line = next(x for x in text.splitlines() if "2031-03-04" in x)
-        assert "all day Dana away" in line and "Free: until 09:00, 09:30-22:00." in line
+        assert "all day Dana away" in line and "Free: before 09:00, 09:30-22:00." in line
         assert "Before 08:00" not in line and "After 22:00: 22:30-23:30 Night bus" in line
         got = tools.run(db, "free_time", {"from": "2031-03-04", "to": "2031-03-04"}, ALL, TODAY)
         assert "Before 08:00: free" in got["other_times"]["2031-03-04"]
@@ -496,11 +496,11 @@ def test_free_time_up_to_the_days_hours_is_open_not_cut_there(db):
     work = db.create_event_from_dict({"title": "Work", "date": "2031-03-06", "start_time": "09:30", "end_time": "18:00"})
     try:
         rows = tools.run(db, "free_time", {"from": "2031-03-06", "to": "2031-03-06"}, ALL, TODAY)["rows"]
-        assert [r["said"] for r in rows] == ["until 09:30", "from 18:00 on"]
+        assert [r["said"] for r in rows] == ["before 09:30", "after 18:00"]
         assert [(r["at"], r["title"], r["to"]) for r in cards._free(rows)[0]["rows"]] == \
-            [("", "Free until 09:30", ""), ("18:00", "Free from then on", "")]
+            [("", "Free before 09:30", ""), ("18:00", "Free for the rest of the day", "")]
         line = next(x for x in tools.glance(db, ALL, TODAY).splitlines() if "2031-03-06" in x)
-        assert "Free: until 09:30, from 18:00 on." in line and "in all" not in line and "08:00" not in line
+        assert "Free: before 09:30, after 18:00." in line and "in all" not in line and "08:00" not in line
         # hours asked for are a real edge: "free between 10 and 12" stays cut there
         asked = tools.run(db, "free_time", {"from": "2031-03-06", "to": "2031-03-06", "day_start": "18:00",
                                             "day_end": "20:00"}, ALL, TODAY)["rows"]
@@ -1172,18 +1172,20 @@ def test_a_conversation_longer_than_one_call_can_read_is_folded_in_parts(st, mon
     assert st.chat(cid)["summary"] == f"NOTES {len(sent) - 1}"
 
 
-def test_clear_forgets_and_a_branch_from_above_remembers(st, db):
+def test_clear_opens_a_new_empty_chat_and_keeps_the_old_one(st, db):
+    """2026-12-22: "/clear should clear chat not say what it does"."""
     cid = _talk(st, 6)
     st.set_summary(cid, "OLD NOTES", st.turns(cid)[1]["id"])
     call, sent = _model({"content": "hello"})
     got = view.act(db, None, None, {"do": "send", "chat": cid, "text": "/clear"}, st=st, call=call, background=False, have=[])
-    assert not sent and got["summary"] == "" and got["turns"][-1]["text"].startswith("Done.") and len(got["turns"]) == 8
-    assert chat._history(st, cid) == []
-    _ask(st, db, "hello there", call, cid)
+    assert not sent and got["chat"] != cid and got["turns"] == [] and got["summary"] == ""
+    assert len(st.turns(cid)) == 6 and st.chat(cid)["summary"] == "OLD NOTES"      # the old chat is kept whole
+    _ask(st, db, "hello there", call, got["chat"])
     told = " ".join(m["content"] for m in sent[0]["messages"])
     assert "hello there" in told and "turn 5" not in told and "OLD NOTES" not in told
-    back = view.act(db, None, None, {"do": "fork", "chat": cid, "id": st.turns(cid)[5]["id"]}, st=st, have=[])
-    assert "turn 0" in " ".join(m["content"] for m in chat._history(st, back["chat"]))
+    again = view.act(db, None, None, {"do": "send", "chat": got["chat"], "text": "/clear"}, st=st, call=call, background=False, have=[])
+    empty = view.act(db, None, None, {"do": "send", "chat": again["chat"], "text": "/clear"}, st=st, call=call, background=False, have=[])
+    assert empty["chat"] == again["chat"]                  # an empty chat is clear already: no pile of new ones
 
 
 def test_notes_being_written_when_it_is_cleared_do_not_come_back(st):

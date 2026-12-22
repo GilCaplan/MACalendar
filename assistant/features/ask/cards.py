@@ -118,7 +118,7 @@ def _free(rows: list[dict]) -> list[dict]:
     for r in rows:
         out.setdefault(r["date"], {"title": day_name(r["date"]), "tags": [], "rows": []})["rows"].append(
             {"at": "" if r.get("open_start") else r["from"], "to": "" if r.get("open_start") or r.get("open_end") else r["to"],
-             "title": {"until": f"Free until {r['to']}", "on": "Free from then on", "all": "Free all day"}.get(
+             "title": {"until": f"Free before {r['to']}", "on": "Free for the rest of the day", "all": "Free all day"}.get(
                  "all" if r.get("open_start") and r.get("open_end") else "until" if r.get("open_start")
                  else "on" if r.get("open_end") else "", "Free")})
     return [out[d] for d in sorted(out)]

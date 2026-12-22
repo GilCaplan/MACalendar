@@ -253,8 +253,10 @@ def _gaps(db, args: dict, today) -> dict:
 def said(g: dict) -> str:
     """A free time in words, open where nothing is booked beyond the day's hours."""
     a, b = g.get("open_start"), g.get("open_end")
-    return ("free all day" if a and b else f"until {g['to']}" if a
-            else f"from {g['from']} on" if b else f"{g['from']}-{g['to']}")
+    # "before" and "after": "free until 09:30 and from 18:00 on Wednesday" read as 18:00 on
+    # Wednesday (Gil, 2026-12-22: "answer is awkward")
+    return ("free all day" if a and b else f"before {g['to']}" if a
+            else f"after {g['from']}" if b else f"{g['from']}-{g['to']}")
 
 
 def todos(db, args: dict, today) -> dict:

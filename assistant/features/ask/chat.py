@@ -28,7 +28,7 @@ recommend:
   model after; the turns stay readable on screen;
 - the notes go to the model marked as context, not instructions;
 - they are written right after an answer, while it is being read, or when the
-  person asks (`/compact`); `/clear` makes the model forget, not the screen;
+  person asks (`/compact`); `/clear` opens a new, empty chat (the old one is kept);
 - room is counted per script (`tokens`): Hebrew takes four times what English does.
 So a long conversation costs about the same as a short one, and the card is
 not asked for more context than it was given.
@@ -831,8 +831,13 @@ def target(s: dict, asked: str) -> tuple[str, str] | None:
         return "Hebrew", "hebrew"
     if _tongue.is_english(asked):
         return None
-    # asked in German it wrote Zahnarzt for their Dentist, told not to or not (2026-12-22)
-    return f'the same language as this question: "{" ".join(asked.split())[:200]}"', _tongue.script_of(asked)
+    # asked in German it wrote Zahnarzt for their Dentist, told not to or not (2026-12-22); and given
+    # the question to say the language, it translated the question (T27 bench): named, when it can be
+    named = _tongue.language_of(asked)
+    if named:
+        return named, _tongue.script_of(asked)
+    return f'the language this sentence is written in (it is only an example, never translate it): "{" ".join(asked.split())[:200]}"', \
+        _tongue.script_of(asked)
 
 
 def wants_hebrew(s: dict, asked: str) -> bool:
