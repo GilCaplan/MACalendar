@@ -217,3 +217,36 @@ def test_the_phone_lists_the_languages_in_the_hubs_order():
     from assistant.features.ask import view
     got = view._options({"tabs": {}}, [])
     assert got["tongue_order"][:3] == ["same", "english", "hebrew"] and set(got["tongue_order"]) == set(got["tongues"])
+
+
+def test_old_chats_go_to_recently_deleted_unless_pinned_or_filed(tmp_path, monkeypatch):
+    """Gil, 2026-12-22: "every week we clean up all the chats ... configurable for
+    the user in the settings of the tab". Keep chats: a chat quiet that long goes
+    to Recently deleted (30 days to bring it back); pinned or filed chats stay."""
+    import datetime as dt
+
+    from assistant.features.ask import chat, view
+    from assistant.features.ask.store import Store
+    keep_st = Store(str(tmp_path / "ask.db"))
+    old = (dt.datetime.now() - dt.timedelta(days=9)).isoformat(timespec="seconds")
+    ids = {name: keep_st.new_chat(name) for name in ("quiet", "pinned", "filed", "fresh", "busy")}
+    with keep_st._conn() as c:
+        for name in ("quiet", "pinned", "filed", "busy"):
+            c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (old, ids[name]))
+    keep_st.pin(ids["pinned"], True)
+    keep_st.move([ids["filed"]], keep_st.new_folder("Kept"))
+    keep_st.add_turn(ids["busy"], "assistant", "", status="thinking")
+    with keep_st._conn() as c:
+        c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (old, ids["busy"]))
+    assert chat.settings(keep_st)["keep"] == "week"
+    keep_st.set_settings({"keep": "forever"})
+    view.panel(keep_st)
+    assert keep_st.counts()["deleted"] == 0
+    keep_st.set_settings({"keep": "week"})
+    view.panel(keep_st)
+    gone = {r["id"] for r in keep_st.listing(deleted=True, limit=50)[0]}
+    assert gone == {ids["quiet"]}
+    assert keep_st.restore([ids["quiet"]]) == 1
+    import pytest
+    with pytest.raises(ValueError):
+        chat.checked_settings({"keep": "daily"})

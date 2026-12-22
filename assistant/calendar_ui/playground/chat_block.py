@@ -1589,7 +1589,8 @@ class Chat(BlockView):
         form.setContentsMargins(18, 14, 18, 14)
         form.setVerticalSpacing(9)
         s, opts = self.data.get("settings") or {}, self.data.get("options") or {}
-        for key, label in (("length", "Answer length"), ("persona", "Tone"), ("tongue", "Answers in"), ("model", "Model")):
+        for key, label in (("length", "Answer length"), ("persona", "Tone"), ("tongue", "Answers in"), ("model", "Model"),
+                           ("keep", "Keep chats")):
             box = QComboBox()
             box.setObjectName(f"pg_chat_{key}")
             named = opts.get(key + "s") or []          # a list, or {value: words} (tongues)
@@ -1598,6 +1599,9 @@ class Chat(BlockView):
                             (opts.get("said") or {}).get(v) or (str(v) if key == "model" else str(v).capitalize()), v)
             box.setCurrentIndex(max(0, box.findData(s.get(key))))
             box.activated.connect(lambda i, k=key, b=box: self.query({"do": "settings", k: b.itemData(i)}))
+            if key == "keep":
+                box.setToolTip("A chat with nothing said in it for this long goes to Recently deleted, and is gone "
+                               "30 days later. Pinned chats and chats in a folder are always kept.")
             form.addRow(label, box)
         traits = QLineEdit(str(s.get("traits") or ""))
         traits.setObjectName("pg_chat_traits")

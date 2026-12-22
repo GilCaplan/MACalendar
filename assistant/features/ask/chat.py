@@ -91,7 +91,13 @@ TONGUES = {"same": "Same as my question", "english": "English", "hebrew": "Hebre
            "spanish": "Spanish", "german": "German", "french": "French", "russian": "Russian", "arabic": "Arabic"}
 #: the alphabet each one is written in, for the check that nothing was left in another
 _SCRIPT_OF = {"spanish": "latin", "german": "latin", "french": "latin", "russian": "cyrillic", "arabic": "arabic"}
-DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "", "tongue": "same",
+#: Settings ▸ "Keep chats": a chat left this long since its last message goes to
+#: Recently deleted (and from there for good after `store.KEEP_DELETED_DAYS`).
+#: Pinned chats and chats put in a folder are kept on purpose and never go
+#: (Gil, 2026-12-22: "every week we clean up all the chats ... configurable").
+KEEPS = {"week": ("1 week", 7), "month": ("1 month", 30), "3months": ("3 months", 91),
+         "year": ("1 year", 365), "forever": ("Until I delete them", 0)}
+DEFAULTS = {"model": "auto", "length": "normal", "persona": "plain", "traits": "", "tongue": "same", "keep": "week",
             "tabs": dict(_tools.DEFAULT_TABS), "looks": _looks.DEFAULTS,
             "files_on": True, "files_at": ""}     # chats kept as files on the hub too (files.py, T35)
 TRAITS_MAX = 300
@@ -123,6 +129,8 @@ def settings(store) -> dict:
         s["persona"] = DEFAULTS["persona"]
     if s["tongue"] not in TONGUES:
         s["tongue"] = DEFAULTS["tongue"]
+    if s["keep"] not in KEEPS:
+        s["keep"] = DEFAULTS["keep"]
     if not isinstance(s.get("files_on"), bool):
         s["files_on"] = DEFAULTS["files_on"]
     if not isinstance(s.get("files_at"), str):
@@ -147,6 +155,10 @@ def checked_settings(values: dict) -> dict:
         if values["tongue"] not in TONGUES:
             raise ValueError("tongue is one of: " + ", ".join(TONGUES))
         out["tongue"] = values["tongue"]
+    if "keep" in values:
+        if values["keep"] not in KEEPS:
+            raise ValueError("keep is one of: " + ", ".join(KEEPS))
+        out["keep"] = values["keep"]
     if "files_on" in values:
         if not isinstance(values["files_on"], bool):
             raise ValueError("files_on is true or false")

@@ -375,3 +375,13 @@ def test_the_list_of_written_files_says_what_it_is(st, place):
     files.sync(st, chat.settings(st))
     man = json.load(open(os.path.join(place, files.MANIFEST)))
     assert "only the files listed" in man["about"] and len(man["chats"]) == 1
+
+
+def test_keep_chats_is_set_from_the_screens_and_offered_to_them(st):
+    """The setting is chosen on the PC and the phone through `do: settings`; a
+    key missing from that route's list was ignored without a word."""
+    got = _act(st, do="settings", keep="month")
+    assert got["settings"]["keep"] == "month"
+    assert got["options"]["keeps"]["forever"] and got["options"]["keep_order"][0] == "week"
+    with pytest.raises(ValueError):
+        _act(st, do="settings", keep="daily")

@@ -221,6 +221,19 @@ class Store:
             self.delete_chat(i)
         return len(gone)
 
+    def expire(self, days: int) -> int:
+        """Into Recently deleted: every chat with nothing said in it for `days`,
+        except a pinned one, one put in a folder, and one still being answered.
+        0 days keeps everything."""
+        if days <= 0:
+            return 0
+        since = (_dt.datetime.now() - _dt.timedelta(days=days)).isoformat(timespec="seconds")
+        with _lock, self._conn() as c:
+            return c.execute(
+                "UPDATE chats SET deleted_at = ? WHERE deleted_at = '' AND pinned = 0 AND folder = '' AND updated_at < ? "
+                "AND id NOT IN (SELECT chat_id FROM turns WHERE status IN ('thinking', 'waiting'))",
+                (_now(), since)).rowcount
+
     def pin(self, cid: str, on: bool) -> None:
         with _lock, self._conn() as c:
             c.execute("UPDATE chats SET pinned = ? WHERE id = ? AND deleted_at = ''", (1 if on else 0, cid))

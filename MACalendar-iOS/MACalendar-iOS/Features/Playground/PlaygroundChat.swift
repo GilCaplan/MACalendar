@@ -1149,6 +1149,23 @@ struct PlayChat: View {
                 } footer: {
                     Text("Tone is the manner it answers in; your words add to it (e.g. dry humour, short, uses emoji).")
                 }
+                // "Keep chats": {value: words} from the hub; an older hub sends none and none is shown
+                let keeps = opts["keeps"].object
+                if !keeps.isEmpty {
+                    Section {
+                        Picker("Keep chats", selection: Binding(get: { s["keep"].string.isEmpty ? "week" : s["keep"].string },
+                                                                set: { v in Task { await query(["do": "settings", "keep": v]) } })) {
+                            ForEach(opts["keep_order"].array.map { $0.string }.filter { keeps[$0] != nil }, id: \.self) { v in
+                                Text(verbatim: keeps[v]?.string ?? v).tag(v)
+                            }
+                        }
+                        .accessibilityIdentifier("pg-chat-keep")
+                    } header: {
+                        Text("Keeping chats")
+                    } footer: {
+                        Text("A chat with nothing said in it for this long goes to Recently deleted, and is gone 30 days later. Pinned chats and chats in a folder are always kept.")
+                    }
+                }
                 Section("How it looks") {
                     let looks = opts["looks"]
                     ForEach(looks["parts"].array.indices, id: \.self) { i in
