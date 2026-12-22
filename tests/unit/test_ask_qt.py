@@ -506,7 +506,7 @@ def test_a_choice_and_a_switch_and_a_refusal_keeps_the_form(made):
     which = w.lookup.findChild(QComboBox, "pg_chat_lookup_which")
     which.setCurrentIndex(which.findData("todos"))
     due = w.lookup.findChild(QComboBox, "pg_chat_lookup_due")
-    assert [due.itemText(i) for i in range(due.count())] == ["Any", "Overdue", "Today", "Week"]
+    assert [due.itemText(i) for i in range(due.count())] == ["Any", "Overdue", "Today", "Week", "Soon"]
     due.setCurrentIndex(2)
     box = w.lookup.findChild(QCheckBox, "pg_chat_lookup_include_done")
     QTest.mouseClick(box, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(8, box.height() // 2))

@@ -677,7 +677,7 @@ def test_overlaps_overdue_and_a_named_time_are_worked_out_for_the_model(db):
     try:
         seen = tools.glance(db, ALL, TODAY)
         assert f"Friday {day}: Board meeting 14:00-15:30 and Call with Ravid 15:00-15:30" in seen
-        assert "Overdue, due before today: Send the invoice\n" in seen + "\n" and "Water the ferns" not in seen.split("Overdue")[1]
+        assert "Overdue, due before today: Send the invoice\n" in seen + "\n" and "Water the ferns" not in seen.split("Overdue")[1].split("\n")[0]
         busy = tools.glance(db, ALL, TODAY, None, "Am I free on Friday at 2pm?")
         assert "at 14:00 on Friday " + day + " you are in Board meeting 14:00-15:30, so you are NOT free then" in busy
         assert "at 12:00 on Friday " + day + " nothing is booked" in tools.glance(db, ALL, TODAY, None, "free on friday at 12:00?")
@@ -1065,7 +1065,7 @@ def test_every_tab_gives_the_model_each_field_with_a_value_and_none_empty(db):
         rows = {r["title"]: r for r in tools.run(db, "todos", {}, ALL, TODAY)["rows"]}
         assert rows["Pack"]["notes"] == "sport clothes" and rows["Pack"]["quantity"] == 2
         assert rows["Pack"]["files"] == ["list.pdf"] and rows["Pack"]["event"] == "Trip 2031-03-05 18:00"
-        assert set(rows["Call"]) <= {"id", "title", "list"}                    # nothing it is empty in
+        assert set(rows["Call"]) <= {"id", "title", "list", "when"} and rows["Call"]["when"] == "no due date"
         assert "Pack (in the list called general; 2 of them; for the event Trip 2031-03-05 18:00; files: list.pdf; notes: sport clothes)" \
             in tools.glance(db, ALL, TODAY)
         t = next(r for r in tools.run(db, "timer_totals", {"from": "2031-03-03", "to": "2031-03-03"}, ALL, TODAY)["rows"]
@@ -1377,7 +1377,7 @@ def test_every_look_up_has_a_form_built_from_its_own_fields():
     kinds = {x["name"]: x["kind"] for x in got["free_time"]["fields"]}
     assert kinds == {"from": "date", "to": "date", "min_minutes": "number", "day_start": "time", "day_end": "time"}
     due = next(x for x in got["todos"]["fields"] if x["name"] == "due")
-    assert due["kind"] == "choice" and due["options"] == ["overdue", "today", "week"]
+    assert due["kind"] == "choice" and due["options"] == ["overdue", "today", "week", "soon"]
     assert got["workouts"]["on"] is False and all(x["label"] and x["hint"] for f in got.values() for x in f["fields"])
 
 
@@ -1430,3 +1430,65 @@ def test_a_look_up_of_a_tab_that_is_off_and_typed_ones(st, db):
     got = view.act(db, None, None, {"do": "send", "chat": got["chat"], "text": "/mcp find dentist"}, st=st, have=[])
     assert got["turns"][-1]["text"] == "Find (words dentist): 0 found." or got["turns"][-1]["text"].startswith("Find")
     assert "lookups" in got["options"] and "mcp" in {c["name"] for c in got["options"]["commands"]}
+
+
+# ---------------------------------------------------------------- accuracy, from Gil's own chats (2026-12-22)
+def test_a_free_time_over_something_booked_is_caught_and_the_worked_out_ones_given(db):
+    """Asked when they were free this week, a model said "Monday from 09:40-13:40"
+    over Work 09:30-18:00; both times were in the data, so the times check passed."""
+    week = "when am I free this week?"
+    bad, fix = tools.free_wrong(db, ALL, "You are free on Monday from 09:40-11:40, and all of Friday.", week, TODAY)
+    assert bad == ["09:40-11:40"] and "Pottery 10:00-11:00" in fix and "Monday 2031-03-03" in fix
+    # right ones pass: before and after it, a range of hours that is no clock, and a time something IS on
+    for ok in ("On Monday you are free from 08:00 to 10:00 and from 11:00 to 22:00.",
+               "Monday: Pottery 10:00-11:00. You are free after that.", "Free for 3 to 4 hours on Tuesday.",
+               "Tomorrow you're free from 9:30 am to 10 pm."):
+        assert tools.free_wrong(db, ALL, ok, week, TODAY) == ([], ""), ok
+    # the day carried from the sentence before
+    assert tools.free_wrong(db, ALL, "Tuesday has the Dentist. You are free 08:30-09:15 that morning.", week, TODAY)[0] == ["08:30-09:15"]
+
+
+def test_the_model_answers_again_from_the_worked_out_free_times(st, db):
+    call, sent = _model({"content": "You are free today from 09:30 to 12:00."},
+                        {"content": "You are free today until 10:00 and from 11:00 on."})
+    _cid, a = _ask_at(st, db, "when am I free today?", call)
+    assert len(sent) == 2 and "worked out from the calendar" in sent[1]["messages"][-1]["content"]
+    assert a["text"].startswith("You are free today until 10:00")
+
+
+def test_due_soon_is_late_or_the_next_seven_days_and_undated_ones_are_said_so(db):
+    """Asked what was due soon, it looked at today only, found nothing, and called
+    three to-dos with no date "due soon" (Gil's chats, 2026-12-22)."""
+    late, week, far = (db.create_todo(t, "general") for t in ("Late one", "This week", "Far off"))
+    db.update_todo(late, due_date="2031-03-01")
+    db.update_todo(week, due_date="2031-03-07")
+    db.update_todo(far, due_date="2031-04-20")
+    try:
+        name, args = question.as_asked("todos", {"due": "today"}, tools.TOOLS["todos"][3], "what's due soon?", TODAY)
+        assert args["due"] == "soon"
+        got = [r["title"] for r in tools.run(db, "todos", args, ALL, TODAY)["rows"]]
+        assert got == ["Late one", "This week"]
+        ferns = next(r for r in tools.run(db, "todos", {}, ALL, TODAY)["rows"] if r["title"] == "Water the ferns")
+        assert ferns["when"] == "no due date"
+        assert "Due in the next 7 days, today included: This week (due in 4 days)" in tools.glance(db, ALL, TODAY)
+    finally:
+        for x in (late, week, far):
+            db.delete_todo(x)
+
+
+def test_a_name_is_found_in_the_other_alphabet_but_not_every_word_that_sounds_alike(db):
+    """Asked about "gil and ido and tal and emuna and aviva", it found none of the
+    Hebrew titles naming them (Gil's chats, 2026-12-22). Spelt by its sounds, i and
+    o included, a name is found; a common English word ("set", "milk") never is."""
+    made = [db.create_event_from_dict({"title": t, "date": "2031-03-06", "start_time": "12:00", "end_time": "13:00"})
+            for t in ("\u05e7\u05e4\u05d4 \u05e2\u05dd \u05d0\u05d1\u05d9\u05d1\u05d4", "\u05d1\u05df \u05d1\u05de\u05d1\u05d7\u05df",
+                      "\u05e1\u05d8 \u05d7\u05dc\u05d1")]
+    try:
+        near = tools.named_in(db, "when do I see aviva?", TODAY)
+        assert len(near) == 1 and near[0].startswith("\u05e7\u05e4\u05d4 \u05e2\u05dd \u05d0\u05d1\u05d9\u05d1\u05d4")
+        assert "maybe the same name" in near[0]
+        assert tools.named_in(db, "set a reminder to buy milk for vinay", TODAY) == []
+        assert tools._latin_sounds("shira") in tools._title_sounds("\u05e9\u05d9\u05e8\u05d4")
+    finally:
+        for i in made:
+            db.delete_event(i)

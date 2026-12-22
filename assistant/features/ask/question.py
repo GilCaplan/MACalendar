@@ -209,6 +209,11 @@ def as_asked(name: str, args: dict, takes, question: str, today: _dt.date) -> tu
             args.setdefault("due", "overdue")
         if name == "find" and named:
             name, takes = "events", ("from", "to")
+    if name == "todos" and "due" in takes and _SOON.search(question) and args.get("due") in (None, "", "today", "week"):
+        args["due"] = "soon"                       # asked what was due soon, it looked at today only (2026-12-22)
     if named and "from" in takes:
         args.update({"from": named[0].isoformat(), "to": named[1].isoformat()})
     return name, args
+
+
+_SOON = re.compile(r"\b(?:soon|coming up|upcoming|next few days|deadlines?)\b", re.I)

@@ -341,14 +341,16 @@ def _todo_row(db, t: dict, today) -> dict:
         row["finished"] = str(t.get("completed_at") or "")[:10]
     elif row.get("due"):
         row["when"] = due_in(row["due"], today)
+    else:                                          # undated ones were listed as "due soon" (Gil's chats, 2026-12-22)
+        row["when"] = "no due date"
     return row
 
 
 def todos(db, args: dict, today) -> dict:
     query = _text(args.get("query"), "query").lower()
     done, only = _yes(args.get("include_done")), _text(args.get("due"), "due", 20).lower()
-    if only not in ("", "overdue", "today", "week"):
-        raise ToolError("due is overdue, today or week")
+    if only not in ("", "overdue", "today", "week", "soon"):
+        raise ToolError("due is overdue, today, week or soon")
     iso, week = today.isoformat(), (today + _dt.timedelta(days=7)).isoformat()
     rows = []
     for t in db.get_todos(list_name=_text(args.get("list"), "list", 40) or None, include_completed=done):
@@ -356,7 +358,9 @@ def todos(db, args: dict, today) -> dict:
             continue
         row = _todo_row(db, t, today)
         due = str(row.get("due") or "")[:10]
-        if only and (not due or due >= iso if only == "overdue" else due != iso if only == "today" else not iso <= due <= week):
+        # "soon" is late or within the week: asked what was due soon, it looked at today only (Gil's chats, 2026-12-22)
+        if only and (not due or (due >= iso if only == "overdue" else due != iso if only == "today"
+                                 else due > week if only == "soon" else not iso <= due <= week)):
             continue
         rows.append(row)
     if len(rows) > FEW:                            # many at once: a line of each note
@@ -366,7 +370,8 @@ def todos(db, args: dict, today) -> dict:
         # asked what to do first, a small model looked only at today and said "nothing"
         near = todos(db, {**args, "due": ""}, today)["rows"][:5]
         if near:
-            out.update(note="none like that; these are the open ones, soonest first", others=near)
+            out.update(note="none like that; these are the open ones, soonest first (one with no due date is not due soon)",
+                       others=near)
     return out
 
 
@@ -622,7 +627,105 @@ def named_in(db, question: str, today) -> list[str]:
             out.append(f"{r['title']}{fields(r)}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['when']}"
                        + (f", {got['coming']} still to come, the last on {got['last_one_booked']}"
                           if r["when"] == "next" and got.get("last_one_booked") else "") + ")")
+    seen_titles = {x.split(":")[0] for x in out}
+    for r in _across_scripts(db, question, today):
+        if r["title"] not in seen_titles and r["id"] not in seen:
+            seen.add(r["id"])
+            out.append(f"{r['title']}{fields(r)}: {r['day']} {r['date']}, {r['start']}-{r['end']} (maybe the same name, spelt in the other alphabet)")
     return out[:8]
+
+
+# ---------------------------------------------------------------- one name in two alphabets
+#: Latin letters as the sounds a name is written with in Hebrew: its i and o
+#: too (Gil, gIl: \u05d2\u05d9\u05dc), since without them "vinay" was \u05d1\u05df and "mary" \u05de\u05d0\u05d5\u05d7\u05e8
+_LATIN_PAIRS = (("sh", "S"), ("ch", "K"), ("kh", "K"), ("tz", "C"), ("ts", "C"), ("ph", "P"), ("ee", "Y"), ("oo", "W"), ("x", "KS"))
+_LATIN_ONE = dict(zip("bvwkcqpfsztdglmnrjiyou", "BBBKKKPPSZTDGLMNRGYYWW"))
+#: Hebrew letters the same way; \u05d5 is a v or an o/u ("alexa" was \u05d7\u05dc\u05e7 with \u05d7 unheard)
+_HEBREW_ONE = {"\u05d1": ("B",), "\u05d2": ("G",), "\u05d3": ("D",), "\u05d5": ("W", "B"), "\u05d6": ("Z",), "\u05d7": ("K",),
+               "\u05d8": ("T",), "\u05d9": ("Y",), "\u05db": ("K",), "\u05da": ("K",), "\u05dc": ("L",), "\u05de": ("M",),
+               "\u05dd": ("M",), "\u05e0": ("N",), "\u05df": ("N",), "\u05e1": ("S",), "\u05e4": ("P",), "\u05e3": ("P",),
+               "\u05e6": ("C",), "\u05e5": ("C",), "\u05e7": ("K",), "\u05e8": ("R",), "\u05e9": ("S",), "\u05ea": ("T",)}
+_PREFIXES = "\u05d5\u05d1\u05dc\u05de"      # and, in, to, from ("the" took \u05d4\u05d2\u05df, garden, for Jane)
+
+
+def _one_each(s: str) -> str:
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
+def _latin_sounds(word: str) -> str:
+    w = re.sub(r"(.)\1", r"\1", word.lower())                   # Anna, Ella: one n, one l
+    for a, b in _LATIN_PAIRS:
+        w = w.replace(a, b)
+    return _one_each("".join(_LATIN_ONE.get(c, c if c.isupper() else "") for c in w))
+
+
+def _hebrew_sounds(word: str) -> set[str]:
+    out = {""}
+    for c in word:
+        out = {o + x for o in out for x in _HEBREW_ONE.get(c, ("",))}
+        if len(out) > 32:
+            break
+    return {_one_each(o) for o in out}
+
+
+def _title_sounds(word: str) -> set[str]:
+    """A Hebrew word's readings, and without a one-letter "and/in/to" before a long one."""
+    return _hebrew_sounds(word) | (_hebrew_sounds(word[1:]) if word[0] in _PREFIXES and len(word) > 3 else set())
+
+
+_COMMON: set[str] | None = None
+
+
+def _common_words() -> set[str]:
+    """English words as the system word list writes them in small letters: "set"
+    and "milk", never a name like "Gil". Every second sentence of the dataset
+    sounded like a Hebrew title without it. Empty (no list on this machine):
+    no Latin word is read as a name at all."""
+    global _COMMON
+    if _COMMON is None:
+        from assistant.stt.vocab import _DICT_PATHS
+        _COMMON = set()
+        for path in _DICT_PATHS:
+            try:
+                with open(path, encoding="utf-8", errors="ignore") as f:
+                    _COMMON = {w.strip() for w in f if w.strip().islower()}
+                break
+            except OSError:
+                continue
+    return _COMMON
+
+
+def _across_scripts(db, question: str, today) -> list[dict]:
+    """Events whose title holds a name the question spells in the other
+    alphabet: asked about "gil and ido and tal and emuna and aviva", it found
+    none of the Hebrew titles that name them (Gil's chats, 2026-12-22). Only
+    names of two sounds or more, the whole word, so "tal" is not every T and L."""
+    common = _common_words()
+    latin = [(w, k) for w in re.findall(r"\b[a-z]{3,}\b", question.lower())
+             if common and w not in common and w not in _PLAIN and len(k := _latin_sounds(w)) >= 2]
+    hebrew = [(w, _hebrew_sounds(w)) for w in re.findall(r"[\u05d0-\u05ea]{2,}", question)]
+    if not latin and not hebrew:
+        return []
+    year = _dt.timedelta(days=365)
+    out = []
+    for r in _event_rows(db, today - year, today + year, "", whole=False):
+        title = r["title"]
+        if latin and re.search(r"[\u05d0-\u05ea]", title):
+            words = re.findall(r"[\u05d0-\u05ea]+", title)
+            sounds = set().union(*(_title_sounds(w) for w in words))
+            if any(k in sounds for _w, k in latin):
+                out.append(r)
+                continue
+        if hebrew and re.search(r"[A-Za-z]", title):
+            sounds = {_latin_sounds(w) for w in re.findall(r"[A-Za-z]{3,}", title)}
+            if any(len(k) >= 2 and k in sounds for _w, ks in hebrew for k in ks):
+                out.append(r)
+    # the next of each, then the last: a weekly one would fill the list
+    near = sorted(out, key=lambda r: (r["date"] < today.isoformat(), abs((_dt.date.fromisoformat(r["date"]) - today).days)))
+    kept: dict[str, dict] = {}
+    for r in near:
+        kept.setdefault(r["title"], r)
+    return list(kept.values())[:6]
 
 
 #: what every question carries: the coming days, and at most so many to-dos
@@ -634,6 +737,78 @@ _NEAR = ("today", "tomorrow", "the day after tomorrow")
 
 def _sums(added: list[dict]) -> str:
     return "; ".join(f"{a['title']} {a['total']}" + (f" ({a['times']} times)" if a["times"] > 1 else "") for a in added[:8])
+
+
+#: a sentence that says when someone is free, and a span of clock times in it
+_FREE_WORD = re.compile(r"\b(?:free|available|nothing (?:is )?(?:on|booked))\b", re.I)
+_CLOCK_AT = r"\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\.?)?"
+_RANGE = re.compile(rf"({_CLOCK_AT})\s*(?:-|\u2013|\u2014|to|until|till)\s*({_CLOCK_AT})", re.I)
+_WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _hhmm(said: str) -> str:
+    """"9:30", "4 pm", "16:00" as HH:MM; "" when it is no clock time ("3 to 4 hours")."""
+    m = re.fullmatch(r"(\d{1,2})(?::(\d\d))?\s*([ap])?\.?m?\.?", said.strip().lower())
+    if not m or not (m[2] or m[3]):
+        return ""
+    h = int(m[1]) % 12 + 12 * (m[3] == "p") if m[3] else int(m[1])
+    return f"{h:02d}:{m[2] or '00'}" if h <= 24 else ""
+
+
+def _over_booked(a: str, b: str, on: list, busy: dict, bad: list, hit: list) -> tuple[list, list]:
+    """A free a-b on these days is wrong when it overlaps something booked on every one of them."""
+    clash = [(d, x) for d in on for x in busy.get(d.isoformat(), []) if x[0] < b and a < x[1]]
+    if clash and {d for d, _x in clash} == set(on):
+        bad.append(f"{a}-{b}")
+        hit += [f"{d:%A} {x[2]} {x[0]}-{x[1]}" for d, x in clash[:2]]
+    return bad, hit
+
+
+def free_wrong(db, tabs: dict, text: str, question: str, today) -> tuple[list[str], str]:
+    """Free times an answer gives that overlap something booked that day, and
+    the free times worked out, to answer again from. Asked when they were free
+    this week, a model said "Monday from 09:40-13:40" over Work 09:30-18:00:
+    both times were in the data, so the check for times never given passed
+    (Gil's chats, 2026-12-22)."""
+    if not tabs.get("calendar", True) or not _FREE_WORD.search(text):
+        return [], ""
+    span = days_in(question, today) or (today, today + _dt.timedelta(days=GLANCE_DAYS - 1))
+    if (span[1] - span[0]).days > 31:
+        return [], ""
+    days = [span[0] + _dt.timedelta(days=i) for i in range((span[1] - span[0]).days + 1)]
+    busy: dict[str, list[tuple[str, str, str]]] = {}
+    for e in db.get_events_between(span[0], span[1]):
+        if not all_day(e):
+            busy.setdefault(e["date"], []).append((e["start_time"], e["end_time"] if e["end_time"] > e["start_time"] else "24:00", e["title"]))
+    for e in _nights(db, span[0], span[1]):
+        busy.setdefault(e["date"], []).append((e["start"], e["end"], e["title"]))
+    on = [days[0]] if len(days) == 1 else []
+    bad, hit = [], []
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", text):
+        low = sentence.lower()
+        # where each day is named in it, so a range belongs to the day said just before it
+        at = sorted((low.find(w), d) for d in days for w in (_WEEKDAY_NAMES[d.weekday()], f"{d.day} {d:%B}".lower(), d.isoformat())
+                    if w in low)
+        named = [d for _i, d in at]
+        if not named and (told := days_in(sentence, today)) and span[0] <= told[0] <= span[1]:
+            named = [d for d in days if told[0] <= d <= told[1]]
+        first = _FREE_WORD.search(sentence)
+        if first and (named or on):
+            for m in _RANGE.finditer(sentence, first.start()):
+                a, b = _hhmm(m[1]), _hhmm(m[2])
+                if not a or not b or b <= a:
+                    continue
+                before = [d for i, d in at if i < m.start()]
+                these = [before[-1]] if before else ([at[0][1]] if at else named or on)
+                bad, hit = _over_booked(a, b, these, busy, bad, hit)
+        on = named or on
+    if not bad:
+        return [], ""
+    gaps = _gaps(db, {"from": days[0].isoformat(), "to": days[-1].isoformat()}, today)["rows"]
+    worked = "; ".join(f"{g['day']} {g['date']}: {said(g)}" for g in gaps) or "no free time"
+    return list(dict.fromkeys(bad)), (
+        f"Your answer says they are free {', '.join(dict.fromkeys(bad))}, but then they have {'; '.join(dict.fromkeys(hit))}. "
+        f"The free times, worked out from the calendar: {worked}. Write the whole answer again using only these.")
 
 
 def _from_the_shift(gaps: list[dict], rows: list[dict]) -> list[dict]:
@@ -822,6 +997,10 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
         # a to-do "due tomorrow" was called overdue (T35 lab): say which are, in code
         late = [r["title"] for r in got["rows"] if str(r.get("when") or "").startswith("overdue")]
         lines.append("Overdue, due before today: " + ("; ".join(late) if late else "none"))
+        week_on = (today + _dt.timedelta(days=7)).isoformat()
+        soon = [f"{r['title']} ({r['when']})" for r in got["rows"] if today.isoformat() <= str(r.get("due") or "")[:10] <= week_on]
+        lines.append("Due in the next 7 days, today included: " + ("; ".join(soon) if soon else "none")
+                     + ". One with no due date is never due soon.")
     off = [t for t in TABS if t not in on]
     if off:
         seen.append("Not read, switched off in MAChatbot's settings: " + ", ".join(off))
@@ -868,7 +1047,8 @@ TOOLS = {
                    "day_end": _param("string", "HH:MM (default 22:00)")}),
     "todos": ("tasks", todos, "To-dos, open ones unless asked; optionally one list or matching words.",
               {"query": _param("string", "words in the title"), "list": _param("string", "a list's name"),
-               "due": _param("string", "only those: overdue, today or week", ["overdue", "today", "week"]),
+               "due": _param("string", "only those: overdue, today, week (the next 7 days) or soon (overdue or the next 7 days)",
+                             ["overdue", "today", "week", "soon"]),
                "include_done": _param("boolean", "also finished ones, with the day each was finished")}),
     "event_totals": ("calendar", event_totals, "Hours booked between two days, added up: by title, by day and in all. "
                      "Use this for how many, how much or how long; never add up yourself.",
