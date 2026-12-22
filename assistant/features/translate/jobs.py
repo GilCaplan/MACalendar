@@ -528,6 +528,19 @@ def hold(store: JobStore, jid: str, cfg) -> None:
     store.update(jid, notes=[n for n in now if n != PAUSED])
 
 
+def _as_pictured(style: Style, j: dict) -> Style:
+    """A picture keeps the look of the picture: the usual fonts (David, Times)
+    are a document's, and a phone's screenshot came back in them (Gil,
+    2026-12-22). Its letters are drawn in the plain face its own resemble."""
+    from assistant.features.translate import projects
+    from assistant.features.translate.formats.image import IMAGES
+    from assistant.features.translate.style import ORIGINAL_FONT
+    if projects.format_of(j) not in IMAGES:
+        return style
+    import dataclasses
+    return dataclasses.replace(style, fonts={code: ORIGINAL_FONT for code in style.fonts}, defaults=False)
+
+
 def run_job(store: JobStore, jid: str, translator, cfg) -> None:
     from assistant.features.translate.chain import TranslateError, translate_document
     j = store.get(jid)
@@ -570,7 +583,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
         res = translate_document(
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
             batch=cfg.translate.batch, overrides=store.overrides(jid), places=store.places(jid),
-            style=Style.load(json.dumps(j["style"])),
+            style=_as_pictured(Style.load(json.dumps(j["style"])), j),
             among=languages.active(cfg, store.usual().get("languages")), fmt=fmt, progress=progress,
             reading=reading, meant=j["meant"], steps=steps,
             pages=lambda b, ext: page_count(convert(b, ext, "pdf", soffice)) if shutil.which(soffice) else 0)

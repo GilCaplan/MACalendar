@@ -1271,6 +1271,7 @@ class PdfDoc:
         self.rules: dict[int, list[tuple]] = {}        # ruled lines, cells and bars, per page
         self.unders: dict[int, list[tuple]] = {}       # underlines: part of the text, not the page
         self.solid: dict[int, list[tuple]] = {}        # logos, stamps, signatures: nothing is set over them
+        self.marks: dict[int, list[tuple]] = {}        # a scan's small marks too: a widened line stops at them
         with PDFIUM_LOCK:
             doc = _opened(self.data)
             self.page_count = len(doc)
@@ -1306,6 +1307,9 @@ class PdfDoc:
                 self.boxes[i] = [ln.box for ln in [*lines, *marks.values()]]
                 self.solid[i] = [b for b in (scans.pictures(self.scans[i]) if i in self.scans else read_pictures(page))
                                  if not any(_over(b, o) > 0.5 for o in self.boxes[i])]
+                if i in self.scans:
+                    self.marks[i] = [b for b in scans.marks(self.scans[i])
+                                     if not any(_over(b, o) > 0.5 for o in self.boxes[i])]
                 for bk in group_blocks(lines, i, marks, self.rules[i]):
                     self._placed(bk)
                     seg = block_segment(bk)
@@ -1377,7 +1381,10 @@ class PdfDoc:
                 if abs((x0 + x1) - (r[0] + r[2])) < 0.8 * size:
                     bk.align = "C"
                 return
-        alone = not any(b[1] < y1 - 1 and b[3] > y0 + 1 and b != bk.lines[0].box for b in boxes)
+        # an icon beside it counts as company too: a screenshot's row, next to its
+        # logo, sat mid-page by chance and was centred as a title (2026-12-22)
+        beside = boxes + self.solid.get(bk.page, []) + self.marks.get(bk.page, [])
+        alone = not any(b[1] < y1 - 1 and b[3] > y0 + 1 and b != bk.lines[0].box for b in beside)
         # in the middle of the text, or of the page itself: a letter's text sits
         # right of a footer's, and its centred title was taken for right-aligned
         near, far = self.edges.get(bk.page, (page_l, page_r))
@@ -1613,7 +1620,8 @@ class PdfDoc:
         if len(bk.lines) == 1:                       # a heading may reach the page's own margin
             page_l, page_r = min(page_l, near + far - page_r), max(page_r, near + far - page_l)
         own = {ln.box for ln in bk.lines} | ({bk.marker.box} if bk.marker else set())
-        around = boxes + self.solid.get(bk.page, []) + [b for k, b in self.taken.get(bk.page, {}).items() if k != id(bk)]
+        around = boxes + self.solid.get(bk.page, []) + self.marks.get(bk.page, []) + [
+            b for k, b in self.taken.get(bk.page, {}).items() if k != id(bk)]
         band = [b for b in around if b[1] < y1 - 1 and b[3] > y0 + 1 and b not in own]
         lefts = [b[2] + bk.size for b in band if b[2] <= x0 + 1]
         rights = [b[0] - bk.size for b in band if b[0] >= x1 - 1]
