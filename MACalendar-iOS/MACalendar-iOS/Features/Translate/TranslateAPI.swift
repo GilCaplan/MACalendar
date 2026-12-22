@@ -92,7 +92,7 @@ struct TranslateOptions: Codable, Equatable {
     var chosen: [String]? = nil
 
     /// Before the first answer: the main computer decides everything.
-    static let unknown = TranslateOptions(languages: [], directions: [Direction(label: "Auto", src: nil, tgt: nil)],
+    static let unknown = TranslateOptions(languages: [], directions: [Direction(label: "Either way", src: nil, tgt: nil)],
                                           sizes: [1.0], defaults: TranslateLook())
     private static let key = "translate.options"
 

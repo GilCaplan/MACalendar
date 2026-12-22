@@ -1509,3 +1509,30 @@ def test_every_model_is_asked_not_to_think():
     from assistant.features.ask import chat
     for m in ("qwen3:14b", "gemma4:12b", "llama3.1:8b"):
         assert chat._payload(m, [], 100, None, 4096)["think"] is False
+
+
+def test_a_slash_answer_starting_with_a_hebrew_title_still_reads_left_to_right(db):
+    """/today on Gil's phone: "פא עם עמית (due 22 Dec); Work, Tue 22 Dec 09:30 to
+    18:00." The answer began with a Hebrew title, so the line was laid out right
+    to left, and an all-day event was called "due" like a to-do (2026-12-22)."""
+    title = "\u05e4\u05d0 \u05e2\u05dd \u05e2\u05de\u05d9\u05ea"
+    day = "2033-06-15"                                  # a day of its own: the suite shares one calendar
+    made = [db.create_event_from_dict({"title": title, "date": day, "start_time": "00:00", "end_time": "23:59", "all_day": True}),
+            db.create_event_from_dict({"title": "Work", "date": day, "start_time": "09:30", "end_time": "18:00"})]
+    try:
+        rows = tools._event_rows(db, dt.date(2033, 6, 15), dt.date(2033, 6, 15), "")
+        card = cards.made("events", rows, "", TODAY)
+        said = cards.said({"kind": "events"}, card)
+        assert "due" not in said and title in said, said
+        # a linked calendar's all-day event comes with no hours, as on the phone: never "due"
+        linked = {"kind": "events", "left": 0, "count": "2 events", "span": "", "groups": [{"title": "Tue 22 Dec", "tags": [], "rows": [
+            {"title": title, "at": "", "to": ""}, {"title": "Work", "at": "09:30", "to": "18:00"}]}]}
+        assert cards.said({"kind": "events"}, linked) == f"{title}, all day Tue 22 Dec; Work, Tue 22 Dec 09:30 to 18:00."
+        shown = cards.tidy(said, card)
+        assert shown.startswith("\u200e") and f"\u2068{title}\u2069" in shown
+        # a Hebrew answer stays right to left, its English names held
+        assert cards.tidy("\u05d9\u05e9 \u05dc\u05da Work \u05d4\u05d9\u05d5\u05dd", {"groups": [
+            {"title": "x", "tags": [], "rows": [{"title": "Work"}]}]}).startswith("\u200f")
+    finally:
+        for i in made:
+            db.delete_event(i)

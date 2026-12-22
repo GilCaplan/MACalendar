@@ -81,9 +81,11 @@ def directions(among: Iterable[str] = DEFAULT) -> list[dict]:
     codes = list(among)
     if len(codes) == 2:
         a, b = codes
-        return [{"label": "Auto", "src": None, "tgt": None},
+        # the languages named even on the default: "Auto" alone never said what came
+        # back, or that it could be changed (Gil, 2026-12-22)
+        return [{"label": f"{name(a)} \u21c4 {name(b)}, either way", "src": None, "tgt": None},
                 *({"label": f"{name(s)} → {name(t)}", "src": s, "tgt": t} for s, t in ((a, b), (b, a)))]
-    return [{"label": f"To {name(c)}", "src": None, "tgt": c} for c in codes]
+    return [{"label": f"Into {name(c)}", "src": None, "tgt": c} for c in codes]
 
 
 # ------------------------------------------------------------ reading text

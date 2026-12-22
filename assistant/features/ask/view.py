@@ -225,7 +225,9 @@ def _command(st: Store, db, cid: str, text: str, runs: bool, call=None, backgrou
         return {"chat": cid, "run": {"command": command, "id": tid}}
     said, card = _commands.look(db, _chat.settings(st)["tabs"], name, rest, _dt.date.today())
     st.add_turn(cid, "user", text)
-    st.update_turn(st.add_turn(cid, "assistant", said), cards=card)
+    # titles held and each line set its way, as a written answer is: "/today" began with
+    # a Hebrew title and the phone laid the English line out right to left (2026-12-22)
+    st.update_turn(st.add_turn(cid, "assistant", _cards.tidy(said, card)), cards=card)
     return {"chat": cid}
 
 
