@@ -493,15 +493,23 @@ def request_for(tab: str, action: str, values: dict | None = None,
     if action == "plan.save" and rid:
         return "PUT", f"/plans/{rid}", values
     if action == "chat.query" and rid:                 # Ask's chat block (features/ask/view.py says what `do` may be)
-        body = {"do": str(values.get("do") or "open")[:10]}
+        body = {"do": str(values.get("do") or "open")[:16]}       # folder_rename is 13
         for k, cap in (("chat", 12), ("text", 2000), ("length", 10), ("persona", 10), ("tongue", 10),
-                       ("traits", 300), ("model", 80), ("kind", 10), ("id", 20), ("title", 80)):
+                       ("traits", 300), ("model", 80), ("kind", 10), ("id", 20), ("title", 80),
+                       ("folder", 12), ("parent", 12), ("q", 200), ("offset", 8), ("files_at", 300)):
             if k in values and values[k] is not None:
                 body[k] = str(values[k])[:cap]
         if values.get("runs") is True:                     # it passes a slash command to the engine (ask/commands.py)
             body["runs"] = True
-        if values.get("name") is not None:                 # a look-up run by hand (/mcp, ask/lookups.py checks it)
-            body["name"] = str(values["name"])[:40]
+        if values.get("name") is not None:                 # a look-up run by hand (/mcp), or a folder's name
+            body["name"] = str(values["name"])[:60]
+        if isinstance(values.get("chats"), list):          # the chats one press moves, deletes or brings back (T35)
+            body["chats"] = [str(x)[:12] for x in values["chats"][:500]]
+        for k in ("deleted", "files_on"):                  # Recently deleted; chats kept as files
+            if isinstance(values.get(k), bool):
+                body[k] = values[k]
+        if isinstance(values.get("position"), int) and not isinstance(values.get("position"), bool):
+            body["position"] = values["position"]          # where a folder goes among its neighbours
         if isinstance(values.get("args"), dict):
             # not cut short here: a value too long is refused by the server in words
             body["args"] = {str(k)[:40]: v if isinstance(v, bool | int) else str(v)[:1000]

@@ -906,7 +906,27 @@ def test_the_phone_sends_every_field_the_desktop_does():
     sent = lambda t: set(re.findall(r'\("(\w+)", \d+\)', t)) | set(re.findall(r'body\["(\w+)"\]', t))  # noqa: E731
     assert sent(here) and sent(here) == sent(phone) and '"runs"' in phone
     assert {"name", "args", "on"} <= sent(here)                              # a look-up run by hand (T28)
-    assert all(f'values["{k}"] as?' in phone for k in ("looks", "tabs", "pick", "name", "args", "on"))
+    assert all(f'values["{k}"] as?' in phone for k in ("looks", "tabs", "pick", "name", "args", "on", "chats", "position"))
+    assert {"folder", "parent", "q", "offset", "files_at", "chats", "position"} <= sent(here)   # the chats panel (T35)
+    assert '"deleted", "files_on"' in here and '"deleted", "files_on"' in phone
+    assert "[:16]" in here and "prefix(16)" in phone                         # folder_rename is 13 letters
+
+
+def test_the_computer_sends_the_chats_panel_whole():
+    """`do` was cut to 10 letters, which made folder_rename something else (T35)."""
+    from assistant.playground.client import request_for
+    _m, _p, body = request_for("ask", "chat.query", {"do": "folder_rename", "folder": "f" * 12, "name": "Travel"}, "chat")
+    assert (body["do"], body["folder"], body["name"]) == ("folder_rename", "f" * 12, "Travel")
+    _m, _p, body = request_for("ask", "chat.query", {"do": "move", "chats": ["a" * 12, "b" * 12], "folder": ""}, "chat")
+    assert body["chats"] == ["a" * 12, "b" * 12] and body["folder"] == ""
+    _m, _p, body = request_for("ask", "chat.query", {"do": "folder_move", "folder": "f" * 12, "parent": "", "position": 2}, "chat")
+    assert body["position"] == 2 and body["parent"] == ""
+    _m, _p, body = request_for("ask", "chat.query", {"do": "list", "deleted": True, "offset": 50}, "chat")
+    assert body["deleted"] is True and body["offset"] == "50"
+    _m, _p, body = request_for("ask", "chat.query", {"do": "settings", "files_on": False, "files_at": "~/Chats"}, "chat")
+    assert body["files_on"] is False and body["files_at"] == "~/Chats"
+    _m, _p, body = request_for("ask", "chat.query", {"do": "search", "q": "dentist"}, "chat")
+    assert body["q"] == "dentist"
 
 
 def test_the_computer_sends_a_look_up_whole_and_leaves_checking_to_the_hub():
