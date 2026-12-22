@@ -148,3 +148,23 @@ def test_reset_clears_the_open_cycle_and_keeps_what_was_paid(client):
     assert (c["count"], c["payout"], c["total_count"], c["paid_out"]) == (0, 0.0, 2, 10.0)
     assert len(client.get(f"/counters/{cid}/presses").get_json()["presses"]) == 1
     assert client.post(f"/counters/{cid}/reset").get_json() == {"discarded": 0}
+
+
+def test_a_day_never_goes_below_zero_and_an_earlier_day_is_taken_off_in_every_press(client):
+    """Gil, 2026-12-22: "shouldn't let me go to negative clicks on today. Should be
+    an option if want to remove clicks from previous days" (Every press, which
+    already removes any one press)."""
+    cid = client.post("/counters", json={"title": "Reps"}).get_json()["id"]
+    no = client.post(f"/counters/{cid}/press", json={"delta": -1})
+    assert no.status_code == 409 and "Every press" in no.get_json()["error"]
+    assert client.post(f"/counters/{cid}/press", json={}).status_code == 200
+    assert client.post(f"/counters/{cid}/press", json={"delta": -1}).status_code == 200
+    assert _counter(client, cid)["today_count"] == 0
+    assert client.post(f"/counters/{cid}/press", json={"delta": -1}).status_code == 409
+    # an earlier day: its own presses are what can come off it
+    yesterday = (datetime.datetime.now() - datetime.timedelta(days=1)).replace(microsecond=0).isoformat()
+    assert client.post(f"/counters/{cid}/press", json={"delta": -1, "pressed_at": yesterday}).status_code == 409
+    assert client.post(f"/counters/{cid}/press", json={"pressed_at": yesterday}).status_code == 200
+    press = client.get(f"/counters/{cid}/presses").get_json()["presses"]
+    old = next(p for p in press if p["pressed_at"].startswith(yesterday[:10]))
+    assert client.delete(f"/counter_presses/{old['id']}").status_code == 200       # Every press's remove

@@ -108,7 +108,7 @@ def test_the_phone_maps_every_named_action_the_schema_has():
         assert route in src, route
     assert '"start_time": now' in src and '"pressed_at"' in src, "a queued tap keeps its own instant"
     blocks = _src("PlaygroundBlocks.swift")
-    assert "TimelineView(.periodic(from: .now, by: 1))" in blocks, "a running clock ticks"
+    assert 'TimelineView(.periodic(from: .now, by: item["running"].bool ? 1 : 3600))' in blocks, "a running clock ticks"
     assert 'case "timer.toggle", "counter.add"' in _src("PlaygroundStore.swift") or \
         'case "counter.add", "counter.subtract"' in _src("PlaygroundStore.swift")
 

@@ -1491,6 +1491,8 @@ struct PlayCards: View {
     static let cardButtons = 4
     /// drawn large (the Mac's BIG_BUTTONS)
     static let bigButtons: Set<String> = ["pg-card-counter.add", "pg-card-counter.subtract"]
+    /// The hub's own words for a minus with nothing pressed today (timer/routes.py)
+    static let nothingToTakeOff = "Nothing pressed today to take off. To take off a press from an earlier day, open Every press under More."
 
     static func overflow(_ all: [CardButton], _ actions: Int) -> ([CardButton], [CardButton]) {
         guard all.count > cardButtons else { return (all, []) }
@@ -1505,6 +1507,9 @@ struct PlayCards: View {
                 if PlayCards.confirmFirst.contains(a) {
                     confirming = (a, item["id"].string, item["title"].string,
                                   Int(item[Self.countKey[a] ?? ""].number ?? 0))
+                } else if a == "counter.subtract", (item["today_count"].number ?? 0) <= 0 {
+                    // today never goes below zero; an earlier day's press comes off in Every press
+                    PlaygroundStore.shared.refusal = PlayCards.nothingToTakeOff
                 } else {
                     // a flip carries the item's state, so the route picks the way (the Mac's STATE_KEY)
                     let state = ["timer.toggle": "running", "tag.mode": "on"][a]
@@ -1661,7 +1666,9 @@ struct PlayCards: View {
                 if ctx.block["compact"].bool {
                     compactRow(item, keys: keys, actions: actions)
                 } else {
-                TimelineView(.periodic(from: .now, by: 1)) { tl in
+                // a running timer ticks each second; anything else (a counter) is not rebuilt each
+                // second, its + and - with it, which could drop a tap mid-press (2026-12-22)
+                TimelineView(.periodic(from: .now, by: item["running"].bool ? 1 : 3600)) { tl in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: item["title"].string).font(.headline)
                         ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
@@ -1683,8 +1690,8 @@ struct PlayCards: View {
                             HStack {
                                 ForEach(split.0) { b in
                                     if Self.bigButtons.contains(b.id) {
-                                        // a counter's + and -: big enough to hit without looking
-                                        Button(action: b.run) {
+                                        // a counter's + and -: big enough to hit without looking, felt at once
+                                        Button(action: { UIImpactFeedbackGenerator(style: .light).impactOccurred(); b.run() }) {
                                             Text(verbatim: b.label).font(.title2.weight(.bold))
                                                 .frame(minWidth: 56, minHeight: 40)
                                         }

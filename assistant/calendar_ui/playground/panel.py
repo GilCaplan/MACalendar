@@ -69,6 +69,9 @@ def _gone(widget) -> bool:
 
 #: a counter's + and -: drawn on the card at once, sent behind it
 TAPS = {"counter.add": 1, "counter.subtract": -1}
+#: the hub's own words for a minus with nothing pressed today (timer/routes.py)
+NOTHING_TO_TAKE_OFF = ("Nothing pressed today to take off. To take off a press from an earlier day, "
+                       "open Every press under More.")
 #: the tab is read again this long after the last tap of a run
 TAP_REST_MS = 600
 
@@ -357,6 +360,10 @@ class TabPanel(FeaturePanel):
         answered and then redraw the whole tab, every tap (Gil, 2026-12-21:
         "the counter is laggy"). Now the card moves at once, the taps go one
         after another behind it, and the tab is read once they stop."""
+        if TAPS[action] < 0 and self._today(item_id) <= 0:
+            # today never goes below zero: the hub refuses it, and the card is not moved first
+            self._say(NOTHING_TO_TAKE_OFF)
+            return False
         self._taps += 1
         self._waiting += 1
         self._say("")
@@ -397,6 +404,14 @@ class TabPanel(FeaturePanel):
         if self._unsent and not self._sync and not (self._sender and self._sender.is_alive()):
             self._sender = threading.Thread(target=self._send_taps, name=f"tab-{self.feature_name}-taps")
             self._sender.start()               # tapped just as the last run ended
+
+    def _today(self, item_id: str) -> int:
+        """Presses today on that counter's card, as drawn now (taps not yet answered included)."""
+        for w in self._body.findChildren(blocks.Cards):
+            for item in (w.data.get("items") or []) if w.spec.get("source") == "counters" else []:
+                if str(item.get("id")) == item_id:
+                    return int(item.get("today_count") or 0)
+        return 1                               # not drawn here: the hub decides
 
     def _move_count(self, item_id: str, by: int = 0, answer: dict | None = None) -> None:
         for w in self._body.findChildren(blocks.Cards):
