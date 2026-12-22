@@ -22,6 +22,10 @@ _FROM = "https://github.com/tesseract-ocr/tessdata_{}/raw/main/{}.traineddata"
 FILES = {
     "heb": (_FROM.format("best", "heb"), "dbaa827aea6bc21215638447f17783a1004987c2d0bf5573d111fee397abdae5"),
     "eng": (_FROM.format("fast", "eng"), "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"),
+    # the other languages Translate offers (2026-12-22): ticked, a scan asked for a file nobody had put there
+    "fra": (_FROM.format("fast", "fra"), "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca"),
+    "rus": (_FROM.format("fast", "rus"), "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225"),
+    "ara": (_FROM.format("fast", "ara"), "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729"),
 }
 
 

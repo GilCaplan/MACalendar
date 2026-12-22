@@ -190,3 +190,18 @@ def test_a_language_is_added_by_its_definition_alone(monkeypatch):
     res = translate_document(text.encode(), Pseudo(), tgt="he", among=("en", "he", "es"))
     assert (res.src, res.tgt) == ("es", "he") and re.search("[א-ת]", res.data.decode())
     assert languages.options(settings("en", "es"))["directions"][1]["label"] == "English → Spanish"
+
+
+def test_a_scan_is_read_with_the_languages_whose_file_is_here(tmp_path, monkeypatch):
+    """French ticked and its reading file never installed, a Hebrew scan was
+    refused whole: "the reading file for fra is not installed" (Gil's phone,
+    2026-12-22). It reads with what is here; with nothing here it still says
+    which file is missing. And every offered language has a pinned file."""
+    from assistant.features.translate import languages, ocr
+    from assistant.features.translate.formats import scan
+    monkeypatch.setenv("MACALENDAR_OCR_DATA", str(tmp_path))
+    assert scan.codes(("he", "en", "fr")) == ("heb", "eng", "fra")             # none here: all, to be named
+    for c in ("heb", "eng"):
+        (tmp_path / f"{c}.traineddata").write_bytes(b"x")
+    assert scan.codes(("he", "en", "fr")) == ("heb", "eng")
+    assert {languages.get(c).ocr for c in languages.OFFERED} <= set(ocr.FILES)
