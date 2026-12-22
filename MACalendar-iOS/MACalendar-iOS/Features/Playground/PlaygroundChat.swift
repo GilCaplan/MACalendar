@@ -55,6 +55,10 @@ struct PlayChat: View {
     @State private var lookupName = ""
     @State private var lookupValues: [String: String] = [:]
     @State private var lookupSwitches: Set<String> = []
+    /// the chats sheet (T35), and a message to bring into sight once its chat is open
+    @State private var showChats = false
+    @State private var focusTurn: Int?
+    @State private var filesAt = ""
     @FocusState private var typing: Bool
 
     private var data: PlayValue { shown ?? ctx.data }
@@ -226,13 +230,13 @@ struct PlayChat: View {
     @ViewBuilder var body: some View {
         if fills {
             page.toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { more }
+                ToolbarItem(placement: .navigationBarLeading) { HStack(spacing: 14) { chatsButton; more } }
                 ToolbarItem(placement: .principal) { chats }
                 ToolbarItem(placement: .navigationBarTrailing) { new }
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                HStack { more; Spacer(); chats; Spacer(); new }
+                HStack { chatsButton; more; Spacer(); chats; Spacer(); new }
                 page
             }
         }
@@ -246,7 +250,12 @@ struct PlayChat: View {
                         .scrollDismissesKeyboard(.interactively)
                         .onAppear { proxy.scrollTo("pg-chat-end", anchor: .bottom) }
                         .onChange(of: "\(data["turns"].array.count) \(thinking) \(data["chat"].string)") { _ in
-                            withAnimation { proxy.scrollTo("pg-chat-end", anchor: .bottom) }
+                            if let t = focusTurn {                  // a search found it: that message, not the end
+                                focusTurn = nil
+                                withAnimation { proxy.scrollTo("pg-turn-\(t)", anchor: .top) }
+                            } else {
+                                withAnimation { proxy.scrollTo("pg-chat-end", anchor: .bottom) }
+                            }
                         }
                 }
             } else {
@@ -260,8 +269,18 @@ struct PlayChat: View {
             composer
         }
         .padding(.bottom, fills ? 8 : 0)
-        .task { traits = data["settings"]["traits"].string; await poll() }
+        .task { traits = data["settings"]["traits"].string; filesAt = data["settings"]["files_at"].string; await poll() }
         .sheet(isPresented: $showSettings) { settings }
+        .sheet(isPresented: $showChats) {
+            PlayChatsSheet(ask: { v in
+                var v = v
+                if v["chat"] == nil { v["chat"] = data["chat"].string }
+                return await ctx.ask("chat.query", v, ctx.block["id"].string, false)
+            }, act: { v in await query(v) }, open: { chat, turn in
+                focusTurn = turn
+                run(["do": "open", "chat": chat])
+            }, current: data["chat"].string)
+        }
         .sheet(isPresented: $showGuide) { guidePage }
         .alert("Name this conversation", isPresented: $renaming) {
             TextField("Name", text: $newName)
@@ -306,6 +325,13 @@ struct PlayChat: View {
         } label: { Image(systemName: "ellipsis.circle") }
             .accessibilityLabel("This conversation, and MAChatbot's settings")
             .accessibilityIdentifier("pg-chat-more")
+    }
+
+    /// Every chat: search, folders, pinned, Recently deleted (T35).
+    private var chatsButton: some View {
+        Button { showChats = true } label: { Image(systemName: "sidebar.left") }
+            .accessibilityLabel("Your chats")
+            .accessibilityIdentifier("pg-chats-open")
     }
 
     /// How much of what the model can hold this conversation takes, in percent.
@@ -364,7 +390,10 @@ struct PlayChat: View {
             }
             if turns.isEmpty { hello }
             ForEach(turns.indices, id: \.self) { i in
-                if turns[i]["role"].string == "user" { asked(turns[i]) } else { answer(turns[i], last: i == turns.count - 1) }
+                Group {
+                    if turns[i]["role"].string == "user" { asked(turns[i]) } else { answer(turns[i], last: i == turns.count - 1) }
+                }
+                .id("pg-turn-\(Self.id(turns[i]))")
             }
             if !thinking, turns.last?["aside"].string.isEmpty == true { askNext }
             goBack
@@ -1090,6 +1119,21 @@ struct PlayChat: View {
                         lookPicker(part["label"].string, name, "shape", part["shapes"].array)
                         lookPicker("Their colour", name, "colour", looks["colours"].array)
                     }
+                }
+                Section {
+                    Toggle("Keep a file of each chat", isOn: Binding(get: { s["files_on"].isNull ? true : s["files_on"].bool },
+                                                                    set: { on in Task { await query(["do": "settings", "files_on": on]) } }))
+                        .accessibilityIdentifier("pg-chat-files-on")
+                    TextField(data["files"]["default"].string, text: $filesAt)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { Task { await query(["do": "settings", "files_at": filesAt.trimmingCharacters(in: .whitespaces)]) } }
+                        .disabled(!(s["files_on"].isNull || s["files_on"].bool))
+                        .accessibilityIdentifier("pg-chat-files-at")
+                } header: {
+                    Text("Chats as files")
+                } footer: {
+                    Text("One file per chat, in folders like your chat folders, on \(Hub.the). Changing the files there does not change your chats.")
                 }
                 Section("It may read") {
                     ForEach(opts["tabs"].array.indices, id: \.self) { i in

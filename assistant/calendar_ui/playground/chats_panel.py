@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.calendar_ui import icons
+from assistant.calendar_ui.scrollbars import own_scrollbars
 
 #: the panel's width
 WIDTH = 268
@@ -155,7 +156,7 @@ class ChatsPanel(QFrame):
         top.addWidget(self.new_chat_button)
         col.addLayout(top)
 
-        self.tree = ChatsTree(self)
+        self.tree = own_scrollbars(ChatsTree(self))
         self.tree.itemClicked.connect(lambda it, _c: self.activated(it))
         self.tree.itemDoubleClicked.connect(lambda it, _c: self.start_rename(it))
         self.tree.itemExpanded.connect(self._expanded)
@@ -164,7 +165,7 @@ class ChatsPanel(QFrame):
         self.tree.customContextMenuRequested.connect(self._menu)
         col.addWidget(self.tree, 1)
 
-        self.found = QListWidget()
+        self.found = own_scrollbars(QListWidget())
         self.found.setObjectName("pg_chats_found")
         self.found.setFrameShape(QFrame.Shape.NoFrame)
         self.found.setWordWrap(True)

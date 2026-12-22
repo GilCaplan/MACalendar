@@ -29,7 +29,7 @@ def made(tmp_path):
 
     def ask(action, values=None, rid=None, **kw):
         sent.append(dict(values or {}))
-        from assistant.playground.client import request_for      # what goes over the wire, as the PC sends it
+        from assistant.playground.client import request_for  # what goes over the wire, as the PC sends it
         _method, _path, body = request_for("ask", action, dict(values or {}), rid)
         return view.act(None, None, None, body, st=st, have=[])
     first = view.view(None, None, None, st=st, have=[])

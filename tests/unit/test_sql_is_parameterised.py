@@ -149,6 +149,18 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/engine/fastrule/experiments/fast_sandbox.py::main": (
         "offline experiment script: where uses int(a.min_rank)/int(a.max_rank)"
     ),
+    "assistant/features/ask/store.py::Store.chats": (
+        "_ROW is the class constant column list; the limit is a ? parameter"),
+    "assistant/features/ask/store.py::Store.listing": (
+        "_ROW is the class constant column list; WHERE and ORDER BY are picked from fixed literals by a "
+        "bool; the folder, limit and offset are ? parameters"),
+    "assistant/features/ask/store.py::Store.pinned": (
+        "_ROW is the class constant column list; no values"),
+    "assistant/features/ask/store.py::Store.find": (
+        "fixed clauses joined: one 'MATCH ?' and one 'LIKE ? ESCAPE' per word; every word, quoted for "
+        "FTS5 or escaped for LIKE, is a ? parameter"),
+    "assistant/features/ask/store.py::Store.titled": (
+        "_ROW plus one fixed 'title LIKE ? ESCAPE' per word; every word is an escaped ? parameter"),
     "assistant/features/flashcards/store.py::FlashcardStore.__init__": (
         "table iterates over ('subjects', 'sets') literal tuple"
     ),

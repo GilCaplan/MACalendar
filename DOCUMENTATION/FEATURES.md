@@ -1795,6 +1795,19 @@ each, which code keeps, joins when they say the same and counts each time they c
 (the most used are always given to the model, 600 tokens of them; the rest are still
 found by a question that names them), and a **summary**, which the model may rewrite.
 A question also gets, beside it, what you said earlier in the same words.
+**Finding and filing chats** (T35): a side panel beside the chat on the computer (the
+app's sidebar folds to a strip of icons while it is open; Ctrl+B hides it), a sheet on
+the phone. Search on top (Ctrl+F) finds words in titles and in every message, with no
+model (SQLite's FTS5 index, trigrams, so a Hebrew word with a letter written onto it is
+found too), lights them up, and opens the chat at that message. Below it: Pinned,
+folders within folders, the chats in no folder by Today / This week / Earlier, Show more
+for every older one, and Recently deleted, where a chat waits 30 days and can be put
+back (Delete has Undo). A branch sits under the chat it came from. Drag a chat onto a
+folder, rename in place, right-click (hold on the phone) to pin or "Move to"; deleting a
+folder moves its chats up one. **Chats as files** (`files.py`, Settings): every chat is
+also kept as one Markdown file, in folders like the panel's, on the computer that
+answers (default `~/Documents/MACalendar Chats`). One way: changing the files there
+changes nothing in the app, and it only ever moves or removes files it wrote.
 **What Ask can do** (the menu, `guide.py`) explains each part with the piece itself.
 **Magic words** play here too; one on its own is played, not asked.
 **Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`
