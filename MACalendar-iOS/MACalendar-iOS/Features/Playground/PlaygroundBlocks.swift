@@ -1777,8 +1777,6 @@ struct PlayCards: View {
             .map { ($0, groups[$0] ?? []) }
     }
 
-    /// One line: the tick, the title and a chip per value it has, and ⋯ for the rest
-    @ViewBuilder
     /// A counter's card through its live taps (`CounterLive`): a tap redraws that
     /// card alone, before the hub answers. Any other card is drawn as it is.
     @ViewBuilder
@@ -1790,6 +1788,8 @@ struct PlayCards: View {
         }
     }
 
+    /// One line: the tick, the title and a chip per value it has, and ⋯ for the rest
+    @ViewBuilder
     private func compactRow(_ item: PlayValue, keys: [PlayValue], actions: [String]) -> some View {
         let all = item["id"].string.isEmpty ? [] : buttons(item, actions)
         let tick = all.first { PlayCards.tickKeys.contains($0.key) }
