@@ -268,7 +268,6 @@ from assistant.actions.calendar.intent import CalendarIntent
 from assistant.config import (
     AppConfig,
     AudioConfig,
-    GoogleSTTConfig,
     HotkeyConfig,
     MicrosoftConfig,
     OllamaConfig,
@@ -500,7 +499,6 @@ def sample_config() -> AppConfig:
         hotkey=HotkeyConfig(modifiers=["cmd", "shift"], key="space"),
         stt_engine="whisper",
         whisper=WhisperConfig(model_size="tiny", compute_type="int8", device="cpu"),
-        google_stt=GoogleSTTConfig(),
         ollama=OllamaConfig(
             base_url="http://localhost:11434",
             model="llama3.2:3b",

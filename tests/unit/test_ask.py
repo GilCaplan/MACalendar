@@ -78,8 +78,10 @@ def test_events_free_time_and_todos_read_the_calendar(db):
     assert [r["title"] for r in got["rows"]] == ["Pottery", "Dentist"]
     assert tools.run(db, "events", {"from": "2031-03-03", "to": "2031-03-04", "query": "pott"}, ALL, TODAY)["count"] == 1
     gaps = tools.run(db, "free_time", {"from": "2031-03-03", "to": "2031-03-03"}, ALL, TODAY)["rows"]
-    assert gaps == [{"date": "2031-03-03", "day": "Monday", "from": "08:00", "to": "10:00", "minutes": 120},
-                    {"date": "2031-03-03", "day": "Monday", "from": "11:00", "to": "22:00", "minutes": 660}]
+    assert gaps == [{"date": "2031-03-03", "day": "Monday", "from": "08:00", "to": "10:00", "minutes": 120,
+                     "open_start": True, "said": "until 10:00"},
+                    {"date": "2031-03-03", "day": "Monday", "from": "11:00", "to": "22:00", "minutes": 660,
+                     "open_end": True, "said": "from 11:00 on"}]
     assert tools.run(db, "todos", {"query": "ferns"}, ALL, TODAY)["rows"][0]["title"] == "Water the ferns"
 
 
@@ -117,7 +119,7 @@ def test_every_question_carries_the_days_and_the_open_todos(st, db):
     tid = st.add_turn(cid, "assistant", "", status="thinking")
     chat.answer(st, db, cid, tid, Cfg, chat.settings(st), now=NOW, call=call, have=[])
     system = sent[0]["messages"][0]["content"]
-    assert "Monday 2031-03-03 (today): 10:00-11:00 Pottery (1 h booked). Free from 08:00 to 22:00: 08:00-10:00, 11:00-22:00 (13 h in all). Before 08:00: free, nothing booked" in system
+    assert "Monday 2031-03-03 (today): 10:00-11:00 Pottery (1 h booked). Free: until 10:00, from 11:00 on." in system
     assert "Tuesday 2031-03-04 (tomorrow): 09:00-09:30 Dentist" in system
     assert "Water the ferns (in the list called today)" in system
     assert "cannot see them: timer" in system
@@ -477,13 +479,37 @@ def test_an_hour_outside_the_day_is_said_to_be_free_and_an_all_day_entry_takes_n
     try:
         text = tools.glance(db, ALL, TODAY)
         line = next(x for x in text.splitlines() if "2031-03-04" in x)
-        assert "all day Dana away" in line and "08:00-09:00, 09:30-22:00" in line
-        assert "Before 08:00: free, nothing booked" in line and "After 22:00: 22:30-23:30 Night bus" in line
+        assert "all day Dana away" in line and "Free: until 09:00, 09:30-22:00." in line
+        assert "Before 08:00" not in line and "After 22:00: 22:30-23:30 Night bus" in line
         got = tools.run(db, "free_time", {"from": "2031-03-04", "to": "2031-03-04"}, ALL, TODAY)
         assert "Before 08:00: free" in got["other_times"]["2031-03-04"]
     finally:
         db.delete_event(away)
         db.delete_event(late)
+
+
+def test_free_time_up_to_the_days_hours_is_open_not_cut_there(db):
+    """2026-12-22: nothing before 09:30 was shown as "08:00 Free to 09:30", as
+    if something ended at 08:00. The day's hours are where free time is
+    counted; one that runs into them with nothing beyond is open."""
+    from assistant.features.ask import cards
+    work = db.create_event_from_dict({"title": "Work", "date": "2031-03-06", "start_time": "09:30", "end_time": "18:00"})
+    try:
+        rows = tools.run(db, "free_time", {"from": "2031-03-06", "to": "2031-03-06"}, ALL, TODAY)["rows"]
+        assert [r["said"] for r in rows] == ["until 09:30", "from 18:00 on"]
+        assert [(r["at"], r["title"], r["to"]) for r in cards._free(rows)[0]["rows"]] == \
+            [("", "Free until 09:30", ""), ("18:00", "Free from then on", "")]
+        line = next(x for x in tools.glance(db, ALL, TODAY).splitlines() if "2031-03-06" in x)
+        assert "Free: until 09:30, from 18:00 on." in line and "in all" not in line and "08:00" not in line
+        # hours asked for are a real edge: "free between 10 and 12" stays cut there
+        asked = tools.run(db, "free_time", {"from": "2031-03-06", "to": "2031-03-06", "day_start": "18:00",
+                                            "day_end": "20:00"}, ALL, TODAY)["rows"]
+        assert [(r["from"], r["to"], "said" in r) for r in asked] == [("18:00", "20:00", False)]
+    finally:
+        db.delete_event(work)
+    free = tools.run(db, "free_time", {"from": "2031-03-07", "to": "2031-03-07"}, ALL, TODAY)["rows"]
+    assert [r["said"] for r in free] == ["free all day"]
+    assert cards._free(free)[0]["rows"] == [{"at": "", "to": "", "title": "Free all day"}]
 
 
 # ---------------------------------------------------------------- the list under an answer

@@ -266,7 +266,7 @@ jobs:
 
   changes:
     # Building and launching the app takes minutes on a macOS runner; it runs
-    # when the phone's code changed, on every push to main, and on demand.
+    # when the phone's code changed, and on demand.
     # Filtered here, at JOB level, never with a workflow `paths:` — a check
     # skipped that way stays "pending" for ever instead of passing.
     runs-on: ubuntu-latest
@@ -333,11 +333,14 @@ jobs:
     # The phone's other half, on its own machine so the two run side by side
     # (each ~8 min; one after the other they took ~17 and a job waiting that
     # long for a scarce macOS runner was cancelled, 2026-12-22). It needs
-    # Xcode and the system python3 only. Skipped, whole, on a PR that does
-    # not touch the phone: a skipped check counts as passed in ci_gate.
+    # Xcode and the system python3 only. Skipped, whole, when the phone's
+    # code did not change: a skipped check counts as passed in ci_gate.
     name: phone launch
     needs: changes
-    if: needs.changes.outputs.ios == 'true' || github.event_name != 'pull_request'
+    # Also on main only when the phone's code changed: the PR already launched
+    # it, and a squash merge puts exactly that change on main. A macOS machine
+    # is the scarce thing (a job waiting ~15 min for one is cancelled).
+    if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4

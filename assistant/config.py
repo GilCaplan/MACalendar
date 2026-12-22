@@ -38,10 +38,6 @@ class MlxWhisperConfig(BaseModel):
     language: str | None = "en"
 
 
-class GoogleSTTConfig(BaseModel):
-    api_key: str | None = None
-
-
 class OllamaConfig(BaseModel):
     base_url: str = "http://localhost:11434"
     model: str = "llama3.1:8b"
@@ -772,11 +768,10 @@ class TranslateConfig(BaseModel):
 
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
-    stt_engine: Literal["whisper", "mlx", "google"] = "whisper"
+    stt_engine: Literal["whisper", "mlx"] = "whisper"
     llm_engine: Literal["ollama", "openai", "gemini", "claude"] = "ollama"
     whisper: WhisperConfig = WhisperConfig()
     mlx_whisper: MlxWhisperConfig = MlxWhisperConfig()
-    google_stt: GoogleSTTConfig = GoogleSTTConfig()
     ollama: OllamaConfig = OllamaConfig()
     gpu: GpuConfig = GpuConfig()
     openai: OpenAIConfig = OpenAIConfig()
