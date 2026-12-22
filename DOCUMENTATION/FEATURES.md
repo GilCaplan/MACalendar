@@ -2036,9 +2036,11 @@ tab, the window or the app closed, and a restart picks it up by itself
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
 words, old encodings) or read `GET /translate/options`. Adding one is one file
-there plus its code in `translate.languages`. Arabic, French and Russian are
-registered and run through every format in the tests, but are not offered: how
-well the model translates them has not been measured.
+there plus its code in `translate.languages`. Which ones a person translates
+between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
+the phone), two or more of `languages.OFFERED`, the ones measured on FLORES-200 with
+the tab's own model (`experiments/bakeoff.py`); kept on the main computer, so every
+screen follows. config.yaml's list is the default until something is picked.
 One step is a model; the rest are deterministic. Detect the format
 from the bytes and the language from the alphabet → extract every paragraph as
 one segment with its formatting marked inline → translate one segment per call,

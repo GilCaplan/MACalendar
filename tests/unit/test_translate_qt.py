@@ -47,8 +47,8 @@ class FakeClient:
     def options(self):
         from assistant.features.translate import languages
         from tests.unit.test_translate_languages import settings
-        got = languages.options(settings(*self.offered))
         u = getattr(self, "usual", {})
+        got = languages.options(settings(*self.offered), u.get("languages"))
         d = got["defaults"]
         return {**got, "defaults": {**d, **{k: u[k] for k in ("size", "signatures", "names") if k in u},
                                     "fonts": {**d["fonts"], **u.get("fonts", {})}},
@@ -660,3 +660,27 @@ def test_a_word_files_sentences_have_no_place_to_move_to(qapp, monkeypatch):
     v.reload()
     _settle(qapp, lambda: v.table.rowCount() == 2)
     assert _right_click(qapp, v, 1, monkeypatch, "Centre") == []
+
+
+def test_languages_are_ticked_in_a_menu_and_two_are_always_kept(qapp):
+    """Gil, 2026-12-22: "why only english and hebrew". The measured ones can be
+    ticked; the choice is kept on the main computer, and the directions follow."""
+    from PyQt6.QtCore import QTimer
+    fake = FakeClient()
+    v = _open(fake)
+
+    def tick(name):
+        def go():
+            m = v.langs_menu
+            a = next(a for a in m.actions() if a.text() == name)
+            QTest.mouseClick(m, Qt.MouseButton.LeftButton, pos=m.actionGeometry(a).center())
+        QTimer.singleShot(150, go)
+        QTest.mouseClick(v.langs_btn, Qt.MouseButton.LeftButton)
+    tick("French")
+    _settle(qapp, lambda: ("usual", {"languages": ["en", "he", "fr"]}) in fake.calls)
+    _settle(qapp, lambda: any("French" in v.direction.itemText(i) for i in range(v.direction.count())))
+    tick("Hebrew")
+    _settle(qapp, lambda: ("usual", {"languages": ["en", "fr"]}) in fake.calls)
+    tick("French")                                             # the last two stay
+    _settle(qapp, lambda: "at least two" in v.status.text())
+    assert ("usual", {"languages": ["en"]}) not in fake.calls

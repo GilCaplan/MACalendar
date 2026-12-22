@@ -474,6 +474,15 @@ class TranslateView(FeaturePanel):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
         row.addStretch(1)
+        # which languages to translate between: the measured ones, two or more (Gil, 2026-12-22)
+        self.langs_btn = QPushButton("Languages")
+        self.langs_btn.setObjectName("translateLanguages")
+        self.langs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.langs_btn.setToolTip("The languages you translate between, here and on the phone")
+        self.langs_menu = QMenu(self.langs_btn)
+        self.langs_menu.aboutToShow.connect(self._fill_languages)
+        self.langs_btn.setMenu(self.langs_menu)
+        row.addWidget(self.langs_btn)
         self.look_fields = QHBoxLayout()               # filled by `_offer`
         self.look_fields.setSpacing(10)
         row.addLayout(self.look_fields)
@@ -582,6 +591,29 @@ class TranslateView(FeaturePanel):
                 # by code, not the box: a new answer from the main computer replaces the boxes
                 a.triggered.connect(lambda _c=False, c=code, k=i: self.font_boxes[c].setCurrentIndex(k)
                                     if c in self.font_boxes else None)
+
+    def _fill_languages(self) -> None:
+        """A tick for every language that may be picked, ticked when it is."""
+        self.langs_menu.clear()
+        chosen = list((self._options or {}).get("chosen") or [])
+        for lang in (self._options or {}).get("offered") or []:
+            a = self.langs_menu.addAction(lang["name"])
+            a.setCheckable(True)
+            a.setChecked(lang["code"] in chosen)
+            a.triggered.connect(lambda on, c=lang["code"]: self._language_ticked(c, on))
+
+    def _language_ticked(self, code: str, on: bool) -> None:
+        order = [lang["code"] for lang in self._options.get("offered") or []]
+        chosen = set(self._options.get("chosen") or [])
+        chosen = chosen | {code} if on else chosen - {code}
+        picked = [c for c in order if c in chosen]
+        if len(picked) < 2:
+            self._say("Keep at least two languages to translate between.")
+            return
+        self._options = {**self._options, "chosen": picked}
+        self._bg(lambda: self.client().set_usual({"languages": picked}),
+                 lambda _r, err: self._say(str(err)) if err else
+                 self._bg(lambda: self.client().options(), self._options_done))
 
     def _options_done(self, options, err) -> None:
         if not err:

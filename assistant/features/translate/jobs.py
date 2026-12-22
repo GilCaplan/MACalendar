@@ -571,7 +571,7 @@ def run_job(store: JobStore, jid: str, translator, cfg) -> None:
             data, translator, src=j["src"] or None, tgt=j["tgt"] or None,
             batch=cfg.translate.batch, overrides=store.overrides(jid), places=store.places(jid),
             style=Style.load(json.dumps(j["style"])),
-            among=languages.active(cfg), fmt=fmt, progress=progress,
+            among=languages.active(cfg, store.usual().get("languages")), fmt=fmt, progress=progress,
             reading=reading, meant=j["meant"], steps=steps,
             pages=lambda b, ext: page_count(convert(b, ext, "pdf", soffice)) if shutil.which(soffice) else 0)
         if not res.unique:

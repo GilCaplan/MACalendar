@@ -276,6 +276,26 @@ def test_the_usual_choices_are_kept_on_the_main_computer_for_every_screen(client
     assert client.get("/translate/usual").json["out"] == "pdf"
 
 
+def test_the_measured_languages_are_picked_in_the_app_two_or_more(client):
+    """Gil, 2026-12-22: "why only english and hebrew". The list was config.yaml's
+    alone; now any screen picks from the measured ones, and every screen follows."""
+    o = client.get("/translate/options").json
+    assert [x["code"] for x in o["offered"]] == ["en", "he", "fr", "ru", "ar"] and o["chosen"] == ["en", "he"]
+    r = client.put("/translate/usual", json={"languages": ["ar", "en", "fr"]})
+    assert r.status_code == 200 and set(r.json["defaults"]["fonts"]) == {"ar", "en", "fr"}
+    o = client.get("/translate/options").json
+    assert o["chosen"] == ["ar", "en", "fr"] and [d["tgt"] for d in o["directions"]] == ["ar", "en", "fr"]   # three: "To X", from whichever
+    assert client.put("/translate/usual", json={"src": "fr", "tgt": "en"}).status_code == 200
+    for bad in ({"languages": ["en"]}, {"languages": ["en", "xx"]}, {"languages": "en,he"}, {"languages": ["en", "de"]}):
+        assert client.put("/translate/usual", json=bad).status_code == 400, bad
+    assert client.get("/translate/options").json["chosen"] == ["ar", "en", "fr"]
+    client.put("/translate/usual", json={"languages": ["en", "he"]})
+    from tests.unit._ios_sources import ios_source
+    phone = ios_source("TranslateView.swift")
+    assert 'accessibilityIdentifier("translate-languages")' in phone and "picked.count >= 2" in phone
+    assert '"languages": codes' in ios_source("TranslateAPI.swift")
+
+
 def test_the_phone_names_no_language_and_no_font():
     """It had its own copy of both lists; now it shows what /translate/options says."""
     import pathlib

@@ -85,6 +85,11 @@ struct TranslateOptions: Codable, Equatable {
     var defaults: TranslateLook             // the USUAL look: chosen on the PC or here
     var names: [Font]? = nil                // how names can be written
     var usual: Usual? = nil
+    /// The languages that may be picked (the measured ones), and the ones that are;
+    /// an older main computer sends neither (Gil, 2026-12-22: "why only english and hebrew")
+    struct Offered: Codable, Equatable { let code: String, name: String }
+    var offered: [Offered]? = nil
+    var chosen: [String]? = nil
 
     /// Before the first answer: the main computer decides everything.
     static let unknown = TranslateOptions(languages: [], directions: [Direction(label: "Auto", src: nil, tgt: nil)],
@@ -176,6 +181,11 @@ extension APIClient {
         var body: [String: Any] = ["fonts": look.fonts, "size": look.size, "src": src, "tgt": tgt, "out": out]
         if let n = look.names { body["names"] = n }
         try await mutate("/translate/usual", method: "PUT", body: body)
+    }
+
+    /// The languages translated between, here and on the PC: two or more of `offered`.
+    func setTranslateLanguages(_ codes: [String]) async throws {
+        try await mutate("/translate/usual", method: "PUT", body: ["languages": codes])
     }
 
     /// A translation that failed, again, going on from what was kept.

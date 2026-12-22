@@ -92,7 +92,7 @@ def _lang(v: str | None) -> str | None:
     v = (v or "").strip().lower()
     if v in ("", "auto"):
         return None
-    offered = languages.active(_cfg())
+    offered = _offered(_store())
     if v not in offered:
         raise JobError("Languages here are " + ", ".join(f"{languages.name(c)} ({c})" for c in offered)
                        + ", or leave it on auto.")
@@ -131,7 +131,7 @@ def _usual_style(store: JobStore) -> Style:
 def _usual(store: JobStore) -> dict:
     """The usual choices, each one valid today: `defaults` (the look, every
     language's font filled in) and `src`, `tgt`, `out`."""
-    saved, look, offered = store.usual(), _usual_style(store), languages.active(_cfg())
+    saved, look, offered = store.usual(), _usual_style(store), _offered(store)
     src, tgt = (saved.get(k) if saved.get(k) in offered else None for k in ("src", "tgt"))
     return {"defaults": {"fonts": {c: look.font(c) for c in offered}, "size": look.size,
                          "signatures": look.signatures, "names": look.names},
@@ -143,7 +143,8 @@ def _usual(store: JobStore) -> dict:
 def options():
     """What to choose from; `defaults` are the USUAL choices (config.yaml's
     until something is chosen), and `usual` the direction and output."""
-    got, usual = languages.options(_cfg()), _usual(_store())
+    store = _store()
+    got, usual = languages.options(_cfg(), store.usual().get("languages")), _usual(store)
     return jsonify({**got, "defaults": usual["defaults"],
                     "usual": {k: usual[k] for k in ("src", "tgt", "out")}})
 
@@ -167,6 +168,8 @@ def set_usual():
         if body["out"] not in OUT_FORMATS:
             raise JobError("The output is one of: " + ", ".join(OUT_FORMATS) + ".")
         keep["out"] = body["out"]
+    if "languages" in body:
+        keep["languages"] = _languages(body["languages"])
     store.set_usual(keep)
     return jsonify(_usual(store))
 
@@ -192,6 +195,24 @@ def restyle(jid):
             store.restyle(jid, look, out)
             _worker(store).poke()
     return jsonify({"job": store.get(jid)})
+
+
+def _offered(store: JobStore) -> tuple[str, ...]:
+    """The languages this person translates between: picked in the app, else config.yaml's."""
+    return languages.active(_cfg(), store.usual().get("languages"))
+
+
+def _languages(codes) -> list[str]:
+    """Two or more of the languages that may be picked, in order, or a sentence why not."""
+    if not isinstance(codes, list) or not all(isinstance(c, str) for c in codes):
+        raise JobError("languages is a list of language codes.")
+    picked = list(dict.fromkeys(c.strip().lower() for c in codes))
+    wrong = [c for c in picked if c not in languages.OFFERED or not languages.get(c)]
+    if wrong:
+        raise JobError("These can be picked: " + ", ".join(f"{languages.name(c)} ({c})" for c in languages.OFFERED) + ".")
+    if len(picked) < 2:
+        raise JobError("Pick at least two languages to translate between.")
+    return picked
 
 
 def _filename(name: str) -> str:

@@ -95,6 +95,20 @@ struct TranslateView: View {
             }
             .buttonStyle(.plain)
             if choosing {
+                if let offered = options.offered, offered.count > 2 {
+                    row("Languages") {
+                        Menu {
+                            ForEach(offered, id: \.code) { lang in
+                                Toggle(lang.name, isOn: Binding(get: { (options.chosen ?? []).contains(lang.code) },
+                                                                set: { on in Task { await pickLanguage(lang.code, on) } }))
+                            }
+                        } label: {
+                            Text(offered.filter { (options.chosen ?? []).contains($0.code) }.map(\.name).joined(separator: ", "))
+                                .lineLimit(1)
+                        }
+                        .accessibilityIdentifier("translate-languages")
+                    }
+                }
                 row("Direction") {
                     Picker("Direction", selection: $direction) {
                         ForEach(options.directions.indices, id: \.self) { Text(options.directions[$0].label).tag($0) }
@@ -167,6 +181,24 @@ struct TranslateView: View {
             try await api.setUsualTranslation(look: look, src: d.src, tgt: d.tgt, out: Self.outputs[output].value)
             if let now = try? await api.translateOptions() { options = now; now.remember() }
             message = "Saved: new documents start this way, here and on the PC."
+        } catch {
+            message = translateMessage(error)
+        }
+    }
+
+    /// A language ticked or unticked: kept on the main computer, two at least.
+    private func pickLanguage(_ code: String, _ on: Bool) async {
+        let order = (options.offered ?? []).map(\.code)
+        var now = Set(options.chosen ?? [])
+        if on { now.insert(code) } else { now.remove(code) }
+        let picked = order.filter { now.contains($0) }
+        guard picked.count >= 2 else {
+            message = "Keep at least two languages to translate between."
+            return
+        }
+        do {
+            try await api.setTranslateLanguages(picked)
+            await loadOptions()
         } catch {
             message = translateMessage(error)
         }
