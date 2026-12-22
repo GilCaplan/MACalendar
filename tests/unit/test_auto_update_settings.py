@@ -23,7 +23,7 @@ HEAD = "e86ab0f1" + "0" * 32
 def _quiet(monkeypatch):
     """No git, no systemctl: the head and the timer are given."""
     monkeypatch.setattr(au, "_this_checkout", lambda: "")
-    monkeypatch.setattr(au, "main_head", lambda: HEAD)
+    monkeypatch.setattr(au, "main_head", lambda **_: HEAD)
     monkeypatch.setattr(au, "timer_state", lambda run=None: {"on": True, "next": "Sat 22:23"})
     monkeypatch.setattr(au.sys, "platform", "linux")
     au.state_path().unlink(missing_ok=True)
@@ -158,4 +158,5 @@ def test_check_now_is_a_click(panel):
 
 def test_a_server_that_does_not_answer_is_said_plainly(qapp):
     p = AutoUpdatePanel(api=lambda m, path, body=None: {"error": "the server isn't answering (URLError)"})
+    p.show()
     assert "isn't answering" in p.state.text()

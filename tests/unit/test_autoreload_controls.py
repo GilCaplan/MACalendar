@@ -12,6 +12,11 @@ import pytest
 from assistant.host import autoreload, autoreload_routes
 
 
+@pytest.fixture(autouse=True)
+def _mac_not_remembered_away(monkeypatch):
+    monkeypatch.setattr(autoreload_routes, "_away_until", 0.0)
+
+
 @pytest.fixture
 def state():
     d = autoreload.state_dir()
@@ -108,6 +113,28 @@ def test_a_forwarded_call_never_travels_twice_and_no_mac_says_so(client, monkeyp
     monkeypatch.setattr(autoreload_routes, "_replica_urls", lambda: [])
     got = client.get("/autoreload").get_json()
     assert got["available"] is False and "Only a Mac" in got["note"]
+
+
+def test_a_mac_that_did_not_answer_is_not_asked_again_for_a_minute(client, monkeypatch):
+    """Settings ▸ Server waited 6 s on every open while the Mac slept (Gil,
+    2026-12-22): one miss is remembered for a look, never for a change."""
+    import requests
+    monkeypatch.setattr(autoreload, "available", lambda: False)
+    monkeypatch.setattr(autoreload_routes, "_replica_urls", lambda: [("mac", ["http://100.1.2.3:8080"])])
+    asked = []
+
+    def down(m, url, json=None, timeout=None):
+        asked.append(m)
+        raise requests.exceptions.ConnectTimeout()
+    monkeypatch.setattr(requests, "request", down)
+    for _ in range(3):
+        assert "Only a Mac" in client.get("/autoreload").get_json()["note"]
+    assert asked == ["GET"]                      # the first look only
+    client.patch("/autoreload", json={"days": 5})
+    assert asked == ["GET", "PATCH"]             # a change always tries
+    monkeypatch.setattr(autoreload_routes, "_away_until", 0.0)
+    client.get("/autoreload")
+    assert asked == ["GET", "PATCH", "GET"]      # the minute is over: asked again
 
 
 def test_the_mac_takes_changes_forwarded_by_its_own_hub_and_no_one_else(client, monkeypatch):

@@ -73,6 +73,7 @@ def test_reinstall_now_is_a_click_and_says_what_happens(panel):
 
 def test_on_a_machine_with_no_mac_to_ask_it_says_so_and_greys_out(qapp):
     p = AutoreloadPanel(api=lambda m, path, body=None: {"available": False, "note": "Only a Mac can …"})
+    p.show()
     assert not p.enabled.isEnabled() and not p.now_btn.isEnabled()
     assert p.state.text().startswith("Only a Mac")
 

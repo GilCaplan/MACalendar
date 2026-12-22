@@ -138,7 +138,7 @@ def test_unticking_a_device_keeps_models_off_it(qapp):
 def test_a_refused_change_keeps_the_page_and_says_why(qapp):
     hub = FakeHub()
     p = make(qapp, hub)
-    p._api = lambda m, path, body=None: (
+    p._ask.api = lambda m, path, body=None: (
         {"error": "small won't fit there"} if m == "PUT" else copy.deepcopy(hub.state))
     p.mode.setFocus()
     QTest.keyClick(p.mode, Qt.Key.Key_Down)                 # to "Off the GPUs": refused

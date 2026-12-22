@@ -129,7 +129,7 @@ def test_state_survives_a_round_trip_and_lives_where_conftest_points(tmp_path):
 
 
 def test_pause_and_resume_from_the_command_line(monkeypatch):
-    monkeypatch.setattr(au, "main_head", lambda: HEAD)
+    monkeypatch.setattr(au, "main_head", lambda **_: HEAD)
     au.main(["pause", "iphone"])
     assert au.load()["iphone"]["paused"] and not au.load()["mac"]["paused"]
     au.main(["resume", "all"])
@@ -150,7 +150,7 @@ def test_the_timer_runs_a_tick_every_15_minutes(tmp_path, monkeypatch):
 
 
 def test_adopt_records_main_without_updating(monkeypatch):
-    monkeypatch.setattr(au, "main_head", lambda: HEAD)
+    monkeypatch.setattr(au, "main_head", lambda **_: HEAD)
     au.main(["adopt", "mac"])
     assert au.load()["mac"]["installed"] == HEAD and au.load()["iphone"]["installed"] == ""
     w = World()
@@ -163,3 +163,16 @@ def test_the_pc_starts_on_what_its_checkout_runs(monkeypatch):
     w = World()
     w.run(au.load())
     assert "pc" not in [d for d, _ in w.steps]
+
+
+def test_the_newest_commit_is_read_again_only_when_the_page_allows_it(monkeypatch):
+    """Settings ▸ Server asked GitHub on every open (1-2 s): the page takes an
+    answer a minute old; a round deciding what to install never does."""
+    reads = []
+    monkeypatch.setattr(au, "_heads", {})
+    monkeypatch.setattr(au, "_read_head", lambda b: reads.append(b) or "abc123")
+    assert au.main_head("dev", fresh=60) == "abc123"
+    assert au.main_head("dev", fresh=60) == "abc123"
+    assert reads == ["dev"]
+    au.main_head("dev")
+    assert reads == ["dev", "dev"]
