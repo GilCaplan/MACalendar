@@ -7,7 +7,7 @@ import SwiftUI
 /// it came from.
 ///
 /// Swipe right to pin, left to delete (with Undo) or move; hold a row to rename or
-/// "Move to"; drag a chat onto a folder. The hub does the work (features/ask/view.py:
+/// "Move to"; drag a chat onto a folder; Select picks several to move or delete at once. The hub does the work (features/ask/view.py:
 /// list, search, pin, move, folder_*, delete, restore, purge); this draws what it says
 /// and asks again after each change.
 struct PlayChatsSheet: View {
@@ -38,6 +38,8 @@ struct PlayChatsSheet: View {
     @State private var showMove = false
     @State private var dropping = ""                     // a folder about to be deleted
     @State private var emptying = false
+    @State private var picking = false                   // Select: a tap picks a chat instead of opening it
+    @State private var picked: Set<String> = []
 
     struct Naming: Identifiable {
         let id: String          // the chat or folder; "" for a new folder
@@ -64,6 +66,11 @@ struct PlayChatsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Button(picking ? "Cancel" : "Select") {
+                        picking.toggle()
+                        picked = []
+                    }
+                    .accessibilityIdentifier("pg-chats-select")
                     Button { name = "New folder"; naming = Naming(id: "", folder: true, parent: "") } label: {
                         Image(systemName: "folder.badge.plus")
                     }
@@ -74,14 +81,15 @@ struct PlayChatsSheet: View {
                         .accessibilityIdentifier("pg-chats-new")
                 }
             }
-            .safeAreaInset(edge: .bottom) { undoBar }
+            .safeAreaInset(edge: .bottom) { if picking { pickBar } else { undoBar } }
             .alert(naming?.id.isEmpty == true ? "New folder" : "Rename",
                    isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
                 TextField("Name", text: $name)
                 Button("Save") { if let n = naming { Task { await saveName(n) } } }
                 Button("Cancel", role: .cancel) {}
             }
-            .confirmationDialog("Move to", isPresented: $showMove, titleVisibility: .visible) {
+            .confirmationDialog(moving.count > 1 ? "Move \(moving.count) chats to" : "Move to",
+                                isPresented: $showMove, titleVisibility: .visible) {
                 moveButtons(moving)
             }
             .confirmationDialog("Delete this folder? Its chats and folders move up one; no chat is deleted.",
@@ -273,8 +281,20 @@ struct PlayChatsSheet: View {
         let id = c["id"].string
         let title = c["title"].string.isEmpty ? "New conversation" : c["title"].string
         let pinned = c["pinned"].bool
-        return Button { open(id, nil); dismiss() } label: {
+        return Button {
+            if picking {
+                if picked.contains(id) { picked.remove(id) } else { picked.insert(id) }
+            } else {
+                open(id, nil)
+                dismiss()
+            }
+        } label: {
             HStack(spacing: 8) {
+                if picking {
+                    Image(systemName: picked.contains(id) ? "checkmark.circle.fill" : "circle")
+                        .foregroundColor(picked.contains(id) ? .accentColor : .secondary)
+                        .accessibilityLabel(picked.contains(id) ? "Picked" : "Not picked")
+                }
                 if depth > 0 {
                     Image(systemName: "arrow.triangle.branch").font(.caption).foregroundColor(.secondary)
                         .accessibilityLabel("A branch of the chat above")
@@ -335,13 +355,45 @@ struct PlayChatsSheet: View {
     }
 
     @ViewBuilder private func moveButtons(_ ids: [String]) -> some View {
-        Button("No folder") { Task { await change(["do": "move", "chats": ids, "folder": ""]) } }
+        Button("No folder") {
+            endPick()
+            Task { await change(["do": "move", "chats": ids, "folder": ""]) }
+        }
         ForEach(Self.flat(panel["folders"].array, up: "", depth: 0), id: \.id) { f in
             Button(String(repeating: "   ", count: f.depth) + f.name) {
+                endPick()
                 openFolders.insert(f.id)
                 Task { await change(["do": "move", "chats": ids, "folder": f.id]) }
             }
         }
+    }
+
+    private func endPick() {
+        picking = false
+        picked = []
+    }
+
+    /// Select's bar: move or delete every picked chat at once (the hub takes a list).
+    private var pickBar: some View {
+        let ids = Array(picked)
+        return HStack {
+            Text(ids.isEmpty ? "Tap chats to pick them" : "\(ids.count) picked").font(.subheadline)
+            Spacer()
+            Button { moving = ids; showMove = true } label: { Label("Move", systemImage: "folder") }
+                .disabled(ids.isEmpty)
+                .accessibilityIdentifier("pg-chats-pick-move")
+            Button(role: .destructive) {
+                endPick()
+                Task { await delete(ids) }
+            } label: { Label("Delete", systemImage: "trash") }
+                .disabled(ids.isEmpty)
+                .accessibilityIdentifier("pg-chats-pick-delete")
+        }
+        .labelStyle(.titleAndIcon)
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder private var undoBar: some View {
