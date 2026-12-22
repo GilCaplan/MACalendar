@@ -415,8 +415,35 @@ def test_every_device_follows_the_branch_config_names(monkeypatch):
     from assistant.host import update_all as ua
     assert ua.branch_of(SimpleNamespace(branch="dev")) == "dev" and ua.branch_of(SimpleNamespace(branch="")) == "main"
     job = ua.iphone_job("~/m", "b", "d", branch="dev")
-    assert "git fetch -q origin dev && git checkout -q dev && git merge --ff-only -q origin/dev" in job
     assert "origin/main" not in job
+    r = ua.Run(dry=True)
+    ua.update_pc(r, branch="dev")
+    assert r.results[-1][2].startswith("on dev")
+
+
+def test_a_clone_made_of_main_alone_still_moves_to_dev(tmp_path):
+    """The Mac's copy was cloned single-branch, so `git fetch origin dev` left
+    no origin/dev to check out and the phone build stopped at CODE_BEHIND. The
+    job's own git line, run on such a clone, lands on dev's newest commit."""
+    import subprocess
+
+    from assistant.host import update_all as ua
+
+    def git(*a, cwd=tmp_path):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd,
+                              check=True, capture_output=True, text=True).stdout.strip()
+    (tmp_path / "o").mkdir()
+    o = tmp_path / "o"
+    git("init", "-q", "-b", "main", cwd=o)
+    git("commit", "-q", "--allow-empty", "-m", "one", cwd=o)
+    git("clone", "-q", "--single-branch", "-b", "main", str(o), "m")
+    git("checkout", "-q", "-b", "dev", cwd=o)
+    git("commit", "-q", "--allow-empty", "-m", "two", cwd=o)
+    line = ua.iphone_job(str(tmp_path / "m"), "b", "d", branch="dev").splitlines()[:2]
+    subprocess.run(["bash", "-c", "\n".join(line)], check=True, capture_output=True)
+    m = tmp_path / "m"
+    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=m) == "dev"
+    assert git("rev-parse", "HEAD", cwd=m) == git("rev-parse", "HEAD", cwd=o)
     r = ua.Run(dry=True)
     ua.update_pc(r, branch="dev")
     assert r.results[-1][2].startswith("on dev")
