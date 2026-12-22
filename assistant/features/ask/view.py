@@ -533,8 +533,10 @@ def _act(db, spec, b, body: dict, *, st: Store, do: str, call, background: bool,
         if "tabs" in changed:
             changed["tabs"] = {**_chat.settings(st)["tabs"], **changed["tabs"]}
         if "looks" in changed:
+            # only the parts chosen are kept, so the rest follow the defaults when those change
             now = _chat.settings(st)["looks"]
-            changed["looks"] = {part: {**now[part], **changed["looks"].get(part, {})} for part in now}
+            kept = st.settings().get("looks") if isinstance(st.settings().get("looks"), dict) else {}
+            changed["looks"] = {**kept, **{part: {**now[part], **v} for part, v in changed["looks"].items()}}
         st.set_settings(changed)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     raise ValueError("do is one of: open, look, guide, send, new, delete, edit, fork, retry, rename, back, lookup, count, "

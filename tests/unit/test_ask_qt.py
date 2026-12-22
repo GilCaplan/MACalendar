@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("PyQt6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QPoint, Qt  # noqa: E402
+from PyQt6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QLabel, QPushButton  # noqa: E402
 
@@ -60,6 +60,36 @@ def _said(w, name, kind=QLabel):
 def _press(w, name, n=-1, kind=QAbstractButton):
     QTest.mouseClick(w.scroll.widget().findChildren(kind, name)[n], Qt.MouseButton.LeftButton)
     QTest.qWait(5)                                       # it is drawn again after the press
+
+
+def _choose(w, action, button="pg_chat_answer_more", n=-1):
+    """Click a ••• button, then the item named `action` in the menu it opens."""
+    from PyQt6.QtWidgets import QApplication, QMenu
+    def pick():
+        menu = QApplication.activePopupWidget()
+        assert isinstance(menu, QMenu)
+        act = next(a for a in menu.actions() if a.objectName() == action)
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(act).center())
+    QTimer.singleShot(30, pick)
+    QTest.mouseClick(w.scroll.widget().findChildren(QAbstractButton, button)[n], Qt.MouseButton.LeftButton)
+    QTest.qWait(20)
+
+
+def _right_click(w, turn_role, action, n=-1):
+    """Right-click a message, then the item named `action` in its menu."""
+    from PyQt6.QtWidgets import QApplication, QFrame, QMenu
+    def pick():
+        menu = QApplication.activePopupWidget()
+        assert isinstance(menu, QMenu)
+        act = next(a for a in menu.actions() if a.objectName() == action)
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(act).center())
+    from PyQt6.QtGui import QContextMenuEvent
+    frame = w.scroll.widget().findChildren(QFrame, "pg_chat_turn_" + turn_role)[n]
+    words = frame.findChildren(QLabel)[-1]               # on the words: they pass it up to the message
+    QTimer.singleShot(30, pick)
+    QApplication.sendEvent(words, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, words.rect().center(),
+                                                    words.mapToGlobal(words.rect().center())))
+    QTest.qWait(20)
 
 
 def _working(steps, **last):
@@ -150,10 +180,11 @@ def test_a_question_is_edited_an_answer_written_again_and_a_talk_branched(made):
     answers += [talk] * 4
     w.data = talk
     w.draw()
-    _press(w, "pg_chat_retry")
-    _press(w, "pg_chat_fork")
+    _choose(w, "pg_chat_retry")                          # one ••• under the answer (pick A, 2026-12-22)
+    _choose(w, "pg_chat_fork")
     assert [a[1]["do"] for a in asked] == ["retry", "fork"] and asked[-1][1]["id"] == 2
-    _press(w, "pg_chat_edit")
+    assert not w.scroll.widget().findChildren(QAbstractButton, "pg_chat_edit")   # no pencil beside a question
+    _right_click(w, "user", "pg_chat_edit")
     assert w.box.text() == "free friday?"
     QTest.keyClick(w.box, Qt.Key.Key_Escape)
     assert w.box.text() == ""

@@ -17,8 +17,13 @@ COLOURS = {
     "teal": ("Teal", "#0f6f68", "#5fcabf"), "green": ("Green", "#2e7434", "#84d08d"), "amber": ("Amber", "#8f5600", "#eeb55f"),
     "rose": ("Rose", "#ad2457", "#f492b2"), "violet": ("Violet", "#6540c4", "#b7a2fb"),
 }
-DEFAULTS = {"question": {"shape": "bubble", "colour": "accent"}, "answer": {"shape": "box", "colour": "grey"},
+DEFAULTS = {"question": {"shape": "bubble", "colour": "accent"}, "answer": {"shape": "plain", "colour": "grey"},  # no box: pick A, 2026-12-22
             "steps": {"shape": "box", "colour": "blue"}}
+
+
+#: the answer's look before pick A; a saved copy of it is let go of once (chat._looks_moved)
+OLD_ANSWER = {"shape": "box", "colour": "grey"}
+VERSION = 2
 
 
 def filled(saved) -> dict:
