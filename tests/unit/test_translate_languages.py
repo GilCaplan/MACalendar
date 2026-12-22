@@ -205,3 +205,45 @@ def test_a_scan_is_read_with_the_languages_whose_file_is_here(tmp_path, monkeypa
         (tmp_path / f"{c}.traineddata").write_bytes(b"x")
     assert scan.codes(("he", "en", "fr")) == ("heb", "eng")
     assert {languages.get(c).ocr for c in languages.OFFERED} <= set(ocr.FILES)
+
+
+def test_a_picture_keeps_its_own_look_not_the_usual_document_fonts():
+    """A phone's screenshot came back in David and Times, the usual fonts for
+    documents (Gil, 2026-12-22): a picture is drawn in its own plain face."""
+    from assistant.features.translate import jobs
+    from assistant.features.translate.style import ORIGINAL_FONT, Style
+    usual = Style.chosen({"he": "david", "en": "times"})
+    pic = jobs._as_pictured(usual, {"fmt": "png", "name": "shot.png"})
+    assert pic.font("he") == pic.font("en") == pic.font("fr") == ORIGINAL_FONT
+    doc = jobs._as_pictured(usual, {"fmt": "pdf", "name": "a.pdf"})
+    assert doc.font("he") == "david"
+
+
+def test_a_screenshots_icons_are_not_read_as_words_and_a_list_number_is():
+    """A phone's screenshot (Gil, 2026-12-22): its back arrow read as "4", a ring
+    as "O", a logo as "2." and "₪", a chevron as "A"; they were translated and
+    made lines read as bold. Measured from that picture: an icon stands more
+    than a line's height away and is not letter-sized, or is no letter at all."""
+    from assistant.features.translate.formats import scan
+    from assistant.features.translate.ocr import Word
+
+    def w(text, x0, x1, y0=100, y1=140, letters=()):
+        return Word(text, (x0, y0, x1, y1), 95, 0, y1, list(letters))
+
+    def texts(ws):
+        return [x.text for x in scan._without_icons(ws)]
+    # the back arrow (tall, far), a ring before "Checks", a chevron after "failed" (short, far)
+    assert texts([w("4", 90, 120, 85, 152), w("A", 220, 245), w("quiet", 262, 340)]) == ["A", "quiet"]
+    assert texts([w("O", 100, 150, 92, 148), w("Checks", 210, 330), w("failed", 350, 440),
+                  w("Vv", 1060, 1100, 120, 140)]) == ["Checks", "failed"]
+    # a logo read as "2." (three times the letters' height), and as a sign
+    assert texts([w("2.", 140, 180, 60, 170), w("Successful", 247, 420)]) == ["Successful"]
+    assert texts([w("\u20aa", 170, 200, 95, 146), w("Tests", 245, 330)]) == ["Tests"]
+    # a list's number stands close and as tall as its text; a lone word stays
+    assert texts([w("2.", 100, 125), w("Introduction", 140, 330)]) == ["2.", "Introduction"]
+    assert texts([w("Status", 50, 200)]) == ["Status"]
+    # the last letter of "Tests" reached across "/ phone": cut to its fellows' width
+    word = w("Tests", 362, 716, letters=[(c, (a, 100, b, 140)) for c, a, b in
+                                         (("T", 362, 394), ("e", 393, 420), ("s", 426, 450), ("t", 454, 471), ("s", 475, 716))])
+    scan._narrow(word)
+    assert word.box[2] < 520 and word.letters[-1][1][2] < 520
