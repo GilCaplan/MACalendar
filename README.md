@@ -26,9 +26,11 @@ their own calendar, to-dos and learning.
   queue. On iOS 26 it reads a command itself with Apple's on-device model, and
   the hub's reading replaces it when it is back. A phone can also run alone,
   with no computer at all.
-- **Tabs beyond the calendar.** Calendar, Tasks, Timer and Account by default;
-  Coursework, Workout, Flashcards, Translate (documents, translated locally),
-  Ranker, Teach and Jude (a Judaic study assistant) can be switched on in
+- **Tabs beyond the calendar.** Every tab is called MAC and its name, with MAC
+  in one colour you can change: MACalendar, MACTasks, MACTimer and MACAccount
+  by default; MACoursework, MACWorkout, MACFlashcards, MACTranslate (documents,
+  translated locally), MACRanker, MACTeach, MACJude (a Judaic study assistant)
+  and MAChatbot (questions about your own days) can be switched on in
   Settings ▸ Tabs. Each one is described in
   **[DOCUMENTATION/FEATURES.md](DOCUMENTATION/FEATURES.md)**, the full catalog.
 - **Made for a Jewish calendar.** Hebrew dates and holidays, Shabbat and yom
@@ -121,7 +123,7 @@ the code.
 What the installer brings: git, **Python 3.11+**, **[Ollama](https://ollama.com)**
 and the models `config.yaml` names (`llama3.1:8b`, about 5 GB, and the small
 `nomic-embed-text`), and the Python packages (about 2 GB in `.venv`).
-Optional: Jude and its library (about 2.5 GB), and the Translate tab's own
+Optional: Jude and its library (about 2.5 GB), and the MACTranslate tab's own
 model (`gemma4:12b`), only if you use that tab.
 
 ## Installation

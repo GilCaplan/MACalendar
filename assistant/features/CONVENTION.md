@@ -1,7 +1,11 @@
 # Adding a feature to this assistant
 
 A **feature** is one of this assistant's own surfaces — a tab on the phone, a
-panel on the Mac: Calendar, Tasks, Coursework, Workout, Timer, Teach, Jude.
+panel on the Mac: Calendar, Tasks, Coursework, Workout, Timer, Teach, Jude, Ask.
+Those are the INSIDE names (the folder, the settings key, the address, the
+store), which never change. On screen every tab is called MAC and its name, one
+C when the name starts with C: MACalendar, MACTasks, MACoursework, MAChatbot for
+Ask (Gil, 2026-12-21; `tests/unit/test_tab_names.py`).
 
 > **Not the same thing as an integration.** `assistant/integrations/` is for
 > hosting somebody else's PROGRAM — its own repository, its own server, its own
@@ -76,7 +80,8 @@ mechanism, not a special case in the tab bar.
 **Start with the scaffold.** It writes every file and every registration line,
 refuses a taken name or `order`, and prints what is left:
 
-    python scripts/new_feature.py recipes --label Recipes --icon fork.knife --order 35
+    python scripts/new_feature.py recipes --label MACRecipes --icon fork.knife --order 35
+    #   --label              what the screen calls it: MAC and its name (test_tab_names)
     #   --store recipes.db   the tab keeps its own per-user file
     #   --no-mac / --no-ios  one platform only (Teach is phone-only)
     #   --dry-run            show the writes, make none

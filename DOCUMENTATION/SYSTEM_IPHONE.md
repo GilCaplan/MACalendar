@@ -228,7 +228,7 @@ row afterwards.
 
 `xcodebuild test -project MACalendar-iOS/MACalendar-iOS.xcodeproj -scheme
 MACalendarUITests -destination 'platform=iOS Simulator,id=<udid>'` runs the test
-alone; without the driver it leaves the Coursework tab switched on.
+alone; without the driver it leaves the MACoursework tab switched on.
 
 ---
 
@@ -296,7 +296,7 @@ check found a correction. Response:
 | POST | `/tags` | `{name, color?}` |
 | DELETE | `/tags/<name>` | — (also strips the tag from every todo) |
 
-Each todo carries `tags: [String]`. The iPhone Tasks tab has a chip filter bar
+Each todo carries `tags: [String]`. The iPhone MACTasks tab has a chip filter bar
 (All · tags · Untagged · +), a **tag mode** (toolbar tag icon or long-press a chip)
 that auto-tags every task added from the phone, a Manage Tags sheet, and per-row
 tag toggles (expanded row or long-press → Tags). Filter/mode persist in
@@ -364,6 +364,8 @@ MACalendar-iOS/                 (the app target)
     WidgetSnapshot.swift            the home-screen widget's data
   Features/
     FeatureRegistry.swift   one declaration per tab; the tab bar is built from it
+                            (each shown as MAC and its name, `MACName`, MAC in
+                            the colour `GET /features` carries)
     Calendar/               CalendarTabView, MonthGridView, WeekView, DayView,
                             EventDetailView, EventStacking, GuestsSection
     Workout/                WorkoutView + store, models, templates, live session, stats

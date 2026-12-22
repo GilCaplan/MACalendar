@@ -21,12 +21,12 @@ An admin (`gil`) plus users, each with their own stores under
 `~/.assistant_tools/users/<uid>/` (migrated 2026-09-28, backup
 `~/.assistant_tools.backup-20260928-151343`). Whole-calendar sharing view/edit,
 per-user learning; shared calendars notify in their own section, one switch per surface (Q67, amended 12-20). The
-**Account tab** (both platforms, same design) is one card or row per person —
+**MACAccount tab** (both platforms, same design) is one card or row per person —
 both directions of sharing, and for the admin their account controls — then
 Tasks, Sign-in (require sign-in, auto sign-out Off / N days), Devices.
 "Require sign-in everywhere" is still OFF — Gil's switch. Map:
 `DOCUMENTATION/USERS_PLAN.md`. A demo user (`demo`, sharing view with gil)
-exists for trying the Account tab and overlaps — delete it from the Account
+exists for trying the MACAccount tab and overlaps — delete it from the MACAccount
 tab when done.
 
 **Offline reader (DEVQA Q66, 2026-09-28):** away from the Mac, the phone reads
@@ -276,7 +276,7 @@ the start, gets one yes, and then runs them through, 3 before 4.
    main's history). In order, stopping at the first step that fails:
    1. Keep a copy FIRST and give it to Ranker: `git show 94c120f3:tests/fixtures/ranker/migration_3scrolls.html
       > ~/Desktop/kingdoms.html`, check it is not empty, drop it on the Mac's
-      Ranker tab; the phone gets it by sync (and keeps it in History).
+      MACRanker tab; the phone gets it by sync (and keeps it in History).
    2. Nothing else may be writing: no other session mid-push, and no open PR
       still being worked on (merge or close it first).
    3. Rewrite history without it — this changes every commit id:

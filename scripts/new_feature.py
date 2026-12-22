@@ -1,6 +1,6 @@
 """Scaffold a new tab: every file and every registration line, in one command.
 
-    python scripts/new_feature.py recipes --label Recipes --icon fork.knife --order 35
+    python scripts/new_feature.py recipes --label MACRecipes --icon fork.knife --order 35
     python scripts/new_feature.py recipes ... --store recipes.db    # it keeps its own file
     python scripts/new_feature.py recipes ... --no-mac              # phone only (like Teach)
     python scripts/new_feature.py recipes ... --dry-run             # say what it would do
