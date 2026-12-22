@@ -1,40 +1,39 @@
 # Code size, by category
 
-<!-- code-stats: {"total_files": 1306, "total_lines": 323393} -->
+<!-- code-stats: {"total_files": 1328, "total_lines": 328911} -->
 **Generated — do not edit by hand.** It describes `main` only: `.github/workflows/code-size.yml` refreshes it once a day when `main` has changed, adding a History row whenever the numbers moved; branches leave it alone so pull requests never conflict on it. By hand: `python -m scripts.code_stats --write`; `--check` says whether it is current.
 
-**323,393 lines of source across 1306 files.** Of that, **191,725 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
+**328,911 lines of source across 1328 files.** Of that, **202,846 lines are the live product** — the rest is tests, the retired brain, the measurement boards and the dataset tooling.
 
 | category | files | lines |
 |---|---:|---:|
-| Test code | 476 | 82,346 |
-| Actions, storage & domain (DB, config, observance, .ics) | 316 | 61,072 |
-| iOS application | 174 | 56,233 |
-| Mac application (calendar GUI) | 65 | 34,696 |
-| Engine experiments & boards (not in the answer path) | 74 | 24,780 |
-| Engine (the brain, shipped path) | 63 | 22,620 |
-| Dataset & measurement tooling | 69 | 16,924 |
-| Retired (old brain, kept on purpose) | 17 | 7,618 |
-| Microphone / speech (record, STT, TTS) | 20 | 5,145 |
-| Review panel (Mac card + iOS timeline) | 6 | 4,647 |
-| Model / Ollama code | 12 | 3,259 |
-| API server (the front door) | 7 | 2,534 |
-| Launch scripts | 7 | 1,519 |
-| **TOTAL** | **1306** | **323,393** |
+| Test code | 499 | 87,362 |
+| Actions, storage & domain (DB, config, observance, .ics) | 341 | 67,287 |
+| iOS application | 178 | 58,495 |
+| Mac application (calendar GUI) | 69 | 37,481 |
+| Engine (the brain, shipped path) | 63 | 22,345 |
+| Engine experiments & boards (not in the answer path) | 61 | 22,212 |
+| Dataset & measurement tooling | 65 | 16,491 |
+| Microphone / speech (record, STT, TTS) | 21 | 5,274 |
+| Review panel (Mac card + iOS timeline) | 6 | 4,715 |
+| Model / Ollama code | 12 | 3,271 |
+| API server (the front door) | 7 | 2,537 |
+| Launch scripts | 6 | 1,441 |
+| **TOTAL** | **1328** | **328,911** |
 
 ### By language
 
 | | files | lines |
 |---|---:|---:|
-| Python | 1108 | 261,776 |
-| Swift | 182 | 59,912 |
-| shell | 14 | 1,506 |
+| Python | 1127 | 265,191 |
+| Swift | 186 | 62,093 |
+| shell | 13 | 1,428 |
 | launch script | 2 | 199 |
 
 Not counted above, and deliberately so:
 
-- **Data** — the utterance corpus, fitted weights and fixtures: 346,674 lines across 412 files. Bigger than the code, and not written by hand.
-- **Prose** — markdown and the published HTML explainers: 56,169 lines across 135 files.
+- **Data** — the utterance corpus, fitted weights and fixtures: 135,652 lines across 323 files. Bigger than the code, and not written by hand.
+- **Prose** — markdown and the published HTML explainers: 50,199 lines across 98 files.
 
 ### How the categories are drawn
 
@@ -67,3 +66,4 @@ One row per daily refresh that moved the numbers, newest last (`git log -- DOCUM
 | 2026-12-16 | `c205b21` | 1295 | 318,592 | +1,057 lines, +2 files since 2026-12-15 |
 | 2026-12-18 | `c179aa6` | 1297 | 320,016 | +1,424 lines, +2 files since 2026-12-16 |
 | 2026-12-20 | `dd04f24` | 1306 | 323,393 | +3,377 lines, +9 files since 2026-12-18 |
+| 2026-12-22 | `ffdba73` | 1328 | 328,911 | +5,518 lines, +22 files since 2026-12-20 |
