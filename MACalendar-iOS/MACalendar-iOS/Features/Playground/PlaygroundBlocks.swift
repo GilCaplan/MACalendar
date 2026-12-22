@@ -3527,7 +3527,17 @@ struct PlayPhotoSearch: View {
     }
     private var k: Int { chosenK > 0 ? min(chosenK, 200) : Int(ctx.data["k"].number ?? 10) }
 
+    /// What a search left out, in words: "3 shirtless photos hidden · 5 near-identical shots folded".
+    static func foldedWords(hidden: Int, similar: Int) -> String {
+        var bits: [String] = []
+        if hidden > 0 { bits.append("\(hidden) shirtless photo\(hidden == 1 ? "" : "s") hidden") }
+        if similar > 0 { bits.append("\(similar) near-identical shot\(similar == 1 ? "" : "s") folded") }
+        return bits.joined(separator: " · ")
+    }
+
     @State private var hiddenCount = 0
+    /// a burst's other shots, folded into its first by the hub (`clip.bursts`)
+    @State private var similarCount = 0
     /// what a picture search did, step by step (the hub's `steps`)
     @State private var steps: [String] = []
 
@@ -3610,6 +3620,7 @@ struct PlayPhotoSearch: View {
         results = picture ? got["photos"].array : got["results"].array
         steps = got["steps"].array.map(\.string).filter { !$0.isEmpty }
         hiddenCount = Int(got["hidden"].number ?? 0)
+        similarCount = Int(got["similar"].number ?? 0)
         note = results.isEmpty ? (got["note"].string.isEmpty ? "No photos match that." : got["note"].string)
             : "\(results.count) found"
         loadThumbs()
@@ -3716,9 +3727,9 @@ struct PlayPhotoSearch: View {
                 }
                 .accessibilityIdentifier("pg-photo-steps")
             }
-            if hiddenCount > 0 {
+            if hiddenCount > 0 || similarCount > 0 {
                 HStack(spacing: 6) {
-                    Text(verbatim: "\(hiddenCount) shirtless photo\(hiddenCount == 1 ? "" : "s") hidden")
+                    Text(verbatim: Self.foldedWords(hidden: hiddenCount, similar: similarCount))
                         .font(.footnote).foregroundColor(.secondary)
                     Button("Show them") { search(showAll: true) }.font(.footnote)
                         .accessibilityIdentifier("pg-photo-show-hidden")

@@ -277,3 +277,49 @@ def hidden(store: PhotoStore) -> set[str]:
     out = {i for i, p in shirtless_scores(store).items() if p >= HIDE_AT}
     _hide[store.path] = (len(ids), out)
     return out
+
+
+# ---------------------------------------------------------------- folding bursts
+
+#: Near-identical shots: taken within BURST_S seconds of each other and alike by
+#: at least BURST_ALIKE. Measured on the owner's 8,576 dated photos (2026-12-22):
+#: from 0.96 up every pair looked at was one shot taken twice; between 0.93 and
+#: 0.95 some were not (a third person in the frame, two pages of one document);
+#: no two photos a day or more apart came above 0.89.
+BURST_S = 15
+BURST_ALIKE = 0.96
+
+
+def _when(text):
+    import datetime as _dt
+    try:
+        return _dt.datetime.fromisoformat(str(text)[:19]) if text else None
+    except ValueError:
+        return None
+
+
+def bursts(store: PhotoStore, photos: list) -> tuple[list, int]:
+    """Results with each burst's later shots folded into its first: the one
+    kept says how many (`similar`). And how many were folded. A photo with no
+    date or no vector is never folded."""
+    if len(photos) < 2:
+        return photos, 0
+    ids, m = _library(store)
+    row = {pid: i for i, pid in enumerate(ids)}
+    asked = [str(p["id"]) for p in photos]
+    with store.conn() as c:
+        when = {r[0]: _when(r[1]) for r in c.execute(
+            f"SELECT id, taken_at FROM photos WHERE id IN ({','.join('?' * len(asked))})", asked)}
+    kept, out = [], []
+    for p in photos:
+        i, t = row.get(str(p["id"])), when.get(str(p["id"]))
+        if i is not None and t is not None:
+            v = _unit(m[i])
+            twin = next((k for k in kept if abs((t - k[1]).total_seconds()) <= BURST_S
+                         and float(v @ k[0]) >= BURST_ALIKE), None)
+            if twin is not None:
+                twin[2]["similar"] = int(twin[2].get("similar") or 0) + 1
+                continue
+            kept.append((v, t, p))
+        out.append(p)
+    return out, len(photos) - len(out)
