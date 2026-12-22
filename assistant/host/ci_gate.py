@@ -83,10 +83,13 @@ def gate(device: str, ref: str = "main") -> tuple[str, list[str]]:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--device", required=True, choices=sorted(REQUIRED))
-    p.add_argument("--sha", default="main", help="a commit or branch (default main)")
+    p.add_argument("--sha", default="", help="a commit or branch (default: the one update.branch names)")
     a = p.parse_args(argv)
+    if not a.sha:          # the devices' own question: they follow update.branch, not main by name
+        from assistant.host.update_all import branch_of
+        a.sha = branch_of()
     state, lines = gate(a.device, a.sha)
-    print(f"{a.device}: {state}  (needs {', '.join(REQUIRED[a.device])})")
+    print(f"{a.device} on {a.sha}: {state}  (needs {', '.join(REQUIRED[a.device])})")
     for line in lines:
         print(f"  {line}")
     return {GREEN: 0, RED: 1}.get(state, 2)

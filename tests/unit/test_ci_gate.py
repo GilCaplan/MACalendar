@@ -75,3 +75,16 @@ def test_the_launch_is_its_own_check_and_a_skipped_one_passes():
     assert ci_gate.verdict("iphone", skipped)[0] == ci_gate.GREEN
     missing = [r for r in ALL_GREEN if r["name"] != "phone launch"]
     assert ci_gate.verdict("iphone", missing)[0] == ci_gate.PENDING
+
+
+def test_asked_alone_it_reads_the_branch_the_devices_follow(monkeypatch, capsys):
+    """The devices follow update.branch (dev since 2026-12-22); the command
+    asked of main by name, so 'ask the same question alone' answered another."""
+    from assistant.host import ci_gate, update_all
+    asked = []
+    monkeypatch.setattr(update_all, "branch_of", lambda cfg=None: "dev")
+    monkeypatch.setattr(ci_gate, "gate", lambda device, ref="main": asked.append(ref) or (ci_gate.GREEN, []))
+    assert ci_gate.main(["--device", "pc"]) == 0 and asked == ["dev"]
+    assert "pc on dev: green" in capsys.readouterr().out
+    ci_gate.main(["--device", "pc", "--sha", "main"])
+    assert asked[-1] == "main"
