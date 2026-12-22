@@ -301,8 +301,10 @@ def _payload(model: str, messages: list, num_predict: int, tools: list | None, c
                      **model_protocol.seed_options()}}
     if tools:
         p["tools"] = tools
-    if model.startswith("qwen3"):
-        p["think"] = False                     # thinking doubles the wait for a chat answer
+    # Thinking off for EVERY model, as Translate sends it: only qwen3 was named,
+    # and gemma4 spent the whole budget thinking and wrote "" (300 of 300 in the
+    # Hebrew bench, 2026-12-22); a model that cannot think ignores it.
+    p["think"] = False
     return p
 
 
