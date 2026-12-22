@@ -1784,6 +1784,11 @@ stays. Asked without this, the model translated event names (Zahnarzt for Dentis
 shows while the translation is written, is kept beside it (an "English" button under the
 answer), and is what the model is given back. A Hebrew or Arabic line reads and sits right to
 left on the computer and the phone, each name held together inside it.
+**Every event field with a value** is in what the model reads (the coming days, the days a
+question names, its look-ups and picked rows): place, who, category, reminder, its to-do,
+how it repeats, and its notes (whole for a few days, a line each for many). Empty fields are
+left out. Before this it read only the hours and the title, and asked what to pack for a trip
+it never saw the trip's own "Pack sport clothes".
 **`/mcp`** runs one of the model's own look-ups by hand, with no model (`lookups.py`): picked
 from the list it opens a form built from the look-up's fields (a day, a time, a number, a
 switch, a choice or words; empty keeps its default), on the computer and the phone, and

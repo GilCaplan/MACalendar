@@ -101,8 +101,11 @@ def _capped(rows: list[dict]) -> dict:
 
 
 # ---------------------------------------------------------------- the reads
-def _event_rows(db, start, end, query: str, whole: bool = False) -> list[dict]:
-    """`whole`: with who is there and the notes, for a question about a few of them."""
+def _event_rows(db, start, end, query: str, whole: bool = True) -> list[dict]:
+    """Every field an event has a value in, and none it is empty in: asked what
+    to pack for a trip, it said nothing of the trip's own note "Pack sport
+    clothes", which it was never given (Gil, 2026-12-22). `whole=False`: the
+    notes kept short, for many rows at once."""
     rows = []
     for e in db.get_events_between(start, end):
         hay = " ".join(str(e.get(k) or "") for k in ("title", "location", "description")).lower()
@@ -110,26 +113,54 @@ def _event_rows(db, start, end, query: str, whole: bool = False) -> list[dict]:
             continue
         row = {"id": e["id"], "title": named(e["title"]), "date": e["date"], "day": _weekday(e["date"]),
                "start": e["start_time"], "end": e["end_time"]}
-        if e.get("location"):
-            row["location"] = named(e["location"])
+        for key, col in (("location", "location"), ("with", "attendees"), ("category", "category")):
+            if str(e.get(col) or "").strip():
+                row[key] = named(e[col])
         if e.get("recurrence"):
             row["repeats"] = e["recurrence"]
+            if e.get("recur_days"):
+                row["repeats_on"] = e["recur_days"]
+            if e.get("recurrence_end"):
+                row["until"] = e["recurrence_end"]
+        if e.get("reminder_minutes"):
+            row["reminder"] = f"{e['reminder_minutes']} min before"
+        if e.get("linked_todo_done") is not None:
+            row["to_do"] = "done" if e["linked_todo_done"] else "open"
         if (e.get("source") or "local") != "local":
             row["calendar"] = e["source"]
-        if whole:
-            row.update({k: named(e[c]) for k, c in (("with", "attendees"), ("notes", "description")) if e.get(c)})
+        if (said := note(e.get("description"), NOTE if whole else NOTE_SHORT)):
+            row["notes"] = said
         rows.append(row)
     return rows
 
 
-#: rows few enough to be given with their notes
+#: rows few enough to be given with their notes whole
 FEW = 12
+#: how much of a note the model is given: a few rows whole, many rows a line each
+NOTE, NOTE_SHORT = 400, 80
+
+
+def note(text, most: int = NOTE) -> str:
+    """A note as plain words, cut at a word: synced notes come as HTML."""
+    import html
+    out = re.sub(r"<[^<>]{1,300}>", " ", re.sub(r"(?i)<br\s*/?>|</p>", "\n", str(text or "")))
+    out = " / ".join(line for x in html.unescape(out).splitlines() if (line := " ".join(x.split())))
+    return out if len(out) <= most else out[:most].rsplit(" ", 1)[0] + "\u2026"
+
+
+def fields(r: dict) -> str:
+    """An event's own fields, beside its time and title in a line the model reads."""
+    bits = [f"at {r['location'][:60]}" if r.get("location") else "", f"with {r['with'][:80]}" if r.get("with") else "",
+            f"category {r['category']}" if r.get("category") else "", f"reminder {r['reminder']}" if r.get("reminder") else "",
+            f"to-do {r['to_do']}" if r.get("to_do") else "", f"notes: {r['notes']}" if r.get("notes") else ""]
+    bits = [b for b in bits if b]
+    return f" ({'; '.join(bits)})" if bits else ""
 
 
 def _told(db, start, end, query: str) -> list[dict]:
     """The rows for the model, with their notes when there are few."""
-    rows = _event_rows(db, start, end, query, whole=True)
-    return rows if len(rows) <= FEW else [{k: v for k, v in r.items() if k not in ("with", "notes")} for r in rows]
+    rows = _event_rows(db, start, end, query)
+    return rows if len(rows) <= FEW else _event_rows(db, start, end, query, whole=False)
 
 
 def _nights(db, start, end) -> list[dict]:
@@ -494,7 +525,7 @@ def named_in(db, question: str, today) -> list[str]:
             if r["id"] in seen or not re.search(rf"\b{re.escape(w)}", r["title"].lower()):
                 continue
             seen.add(r["id"])
-            out.append(f"{r['title']}{_where(r)}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['when']}"
+            out.append(f"{r['title']}{fields(r)}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['when']}"
                        + (f", {got['coming']} still to come, the last on {got['last_one_booked']}"
                           if r["when"] == "next" and got.get("last_one_booked") else "") + ")")
     return out[:8]
@@ -522,11 +553,7 @@ def _from_the_shift(gaps: list[dict], rows: list[dict]) -> list[dict]:
     return [{**gaps[0], "from": end, "minutes": gaps[0]["minutes"] + more}, *gaps[1:]]
 
 
-def _where(r: dict) -> str:
-    return f" (at {r['location'][:60]})" if r.get("location") else ""
-
-
-def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today, where: bool = False) -> list[str]:
+def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today) -> list[str]:
     """A line a day: what is on, what is free, and before and after the day's hours."""
     out = []
     for i in range(n):
@@ -534,8 +561,8 @@ def day_lines(rows: list[dict], gaps: list[dict], start, n: int, today, where: b
         iso, off = day.isoformat(), (day - today).days
         all_todays = [r for r in rows if r["date"] == iso]
         todays = [r for r in all_todays if not r.get("since_before")]
-        on_it = "; ".join(f"all day {r['title']}" if all_day(r) else f"{r['start']}-{r['end']} {r['title']}"
-                          + (_where(r) if where else "") + (" (already over)" if _over(r) else "") for r in todays[:12]) or "nothing"
+        on_it = "; ".join((f"all day {r['title']}" if all_day(r) else f"{r['start']}-{r['end']} {r['title']}")
+                          + fields(r) + ("" if all_day(r) or not _over(r) else " (already over)") for r in todays[:12]) or "nothing"
         if len(todays) > 12:
             on_it += f"; and {len(todays) - 12} more (ask events)"
         todays_gaps = _from_the_shift([g for g in gaps if g["date"] == iso], all_todays)
@@ -567,13 +594,13 @@ def asked_days(db, tabs: dict, question: str, today, seen: list) -> str:
     if not span or (span[1] - span[0]).days > 62 or not tabs.get("calendar", True):
         return ""
     n = (span[1] - span[0]).days + 1
-    rows = _event_rows(db, *span, "")
+    rows = _event_rows(db, *span, "", whole=n <= 7)
     seen.append(f"The days you asked about, {days_said(*span)}: {len(rows)} event{'s' if len(rows) != 1 else ''}")
     lines = [f"The question is about {span[0]:%A} {span[0]}" + (f" to {span[1]:%A} {span[1]}" if n > 1 else "") + ". All there is then:"]
     if n <= 7:
-        lines += day_lines(rows + _nights(db, *span), _gaps(db, {"from": str(span[0]), "to": str(span[1])}, today)["rows"], span[0], n, today, where=True)
+        lines += day_lines(rows + _nights(db, *span), _gaps(db, {"from": str(span[0]), "to": str(span[1])}, today)["rows"], span[0], n, today)
     else:
-        lines += [f"- {r['day']} {r['date']}: " + ("all day" if all_day(r) else f"{r['start']}-{r['end']}") + f" {r['title']}"
+        lines += [f"- {r['day']} {r['date']}: " + ("all day" if all_day(r) else f"{r['start']}-{r['end']}") + f" {r['title']}{fields(r)}"
                   for r in rows[:MAX_ROWS]] or ["- nothing"]
         if len(rows) > MAX_ROWS:
             lines.append(f"- and {len(rows) - MAX_ROWS} more (ask event_totals)")
@@ -669,7 +696,7 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
     lines = []
     if "calendar" in on:
         end = today + _dt.timedelta(days=GLANCE_DAYS - 1)
-        rows = _event_rows(db, today, end, "")
+        rows = _event_rows(db, today, end, "", whole=False)
         gaps = _gaps(db, {"from": today.isoformat(), "to": end.isoformat()}, today)["rows"]
         seen.append(f"Calendar: {len(rows)} events in the next {GLANCE_DAYS} days")
         lines.append("Calendar, the coming days (all there is):")
@@ -863,8 +890,8 @@ def picked(db, p: dict) -> dict:
     if "calendar" in p["tabs"]:
         events = _event_rows(db, start, end, p["words"].lower())
         add("calendar", f"Events, {days}", [
-            f"{r['day']} {r['date']} {r['start']}-{r['end']} {r['title']}"
-            + (f", at {r['location']}" if r.get("location") else "") + (f", {r['repeats']}" if r.get("repeats") else "")
+            f"{r['day']} {r['date']} {r['start']}-{r['end']} {r['title']}" + fields(r)
+            + (f", {r['repeats']}" if r.get("repeats") else "")
             for r in events])
         sections["calendar"] = events
     if "tasks" in p["tabs"]:

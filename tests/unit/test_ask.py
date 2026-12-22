@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 
 import pytest
 
@@ -119,7 +120,7 @@ def test_every_question_carries_the_days_and_the_open_todos(st, db):
     tid = st.add_turn(cid, "assistant", "", status="thinking")
     chat.answer(st, db, cid, tid, Cfg, chat.settings(st), now=NOW, call=call, have=[])
     system = sent[0]["messages"][0]["content"]
-    assert "Monday 2031-03-03 (today): 10:00-11:00 Pottery (1 h booked). Free: before 10:00, after 11:00." in system
+    assert re.search(r"Monday 2031-03-03 \(today\): 10:00-11:00 Pottery( \([^)]*\))? \(1 h booked\)\. Free: before 10:00, after 11:00\.", system)
     assert "Tuesday 2031-03-04 (tomorrow): 09:00-09:30 Dentist" in system
     assert "Water the ferns (in the list called today)" in system
     assert "cannot see them: timer" in system
@@ -660,7 +661,7 @@ def test_sums_searches_and_clashes_are_done_here(db):
         clash = tools.run(db, "clashes", week, ALL, TODAY)["rows"]
         assert [c["shared"] for c in clash] == ["10:30-11:00"]
         assert tools.run(db, "find", {"query": "barber"}, ALL, TODAY)["rows"][0]["when"] == "last"
-        assert "Barber: Monday 2031-01-20" in tools.glance(db, ALL, TODAY, None, "when was I at the barber's?")
+        assert re.search(r"Barber( \([^)]*\))?: Monday 2031-01-20", tools.glance(db, ALL, TODAY, None, "when was I at the barber's?"))
         assert "Night shift 16 h (2 times)" in tools.glance(db, ALL, TODAY)
     finally:
         for i in made:
@@ -1057,7 +1058,10 @@ def test_a_row_says_everything_the_event_does(st, db):
         told = tools.run(db, "events", {"from": "2031-03-05", "to": "2031-03-05"}, {}, view._dt.date(2031, 3, 3))["rows"]
         assert next(r for r in told if r["title"] == "Fitting")["with"] == "Dana"
         said = tools.asked_days(db, {}, "what is on tomorrow?", view._dt.date(2031, 3, 4), [])
-        assert "Fitting (at 12 Main Street)" in said
+        # every field it has a value in, none it is empty in (Gil, 2026-12-22: the trip's own note was never read)
+        assert "Fitting (at 12 Main Street; with Dana; category Social; notes: Bring the shoes & the receipt)" in said
+        assert "Fair (at The park; category Social)" in said and "reminder" not in said and "None" not in said
+        assert next(r for r in told if r["title"] == "Fitting")["notes"] == "Bring the shoes & the receipt"
     finally:
         db.delete_event(eid)
         db.delete_event(aid)
