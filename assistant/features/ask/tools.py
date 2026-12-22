@@ -213,6 +213,16 @@ def events(db, args: dict, today) -> dict:
         near = _event_rows(db, *year, query)[:5]
         if near:
             out.update(note="none in those days, but there are these on other days", other_days=near)
+        else:
+            # the name in the other alphabet: asked about "aviva" from Tuesday to
+            # Tuesday, it said none over Monday's "קפה עם אביבה" (lab, 2026-12-22)
+            other = _across_scripts(db, query, today, every=True)
+            inside = [r for r in other if start.isoformat() <= r["date"] <= end.isoformat()]
+            if inside:
+                out.update(_capped(inside), note="found by the name in the other alphabet")
+            elif other:
+                out.update(note="none in those days; the name in the other alphabet is on these days",
+                           other_days=[r for r in other if r["date"] >= today.isoformat()][:5] or other[:5])
     return out
 
 
@@ -494,7 +504,7 @@ def find(db, args: dict, today) -> dict:
     if not ahead and not behind:
         # the name spelt in the other alphabet: searched for "aviva", it found nothing and
         # said so, over a week with a Hebrew title naming her (lab, 2026-12-22)
-        other = [{**r, "spelt": "maybe the same name, in the other alphabet"} for r in _across_scripts(db, query, today, every=True)]
+        other = _across_scripts(db, query, today, every=True)
         ahead = [r for r in other if r["date"] >= today.isoformat()]
         behind = sorted((r for r in other if r["date"] < today.isoformat()), key=lambda r: (r["date"], r["start"]))
     ahead.sort(key=lambda r: (r["date"], r["start"]))
@@ -637,7 +647,7 @@ def named_in(db, question: str, today) -> list[str]:
     for r in _across_scripts(db, question, today):
         if r["title"] not in seen_titles and r["id"] not in seen:
             seen.add(r["id"])
-            out.append(f"{r['title']}{fields(r)}: {r['day']} {r['date']}, {r['start']}-{r['end']} (maybe the same name, spelt in the other alphabet)")
+            out.append(f"{r['title']}{fields(r)}: {r['day']} {r['date']}, {r['start']}-{r['end']} ({r['spelt']})")
     return out[:8]
 
 
@@ -716,16 +726,20 @@ def _across_scripts(db, question: str, today, every: bool = False) -> list[dict]
     out = []
     for r in _event_rows(db, today - year, today + year, "", whole=False):
         title = r["title"]
+        # which word is which, said outright: told "maybe the same name" a model
+        # still answered "no aviva" over "קפה עם אביבה" (lab, 2026-12-22)
         if latin and re.search(r"[\u05d0-\u05ea]", title):
-            words = re.findall(r"[\u05d0-\u05ea]+", title)
-            sounds = set().union(*(_title_sounds(w) for w in words))
-            if any(k in sounds for _w, k in latin):
-                out.append(r)
+            hit = next((f'"{h}" in the title is "{w}" written in Hebrew letters'
+                        for h in re.findall(r"[\u05d0-\u05ea]+", title) for w, k in latin if k in _title_sounds(h)), "")
+            if hit:
+                out.append({**r, "spelt": hit})
                 continue
         if hebrew and re.search(r"[A-Za-z]", title):
-            sounds = {_latin_sounds(w) for w in re.findall(r"[A-Za-z]{3,}", title)}
-            if any(len(k) >= 2 and k in sounds for _w, ks in hebrew for k in ks):
-                out.append(r)
+            hit = next((f'"{t}" in the title is "{w}" written in Latin letters'
+                        for t in re.findall(r"[A-Za-z]{3,}", title) for w, ks in hebrew
+                        if (k := _latin_sounds(t)) and len(k) >= 2 and k in ks), "")
+            if hit:
+                out.append({**r, "spelt": hit})
     if every:                                      # a look-up: each time, next and last both
         return out
     # the next of each, then the last: a weekly one would fill the list

@@ -1486,12 +1486,16 @@ def test_a_name_is_found_in_the_other_alphabet_but_not_every_word_that_sounds_al
     try:
         near = tools.named_in(db, "when do I see aviva?", TODAY)
         assert len(near) == 1 and near[0].startswith("\u05e7\u05e4\u05d4 \u05e2\u05dd \u05d0\u05d1\u05d9\u05d1\u05d4")
-        assert "maybe the same name" in near[0]
+        assert '"\u05d0\u05d1\u05d9\u05d1\u05d4" in the title is "aviva" written in Hebrew letters' in near[0]
         assert tools.named_in(db, "set a reminder to buy milk for vinay", TODAY) == []
         # and the look-up a model makes finds it too: searched, it trusted an empty answer (lab)
         got = tools.run(db, "find", {"query": "aviva"}, ALL, TODAY)
-        assert got["the_next_one"].startswith("Thursday 2031-03-06") and got["rows"][0]["spelt"].startswith("maybe")
+        assert got["the_next_one"].startswith("Thursday 2031-03-06") and "aviva" in got["rows"][0]["spelt"]
         assert tools.run(db, "find", {"query": "milk"}, ALL, TODAY)["count"] == 0
+        # and the look-up over a span of days, which the model called and read "none" (lab)
+        week = tools.run(db, "events", {"query": "aviva", "from": "2031-03-02", "to": "2031-03-09"}, ALL, TODAY)
+        assert [r["date"] for r in week["rows"]] == ["2031-03-06"] and "other alphabet" in week["note"]
+        assert tools.run(db, "events", {"query": "milk", "from": "2031-03-02", "to": "2031-03-09"}, ALL, TODAY)["rows"] == []
         assert tools._latin_sounds("shira") in tools._title_sounds("\u05e9\u05d9\u05e8\u05d4")
     finally:
         for i in made:
