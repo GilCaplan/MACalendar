@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.host.autoreload import DAYS_RANGE, INTERVAL_RANGE
-from assistant.host.servers_panel import Api, http_api
+from assistant.host.servers_panel import Api, Asker, AsksWhenShown, http_api
 
 
 def _when(epoch) -> str:
@@ -37,10 +37,11 @@ def _plain(text: str = "") -> QLabel:
     return lab
 
 
-class AutoreloadPanel(QWidget):
+class AutoreloadPanel(AsksWhenShown, QWidget):
     def __init__(self, parent=None, port: int = 8080, api: Api | None = None):
         super().__init__(parent)
         self._api = api or http_api(port)
+        self._ask = Asker(self._api, self)
         self._loading = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -87,7 +88,9 @@ class AutoreloadPanel(QWidget):
         self.enabled.toggled.connect(lambda on: self._set(enabled=bool(on)))
         self.days.editingFinished.connect(lambda: self._set(days=self.days.value()))
         self.interval.editingFinished.connect(lambda: self._set(interval_minutes=self.interval.value()))
-        self.refresh()
+        self.state.setText("Checking…")
+        for w in (self.enabled, self.days, self.interval, self.now_btn):  # until the server says
+            w.setEnabled(False)
 
     # ------------------------------------------------------------------
     def _show(self, st: dict) -> None:
@@ -118,20 +121,27 @@ class AutoreloadPanel(QWidget):
         finally:
             self._loading = False
 
+    def first(self) -> None:
+        self.refresh()
+
     def refresh(self) -> None:
-        self._show(self._api("GET", "/autoreload"))
+        self._ask.ask("GET", "/autoreload", then=self._show, key="state")
 
     def _set(self, **change) -> None:
         if self._loading:
             return
-        got = self._api("PATCH", "/autoreload", change)
+        self._ask.ask("PATCH", "/autoreload", change, then=self._changed)
+
+    def _changed(self, got: dict) -> None:
         if got.get("error"):
             self.state.setText(str(got["error"]))
             return
         self._show(got)
 
     def _now(self) -> None:
-        got = self._api("POST", "/autoreload/now", {})
+        self._ask.ask("POST", "/autoreload/now", {}, then=self._started, key="now")
+
+    def _started(self, got: dict) -> None:
         if got.get("error"):                    # refused or unreachable: say why, keep the state shown
             self.state.setText(str(got["error"]))
             return

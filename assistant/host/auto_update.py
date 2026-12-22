@@ -85,10 +85,28 @@ def save(state: dict) -> None:
     tmp.replace(p)
 
 
-def main_head(branch: str | None = None) -> str:
+#: Settings ▸ Server asks for the newest commit each time it is opened, and
+#: GitHub takes 1-2 s to say: an answer this fresh is good enough to show.
+HEAD_FRESH_S = 60.0
+_heads: dict[str, tuple[float, str]] = {}
+
+
+def main_head(branch: str | None = None, *, fresh: float = 0.0) -> str:
     """The devices' branch's newest commit on GitHub (main, or dev while
-    testing: `update.branch`), or "" when it cannot be read."""
+    testing: `update.branch`), or "" when it cannot be read. `fresh`: an
+    answer read in the last that-many seconds is used again (the page;
+    a round deciding what to install always asks)."""
     branch = branch or ua.branch_of()
+    at, sha = _heads.get(branch, (0.0, ""))
+    if fresh and sha and time.monotonic() - at < fresh:
+        return sha
+    sha = _read_head(branch)
+    if sha:
+        _heads[branch] = (time.monotonic(), sha)
+    return sha
+
+
+def _read_head(branch: str) -> str:
     try:
         out = subprocess.run(["git", "-C", str(ua.REPO), "ls-remote", "origin", f"refs/heads/{branch}"],
                              capture_output=True, text=True, timeout=60)
@@ -229,7 +247,7 @@ def run_now(run=subprocess.run) -> str:
 
 def snapshot(head: str | None = None, timer=None) -> dict:
     """What Settings ▸ Server ▸ Automatic updates draws."""
-    head = main_head() if head is None else head
+    head = main_head(fresh=HEAD_FRESH_S) if head is None else head
     state = load()
     return {"available": sys.platform != "darwin", "main": head, "branch": ua.branch_of(),
             "timer": (timer or timer_state)(),

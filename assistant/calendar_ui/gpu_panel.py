@@ -36,7 +36,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from assistant.host.servers_panel import Api, http_api
+from assistant.host.servers_panel import Api, Asker, AsksWhenShown, http_api
 
 NO_GPU = ("No graphics card is answering. Models never run on the processor, so what "
           "needs one waits until a card is back; simple commands still work. "
@@ -120,10 +120,11 @@ class DeviceTile(QFrame):
             g.addWidget(why, 4, 0, 1, 2)
 
 
-class GpuPanel(QWidget):
+class GpuPanel(AsksWhenShown, QWidget):
     def __init__(self, parent=None, port: int = 8080, api: Api | None = None):
         super().__init__(parent)
         self._api = api or http_api(port)
+        self._ask = Asker(self._api, self)
         self.state: dict = {}
         self._filling = False
         self.tiles: list[DeviceTile] = []
@@ -177,11 +178,14 @@ class GpuPanel(QWidget):
         self.error.setWordWrap(True)
         self.error.hide()
         lay.addWidget(self.error)
-        self.reload()
+        self.summary.setText("Checking…")
 
     # -- loading -----------------------------------------------------------------
+    def first(self) -> None:
+        self.reload()
+
     def reload(self) -> None:
-        self.show_state(self._api("GET", "/gpu"))
+        self._ask.ask("GET", "/gpu", then=self.show_state, key="state")
 
     def show_state(self, got: dict) -> None:
         """Draw what the server said. A refused change keeps the last good
@@ -277,7 +281,7 @@ class GpuPanel(QWidget):
 
     # -- changing ------------------------------------------------------------------
     def _put(self, body: dict) -> None:
-        self.show_state(self._api("PUT", "/gpu", body))
+        self._ask.ask("PUT", "/gpu", body, then=self.show_state)
 
     def _mode_picked(self) -> None:
         if not self._filling and self.mode.currentData():

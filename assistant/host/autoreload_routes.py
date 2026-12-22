@@ -13,6 +13,7 @@ twice. Changing it from another machine needs the admin, like the server log.
 from __future__ import annotations
 
 import logging
+import time
 
 from flask import jsonify, request
 
@@ -62,8 +63,25 @@ def _replica_urls() -> list[tuple[str, list[str]]]:
         return []
 
 
+#: How long a Mac that did not answer is believed away. Every Settings ▸
+#: Server look used to try it again, 3 s per address it reported, so the page
+#: waited 6 s whenever the Mac was asleep (Gil, 2026-12-22). A CHANGE (PATCH,
+#: POST) always tries again: it was asked for, and the Mac may be back.
+AWAY_S = 60.0
+_away_until = 0.0
+
+
 def _forward(method: str, path: str, body: dict | None):
     """The first replica that answers; (answer, its name) or (None, None)."""
+    global _away_until
+    if method == "GET" and time.monotonic() < _away_until:
+        return None, None, 503
+    got = _ask_replicas(method, path, body)
+    _away_until = time.monotonic() + AWAY_S if got[0] is None else 0.0
+    return got
+
+
+def _ask_replicas(method: str, path: str, body: dict | None):
     import requests
     for name, urls in _replica_urls():
         for url in urls:

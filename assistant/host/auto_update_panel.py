@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from assistant.host.servers_panel import Api, http_api
+from assistant.host.servers_panel import Api, Asker, AsksWhenShown, http_api
 
 
 def _plain(text: str = "") -> QLabel:
@@ -35,10 +35,11 @@ def version_text(row: dict) -> str:
     return f"{sha} (newest)" if row.get("current") else sha
 
 
-class AutoUpdatePanel(QWidget):
+class AutoUpdatePanel(AsksWhenShown, QWidget):
     def __init__(self, parent=None, port: int = 8080, api: Api | None = None):
         super().__init__(parent)
         self._api = api or http_api(port)
+        self._ask = Asker(self._api, self)
         self._loading = False
         self.rows: dict[str, dict] = {}
         lay = QVBoxLayout(self)
@@ -92,7 +93,9 @@ class AutoUpdatePanel(QWidget):
         lay.addLayout(btns)
 
         self.timer.toggled.connect(lambda on: self._set(timer=bool(on)))
-        self.refresh()
+        self.state.setText("Checking…")
+        for w in (self.timer, self.now_btn, *(r["paused"] for r in self.rows.values())):  # until the server says
+            w.setEnabled(False)
 
     # ------------------------------------------------------------------
     def _show(self, st: dict) -> None:
@@ -127,20 +130,27 @@ class AutoUpdatePanel(QWidget):
         finally:
             self._loading = False
 
+    def first(self) -> None:
+        self.refresh()
+
     def refresh(self) -> None:
-        self._show(self._api("GET", "/auto_update"))
+        self._ask.ask("GET", "/auto_update", then=self._show, key="state")
 
     def _set(self, **change) -> None:
         if self._loading:
             return
-        got = self._api("PATCH", "/auto_update", change)
+        self._ask.ask("PATCH", "/auto_update", change, then=self._changed)
+
+    def _changed(self, got: dict) -> None:
         if got.get("error"):
             self.state.setText(str(got["error"]))
             return
         self._show(got)
 
     def _now(self) -> None:
-        got = self._api("POST", "/auto_update/run", {})
+        self._ask.ask("POST", "/auto_update/run", {}, then=self._started, key="now")
+
+    def _started(self, got: dict) -> None:
         if got.get("error"):
             self.state.setText(str(got["error"]))
             return
