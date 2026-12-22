@@ -237,11 +237,13 @@ struct PlayChat: View {
             page.toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { chatsButton }
                 ToolbarItem(placement: .principal) { more }
-                ToolbarItem(placement: .navigationBarTrailing) { new }
+                // the settings in sight, not only in the title's menu: "I don't see
+                // chat settings like tone or persona" (Gil, 2026-12-22)
+                ToolbarItem(placement: .navigationBarTrailing) { HStack(spacing: 14) { settingsButton; new } }
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                HStack { chatsButton; Spacer(); more; Spacer(); new }
+                HStack { chatsButton; Spacer(); more; Spacer(); settingsButton; new }
                 page
             }
         }
@@ -309,7 +311,7 @@ struct PlayChat: View {
     private var more: some View {
         let some = !data["turns"].array.isEmpty && !thinking
         return Menu {
-            Button { showSettings = true } label: { Label("Settings", systemImage: "slider.horizontal.3") }
+            Button { showSettings = true } label: { Label("Chat settings", systemImage: "slider.horizontal.3") }
                 .accessibilityIdentifier("pg-chat-settings-toggle")
             Button { Task { await openGuide() } } label: { Label("What MAChatbot can do", systemImage: "sparkles") }
                 .accessibilityIdentifier("pg-chat-guide")
@@ -362,6 +364,12 @@ struct PlayChat: View {
                 if c["id"].string == data["chat"].string { Label(name, systemImage: "checkmark") } else { Text(verbatim: name) }
             }
         }
+    }
+
+    private var settingsButton: some View {
+        Button { showSettings = true } label: { Image(systemName: "slider.horizontal.3") }
+            .accessibilityLabel("Chat settings: tone, length, language")
+            .accessibilityIdentifier("pg-chat-settings")
     }
 
     private var new: some View {
@@ -1105,7 +1113,7 @@ struct PlayChat: View {
         return NavigationView {
             Form {
                 Section {
-                    ForEach([["length", "Answer length"], ["persona", "Talks as"], ["model", "Model"]], id: \.self) { pair in
+                    ForEach([["length", "Answer length"], ["persona", "Tone"], ["model", "Model"]], id: \.self) { pair in
                         let key = pair[0]
                         Picker(pair[1], selection: Binding(get: { s[key].string },
                                                            set: { v in Task { await query(["do": "settings", key: v]) } })) {
@@ -1126,8 +1134,13 @@ struct PlayChat: View {
                         }
                         .accessibilityIdentifier("pg-chat-tongue")
                     }
-                    TextField("In a line, how it should talk", text: $traits)
+                    TextField("In your words, how it should talk", text: $traits)
                         .onSubmit { Task { await query(["do": "settings", "traits": String(traits.prefix(300))]) } }
+                        .accessibilityIdentifier("pg-chat-traits")
+                } header: {
+                    Text("How it talks")
+                } footer: {
+                    Text("Tone is the manner it answers in; your words add to it (e.g. dry humour, short, uses emoji).")
                 }
                 Section("How it looks") {
                     let looks = opts["looks"]
