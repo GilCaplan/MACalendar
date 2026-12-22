@@ -73,7 +73,7 @@ enum PlayCounter {
 
     /// At once, before the hub answers: the counts by `d`, the money by the
     /// counter's price. A minus takes back the last plus at what THAT was
-    /// worth, which only the hub knows after a price change: `settled` puts
+    /// worth, which only the hub knows after a price change: `heard` puts
     /// its figure in.
     static func tapped(_ card: PlayValue, by d: Double) -> PlayValue {
         var o = card.object
@@ -84,11 +84,11 @@ enum PlayCounter {
         return .obj(o)
     }
 
-    /// The press's own answer (`POST /counters/<id>/press`) on the card: exact,
-    /// and here even when the tab cannot be read again. Only when it speaks of the
-    /// count on the card: the answer to an earlier tap of a quick run is behind it.
-    static func settled(_ card: PlayValue, answer: PlayValue) -> PlayValue {
-        guard answer["count"].number == card["count"].number else { return card }
+    /// The press's own answer (`POST /counters/<id>/press`) on the card: the
+    /// hub's exact counts and money. The phone sends one press at a time and
+    /// keeps what is still unsent apart (`CounterLive`), so an answer is never
+    /// behind the card it is put on.
+    static func heard(_ card: PlayValue, answer: PlayValue) -> PlayValue {
         var o = card.object
         for k in counts + ["payout"] where answer[k].number != nil { o[k] = answer[k] }
         return .obj(o)
