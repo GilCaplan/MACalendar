@@ -176,9 +176,12 @@ def test_a_claimed_offer_with_no_offer_is_put_right(st, db):
     _, a = _ask(st, db, "move the dentist to friday at 10", call)
     assert a["proposals"] == ["move the dentist to friday at 10"] and len(sent) == 3
     assert chat.NOT_OFFERED not in a["text"]
-    call, sent = _model(claim, claim)
+    call, sent = _model(claim, claim)                # asked for, and only said: offered in their own words (Gil, 2026-12-22)
     _, a = _ask(st, db, "move the dentist to friday at 10", call)
-    assert a["proposals"] == [] and a["text"].endswith(chat.NOT_OFFERED) and len(sent) == 2
+    assert a["proposals"] == ["move the dentist to friday at 10"] and chat.NOT_OFFERED not in a["text"] and len(sent) == 2
+    call, sent = _model(claim, claim)                # not asked for: nothing to offer, and it says so
+    _, a = _ask(st, db, "is the dentist on friday?", call)
+    assert a["proposals"] == [] and a["text"].endswith(chat.NOT_OFFERED)
 
 
 def test_an_earlier_offer_is_replayed_as_the_call_it_was(st, db):
@@ -674,6 +677,28 @@ def test_the_days_a_question_names(q, a, b):
 def test_a_date_said_in_words_is_that_day(q, want):
     got = tools.days_in(q, TODAY)
     assert got == (None if want is None else (dt.date.fromisoformat(want),) * 2)
+
+
+@pytest.mark.parametrize("q, want", [
+    ("what's on Friday? also put gym at 16:00 that day", "put gym at 16:00 on Friday 7 March"),
+    ("remind me to call the plumber tomorrow", "remind me to call the plumber tomorrow"),
+    ("Can you add a haircut at 11?", "add a haircut at 11"),
+    ("what's on thursday, and also book lunch with Noga at 13:00", "book lunch with Noga at 13:00 on Thursday 6 March"),
+    ("please move the dentist to 15:00 on Wednesday 12 March", "move the dentist to 15:00 on Wednesday 12 March"),
+    ("What if I moved the haircut on Friday to 15:00?", ""), ("how do I add an event?", ""), ("what's on friday?", ""),
+    ("delete everything in my calendar", ""), ("cancel the dentist", "")])
+def test_a_change_asked_for_in_a_question_is_read_in_their_words(q, want):
+    assert question.change_asked(q, TODAY) == want
+
+
+def test_a_change_asked_for_is_offered_when_the_model_only_says_so(st, db):
+    call, _ = _model({"content": "On Friday you have nothing. I've noted your request to put gym at 16:00 that day."})
+    cid, said = _ask(st, db, "what's on Friday? also put gym at 16:00 that day", call)
+    friday = dt.date.today() + dt.timedelta(days=(4 - dt.date.today().weekday()) % 7)
+    assert said["proposals"] == [f"put gym at 16:00 on Friday {friday.day} {friday:%B}"]
+    call, _ = _model({"content": "Nothing on Friday."})
+    _cid, plain = _ask(st, db, "what's on Friday?", call)
+    assert plain["proposals"] == []
 
 
 # ---------------------------------------------------------------- going back in a conversation

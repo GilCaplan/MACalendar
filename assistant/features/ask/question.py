@@ -139,6 +139,37 @@ _SMALL = re.compile(r"(?:(?:ok(?:ay)?|great|cool|nice|perfect|thanks?(?: you)?(?
                     r"good (?:morning|evening|night)|got it|never ?mind)[\s,.!]*)+", re.I)
 
 
+#: a clause that asks for something to be made or moved; deleting is left to the model and the engine,
+#: never offered from words alone (a guess at what to delete is the one guess not allowed)
+_CHANGE = re.compile(r"^(?:(?:please|pls|also|and|then|can you|could you|would you|will you)[\s,]+)*"
+                     r"((?:add|put|book|schedule|create|set up|plan|remind me|move|reschedule|push)\b.+)$", re.I)
+_SPLIT = re.compile(r"[?!;\n]+|\.(?:\s+|$)|,?\s+\b(?:also|and also|and then)\b\s+", re.I)
+_THAT_DAY = re.compile(r"\b(?:that day|on that day|the same day)\b", re.I)
+
+
+def change_asked(question: str, today: _dt.date) -> str:
+    """The part of a question that asks for an event or to-do to be made or
+    moved, in the speaker's own words, "that day" said as the day the question
+    names; "" when it asks for none. A model answered "what's on Friday? also
+    put gym at 16:00 that day" with "I've noted your request" and no button
+    (T35 lab, 7 of 24): this is offered instead, and nothing changes until
+    it is pressed."""
+    for part in _SPLIT.split(question):
+        m = _CHANGE.match(part.strip(" ,"))
+        if not m:
+            continue
+        said = " ".join(m[1].split())
+        span = days_in(question, today)
+        if span and span[0] == span[1]:
+            day = f"{_WEEKDAYS[span[0].weekday()].title()} {span[0].day} {_MONTHS[span[0].month - 1].title()}"
+            if _THAT_DAY.search(said):
+                said = _THAT_DAY.sub(f"on {day}", said)
+            elif days_in(said, today) is None and span[0] != today:
+                said += f" on {day}"
+        return said[:200]
+    return ""
+
+
 def small_talk(question: str) -> bool:
     return bool(_SMALL.fullmatch(question.strip()))
 

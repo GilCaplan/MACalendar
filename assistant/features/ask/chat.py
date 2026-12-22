@@ -979,6 +979,10 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         say = "Thinking about what it found"
     if _recites(text, messages[0]["content"]):
         text = PRIVATE
+    if not proposals and text != PRIVATE and (asked_change := _words.change_asked(asked, now.date())):
+        proposals.append(asked_change)             # they asked for it and the model only said so (T35 lab)
+        doing.step("Offering a change", "look", f"For you to confirm: {asked_change}")
+        text = text.replace("\n\n" + NOT_OFFERED, "")
     _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals,
           into=_into(cfg, s, asked, model, call))
 
