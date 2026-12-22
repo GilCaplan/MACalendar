@@ -219,6 +219,33 @@ def test_the_phone_lists_the_languages_in_the_hubs_order():
     assert got["tongue_order"][:3] == ["same", "english", "hebrew"] and set(got["tongue_order"]) == set(got["tongues"])
 
 
+def test_each_language_is_translated_by_its_best_model_when_it_can_be(monkeypatch):
+    """Gil, 2026-12-22: "whatever model is best per translation configuration".
+    The answering model writes the English; the language's best translates it,
+    when installed with room on a card, else the answering model does."""
+    from assistant.features.ask import chat
+    monkeypatch.setattr(chat, "INTO_BEST", {"hebrew": ("best:1", "next:2")})
+    free = lambda m: ""                                                    # noqa: E731
+    full = lambda m: "no room" if m == "best:1" else ""                     # noqa: E731
+    assert chat.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], free) == "best:1"
+    assert chat.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], full) == "next:2"
+    assert chat.into_model(None, "Hebrew", "answering:1", [], free) == "answering:1"
+    assert chat.into_model(None, "Hebrew", "next:2", ["best:1", "next:2"], full) == "next:2"
+    assert chat.into_model(None, "German", "answering:1", ["best:1"], free) == "answering:1"
+
+
+def test_a_model_chosen_by_hand_translates_too(monkeypatch):
+    from assistant.features.ask import chat
+    monkeypatch.setattr(chat, "INTO_BEST", {"hebrew": ("best:1",)})
+    used = []
+    monkeypatch.setattr(chat, "translated", lambda cfg, by, *a: used.append(by) or "")
+    for setting, want in (("auto", "best:1"), ("mine:1", "mine:1")):
+        into = chat._into(None, {"tongue": "hebrew", "model": setting}, "what is on today?", "mine:1", None,
+                          have=["best:1"], blocked=lambda m: "")
+        into("text", [])
+        assert used[-1] == want
+
+
 def test_old_chats_go_to_recently_deleted_unless_pinned_or_filed(tmp_path, monkeypatch):
     """Gil, 2026-12-22: "every week we clean up all the chats ... configurable for
     the user in the settings of the tab". Keep chats: a chat quiet that long goes

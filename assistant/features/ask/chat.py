@@ -866,12 +866,42 @@ def wants_hebrew(s: dict, asked: str) -> bool:
     return (target(s, asked) or ("", ""))[1] == "hebrew"
 
 
-def _into(cfg, s: dict, asked: str, model: str, call):
+#: Who puts the English answer into each language: the best on the T27 bench
+#: first (300 answers per language, every name, time and number kept), then the
+#: next. The answering model writes the English whatever it is; the language's
+#: own best translates it (Gil, 2026-12-22: "whatever model is best per
+#: translation configuration"). A language not here, or none of its list
+#: installed with room on a card, is translated by the answering model.
+#: Measured 2026-12-22 (the same answers per language, seeded; ok = every name,
+#: time and number in place): Hebrew gemma4 287/300 vs qwen3:14b 258/300, and
+#: on the first 100 95 vs 85. Spanish 93 vs 98, German 97 vs 99, French 97 vs
+#: 100, Russian 96 vs 96: there the answering model (qwen3) stays.
+INTO_BEST: dict[str, tuple[str, ...]] = {"hebrew": ("gemma4:12b", "qwen3:14b")}
+
+
+def into_model(cfg, language: str, model: str, have=None, blocked=None) -> str:
+    """The model that translates into `language` ("Hebrew", "German"...): its
+    best installed one with room on a card, else `model`, the one answering."""
+    best = INTO_BEST.get(language.lower(), ())
+    if not best or (model in best[:1]):
+        return model
+    have = installed(cfg) if have is None else have
+    blocked = blocked or (lambda m: no_room(cfg, m))
+    for m in best:
+        if m == model:
+            return model
+        if m in have and not blocked(m):
+            return m
+    return model
+
+
+def _into(cfg, s: dict, asked: str, model: str, call, have=None, blocked=None):
     """How the English answer is put into the language wanted, or None when it stays English."""
     goal = target(s, asked)
     if goal is None:
         return None
-    return lambda text, names: translated(cfg, model, call, text, names, *goal)
+    by = into_model(cfg, goal[0], model, have, blocked) if s.get("model", "auto") == "auto" else model
+    return lambda text, names: translated(cfg, by, call, text, names, *goal)
 
 
 def hebrew(cfg, model: str, call, text: str, names) -> str:
