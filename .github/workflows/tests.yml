@@ -286,9 +286,9 @@ jobs:
   phone:
     # The phone's own check: the parity tests that compile its Swift and hold
     # it to the Mac's lexicon, calendar and gold (Q85) — they skip on Linux,
-    # so CI never ran them before — then the app built for the simulator and
-    # LAUNCHED twice (scripts/ios_launch_check.sh): a build proves it
-    # compiles, only a launch proves it starts (#234, 2026-12-03).
+    # so CI never ran them before. The simulator launch is `phone launch`,
+    # below: a build proves it compiles, only a launch proves it starts
+    # (#234, 2026-12-03).
     name: phone
     needs: changes
     runs-on: macos-26
@@ -328,8 +328,27 @@ jobs:
           PART: phone
         run: scripts/run_tests.sh -v
 
+
+  phone-launch:
+    # The phone's other half, on its own machine so the two run side by side
+    # (each ~8 min; one after the other they took ~17 and a job waiting that
+    # long for a scarce macOS runner was cancelled, 2026-12-22). It needs
+    # Xcode and the system python3 only. Skipped, whole, on a PR that does
+    # not touch the phone: a skipped check counts as passed in ci_gate.
+    name: phone launch
+    needs: changes
+    if: needs.changes.outputs.ios == 'true' || github.event_name != 'pull_request'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Newest Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$x" ] && sudo xcode-select -s "$x"
+          xcodebuild -version
+
       - name: Build and launch the app in the simulator
-        if: needs.changes.outputs.ios == 'true' || github.event_name != 'pull_request'
         env:
           WAIT: "30"
         run: scripts/ios_launch_check.sh

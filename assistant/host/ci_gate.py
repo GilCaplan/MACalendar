@@ -23,7 +23,7 @@ import sys
 
 # device -> the check names (a matrix check is "core (1/2)", matched by prefix)
 REQUIRED: dict[str, tuple[str, ...]] = {
-    "iphone": ("checks", "core", "phone"),
+    "iphone": ("checks", "core", "phone", "phone launch"),
     "mac": ("checks", "core", "desktop UI", "mac"),
     "pc": ("checks", "core", "desktop UI"),
 }
