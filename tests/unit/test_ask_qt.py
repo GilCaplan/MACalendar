@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("PyQt6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QLabel, QPushButton  # noqa: E402
 
@@ -62,34 +62,33 @@ def _press(w, name, n=-1, kind=QAbstractButton):
     QTest.qWait(5)                                       # it is drawn again after the press
 
 
-def _choose(w, action, button="pg_chat_answer_more", n=-1):
-    """Click a ••• button, then the item named `action` in the menu it opens."""
-    from PyQt6.QtWidgets import QApplication, QMenu
-    def pick():
-        menu = QApplication.activePopupWidget()
-        assert isinstance(menu, QMenu)
-        act = next(a for a in menu.actions() if a.objectName() == action)
-        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(act).center())
-    QTimer.singleShot(30, pick)
-    QTest.mouseClick(w.scroll.widget().findChildren(QAbstractButton, button)[n], Qt.MouseButton.LeftButton)
+def _click_in(menu, action):
+    act = next(a for a in menu.actions() if a.objectName() == action)
+    QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(act).center())
     QTest.qWait(20)
+
+
+def _choose(w, action, button="pg_chat_answer_more", n=-1):
+    """Open a ••• button's menu, then click the item named `action` in it. Opened
+    with popup, not the button's own exec, which waits and froze CI (2026-12-22)."""
+    b = w.scroll.widget().findChildren(QAbstractButton, button)[n]
+    menu = b.menu()
+    menu.popup(b.mapToGlobal(b.rect().bottomLeft()))
+    QTest.qWait(20)
+    _click_in(menu, action)
 
 
 def _right_click(w, turn_role, action, n=-1):
-    """Right-click a message, then the item named `action` in its menu."""
-    from PyQt6.QtWidgets import QApplication, QFrame, QMenu
-    def pick():
-        menu = QApplication.activePopupWidget()
-        assert isinstance(menu, QMenu)
-        act = next(a for a in menu.actions() if a.objectName() == action)
-        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(act).center())
+    """Right-click a message's words (a real event), then the item named `action`."""
     from PyQt6.QtGui import QContextMenuEvent
+    from PyQt6.QtWidgets import QMenu
     frame = w.scroll.widget().findChildren(QFrame, "pg_chat_turn_" + turn_role)[n]
     words = frame.findChildren(QLabel)[-1]               # on the words: they pass it up to the message
-    QTimer.singleShot(30, pick)
     QApplication.sendEvent(words, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, words.rect().center(),
                                                     words.mapToGlobal(words.rect().center())))
     QTest.qWait(20)
+    menu = next(m for m in w.findChildren(QMenu) if m.isVisible())
+    _click_in(menu, action)
 
 
 def _working(steps, **last):

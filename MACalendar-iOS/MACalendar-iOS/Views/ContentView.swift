@@ -83,14 +83,18 @@ struct ContentView: View {
         return contentTabs.filter { !onBar.contains($0.name) }
     }
 
-    /// The narrowest a tab may be before the row has to scroll instead.
-    private static let minTabWidth: CGFloat = 64
+    /// The narrowest a tab may be before the row has to scroll instead. Four tabs, More and
+    /// Settings fit any phone at these (Gil, 2026-12-22: the four main tabs never scroll; More
+    /// is for the rest): at 64 each the row was 393 points and scrolled, cutting MAChatbot to MAC.
+    private static let minTabWidth: CGFloat = 52
+    /// More and Settings: an icon and a short word
+    private static let sideWidth: CGFloat = 50
 
     private var customTabBar: some View {
         let bar = barTabs, more = moreTabs
         return GeometryReader { geo in
             // More and Settings are taken off the top; the pinned tabs share what is left.
-            let reserved = Self.minTabWidth * (more.isEmpty ? 1 : 2) + 9     // the buttons + the divider
+            let reserved = Self.sideWidth * (more.isEmpty ? 1 : 2) + 9       // the buttons + the divider
             let available = max(geo.size.width - reserved, 0)
             let fits = CGFloat(bar.count) * Self.minTabWidth <= available
 
@@ -117,7 +121,7 @@ struct ContentView: View {
                 }
                 .frame(width: available)
 
-                if !more.isEmpty { moreButton(more).frame(width: Self.minTabWidth) }
+                if !more.isEmpty { moreButton(more).frame(width: Self.sideWidth) }
 
                 Divider().frame(height: 30)
                 Button { showSettings = true } label: {
@@ -125,7 +129,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tab-settings")
-                .frame(width: Self.minTabWidth)
+                .frame(width: Self.sideWidth)
             }
         }
         .frame(height: 46)
@@ -168,13 +172,12 @@ struct ContentView: View {
 
     private func tabBarLabel(label: String, icon: String, selected: Bool, colour: String = "") -> some View {
         VStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 21))
-            // One line, shrinking a little rather than truncating: "MACFlashcards"
-            // is the longest label and is what made the row look crowded.
-            MACName(label: label, colour: colour)
+            Image(systemName: icon).font(.system(size: 20))
+            // One line, shrinking rather than cut: "MACFlashcards" is the longest label
+            MACName(label: label, colour: colour, shrink: 0.65)
         }
         .foregroundColor(selected ? settings.accentColor : .secondary)
-        .frame(minWidth: Self.minTabWidth)
+        .frame(minWidth: Self.sideWidth)
         .padding(.vertical, 2)
     }
 

@@ -1086,7 +1086,7 @@ class Chat(BlockView):
                 lab.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
             turn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             turn.customContextMenuRequested.connect(
-                lambda at, t=t, w=turn, last=t is turns[-1]: self._turn_menu(t, last).exec(w.mapToGlobal(at)))
+                lambda at, t=t, w=turn, last=t is turns[-1]: self._menu_at(self._turn_menu(t, last), w.mapToGlobal(at)))
             row.addWidget(turn)
             col.addLayout(row)
         if not turns:
@@ -1420,6 +1420,12 @@ class Chat(BlockView):
         col.addLayout(row)
         if key in self.shown_how:
             self._steps(col, steps, True)
+
+    @staticmethod
+    def _menu_at(menu: QMenu, at) -> None:
+        """Shown without waiting on it (exec would hold the poll and a redraw up), and gone once shut."""
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.popup(at)
 
     def _turn_menu(self, t: dict, last: bool, parent=None) -> QMenu:
         """What can be done with one message: its ••• menu, and a right-click on it."""
