@@ -188,7 +188,10 @@ for _var, _name in (("MACALENDAR_DB", "calendar.db"),
                     ("MACALENDAR_OCR_DATA", "ocr"),
                     ("MACALENDAR_TRANSLATE_TERMS", "translate_terms"),
                     # the Ask tab's own file.
-                    ("MACALENDAR_ASK", "ask_chats.db")):
+                    ("MACALENDAR_ASK", "ask_chats.db"),
+                    # where Ask keeps its chats as files (T35): a suite must not
+                    # write into the real Documents folder
+                    ("MACALENDAR_ASK_FILES", "ask_files/chats")):
     _os.environ.setdefault(_var, _os.path.join(_SCRATCH, _name))
 
 # Qt's own per-computer settings (QSettings("MACalendar", ...)): a reading's

@@ -9,7 +9,8 @@ block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
     send      {chat?, text, pick?} a question, with the data picked for it; the answer is written in the
                                    background, so the screen polls `open`
     new       {}                   an empty conversation
-    delete    {chat}               a conversation, gone
+    delete    {chat} | {chats}     into Recently deleted (T35), gone for good after
+                                   `store.KEEP_DELETED_DAYS`; `restore` brings them back
     edit      {chat, id, text}     a question asked again in other words, in a NEW
                                    conversation that has everything before it;
                                    the old one stays as it was
@@ -24,6 +25,21 @@ block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
                                    engine; `runs: true` says it can)
     settings  {length?, persona?, tongue?, traits?, model?, tabs?, looks?}
     guide     {}                   what Ask can do, part by part
+
+  The chats panel (T35), answered with {"panel": ...} (and the view, after a change):
+
+    list      {folder?, offset?, deleted?}   one page of a folder's chats ('' = in no
+                                   folder), with every folder, the pinned chats and the counts
+    search    {q}                  chats whose title or any message holds every word,
+                                   each with the lines it was found in ({"found": ...})
+    pin       {chat, on}
+    move      {chats, folder}      into a folder ('' = out of every folder)
+    restore   {chats}              out of Recently deleted
+    purge     {chats?}             these deleted ones now, or all of Recently deleted
+    folder_new     {name, parent?}
+    folder_rename  {folder, name}
+    folder_move    {folder, parent, position?}   never into itself
+    folder_delete  {folder}        its chats and folders move up one; none is deleted
     remove    {kind, id}           one request nobody wants any more: a question
                                    ("ask"), waiting or being answered, or a
                                    command ("command") waiting for a card
@@ -40,18 +56,29 @@ import time as _time
 from assistant.features.ask import cards as _cards
 from assistant.features.ask import chat as _chat
 from assistant.features.ask import commands as _commands
+from assistant.features.ask import files as _files
 from assistant.features.ask import guide as _guide
 from assistant.features.ask import looks as _looks
 from assistant.features.ask import lookups as _lookups
 from assistant.features.ask import progress as _progress
 from assistant.features.ask import tools as _tools
-from assistant.features.ask.store import Store
+from assistant.features.ask.store import FOLDER_CHARS, KEEP_DELETED_DAYS, SEARCH_CHARS, Store
 
 _ID = re.compile(r"^[0-9a-f]{12}$")
 
 
 #: how much of what a pick found the screen is sent
 LOOK_CHARS = 4000
+#: chats in one page of the panel
+PAGE = 50
+#: chats one press may move, delete or bring back
+MANY = 500
+#: around a word found in a message: characters before it and after it, and lines kept per chat
+LINE_BEFORE, LINE_AFTER, LINES_PER_CHAT = 40, 80, 3
+#: what changes the chats or their folders, so their files are written again
+_CHANGES = {"send", "new", "delete", "edit", "fork", "retry", "rename", "back", "lookup", "ran", "remove",
+            "pin", "move", "restore", "purge", "folder_new", "folder_rename", "folder_move", "folder_delete",
+            "settings"}
 
 
 def store() -> Store:
@@ -150,7 +177,8 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
             "before": (came["title"] or "New conversation") if cid and (came := _before(st, cid)) else "",
             "next": _cards.follow_ups(turns[-1]["cards"], asked) if turns and turns[-1]["status"] == "done" else [],
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
-            "settings": {k: s[k] for k in ("model", "length", "persona", "tongue", "traits", "looks")},
+            "settings": {k: s[k] for k in ("model", "length", "persona", "tongue", "traits", "looks", "files_on", "files_at")},
+            "files": {"at": _files.place(s) or "", "default": _files.DEFAULT_PLACE},
             "using": using, "full": _chat.fullness(st, cid, _chat.context(_config(), using)) if cid and using else 0,
             "options": _options(s, have, db)}
 
@@ -291,11 +319,151 @@ def _revise(st: Store, db, do: str, cid: str, body: dict, call, background: bool
     return _put(st, db, new, text, turn["picked"], call, background, body.get("runs") is True)
 
 
+def panel(st: Store, folder: str = "", offset: int = 0, deleted: bool = False) -> dict:
+    """What the chats panel shows: every folder with how many chats it holds,
+    the pinned chats, and one page of a folder's chats (or of Recently deleted)."""
+    st.purge()
+    rows, more = st.listing(folder=folder, offset=offset, limit=PAGE, deleted=deleted)
+    n = st.counts()
+    return {"folders": [{**f, "count": n["folders"].get(f["id"], 0)} for f in st.folders()],
+            "pinned": st.pinned() if folder == "" and not deleted and offset == 0 else [],
+            "folder": folder, "deleted": deleted, "offset": offset, "chats": rows, "more": more,
+            "loose": n["folders"].get("", 0), "binned": n["deleted"], "keep_days": KEEP_DELETED_DAYS}
+
+
+def _parts(text: str, words: list[str]) -> list[dict] | None:
+    """The stretch of `text` around the first word found, cut into pieces,
+    each found word its own piece with "hit": true. None when no word is in it."""
+    low = text.lower()
+    if len(low) != len(text):                         # a letter whose small form is longer: no lighting up
+        low = text
+    keys = [w.lower() for w in words]
+    first = min((i for i in (low.find(k) for k in keys) if i >= 0), default=-1)
+    if first < 0:
+        return None
+    a, z = max(0, first - LINE_BEFORE), min(len(text), first + LINE_AFTER)
+    while a > 0 and not text[a - 1].isspace() and first - a < LINE_BEFORE + 15:
+        a -= 1
+    marks = [False] * (z - a)
+    for k in keys:
+        i = low.find(k, a)
+        while 0 <= i < z:
+            for j in range(i, min(i + len(k), z)):
+                marks[j - a] = True
+            i = low.find(k, i + 1)
+    out: list[dict] = []
+    for j, ch in enumerate(text[a:z]):
+        hit = marks[j]
+        if out and out[-1]["hit"] == hit:
+            out[-1]["t"] += ch
+        else:
+            out.append({"t": ch, "hit": hit})
+    for p in out:
+        p["t"] = p["t"].replace("\n", " ")
+    if a > 0:
+        out.insert(0, {"t": "…", "hit": False})
+    if z < len(text):
+        out.append({"t": "…", "hit": False})
+    return out
+
+
+def search(st: Store, q) -> dict:
+    """Chats whose title or messages hold every word, newest first, with the
+    lines they were found in. No model: the file's own index (store.find)."""
+    q = " ".join(str(q or "").replace("\x00", " ").split())[:SEARCH_CHARS]
+    words = q.split()
+    if not words:
+        return {"q": q, "found": []}
+    found: dict[str, dict] = {}
+    for ch in st.titled(words):
+        found[ch["id"]] = {"chat": ch["id"], "title": ch["title"], "folder": ch["folder"],
+                           "updated_at": ch["updated_at"], "title_hit": True, "lines": []}
+    for h in st.find(words):
+        got = found.get(h["chat_id"])
+        if got is None:
+            ch = st.chat(h["chat_id"]) or {}
+            got = found[h["chat_id"]] = {"chat": h["chat_id"], "title": ch.get("title") or "",
+                                         "folder": ch.get("folder") or "", "updated_at": ch.get("updated_at") or "",
+                                         "title_hit": False, "lines": []}
+        if len(got["lines"]) < LINES_PER_CHAT and (parts := _parts(h["text"], words)):
+            got["lines"].append({"turn": h["id"], "parts": parts})
+    rows = sorted(found.values(), key=lambda r: r["updated_at"], reverse=True)[:PAGE]
+    return {"q": q, "found": rows}
+
+
+def _ids(body: dict) -> list[str]:
+    raw = body.get("chats")
+    if raw is None and body.get("chat"):
+        raw = [body.get("chat")]
+    if not isinstance(raw, list) or not raw or len(raw) > MANY:
+        raise ValueError(f"say which conversations, at most {MANY}")
+    ids = [str(i) for i in raw]
+    if not all(_ID.match(i) for i in ids):
+        raise ValueError("no such conversation")
+    return ids
+
+
+def _folder_id(raw, empty_ok: bool = True) -> str:
+    fid = str(raw or "")
+    if (fid or not empty_ok) and not _ID.match(fid):
+        raise ValueError("no such folder")
+    return fid
+
+
+def _folder_name(raw) -> str:
+    name = " ".join(str(raw or "").replace("\x00", " ").split())
+    if not name or len(name) > FOLDER_CHARS or any(ord(c) < 32 for c in name):
+        raise ValueError(f"a folder's name is 1 to {FOLDER_CHARS} characters")
+    return name
+
+
+def _panel_act(st: Store, do: str, body: dict) -> dict | None:
+    """The panel's buttons. None when `do` is not one of them."""
+    if do == "list":
+        try:
+            offset = max(0, int(body.get("offset") or 0))
+        except (TypeError, ValueError):
+            raise ValueError("offset is a number") from None
+        return {"panel": panel(st, _folder_id(body.get("folder")), offset, body.get("deleted") is True)}
+    if do == "search":
+        return {"found": search(st, body.get("q"))}
+    if do == "pin":
+        st.pin(_ids(body)[0], body.get("on") is not False)
+    elif do == "move":
+        st.move(_ids(body), _folder_id(body.get("folder")))
+    elif do == "restore":
+        st.restore(_ids(body))
+    elif do == "purge":
+        st.purge(ids=_ids(body) if body.get("chats") is not None else [c["id"] for c in
+                                                                       st.listing(deleted=True, limit=1_000_000)[0]])
+    elif do == "folder_new":
+        st.new_folder(_folder_name(body.get("name")), _folder_id(body.get("parent")))
+    elif do == "folder_rename":
+        st.rename_folder(_folder_id(body.get("folder"), False), _folder_name(body.get("name")))
+    elif do == "folder_move":
+        pos = body.get("position")
+        if pos is not None and not (isinstance(pos, int) and not isinstance(pos, bool) and 0 <= pos <= 10_000):
+            raise ValueError("position is a number")
+        st.move_folder(_folder_id(body.get("folder"), False), _folder_id(body.get("parent")), pos)
+    elif do == "folder_delete":
+        st.delete_folder(_folder_id(body.get("folder"), False))
+    else:
+        return None
+    return {}
+
+
 def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, background: bool = True,
         have=None) -> dict:
     """One button. ValueError (fixed words) for anything it refuses."""
     st = st or store()
     do = str(body.get("do") or "open")
+    got = _act(db, spec, b, body, st=st, do=do, call=call, background=background, have=have)
+    if do in _CHANGES:
+        _files.soon(st.path)
+    return got
+
+
+def _act(db, spec, b, body: dict, *, st: Store, do: str, call, background: bool, have) -> dict:
     cid = str(body.get("chat") or "")
     if cid and not _ID.match(cid):
         raise ValueError("no such conversation")
@@ -303,11 +471,16 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "new":
         return view(db, spec, b, st=st, chat_id=st.new_chat(), have=have)
-    if do == "delete":
-        if not cid:
-            raise ValueError("say which conversation")
-        st.delete_chat(cid)
-        return view(db, spec, b, st=st, have=have)
+    if do == "delete":                                # into Recently deleted, never gone at once (T35)
+        ids = _ids(body)
+        st.throw_away(ids)
+        keep = cid if cid and cid not in ids else ""
+        return {**view(db, spec, b, st=st, chat_id=keep, have=have), "panel": panel(st)}
+    got = _panel_act(st, do, body)
+    if got is not None:
+        if got:
+            return got
+        return {**view(db, spec, b, st=st, chat_id=cid, have=have), "panel": panel(st)}
     if do == "look":
         pick = _tools.checked_pick(body.get("pick") or {"tabs": []}, db)
         got = _tools.picked(db, pick)
@@ -354,7 +527,8 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             st.cancel(rid)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     if do == "settings":
-        values = {k: body[k] for k in ("length", "persona", "tongue", "traits", "model", "tabs", "looks") if k in body}
+        values = {k: body[k] for k in ("length", "persona", "tongue", "traits", "model", "tabs", "looks", "files_on", "files_at")
+                  if k in body}
         changed = _chat.checked_settings(values)
         if "tabs" in changed:
             changed["tabs"] = {**_chat.settings(st)["tabs"], **changed["tabs"]}
@@ -363,4 +537,6 @@ def act(db, spec, b, body: dict, *, st: Store | None = None, call=None, backgrou
             changed["looks"] = {part: {**now[part], **changed["looks"].get(part, {})} for part in now}
         st.set_settings(changed)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
-    raise ValueError("do is one of: open, look, guide, send, new, delete, edit, fork, retry, rename, back, lookup, count, ran, settings, remove")
+    raise ValueError("do is one of: open, look, guide, send, new, delete, edit, fork, retry, rename, back, lookup, count, "
+                     "ran, settings, remove, list, search, pin, move, restore, purge, folder_new, folder_rename, "
+                     "folder_move, folder_delete")
