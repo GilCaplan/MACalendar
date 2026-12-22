@@ -491,6 +491,12 @@ def find(db, args: dict, today) -> dict:
     year = _dt.timedelta(days=365)
     ahead = _told(db, today, today + year, query)
     behind = _event_rows(db, today - year, today - _dt.timedelta(days=1), query)
+    if not ahead and not behind:
+        # the name spelt in the other alphabet: searched for "aviva", it found nothing and
+        # said so, over a week with a Hebrew title naming her (lab, 2026-12-22)
+        other = [{**r, "spelt": "maybe the same name, in the other alphabet"} for r in _across_scripts(db, query, today, every=True)]
+        ahead = [r for r in other if r["date"] >= today.isoformat()]
+        behind = sorted((r for r in other if r["date"] < today.isoformat()), key=lambda r: (r["date"], r["start"]))
     ahead.sort(key=lambda r: (r["date"], r["start"]))
     over = [r for r in ahead if _over(r)]                   # earlier today is not "next"
     ahead = [r for r in ahead if not _over(r)]
@@ -695,7 +701,7 @@ def _common_words() -> set[str]:
     return _COMMON
 
 
-def _across_scripts(db, question: str, today) -> list[dict]:
+def _across_scripts(db, question: str, today, every: bool = False) -> list[dict]:
     """Events whose title holds a name the question spells in the other
     alphabet: asked about "gil and ido and tal and emuna and aviva", it found
     none of the Hebrew titles that name them (Gil's chats, 2026-12-22). Only
@@ -720,6 +726,8 @@ def _across_scripts(db, question: str, today) -> list[dict]:
             sounds = {_latin_sounds(w) for w in re.findall(r"[A-Za-z]{3,}", title)}
             if any(len(k) >= 2 and k in sounds for _w, ks in hebrew for k in ks):
                 out.append(r)
+    if every:                                      # a look-up: each time, next and last both
+        return out
     # the next of each, then the last: a weekly one would fill the list
     near = sorted(out, key=lambda r: (r["date"] < today.isoformat(), abs((_dt.date.fromisoformat(r["date"]) - today).days)))
     kept: dict[str, dict] = {}
