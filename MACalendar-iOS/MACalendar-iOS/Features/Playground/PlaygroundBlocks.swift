@@ -1662,7 +1662,8 @@ struct PlayCards: View {
                 Text(verbatim: group.0.isEmpty ? "None" : group.0).font(.headline)
                     .accessibilityIdentifier("pg-cards-section")
             }
-            ForEach(Array(group.1.enumerated()), id: \.offset) { _, item in
+            ForEach(Array(group.1.enumerated()), id: \.offset) { _, raw in
+                counterAware(raw) { item in
                 if ctx.block["compact"].bool {
                     compactRow(item, keys: keys, actions: actions)
                 } else {
@@ -1726,6 +1727,7 @@ struct PlayCards: View {
                     }
                 }
                 }
+                }
             }
             }
         }
@@ -1777,6 +1779,17 @@ struct PlayCards: View {
 
     /// One line: the tick, the title and a chip per value it has, and ⋯ for the rest
     @ViewBuilder
+    /// A counter's card through its live taps (`CounterLive`): a tap redraws that
+    /// card alone, before the hub answers. Any other card is drawn as it is.
+    @ViewBuilder
+    private func counterAware<C: View>(_ raw: PlayValue, @ViewBuilder _ card: @escaping (PlayValue) -> C) -> some View {
+        if ctx.block["source"].string == "counters" && !raw["id"].string.isEmpty {
+            CounterShown(live: PlaygroundStore.shared.live(raw["id"].string), item: raw, card: card)
+        } else {
+            card(raw)
+        }
+    }
+
     private func compactRow(_ item: PlayValue, keys: [PlayValue], actions: [String]) -> some View {
         let all = item["id"].string.isEmpty ? [] : buttons(item, actions)
         let tick = all.first { PlayCards.tickKeys.contains($0.key) }
@@ -3514,7 +3527,17 @@ struct PlayPhotoSearch: View {
     }
     private var k: Int { chosenK > 0 ? min(chosenK, 200) : Int(ctx.data["k"].number ?? 10) }
 
+    /// What a search left out, in words: "3 shirtless photos hidden · 5 near-identical shots folded".
+    static func foldedWords(hidden: Int, similar: Int) -> String {
+        var bits: [String] = []
+        if hidden > 0 { bits.append("\(hidden) shirtless photo\(hidden == 1 ? "" : "s") hidden") }
+        if similar > 0 { bits.append("\(similar) near-identical shot\(similar == 1 ? "" : "s") folded") }
+        return bits.joined(separator: " · ")
+    }
+
     @State private var hiddenCount = 0
+    /// a burst's other shots, folded into its first by the hub (`clip.bursts`)
+    @State private var similarCount = 0
     /// what a picture search did, step by step (the hub's `steps`)
     @State private var steps: [String] = []
 
@@ -3597,6 +3620,7 @@ struct PlayPhotoSearch: View {
         results = picture ? got["photos"].array : got["results"].array
         steps = got["steps"].array.map(\.string).filter { !$0.isEmpty }
         hiddenCount = Int(got["hidden"].number ?? 0)
+        similarCount = Int(got["similar"].number ?? 0)
         note = results.isEmpty ? (got["note"].string.isEmpty ? "No photos match that." : got["note"].string)
             : "\(results.count) found"
         loadThumbs()
@@ -3703,9 +3727,9 @@ struct PlayPhotoSearch: View {
                 }
                 .accessibilityIdentifier("pg-photo-steps")
             }
-            if hiddenCount > 0 {
+            if hiddenCount > 0 || similarCount > 0 {
                 HStack(spacing: 6) {
-                    Text(verbatim: "\(hiddenCount) shirtless photo\(hiddenCount == 1 ? "" : "s") hidden")
+                    Text(verbatim: Self.foldedWords(hidden: hiddenCount, similar: similarCount))
                         .font(.footnote).foregroundColor(.secondary)
                     Button("Show them") { search(showAll: true) }.font(.footnote)
                         .accessibilityIdentifier("pg-photo-show-hidden")
@@ -4280,4 +4304,12 @@ struct PlayCountField: View {
                 .fixedSize()
         }
     }
+}
+
+/// One counter's card, watching only its own taps.
+struct CounterShown<C: View>: View {
+    @ObservedObject var live: CounterLive
+    let item: PlayValue
+    let card: (PlayValue) -> C
+    var body: some View { card(live.shown(item)) }
 }

@@ -44,9 +44,26 @@ def test_the_hub_moves_the_money_and_its_answer_says_it():
 
 def test_the_phone_moves_both_and_keeps_the_answer():
     store = (IOS / "PlaygroundStore.swift").read_text()
-    assert "return PlayCounter.tapped(it, by:" in store
-    act = store[store.index("func act("):store.index("func settle(")]
-    assert "settleCounter(" in act and act.index("settleCounter(") > act.index("api.mutate(")
+    assert "return PlayCounter.tapped(it, by:" in store            # an offline press, on the tab's copy
+    send = store[store.index("private func send(tab:"):store.index("/// A tap's answer on every card")]
+    assert "settleCounter(" in send and send.index("settleCounter(") > send.index("api.mutate(")
+
+
+def test_a_tap_is_counted_on_the_phone_and_sent_behind_it_one_at_a_time():
+    """Gil, 2026-12-22: "work on the phone smoothly and send updates to pc rather
+    than send to pc and wait for it to come back". A tap moves its card alone (not
+    the tab's copy, which redrew every card), and the presses go out in order, one
+    answered before the next, so no answer is ever behind the card."""
+    store = (IOS / "PlaygroundStore.swift").read_text()
+    act = store[store.index("func act(tab:"):store.index("private func send(tab:")]
+    tap = act[act.index("func tap(tab:"):]
+    assert "tap(tab: tab, rowId: rowId" in act[:act.index("PlayAction.request(")]
+    assert "l.pending += d" in tap and "applyLocally(" not in tap and "put(" not in tap
+    assert "if !l.sending" in tap
+    send = store[store.index("private func send(tab:"):]
+    assert "while !l.unsent.isEmpty" in send and send.index("l.sending = false") > send.index("while !l.unsent")
+    blocks = (IOS / "PlaygroundBlocks.swift").read_text()
+    assert "counterAware(raw) { item in" in blocks and "card(live.shown(item))" in blocks
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("swiftc"), reason="needs the Swift compiler")
@@ -56,7 +73,7 @@ def test_the_phones_reckoning(tmp_path):
 let card: PlayValue = .obj(["id": .str("1"), "count": .num(2), "payout": .num(25),
                             "settings": .obj(["price_per_unit": .num(12.5)])])
 let up = PlayCounter.tapped(card, by: 1), down = PlayCounter.tapped(card, by: -1)
-let said = PlayCounter.settled(down, answer: .obj(["count": .num(1), "payout": .num(10)]))
+let said = PlayCounter.heard(down, answer: .obj(["count": .num(1), "payout": .num(10)]))
 print(up["count"].string, up["payout"].string, down["count"].string, down["payout"].string, said["payout"].string)
 """
     f = tmp_path / "main.swift"

@@ -1380,8 +1380,11 @@ class PhotoSearch(BlockView):
         bits = [f"{len(found)} found" if found else (got.get("note") or "No photos match that.")]
         if hidden:
             bits.append(f"{hidden} shirtless hidden")
+        similar = int(got.get("similar") or 0)            # a burst's other shots, folded into its first
+        if similar:
+            bits.append(f"{similar} near-identical shot{'' if similar == 1 else 's'} folded")
         self.note.setText(" · ".join(bits))
-        self.show_hidden.setVisible(bool(hidden))
+        self.show_hidden.setVisible(bool(hidden or similar))
         for i, p in enumerate(found):
             cell = QVBoxLayout()
             data = b""

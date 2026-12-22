@@ -84,9 +84,10 @@ def test_the_phone_reads_the_tab_once_the_taps_stop():
     store = ios_source("PlaygroundStore.swift")
     read = store[store.index("func refreshView("):store.index("private func rest(")]
     assert "asked == taps[name, default: 0], unanswered[name, default: 0] == 0" in read
-    act = store[store.index("func act("):store.index("private func settleCounter")]
-    assert "await rest(tab, after:" in act
-    assert 'answer["count"].number == card["count"].number' in ios_source("PlaygroundModels.swift")
+    send = store[store.index("private func send(tab:"):store.index("private func settleCounter")]
+    assert "await rest(tab, after:" in send
+    # one press at a time, so an answer is never behind the card: no guessing which is old
+    assert "while !l.unsent.isEmpty" in send
 
 
 def test_minus_with_nothing_today_says_so_and_does_not_move(card):  # noqa: F811
