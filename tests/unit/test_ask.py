@@ -862,6 +862,22 @@ def test_a_plain_voice_adds_nothing_and_their_own_words_are_said_too():
     assert "dry humour" in note and "Your manner" not in note
 
 
+def test_a_show_line_in_lowercase_is_read_only_at_the_very_end():
+    """Luna writes in lowercase and wrote the SHOW line so too (7 of 20 in a probe)."""
+    from assistant.features.ask import cards
+    assert cards.split("literally free, bestie.   show free 2031-03-07 2031-03-07") == (
+        "literally free, bestie.", {"kind": "free", "from": "2031-03-07", "to": "2031-03-07"})
+    assert cards.split("I can show free time if you like.") == ("I can show free time if you like.", None)
+    assert cards.split("Done.\nshow todos")[1] == {"kind": "todos", "from": "", "to": ""}
+
+
+def test_their_names_come_back_in_their_own_case_and_plain_words_stay_words():
+    from assistant.features.ask import cards
+    said = cards.as_written("dinner with dana, then get to work. buy a gift for noa, see the dentist.",
+                            ["Dinner with Dana", "Work", "Buy a gift for Noa", "Dentist"])
+    assert said == "Dinner with Dana, then get to work. Buy a gift for Noa, see the dentist."
+
+
 # ---------------------------------------------------------------- words that are not orders
 @pytest.mark.parametrize("words", ["'; DROP TABLE turns; --", "x' OR '1'='1", "%' UNION SELECT * FROM settings --"])
 def test_sql_in_a_question_a_name_or_a_search_is_only_text(st, db, words):
