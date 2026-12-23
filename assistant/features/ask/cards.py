@@ -27,9 +27,18 @@ _LEFT = re.compile(r"[ \t*_`(\[]*\bSHOW[ :*_`]+(?:[a-z_]+|[A-Z_]+\b)[^\n]*$")
 _RTL, _STRONG = re.compile(r"[\u0590-\u08ff]"), re.compile(r"[A-Za-z\u00c0-\u024f\u0400-\u04ff]|[\u0590-\u08ff]")
 
 
+#: the line in lowercase, as a character who writes in lowercase put it (Luna, 7 of 20 in a
+#: probe, 2026-12-23): taken only as the very end of the answer, which prose does not end with
+_SHOW_LOW = re.compile(r"[ \t*_`(\[]*\bshow[ :]+(events|free|todos|nothing)\b(?:[ \t]+(\d{4}-\d\d-\d\d))?"
+                       r"(?:[ \t]+(\d{4}-\d\d-\d\d))?[ \t.)\]*_`]*\Z")
+
+
 def split(text: str) -> tuple[str, dict | None]:
     """(the answer without its SHOW line, what that line asked for)."""
     found = list(_SHOW.finditer(text))
+    if not found and (low := _SHOW_LOW.search(text.rstrip())):
+        kind, a, b = low.groups()
+        return text.rstrip()[:low.start()].strip(), {"kind": kind, "from": a or "", "to": b or a or ""}
     if not found:
         return _LEFT.sub("", text).strip(), None
     kind, a, b = found[-1].groups()
@@ -285,6 +294,20 @@ def follow_ups(card: dict | None, question: str) -> list[str]:
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _RULE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
 _ROW = re.compile(r"^\s*\|.*\|\s*$")
+
+
+def as_written(text: str, names) -> str:
+    """Their names in their own case. A character who writes in lowercase
+    wrote "dinner with dana" for their "Dinner with Dana" (Luna, 9 of 20 in a
+    probe, 2026-12-23). A name of one word that is also an English word
+    ("Work", "Gym") is left alone: lowercase it is just the word."""
+    from assistant.stt.vocab import _english
+    english = _english()
+    for name in sorted({str(n) for n in names if n}, key=len, reverse=True):
+        if len(name) < 3 or name.lower() == name or (" " not in name and name.lower() in english):
+            continue
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", name, text, flags=re.I)
+    return text
 
 
 def tidy(text: str, card: dict | None = None) -> str:

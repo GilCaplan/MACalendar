@@ -375,7 +375,8 @@ def voice_note(s: dict) -> str:
     said = f"Answer in your manner: {PERSONAS[s['persona']][1]}" if s.get("persona", "plain") != "plain" else ""
     if s.get("traits"):
         said += (" " if said else "") + "In the manner they describe: " + s["traits"]
-    return said + " Names, days and times exactly as in the data, in their own letters and case."
+    return said + (" Names, days and times exactly as in the data, in their own letters and case. "
+                   "The SHOW line stays last, as always.")
 
 
 def _with_voice(messages: list[dict], s: dict) -> list[dict]:
@@ -835,6 +836,7 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
         card = None
     text = _cards.in_a_sentence(text, card)
     text = _cards.days_in_words(text or _cards.said(asked, card), now.date())
+    text = _cards.as_written(text, [*names_in(found, card), *read])
     text = _cards.tidy(text, card) or "I couldn't put an answer together. Try asking another way."
     english = ""
     if into is not None and text != PRIVATE:
@@ -1085,7 +1087,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         text = text.replace("\n\n" + NOT_OFFERED, "")
     into = _into(cfg, s, asked, model, call)
     _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals, into=into,
-          read=_tools.names_read(db, s["tabs"], now.date(), asked) if into is not None else ())
+          read=_tools.names_read(db, s["tabs"], now.date(), asked))
 
 
 _HEBREW = re.compile(r"[\u0590-\u05ff]")
