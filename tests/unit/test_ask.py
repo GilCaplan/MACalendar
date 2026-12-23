@@ -837,6 +837,31 @@ def test_a_character_changes_how_it_talks_and_not_the_facts(who):
     assert ("exactly as it is in the data" in said) == (who in personas.CHARACTERS)
 
 
+def test_the_chosen_voice_is_said_again_beside_the_question_and_never_kept(st, db):
+    """Gil, 2026-12-23: "the tone doesn't seem to apply in the chat". Said only
+    in the system prompt, ahead of the data, the voice showed in 25 of 100
+    answers (a probe, qwen3:14b); said again beside the question, in 91."""
+    call, sent = _model({"content": "Dentist, Fri. Thx, legend."})
+    st.set_settings(chat.checked_settings({"persona": "brad"}))
+    cid, _a = _ask(st, db, "what's on friday?", call)
+    last = sent[0]["messages"][-1]
+    assert last["role"] == "user" and last["content"].startswith("what's on friday?")
+    assert personas.PERSONAS["brad"][1] in last["content"] and "their own letters and case" in last["content"]
+    call2, sent2 = _model({"content": "Free."})
+    _ask(st, db, "and saturday?", call2, cid=cid)
+    earlier = [m["content"] for m in sent2[0]["messages"][1:-1] if m["role"] == "user"]
+    assert earlier == ["what's on friday?"]                      # the note is not kept in the chat
+    call3, sent3 = _model({"content": "Two."})
+    chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call3, background=False)
+    assert personas.PERSONAS["brad"][1] in sent3[0]["messages"][-1]["content"]
+
+
+def test_a_plain_voice_adds_nothing_and_their_own_words_are_said_too():
+    assert chat.voice_note(chat.DEFAULTS) == ""
+    note = chat.voice_note({**chat.DEFAULTS, "traits": "dry humour"})
+    assert "dry humour" in note and "Your manner" not in note
+
+
 # ---------------------------------------------------------------- words that are not orders
 @pytest.mark.parametrize("words", ["'; DROP TABLE turns; --", "x' OR '1'='1", "%' UNION SELECT * FROM settings --"])
 def test_sql_in_a_question_a_name_or_a_search_is_only_text(st, db, words):
