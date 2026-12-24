@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from assistant.playground import catalog, spec
-from assistant.playground.client import TabClient, request_for
+from assistant.playground.client import TabClient, TabError, request_for
 
 
 @pytest.fixture
@@ -192,7 +192,7 @@ def test_a_ranking_is_edited_saved_and_saved_as_through_the_editor(api, tabs):
     tabs.act("ranker", "ranker_recipe.save_as", {**body, "filters": [], "name": "Copy"}, None)
     recipes = {i["id"]: i["state"] for i in tabs.view("ranker")["data"]["recipes"]["items"]}
     assert recipes["Copy"] == "In use" and "Best score" in recipes
-    with pytest.raises(Exception):
+    with pytest.raises(TabError):
         tabs.act("ranker", "ranker_recipe.save_as", {**body, "name": "a/b"}, None)
 
 
@@ -228,7 +228,6 @@ def test_a_dropped_table_and_picture_go_up_through_the_one_upload_route(api, mon
     tabs.act("ranker", "ranker.load", {"files": [("t.csv", csv), ("shot.png", b"png")]})
     data = tabs.view("ranker")["data"]
     assert data["numbers"]["items"][0]["numbers"] == "2, 3" and data["load"]["status"].startswith("t.csv")
-    from assistant.playground.client import TabError
     with pytest.raises(TabError, match="Can't read notes.docx"):
         tabs.act("ranker", "ranker.load", {"files": [("notes.docx", b"x")]})
 
