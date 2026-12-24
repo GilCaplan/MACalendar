@@ -257,6 +257,7 @@ def get_app_style(dark: bool = True, accent: str = None) -> str:
     pressed = "#1c1d22"    if dark else "#eceae5"
     destructive = DESTRUCTIVE_DARK if dark else DESTRUCTIVE
     arrow_up, arrow_down = (glyph_file(n, text2) for n in ("up", "down"))
+    tick = glyph_file("tick", on_acc)
 
     return f"""
 QMainWindow, QWidget, QScrollArea, QStackedWidget, QListWidget, QListView {{
@@ -513,6 +514,16 @@ QLineEdit, QTextEdit, QDateEdit, QTimeEdit, QComboBox, QSpinBox, QDoubleSpinBox 
     font-size: 13px;
     color: {text};
 }}
+/* a list's arrow: part of its box, not a bevelled button of the platform's */
+QComboBox {{ padding-right: 24px; }}
+QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 22px;
+    border: none;
+    background: transparent;
+}}
+QComboBox::down-arrow {{ image: url("{arrow_down}"); width: 10px; height: 10px; }}
 /* a number box framed like the others (in dark it had no edge at all); room for its arrows */
 QSpinBox, QDoubleSpinBox {{
     padding: 4px 22px 4px 8px;
@@ -563,6 +574,28 @@ QLineEdit#todo_editor, QLineEdit#new_todo_editor {{
 QLineEdit#todo_editor:focus, QLineEdit#new_todo_editor:focus {{
     border-bottom: 2px solid {acc};
 }}
+
+/* ── Tick boxes ── a visible box when off, filled when on: left to the
+   platform, an unticked one in Settings drew no box at all and read as a line
+   of text (UI critique, 2026-12-24) */
+QCheckBox {{ background: transparent; spacing: 8px; }}
+QCheckBox::indicator {{
+    width: 14px;
+    height: 14px;
+    border: 1px solid {text2};
+    border-radius: {RADIUS_SM}px;
+    background-color: {surface};
+}}
+QCheckBox::indicator:hover {{ border-color: {acc}; }}
+QCheckBox::indicator:checked {{
+    background-color: {acc};
+    border-color: {acc};
+    image: url("{tick}");
+}}
+QCheckBox::indicator:disabled {{ border-color: {mid}; background-color: transparent; }}
+QCheckBox::indicator:checked:disabled {{ background-color: {mid}; border-color: {mid}; }}
+/* the holder of a control and its (i): its card shows through */
+QWidget#info_holder {{ background: transparent; }}
 
 /* ── Scrollbar ── */
 QScrollBar:vertical {{

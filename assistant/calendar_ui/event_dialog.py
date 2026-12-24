@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 import assistant.calendar_ui.styles as _styles
 from assistant.calendar_ui import icons
 from assistant.calendar_ui.dialog_utils import install_enter_confirms
+from assistant.calendar_ui.feed_events import ALL_DAY_ENDS, ALL_DAY_START, is_all_day
 from assistant.calendar_ui.styles import EVENT_COLORS, GRAY_TEXT
 
 # The Repeat combo's rows, in order. The product's four cadences (CLAUDE.md,
@@ -303,8 +304,14 @@ class EventDialog(QDialog):
         time_row.addWidget(self._start)
         time_row.addWidget(QLabel("–"))
         time_row.addWidget(self._end)
+        time_row.addSpacing(10)
+        self._all_day = QCheckBox("All day")
+        self._all_day.setObjectName("event_all_day")
+        self._all_day.toggled.connect(self._all_day_toggled)
+        time_row.addWidget(self._all_day)
         time_row.addStretch()
         form.addRow("Time", time_row)
+        self._all_day.setChecked(bool(self._event) and is_all_day(self._event))
 
         # Attendees
         self._attendees = QLineEdit()
@@ -569,6 +576,20 @@ class EventDialog(QDialog):
         self._form.setRowVisible(self._repeat_hint, bool(hint))
         self._until.setVisible(repeating and self._ends.currentIndex() == 1)
         self._repeat_hint.setText(hint)
+        if self.isVisible():
+            self._fit_height()
+
+    def _fit_height(self) -> None:
+        """Tall enough for the hint's wrapped lines. Qt opens a dialog at a
+        height that does not count them, and a repeating event's Notes box was
+        drawn into the Repeat row below it."""
+        need = self.layout().totalHeightForWidth(self.width())
+        room = self.screen().availableGeometry().height() - 40
+        self.setMinimumHeight(min(max(need, 0), room))
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().showEvent(event)
+        self._fit_height()
 
     def _on_start_date_changed(self) -> None:
         # The floor follows the event: moving it later drags an end that would
@@ -645,9 +666,19 @@ class EventDialog(QDialog):
         self._db.unlink_todo(todo_id)
         self._render_todo_link()
 
+    def _all_day_toggled(self, on: bool) -> None:
+        """All day is midnight to 23:59, as the brain stores it; the times are
+        kept greyed out for when it is unticked. An event that came in all-day
+        has none to go back to: it gets the morning and the usual length."""
+        self._start.setEnabled(not on)
+        self._end.setEnabled(not on)
+        if not on and self._start.time() == QTime(0, 0) and self._end.time() == QTime(23, 59):
+            self._start.setTime(QTime(9, 0))
+            self._end.setTime(QTime(9, 0).addSecs(self.default_length_minutes() * 60))
+
     def _set_read_only_widgets(self) -> None:
         for w in (
-            self._title, self._date, self._start, self._end, self._attendees,
+            self._title, self._date, self._start, self._end, self._all_day, self._attendees,
             self._location, self._description, self._repeat, self._ends, self._until,
         ):
             w.setEnabled(False)
@@ -701,6 +732,8 @@ class EventDialog(QDialog):
         date_str = self._date.date().toString("yyyy-MM-dd")
         start_str = self._start.time().toString("HH:mm")
         end_str = self._end.time().toString("HH:mm")
+        if self._all_day.isChecked():
+            start_str, end_str = ALL_DAY_START, ALL_DAY_ENDS[0]
 
         recurrence = self._recurrence()
         end = self._end_date()

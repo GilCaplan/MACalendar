@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QLabel, QMenu, QSizePolicy
 from assistant.calendar_ui import styles as _styles
 from assistant.calendar_ui.feed_events import how_it_is_shown, when
 from assistant.calendar_ui.merged_db import owner_prefix
+from assistant.calendar_ui.plain import plain, rtl, tip
 
 
 def _text_color() -> QColor:
@@ -26,15 +27,20 @@ class AllDayPill(QLabel):
 
     clicked = pyqtSignal(dict)
 
+    def _about(self, event: dict) -> tuple[str, str]:
+        """What the chip says, and its tooltip."""
+        text = owner_prefix(event) + (event.get("title") or "")
+        return text, f"{text}\n{when(event)} · {how_it_is_shown(event)}"
+
     def __init__(self, event: dict, font_size: int = 9, pill_height: int = 20, parent=None):
         super().__init__(parent)
         self.event = event
-        self._text = owner_prefix(event) + (event.get("title") or "")
+        self._text, about = self._about(event)
         self._font_size = font_size
         self._color = QColor(event.get("color") or _styles.BLUE)
         self.setFixedHeight(pill_height)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"{self._text}\n{when(event)} · {how_it_is_shown(event)}")
+        self.setToolTip(tip(about))
         f = self.font()
         f.setPointSize(font_size)
         f.setBold(True)
@@ -45,7 +51,8 @@ class AllDayPill(QLabel):
         self.setMinimumWidth(min(self._want, self.MIN_W))
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
 
-    MIN_W = 90
+    #: narrower than a week column at its narrowest (80 px), so no title can push a column wider
+    MIN_W = 60
 
     def sizeHint(self) -> QSize:                                # noqa: N802 - Qt's name
         return QSize(self._want, self.height())
@@ -67,12 +74,33 @@ class AllDayPill(QLabel):
         p.setFont(font)
         p.setPen(_text_color())
         text = p.fontMetrics().elidedText(self._text, Qt.TextElideMode.ElideRight, self.width() - 16)
-        p.drawText(self.rect().adjusted(9, 0, -4, 0),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        if rtl(self.event.get("title")):
+            p.setLayoutDirection(Qt.LayoutDirection.RightToLeft)       # from the right, its mark first
+        p.drawText(self.rect().adjusted(9, 0, -6, 0),
+                   Qt.AlignmentFlag.AlignVCenter | (Qt.AlignmentFlag.AlignRight if rtl(self.event.get("title"))
+                                                    else Qt.AlignmentFlag.AlignLeft), text)
 
     def mouseReleaseEvent(self, e):                             # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
             self.clicked.emit(self.event)
+
+
+class TodoPill(AllDayPill):
+    """A to-do due that day, in Week and Day. Click goes to it in Tasks. One
+    class for both: Week's own copy carried its whole title as its least width,
+    so a long to-do due Wednesday was drawn over Tuesday to Thursday (UI
+    critique, 2026-12-24)."""
+
+    COLOR = "#0e9f8c"           # the deadline teal, as in Month
+
+    def _about(self, todo: dict) -> tuple[str, str]:
+        title = todo.get("title") or ""
+        return f"⊙ {title}", f"Task due: {title}"
+
+    def __init__(self, todo: dict, font_size: int = 9, pill_height: int = 20, parent=None):
+        super().__init__(todo, font_size, pill_height, parent)
+        plain(self).setText(self._text)          # painted by hand; read out from here
+        self._color = QColor(self.COLOR)
 
 
 class MorePill(QLabel):

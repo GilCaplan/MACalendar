@@ -56,7 +56,9 @@ def test_a_linked_pair_is_drawn_once_and_a_plain_todo_still_is(app, monkeypatch,
             app.processEvents()
         view = w._stack.currentWidget()
         texts = [lb.text() for lb in view.findChildren(QLabel) if lb.isVisibleTo(view)]
-        todo_pills = [t for t in texts if t.startswith("⊙")]
+        # Day writes them beside its hours when it is this wide (day_side.py)
+        todo_pills = [t for t in texts if t.startswith("⊙")] + (
+            [line.text() for line in view._side.lines] if mode == "day" else [])
         assert not [t for t in todo_pills if "linkedpair" in t], f"{mode}: the linked to-do drawn again"
         assert [t for t in todo_pills if "plainpair" in t], f"{mode}: a plain dated to-do lost its pill"
         assert any("linkedpair" in t for t in texts), f"{mode}: the event itself is missing"

@@ -1,3 +1,19 @@
+- **2026-12-24 — Q102 (THE DESKTOP UI CRITIQUE)**, Gil ruled on 22 findings of
+  a review of the desktop app: 20 "do it", and NO to two — the Settings dialog
+  keeps its look (#14), and the tabs keep MAC in front of their names (#18).
+  What it changed in standing designs:
+  1. **Overlaps** (amends Q67.1's follow-up, the small even indent): events go
+     side by side by themselves when three or more overlap at once, or when a
+     covered one would have nowhere to show its name (a Hebrew name, at the
+     right of its line, was all under the next card). A long event with others
+     on it keeps its width. The four choices in Settings stand.
+  2. **Show hours** starts at 7 AM to midnight on a new computer, as on the
+     phone; a computer that has chosen its own keeps them.
+  3. **A Hebrew title turns its whole row** (Agenda, the Day side, chips), not
+     its words alone.
+  4. Below 1100 px the sidebar folds to icons; the calendar's own controls show
+     on the calendar only.
+
 - **2026-12-06 — Q101 (A LIST NAMED BY VOICE IS WHERE THE TO-DO GOES;
   NOTHING ELSE CHANGES Q95)**, Gil, after Ideas and lists of one's own
   shipped: *"have the voice engine extend to tabs and new tabs, see if there

@@ -212,9 +212,11 @@ class FlowLayout(QLayout):
         size = QSize()
         for item in self._items:
             size = size.expandedTo(item.minimumSize())
-        return size
+        m = self.contentsMargins()
+        return size + QSize(m.left() + m.right(), m.top() + m.bottom())
 
-    def _do_layout(self, rect: QRect, test_only: bool) -> int:
+    def _do_layout(self, whole: QRect, test_only: bool) -> int:
+        rect = whole.marginsRemoved(self.contentsMargins())
         x, y, line_height = rect.x(), rect.y(), 0
         for item in self._items:
             hint = item.sizeHint()
@@ -228,7 +230,7 @@ class FlowLayout(QLayout):
                 item.setGeometry(QRect(QPoint(x, y), hint))
             x = next_x
             line_height = max(line_height, hint.height())
-        return y + line_height - rect.y()
+        return y + line_height - whole.y() + self.contentsMargins().bottom()
 
 
 # ------------------------------------------------------------------ pieces

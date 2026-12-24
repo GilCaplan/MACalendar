@@ -398,10 +398,6 @@ class TranslateView(FeaturePanel):
 
         bar = QHBoxLayout()
         bar.setSpacing(10)
-        title = QLabel("MACTranslate")
-        title.setObjectName("translateTitle")
-        bar.addWidget(title)
-        bar.addSpacing(8)
         seg = QFrame()
         seg.setObjectName("translateSegment")
         sl = QHBoxLayout(seg)
@@ -432,13 +428,18 @@ class TranslateView(FeaturePanel):
         self.output.setToolTip("Which kind of file the translation comes back as")
         self._dir_label = QLabel("Translate")
         self._out_label = QLabel("Output")
-        for w in (self._dir_label, self._out_label):
-            w.setObjectName("translateMuted")
+        self._dir_label.setObjectName("translateMuted")
         bar.addWidget(self._dir_label)
         bar.addWidget(self.direction)
         bar.addWidget(self._languages_button())        # beside what it changes, in both modes
-        bar.addWidget(self._out_label)
-        bar.addWidget(self.output)
+        # How the file looks is chosen now and then, so it folds away: seven
+        # boxes in the header ran off a small window (UI critique, 2026-12-24)
+        self.options_btn = QPushButton("Options ▾")
+        self.options_btn.setCheckable(True)
+        self.options_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.options_btn.setToolTip("The translated file: its kind, fonts, text size, signatures and names")
+        self.options_btn.toggled.connect(self._show_options)
+        bar.addWidget(self.options_btn)
         root.addLayout(bar)
         root.addWidget(self._build_look())
         self._options: dict = {}
@@ -484,14 +485,13 @@ class TranslateView(FeaturePanel):
     def _build_look(self) -> QWidget:
         """Fonts and text size for the files sent next; remembered on this
         computer. "Apply look" sets a finished translation again with them."""
-        self.look = QWidget()
-        row = QHBoxLayout(self.look)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(10)
-        row.addStretch(1)
-        self.look_fields = QHBoxLayout()               # filled by `_offer`
-        self.look_fields.setSpacing(10)
-        row.addLayout(self.look_fields)
+        from assistant.calendar_ui.thinking_panel import FlowLayout
+        self.look = QFrame()
+        self.look.setObjectName("translateCard")
+        self.look.hide()                               # until Options is pressed
+        self.look_fields = FlowLayout(self.look, spacing=12)     # wraps; the rest filled by `_offer`
+        self.look_fields.setContentsMargins(12, 10, 12, 10)
+        self.look_fields.addWidget(self._pair(self._out_label, self.output))
         self.font_boxes: dict[str, QComboBox] = {}     # language code -> its font (kept off screen: the menu sets them)
         self.fonts_btn = QPushButton("Fonts")
         self.fonts_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -501,6 +501,23 @@ class TranslateView(FeaturePanel):
         self.fonts_btn.setMenu(self.fonts_menu)
         self.size, self.signatures, self.names = QComboBox(), QComboBox(), QComboBox()
         return self.look
+
+    @staticmethod
+    def _pair(name: QLabel, box: QComboBox) -> QWidget:
+        """A choice and its name, kept together when the row wraps."""
+        pair = QWidget()
+        pair.setObjectName("translatePair")
+        row = QHBoxLayout(pair)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        name.setObjectName("translateMuted")
+        row.addWidget(name)
+        row.addWidget(box)
+        return pair
+
+    def _show_options(self, on: bool) -> None:
+        self.options_btn.setText("Options ▴" if on else "Options ▾")
+        self.look.setVisible(on and self.stack.currentIndex() == 0)
 
     def _offer(self, options: dict) -> None:
         """Build the choices from what is on offer: no language, font or size is
@@ -521,8 +538,8 @@ class TranslateView(FeaturePanel):
         self.direction.setCurrentIndex(max(0, self.direction.findData(was)))
         self.direction.blockSignals(False)
 
-        while self.look_fields.count():
-            w = self.look_fields.takeAt(0).widget()
+        while self.look_fields.count() > 1:            # the first, the kind of file, stays
+            w = self.look_fields.takeAt(1).widget()
             if w is not self.fonts_btn:                # kept: it lives as long as the panel
                 w.deleteLater()
         for box in self.font_boxes.values():           # off screen, so not in the layout
@@ -532,7 +549,6 @@ class TranslateView(FeaturePanel):
 
         def field(text: str, key: str, items: list, default, tip: str, shown: bool = True) -> QComboBox:
             name, box = QLabel(text), QComboBox(self.look)
-            name.setObjectName("translateMuted")
             box.setToolTip(tip)
             for label, value in items:
                 box.addItem(label, value)
@@ -540,8 +556,7 @@ class TranslateView(FeaturePanel):
             box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._look_changed(k, b))
             box.label = name
             if shown:
-                self.look_fields.addWidget(name)
-                self.look_fields.addWidget(box)
+                self.look_fields.addWidget(self._pair(name, box))
             else:
                 box.hide()
                 name.deleteLater()
@@ -1088,9 +1103,8 @@ class TranslateView(FeaturePanel):
         self.stack.setCurrentIndex(i)
         self.mode_doc.setChecked(i == 0)
         self.mode_text.setChecked(i == 1)
-        self.output.setVisible(i == 0)
-        self._out_label.setVisible(i == 0)
-        self.look.setVisible(i == 0)
+        self.options_btn.setVisible(i == 0)             # a pasted text has no file to set
+        self._show_options(self.options_btn.isChecked())
         self._quiet()
 
     # ------------------------------------------------------------ text
@@ -1738,7 +1752,7 @@ class TranslateView(FeaturePanel):
         self._dark = dark
         c = _palette(dark)
         self.setStyleSheet(f"""
-            QLabel#translateTitle {{ font-size: 22px; font-weight: 700; }}
+            QWidget#translatePair {{ background: transparent; }}
             QLabel#translateMuted {{ color: {c['muted']}; }}
             QLabel#translateCaption {{ color: {c['muted']}; font-size: 12px; font-weight: 600;
                                       letter-spacing: 0.3px; }}

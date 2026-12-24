@@ -802,7 +802,9 @@ circle (`test_toolbar_tidy_qt.py`).
 Overlapping events in Day and Week are drawn the user's way (2026-12-06,
 Settings ▸ Appearance ▸ Overlapping events, tiles drawn by the real layout;
 `ui.overlap_layout`, `calendar_ui/stack_layout.py`): a small even indent with a
-covered event's name moved below what covers its start (the default), the
+covered event's name written in the part of it still in sight (the default;
+side by side when a name would have no such part or three or more overlap at
+once, a day-long event keeping its width under them, 2026-12-24), the
 binder stack, side-by-side lanes, or a long event (4 h+) with shorter ones on it
 as a narrow band named up its side. A timer card is one big Start / Stop (red
 while running) and same-size icons for Edit, Sessions and Delete, Delete
@@ -832,6 +834,14 @@ or deleting a repeating event asks "this instance or the series?"; ⌘Z /
 (`_on_event_rescheduled`, `_on_undo/_on_redo`), `event_dialog.py`.
 **How:** An undo stack of inverse operations over db writes; drag PATCHes
 feed the same implicit-feedback hooks as any edit.
+
+### Day view's side
+**What:** Beside the hours, when the view is at least 820 px wide: the day's
+holidays, when Shabbat or yom tov begins and ends, the to-dos due, and on today
+the overdue ones (2026-12-24). Clicking a to-do opens it in Tasks, as does a
+to-do chip in Week or Day. On a narrower view they are chips above the hours.
+**Where:** `calendar_ui/day_side.py`, `calendar_ui/day_things.py` (what a day
+holds beside its events; Agenda reads it too).
 
 ### Morning briefing
 **What:** A "Brief Me" button on the Day view — the day's schedule
@@ -867,7 +877,10 @@ changes it, per device (2026-09-24, Gil). iOS `AppSettings.defaultCalendarView`;
 Mac `ui.start_view` (month | week | day | agenda).
 **What:** The Outlook-style calendar — browse, create, edit, drag-reschedule
 events; undo/redo. A fourth Agenda mode (Mac only) lists the next 30 days'
-events chronologically, grouped by day, with day headers skipping empty days.
+events chronologically, grouped by day, with day headers skipping empty days;
+under each day its holidays and the to-dos due (smaller, a click opens one in
+Tasks), a mark on what repeats, and a Hebrew title's whole row from the right
+(2026-12-24). The event dialog has an **All day** box (Mac).
 **Where:** Mac `assistant/calendar_ui/` (`window.py`, `month_view` / week / day
 / `agenda_view.py` views, `styles.py`); iOS `Features/Calendar/MonthGridView.swift`,
 `WeekView.swift`, `DayView.swift`, `EventDetailView.swift`; data
@@ -1950,7 +1963,8 @@ Hebrew right to left. A text box translates pasted text at once. The source and
 translated pages show side by side; each sentence is listed with its
 translation, and a correction rebuilds the file with your words. A font for each
 language (David for Hebrew, Times New Roman for English) and the text size
-(matched to the original by eye, or 80% to 150%) are chosen before sending and
+(matched to the original by eye, or 80% to 150%) are chosen before sending
+(under **Options** on the computer, with the kind of file, signatures and names) and
 can be changed on a finished translation without translating it again.
 How it was translated is shown (2026-12-12): the chain's steps run across the
 top as they happen (read, language, already done, abbreviations, translate,
@@ -2449,7 +2463,9 @@ Hebrew date, Month/Week/Day/Agenda, one labelled **More** menu (Import,
 Connected calendars, Tag suggestion history, Jude) — then the user chip,
 settings, theme and the mic. The feature panels (Tasks, Timer, Account…)
 are the **sidebar's section list**, lit for the current one; the date
-arrows and Today hide on a panel, and a date picked in the mini-calendar
+arrows, Today and the four views hide on a panel, where "+ New Event" is a plain
+button; More tabs unfolds while you are on a tab under it; a window narrower than
+1100 px folds the sidebar to icons (all 2026-12-24); and a date picked in the mini-calendar
 there opens that day. The **Account** page is the phone's design: a header
 card, then one card per person with both directions of sharing and every
 control about them on the card.

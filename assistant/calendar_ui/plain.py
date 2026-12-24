@@ -17,6 +17,7 @@ markup and fails on any surface that renders it.
 from __future__ import annotations
 
 import html
+import unicodedata
 
 from PyQt6.QtCore import Qt
 
@@ -36,3 +37,14 @@ def tip(text) -> str:
     if not text:
         return ""
     return "<qt>" + esc(text).replace("\n", "<br>") + "</qt>"
+
+
+def rtl(text) -> bool:
+    """Does it read right to left: by its first letter, as a paragraph does."""
+    for ch in str(text or ""):
+        way = unicodedata.bidirectional(ch)
+        if way in ("R", "AL"):
+            return True
+        if way == "L":
+            return False
+    return False

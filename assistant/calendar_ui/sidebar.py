@@ -287,7 +287,7 @@ class Sidebar(QWidget):
         self._more.setContentsMargins(12, 0, 0, 0)
         self._more.setSpacing(2)
         sections.addWidget(self._more_box)
-        self.more_open = False
+        self.more_open = self._opened_for_tab = False
         self.more_btn.clicked.connect(lambda: self.open_more(not self.more_open))
         self.open_more(False)
 
@@ -376,10 +376,30 @@ class Sidebar(QWidget):
         rows = [self._more.itemAt(i).widget() for i in range(self._more.count())]
         any_row = any(not self._switched_off(b) for b in rows)
         self.more_open = on
+        self._opened_for_tab = False
         self.more_btn.setProperty("glyph", "▾" if on else "▸")
         self.more_btn.setVisible(any_row)
         self._more_box.setVisible(any_row and on)
         self.more_toggled.emit()
+
+    def show_current(self, btn: QPushButton | None) -> None:
+        """The tab on screen is always in sight: More tabs unfolds for one kept
+        under it, and folds again on leaving if that is why it was open."""
+        if self.under_more(btn):
+            if not self.more_open:
+                self.open_more(True)
+                self._opened_for_tab = True
+        elif self._opened_for_tab:
+            self.open_more(False)
+
+    def set_calendar(self, on: bool) -> None:
+        """"+ New Event" is the main action on the calendar and a plain button
+        on any other tab, which has a main action of its own."""
+        name = "primary" if on else "secondary"
+        if self._new_btn.objectName() != name:
+            self._new_btn.setObjectName(name)
+            self._new_btn.style().unpolish(self._new_btn)
+            self._new_btn.style().polish(self._new_btn)
 
     def under_more(self, btn: QPushButton | None) -> bool:
         return btn is not None and self._more.indexOf(btn) >= 0
