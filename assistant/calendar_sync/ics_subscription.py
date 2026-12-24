@@ -75,6 +75,9 @@ def _normalize_url(url: str) -> str:
 def fetch_ics(url: str) -> bytes:
     resp = requests.get(_normalize_url(url), timeout=30, headers={"User-Agent": "MACalendar/1.0"})
     resp.raise_for_status()
+    if b"BEGIN:VCALENDAR" not in resp.content or b"END:VCALENDAR" not in resp.content:
+        # a sign-in page or half a download: read as a calendar, it is one with no events
+        raise ValueError("the link did not send a whole calendar; nothing was changed")
     return resp.content
 
 

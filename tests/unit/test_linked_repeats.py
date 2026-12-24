@@ -126,6 +126,6 @@ def test_the_calendar_holds_them_quietly_and_keeps_yours(tmp_path, monkeypatch):
     assert sync()[0][1] == 1
     days = {e["date"] for e in db.get_events_by_external_source("ics:1")}
     assert len(days) == 7 and gone.isoformat() not in days and (first + dt.timedelta(days=7)).isoformat() in days
-    # the whole series leaves the feed: so does all of it here
+    # the whole series leaves the feed: so does all of it here, once it says so twice
     feed["raw"] = _read(_event("DTSTART:20270301T190000", uid="other"), today=None)
-    assert sync()[0] == (1, 7)
+    assert sync()[0] == (1, 0) and sync()[0] == (1, 7)

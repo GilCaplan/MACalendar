@@ -1403,6 +1403,9 @@ authorization code + PKCE — a loopback listener on 127.0.0.1 for the Mac's
 Desktop client, `ASWebAuthenticationSession` + the iOS client on the phone,
 which posts the code back for the brain to exchange. Synced rows are marked
 by source; an ICS row is editable for you alone, with a banner saying so (`feed_edits`).
+A refresh that brings back something other than a whole calendar changes nothing, and one
+that leaves out most of the events is believed only when the next one agrees; an edit of
+yours is kept for 30 days after its event leaves the link.
 
 ### Workout & training scheduling
 **What:** Workout templates, live sessions with set logging, stats, and an
