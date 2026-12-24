@@ -728,11 +728,6 @@ enum CalendarPrefs {
         return h * 60 + m
     }
 
-    /// Where Day and Week open: the first shown hour.
-    static func firstHour(from: Int, to: Int) -> Int {
-        (0...23).contains(from) && (1...24).contains(to) && to > from ? from : 0
-    }
-
     /// The time column's label for hour `h` (0…23).
     static func hourLabel(_ h: Int, clock24: Bool) -> String {
         if clock24 { return String(format: "%02d:00", h) }

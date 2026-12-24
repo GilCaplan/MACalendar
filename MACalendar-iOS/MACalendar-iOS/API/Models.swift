@@ -189,13 +189,6 @@ struct Todo: Identifiable, Codable, Equatable {
     var ownerPrefix: String {
         (shared == true && !(ownerName ?? "").isEmpty) ? "\(ownerName!) · " : ""
     }
-
-    /// Shown next to the title only when there is more than one.
-    var quantityLabel: String? { quantity > 1 ? "×\(quantity)" : nil }
-
-    func hasTag(_ name: String) -> Bool {
-        tags.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
-    }
 }
 
 /// A tag in the shared palette (server table `todo_tags`).
@@ -217,29 +210,6 @@ struct TodoTag: Identifiable, Codable, Equatable, Hashable {
         name    = try c.decode(String.self, forKey: .name)
         color   = try c.decodeIfPresent(String.self, forKey: .color) ?? ""
         builtin = try c.decodeIfPresent(Int.self, forKey: .builtin) ?? 0
-    }
-
-    /// Fallback palette so tags still look distinct when the server sends no color.
-    static let defaultPalette: [String: String] = [
-        "coursework": "#7c6ff0", "groceries": "#3fb27f", "errands": "#e0a020",
-        "work": "#4a9edd", "personal": "#e0608a",
-    ]
-
-    var hexColor: String {
-        if !color.isEmpty { return color }
-        if let c = Self.defaultPalette[name.lowercased()] { return c }
-        // Deterministic hue from the name so custom tags get a stable color.
-        let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff }
-        let hue = Double(h % 360) / 360.0
-        return UIColor(hue: hue, saturation: 0.55, brightness: 0.8, alpha: 1).hexString
-    }
-}
-
-extension UIColor {
-    var hexString: String {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        getRed(&r, green: &g, blue: &b, alpha: &a)
-        return String(format: "#%02x%02x%02x", Int(r * 255), Int(g * 255), Int(b * 255))
     }
 }
 
@@ -535,9 +505,6 @@ struct VocabWord: Codable, Identifiable, Equatable {
         self.word = word; self.aliases = aliases; self.hits = hits
         self.label = label; self.expandsTo = expandsTo
     }
-
-    /// True when the word does more than fix a mishearing.
-    var carriesMeaning: Bool { !label.isEmpty || !expandsTo.isEmpty }
 }
 
 struct VocabRecent: Codable, Identifiable {

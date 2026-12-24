@@ -41,7 +41,6 @@ final class PhonePreview: @unchecked Sendable {
 
 @MainActor
 class APIClient: ObservableObject {
-    @Published var isLoading  = false
     @Published var lastError: String?
     /// The last write the Mac REFUSED, in a sentence, until the user dismisses
     /// it. Not the same thing as `lastError`: an unreachable Mac is queued and
@@ -1049,15 +1048,6 @@ class APIClient: ObservableObject {
         Task { await Labeller.shared.refreshModels(api: self) }
         requestRefresh()
         return snap.token
-    }
-
-    /// The tag classifier's own table, when only it is wanted (the bootstrap
-    /// carries it too). Failure leaves the phone on the copy it already has,
-    /// which is the whole point of caching it.
-    func refreshTagRules() async {
-        guard let data = try? await request("/tags/rules"),
-              let rules = try? JSONDecoder().decode(TagRules.self, from: data) else { return }
-        TagClassifier.shared.update(rules)
     }
 
     /// Undo a destructive background patch by re-creating what the host removed.
@@ -2420,14 +2410,6 @@ enum APIError: LocalizedError {
 // MARK: - JSON upload (TASKS 68)
 
 extension APIClient {
-    /// POST /upload and say, in a line or two, what the hub did. Offline it is
-    /// queued (`mutate`), which is safe: the hub skips items it already has.
-    /// Photo Finder: the photos with the face in `image`, in the folders and
-    /// period picked. The picture goes to the hub once and is never kept.
-    func searchFace(image: Data, sources: [String], period: String, k: Int) async throws -> Data {
-        try await searchByPicture(image: image, object: false, points: nil, sources: sources, period: period, k: k)
-    }
-
     /// A search by picture: a face (the largest in it) or an object, circled
     /// by `points` (0..1 of the width and height; nil = the whole picture).
     func searchByPicture(image: Data, object: Bool, points: [[Double]]?, sources: [String],
@@ -2478,6 +2460,8 @@ extension APIClient {
         return data
     }
 
+    /// POST /upload and say, in a line or two, what the hub did. Offline it is
+    /// queued (`mutate`), which is safe: the hub skips items it already has.
     func uploadItems(_ doc: [String: Any]) async -> String {
         do {
             guard let data = try await mutate("/upload", method: "POST", body: doc) else {
@@ -2665,7 +2649,6 @@ struct SharedSettings: Decodable, Equatable {
         case seriesEndMonthlyMonths = "series_end_monthly_months"
         case seriesEndYearlyYears = "series_end_yearly_years"
     }
-    enum UIKeys: String, CodingKey { case accentColor = "accent_color" }
     enum HebrewKeys: String, CodingKey {
         case displayMode = "display_mode"
         case showHolidays = "show_holidays"

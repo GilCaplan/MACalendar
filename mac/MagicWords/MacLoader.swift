@@ -45,7 +45,6 @@ struct MacLoaderView: View {
 final class MacLoader {
     static let shared = MacLoader()
     private var waits: [String: Date] = [:]
-    private var demoUntil: Date?
     private var panel: NSPanel?
     private var timer: Timer?
 
@@ -55,7 +54,6 @@ final class MacLoader {
 
     func begin(_ id: String) { waits[id] = Date(); tick() }
     func end(_ id: String) { waits[id] = nil; tick() }
-    func demo() { demoUntil = Date().addingTimeInterval(4); tick() }
 
     /// Show or hide the big loader; polls while anything is waiting.
     private func tick() {
@@ -64,11 +62,10 @@ final class MacLoader {
         let oldest = waits.values.min()
         let stuck = cfg.enabled && cfg.stuckAfter > 0 && !cfg.objects.isEmpty
             && (oldest.map { now.timeIntervalSince($0) >= cfg.stuckAfter } ?? false)
-        let demo = (demoUntil ?? .distantPast) > now
-        if stuck || demo { show(cfg) } else { panel?.orderOut(nil) }
+        if stuck { show(cfg) } else { panel?.orderOut(nil) }
         timer?.invalidate()
         timer = nil
-        if !waits.isEmpty || demo {
+        if !waits.isEmpty {
             timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { _ in
                 MainActor.assumeIsolated { MacLoader.shared.tick() }
             }

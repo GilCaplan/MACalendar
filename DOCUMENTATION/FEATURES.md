@@ -925,7 +925,7 @@ On the Mac:
 On iOS:
 - `LinkedTodoSection` in the event sheet, where you can also tick the to-do off;
 - the same Tasks card (`tasks.json`), drawn by the playground renderer;
-- `TodoPickerSheet` and `EventPickerSheet` (`Features/Calendar/LinkedTodo.swift`).
+- `TodoPickerSheet` (`Features/Calendar/LinkedTodo.swift`).
 
 The voice rule is `intent/encounter.py` `is_role_call`, filed by
 `CreateEventAction`. For Q61 the rule is the tagger's `repeating_task` path

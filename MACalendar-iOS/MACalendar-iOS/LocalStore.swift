@@ -951,22 +951,6 @@ class LocalStore: ObservableObject {
         return tags
     }
 
-    func insertTag(_ tag: TodoTag) {
-        var current = allTags()
-        guard !current.contains(where: { $0.name.caseInsensitiveCompare(tag.name) == .orderedSame }) else { return }
-        current.append(tag)
-        tags = current
-        persist()
-    }
-
-    func removeTag(_ name: String) {
-        tags = allTags().filter { $0.name.caseInsensitiveCompare(name) != .orderedSame }
-        for i in todos.indices {
-            todos[i].tags.removeAll { $0.caseInsensitiveCompare(name) == .orderedSame }
-        }
-        persist()
-    }
-
     // MARK: - Pending queue
 
     func enqueue(method: String, path: String, body: [String: Any]? = nil) {
