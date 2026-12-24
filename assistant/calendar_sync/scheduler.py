@@ -24,6 +24,9 @@ logger = logging.getLogger(__name__)
 THREAD_NAME = "calendar-sync"
 _FIRST_DELAY_S = 45.0      # let the API finish booting (and ride out --reload restarts)
 
+#: More changes than this in a day is something writing rows that did not change.
+MANY_CHANGES = 10_000
+
 _run_lock = threading.Lock()
 _state: dict = {"running": False, "last_run": None}
 _started = False
@@ -153,8 +156,8 @@ def _tidy_log(uid: str) -> None:
     finally:
         conn.close()
     if dropped:
-        logger.info("Dropped %d entries older than %d days from the list of changes other devices read",
-                    dropped, hub.KEEP_DAYS)
+        logger.log(logging.WARNING if dropped > MANY_CHANGES else logging.INFO,
+                   "Dropped %d old or repeated entries from the list of changes other devices read", dropped)
 
 
 def start_background() -> bool:

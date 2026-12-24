@@ -21,6 +21,8 @@ import subprocess
 import sys
 from contextlib import closing
 
+from assistant import checkpoint
+from assistant.db import health
 from assistant.users import paths
 
 #: Built again from the photos and the documents themselves, and large.
@@ -77,11 +79,16 @@ def prune() -> None:
             shutil.rmtree(folder() / n)
 
 
-def daily(cfg, run=subprocess.run) -> str:
+def daily(cfg, run=subprocess.run, notify=lambda title, body: None) -> str:
     """Today's copy if there is none yet, sent to the Mac; "" when there was."""
     today = folder() / _dt.date.today().isoformat()
     if today.is_dir() or not make():
         return ""
+    checkpoint.prune()
+    if _dt.date.today().weekday() == 6:                    # once a week: what does not add up in it
+        odd = [line for db in today.glob("*/calendar.db") for line in health.problems(str(db))]
+        if odd:
+            notify("MACalendar: things to look at in your data", ". ".join(odd))
     if not cfg.mac_host:
         return "copied"
     key = os.path.expanduser(cfg.mac_key)

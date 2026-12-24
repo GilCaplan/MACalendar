@@ -51,7 +51,7 @@ def test_the_engine_layer_covers_every_real_engine_stage():
     # several `assistant.engine.fastrule.*` entries (build.py, fast_track.py,
     # stage.py, fastrule.py); excluding it here would hide that check ever
     # missing one of them.
-    _NOT_A_STAGE = ("state", "llm", "component", "boundary", "__init__")
+    _NOT_A_STAGE = ("state", "llm", "component", "boundary", "sealed", "__init__")   # sealed: a guard on the training files
     real = {m.name for m in pkgutil.iter_modules(E.__path__)
             if m.name not in _NOT_A_STAGE}
     for stage in real:

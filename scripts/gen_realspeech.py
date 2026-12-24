@@ -64,6 +64,7 @@ from assistant.engine.fastrule.datasets.generate import (  # noqa: E402
     stable_int,
     stratified_split,
 )
+from assistant.engine.sealed import unsealed  # noqa: E402
 from scripts.gen_personas import (  # noqa: E402
     read_vocab_words,
 )
@@ -654,7 +655,7 @@ def build(patterns: dict, fillers: dict, speech: dict) -> list[dict]:
                     rows.append(row)
                     made += 1
     rows.sort(key=lambda r: (r["pool"], r["family"], r["id"]))
-    return rows
+    return unsealed(rows)
 
 
 def verify(rows: list[dict]) -> None:

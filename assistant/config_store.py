@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 
 #: `MACALENDAR_CONFIG` first, like `config.load_config`, `PATCH /config`,
 #: `features/settings.py` and `event_defaults`. This was the one writer that
@@ -188,6 +189,10 @@ def set_values(updates: dict[str, dict], path: str = CONFIG_PATH) -> bool:
         # spans of later sections may have shifted; recompute nothing — each
         # section is located fresh from the current lines on its own turn.
 
-    with open(path, "w") as f:
+    # Written beside it and swapped in: a stop half way leaves the old settings whole.
+    path = os.path.realpath(path)
+    with open(f"{path}.new", "w") as f:
         f.write("\n".join(lines) + "\n")
+    shutil.copymode(path, f"{path}.new")
+    os.replace(f"{path}.new", path)
     return True

@@ -181,6 +181,9 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/intent/memory.py::CommandMemory.pending": (
         "q built from static '' or \" WHERE status='pending'\""
     ),
+    "assistant/db/health.py::problems": (
+        "the table and column names are changelog.FKS's and three literals; no value comes from outside"
+    ),
     "assistant/sync/changelog.py::set_aside": (
         "the ASIDE constant"
     ),
