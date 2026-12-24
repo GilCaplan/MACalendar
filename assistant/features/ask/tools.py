@@ -21,6 +21,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
+from assistant.db.timers import local_day
 from assistant.features.ask.question import _PLAIN, PARTS, days_in, part_of_day
 
 #: the most rows one tool call returns: enough to answer, never a dump
@@ -348,7 +349,7 @@ def _todo_row(db, t: dict, today) -> dict:
         row["notes"] = said
     if t.get("completed"):
         row["done"] = True
-        row["finished"] = str(t.get("completed_at") or "")[:10]
+        row["finished"] = local_day(t.get("completed_at") or "")
     elif row.get("due"):
         row["when"] = due_in(row["due"], today)
     else:                                          # undated ones were listed as "due soon" (Gil's chats, 2026-12-22)

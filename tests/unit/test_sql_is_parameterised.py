@@ -49,6 +49,9 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/db/base.py::StoreBase._add_columns": (
         "internal caller table name and static ALTER TABLE migration tuple"
     ),
+    "assistant/db/base.py::StoreBase._say_which_zone": (
+        "table names from sqlite_master, columns from a literal set; the values are bound"
+    ),
     "assistant/db/base.py::StoreBase._stamp_version": (
         "interpolates module-level int constant SCHEMA_VERSION"
     ),

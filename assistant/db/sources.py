@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 import json
 import logging
 import sqlite3
@@ -249,12 +248,6 @@ class SourcesMixin:
         *since* (UTC ISO) — the `mirror_new_events` switch. Events that existed
         before the connection are never swept up."""
         if source not in TWO_WAY_SOURCES or not since:
-            return 0
-        # events.created_at is LOCAL naive time (add_event), `since` is UTC.
-        try:
-            since = (datetime.datetime.fromisoformat(since)
-                     .astimezone().replace(tzinfo=None).isoformat())
-        except ValueError:
             return 0
         with self._conn() as conn:
             cur = conn.execute(

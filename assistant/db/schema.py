@@ -700,7 +700,8 @@ CREATE TABLE IF NOT EXISTS plan_application_items (
 #: 3 = each counter press records the cash-out that paid it (`payout_id`).
 #: 4 = History's `activity` table (things done by hand or by upload).
 #: 5 = everything added since, up to 2026-12-24: from here a test holds the number.
-SCHEMA_VERSION = 5
+#: 6 = every stored moment says its zone (`_say_which_zone`).
+SCHEMA_VERSION = 6
 
 _CREATE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_events_date      ON events(date);

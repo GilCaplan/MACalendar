@@ -1499,6 +1499,16 @@ second try makes one row and not two.
 HTTP); `db.one_write()` holds the row and its `client_token` in one transaction
 (`features/idempotency.py`). `tests/unit/test_dates_and_creates.py`.
 
+### Every stored moment says its zone, and the app's time zone is a setting
+**What:** When something was made, changed or finished is stored in UTC, and a timer's own
+times with their offset, so two devices, or summer and winter time, never disagree about
+which came first. Settings ▸ Appearance ▸ Time zone sets what "now" and "today" mean in the
+app; it starts as the computer's own, and a change is used from the next start.
+
+**How:** `CalendarDB._say_which_zone` converted the old rows once (schema 6); `ui.timezone`
+is applied in `load_config`. Workout times stay in local time: the phone reads one fixed
+form. `tests/unit/test_moments.py`.
+
 ### Sync that says what it could not do
 **What:** One row that cannot come in is set aside and the rest arrive; a row the PC refuses stays on
 the Mac. Both are named, with the reason, in Settings ▸ Server on the Mac. The same event made a

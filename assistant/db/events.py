@@ -100,7 +100,7 @@ class EventsMixin:
                     intent.location or "",
                     intent.description or "",
                     color,
-                    datetime.datetime.now().isoformat(),
+                    _utcnow_iso(),
                     # Stamped at creation, not only on the first edit, so a client
                     # can quote it back for the conflict check on PATCH.
                     _utcnow_iso(),
@@ -213,7 +213,7 @@ class EventsMixin:
                     intent.location or "",
                     intent.description or "",
                     color,
-                    datetime.datetime.now().isoformat(),
+                    _utcnow_iso(),
                     _utcnow_iso(),
                     first_id,
                     recurrence,
@@ -284,7 +284,7 @@ class EventsMixin:
                     data.get("location", ""),
                     data.get("description", ""),
                     color,
-                    datetime.datetime.now().isoformat(),
+                    _utcnow_iso(),
                     _utcnow_iso(),      # so clients have a version to quote back
                     None,
                     recurrence,
@@ -774,7 +774,7 @@ class EventsMixin:
                 seed = _SeriesSeed(first)
                 anchored = _skip_for_observance(first_day, seed.start_time, seed.title,
                                                 seed.description, user_days=False)
-                now, stamp = datetime.datetime.now().isoformat(), _utcnow_iso()
+                now = stamp = _utcnow_iso()
                 for day in dates_before(first_day, start, first["recurrence"], seed.recur_days):
                     if (_skip_for_observance(day, seed.start_time, seed.title, seed.description)
                             if not anchored else _skip_user_day(day)):
