@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import datetime
 import json
 
+from assistant.db.common import _utcnow_iso
 from assistant.db.when import tidy
 
 
@@ -30,7 +30,7 @@ class CourseworkMixin:
         ]
 
     def create_course(self, number: str, name: str, color: str, partners: list) -> int:
-        now = datetime.datetime.now().isoformat()
+        now = _utcnow_iso()
         with self._conn() as conn:
             cur = conn.execute(
                 "INSERT INTO courses (number, name, color, partners, created_at) VALUES (?,?,?,?,?)",
@@ -77,7 +77,7 @@ class CourseworkMixin:
         ]
 
     def create_assignment(self, course_id: int, title: str, due_date: str = "") -> int:
-        now = datetime.datetime.now().isoformat()
+        now = _utcnow_iso()
         with self._conn() as conn:
             cur = conn.execute(
                 "INSERT INTO assignments (course_id, title, due_date, created_at) VALUES (?,?,?,?)",

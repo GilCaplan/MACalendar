@@ -2,6 +2,7 @@
 
 import copy
 import os
+import time
 from typing import Literal
 
 import yaml
@@ -196,6 +197,7 @@ class UIConfig(BaseModel):
     # (0 = fit the shown hours to the window).
     week_starts: Literal["sunday", "monday"] = "sunday"
     clock: Literal["12h", "24h"] = "12h"
+    timezone: str = ""                  # e.g. "Europe/London"; empty = this computer's own
     week_days: list[str] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
     hour_height: int = 0
     font_month: int = 11
@@ -872,6 +874,10 @@ def load_config(path: str = "config.yaml") -> AppConfig:
         data["confirmation_level"] = int(level)
 
     try:
-        return AppConfig(**data)
+        cfg = AppConfig(**data)
     except Exception as e:
         raise ConfigError(f"Configuration error: {e}") from e
+    if cfg.ui.timezone and cfg.ui.timezone != os.environ.get("TZ"):
+        os.environ["TZ"] = cfg.ui.timezone      # what "now" and "today" mean here, and in what this starts
+        time.tzset()
+    return cfg
