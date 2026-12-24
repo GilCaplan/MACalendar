@@ -714,6 +714,17 @@ def test_a_date_said_in_words_is_that_day(q, want):
     assert got == (None if want is None else (dt.date.fromisoformat(want),) * 2)
 
 
+@pytest.mark.parametrize("q, n", [
+    ("what's on in 10 days?", 10), ("anything in two weeks?", 14), ("what do I have a week from today?", 7),
+    ("3 days from now?", 3), ("in a week, what's planned?", 7),
+    # the same words as a span or one side of one name no single day
+    ("what did I do 3 days ago?", None), ("what's due within two weeks?", None), ("is there anything for 2 weeks straight?", None),
+    ("a week from tuesday?", None), ("remind me in 2 hours", None), ("what's on in two weeks' time, that whole week?", None)])
+def test_a_day_so_far_on_is_counted_by_the_engines_reader(q, n):
+    got = tools.days_in(q, TODAY)
+    assert got == (None if n is None else (TODAY + dt.timedelta(days=n),) * 2)
+
+
 @pytest.mark.parametrize("q, want", [
     ("what's on Friday? also put gym at 16:00 that day", "put gym at 16:00 on Friday 7 March"),
     ("remind me to call the plumber tomorrow", "remind me to call the plumber tomorrow"),
