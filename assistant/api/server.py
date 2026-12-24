@@ -436,6 +436,8 @@ def create_app() -> Flask:
     app = Flask(__name__)
     app.request_class = _Request
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
+    from assistant.db.when import NotAWhen
+    app.register_error_handler(NotAWhen, lambda e: (jsonify({"error": str(e), "code": 400}), 400))
     _no_bg = os.environ.get("MACALENDAR_NO_WARMUP") == "1"   # tests
     # Under --reload, Werkzeug runs this module twice: once in the watcher that
     # does nothing but restart the child, and once in the child that serves. The

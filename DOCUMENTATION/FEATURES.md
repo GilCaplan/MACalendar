@@ -1484,6 +1484,18 @@ undone. The calendar gets a new mark, so the Mac takes it whole instead of mixin
 **Where:** `assistant/host/backup.py`, `sync/changelog.py` (`mark`), `~/.assistant_tools/backups/`.
 Held by `tests/unit/test_backup.py`.
 
+### Dates and times written one way, and a create that is one write
+**What:** "9:00" is stored as "09:00", so a day's events sort in order; a time or a date that
+does not exist ("30:00", 30 February) is refused with a sentence and nothing is stored. A
+computer that stops half way through adding something leaves nothing behind, so the phone's
+second try makes one row and not two.
+
+**Where:** events, tasks and assignments, from every screen, the phone and a spoken command.
+
+**How:** `assistant/db/when.py` `tidy()` at every create and update (`NotAWhen` is a 400 over
+HTTP); `db.one_write()` holds the row and its `client_token` in one transaction
+(`features/idempotency.py`). `tests/unit/test_dates_and_creates.py`.
+
 ### Sync that says what it could not do
 **What:** One row that cannot come in is set aside and the rest arrive; a row the PC refuses stays on
 the Mac. Both are named, with the reason, in Settings ▸ Server on the Mac. The same event made a

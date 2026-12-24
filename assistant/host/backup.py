@@ -44,6 +44,7 @@ def make(name: str = "") -> pathlib.Path | None:
     """Every user's stores, and the settings files beside them; None on a computer with no user yet."""
     done = folder() / (name or _dt.date.today().isoformat())
     part = folder() / f".{done.name}"
+    folder().mkdir(mode=0o700, parents=True, exist_ok=True)       # nobody else on the computer
     shutil.rmtree(part, ignore_errors=True)
     for home in (pathlib.Path(paths.root()) / "users").glob("*/"):
         (part / home.name).mkdir(parents=True, mode=0o700)

@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime
 import json
 
+from assistant.db.when import tidy
+
 
 class CourseworkMixin:
     """Courses and their assignments."""
@@ -79,7 +81,7 @@ class CourseworkMixin:
         with self._conn() as conn:
             cur = conn.execute(
                 "INSERT INTO assignments (course_id, title, due_date, created_at) VALUES (?,?,?,?)",
-                (course_id, title, due_date, now),
+                (course_id, title, tidy({"due_date": due_date})["due_date"], now),
             )
             return cur.lastrowid
 
@@ -96,7 +98,7 @@ class CourseworkMixin:
 
     def update_assignment(self, assignment_id: int, **fields) -> None:
         allowed = {"title", "due_date", "completed", "calendar_event_id"}
-        updates = {k: v for k, v in fields.items() if k in allowed}
+        updates = tidy({k: v for k, v in fields.items() if k in allowed})
         if not updates:
             return
         set_clause = ", ".join(f"{k} = ?" for k in updates)

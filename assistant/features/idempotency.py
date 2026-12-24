@@ -21,6 +21,10 @@ already has.
 from __future__ import annotations
 
 
+class _Taken(Exception):
+    """Another pass made this row first."""
+
+
 def idempotent_create(table: str, data: dict, create, *, db=None):
     """Run `create()` unless this token already made a row. Returns (body, status).
 
@@ -28,12 +32,10 @@ def idempotent_create(table: str, data: dict, create, *, db=None):
     distinction matters to the phone, which uses the id either way but should
     not treat a duplicate as new.
 
-    The lookup-then-insert is a RACE, and deliberately not locked: two sync
-    passes can both miss and both insert. The partial unique index on
-    `client_token` referees that, `set_client_token` returns False for the
-    loser, and the loser then returns the winner's row. A lock here would
-    serialise every create on this machine to avoid a collision that the
-    database already handles.
+    The row and its token are ONE write (`one_write`): a crash between the two left
+    a row nobody could recognise, and the replay made another (data review #10). Two
+    passes can still both miss and both insert; the unique index on `client_token`
+    refuses the second, whose row is undone, and it returns the winner's.
     """
     if db is None:
         from assistant.api import server
@@ -45,12 +47,14 @@ def idempotent_create(table: str, data: dict, create, *, db=None):
         if existing is not None:
             return {"id": existing["id"], "duplicate": True}, 200
 
-    new_id = create()
-
-    if token and not db.set_client_token(table, new_id, token):
-        # Somebody else got there first. Return THEIR row, and leave ours —
-        # deleting it would be a second write racing the same window.
+    try:
+        with db.one_write():
+            new_id = create()
+            if token and not db.set_client_token(table, new_id, token):
+                raise _Taken
+    except _Taken:
         existing = db.row_by_client_token(table, token)
-        if existing is not None:
-            return {"id": existing["id"], "duplicate": True}, 200
+        if existing is None:                    # gone again already: nothing to point at
+            return {"error": "that was made and removed meanwhile", "code": 409}, 409
+        return {"id": existing["id"], "duplicate": True}, 200
     return {"id": new_id}, 201
