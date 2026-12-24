@@ -26,6 +26,12 @@ BUILTIN_DIR = pathlib.Path(__file__).parent / "builtin"
 #: the tab itself (the phone's `PlaygroundStore.retired` lists the same), so
 #: no "(described)" twin is listed beside it
 RETIRED = frozenset({"teach", "coursework", "timer", "tasks"})
+#: built-ins whose MAC screen is the description while the phone keeps its
+#: hand-built one on purpose: Ranker ranks on a phone with no Mac (DEVQA Q90),
+#: and a workout is logged live on a phone with no Mac (its WorkoutStore),
+#: which a description drawing the hub's answers cannot do. On the phone the
+#: description is still the optional "(described)" twin.
+MAC_RETIRED = frozenset({"ranker", "workout"})
 
 
 def bundled(folder: pathlib.Path | None = None) -> tuple[list[TabSpec], list[dict]]:

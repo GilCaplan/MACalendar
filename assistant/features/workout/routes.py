@@ -109,6 +109,35 @@ def workout_template_approve(template_id: str):
     return jsonify({"id": template_id, "status": "saved"})
 
 
+@blueprint.post("/workout/templates/rows")
+@blueprint.put("/workout/templates/<template_id>/rows")
+def workout_template_rows(template_id: str | None = None):
+    """A routine as the described tab edits it: {name, rests, sets: [row]},
+    made (POST) or replaced whole (PUT). A new exercise name joins the catalogue."""
+    from assistant.features.workout import view
+    try:
+        tid = view.save_routine(get_db(), template_id, request.get_json(silent=True) or {})
+    except KeyError:
+        return jsonify({"error": "Template not found", "code": 404}), 404
+    except ValueError as e:
+        return jsonify({"error": str(e), "code": 400}), 400
+    return jsonify({"id": tid}), 200 if template_id else 201
+
+
+@blueprint.put("/workout/sessions/<session_id>/rows")
+def workout_session_rows(session_id: str):
+    """A logged workout as the described tab edits it: its times, notes and
+    every set as a row, replaced."""
+    from assistant.features.workout import view
+    try:
+        view.save_session(get_db(), session_id, request.get_json(silent=True) or {})
+    except KeyError:
+        return jsonify({"error": "Session not found", "code": 404}), 404
+    except ValueError as e:
+        return jsonify({"error": str(e), "code": 400}), 400
+    return jsonify({"id": session_id})
+
+
 @blueprint.get("/workout/sessions")
 def workout_sessions_list():
     limit = request.args.get("limit", type=int)

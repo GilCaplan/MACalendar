@@ -502,7 +502,17 @@ the items of an app source with the keys that source declares, each drawn as
 its kind, a running clock ticking, and the item's buttons; apply — pick an
 item, a date on a date picker and how many times, Preview what it would make
 and what it overlaps, then Apply; a list may carry `search` (every word must appear, whole-word hits first), `filter` (a choice field) and `top` (Show k, adjustable, "Showing k of N"), the same rules on both clients (`playground/listquery.py`, `PlayListQuery`), and its delete asks first; list_editor — an ordered list editor over an
-item's list, saved whole and validated by the server again; query_table — a
+item's list, saved whole and validated by the server again (an item may hold several
+lists, one table each, and item-level `fields`; cells are text, number, bool, a
+`choice:a|b`, an `option` or several `options` picked from what the server sends with
+the item; Save as under a new name; "Unsaved changes" until saved); grid — a table
+whose COLUMNS come with the data (`spec.GRID_SOURCES`): a header to sort by on
+screen, a Columns menu kept by the source's own action, Copy, Export CSV (Share on
+the phone), a row's `why` as its tooltip (a tap on the phone), the summary, notes and
+missing lines above; drop — files dropped, chosen, pasted or picked from Photos,
+sent as one multipart request through ONE upload action (`spec.UPLOADS`: the route
+and, per part, the file kinds it takes; anything else refused on the device), off
+the window's thread with "Reading…", folding to one line saying what is loaded; query_table — a
 source summed in groups by FIXED queries, a group-by and a filter per dimension
 picked on screen, a bar per group: the code atlas source `code_files`, every
 tracked file placed once by platform, layer, feature, language and category,
@@ -626,8 +636,10 @@ filter switch and the picture numbers the table lacks, edited as text
 (`ranker.numbers`: `PUT /ranker/numbers`); the saved rankings, one used
 (`POST /ranker/rank` with its name) or deleted after a Yes; New search after a
 Yes; the past searches as cards, opened back onto the screen, renamed or
-archived; building a ranking, loading a table or pictures and the phone's
-Mac-free ranking (DEVQA Q90) stay on the hand-built screens), then Flashcards
+archived; since 2026-12-24 the whole Mac screen: a `drop` block loads tables
+and pictures, a `grid` block draws the ranked table and the `list_editor`
+edits a ranking's three lists — the Mac panel retired (`catalog.MAC_RETIRED`)
+while the phone keeps its own screen for Mac-free ranking, DEVQA Q90), then Flashcards
 (`flashcards.json`: a study session over what is due in every set, text cards
 only, the answer revealed before the four grades, through the same
 `pick_queue`; the sets with their counts, Edit; a basic card added to a set),
@@ -678,6 +690,10 @@ The editor reads the block types and each one's properties off `spec.py`
 **Books on this phone.** The texts folder stays on the hub; `GET /library?q=` searches it by name (the work before its commentaries) and `GET /library/<lang>/<work>` sends one work. The phone's Settings ▸ Books on this phone gets and removes works (`LibraryStore`), offers the works its tabs read first, and a daily reading whose works are all kept is drawn from them on the phone, moving on without the hub. Every work carries its Hebrew name (`titles.json` beside the language folders, from Sefaria's public table of contents), a search matches Hebrew too, and `GET /library/browse?path=` lists the library a level at a time (Settings ▸ Books on this phone ▸ Browse all books). Holding a passage of a reading offers Ask Jude: highlight the words, write the question, and the Jude tab opens and asks it (`JudeInbox`).
 
 **The foot of a reading, and a past day's zoom.** A reading's page ends with Back to top and, beside it, Mark as read (Unmark once marked): the same mark as the day's square, for the reading's own day (`day` in the text_pair's data, turning over at its hour). The pop-up a past day's square opens has the reading's zoom too, the same setting as the page (Mac: a slider; phone: the magnifier in its title bar). Task ticks are drawn larger on both, to hit at a glance.
+
+**A list editor's cell may also be `option_new`** (2026-12-24, Workout): one of the item's options or a new name typed (an editable box on the PC, a field with a menu on the phone). A ticked cell draws its box in both states, the spare width goes to the first column, and a table is as tall as its rows up to twelve.
+
+**One card design (2026-12-24, critique #7, #6, #16).** Every cards block draws the same card, on the PC and the phone: the title and a ⋯, one big FIGURE (the first shown key of kind duration, count, money or due) with its label under it, at most three facts written "label value" with an empty one left off (the rest under ⋯ as Details), and ONE primary option (the first action that is not a move, a delete or asked first; else the card's first list; a counter's + and - are a pair); everything else under ⋯, a delete last on its own. What is which is decided once on the hub (`spec.card_shape`, sent as `shape`), so both apps agree. On the PC the cards sit in a grid of at most 420-point cards (`card_grid.py`), as many columns as fit; a timer keeps its Start / Stop with icons (option B, 2026-12-06). A running item is tinted, its figure ticks in the accent, and the timers' totals tick with it (`ticking` and `as_of` in the totals; `blocks.ticked`). A compact list (Tasks, layout A) is neutral rows, marked only when overdue (red) or due today (orange), a Hebrew title turns the whole row right to left, and a click on a row opens the task. A tab may cap its content's width (`width`, 480-1600 points, centred; Tasks 960); a folding heading is smaller than what it folds, and an add form grows no wider than 560 points.
 
 **Day marks and long tabs.** A day_marks block is one line (the run) that opens to the days under their weekday, each with its date, with an i that explains it (`info`); a long tab ends with Back to top. Account is always the last tab. Photo Finder is a person's own tab from two blocks: `photo_sources` (the folders it reads, Add folder on the computer that has it, Remove asked first, Read new photos, Find faces) and `face_search` (a picture chosen on the device, folders and a period, the best photos as thumbnails, POST /photos/search/face). Two more blocks: `photo_search` (typed words become a checked filter, the best photos come back each saying who, when and where it matched; a name nobody has named yet is asked about, never guessed; POST /photos/search through the named action `photo.search`) and `who_is_this` (one face at a time: a suggested name, a typed name, Not a person, Skip, Never ask; `photo.who`), which is how faces get names for a search by words. A search by picture looks for a person or ANY object (9h.7): the object is circled with a finger or the mouse; DINOv2 vectors per photo and per window find candidates, then SIFT keypoints inside the circle and a RANSAC homography mark the same object first (`assistant/photos/objects.py`, POST /photos/search/object). A phone adds its own photos from the Photos tab (iOS permission, all or chosen), sending reduced copies the PC indexes (a 1280 px working copy beside the thumbnail). It runs behind the scenes: the phone sends new photos on its own (Settings > Photo Finder: on by default, Wi-Fi only, battery at least 70% or charging, how often, batch size), and the PC reads new photos in its folders and looks inside them every `photos.refresh_minutes` and as soon as photos arrive (`assistant/photos/autorun.py`). Object vectors live in a FAISS index beside photos.db (`vector_index.py`), added to as photos are looked inside and rebuilt from the table when a source goes. Words about what is IN a photo ('beach', 'handwritten notes', 'a dog') are ranked by CLIP (ViT-B/16, `clip.py`), within what the time, place and people in the words allow; each result says what it looks like. The search box takes any number of results, 1-200, and **More options** (2026-12-06, folded, nothing set by default): a From and a To date, people picked from the names given (all of them in the photo, or any), a place, which folders, and the order (best match, newest, oldest); each one set takes the place of what the words say about it, a search may be options alone, and a picture search honours them too (`query.apply_options`, `options` on POST /photos/search and on the picture searches' form). Photos of someone without a shirt are hidden from every search by default (Settings > Photo Finder on the phone, a checkbox on the PC; only photos with a face are checked, threshold set by looking at the library), and a search that hid some says so with Show them. A burst's near-identical shots (within 15 seconds and CLIP-alike by 0.96, `clip.bursts`) fold into its first, and the search says how many, with the same Show them. Words typed with a picture only narrow when, where and with whom: "me", "this person" or "my face" mean whoever is in the picture, a model's reading keeps only the names, places and dates the words actually say (`query.grounded`), and words that would leave no photo are set aside and said so; the answer lists what the search did step by step (`steps`), shown under the results on both apps. Both apps run a picture search as a job (`job=1`, `GET /photos/search/jobs/<id>`, `assistant/photos/jobs.py`) and show its steps while it runs: reading the words, finding the face, comparing with every face, putting the best first. Tasks is layout A: Add task (a create block whose form taps its list, due day, priority and tags), a Today / General switch (`segments`), compact rows (`compact`: a tick, the title, chips, and ⋯), and Done, Tags and Settings folded. On the PC (2026-12-05 tidy) Add task is the theme-coloured button, the switch is one control with the picked side filled, a row's title and ⋯ have no boxes, a due chip says Today / Tomorrow / a weekday / "Mon 14 Dec" on both apps, and Back to top shows only when there is something to scroll. A task's steps open as a checklist on both apps: how many are done with an "i" explaining steps, a tick per step (crossed out when done), rename and remove, and a line to type the next step (the answer carries `checklist` and `info`). Every card option is filed under a group with a sentence (spec.ACTION_HELP), shown in More. A reading zooms on a continuous scale, on one language or both. A passage held down (phone) or right-clicked or held with the mouse (PC) asks Jude about it: highlight the words meant, type a question, and Jude opens asking it with the passage and where it is from (`AskJudeDialog`, `python -m assistant.jude.app --ask`). The library is browsed in Sefaria's order on both apps (sections, the books of Tanakh, the six orders and their tractates, commentary shelves after the text; `library_order.py`), a search result says where it sits, and a reading's plan is built the reader's way (2026-12-05): books in any order, each opening to the sections it is read from and to, a book more than once if wanted, moved up and down, removed, added by search or from the library's sections (`parts` on the reading; the phone's ReadingDay.swift reads them too, held to the hub by scripts/reading_parity.py). A `create` block is one New button for several kinds (Timer, Counter): pick the kind, then its settings (name, colour, amount per hour or per press, currency, type, who pays). A heading with `fold` folds the blocks under it (Archived starts folded). A heading with `sub` is a smaller label inside a section that does not end its fold (Timer's Archived: Timers, then Counters). A counter shows Payout (owed since the last cash-out) and Paid out (every cash-out, all time). A day's count never goes below zero: − with nothing pressed today says so, and a press from an earlier day is taken off in Every press (the hub refuses it too, 409). A period_grid with `editable` gets an Edit switch at its top: rows renamed in place, their other fields behind …, removed after a confirm, added at the bottom, switched-off rows shown (greyed) only while editing.
 
@@ -748,7 +764,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | hybrid | [Coursework](#coursework) | courses + assignments tab | db `courses*`, `playground/builtin/coursework.json` |
 | hybrid | [Flashcards](#flashcards) | subjects → sets → cards, seven card types, study one set / some / all mixed, FSRS review; cards made by hand, imported, or dropped in by an agent | `assistant/features/flashcards/`, `flashcards_view.py`, `Features/Flashcards/` |
 | hybrid | [Translate](#translate) | a PDF, Word, PowerPoint, Excel or text file, or a picture, into Hebrew or English, the same layout out; every model call local | `assistant/features/translate/`, `translate_view.py`, `Features/Translate/` |
-| hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker_view.py`, `Features/Ranker/` |
+| hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker.json` (Mac), `Features/Ranker/` |
 | hybrid | [Ask](#ask--a-conversation-about-your-own-days) | a chat about your calendar and to-dos: questions, what-ifs, and changes offered for you to confirm; local model, read-only | `assistant/features/ask/`, `playground/builtin/ask.json` |
 | hybrid | [Jude](#jude--the-judaic-study-assistant) | Torah/Talmud/halacha study assistant — a separate repo, hosted as an integration | `assistant/jude/`, `assistant/integrations/`, `MACalendar-iOS/.../Jude/` |
 | hybrid | [iOS app & offline](#ios-app--offline-queues) | full client, 3 offline queues, Tailscale | `MACalendar-iOS/` |
@@ -1412,6 +1428,19 @@ rules).
 `workout_*` tables; iOS `Features/Workout/*` (views + `WorkoutStore.swift`).
 **How:** The planner reads the same observance windows as the calendar;
 voice-triggered via `generate_workout_routine` / `schedule_workout` actions.
+**On the computer the tab is its shipped description** (2026-12-24,
+`playground/builtin/workout.json`, `catalog.MAC_RETIRED`; the hand-built
+`workout_view.py` retired): New routine, this week's plan, the routines and
+the drafts to approve, then a folded editor that builds or changes a routine
+as one list of set rows (an exercise picked or a new name typed, which joins
+the catalogue; reps, time or distance; rows of two exercises ticked "superset
+with next" are one superset), the logged workouts, a folded editor that fixes
+one (its times, notes and every set, skipped ones included), and the stats.
+`features/workout/view.py` turns a routine or a workout into rows and back
+(`PUT /workout/templates/<id>/rows`, `POST /workout/templates/rows`,
+`PUT /workout/sessions/<id>/rows`); a bad row is refused before any new
+exercise is added. The phone keeps its own screens: it logs a workout live,
+with rest timers, on a phone with no Mac.
 
 ### Timer (work tracking)
 **What:** Multi-project timers with earnings calculation and sub-sessions.
@@ -2180,7 +2209,9 @@ when it agrees with what is shown; reads `3.62B`), `ocr.py` +
 `vision_numbers.swift` (Apple Vision, on this machine; Tesseract where there
 is no Vision), `rank.py` (recipes), `store.py` (`ranker.json`, override
 `MACALENDAR_RANKER`: recipes, the number list, the last table), `routes.py`
-(`/ranker*`); Mac `calendar_ui/ranker_view.py`; iOS `Features/Ranker/` —
+(`/ranker*`), `view.py` (what the described tab reads: the ranked grid, the
+rankings whole); Mac: the described tab `playground/builtin/ranker.json`
+(the hand-built `ranker_view.py` retired 2026-12-24); iOS `Features/Ranker/` —
 `RankerEngine.swift` (the phone's own port of the table reader, the ranking
 and the picture reader) and `RankerStore.swift` (its state, synced).
 **How:** A recipe is derived columns (sums), conditions, and criteria — a
@@ -2193,13 +2224,16 @@ screenshot that kept exactly the 30 kingdoms. The picture reader was chosen by
 measurement: Vision read 30 of 30, Tesseract 4 (2 wrong) — one screenshot, a
 probe. Tables and pictures come by drag-and-drop, a file picker, or paste on
 the Mac; on the phone from Files (iCloud Drive, Dropbox, Google Drive…) or
-Photos. The Mac panel (simplified 2026-10-11 after real use) gives the RESULT
-the space: "New search" returns to one big drop area; with a table, compact
-controls sit on top (number line + filter switch, "Rank by" rows, the rest
-under a collapsed "More options"), every column shows by default with a
-"Columns" checklist beside the summary, and the table always keeps room for
-ten rows — a short window scrolls the panel instead. The column the numbers
-match is found from the data (`rank.best_key`), not asked.
+Photos. The Mac tab is DESCRIBED (2026-12-24): a drop zone on top (one line
+saying the file, rows and columns once a table is loaded), the number list
+(Edit: the list and the filter switch), the ranked grid as the hero (#, Score
+and the key pinned; every column by default, a Columns menu kept in the
+ranking; a header sorts; Copy, Export CSV; a row's percentiles as its tooltip;
+at least ten rows of room), New search, the rankings (Use, Delete) above the
+editor (the key column, Rank by, Only rows where, Added-up columns; Save,
+Save as, "Unsaved changes"; the result follows on Save), and Past searches
+folded. Big numbers read 568K (the old panel showed 568,000 as "5.68K"). The
+column the numbers match is found from the data (`rank.best_key`), not asked.
 **The phone needs no Mac** (DEVQA Q90, 2026-10-12): it reads the table,
 reads the pictures with Apple Vision and ranks on the phone, so the tab works
 on a train. The Mac only keeps the two in step: the recipes, the number list,

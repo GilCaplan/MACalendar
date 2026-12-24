@@ -449,6 +449,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/ranker/numbers` | Read the numbers in one or more pictures and keep them as the list. |
 | `PUT` | `/ranker/numbers` | The number list as edited, and (optionally) the filter switch. |
 | `DELETE` | `/ranker/presets/<name>` |  |
+| `PATCH` | `/ranker/presets/<name>` | Which columns a ranking's result shows ({show: [...]}: the Columns |
 | `PUT` | `/ranker/presets/<name>` |  |
 | `POST` | `/ranker/rank` | Rank a table by a recipe, narrowed to the picture's numbers when there are any. |
 | `GET` | `/ranker/table` | The last table with every row, for the phone to rank with. |
@@ -596,11 +597,14 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/workout/sessions` |  |
 | `DELETE` | `/workout/sessions/<session_id>` |  |
 | `PATCH` | `/workout/sessions/<session_id>` |  |
+| `PUT` | `/workout/sessions/<session_id>/rows` | A logged workout as the described tab edits it: its times, notes and |
 | `GET` | `/workout/templates` |  |
 | `POST` | `/workout/templates` |  |
 | `DELETE` | `/workout/templates/<template_id>` |  |
 | `PATCH` | `/workout/templates/<template_id>` |  |
 | `PATCH` | `/workout/templates/<template_id>/approve` |  |
+| `PUT` | `/workout/templates/<template_id>/rows` | A routine as the described tab edits it: {name, rests, sets: [row]}, |
+| `POST` | `/workout/templates/rows` | A routine as the described tab edits it: {name, rests, sets: [row]}, |
 
 ## /auto_update
 

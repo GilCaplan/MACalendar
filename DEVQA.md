@@ -1,3 +1,12 @@
+- **2026-12-24 — Q104 (RANKER, WORKOUT AND FLASHCARDS AS PLAYGROUND TABS)**, Gil:
+  *"For 3 you decide"*. Decided: the phone keeps its own Ranker and Workout screens
+  (they work with no Mac); Ranker ranks when you press Save, not at every edit; the
+  Mac reads the hub's Ranker store like every other tab; task rows are neutral, with
+  colour only for overdue and today (this replaces the 12-05 accent rows); Timer keeps
+  Start / Stop and its icons, the rest under ⋯. Flashcards is rebuilt with the design's
+  defaults: forgiving typed answers that you can overrule, all three study modes, sets
+  ticked to study, occlusion boxes edited on the computer, the phone holding the next
+  three days' cards. Any of these is his to change.
 - **2026-12-24 — Q103 (ALL-DAY EVENTS, AND A SWITCH REMOVED)**, Gil: *"first all
   day should display all day as is. If there is more than one full day chip in a
   day the second one put as a chip towards the top but still in the normal

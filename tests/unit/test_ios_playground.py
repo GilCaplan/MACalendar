@@ -371,9 +371,24 @@ def test_a_result_opens_large_with_the_share_sheet_and_thumbs_load_together():
     assert "NSPhotoLibraryAddUsageDescription" in (IOS / "Info.plist").read_text(), "Save Image needs it"
 
 
-def test_task_rows_wear_the_theme_colour_on_the_phone():
+def test_task_rows_are_neutral_but_for_overdue_and_today_on_the_phone():
+    """Critique #16 (2026-12-24) replaced the accent behind every row, as on the Mac."""
     src = _src("PlaygroundBlocks.swift")
-    assert "settings.accentColor.opacity(0.10)" in src and "static let priorityTones" in src
+    row = src.split("private func compactRow(")[1].split("\n    /// a compact row's colour")[0]
+    assert "accentColor.opacity(0.10)" not in row and "static let priorityTones" in src
+    assert "Self.rowMark(item, keys)" in row and "return tone == .red || tone == .orange ? tone : nil" in src
+    assert "PlayFormat.rtl(item[\"title\"].string) ? .rightToLeft" in row       # the whole row turns
+    assert ".onTapGesture { if !ctx.data[\"edit\"].isNull" in row               # a tap opens it
+
+
+def test_the_phone_draws_the_one_card_design_from_the_hubs_shape():
+    """Critique #7 and #6: the figure, facts and primary come with the data; the totals tick."""
+    src = _src("PlaygroundBlocks.swift")
+    card = src.split("private func card(_ item: PlayValue")[1].split("static func factLine")[0]
+    assert 'ctx.data["shape"]' in card and 'shape["figure"]' in card and 'shape["facts"]' in card
+    assert 'shape["primary"]' in card and "Self.overflow(all, actions.count)" in card   # an older hub
+    totals = src.split("struct PlaySessionTotals: View {")[1].split("\nstruct ")[0]
+    assert "tickedSeconds(" in totals and 'data["as_of"]' in totals and "TimelineView(" in totals
 
 def test_reading_text_goes_to_four_times_and_more_on_a_big_screen():
     src = _src("PlaygroundBlocks.swift")

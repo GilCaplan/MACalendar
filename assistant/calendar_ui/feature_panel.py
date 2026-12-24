@@ -58,7 +58,7 @@ class FeaturePanel(QWidget):
 
         The four panels grew different constructors — `TodoView(db, config=…)`,
         `TimerView(db)`, `CourseworkView(db, dark=…, font_size=…)` (both since retired),
-        `WorkoutView(db)` — which is precisely why the window could not build
+        `WorkoutView(db)` (retired too) — which is precisely why the window could not build
         them in a loop and hand-wired each one instead.
 
         Rather than rewrite four large, working files to agree on a signature,
