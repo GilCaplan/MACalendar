@@ -181,6 +181,18 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/intent/memory.py::CommandMemory.pending": (
         "q built from static '' or \" WHERE status='pending'\""
     ),
+    "assistant/sync/changelog.py::set_aside": (
+        "the ASIDE constant"
+    ),
+    "assistant/sync/changelog.py::make_way": (
+        "table, pk and columns from tables(conn) and the file's own index list"
+    ),
+    "assistant/sync/replica.py::Replica.aside": (
+        "the ASIDE constant"
+    ),
+    "assistant/sync/replica.py::Replica.pull": (
+        "the STATE constant"
+    ),
     "assistant/sync/changelog.py::new_mark": (
         "a PRAGMA takes no parameter; int(n)"
     ),

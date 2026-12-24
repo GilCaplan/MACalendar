@@ -15,11 +15,13 @@ changed", and whoever reads it reads the row as it is NOW (gone = deleted).
 """
 from __future__ import annotations
 
+import hashlib
 import secrets
 import sqlite3
 
 LOG = "_sync_log"
 STATE = "_sync_state"
+ASIDE = "_sync_aside"
 
 #: Per machine, never replicated: calendar-account sign-ins and their delete
 #: ledger (each server would import the same Google events twice), and the
@@ -79,6 +81,33 @@ def columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
 
 
+def layout(conn: sqlite3.Connection) -> str:
+    """The shared tables and their columns, as one short word: two files with the same
+    one can hold the same rows."""
+    shape = {t: sorted(columns(conn, t)) for t in sorted(tables(conn))}
+    return hashlib.sha1(repr(shape).encode()).hexdigest()[:12]
+
+
+def set_aside(conn: sqlite3.Connection, table: str, rid, way: str, why: str = "") -> None:
+    """Note a row that did not get across; with no `why`, that it now has."""
+    conn.execute(f"DELETE FROM {ASIDE} WHERE tbl = ? AND rid = ? AND way = ?", (table, rid, way))
+    if why:
+        conn.execute(f"INSERT INTO {ASIDE}(tbl, rid, way, why) VALUES (?, ?, ?, ?)", (table, rid, way, why))
+
+
+def make_way(conn: sqlite3.Connection, table: str, pk: str, data: dict) -> None:
+    """Remove a row here that is the incoming one under another id: the same create, or a
+    to-do of the same event, made on both sides at once. The hub's stands."""
+    for ix in conn.execute(f"PRAGMA index_list({table})").fetchall():
+        cols = [r["name"] for r in conn.execute(f"PRAGMA index_info({ix['name']})")]
+        if ix["unique"] and ix["origin"] == "c" and all(data.get(c) not in (None, "") for c in cols):
+            twins = conn.execute(f"SELECT {pk} FROM {table} WHERE {' AND '.join(f'{c} = ?' for c in cols)} AND {pk} IS NOT ?",
+                                 (*(data[c] for c in cols), data[pk])).fetchall()
+            for (rid,) in twins:
+                conn.execute(f"DELETE FROM {table} WHERE {pk} = ?", (rid,))
+                conn.execute(f"DELETE FROM {LOG} WHERE tbl = ? AND rid = ? AND origin = ''", (table, rid))
+
+
 def install(conn: sqlite3.Connection) -> None:
     """Create the log, the state row and the triggers. Idempotent, so it runs
     on every start: a table added by a later release gets its triggers then."""
@@ -98,7 +127,12 @@ def install(conn: sqlite3.Connection) -> None:
         mute   INTEGER NOT NULL DEFAULT 0,
         origin TEXT NOT NULL DEFAULT '',
         cursor INTEGER)""")
+    if "layout" not in columns(conn, STATE):
+        conn.execute(f"ALTER TABLE {STATE} ADD COLUMN layout TEXT NOT NULL DEFAULT ''")   # theirs and ours at the last whole copy
     conn.execute(f"INSERT OR IGNORE INTO {STATE}(k) VALUES (1)")
+    # Rows that could not be brought in ('down') or were refused by the hub ('up'), and why.
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS {ASIDE} (tbl TEXT NOT NULL, rid NOT NULL, way TEXT NOT NULL,
+        why TEXT NOT NULL, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), PRIMARY KEY (tbl, rid, way))""")
     when = f"WHEN (SELECT mute FROM {STATE}) = 0"
     origin = f"(SELECT origin FROM {STATE})"
     for t, pk in tables(conn).items():

@@ -1484,6 +1484,15 @@ undone. The calendar gets a new mark, so the Mac takes it whole instead of mixin
 **Where:** `assistant/host/backup.py`, `sync/changelog.py` (`mark`), `~/.assistant_tools/backups/`.
 Held by `tests/unit/test_backup.py`.
 
+### Sync that says what it could not do
+**What:** One row that cannot come in is set aside and the rest arrive; a row the PC refuses stays on
+the Mac. Both are named, with the reason, in Settings ▸ Server on the Mac. The same event made a
+to-do on both sides is one to-do. A push sent again after a lost reply makes no second row. When
+either computer's calendar gains a column, everything is read once more, so nothing set while one of
+them was on older code is missed.
+**Where:** `assistant/sync/` (`_sync_aside`, `_sync_receipts`, `changelog.layout`), `GET /sync/status`.
+Held by `tests/unit/test_sync_steady.py`.
+
 ### The Mac as backup server — while the PC is away
 **What:** When the phone cannot reach the PC, it switches to the Mac, which
 reads its commands and takes the calendar's changes (events, to-dos, timers,
