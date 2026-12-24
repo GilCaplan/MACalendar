@@ -27,6 +27,7 @@ ALLOWED = {
     "assistant/features/translate/terms/lists.py": "Translate's word lists (terms.db, read only)",
     "assistant/features/translate/terms/build.py": "makes terms.db from public downloads",
     "assistant/features/translate/translators.py": "Translate's segment cache (translate_cache.db beside it)",
+    "assistant/common/sqlite.py": "opens the file for the small stores above; whoever imports it is listed too",
     # Replication copies rows of every table without knowing their schema.
     "assistant/sync/changelog.py": "sync: the change log and triggers",
     "assistant/sync/replica.py": "sync: applying the hub's rows",
@@ -38,7 +39,8 @@ ALLOWED = {
     "assistant/playground/atlas.py": "the code atlas (T16): :memory:, never a file",
 }
 
-OPENS = re.compile(r"sqlite3\.connect\(|\._conn\(\)|\bcl\.connect\(")
+OPENS = re.compile(r"sqlite3\.connect\(|\._conn\(\)|\bcl\.connect\("
+                   r"|assistant\.common\.sqlite import|assistant\.common import .*\bsqlite\b")
 
 
 def test_no_module_outside_the_store_opens_a_database_unless_listed():

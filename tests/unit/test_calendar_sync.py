@@ -167,7 +167,6 @@ def test_google_is_off_by_default_and_never_calls_out(db, config):
     """No client JSON, no iOS id: not configured, status says set-up needed,
     and a sync cycle makes no call at all."""
     assert config.google_calendar == GoogleCalendarConfig()
-    assert not google_sync.is_configured(config)
     st = connect.status(db, config)["providers"]["google"]
     assert st["setup_needed"] and not st["connected"] and "CALENDAR_SYNC.md" in st["setup_hint"]
     fake = FakeGoogle()

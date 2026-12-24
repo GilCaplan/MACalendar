@@ -20,14 +20,11 @@ from __future__ import annotations
 import base64
 import datetime as _dt
 import hashlib
-import logging
 import os
 import threading
 
 from assistant.photos import consent, gazetteer, imaging
 from assistant.photos.store import PhotoStore
-
-logger = logging.getLogger(__name__)
 
 _run_lock = threading.Lock()
 _state: dict = {"running": False, "done": 0, "total": 0, "skipped": 0, "eta_s": None,

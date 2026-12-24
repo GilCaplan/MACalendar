@@ -131,7 +131,7 @@ def _post_local(port: int, path: str, body: dict, key: str | None, *,
 class Pipeline:
     """
     Coordinates:
-        AudioCapture → STT → IntentParser → ConfirmationHandler → Action.execute()
+        AudioCapture → STT → IntentParser → Action.execute()
 
     Runs on a worker thread; pushes status updates to status_queue for
     the calendar UI to consume on the main thread every 100ms.

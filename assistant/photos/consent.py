@@ -21,7 +21,6 @@ from assistant.photos.store import PhotoStore
 
 FOLDER = "folder"
 PHONE = "phone"
-KINDS = (FOLDER, PHONE)
 PHONE_ACCESS = ("full", "limited", "denied")
 READABLE = ("granted", "full", "limited")
 

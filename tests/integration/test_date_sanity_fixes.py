@@ -115,7 +115,7 @@ def test_a_time_said_with_at_becomes_the_start_not_the_end(client):
 
     One event, not the three-event sentence this came from: asking the model to
     parse three at once made the test about its multi-event accuracy rather than
-    about this fix. `_at_times` itself is covered in tests/unit/test_at_times.py.
+    about this fix.
     """
     message = _create(client, "add dinner with Danny tomorrow at 8 pm")["message"]
     assert "8 PM to 9 PM" in message, message

@@ -68,8 +68,7 @@ each exposes exactly one public entry point, `run(state, cfg) -> state`
 (decompose_validate additionally `run_objects`; the fastrule folder additionally
 holds the front door, `fast_track.fast_propose`). No stage imports another
 stage's internals. `decompose_validate` also exports named *readers*
-(`text_helpers.at_times` / `spoken_times` / `end_is_exclusive` /
-`is_placeholder_title`, `targeting.relative_dates`,
+(`text_helpers.spoken_times` / `is_placeholder_title`, `targeting.relative_dates`,
 `object_rules.is_interrogative_create`…) — shared vocabulary other stages may
 call, never a channel to mutate state through.
 
