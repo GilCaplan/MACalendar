@@ -160,7 +160,7 @@ def _app_rows(data: dict, cards: list[dict]) -> list[dict]:
     own = {"app:whisper": (cfg.whisper.device, 0),
            "app:photos": (cfg.photos.face_device, int(cfg.photos.gpu_index)),
            "app:nmt": (cfg.translate.nmt_device, int(cfg.translate.nmt_gpu))}
-    by_index = {c["index"]: c["id"] for c in cards if c.get("kind") == "nvidia"}
+    by_index = {_cards.number(c): c["id"] for c in cards if c.get("kind") == "nvidia"}
     rows = []
     for key in _app_jobs_here():
         label, need = placement.APP_JOBS[key]

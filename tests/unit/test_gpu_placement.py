@@ -686,3 +686,16 @@ def test_a_model_that_reached_no_card_stops_the_next_ones_and_is_not_counted_big
     assert left == ["m"]
     r = placement.decide("m", BASE)
     assert r.where == "none" and "Restarting the computer" in r.why
+
+
+def test_a_dead_cards_place_is_not_counted_when_the_other_is_asked_for():
+    """nvidia-smi still calls the card left "1"; the model server and CUDA see one card, 0 (2026-12-24)."""
+    from assistant.gpu import cards
+    from assistant.gpu.ollama import Ollama
+    smi = "Unable to determine the device handle for GPU0: 0000:01:00.0: Unknown Error\n" + \
+        ", ".join({"index": "1", "uuid": "GPU-bbbb", "name": "Card B"}.get(f, "8000") for f in cards.FIELDS)
+    (card,) = cards.parse(smi)
+    assert (card["index"], cards.number(card)) == (1, 0)
+    assert Ollama().options("GPU-bbbb", [card])["main_gpu"] == 0
+    assert placement.device_for("app:photos", "cuda", cards=[{**card, "display": True}],
+                                data={"mode": "auto", "models": {}, "off": []})[:2] == ("cuda", 0)
