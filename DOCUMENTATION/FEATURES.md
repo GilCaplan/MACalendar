@@ -2126,6 +2126,10 @@ folder and the databases; and docs, tests and examples use neutral facts.
 or a .zip with pictures); and the **inbox** — an agent writes a set file into
 `flashcards_inbox/` beside the store and it is imported the next time the tab
 loads (`.append.` in the name adds to the set instead of replacing it).
+On the computer the inbox's path and its how-to sit in Import ▾ ▸ Advanced ▸
+Agent inbox, not on the library (2026-12-24 critique #17); a study card is
+centred, capped in width and as tall as its text, and copying the question or
+answer is under the card's ⋯.
 Re-importing keeps progress on every card whose content did not change (tags,
 page and explanation are not part of a card's identity). The phone caches every
 set and its pictures and builds rounds locally, so it studies offline; reviews
