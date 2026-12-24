@@ -576,19 +576,12 @@ class LocalStore: ObservableObject {
     /// What may NOTIFY in the person's own part of the lock-screen card and the
     /// widget: never a calendar shared with them (Gil, 2026-09-28: "notifications
     /// should only be the main user"), nor one linked by its address (2026-12-21).
-    /// Unless "Show shared events with mine" is on (`notifications.shared_with_mine`,
-    /// Gil 2026-12-24, off by default): then every event counts as the person's own.
-    func notifyingEvents() -> [CalendarEvent] {
-        LiveActivityManager.sharedWithMine ? events : ownEvents().filter { !$0.isLinked }
-    }
+    func notifyingEvents() -> [CalendarEvent] { ownEvents().filter { !$0.isLinked } }
 
     /// What people share with this person, a linked calendar included — shown on the lock-screen card and
     /// the widget in a group of its OWN, when that switch is on (Gil,
     /// 2026-12-20, amending the "never" above).
-    /// Empty while they are shown with the person's own (`sharedWithMine`).
-    func sharedEvents() -> [CalendarEvent] {
-        LiveActivityManager.sharedWithMine ? [] : events.filter { $0.shared == true || $0.isLinked }
-    }
+    func sharedEvents() -> [CalendarEvent] { events.filter { $0.shared == true || $0.isLinked } }
 
     // MARK: Series made on this phone
     //

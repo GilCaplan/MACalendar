@@ -238,5 +238,6 @@ def test_the_phone_draws_the_same_calendars_as_chips():
         src = (cal / view).read_text()
         assert "FeedChips.split(" in src, view
     # the week's columns are handed eventsForDay, already the timed half
-    assert "EventStacking.layout(timed," in (cal / "DayView.swift").read_text()
+    assert "FeedChips.ownAllDay(timed)" in (cal / "DayView.swift").read_text()
+    assert "FeedChips.ownAllDay(events)" in (cal / "WeekView.swift").read_text()
     assert "FeedChips.split(allForDay(date)).timed" in (cal / "WeekView.swift").read_text()

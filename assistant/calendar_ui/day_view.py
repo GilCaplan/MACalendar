@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 
 from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.allday_pill import TodoPill, add_pills
-from assistant.calendar_ui.feed_events import behind, muted, split_all_day
+from assistant.calendar_ui.feed_events import CHIP_EDGE, behind, muted, split_all_day
 from assistant.calendar_ui.feed_events import ink as feed_ink
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
@@ -188,6 +188,7 @@ class EventBlock(QLabel):
             right += col_w - self._strip
         self.setStyleSheet(f"""
             QLabel {{
+                {CHIP_EDGE if self._chip else ""}
                 background-color: {muted(self._color) if behind(self.event) else self._color};
                 color: {feed_ink(self.event, self._color, _styles.on_color, _styles._dark)};
                 border-radius: 6px;
@@ -202,7 +203,13 @@ class EventBlock(QLabel):
     def _snap_px(self) -> int:
         return max(self._hour_height // 4, 3)  # 15-minute snap grid
 
+    #: a day's further all-day event (stack_layout): its height is not its hours,
+    #: so it has no edges to pull
+    _chip = False
+
     def _edge_at(self, y: int) -> str | None:
+        if self._chip:
+            return None
         if y <= RESIZE_HANDLE:
             return "top"
         if y >= self.height() - RESIZE_HANDLE:
@@ -400,6 +407,9 @@ class DayTimeline(QWidget):
             block._col_x = x
             block._col_w = w
             pl = self._placed[len(self._event_widgets)]
+            block._chip = pl.chip                # before the marks below, which restyle it
+            if pl.chip:
+                block._when = "All day"
             block._stack = (pl.depth, pl.stack_size, pl.full_x, pl.full_w)
             block._stack_strip = pl.strip
             block.set_strip(pl.strip)

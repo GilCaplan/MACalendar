@@ -15,7 +15,9 @@ the day and week views cannot drift:
   not tied to hour", for the team calendar). Its time is in the tooltip and
   the chips run in time order. Until then only its all-day items (the
   importers' 00:00–23:59) moved, and its timed ones still covered the grid.
-  The viewer's own events, all-day or not, are left exactly as they were.
+  The viewer's own events stay on the hours: a day's first all-day one is a
+  full block, and any further ones are chips near the top of the grid itself,
+  never in the strip (`own_all_day`; Gil, 2026-12-24).
 - **Unless you say it is yours.** One event of a linked calendar can be shown
   as a normal event (`on_hours`, a switch on its edit page, off by default;
   Gil, 2026-12-24): it takes its place on the hours, drawn like your own. An all-day one has no hours to go on and
@@ -55,6 +57,15 @@ def split_all_day(events: list[dict]) -> tuple[list[dict], list[dict]]:
     return timed, chips
 
 
+def own_all_day(events: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(blocks, chips) of one day's events on the hours: the first all-day
+    event keeps its block, every further one is a chip on the grid. The first is
+    the one made first, so a day does not reshuffle when an event is edited."""
+    days = sorted((e for e in events if is_all_day(e) and not behind(e)), key=lambda e: e.get("id") or 0)
+    chips = days[1:]
+    return [e for e in events if not any(e is c for c in chips)], chips
+
+
 def when(event: dict) -> str:
     """"All day", or "10:00–11:00": a chip is not on the hours, so it says them."""
     if is_all_day(event) or not event.get("start_time"):
@@ -75,6 +86,9 @@ def muted(color: str, alpha: float = 0.55) -> str:  # MUTE_ALPHA, defined below 
         return f"rgba({r},{g},{b},{alpha})"
     return color
 
+
+#: a chip on the grid is outlined, so it shows on a block of its own colour
+CHIP_EDGE = "border: 1px solid rgba(255,255,255,0.55);"
 
 #: how much of its own colour a block behind shows through
 MUTE_ALPHA = 0.55

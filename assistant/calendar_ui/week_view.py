@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 
 from assistant.calendar_ui import day_tint
 from assistant.calendar_ui.allday_pill import TodoPill, add_pills
-from assistant.calendar_ui.feed_events import behind, muted, split_all_day
+from assistant.calendar_ui.feed_events import CHIP_EDGE, behind, muted, split_all_day
 from assistant.calendar_ui.feed_events import ink as feed_ink
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
@@ -184,6 +184,7 @@ class EventBlock(QLabel):
         self.setStyleSheet(
             f"""
             QLabel {{
+                {CHIP_EDGE if self._chip else ""}
                 background-color: {muted(self._color) if behind(self.event) else self._color};
                 color: {feed_ink(self.event, self._color, _styles.on_color, _styles._dark)};
                 border-radius: 4px;
@@ -236,7 +237,7 @@ class EventBlock(QLabel):
             # else one line shortened with "…" ("Team standu" was cut mid-word)
             pad = self._PAD_ROOMY
             vis_w = min(w, self._strip) if self._strip else w
-            avail_w = max(vis_w - pad[1] - pad[3] - 4 - (self._font_size + 3) * len(self._icons), 10)
+            avail_w = max(vis_w - pad[1] - pad[3] - 6 - (self._font_size + 3) * len(self._icons), 10)
             lines = max(1, (content_h(pad) - 2 - sub_fm.height()) // title_fm.height())
             words = self._title_raw.split()
             fits = all(title_fm.horizontalAdvance(x) <= avail_w for x in words) and \
@@ -283,7 +284,13 @@ class EventBlock(QLabel):
     def _snap_px(self) -> int:
         return max(self._hour_height // 4, 3)  # 15-minute snap grid
 
+    #: a day's further all-day event (stack_layout): its height is not its hours,
+    #: so it has no edges to pull
+    _chip = False
+
     def _edge_at(self, y: int) -> str | None:
+        if self._chip:
+            return None
         if y <= RESIZE_HANDLE:
             return "top"
         if y >= self.height() - RESIZE_HANDLE:
@@ -458,11 +465,11 @@ class DayColumn(QWidget):
             e = self._to_min(ev.get("end_time", "0:00"))
             return max(e, s + 15)
 
-        from assistant.calendar_ui.stack_layout import stacked_layout
+        from assistant.calendar_ui.stack_layout import CHIP_TOP, stacked_layout
         self._placed = stacked_layout(events, avail_w, self.hour_height, min_block_h, _LEFT_PAD, _RIGHT_PAD,
                                       _STACK_STEP, self._to_min, read_step=_READ_STEP,
                                       mode=getattr(self._ui_config, "overlap_layout", "indent")
-                                      if self._ui_config else "indent")
+                                      if self._ui_config else "indent", chip_top=max(CHIP_TOP, 3 * font_size + 23))
         return [(pl.event, pl.x, pl.w, pl.top, pl.height) for pl in self._placed]
 
     def load_events(self, events: list[dict]) -> None:
@@ -477,6 +484,7 @@ class DayColumn(QWidget):
         for ev, x, w, top, h in self._compute_layout(events, self.width(), fs):
             block = EventBlock(ev, font_size=fs, hour_height=self.hour_height, parent=self)
             pl = self._placed[len(self._event_widgets)]
+            block._chip = pl.chip                # before the marks below, which restyle it
             block._stack = (pl.depth, pl.stack_size, pl.full_x, pl.full_w)
             block.clicked.connect(self._on_block_clicked)
             block.resized.connect(self.event_rescheduled)
