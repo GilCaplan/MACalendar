@@ -1856,6 +1856,8 @@ struct PlayCards: View {
         return line
     }
 
+    /// One line: the tick, the title and a chip per value it has, and ⋯ for the rest
+    @ViewBuilder
     private func compactRow(_ item: PlayValue, keys: [PlayValue], actions: [String]) -> some View {
         let all = item["id"].string.isEmpty ? [] : buttons(item, actions)
         let tick = all.first { PlayCards.tickKeys.contains($0.key) }
