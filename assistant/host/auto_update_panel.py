@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
 )
@@ -82,10 +84,30 @@ class AutoUpdatePanel(DevicePanel):
         btns.addStretch(1)
         lay.addLayout(btns)
 
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Backups"))
+        self.backups = QComboBox()
+        self.backups.setObjectName("backup_pick")
+        self.backups.setToolTip("A copy of your data is made every day and before each update, and kept on the Mac too.")
+        row.addWidget(self.backups)
+        self.restore_btn = QPushButton("Restore…")
+        self.restore_btn.setObjectName("backup_restore")
+        self.restore_btn.clicked.connect(lambda _c=False: self._restore())
+        row.addWidget(self.restore_btn)
+        row.addStretch(1)
+        lay.addLayout(row)
+
         self.timer.toggled.connect(lambda on: self._set(timer=bool(on)))
         self.state.setText("Checking…")
         for w in (self.timer, self.now_btn, *(r["paused"] for r in self.rows.values())):  # until the server says
             w.setEnabled(False)
+
+    def _restore(self) -> None:
+        name = self.backups.currentText()
+        if QMessageBox.question(self, "Restore a backup", f"Put everything back as it was in {name}?\n\n"
+                                "What you changed since then goes, on every device. A copy of today is "
+                                "made first, so this can be undone.") == QMessageBox.StandardButton.Yes:
+            self._ask.ask("POST", "/backups/restore", {"name": name}, then=self._changed, key="restore")
 
     # ------------------------------------------------------------------
     def _show(self, st: dict) -> None:
@@ -97,6 +119,9 @@ class AutoUpdatePanel(DevicePanel):
             usable = bool(st.get("available"))
             for w in (self.timer, self.now_btn, *(r["paused"] for r in self.rows.values())):
                 w.setEnabled(usable)
+            self.backups.clear()
+            self.backups.addItems(st.get("backups") or [])
+            self.restore_btn.setEnabled(bool(st.get("backups")))
             timer = st.get("timer") or {}
             self.timer.setChecked(bool(timer.get("on")))
             for row in st.get("devices") or []:

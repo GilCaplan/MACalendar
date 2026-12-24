@@ -76,17 +76,19 @@ def wait_for_change(conn: sqlite3.Connection, since: int, replica: str, wait: fl
         time.sleep(WAIT_STEP)
 
 
-def pull(conn: sqlite3.Connection, since: int | None, replica: str) -> dict:
+def pull(conn: sqlite3.Connection, since: int | None, replica: str, mark: int = 0) -> dict:
     """Changes after `since`, newest state of each row, minus the replica's own.
 
-    `since` None (a first sync) or older than the log reaches → a SNAPSHOT:
+    `since` None (a first sync), older than the log reaches, or counted in
+    another file (`mark`: this one was restored from a backup) → a SNAPSHOT:
     every row of every table, and the cursor to continue from."""
     cl.install(conn)
     (low,) = conn.execute(f"SELECT MIN(seq) FROM {cl.LOG}").fetchone()
     (top,) = conn.execute(f"SELECT COALESCE(MAX(seq), 0) FROM {cl.LOG}").fetchone()
-    if since is None or (low is not None and since < low - 1):
+    mine = cl.mark(conn)
+    if since is None or (low is not None and since < low - 1) or (mark and mark != mine):
         tabs = cl.tables(conn)
-        return {"snapshot": True, "cursor": top,
+        return {"snapshot": True, "cursor": top, "mark": mine,
                 "tables": {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in tabs}}
     tabs = cl.tables(conn)
     rows = conn.execute(
@@ -102,7 +104,7 @@ def pull(conn: sqlite3.Connection, since: int | None, replica: str) -> dict:
         changes.append({"t": r["tbl"], "id": r["rid"],
                         "row": cl.row(conn, r["tbl"], tabs[r["tbl"]], r["rid"])})
     cursor = rows[-1]["seq"] if len(rows) == PAGE else top
-    return {"snapshot": False, "cursor": cursor, "changes": changes, "more": len(rows) == PAGE}
+    return {"snapshot": False, "cursor": cursor, "mark": mine, "changes": changes, "more": len(rows) == PAGE}
 
 
 def trim(conn: sqlite3.Connection) -> int:

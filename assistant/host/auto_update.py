@@ -35,7 +35,7 @@ import subprocess
 import sys
 import time
 
-from assistant.host import ci_gate
+from assistant.host import backup, ci_gate
 from assistant.host import update_all as ua
 
 DEVICES = ("pc", "mac", "iphone")
@@ -337,6 +337,11 @@ def main(argv=None) -> int:
         elif a.cmd in ("pause", "resume"):
             state = set_paused(a.device, a.cmd == "pause")
         elif a.cmd == "tick":
+            try:
+                from assistant.config import load_config
+                print(backup.daily(load_config().update))
+            except Exception as e:  # noqa: BLE001 - an update may still go ahead: it makes its own copy
+                ua.notify("MACalendar: today's backup failed", str(e)[:200])
             save(_keep_pauses(tick(state, main_head(), saved=lambda st: save(_keep_pauses(st)),
                                    paused_now=lambda d: load()[d]["paused"])))
         print("\n".join(status_lines(state, main_head())))

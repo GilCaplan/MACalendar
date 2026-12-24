@@ -15,6 +15,7 @@ changed", and whoever reads it reads the row as it is NOW (gone = deleted).
 """
 from __future__ import annotations
 
+import secrets
 import sqlite3
 
 LOG = "_sync_log"
@@ -46,6 +47,20 @@ def connect(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=15, isolation_level=None)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def mark(conn: sqlite3.Connection) -> int:
+    """Which life of the calendar this file is: a number in SQLite's own header.
+    A cursor counts one file's changes, so it means nothing in another, or in the
+    same one put back to an earlier day."""
+    (n,) = conn.execute("PRAGMA application_id").fetchone()
+    return n or new_mark(conn)
+
+
+def new_mark(conn: sqlite3.Connection, n: int = 0) -> int:
+    n = n or secrets.randbelow(2**31 - 1) + 1
+    conn.execute(f"PRAGMA application_id = {int(n)}")
+    return n
 
 
 def tables(conn: sqlite3.Connection) -> dict[str, str]:

@@ -43,6 +43,8 @@ import shlex
 import subprocess
 import sys
 
+from assistant.host import backup
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SERVICES = ("macalendar-brain", "jude")        # user services that run this checkout
 RUNNER = "com.macalendar.devrun"
@@ -110,6 +112,11 @@ def update_pc(r: Run, target: str = "", branch: str = "main") -> None:
     before = r.sh(git + ["rev-parse", "HEAD"]).stdout.strip()
     # `target`: the exact commit whose checks were read (auto_update), not
     # whatever main became in between.
+    try:
+        if not r.dry:
+            backup.make(f"before-{before[:8]}")         # the code can be put back; its changes to the data could not
+    except Exception as e:  # noqa: BLE001 - said, and no update without it
+        return r.done("PC", FAILED, f"no update: the copy of your data could not be made ({e})")
     pulled = r.sh(git + ["merge", "--ff-only", "-q", target or f"origin/{branch}"])
     if pulled.returncode != 0:
         return r.done("PC", NEEDS_YOU, f"{branch} could not fast-forward (local commits?). "

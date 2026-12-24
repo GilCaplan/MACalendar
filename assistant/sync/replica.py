@@ -51,6 +51,14 @@ class Replica:
         finally:
             conn.close()
 
+    def _mark(self) -> int:
+        """Which life of the hub's calendar this copy follows; 0 = never told."""
+        conn = self._conn()
+        try:
+            return conn.execute("PRAGMA application_id").fetchone()[0]
+        finally:
+            conn.close()
+
     def pending(self) -> int:
         conn = self._conn()
         try:
@@ -110,6 +118,7 @@ class Replica:
         while True:
             since = self.cursor()
             q = f"/sync/pull?replica={quote(self.name)}" + (f"&since={since}" if since is not None else "")
+            q += f"&mark={self._mark()}"
             if wait and since is not None:
                 q += f"&wait={wait:g}"
                 wait = 0
@@ -162,6 +171,8 @@ class Replica:
                         cl.upsert(conn, t, pk, data)
                     n += 1
                 conn.execute(f"UPDATE {cl.STATE} SET mute = 0, cursor = ?", (reply.get("cursor"),))
+                if reply.get("mark"):
+                    cl.new_mark(conn, reply["mark"])
                 conn.execute("COMMIT")
             except Exception:
                 conn.execute("ROLLBACK")

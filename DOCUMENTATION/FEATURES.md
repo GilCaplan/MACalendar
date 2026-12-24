@@ -1440,6 +1440,18 @@ status | reconcile [--apply]`.
 the push/pull loop. Not yet: flashcards, memory, vocabulary, categories, Jude
 chats, and users other than the default one.
 
+### Backups — a copy every day, and one before each update
+**What:** The PC copies your calendar, to-dos, flashcards, chats and settings once a day
+and before every update of itself. It keeps the last seven days, four Sundays and the
+latest three made for a reason, and sends them to the Mac as well. A copy counts only
+once each file in it opens and passes SQLite's check. Photos' index is left out: it is
+built again from the photos.
+**Putting one back:** Settings ▸ Server ▸ Automatic updates ▸ Backups ▸ Restore…, on the PC
+(or `python -m assistant.host.backup restore NAME`). Today is copied first, so it can be
+undone. The calendar gets a new mark, so the Mac takes it whole instead of mixing the two.
+**Where:** `assistant/host/backup.py`, `sync/changelog.py` (`mark`), `~/.assistant_tools/backups/`.
+Held by `tests/unit/test_backup.py`.
+
 ### The Mac as backup server — while the PC is away
 **What:** When the phone cannot reach the PC, it switches to the Mac, which
 reads its commands and takes the calendar's changes (events, to-dos, timers,

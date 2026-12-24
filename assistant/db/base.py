@@ -78,6 +78,12 @@ def _default_path() -> str:
     return pkg.DB_PATH
 
 
+def _column_failed(e: sqlite3.OperationalError, what: str) -> None:
+    """Another process adding it first is fine; anything else leaves the file short a column."""
+    if "duplicate column" not in str(e):
+        logger.error("calendar.db was not brought up to date (%s): %s", what, e)
+
+
 class StoreBase:
     """Opening the file: the test guard, the connection, the schema and its migrations,
 and the client-token lookups every area's creates share."""
@@ -188,8 +194,8 @@ and the client-token lookups every area's creates share."""
             if stmt.split("ADD COLUMN")[1].strip().split()[0] not in existing:
                 try:
                     conn.execute(stmt)
-                except sqlite3.OperationalError:
-                    logger.debug("Failed to add column", exc_info=True)  # another process added it first
+                except sqlite3.OperationalError as e:
+                    _column_failed(e, stmt)
 
     def table_names(self) -> set[str]:
         """Every table in the file, for health checks (`assistant doctor`)."""
@@ -307,8 +313,8 @@ and the client-token lookups every area's creates share."""
                 try:
                     conn.execute(f"ALTER TABLE {table} "
                                  "ADD COLUMN client_token TEXT NOT NULL DEFAULT ''")
-                except sqlite3.OperationalError:
-                    logger.debug("Failed to add client_token column", exc_info=True)
+                except sqlite3.OperationalError as e:
+                    _column_failed(e, f"client_token on {table}")
             try:
                 conn.execute(
                     f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{table}_client_token "
@@ -331,8 +337,8 @@ and the client-token lookups every area's creates share."""
                 try:
                     conn.execute(stmt)
                     cache[table].add(col)
-                except sqlite3.OperationalError:
-                    logger.debug("Failed to add column", exc_info=True)  # already exists
+                except sqlite3.OperationalError as e:
+                    _column_failed(e, stmt)
 
     def _seed_default_tags(self, conn: sqlite3.Connection) -> None:
         """Insert the built-in tag palette once (first launch after upgrade)."""

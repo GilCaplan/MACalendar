@@ -45,7 +45,7 @@ def sync_pull():
         if wait and cursor is not None:
             cl.install(conn)
             hub.wait_for_change(conn, cursor, replica, wait)
-        return jsonify(hub.pull(conn, cursor, replica))
+        return jsonify(hub.pull(conn, cursor, replica, request.args.get("mark", 0, type=int)))
     finally:
         conn.close()
 
