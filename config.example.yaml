@@ -61,23 +61,6 @@ claude:
 # 1 = simple yes/no before each action
 confirmation_level: 1
 
-# Background LLM re-check of every fast-path result. Runs on a daemon thread
-# after the record is already written, so it costs the user no latency.
-#
-# It was off because it proposed a correction on ~96% of commands and fixed
-# none. The cause was that it judged the rule parser's raw slots instead of the
-# validated intent: every create_event carries end_time="" before defaults are
-# applied, so the verifier dutifully "fixed" an end time that was already
-# right. It now sees what actually reached the database, and the same
-# measurement gives 0 corrections on 10 correct fast-path commands while still
-# catching 3 of 3 confidently-wrong parses.
-#
-# The verdict only decides *whether* to change something. The replacement is
-# written by the full parser, and if the parser agrees with what already ran
-# the verdict is discarded — the verifier is a good detector and an unreliable
-# author. Set false to go back to trusting the rules unchecked.
-verify_fast_path: true
-
 # Should the self-check WRITE its corrections, or only report them?
 #
 # Measured, not guessed. Audit of 2026-09-02, 89 commands, after the raw-slots
@@ -101,7 +84,6 @@ verify_fast_path: true
 self_check_apply: false
 
 audio:
-  sample_rate: 16000
   silence_threshold: 0.01      # RMS below this = silence
   silence_duration_sec: 20.0   # stop after 20s of silence (or use 'execute' stop word)
   max_recording_sec: 120       # hard cap
@@ -295,7 +277,6 @@ todo:
     mode: "off"               # "today" | "general" | "off" — pull calendar events into the task list
     auto_sync_on_open: false
   show_completed: false       # show completed tasks in the list
-  default_list: "today"       # which list new voice-created tasks go to by default
   auto_tag: ""                # "tag mode": every new task gets this tag (e.g. "Groceries"); "" = off
   auto_tag_infer: true        # with no tag said and tag mode off, infer one from the title
   attachment_copies: on_demand  # a task's files live on the hub: every_device (each keeps a copy) | on_demand

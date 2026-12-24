@@ -98,7 +98,6 @@ class MicrosoftConfig(BaseModel):
 
 
 class AudioConfig(BaseModel):
-    sample_rate: int = 16000
     silence_threshold: float = 0.01
     silence_duration_sec: float = 20.0   # stop after 20s of silence
     max_recording_sec: int = 120         # hard cap
@@ -132,7 +131,6 @@ class TodoSyncConfig(BaseModel):
 class TodoConfig(BaseModel):
     sync: TodoSyncConfig = TodoSyncConfig()
     show_completed: bool = False
-    default_list: Literal["today", "general"] = "today"
     # "Tag mode": every newly created task (Mac UI, voice, API without explicit
     # tags) automatically gets this tag. Empty = off.
     auto_tag: str = ""
@@ -556,11 +554,6 @@ class LabelsConfig(BaseModel):
     #: rules answer only where the model abstains. Needs `model_event` /
     #: `model_task` on too; a missing or unconfident model still falls back.
     model_first: bool = False
-    #: Retrain in the background once this many NEW user CORRECTIONS have
-    #: accumulated. Corrections, not items: fifty tasks nobody corrected teach
-    #: nothing.
-    retrain_every: int = 25
-    auto_retrain: bool = False
 
 
 class JudeConfig(BaseModel):
@@ -785,12 +778,6 @@ class AppConfig(BaseModel):
     sync: SyncConfig = SyncConfig()
     google_calendar: GoogleCalendarConfig = GoogleCalendarConfig()
     confirmation_level: int = 1
-    # Background LLM re-check of rule-parser results. OFF by default: across four
-    # audit runs it proposed a correction on ~96% of commands and fixed none
-    # (2026-08-28: 78 proposed of 81, 0 fixed, 0 broken). It is what turns a
-    # 6.7 s answer into a ~21 s settled one, for a second LLM call per command.
-    # Set true to bring it back — it still only advises unless self_check_apply.
-    verify_fast_path: bool = False
     # Apply the self-check's corrections automatically? The 2026-08-26 audit showed the
     # verifier proposes changes on ~98% of commands and fixes fewer than it breaks, so
     # by default it is ADVISORY: logged + shown in the trace, not applied.

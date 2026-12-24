@@ -259,8 +259,7 @@ pre-engine and no longer emitted anywhere — the Swift `VoiceResponse.parse`
 doc-comment still names them and should be read against this list instead.
 
 `verify_token` is issued whenever the fast track commits and `engine.reconcile`
-is `always` (the default) — it is not gated by `verify_fast_path`, which is a
-dead config key nothing reads (see SYSTEM_MAC.md). iOS should poll
+is `always` (the default). iOS should poll
 `/voice/verify/<token>` every 4 s (up to ~40 s) to check if the background
 check found a correction. Response:
 - `{"pending": true}` — LLM still running, retry

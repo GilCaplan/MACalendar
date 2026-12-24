@@ -468,6 +468,49 @@ def after(model: str, r: Route, free: int | None) -> None:
         logger.debug("could not measure %s", model, exc_info=True)
 
 
+#: a call that waited longer than this for its turn is placed again before it is sent
+REPLAN_MS = 1000
+
+
+def in_turn(model: str, base_url: str, send: Callable, kind: str | None = None):
+    """One generating call, start to finish: the ONE way a call reaches a card,
+    the app's own (`model_hosts/router.py`) and another program's through the
+    gate (`integrations/ollama_gate.py`) alike.
+
+    ``send(route, waited_ms)`` makes the call and returns something with a
+    ``status_code``. Where it goes is decided when it is asked and AGAIN when
+    its turn comes: a call can wait minutes behind another, and a game or
+    another model may have taken the room meanwhile. What a load took is
+    remembered, and a model that landed on the processor is let go. A server
+    that answers 5xx (out of memory: another program took the card after it was
+    read) is asked again somewhere else, three times at most.
+
+    Raises ``GpuUnavailableError`` when no card has room, and what ``send`` raises."""
+    from assistant import model_protocol
+    got = None
+    for _attempt in range(3):
+        r = route(model, base_url)
+        with model_protocol.hold(kind, lanes=lanes(r)) as waited:
+            if waited > REPLAN_MS:
+                now = route(model, base_url)
+                if now.where != r.where:
+                    continue
+                r = now
+            free = before(model, r)
+            got = send(r, waited)
+            if r.where == PASSTHROUGH or got.status_code < 500:
+                after(model, r, free)
+                return got
+            logger.warning("the model server answered %s for %s; looking again", got.status_code, model)
+            if free is not None:                    # it was loading: it did not fit after all
+                refused(model, r.where)
+            forget()
+    if got is not None:
+        return got
+    from assistant.exceptions import GpuUnavailableError
+    raise GpuUnavailableError("No graphics card can take the model now: its server is not answering")
+
+
 def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
     """The queues a call on route ``r`` waits in (``model_protocol.hold``).
 

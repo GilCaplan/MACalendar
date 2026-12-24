@@ -114,7 +114,6 @@ ask: a client that cannot show a dialog never gets the gate.
 |---------|--------------|
 | `llm_engine` | `ollama` (default), `openai`, `gemini`, `claude` |
 | `ollama.timeout_seconds` | `60` default; scales dynamically +15s per extra detected action |
-| `verify_fast_path` | **Dead key.** It gated the old brain's `verify_fast_path_async`, turned off 2026-08-28 after four audit runs in which it proposed a correction on ~96% of commands and fixed none while adding ~14 s to every command. Nothing reads it today — `grep -rn verify_fast_path assistant/` returns only the dataclass field (`assistant/config.py:470`) and the unrelated method name. Note `config.example.yaml:73` still sets it `true`, which is harmless only because it is inert. The live equivalent is the engine's own review: `engine.reconcile` (`always` / `uncertain`) decides whether it runs at all behind a fast commit, and `self_check_apply` decides only whether a destructive finding (an extra row) gets removed rather than just reported. |
 | `audio.silence_duration_sec` | `6.0` — stops 6s after speech ends (or on keyword) |
 | `whisper.beam_size` | `1` — greedy decode, ~4× faster than beam_size=5 |
 | `tts` | `voice`, `rate`, `mute` |

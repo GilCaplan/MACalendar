@@ -41,6 +41,9 @@ phone's screen.
 after Yom Kippur", "the first night of Chanukah", "shiur on Rosh Chodesh
 Kislev", "brunch on Easter", "lunch on Eid al-Fitr", "dinner on Dana's
 birthday", "gym every monday until Pesach" — booked on that day (DEVQA Q74).
+A series' end is heard however it is said: until / up until / up to / till / before
+end the day before the day named; through / including / ending on keep it
+(`intent/series_end.py`, one reading for both tracks).
 A holiday that lasts ("on Pesach", "over Sukkot") is a range and is offered
 for confirmation. Each family — Jewish, Christian, Islamic, my occasions — is
 a switch in Settings ▸ Occasions; off, its names are just words. Beside the
@@ -1059,7 +1062,7 @@ already made (one-time; kept at the tag `engine-lab-2026-12`, see `retired/READM
 covers, the app asks once ("Add 'X' as a tag?") in a popup while the user is
 actively there; a reviewable history allows reversing or hiding past verdicts.
 **Where:** `assistant/actions/todo/tag_discovery.py`; API `/tags/suggestion`,
-`/tags/suggestion/answer`, `/tags/suggestions/history`,
+`/tags/suggestion/answer`,
 `/tags/suggestions/revise`; Mac popup in `calendar_ui/window.py`
 (`_fetch_tag_suggestion`); iOS alert in `Views/ContentView.swift:498`, and the
 history as the Tasks tab's `tag_suggestions` cards (answered again or hidden;
@@ -1784,6 +1787,9 @@ Conversations are renamed, copied and deleted from one menu, which the chat's ti
 rounded box, every step a small square box. All three can be changed in Ask's
 settings (`looks.py`). A row carries what the event says beside its title: how
 long, where, who, its category, how it repeats, its notes.
+**Shorthand**: a word in your vocabulary with a meaning (Settings ▸ Vocabulary) is found by
+either spelling, the short one or the full one, and the model is told what it stands for
+(`VocabStore.shorthand_in`). Titles and questions are never rewritten.
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.

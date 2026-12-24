@@ -488,10 +488,10 @@ Swift files go into the Xcode project with `scripts/xcode_add.py`, never by hand
 
 | Model | Key fields |
 |-------|------------|
-| `AppConfig` | `llm_engine`, `confirmation_level` (inert — see CLAUDE.md), `verify_fast_path`, `engine`, `nlu` |
+| `AppConfig` | `llm_engine`, `confirmation_level` (inert — see CLAUDE.md), `engine`, `nlu` |
 | `UIConfig` | `font_month/week/day/tasks/coursework`, `compact_ui`, `accent_color`, `show_week_numbers`, `show_thinking`, `thinking_corner` |
 | `TodoConfig` | `show_completed`, `sync.mode` |
-| `AudioConfig` | `sample_rate`, `silence_threshold`, `silence_duration_sec`, `max_recording_sec`, `stop_phrases`, `event_separator` |
+| `AudioConfig` | `silence_threshold`, `silence_duration_sec`, `max_recording_sec`, `stop_phrases`, `event_separator` |
 | `TTSConfig` | `voice`, `rate`, `mute` |
 | Loader | `load_config()` — reads `config.yaml` |
 

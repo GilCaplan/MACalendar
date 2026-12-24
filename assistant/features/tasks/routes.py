@@ -600,14 +600,6 @@ def tag_suggestion_answer():
                     "tag": created})
 
 
-@blueprint.get("/tags/suggestions/history")
-def tag_suggestion_history():
-    """Every past suggestion + verdict, newest first, incl. hidden flags —
-    the reviewable record behind the app's history view."""
-    from assistant.actions.todo.tag_discovery import history
-    return jsonify(history())
-
-
 @blueprint.post("/tags/suggestions/revise")
 def tag_suggestion_revise():
     """{"name": ..., "accept": bool} changes a past verdict (un-accepting

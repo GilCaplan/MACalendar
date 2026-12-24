@@ -37,7 +37,7 @@ def test_defaults_applied(tmp_path):
     config = load_config(path)
     assert config.stt_engine == "whisper"
     assert config.whisper.model_size == "base"
-    assert config.audio.sample_rate == 16000
+    assert config.audio.silence_threshold == 0.01
     assert config.tts.voice == "Samantha"
 
 

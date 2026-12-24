@@ -92,7 +92,8 @@
   or evening, or the due day is today or past; a later due day is General and
   keeps its day; "general", "someday", "backlog" are General; no day said is
   General with NO due date (the floor is dropped). A new list stays Q33's.
-  To-dos made by hand keep `todo.default_list`; a to-do filed for an event
+  To-dos made by hand go to Today (`todo.default_list` was read by nothing,
+  removed 2026-12-24); a to-do filed for an event
   keeps the event's day. The phone's offline reader follows (`LocalEngine`:
   Today only for a day said that is today or past) — its "tonight" with no
   day still reads General there, unmeasured.

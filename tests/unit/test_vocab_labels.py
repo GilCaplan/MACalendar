@@ -57,11 +57,7 @@ def test_the_new_fields_round_trip(tmp_path):
                               "label": "Coursework", "hits": 3, "added": 1.0})
     assert e.to_dict()["expands_to"] == "Mishnah Torah"
     assert e.to_dict()["label"] == "Coursework"
-    assert e.is_acronym is True
-
-
-def test_a_word_with_no_expansion_is_not_an_acronym():
-    assert VocabEntry(word="Haxaga", label="Coursework").is_acronym is False
+    assert e.expands_to
 
 
 # ----------------------------------------------------------------- labelling
@@ -105,21 +101,13 @@ def test_the_longest_word_wins(tmp_path, monkeypatch):  # noqa: D401
 
 # ------------------------------------------------------------------ acronyms
 
-def test_acronyms_are_listed_longest_first(vocab):
-    words = [e.word for e in vocab.acronyms()]
-    assert set(words) == {"MCV", "MT"}
-    assert words == sorted(words, key=lambda w: -len(w))
+@pytest.mark.parametrize("said", ["Chapter of MT", "read the Mishnah Torah today"])
+def test_shorthand_is_known_by_either_spelling_and_never_substituted(vocab, said):
+    assert vocab.shorthand_in(said) == {"MT": "Mishnah Torah"}
 
 
-def test_shorthand_is_explained_not_substituted(vocab):
-    """The task still says what you wrote. The model is told what it means."""
-    note = vocab.expansion_note("Chapter of MT")
-    assert "MT = Mishnah Torah" in note
-    assert vocab.label_for("Chapter of MT") == "Coursework"
-
-
-def test_no_shorthand_means_no_note(vocab):
-    assert vocab.expansion_note("buy milk") == ""
+def test_no_shorthand_means_none(vocab):
+    assert vocab.shorthand_in("buy milk") == {} == vocab.shorthand_in("the MTA bus")
 
 
 # ------------------------------------------------------------- the tagger

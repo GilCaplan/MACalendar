@@ -349,3 +349,53 @@ def test_before_request_runs_before_the_availability_check(monkeypatch):
 def test_the_default_hook_does_nothing_and_never_raises():
     """Most integrations need no repair; the hook must cost them nothing."""
     assert _Fake().before_request() is None
+
+
+# ---------------------------------------------------------------------------
+# A gated call takes its turn and its card as the app's own calls do
+# ---------------------------------------------------------------------------
+
+def _card(monkeypatch, where="card-1"):
+    from assistant.gpu import placement
+    seen = {"routes": 0, "after": []}
+
+    def route(model, base):
+        seen["routes"] += 1
+        return placement.Route(base, where, "")
+    monkeypatch.setattr(placement, "route", route)
+    monkeypatch.setattr(placement, "lanes", lambda r, cards=None: [model_protocol.MAIN_LANE])
+    monkeypatch.setattr(placement, "before", lambda m, r: 1000)
+    monkeypatch.setattr(placement, "after", lambda m, r, free: seen["after"].append((m, r.where, free)))
+    monkeypatch.setattr(placement, "refused", lambda m, w="": seen["after"].append(("refused", w)))
+    return seen
+
+
+def test_a_gated_load_is_checked_afterwards(gate, monkeypatch):
+    """`after` is what notices a model that landed on the processor."""
+    seen = _card(monkeypatch)
+    assert _post(gate + "/api/chat", {"model": "m", "messages": []})["ok"] is True
+    assert seen["after"] == [("m", "card-1", 1000)]
+
+
+def test_a_gated_call_that_waited_is_placed_again(gate, monkeypatch):
+    from assistant.gpu import placement
+    seen = _card(monkeypatch)
+    monkeypatch.setattr(placement, "REPLAN_MS", -1)
+    _post(gate + "/api/chat", {"model": "m", "messages": []})
+    assert seen["routes"] == 2
+
+
+def test_a_stuck_lookup_is_given_up_in_a_minute(gate, monkeypatch):
+    import urllib.error
+    asked = {}
+    real = urllib.request.urlopen
+
+    def slow(req, timeout=None, **kw):
+        if "embeddings" in getattr(req, "full_url", "") and timeout != 10:
+            asked["timeout"] = timeout
+            raise TimeoutError("timed out")
+        return real(req, timeout=timeout, **kw)
+    monkeypatch.setattr(ollama_gate.urllib.request, "urlopen", slow)
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _post(gate + "/api/embeddings", {"prompt": "x"})
+    assert e.value.code == 502 and asked["timeout"] == ollama_gate.LOOKUP_TIMEOUT_S == 60

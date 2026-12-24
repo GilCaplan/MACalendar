@@ -508,7 +508,6 @@ def sample_config() -> AppConfig:
         ),
         confirmation_level=0,
         audio=AudioConfig(
-            sample_rate=16000,
             silence_threshold=0.01,
             silence_duration_sec=1.0,
             max_recording_sec=5,
