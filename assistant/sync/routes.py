@@ -75,17 +75,8 @@ def sync_status():
     handing back: `cursor` set = it has synced at least once (a copy that never
     has is not the calendar); `pending` 0 and `ok` = everything written here,
     the phone's writes included, has reached the hub."""
-    from assistant.config import load_config
-    cfg = load_config()
-    if not cfg.sync.hub:
-        return jsonify({"role": "hub"})
-    from assistant.db import get_db
     from assistant.sync import replica
-    rep = replica.Replica(get_db().path, cfg.sync.replica_name, transport=None)
-    s = replica.status
-    return jsonify({"role": "replica", "hub": cfg.sync.hub, "ok": bool(s.get("ok")),
-                    "last_ok": s.get("last_ok"), "error": s.get("error") or "",
-                    "cursor": rep.cursor(), "pending": rep.pending()})
+    return jsonify(replica.report())
 
 
 @blueprint.post("/sync/push")

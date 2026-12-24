@@ -59,6 +59,19 @@ class Replica:
         finally:
             conn.close()
 
+    def aside(self) -> list[dict]:
+        """The rows that did not get across, newest first: {t, id, way, why, at, title}."""
+        conn = self._conn()
+        try:
+            tabs, out = cl.tables(conn), []
+            for r in conn.execute(f"SELECT * FROM {cl.ASIDE} ORDER BY at DESC").fetchall():
+                row = cl.row(conn, r["tbl"], tabs[r["tbl"]], r["rid"]) if r["tbl"] in tabs else None
+                out.append({"t": r["tbl"], "id": r["rid"], "way": r["way"], "why": r["why"], "at": r["at"],
+                            "title": str((row or {}).get("title") or (row or {}).get("name") or "")})
+            return out
+        finally:
+            conn.close()
+
     def pending(self) -> int:
         conn = self._conn()
         try:
@@ -75,7 +88,8 @@ class Replica:
         try:
             tabs = cl.tables(conn)
             rows = conn.execute(
-                f"SELECT tbl, rid, MAX(seq) AS seq, MAX(op = 'i') AS new FROM {cl.LOG} "
+                f"SELECT tbl, rid, MAX(seq) AS seq, MAX(op = 'i') AS new, "
+                f"MIN(CASE WHEN op = 'i' THEN at END) AS made FROM {cl.LOG} "
                 f"WHERE origin = '' GROUP BY tbl, rid ORDER BY MIN(seq) LIMIT ?", (BATCH,)).fetchall()
             if not rows:
                 return 0
@@ -87,7 +101,8 @@ class Replica:
                 data = cl.row(conn, r["tbl"], tabs[r["tbl"]], r["rid"])
                 if data is None and r["new"]:
                     continue                    # made and deleted here; the hub never knew
-                changes.append({"t": r["tbl"], "id": r["rid"], "row": data, "new": bool(r["new"])})
+                changes.append({"t": r["tbl"], "id": r["rid"], "row": data, "new": bool(r["new"]),
+                                "made": r["made"]})
             reply = self.transport("POST", "/sync/push", {"replica": self.name, "changes": changes}) \
                 if changes else {"remap": {}, "rejected": []}
             conn.execute("BEGIN IMMEDIATE")
@@ -96,6 +111,9 @@ class Replica:
                 for t, rid, seq in sent:
                     conn.execute(f"DELETE FROM {cl.LOG} WHERE tbl = ? AND rid = ? AND seq <= ? AND origin = ''",
                                  (t, rid, seq))
+                    cl.set_aside(conn, t, rid, "up")
+                for rej in reply.get("rejected") or []:
+                    cl.set_aside(conn, rej.get("t"), rej.get("id"), "up", str(rej.get("error") or "refused"))
                 for t, moves in (reply.get("remap") or {}).items():
                     for old, new in moves.items():
                         self._move(conn, t, tabs[t], _id(old), new)
@@ -114,9 +132,18 @@ class Replica:
         """Bring in the hub's changes. Returns how many rows changed here.
         `wait`: let the hub hold the first answer until it has something new
         (at most that many seconds); later pages of a long answer never wait."""
-        n = 0
+        n, whole = 0, False
         while True:
-            since = self.cursor()
+            conn = self._conn()
+            try:
+                ours = cl.layout(conn)
+                (kept,) = conn.execute(f"SELECT layout FROM {cl.STATE}").fetchone()
+            finally:
+                conn.close()
+            # A column one side did not have was dropped on the way and never asked for
+            # again: when either layout changes, everything is read once more.
+            whole = whole or kept.partition("/")[0] != ours
+            since = None if whole else self.cursor()
             q = f"/sync/pull?replica={quote(self.name)}" + (f"&since={since}" if since is not None else "")
             q += f"&mark={self._mark()}"
             if wait and since is not None:
@@ -124,7 +151,11 @@ class Replica:
                 wait = 0
             q += "".join(f"&url={quote(u, safe='')}" for u in self.urls)
             reply = self.transport("GET", q, None)
-            n += self._apply(reply)
+            both = f"{ours}/{reply.get('layout', '')}"
+            if not whole and not reply.get("snapshot") and both != kept:
+                whole = True
+                continue
+            n += self._apply(reply, both)
             if not reply.get("more"):
                 return n
 
@@ -132,7 +163,7 @@ class Replica:
         return self.push(), self.pull()
 
     # ------------------------------------------------------------------
-    def _apply(self, reply: dict) -> int:
+    def _apply(self, reply: dict, layout: str = "") -> int:
         conn = self._conn()
         try:
             tabs = cl.tables(conn)
@@ -143,6 +174,7 @@ class Replica:
             try:
                 conn.execute(f"UPDATE {cl.STATE} SET mute = 1")
                 if reply.get("snapshot"):
+                    refused = {(r["tbl"], r["rid"]) for r in conn.execute(f"SELECT tbl, rid FROM {cl.ASIDE} WHERE way = 'up'")}
                     incoming = []
                     for t, rows in (reply.get("tables") or {}).items():
                         if t not in tabs:
@@ -150,7 +182,7 @@ class Replica:
                         pk = tabs[t]
                         keep = {r[pk] for r in rows}
                         for (rid,) in conn.execute(f"SELECT {pk} FROM {t}").fetchall():
-                            if rid not in keep and (t, rid) not in pending:
+                            if rid not in keep and (t, rid) not in pending and (t, rid) not in refused:
                                 conn.execute(f"DELETE FROM {t} WHERE {pk} = ?", (rid,))
                                 n += 1
                         incoming += [(t, r[pk], r) for r in rows]
@@ -165,12 +197,23 @@ class Replica:
                         # Created here, and the hub gave the same id to another row.
                         self._move(conn, t, pk, rid, cl.free_id(conn, t, pk) if isinstance(rid, int) else None)
                         pending.pop((t, rid))
-                    if data is None:
-                        conn.execute(f"DELETE FROM {t} WHERE {pk} = ?", (rid,))
-                    else:
-                        cl.upsert(conn, t, pk, data)
-                    n += 1
+                    conn.execute("SAVEPOINT one")       # one bad row used to stop every row, for good
+                    try:
+                        if data is None:
+                            conn.execute(f"DELETE FROM {t} WHERE {pk} = ?", (rid,))
+                        else:
+                            cl.make_way(conn, t, pk, data)
+                            cl.upsert(conn, t, pk, data)
+                        cl.set_aside(conn, t, rid, "down")
+                        n += 1
+                    except sqlite3.Error as e:
+                        conn.execute("ROLLBACK TO one")
+                        cl.set_aside(conn, t, rid, "down", str(e))
+                        logger.warning("sync: %s %s could not be brought in: %s", t, rid, e)
+                    conn.execute("RELEASE one")
                 conn.execute(f"UPDATE {cl.STATE} SET mute = 0, cursor = ?", (reply.get("cursor"),))
+                if reply.get("snapshot"):
+                    conn.execute(f"UPDATE {cl.STATE} SET layout = ?", (layout,))
                 if reply.get("mark"):
                     cl.new_mark(conn, reply["mark"])
                 conn.execute("COMMIT")
@@ -274,6 +317,31 @@ _lock = threading.Lock()
 status: dict = {"hub": "", "ok": None, "last_ok": None, "error": "", "pending": 0}
 
 
+def report() -> dict:
+    """How this computer stands with its hub (`GET /sync/status`, Settings ▸ Server)."""
+    from assistant.config import load_config
+    from assistant.db import get_db
+    cfg = load_config()
+    if not cfg.sync.hub:
+        return {"role": "hub"}
+    rep = Replica(get_db().path, cfg.sync.replica_name, transport=None)
+    out = {"role": "replica", "hub": cfg.sync.hub, "ok": bool(status.get("ok")), "last_ok": status.get("last_ok"),
+           "error": status.get("error") or "", "cursor": rep.cursor(), "pending": rep.pending(), "aside": rep.aside()}
+    return {**out, "text": in_words(out)}
+
+
+def in_words(s: dict) -> str:
+    """One line for Settings, from what `/sync/status` answers."""
+    when = f" since {time.strftime('%d %b %H:%M', time.localtime(s['last_ok']))}" if s.get("last_ok") else ""
+    said = "In step with the main computer." if s.get("ok") else f"Not in step{when}: {s.get('error') or 'starting'}."
+    if s.get("pending"):
+        said += f" {s['pending']} changes wait to go up."
+    if s.get("aside"):
+        named = ", ".join(a["title"] or a["t"] for a in s["aside"][:3])
+        said += f" Couldn't sync {len(s['aside'])}: {named}{'…' if len(s['aside']) > 3 else ''} ({s['aside'][0]['why']})."
+    return said
+
+
 def http_transport(hub: str, api_key: str = "", timeout: float = 10) -> Transport:
     import requests
     base = hub.rstrip("/")
@@ -321,7 +389,9 @@ def start_background(cfg) -> bool:
 
     def _failed(c, e) -> None:
         if status.get("ok") is not False or status.get("error") != str(e)[:200]:
-            logger.warning("sync: hub %s unreachable (%s) — working from this Mac's copy", c.sync.hub, e)
+            away = isinstance(e, OSError) and getattr(e, "response", None) is None
+            logger.warning("sync: %s %s (%s) — working from this computer's copy", c.sync.hub,
+                           "could not be reached" if away else "was reached, but the sync failed", e)
         status.update(ok=False, error=str(e)[:200])
 
     def _send() -> None:

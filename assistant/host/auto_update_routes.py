@@ -19,6 +19,7 @@ from flask import jsonify, request
 
 from assistant.host import auto_update, backup
 from assistant.host.autoreload_routes import _admin_gate
+from assistant.sync import replica as sync
 from assistant.users import current, registry
 
 ON_MAC = ("The PC controls automatic updates for every device: open Settings ▸ Server "
@@ -42,7 +43,7 @@ def _refused():
 def _snapshot():
     snap = auto_update.snapshot()
     if not snap["available"]:
-        snap["note"] = ON_MAC
+        snap["note"] = f"{ON_MAC} {sync.report().get('text', '')}".strip()
     snap["backups"] = backup.names() if snap["available"] else []
     return jsonify(snap)
 
