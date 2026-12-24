@@ -55,6 +55,7 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import NamedTuple
 
 from assistant import model_protocol
 from assistant.exceptions import GpuUnavailableError
@@ -81,31 +82,34 @@ _HOP_BY_HOP = frozenset({
     "te", "trailers", "transfer-encoding", "upgrade", "content-length",
 })
 
+#: Looking a text up (an embedding) takes well under a second once its model is
+#: loaded; writing an answer can take minutes. A stuck lookup used to be given
+#: the answer's quarter of an hour, and kept every other call waiting for it
+#: (eight times on 2026-12-22 and 23).
+LOOKUPS = ("/api/embeddings", "/api/embed", "/v1/embeddings")
+LOOKUP_TIMEOUT_S = 60
+TIMEOUT_S = 900
+
+
+class _Got(NamedTuple):
+    """How one relayed call ended. ``error`` is an answer not yet sent on."""
+    status_code: int
+    error: bytes | None = None
+    content_type: str = "application/json"
+    sent_as: int = 0
+
+
 _servers: dict[int, ThreadingHTTPServer] = {}
 _lock = threading.Lock()
 
 
-def _placed(upstream: str, path: str, body: bytes | None):
-    """(body, lanes) for one gated call: the body with the device Settings ▸ GPU puts
-    its model on, the model's one context size and every layer on the
-    GPU, and the queues it waits in. Raises ``GpuUnavailableError`` when no card
-    has room. Anything unreadable — no JSON, no model, an
-    endpoint with no options — is the ordinary ollama, unchanged."""
-    from assistant.gpu import placement
-    model = ""
-    data = None
-    if body:
-        try:
-            data = json.loads(body)
-            model = str(data.get("model") or "") if isinstance(data, dict) else ""
-        except ValueError:
-            data = None
-    if not model:
-        return body, placement.lanes(placement.Route(upstream, placement.PASSTHROUGH, ""))
-    r = placement.route(model, upstream)
-    if isinstance(data, dict) and path.startswith("/api/"):
-        body = json.dumps(placement.apply(r, data)).encode()
-    return body, placement.lanes(r)
+def _named(body: bytes | None) -> tuple[str, dict | None]:
+    """(the model a call names, its body as JSON): ("", None) when unreadable."""
+    try:
+        data = json.loads(body) if body else None
+    except ValueError:
+        return "", None
+    return (str(data.get("model") or ""), data) if isinstance(data, dict) else ("", None)
 
 
 def _handler_for(upstream: str, priority: str, authorize=None,
@@ -147,33 +151,60 @@ def _handler_for(upstream: str, priority: str, authorize=None,
                        and k.lower() not in ("authorization", "x-macalendar-priority")}
 
             if gated:
-                # Where this model runs on THIS computer (Settings ▸ GPU), and
-                # the device's own queue: everything that reaches the model
-                # through the gate — Jude, another computer borrowing this
-                # one's model — is placed like the app's own calls.
-                try:
-                    body, lanes = _placed(upstream, path, body)
-                except GpuUnavailableError as exc:
-                    self._send_json(503, {"error": str(exc)})
-                    return
-                req = urllib.request.Request(upstream + path, data=body, method=method, headers=headers)
-                # The hold spans the WHOLE response, because for a streaming
-                # generate that IS the call — releasing at the first token
-                # would hand the model over mid-answer.
-                with model_protocol.hold(kind, lanes=lanes) as waited_ms:
-                    if waited_ms > 250:
-                        logger.info("ollama-gate: %s waited %dms for the model",
-                                    path, waited_ms)
-                    self._forward(req)
+                # Everything that reaches the model through the gate — Jude,
+                # another computer borrowing this one's model — takes its turn
+                # and its card exactly as the app's own calls do.
+                self._gated(method, path, body, headers, kind)
             else:
                 req = urllib.request.Request(
                     upstream + path, data=body, method=method, headers=headers)
                 self._forward(req)
 
-        def _forward(self, req) -> None:
-            """Relay one request."""
+        def _gated(self, method, path, body, headers, kind) -> None:
+            """One generating call, through ``placement.in_turn``. Its turn
+            spans the WHOLE response: for a streaming generate that IS the
+            call, and releasing at the first token would hand the model over
+            mid-answer. A call naming no model goes to the ordinary ollama."""
+            from assistant.gpu import placement
+            model, data = _named(body)
+            wait_s = LOOKUP_TIMEOUT_S if path.startswith(LOOKUPS) else TIMEOUT_S
+
+            def send(route, waited_ms):
+                if waited_ms > 250:
+                    logger.info("ollama-gate: %s waited %dms for the model", path, waited_ms)
+                out = body
+                if route is not None and path.startswith("/api/"):
+                    out = json.dumps(placement.apply(route, data)).encode()
+                return self._relayed(urllib.request.Request(
+                    upstream + path, data=out, method=method, headers=headers), wait_s)
+
             try:
-                with urllib.request.urlopen(req, timeout=900) as upstream_resp:
+                if model:
+                    got = placement.in_turn(model, upstream, send, kind)
+                else:
+                    plain = placement.Route(upstream, placement.PASSTHROUGH, "")
+                    with model_protocol.hold(kind, lanes=placement.lanes(plain)) as waited_ms:
+                        got = send(None, waited_ms)
+            except GpuUnavailableError as exc:
+                self._send_json(503, {"error": str(exc)})
+                return
+            if got.error is not None:
+                self._send_error(got)
+
+        def _forward(self, req) -> None:
+            """Relay one ungated request."""
+            got = self._relayed(req, TIMEOUT_S)
+            if got.error is not None:
+                self._send_error(got)
+
+        def _relayed(self, req, timeout: float) -> _Got:
+            """Make one call and relay its answer as it arrives. An error is
+            handed back instead, so the caller may try another card first; one
+            that comes after the answer has begun just ends it."""
+            begun = False
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as upstream_resp:
+                    begun = True
                     self.send_response(upstream_resp.status)
                     for key, value in upstream_resp.headers.items():
                         if key.lower() not in _HOP_BY_HOP:
@@ -183,21 +214,30 @@ def _handler_for(upstream: str, priority: str, authorize=None,
                     self.send_header("Transfer-Encoding", "chunked")
                     self.end_headers()
                     self._pump(upstream_resp)
+                    return _Got(upstream_resp.status)
             except urllib.error.HTTPError as e:
-                # Ollama's own error, passed through with its body: the
-                # integration knows what to do with "model not found", and a
-                # rewritten 502 would hide it.
-                payload = e.read()
-                self.send_response(e.code)
-                self.send_header("Content-Type",
-                                 e.headers.get("Content-Type", "application/json"))
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
+                return _Got(e.code, e.read(), e.headers.get("Content-Type", "application/json"))
             except Exception as exc:              # noqa: BLE001
                 logger.warning("ollama-gate: %s %s failed: %s",
                                req.get_method(), req.full_url, exc)
-                self._fail(str(exc))
+                if begun:
+                    self.close_connection = True      # half an answer: the reader sees it cut off
+                    return _Got(200)
+                # Not a refusal a second card would cure, so never retried.
+                return _Got(499, json.dumps({"error": str(exc)}).encode(), sent_as=502)
+
+        def _send_error(self, got: _Got) -> None:
+            """Ollama's own error, passed through with its body: the
+            integration knows what to do with "model not found", and a
+            rewritten 502 would hide it."""
+            try:
+                self.send_response(got.sent_as or got.status_code)
+                self.send_header("Content-Type", got.content_type)
+                self.send_header("Content-Length", str(len(got.error)))
+                self.end_headers()
+                self.wfile.write(got.error)
+            except OSError:
+                pass          # client already gave up; nothing to report to
 
         def _pump(self, upstream_resp) -> None:
             """Relay the body as it arrives.
@@ -218,25 +258,12 @@ def _handler_for(upstream: str, priority: str, authorize=None,
             self.wfile.flush()
 
         def _send_json(self, code: int, obj) -> None:
-            import json
             payload = json.dumps(obj).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
-
-        def _fail(self, message: str) -> None:
-            import json
-            payload = json.dumps({"error": message}).encode()
-            try:
-                self.send_response(502)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-            except OSError:
-                pass          # client already gave up; nothing to report to
 
         def do_POST(self):   # noqa: N802 (http.server's name)
             self._relay("POST")

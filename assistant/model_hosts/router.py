@@ -25,8 +25,6 @@ GATE_PROTOCOL = 1
 CHECK_S = 20.0
 DOWN_S = 60.0
 CONNECT_S = 3.0
-#: a call that waited this long for its turn is placed again before it is sent
-REPLAN_MS = 1000
 
 _health: dict[str, dict] = {}       # hid -> {"up", "url", "info", "at", "down_until", "why"}
 _local: dict = {"models": {}, "at": 0.0}
@@ -200,38 +198,11 @@ def post(path: str, payload: dict, timeout, base_url: str, session=None, on_part
 
 def _here(sess, path: str, payload: dict, timeout, base_url: str, on_part=None):
     """This machine's call, on the card the protocol puts the model on
-    (assistant/gpu/). Decided when it is asked and AGAIN when its turn comes: a
-    call can wait minutes behind another, and a game or another model may have
-    taken the room meanwhile. Raises ``GpuUnavailableError`` when no card has
-    room; it is never sent to the processor.
-
-    A server that answers 5xx while loading (out of memory: another program took
-    the card after it was read) is asked again somewhere else. One that is not
+    (assistant/gpu/, `placement.in_turn`). A server that is not
     running raises ``requests.ConnectionError``."""
-    from assistant import model_protocol
-    from assistant.exceptions import GpuUnavailableError
     from assistant.gpu import placement
     from assistant.gpu.server import the_server
-    model = str(payload.get("model") or "")
-    got = None
-    for _attempt in range(3):
-        r = placement.route(model, base_url)
-        with model_protocol.hold(lanes=placement.lanes(r)) as waited:
-            if waited > REPLAN_MS:
-                now = placement.route(model, base_url)
-                if now.where != r.where:
-                    continue
-                r = now
-            free = placement.before(model, r)
-            told = {"on_part": on_part} if on_part else {}
-            got = the_server().send(sess, r.url, path, placement.apply(r, payload), timeout, **told)
-            if r.where == placement.PASSTHROUGH or got.status_code < 500:
-                placement.after(model, r, free)
-                return got
-            logger.warning("the model server answered %s for %s; looking again", got.status_code, model)
-            if free is not None:                    # it was loading: it did not fit after all
-                placement.refused(model, r.where)
-            placement.forget()
-    if got is not None:
-        return got
-    raise GpuUnavailableError("No graphics card can take the model now: its server is not answering")
+    told = {"on_part": on_part} if on_part else {}
+    return placement.in_turn(
+        str(payload.get("model") or ""), base_url,
+        lambda r, _waited: the_server().send(sess, r.url, path, placement.apply(r, payload), timeout, **told))

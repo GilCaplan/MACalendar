@@ -72,11 +72,16 @@ service sets `OLLAMA_HOST=127.0.0.1:<gate_port>` itself, and the API starts
 the gate at startup (`integrations/registry.register` → `before_request`),
 not only when a Jude page is opened.
 
-**The gate places every call like the app's own** (Settings ▸ GPU): it reads
-the model from the body and sends the call to the device that model is on, in
-that device's queue (`placement.lanes`), falling back to the ordinary ollama
-if the device's server does not answer. A computer borrowing this one's model
-(`host/helper.py`) goes through the same gate and is placed the same way.
+**A gated call runs through the same code as the app's own**
+(`placement.in_turn`, Gil 2026-12-24: "it should share the gpu guard and
+protocols with macalendar"): the card Settings ▸ GPU gives its model, decided
+when asked and again when its turn comes, that card's queue, and a check after
+a load that the model is on the card. With every card off it is refused with
+the reason. A lookup (an embedding) is given 60 s, an answer 15 minutes. A
+computer borrowing this one's model (`host/helper.py`) goes the same way.
+
+Jude's server is its own: it keeps running when the API stops or reloads, and
+finds the gate again on the same port (`before_request`).
 
 Priority is **background** by default, which makes Jude YIELD the model to
 voice commands. `hold()` is asymmetric — live waits 50ms then goes anyway — so

@@ -149,10 +149,5 @@ def stop(name: str) -> None:
             child.kill()
 
 
-def stop_all() -> None:
-    for name in list(_children):
-        stop(name)
-
-
 def base_url(port: int, host: str = "127.0.0.1") -> str:
     return f"http://{host}:{port}"
