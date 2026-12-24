@@ -19,6 +19,7 @@ enum PlayUploads {
     }
 
     /// Send the files, each as its part; the server's answer, or its sentence thrown.
+    @MainActor
     static func send(api: APIClient, action: String, files: [(String, Data)], parts: PlayValue) async throws -> PlayValue {
         guard let route = routes[action], let url = URL(string: api.base + route) else { throw APIError.badURL }
         var req = URLRequest(url: url, timeoutInterval: 180)
