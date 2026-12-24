@@ -211,9 +211,6 @@ def mash(a: str, b: str) -> list[str]:
     return out
 
 
-_WORD = re.compile(r"^[a-z]+$")
-
-
 def in_sentence(limit: int = 0) -> list[dict]:
     """[{damaged, clean, term, heard}] — a DISTINCTIVE term in a real sentence
     template, mashed.

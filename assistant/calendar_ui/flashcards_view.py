@@ -707,14 +707,32 @@ class FlashcardsView(FeaturePanel):
         v.setContentsMargins(20, 16, 20, 12)
         v.setSpacing(10)
 
+        # no page title: the toolbar names the tab (DEVQA Q102)
         top = QHBoxLayout()
-        title = _label("MACFlashcards", "fc_title", wrap=False)
-        top.addWidget(title)
         top.addStretch(1)
         self._import_btn = _button("Import…", "", self._import)
+        # Import's other way in, for whoever sets up an agent: the inbox (critique #17,
+        # 2026-12-24: it sat on the library, a developer's note on a screen for studying)
+        self._import_more = QToolButton()
+        self._import_more.setObjectName("fc_import_more")
+        self._import_more.setText("▾")
+        self._import_more.setToolTip("More ways to import")
+        self._import_more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._import_more.setMinimumSize(30, 30)
+        self._import_more.setStyleSheet("QToolButton { padding: 0 8px; }"
+                                        " QToolButton::menu-indicator { image: none; width: 0px; }")
+        more = QMenu(self._import_more)
+        more.addSection("Advanced")
+        self._inbox_act = more.addAction("Agent inbox…")
+        self._inbox_act.setObjectName("fc_inbox_open")
+        self._inbox_act.triggered.connect(lambda _=False: self._show_inbox())
+        self._import_more.setMenu(more)
         self._new_subject_btn = _button("New subject", "", self._new_subject)
         self._new_set_btn = _button("New set", "", self._new_set)
-        for b in (self._import_btn, self._new_subject_btn, self._new_set_btn):
+        top.addWidget(self._import_btn)
+        top.addWidget(self._import_more)
+        top.addSpacing(6)
+        for b in (self._new_subject_btn, self._new_set_btn):
             top.addWidget(b)
         v.addLayout(top)
 
@@ -791,21 +809,34 @@ class FlashcardsView(FeaturePanel):
         opts.addLayout(bottom)
         v.addLayout(opts)
 
-        v.addWidget(_rule())
-        inbox = QHBoxLayout()
-        inbox.setSpacing(8)
-        inbox.addWidget(_label("Agent inbox", "fc_muted", wrap=False))
-        self._inbox_lbl = _label("", "fc_path", wrap=False)
-        self._inbox_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self._inbox_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        inbox.addWidget(self._inbox_lbl, 1)
-        self._copy_btn = _button("Copy path", "", self._copy_inbox)
-        inbox.addWidget(self._copy_btn)
-        v.addLayout(inbox)
+        return page
+
+    def _show_inbox(self) -> QDialog:
+        """Import ▸ Advanced ▸ Agent inbox: where an agent drops a set file,
+        how, and Copy path."""
+        dlg = QDialog(self)
+        dlg.setObjectName("fc_inbox_dialog")
+        dlg.setWindowTitle("Agent inbox")
+        v = QVBoxLayout(dlg)
         v.addWidget(_label("An agent can drop a set file (.yaml, .json or .zip — the format is "
                            "assistant/features/flashcards/FORMAT.md) into this folder; it is "
                            "imported the next time this tab opens.", "fc_muted"))
-        return page
+        row = QHBoxLayout()
+        self._inbox_lbl = _label(self._store.inbox_dir, "fc_path", wrap=False)
+        self._inbox_lbl.setToolTip(self._store.inbox_dir)
+        self._inbox_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._inbox_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        row.addWidget(self._inbox_lbl, 1)
+        self._copy_btn = _button("Copy path", "", self._copy_inbox)
+        row.addWidget(self._copy_btn)
+        v.addLayout(row)
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        box.rejected.connect(dlg.reject)
+        v.addWidget(box)
+        dlg.resize(560, dlg.sizeHint().height())
+        self.inbox_dialog = dlg                          # held: a test reads it
+        dlg.open()
+        return dlg
 
     def _build_study(self) -> QWidget:
         page = _StudyPage(self._on_key)
@@ -838,7 +869,17 @@ class FlashcardsView(FeaturePanel):
         self._face_layout = QVBoxLayout(self._face)
         self._face_layout.setContentsMargins(28, 24, 28, 24)
         self._face_layout.setSpacing(14)
-        self._face_scroll.setWidget(self._face)
+        # the card as tall as what it holds and no wider than a page, centred
+        # (critique #17: a short question sat at the top of a card filling the screen)
+        holder = QWidget()
+        holder.setObjectName("fc_face_holder")
+        hold = QVBoxLayout(holder)
+        hold.setContentsMargins(0, 0, 0, 0)
+        hold.addWidget(self._face)
+        hold.addStretch(1)
+        holder.setMaximumWidth(FACE_MAX_W)
+        self._face_scroll.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self._face_scroll.setWidget(holder)
         v.addWidget(self._face_scroll, 1)
 
         bar = QHBoxLayout()
@@ -926,8 +967,6 @@ class FlashcardsView(FeaturePanel):
         if status:
             self._status.setText("  ·  ".join(status))
             self._status.setToolTip("\n".join(status))
-        self._inbox_lbl.setText(self._store.inbox_dir)
-        self._inbox_lbl.setToolTip(self._store.inbox_dir)
         self._rebuild_library()
 
     def apply_theme(self, dark: bool) -> None:
@@ -976,7 +1015,7 @@ class FlashcardsView(FeaturePanel):
         if not active:
             self._lib_layout.addWidget(_label(
                 "No flashcards yet. Import a set file, make a set by hand, or have an agent "
-                "drop one into the inbox below." if not self._library else
+                "drop one into its inbox (Import ▾ ▸ Agent inbox)." if not self._library else
                 "Everything is archived — unarchive a set or subject below to study it.",
                 "fc_muted"))
         for sub in active:
@@ -1474,6 +1513,8 @@ class FlashcardsView(FeaturePanel):
         os.makedirs(self._store.inbox_dir, exist_ok=True)
         QApplication.clipboard().setText(self._store.inbox_dir)
         self._status.setText("Inbox path copied")
+        if getattr(self, "_copy_btn", None) is not None and _alive(self._copy_btn):
+            self._copy_btn.setText("Copied")
 
     # ------------------------------------------------------------ the round
 
@@ -1553,23 +1594,37 @@ class FlashcardsView(FeaturePanel):
         lab.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         return lab
 
-    def _copy_button(self, text: str, name: str) -> QToolButton:
+    def _copy_action(self, label: str, text: str, name: str) -> QToolButton:
         """Copies a card's own words (Gil, 2026-10-12: "a copy option … at the
-        bottom right"), and says so for a moment."""
-        b = QToolButton()
-        b.setObjectName(name)
-        b.setText("Copy")
-        b.setToolTip("Copy the text")
-        b.setAutoRaise(True)
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setEnabled(bool(text))
+        bottom right"), from the card's ⋯ at the bottom right (critique #17,
+        2026-12-24: a Copy on each side read as clutter): the question's,
+        then the answer's added under the same ⋯ once it shows."""
+        b = self._cur.get("card_more")
+        made = b is None or not _alive(b)
+        if made:
+            b = QToolButton()
+            b.setObjectName("fc_card_more")
+            b.setText("⋯")
+            b.setToolTip("Copy the question or the answer")
+            b.setAutoRaise(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            b.setStyleSheet("QToolButton { font-size: 18px; font-weight: 700; padding: 0 8px; }"
+                            " QToolButton::menu-indicator { image: none; width: 0px; }")
+            b.setMenu(QMenu(b))
+            self._cur["card_more"] = b
+        act = b.menu().addAction(label)
+        act.setObjectName(name)
+        act.setEnabled(bool(text))
 
         def copy():
             QApplication.clipboard().setText(text)
-            b.setText("Copied")
-            QTimer.singleShot(1200, lambda: _alive(b) and b.setText("Copy"))
-        b.clicked.connect(lambda _=False: copy())
-        return b
+            self._cur["copied"] = name
+            if _alive(b):
+                b.setToolTip("Copied")
+                QTimer.singleShot(1200, lambda: _alive(b) and b.setToolTip("Copy the question or the answer"))
+        act.triggered.connect(lambda _=False: copy())
+        return b if made else None
 
     def _english_prompt(self) -> None:
         """Under the question: an "English" toggle on the left when the card
@@ -1581,7 +1636,7 @@ class FlashcardsView(FeaturePanel):
         if text:
             self._english_toggle(row, text)
         row.addStretch(1)
-        row.addWidget(self._copy_button(prompt_line(e["card"], e["item"]), "fc_copy_prompt"))
+        row.addWidget(self._copy_action("Copy the question", prompt_line(e["card"], e["item"]), "fc_copy_prompt"))
         self._face_layout.insertLayout(self._face_layout.count() - (1 if text else 0), row)
 
     def _english_toggle(self, row: QHBoxLayout, text: str) -> None:
@@ -1610,11 +1665,13 @@ class FlashcardsView(FeaturePanel):
         text = english_answer(e["card"], e["item"])
         if text:
             self._cur["english_answer"] = self._english(text, 18)
-        row = QHBoxLayout()
-        row.setDirection(QHBoxLayout.Direction.LeftToRight)
-        row.addStretch(1)
-        row.addWidget(self._copy_button(answer_line(e["card"], e["item"]), "fc_copy_answer"))
-        self._face_layout.addLayout(row)
+        more = self._copy_action("Copy the answer", answer_line(e["card"], e["item"]), "fc_copy_answer")
+        if more is not None:                       # no question's ⋯ to join: one of its own
+            row = QHBoxLayout()
+            row.setDirection(QHBoxLayout.Direction.LeftToRight)
+            row.addStretch(1)
+            row.addWidget(more)
+            self._face_layout.addLayout(row)
 
     def _set_action(self, text: str, cb: Callable, enabled: bool = True) -> None:
         self._cur["action"] = cb
@@ -1685,13 +1742,13 @@ class FlashcardsView(FeaturePanel):
     def _render_basic(self, e: dict) -> None:
         card = e["card"]
         q, a = (card["back"], card["front"]) if e["item"] == "rev" else (card["front"], card["back"])
-        self._text(q, 24)
+        _centre(self._text(q, 30))                    # the question in the middle, large (critique #17)
         self._english_prompt()
         self._set_action("Show answer", lambda: self._reveal_basic(a))
 
     def _reveal_basic(self, answer: str) -> None:
         self._face_layout.addWidget(_rule())
-        self._cur["answer_lbl"] = self._text(answer, 22, bold=True, name="fc_reveal")
+        self._cur["answer_lbl"] = _centre(self._text(answer, 26, bold=True, name="fc_reveal"))
         self._english_answer()
         self._show_extra()
         self._show_grades()
@@ -2056,6 +2113,16 @@ class FlashcardsView(FeaturePanel):
 
 
 # ---------------------------------------------------------------- dialogs
+
+#: the widest a study card grows
+FACE_MAX_W = 860
+
+
+def _centre(lab: QLabel) -> QLabel:
+    """A card's question or answer in the middle of the card, either direction."""
+    lab.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+    return lab
+
 
 class NewSetDialog(QDialog):
     def __init__(self, subjects: list[str], subject: str = "", parent=None):

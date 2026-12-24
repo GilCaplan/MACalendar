@@ -1,8 +1,7 @@
 """Read-only readings of the TRANSCRIPT, shared across the engine.
 
 These are not rules and they change nothing — each answers one question about the
-words ("does this text name a weekday?", "is this end bound inclusive?") and
-several stages ask. They lived in `validate.py` because that is where they were
+words ("which clock times does this text say?") and several stages ask. They lived in `validate.py` because that is where they were
 first needed; they are here because they belong to no single stage.
 
 RETIRED FROM `validate.py` (Gil, 2026-09-08) along with the rest of it. The
@@ -33,15 +32,6 @@ _UNSUPPORTED_CADENCE = [
     (r"\bevery\s+\w+day\s+and\s+\w+day\b", "two days a week"),
 ]
 
-# "until" names the boundary you stop at; "through"/"including" keep the day.
-# English is genuinely ambiguous — this is the project's reading, applied
-# everywhere rather than guessed per sentence.
-_INCLUSIVE_END = r"\b(through|thru|including|inclusive|up to and including|end of)\b"
-
-
-_EXCLUSIVE_END = r"\b(until|till|til|up to|up until|before)\b"
-
-
 # Words that name no particular thing; a calendar full of "meeting" cannot be
 # read back. Step 6 consumes this via is_placeholder_title().
 _CONTENTLESS_TITLES = {
@@ -53,44 +43,11 @@ _CONTENTLESS_TITLES = {
 _EMPTY_NOUNS = {"event", "events", "activity", "thing", "item"}
 
 
-from assistant.common.wordlists import WEEKDAY_ABBR_INDEX as _WEEKDAY_WORDS  # noqa: E402
-
-
-def end_is_exclusive(text: str) -> bool:
-    """Does this sentence's end-date word exclude the day it names?"""
-    t = text.lower()
-    if re.search(_INCLUSIVE_END, t):
-        return False
-    return bool(re.search(_EXCLUSIVE_END, t))
-
-
-def named_weekdays(text: str) -> set:
-    return {n for w, n in _WEEKDAY_WORDS.items() if re.search(rf"\b{w}s?\b", text)}
-
-
 def unsupported_cadence(text: str) -> str | None:
     for pat, label in _UNSUPPORTED_CADENCE:
         if re.search(pat, text):
             return label
     return None
-
-
-def at_times(text: str) -> set:
-    """Times introduced by "at" — i.e. when something STARTS."""
-    out: set = set()
-    t = text.lower().replace(".", ":")
-    for m in re.finditer(r"\bat\s+(?:around\s+|about\s+|roughly\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a:m|p:m)?\b", t):
-        h, mm, ap = int(m.group(1)), m.group(2) or "00", (m.group(3) or "").replace(":", "")
-        if h > 24:
-            continue
-        if ap == "pm" and h < 12:
-            h += 12
-        if ap == "am" and h == 12:
-            h = 0
-        out.add(f"{h % 24:02d}:{mm}")
-        if not ap and h <= 12:                      # bare hour: both readings
-            out.add(f"{(h + 12) % 24:02d}:{mm}")
-    return out
 
 
 def spoken_times(text: str) -> set:

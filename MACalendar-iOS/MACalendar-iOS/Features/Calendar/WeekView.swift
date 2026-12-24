@@ -388,9 +388,14 @@ private struct WeekDayColumn: View {
                         // Event blocks — binder stacking for overlaps (see EventStacking)
                         let colW = geo.size.width - 3
                         let titleLine: CGFloat = settings.fontWeek * 1.3 + 4
-                        let band: (StackedEvent) -> CGFloat = { (_: StackedEvent) -> CGFloat in titleLine }
+                        // the first all-day event is a block; the rest are chips under its name
+                        let split = FeedChips.ownAllDay(events)
+                        let font = CGFloat(settings.fontWeek)
+                        let chipsEnd = FeedChips.gridChipEnd(count: split.chips.count, font: font)
+                        let holdsChips: (CalendarEvent) -> Bool = { !split.chips.isEmpty && FeedChips.isAllDay($0) }
+                        let band: (StackedEvent) -> CGFloat = { (s: StackedEvent) -> CGFloat in holdsChips(s.event) ? chipsEnd : titleLine }
                         let items = EventStacking.clearTitles(
-                            EventStacking.layout(events, hourHeight: hourHeight, minHeight: 18),
+                            EventStacking.layout(split.blocks, hourHeight: hourHeight, minHeight: 18),
                             band: band, minHeight: 18)
                         let poppedCluster = items.first { $0.id == popped }?.cluster
                         ForEach(items) { it in
@@ -398,7 +403,8 @@ private struct WeekDayColumn: View {
                             let inset = isPopped ? 0 : EventStacking.inset(depth: it.depth, size: it.stackSize, step: 7, readStep: 60, width: colW)
                             let strip = isPopped ? 0 : EventStacking.titleStrip(it, in: items, band: band,
                                                                                 step: 7, readStep: 60, width: colW)
-                            WeekEventBlock(event: it.event, height: it.height, strip: strip)
+                            WeekEventBlock(event: it.event, height: it.height, strip: strip,
+                                           textHeight: holdsChips(it.event) && !isPopped ? FeedChips.gridChipTop(font: font) : nil)
                                 .frame(width: max(colW - inset, 24), height: it.height)
                                 .modifier(OwnerEdge(event: it.event, width: 3, radius: 3))
                                 .modifier(StackedCardModifier(stacked: it.stackSize > 1, popped: isPopped,
@@ -408,6 +414,11 @@ private struct WeekDayColumn: View {
                                 .onTapGesture {
                                     if it.stackSize > 1 && !isPopped { popped = it.id } else { onOpen(it.event) }
                                 }
+                        }
+                        if !split.chips.isEmpty {
+                            GridAllDayChips(chips: split.chips, font: font, width: max(colW - 7, 24), onOpen: onOpen)
+                                .offset(x: 8, y: FeedChips.gridChipTop(font: font))
+                                .zIndex(500)          // over the blocks, under one popped out
                         }
 
                         // Shabbat / yom tov lines: above the events, below
@@ -473,6 +484,8 @@ private struct WeekEventBlock: View {
     var event: CalendarEvent
     var height: CGFloat
     var strip: CGFloat = 0
+    /// Where its title must stop, when all-day chips sit under it; nil = the whole block.
+    var textHeight: CGFloat? = nil
 
     var body: some View {
         let fillColor = Color(hex: event.color) ?? settings.accentColor
@@ -489,7 +502,7 @@ private struct WeekEventBlock: View {
                     IconTitle(title: event.ownerPrefix + event.donePrefix + event.title, icons: event.icons, size: size)
                         .font(.system(size: size, weight: .semibold))
                         .foregroundColor(Color.onColor(hex: event.color.isEmpty ? settings.accentColorHex : event.color))
-                        .lineLimit(max(1, Int((height - 4) / (size * 1.2))))
+                        .lineLimit(max(1, Int(((textHeight ?? height) - 4) / (size * 1.2))))
                         .padding(.horizontal, 3).padding(.vertical, 2)
                         .frame(maxWidth: strip > 0 ? strip : nil, alignment: .leading)
                 }

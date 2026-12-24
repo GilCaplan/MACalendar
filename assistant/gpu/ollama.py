@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-from assistant.gpu.cards import STRONG
+from assistant.gpu.cards import STRONG, number
 from assistant.gpu.server import ModelServer
 
 #: "every layer on the GPU"
@@ -53,7 +53,7 @@ class Ollama(ModelServer):
         if card.get("base"):
             return {}
         if card.get("backend", "cuda") in STRONG and card:
-            return {"num_gpu": ALL_LAYERS, "main_gpu": int(card["index"])}
+            return {"num_gpu": ALL_LAYERS, "main_gpu": number(card)}
         return {"num_gpu": ALL_LAYERS}
 
     def up(self, url: str) -> bool:

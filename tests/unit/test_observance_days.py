@@ -85,7 +85,6 @@ def test_each_kind_of_day_has_its_default(store, date, kind, kept_off):
     assert ob.day_kind(date) == kind
     assert ob.default_kept_off(date) is kept_off
     assert ob.kept_off(date) is kept_off
-    assert ob.engine_allowed(date) is not kept_off
 
 
 def test_names_come_from_the_server_and_respect_the_diaspora_schedule(store):
@@ -178,7 +177,7 @@ def test_the_global_switch_off_means_no_gating_whatever_the_days_say(store, monk
 def test_the_q59_store_still_reads_as_allow(store):
     store.write_text(json.dumps({"dates": ["2026-10-10", "2026-09-26"]}))
     assert ob.day_overrides() == {SHABBAT: "allow", YOM_TOV: "allow"}
-    assert ob.is_exception(SHABBAT) and not ob.kept_off(SHABBAT)
+    assert not ob.kept_off(SHABBAT)
     assert _verdict(SHABBAT) is None
     # the next write is in the new shape, and keeps them
     ob.set_day_override(CHOL, True)

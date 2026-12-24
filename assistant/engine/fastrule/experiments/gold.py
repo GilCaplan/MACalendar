@@ -134,8 +134,10 @@ _MORNING = re.compile(r"\bmorning\b", re.I)
 
 def time_is_unambiguous(phrase: str) -> bool:
     """Does the speaker's own phrase FIX the half of the day? ('7pm', '07:00',
-    '19:00', 'noon'). Moved here from `scripts/persona_board.py`, which had
-    already learned the split; both boards now read this one."""
+    '19:00', 'noon'). The scorer's `_phrase_to_hhmm` resolves a spelled-out
+    hour ('quarter past four') to AM while the engine prefers the afternoon, so
+    a mismatch there is a CONVENTION disagreement, not a parse error; the
+    boards report the two separately."""
     s = (phrase or "").strip().lower()
     if _AMPM.search(s):
         return True

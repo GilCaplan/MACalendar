@@ -77,11 +77,6 @@ def _session(name: str):
         return _sessions[name][1]
 
 
-def reset() -> None:
-    with _lock:
-        _sessions.clear()
-
-
 # ---------------------------------------------------------------- detection
 
 def letterbox(rgb: np.ndarray) -> tuple[np.ndarray, float]:

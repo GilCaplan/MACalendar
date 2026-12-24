@@ -132,6 +132,47 @@ class AsksWhenShown:
             self.first()
 
 
+def plain_label(text: str = "") -> QLabel:
+    lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)
+    lab.setWordWrap(True)
+    return lab
+
+
+class DevicePanel(AsksWhenShown, QWidget):
+    """A page that shows one endpoint's state, changes its settings (PATCH) and
+    has one "do it now" button. A panel gives PATH, NOW, a `state` label and
+    `_show(state)`, which sets `_loading` while it fills its controls in."""
+    PATH = NOW = ""
+
+    def __init__(self, parent=None, port: int = 8080, api: Api | None = None):
+        super().__init__(parent)
+        self._ask = Asker(api or http_api(port), self)
+        self._loading = False
+
+    def first(self) -> None:
+        self.refresh()
+
+    def refresh(self) -> None:
+        self._ask.ask("GET", self.PATH, then=self._show, key="state")
+
+    def _set(self, **change) -> None:
+        if self._loading:
+            return
+        self._ask.ask("PATCH", self.PATH, change, then=self._changed)
+
+    def _changed(self, got: dict) -> None:
+        if got.get("error"):                    # refused or unreachable: say why, keep the state shown
+            self.state.setText(str(got["error"]))
+            return
+        self._show(got)
+        if got.get("message"):
+            self.state.setText(str(got["message"]))
+
+    def _now(self) -> None:
+        self._ask.ask("POST", self.NOW, {}, then=self._changed, key="now")
+
+
 def _dot(host: dict) -> str:
     if not host.get("up"):
         return "○"

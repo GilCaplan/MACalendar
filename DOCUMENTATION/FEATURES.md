@@ -41,6 +41,9 @@ phone's screen.
 after Yom Kippur", "the first night of Chanukah", "shiur on Rosh Chodesh
 Kislev", "brunch on Easter", "lunch on Eid al-Fitr", "dinner on Dana's
 birthday", "gym every monday until Pesach" — booked on that day (DEVQA Q74).
+A series' end is heard however it is said: until / up until / up to / till / before
+end the day before the day named; through / including / ending on keep it
+(`intent/series_end.py`, one reading for both tracks).
 A holiday that lasts ("on Pesach", "over Sukkot") is a range and is offered
 for confirmation. Each family — Jewish, Christian, Islamic, my occasions — is
 a switch in Settings ▸ Occasions; off, its names are just words. Beside the
@@ -896,7 +899,8 @@ events; undo/redo. A fourth Agenda mode (Mac only) lists the next 30 days'
 events chronologically, grouped by day, with day headers skipping empty days;
 under each day its holidays and the to-dos due (smaller, a click opens one in
 Tasks), a mark on what repeats, and a Hebrew title's whole row from the right
-(2026-12-24). The event dialog has an **All day** box (Mac).
+(2026-12-24). The event dialog has an **All day** box (Mac). A day's second all-day event and any
+after it are chips under the first one's name (2026-12-24).
 **Where:** Mac `assistant/calendar_ui/` (`window.py`, `month_view` / week / day
 / `agenda_view.py` views, `styles.py`); iOS `Features/Calendar/MonthGridView.swift`,
 `WeekView.swift`, `DayView.swift`, `EventDetailView.swift`; data
@@ -941,7 +945,7 @@ On the Mac:
 On iOS:
 - `LinkedTodoSection` in the event sheet, where you can also tick the to-do off;
 - the same Tasks card (`tasks.json`), drawn by the playground renderer;
-- `TodoPickerSheet` and `EventPickerSheet` (`Features/Calendar/LinkedTodo.swift`).
+- `TodoPickerSheet` (`Features/Calendar/LinkedTodo.swift`).
 
 The voice rule is `intent/encounter.py` `is_role_call`, filed by
 `CreateEventAction`. For Q61 the rule is the tagger's `repeating_task` path
@@ -1074,7 +1078,7 @@ already made (one-time; kept at the tag `engine-lab-2026-12`, see `retired/READM
 covers, the app asks once ("Add 'X' as a tag?") in a popup while the user is
 actively there; a reviewable history allows reversing or hiding past verdicts.
 **Where:** `assistant/actions/todo/tag_discovery.py`; API `/tags/suggestion`,
-`/tags/suggestion/answer`, `/tags/suggestions/history`,
+`/tags/suggestion/answer`,
 `/tags/suggestions/revise`; Mac popup in `calendar_ui/window.py`
 (`_fetch_tag_suggestion`); iOS alert in `Views/ContentView.swift:498`, and the
 history as the Tasks tab's `tag_suggestions` cards (answered again or hidden;
@@ -1812,6 +1816,9 @@ Conversations are renamed, copied and deleted from one menu, which the chat's ti
 rounded box, every step a small square box. All three can be changed in Ask's
 settings (`looks.py`). A row carries what the event says beside its title: how
 long, where, who, its category, how it repeats, its notes.
+**Shorthand**: a word in your vocabulary with a meaning (Settings ▸ Vocabulary) is found by
+either spelling, the short one or the full one, and the model is told what it stands for
+(`VocabStore.shorthand_in`). Titles and questions are never rewritten.
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.
@@ -2148,6 +2155,10 @@ folder and the databases; and docs, tests and examples use neutral facts.
 or a .zip with pictures); and the **inbox** — an agent writes a set file into
 `flashcards_inbox/` beside the store and it is imported the next time the tab
 loads (`.append.` in the name adds to the set instead of replacing it).
+On the computer the inbox's path and its how-to sit in Import ▾ ▸ Advanced ▸
+Agent inbox, not on the library (2026-12-24 critique #17); a study card is
+centred, capped in width and as tall as its text, and copying the question or
+answer is under the card's ⋯.
 Re-importing keeps progress on every card whose content did not change (tags,
 page and explanation are not part of a card's identity). The phone caches every
 set and its pictures and builds rounds locally, so it studies offline; reviews
@@ -3739,7 +3750,9 @@ the rest under "+N more", the time in the tooltip — and on the phone one chip 
 line (Gil, 2026-12-16) — the whole week in a full-width list under the day
 headers, a day's own above its hours, each with its time — three lines showing and
 the rest behind "+N more" / "Show less". They no longer stretch the visible hours to 24.
-Your own events, all-day or not, keep their block. (Gil, 2026-12-13/15.)
+Your own events keep their block; when a day has several all-day ones, the first
+made is the block and each further one is a chip on the grid under its name, opened
+with one click (Q103), on the phone too. (Gil, 2026-12-13/15/24.)
 **One of them can be shown as a normal event** (Gil, 2026-12-24): "Show as a normal
 event" on the edit page of a linked calendar's event, off by default, puts that one on
 the hours, drawn and reminded like your own (an all-day one stays a chip). It is your
@@ -3884,11 +3897,7 @@ someone shares with you appears in its own "Shared" section, apart from your
 events and to-dos, one switch per surface (Settings › Notifications on the
 Mac and phone) — the lock screen card and widgets on by default (a "Shared"
 page on the card, a "SHARED" row and "N shared" on the widgets), the day
-panel's digest and per-event reminders ("title · Owner") off. **Show shared events with mine**
-(`notifications.shared_with_mine`, off by default, 2026-12-24) puts them among your own events
-instead, as normal events still saying whose, on every one of those surfaces and with no Shared
-section, whatever the per-surface switches say. A calendar linked
-by its address counts as shared too (`notify.linked`, 2026-12-21), under its own
+panel's digest and per-event reminders ("title · Owner") off. A calendar linked by its address counts as shared too (`notify.linked`, 2026-12-21), under its own
 name; a signed-in Google or Outlook account is yours. The admin's
 view toggles never add to his notifications. A shared event keeps its own
 category colour, with the owner's colour as its left edge; overlapping events

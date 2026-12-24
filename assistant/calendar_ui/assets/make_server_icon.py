@@ -27,10 +27,10 @@ from this icon at a glance.
 from __future__ import annotations
 
 import os
-import subprocess
-import tempfile
 
 from PIL import Image, ImageDraw
+
+from assistant.common.app_icon import build_icns, gradient, hex_rgb, squircle_mask
 
 SIZE = 1024
 TOP = "#1f8f5f"          # a deep green
@@ -41,31 +41,6 @@ ARC = "#7ef0b0"          # the signal, the one bright element
 HERE = os.path.dirname(os.path.abspath(__file__))
 PNG = os.path.join(HERE, "server_icon.png")
 ICNS = os.path.join(HERE, "server_icon.icns")
-
-
-def _hex(value: str) -> tuple:
-    value = value.lstrip("#")
-    return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
-
-
-def _gradient() -> Image.Image:
-    top, bottom = _hex(TOP), _hex(BOTTOM)
-    img = Image.new("RGB", (SIZE, SIZE))
-    d = ImageDraw.Draw(img)
-    for y in range(SIZE):
-        t = y / (SIZE - 1)
-        d.line([(0, y), (SIZE, y)],
-               fill=tuple(round(top[i] + (bottom[i] - top[i]) * t) for i in range(3)))
-    return img
-
-
-def _squircle_mask() -> Image.Image:
-    """macOS rounds app icons itself, but only for the ones it draws — a
-    generated icns keeps whatever corners it was given."""
-    mask = Image.new("L", (SIZE, SIZE), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        [(0, 0), (SIZE - 1, SIZE - 1)], radius=int(SIZE * 0.225), fill=255)
-    return mask
 
 
 def _draw(d: ImageDraw.ImageDraw) -> None:
@@ -99,8 +74,8 @@ def _draw(d: ImageDraw.ImageDraw) -> None:
 
 
 def build_png(out_path: str = PNG) -> str:
-    img = _gradient().convert("RGBA")
-    img.putalpha(_squircle_mask())
+    img = gradient(SIZE, hex_rgb(TOP), hex_rgb(BOTTOM)).convert("RGBA")
+    img.putalpha(squircle_mask(SIZE, 0.225))
     layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     _draw(ImageDraw.Draw(layer))
     img = Image.alpha_composite(img, layer)
@@ -108,22 +83,6 @@ def build_png(out_path: str = PNG) -> str:
     return out_path
 
 
-def build_icns(png_path: str = PNG, out_path: str = ICNS) -> str:
-    src = Image.open(png_path)
-    with tempfile.TemporaryDirectory() as tmp:
-        iconset = os.path.join(tmp, "server.iconset")
-        os.makedirs(iconset)
-        for px, name in ((16, "icon_16x16.png"), (32, "icon_16x16@2x.png"),
-                         (32, "icon_32x32.png"), (64, "icon_32x32@2x.png"),
-                         (128, "icon_128x128.png"), (256, "icon_128x128@2x.png"),
-                         (256, "icon_256x256.png"), (512, "icon_256x256@2x.png"),
-                         (512, "icon_512x512.png"), (1024, "icon_512x512@2x.png")):
-            src.resize((px, px), Image.LANCZOS).save(os.path.join(iconset, name))
-        subprocess.run(["iconutil", "-c", "icns", iconset, "-o", out_path],
-                       check=True)
-    return out_path
-
-
 if __name__ == "__main__":
     print("wrote", build_png())
-    print("wrote", build_icns())
+    print("wrote", build_icns(PNG, ICNS))

@@ -117,9 +117,9 @@ def test_settings_opens_at_once_while_the_server_is_slow(qapp, monkeypatch):
     from assistant.calendar_ui import gpu_panel, settings_dialog
     from assistant.calendar_ui.window import CalendarWindow
     from assistant.config import load_config
-    from assistant.host import auto_update_panel, autoreload_panel, servers_panel
+    from assistant.host import servers_panel
     asked: list = []
-    for mod in (servers_panel, autoreload_panel, auto_update_panel, gpu_panel):
+    for mod in (servers_panel, gpu_panel):
         monkeypatch.setattr(mod, "http_api", lambda port=8080: _slow(asked, wait=2.0))
     w = CalendarWindow(config=load_config().model_copy(deep=True))
 

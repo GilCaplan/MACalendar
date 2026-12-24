@@ -105,6 +105,11 @@ _FRAME_REPAIRS = [
     # 13,000 commands before adding: fires on none of them.
     (re.compile(r"^\s*the\s+event\s+(now|right\s+now|today|tonight|tomorrow)\s+for\b", re.I),
      r"add an event \1 for"),
+    # Two ways of saying "through". The "and" was read as a second ask, and
+    # "yoga every sunday up to and including february 1" booked a series called
+    # "including" that STARTED on february 1 (2026-12-24).
+    (re.compile(r"\b(?:up\s+to|until|till?)\s*,?\s+and\s+including\b", re.I), "through"),
+    (re.compile(r"\b(?:up\s+to|until|till?)\b([^,.;?]{2,30}?),?(?<!\ball)\s+inclusive(?:ly)?\b", re.I), r"through\1"),
 ]
 
 

@@ -274,8 +274,8 @@ def test_vocab_endpoints(client):
     r = client.post("/vocab/alias", json={"wrong": "Shawl", "right": "Shaul"})
     assert r.get_json()["aliases"] == ["Shawl"]
     # explicit aliases always win, even for English words; fuzzy fixes Kyira→Kyra
-    r = client.post("/vocab/preview", json={"text": "walk Kyira and Shawl"})
-    assert r.get_json()["corrected"] == "walk Kyra and Shaul"
+    from assistant.stt.vocab import get_vocab
+    assert get_vocab().correct("walk Kyira and Shawl", learn=False)[0] == "walk Kyra and Shaul"
     words = {w["word"] for w in client.get("/vocab").get_json()["words"]}
     assert words == {"Kyra", "Shaul"}
     assert client.patch("/vocab/settings", json={"auto_correct": False}).get_json()["auto_correct"] is False
@@ -291,7 +291,7 @@ def test_memory_and_pending_endpoints(client, tmp_path):
     assert r.get_json()["feedback"] == "approved"
     assert client.post(f"/memory/{ex}/feedback", json={"feedback": "bad"}).status_code == 400
     assert client.get("/memory").get_json()["stats"]["total"] == 1
-    assert client.get("/memory/similar?q=gym%20at%207").get_json()[0]["id"] == ex
+    assert get_memory().retrieve("gym at 7", k=4)[0]["id"] == ex
     pid = get_memory().add_pending("call mom", "offline")
     assert client.get("/pending").get_json()["pending"][0]["id"] == pid
     assert client.delete(f"/pending/{pid}").get_json()["ok"] is True

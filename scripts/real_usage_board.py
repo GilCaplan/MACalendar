@@ -58,6 +58,7 @@ import sqlite3
 import time
 
 from assistant.common.scratch_env import scratch_env
+from assistant.intent.correction import norm as _norm
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REAL_STORES = pathlib.Path.home() / ".assistant_tools"
@@ -405,19 +406,6 @@ def _normalise_actions(actions) -> list:
 # ---------------------------------------------------------------------------
 # Scoring
 # ---------------------------------------------------------------------------
-
-def _norm(field: str, value) -> str:
-    if value is None:
-        return ""
-    s = str(value).strip()
-    if field == "title":
-        s = " ".join(s.lower().split())
-    if field in ("start_time", "end_time") and len(s) > 5:
-        s = s[:5]                                  # HH:MM:SS -> HH:MM
-    if field == "recurrence":
-        s = s.lower()
-    return s
-
 
 def _pair(produced: list, gold: list) -> list:
     """Line the two lists up POSITIONALLY, shortest wins, and report the count

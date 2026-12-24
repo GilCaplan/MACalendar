@@ -73,11 +73,6 @@ final class LiveActivityManager {
         UserDefaults.standard.object(forKey: sharedKey) == nil
             ? true : UserDefaults.standard.bool(forKey: sharedKey)
     }
-    /// Shared and linked events shown WITH the person's own, as normal events,
-    /// instead of in their own group (`notifications.shared_with_mine`; mirrored
-    /// here for the card offline). OFF by default (Gil, 2026-12-24).
-    static let withMineKey = "sharedWithMine"
-    static var sharedWithMine: Bool { UserDefaults.standard.bool(forKey: withMineKey) }
     private static let suppressedKey = "agendaCardSuppressedUntil"
 
     /// The Settings toggle, read straight from UserDefaults so the manager

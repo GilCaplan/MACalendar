@@ -37,6 +37,7 @@ the engine of December 2026; bring the file back to `main` to measure today's.
 | `retired/llmjudge-grounding-call/` | the judge's own model call, which changed no outcome |
 | `retired/jude-bridge-v1/` | the first Jude integration |
 | `retired/rumps-menu-bar/` | the first menu bar app |
+| `assistant/confirmation/` | the dialog that asked before a command ran; not called since the API parses and runs every command (removed 2026-12-24) |
 
 ### One-off experiments
 
@@ -61,13 +62,15 @@ the engine of December 2026; bring the file back to `main` to measure today's.
 | `scripts/seed_memory_from_history.py` | one-time command memory seeding |
 | `scripts/vocab_threshold_sweep.py` | vocabulary match thresholds |
 
-### Old plans (2026-12-22)
+### Old plans (2026-12-22, 2026-12-24)
 
 | File at the tag | What it was | Where what still holds went |
 |---|---|---|
 | `DOCUMENTATION/ENGINE_AUDIT.md` | the engine audit of 2026-09-07 | open findings and what to protect: `assistant/engine/ARCHITECTURE.md` |
 | `DOCUMENTATION/experiments/FASTRULE_RESEARCH.md` | the parsing and segmentation research sweep, with sources | its ideas became the R-entries in `dataset/HYPOTHESES.md` |
 | `DOCUMENTATION/NOTIFICATIONS_PLAN.md` | the notifications plan (phases 1 to 5) | what shipped: `DOCUMENTATION/FEATURES.md`; its rulings: DEVQA Q4 to Q6; snooze is still open: DEVQA Q17 |
+| `DOCUMENTATION/ENGINE_RESTRUCTURE.md` | the checklist that gave each engine stage its folder (done 2026-09-08) | the layout as it is: `assistant/engine/ARCHITECTURE.md` |
+| `DOCUMENTATION/FASTRULE2_DESIGN.md` | the FastRule v2 proposal (superseded 2026-09-09, DEVQA Q11) | `assistant/engine/fastrule/PLAN.md` |
 
 Findings that were written up are still on `main`, in that stage's
 `experiments/RESULTS.md` or `ARCHITECTURE.md`, or in `dataset/RESULTS.md`.

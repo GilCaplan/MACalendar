@@ -114,7 +114,7 @@ the same file and tables (the package docstring has the map):
 | To-do ↔ event links (Q50, Q61) | `linked_todo(s)`, `link_todo`, `unlink_todo`, `create_linked_todo`, `create_linked_event`, `roll_series_todo` (the rolling to-do of a series) (`links.py` `LinksMixin`) |
 | **Todos** | `create_todo`, `get_todos`, `update_todo` (allowed-fields set), `toggle_todo_complete` |
 | | `delete_completed_todos`, `reorder_todos`, `sync_calendar_to_todos` |
-| **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `reorder_subtasks`, `subtask_counts` (done / all per task, for the Tasks tab's cards) |
+| **Subtasks** | `get_subtasks`, `create_subtask`, `update_subtask`, `delete_subtask`, `subtask_counts` (done / all per task, for the Tasks tab's cards) |
 | | `delete_subtasks_for_todo` — **call before `delete_todo`** |
 | Task files (on the hub) | `features/tasks/attachments.py`: `add`, `remove`, `listed` (the `attachments` column's own entries), `safe_name`; the device half `cached_path`, `keep_copy`, `prune`; clients `TabClient.attach / copy_of / keep_copies` (Mac), `PlayFiles` (phone) |
 | Categories as rows (Q99 step 1) | `category_doc`, `save_category_doc` (`categories.py`, pydantic `CategoryRow`) |
@@ -488,10 +488,10 @@ Swift files go into the Xcode project with `scripts/xcode_add.py`, never by hand
 
 | Model | Key fields |
 |-------|------------|
-| `AppConfig` | `llm_engine`, `confirmation_level` (inert — see CLAUDE.md), `verify_fast_path`, `engine`, `nlu` |
+| `AppConfig` | `llm_engine`, `confirmation_level` (inert — see CLAUDE.md), `engine`, `nlu` |
 | `UIConfig` | `font_month/week/day/tasks/coursework`, `compact_ui`, `accent_color`, `show_week_numbers`, `show_thinking`, `thinking_corner` |
 | `TodoConfig` | `show_completed`, `sync.mode` |
-| `AudioConfig` | `sample_rate`, `silence_threshold`, `silence_duration_sec`, `max_recording_sec`, `stop_phrases`, `event_separator` |
+| `AudioConfig` | `silence_threshold`, `silence_duration_sec`, `max_recording_sec`, `stop_phrases`, `event_separator` |
 | `TTSConfig` | `voice`, `rate`, `mute` |
 | Loader | `load_config()` — reads `config.yaml` |
 

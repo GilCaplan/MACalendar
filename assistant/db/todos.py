@@ -542,15 +542,6 @@ class TodosMixin:
         with self._conn() as conn:
             conn.execute("DELETE FROM subtasks WHERE todo_id = ?", (todo_id,))
 
-    def reorder_subtasks(self, todo_id: int, ids: list[int]) -> None:
-        """Update position of subtasks to match the given id order."""
-        with self._conn() as conn:
-            for pos, subtask_id in enumerate(ids):
-                conn.execute(
-                    "UPDATE subtasks SET position = ? WHERE id = ? AND todo_id = ?",
-                    (pos, subtask_id, todo_id),
-                )
-
     # ------------------------------------------------------------------
     # Todos: Calendar Sync
     # ------------------------------------------------------------------

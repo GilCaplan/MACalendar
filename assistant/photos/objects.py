@@ -96,11 +96,6 @@ def _session():
         return _sessions["s"][1]
 
 
-def reset() -> None:
-    with _lock:
-        _sessions.clear()
-
-
 # ---------------------------------------------------------------- embedding
 
 #: the windows over the 16x16 patch grid a photo keeps a vector for:

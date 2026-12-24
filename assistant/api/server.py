@@ -1382,16 +1382,6 @@ def create_app() -> Flask:
                 added += 1
         return jsonify({"added": added, "total": len(store.entries)})
 
-    @app.post("/vocab/preview")
-    def vocab_preview():
-        """Dry-run: what would the corrector do to this text? (no learning)"""
-        from assistant.stt.vocab import get_vocab
-        body = request.get_json(silent=True) or {}
-        text = str(body.get("text", ""))
-        fixed, fixes = get_vocab().correct(text, learn=False)
-        return jsonify({"original": text, "corrected": fixed,
-                        "corrections": [c.to_dict() for c in fixes]})
-
     # ------------------------------------------------------------------
     # Pending commands (failed because the LLM was offline/slow)
     # ------------------------------------------------------------------
@@ -1442,12 +1432,6 @@ def create_app() -> Flask:
         """Dismiss the whole review backlog (e.g. stale seeded history)."""
         from assistant.intent.memory import get_memory
         return jsonify({"skipped": get_memory().skip_unreviewed()})
-
-    @app.get("/memory/similar")
-    def memory_similar():
-        from assistant.intent.memory import get_memory
-        q = request.args.get("q", "")
-        return jsonify(get_memory().retrieve(q, k=int(request.args.get("k", 4))))
 
     @app.post("/memory/<int:example_id>/feedback")
     def memory_feedback(example_id: int):

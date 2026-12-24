@@ -20,9 +20,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import tempfile
 
 from PIL import Image, ImageDraw
+
+from assistant.common.app_icon import build_icns, gradient, squircle_mask
 
 SIZE = 1024
 SS = 4                      # supersample factor
@@ -37,22 +38,6 @@ PAGE = (247, 244, 236)      # warm parchment, not pure white
 PAGE_SHADE = (222, 216, 200)
 RULE = (150, 146, 170)
 GOLD = (245, 165, 36)       # the project accent
-
-
-def _gradient() -> Image.Image:
-    grad = Image.new("RGB", (1, S))
-    for y in range(S):
-        t = y / (S - 1)
-        grad.putpixel((0, y), tuple(
-            round(TOP[i] + (BOTTOM[i] - TOP[i]) * t) for i in range(3)))
-    return grad.resize((S, S))
-
-
-def _squircle_mask() -> Image.Image:
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        (0, 0, S - 1, S - 1), radius=int(0.2246 * S), fill=255)
-    return mask
 
 
 def _draw_book(d: ImageDraw.ImageDraw) -> None:
@@ -107,28 +92,12 @@ def _draw_book(d: ImageDraw.ImageDraw) -> None:
 
 
 def build_png(out_path: str) -> str:
-    icon = _gradient()
+    icon = gradient(S, TOP, BOTTOM)
     _draw_book(ImageDraw.Draw(icon))
     icon = icon.convert("RGBA")
-    icon.putalpha(_squircle_mask())
+    icon.putalpha(squircle_mask(S))
     icon = icon.resize((SIZE, SIZE), Image.LANCZOS)
     icon.save(out_path)
-    return out_path
-
-
-def build_icns(png_path: str, out_path: str) -> str:
-    """PNG -> .icns via iconutil, which wants a populated .iconset directory."""
-    src = Image.open(png_path)
-    with tempfile.TemporaryDirectory() as tmp:
-        iconset = os.path.join(tmp, "jude.iconset")
-        os.makedirs(iconset)
-        for base in (16, 32, 128, 256, 512):
-            for scale in (1, 2):
-                px = base * scale
-                name = f"icon_{base}x{base}{'@2x' if scale == 2 else ''}.png"
-                src.resize((px, px), Image.LANCZOS).save(os.path.join(iconset, name))
-        subprocess.run(["iconutil", "-c", "icns", iconset, "-o", out_path],
-                       check=True)
     return out_path
 
 

@@ -1324,15 +1324,13 @@ def open_settings(self) -> None:
     # Calendars shared WITH you (Gil, 2026-12-20, amending Q67): shown, but in
     # their own section, and each surface is its own switch — the lock screen
     # on by default, the day panel and per-event reminders off.
-    notif.addWidget(hint("Calendars shared with you, and ones linked by address — kept in their own "
-                         "section, apart from your events and to-dos, unless the last switch puts them with yours."))
+    notif.addWidget(hint("Calendars shared with you, and ones linked by address — always kept in their own "
+                         "section, apart from your events and to-dos."))
     notif_shared_cbs = {}
     for _key, _label, _default in (
             ("shared_lock_screen", "Shared on the lock screen and widgets", True),
             ("shared_day_panel", "Shared in the day panel", False),
-            ("shared_reminders", "Reminders for shared events", False),
-            # Gil, 2026-12-24: "it shows as a normal event in my calendar, and not only separately"
-            ("shared_with_mine", "Show shared events with mine, as normal events, everywhere", False)):
+            ("shared_reminders", "Reminders for shared events", False)):
         _cb = QCheckBox(_label)
         _cb.setObjectName(f"notif_{_key}_cb")
         _cb.setChecked(bool(getattr(notif_cfg, _key, _default)))

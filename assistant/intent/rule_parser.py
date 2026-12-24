@@ -1195,17 +1195,9 @@ def _duration_ahead_to_date(n: int, unit: str, today: datetime.date) -> str | No
     return datetime.date(year, month, 1).isoformat()
 
 
-#: The keyword that opens a SERIES BOUND — "every monday until the end of the
-#: month". Both spellings of thru are listed although `_preprocess` normalises
-#: one to the other: `_extract_temporal` is also called directly, on raw text.
-_SERIES_BOUND_KW = re.compile(
-    r"\b(up\s+until|up\s+to|until|till|til|through|thru|including)\b", re.IGNORECASE)
-
-#: Which side of the named day the series stops. Gil's standing ruling:
-#: *"until" excludes the day it names; "through" and "including" keep it* — with
-#: the documented exception that "until the END OF <period>" is INCLUSIVE, because
-#: that phrase names the final day rather than a boundary past it.
-_BOUND_INCLUSIVE_KW = re.compile(r"\b(through|thru|including)\b", re.IGNORECASE)
+#: "until the END OF <period>" is INCLUSIVE, the documented exception: it names
+#: the final day rather than a boundary past it. Which words open a bound, and
+#: which keep their day, is `series_end`.
 _BOUND_END_OF = re.compile(r"\bend\s+of\b", re.IGNORECASE)
 
 #: What may stand between the bound keyword and the date it names: nothing, or
@@ -1221,9 +1213,11 @@ _BOUND_GAP = re.compile(r"^[\s,]*(?:(?:the|on|at|to|about|around|of|by)\s+)*$",
 #: A clock time sitting at the END of the bound's own match. The recogniser
 #: returns "next tuesday at 5 pm" as ONE datetime, but in "daily through next
 #: tuesday at 5 pm" the 5 pm is the EVENT's time — masking the whole match lost
-#: it and the row committed with no time at all.
+#: it and the row committed with no time at all. A bare number is a clock only
+#: after "at": the 1 of "february 1" is its DAY, and unmasked it was left in
+#: the title ("yoga 1").
 _BOUND_TRAILING_TIME = re.compile(
-    r"\s*(?:\bat\s+)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?"
+    r"\s*(?:\bat\s+)?(?:(?<=\bat )\d{1,2}|\d{1,2}(?::\d{2}|(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.))"
     r"|noon|midday|midnight|quarter\s+(?:to|past)\s+\w+|half\s+past\s+\w+)\s*$",
     re.IGNORECASE)
 
@@ -1322,17 +1316,17 @@ def _series_bound(span_text: str, today: datetime.date) -> tuple[str, int, int] 
     date — which is the guard that stops "a tour through the museum" being read
     as a boundary.
     """
-    m = _SERIES_BOUND_KW.search(span_text)
-    if not m:
+    from assistant.intent import series_end
+    end = series_end.find(span_text, today)
+    if not end:
         return None
-    phrase = span_text[m.start():]
-    inclusive = (bool(_BOUND_INCLUSIVE_KW.search(m.group(1)))
-                 or bool(_BOUND_END_OF.search(phrase)))
-    got = _bound_date(span_text[m.end():], today, inclusive)
+    phrase = span_text[end.after:]
+    # "until the END OF <period>" names the final day, not a boundary past it.
+    got = _bound_date(phrase, today, end.keeps_day or bool(_BOUND_END_OF.search(phrase)))
     if not got:
         return None
     iso, consumed = got
-    return iso, m.start(), m.end() + consumed
+    return iso, end.start, end.after + consumed
 
 
 #: A COARSE DAYPART, as the recogniser spells it: `TMO` / `TAF` / `TEV` / `TNI`.
@@ -2065,7 +2059,6 @@ _NEW_LIST_RE = re.compile(
     r"(?:a\s+|an\s+|the\s+)?(?:new\s+|another\s+|fresh\s+)(?:to-?do\s+|task\s+)?list\b"
     r"(?P<body>.*)$", re.I)
 
-_REMINDER_TASK_FRAME = re.compile(r"^\s*(?:please\s+)?remind me\s+to\b", re.I)
 #: COMPACT CLOCKS — how the recogniser writes a spoken "nine ten" or "eight
 #: thirty": "910am", "230PM", and after a clock preposition a bare "830" /
 #: "1040". The same two patterns as `decompose_validate/resolve.py` so the two

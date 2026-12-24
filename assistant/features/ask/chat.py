@@ -994,7 +994,8 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
     world = not told and _words.about_the_world(asked, now.date()) and not _tools.named_in(db, asked, now.date())
     if world:
         near = "(This is not about their data: answer it from what you know, and end with SHOW nothing.)"
-    near = "\n\n".join(x for x in (told, near) if x)
+    short = "; ".join(f"{k} = {v}" for k, v in _tools.shorthand(f"{asked}\n{near}\n{data}").items())
+    near = "\n\n".join(x for x in (told, near, short and f"Shorthand they use: {short}.") if x)
     if s["tongue"] != "same" or not _tongue.is_english(asked):
         # in Hebrew these models put a workshop where the grandchildren were (2026-12-21): it
         # answers in English and the app translates around the names (`_into`)

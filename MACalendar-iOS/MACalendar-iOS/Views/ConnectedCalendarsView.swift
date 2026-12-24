@@ -25,7 +25,6 @@ struct CalendarProviderStatus: Decodable {
     let configured: Bool
     let setupNeeded: Bool
     let setup: [String: Bool]
-    let setupHint: String
     let connected: Bool
     let account: String
     let sourceId: Int?

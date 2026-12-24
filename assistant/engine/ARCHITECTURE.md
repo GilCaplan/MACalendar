@@ -314,5 +314,4 @@ What the audit said to protect, and where each lives now:
 | a stage's internals | `assistant/engine/<stage>/ARCHITECTURE.md` |
 | the frozen contracts | `DOCUMENTATION/ENGINE.md` |
 | the rewire plan (done; the record of it) | `DOCUMENTATION/ENGINE_REWIRE.md` |
-| how components got their folders | `DOCUMENTATION/ENGINE_RESTRUCTURE.md` |
 | the workflow rules | `CLAUDE.md` |

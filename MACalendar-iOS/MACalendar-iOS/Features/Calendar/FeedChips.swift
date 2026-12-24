@@ -12,7 +12,9 @@ import SwiftUI
 /// - **Behind**: a row someone shared (`shared`) or one from a read-only link
 ///   feed (`source == "ics"`).
 /// - Every such row is a chip in time order, all-day ones first, its time in
-///   the chip; the viewer's own events are left exactly where they were.
+///   the chip; the viewer's own events stay on the hours: a day's first all-day
+///   one is a full block, any further ones are chips on the grid under its name
+///   (`ownAllDay`; Gil, 2026-12-24).
 /// - Except one the person shows as a normal event (`onHours`, 2026-12-24),
 ///   which goes on the hours; an all-day one has none and stays a chip.
 enum FeedChips {
@@ -32,6 +34,22 @@ enum FeedChips {
             (isAllDay($0) ? 0 : 1, $0.startTime) < (isAllDay($1) ? 0 : 1, $1.startTime)
         }
         return (events.filter { !behind($0) }, chips)
+    }
+
+    /// (blocks, chips) of one day's events on the hours: the first all-day event,
+    /// the one made first, keeps its block; every further one is a chip.
+    static func ownAllDay(_ events: [CalendarEvent]) -> (blocks: [CalendarEvent], chips: [CalendarEvent]) {
+        let chips = Array(events.filter { isAllDay($0) && !behind($0) }.sorted { $0.id < $1.id }.dropFirst())
+        let ids = Set(chips.map(\.id))
+        return (events.filter { !ids.contains($0.id) }, chips)
+    }
+
+    /// Where those chips go, as points from midnight's line: under two lines of
+    /// the first event's name. `end` is the bottom of the last one.
+    static func gridChipTop(font: CGFloat) -> CGFloat { font * 2.6 + 8 }
+    static func gridChipHeight(font: CGFloat) -> CGFloat { font * 1.3 + 6 }
+    static func gridChipEnd(count: Int, font: CGFloat) -> CGFloat {
+        gridChipTop(font: font) + CGFloat(count) * (gridChipHeight(font: font) + 2)
     }
 
     /// "All day", or "10:00–11:00": a chip is not on the hours, so it says them.
@@ -99,5 +117,35 @@ struct FeedChip: View {
         .background(RoundedRectangle(cornerRadius: 3).fill(fill.opacity(0.85)))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(event.title), \(FeedChips.when(event))")
+    }
+}
+
+/// A day's further all-day events, small, on the grid itself (Day and Week).
+/// One tap opens one.
+struct GridAllDayChips: View {
+    @EnvironmentObject var settings: AppSettings
+    var chips: [CalendarEvent]
+    var font: CGFloat
+    var width: CGFloat
+    var onOpen: (CalendarEvent) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(chips) { e in
+                Button { onOpen(e) } label: {
+                    IconTitle(title: e.ownerPrefix + e.donePrefix + e.title, icons: e.icons, size: font)
+                        .font(.system(size: font, weight: .semibold))
+                        .foregroundColor(Color.onColor(hex: e.color.isEmpty ? settings.accentColorHex : e.color))
+                        .lineLimit(1)
+                        .padding(.horizontal, 4)
+                        .frame(width: width, height: FeedChips.gridChipHeight(font: font), alignment: .leading)
+                        .background(Color(hex: e.color) ?? settings.accentColor)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.55), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(e.title), all day")
+            }
+        }
     }
 }

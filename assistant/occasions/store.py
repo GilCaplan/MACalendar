@@ -28,6 +28,7 @@ import threading
 import time
 import uuid
 
+from assistant.sync import is_replica as _is_replica
 from assistant.users import paths as _paths
 
 PATH = pathlib.Path(os.environ.get("MACALENDAR_OCCASIONS")
@@ -46,14 +47,6 @@ def _path() -> pathlib.Path:
 def _store():
     from assistant.db import get_db
     return get_db()
-
-
-def _is_replica() -> bool:
-    try:
-        from assistant.config import load_config
-        return bool(load_config().sync.hub)
-    except Exception:            # noqa: BLE001 — no config is a hub of its own
-        return False
 
 
 def _take_in_file(db) -> None:

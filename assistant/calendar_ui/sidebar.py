@@ -163,10 +163,6 @@ class MiniCalendar(QWidget):
     def selectedDate(self) -> QDate:
         return self._cal.selectedDate()
 
-    def setSelectedDate(self, qdate: QDate) -> None:
-        self._cal.setSelectedDate(qdate)
-        self._update_label()
-
     def apply_theme(self, dark: bool) -> None:
         bg     = _styles.D_GRAY_BG     if dark else GRAY_BG
         text   = _styles.D_GRAY_DARK   if dark else _styles.GRAY_DARK
@@ -345,19 +341,8 @@ class Sidebar(QWidget):
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setFixedHeight(32)
         btn.setIconSize(QSize(18, 18))
-        last = getattr(self, "_last_row", None)
-        if last is not None and self._nav.indexOf(last) >= 0:
-            self._nav.insertWidget(self._nav.indexOf(last), btn)    # a new row goes above it
-        else:
-            self._nav.addWidget(btn)
-        return btn
-
-    def keep_last(self, btn: QPushButton) -> None:
-        """This row stays the last one, rows added later (a tab of your own)
-        going above it: Account always ends the list (Gil, 2026-12-02)."""
-        self._last_row = btn
-        self._nav.removeWidget(btn)
         self._nav.addWidget(btn)
+        return btn
 
     def arrange(self, front: list[QPushButton], more: list[QPushButton]) -> None:
         """The rows in order: `front` always in sight, `more` under More tabs.

@@ -79,9 +79,3 @@ def register(app) -> None:
         client that can draw one can draw the next without a new code path.
         """
         return jsonify([i.status() for i in all_integrations()])
-
-
-def shutdown() -> None:
-    """Stop every child we started. Called when the API server goes down."""
-    from assistant.integrations import process
-    process.stop_all()

@@ -335,8 +335,6 @@ enum LocalEngine {
 
     // MARK: Delete / complete / rename / move
 
-    static let rowWords = #"(?:the |my |that |this |our )?"#
-
     static func readDelete(_ ask: String, low: String, now: Date, cal: Calendar) -> Action? {
         let re = #"^(?:delete|remove|cancel|clear|scrap|drop|get rid of|take off|take|erase|forget(?: about)?|strike|wipe|scratch|axe|"# +
             #"call off|nix|kill|ditch|unschedule|i (?:don't|do not|no longer) need)\s+(.+)$"#

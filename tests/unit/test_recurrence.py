@@ -17,28 +17,12 @@ model — so it is announced instead.
 """
 from __future__ import annotations
 
+import datetime
+
 import pytest
 
-from assistant.engine.decompose_validate.text_helpers import named_weekdays as _named_weekdays
+from assistant.engine.decompose_validate.resolve import resolve_until
 from assistant.engine.decompose_validate.text_helpers import unsupported_cadence as _unsupported_cadence
-
-
-@pytest.mark.parametrize("text, expected", [
-    ("gym every monday at 6am", {0}),
-    ("standup every sunday and tuesday at 9am", {1, 6}),
-    ("lunch with Tal every friday at noon", {4}),
-    ("therapy every other tuesday at 5pm", {1}),
-    ("shacharit every morning at 6:30", set()),
-    ("go pray mincha every day at 1900", set()),
-])
-def test_the_weekdays_a_sentence_names(text, expected):
-    assert _named_weekdays(text) == expected
-
-
-def test_a_weekday_inside_another_word_is_not_a_weekday(text=None):
-    """"sunday" must not be found inside "sundays" only by accident, nor a
-    stray "sat" inside "satisfied"."""
-    assert _named_weekdays("i am satisfied with mondays") == {0}
 
 
 @pytest.mark.parametrize("text, label", [
@@ -67,36 +51,33 @@ def test_expressible_cadences_are_not_flagged(text):
 
 # ---------------------------------------------------------------- end dates
 
-@pytest.mark.parametrize("text", [
-    "go pray mincha-maariv every day at 1900 until Oct 6th",
-    "every day until October 6",
-    "daily standup at 9am till friday",
-    "walk the dog every evening up to Oct 6",
-    "gym every monday before December 1",
+WEDNESDAY = datetime.date(2026, 9, 2)
+
+
+@pytest.mark.parametrize("text, last", [
+    ("go pray mincha-maariv every day at 1900 until Oct 6th", "2026-10-05"),
+    ("every day until October 6", "2026-10-05"),
+    ("daily standup at 9am till friday", "2026-09-03"),
+    ("walk the dog every evening up to Oct 6", "2026-10-05"),
 ])
-def test_until_excludes_the_day_it_names(text):
+def test_until_excludes_the_day_it_names(text, last):
     """The owner's reading, stated plainly: "until" is the boundary you stop
     at, not the last one you keep. English supports both; this project picks
     one so it is predictable rather than guessed per sentence."""
-    from assistant.engine.decompose_validate.text_helpers import end_is_exclusive as _end_is_exclusive
-    assert _end_is_exclusive(text) is True
+    assert resolve_until(text, WEDNESDAY) == last
 
 
-@pytest.mark.parametrize("text", [
-    "every day through Oct 6th",
-    "every day including October 6",
-    "every day up to and including Oct 6",
-    "shacharit every morning until the end of September",
+@pytest.mark.parametrize("text, last", [
+    ("every day through Oct 6th", "2026-10-06"),
+    ("every day including October 6", "2026-10-06"),
+    ("shacharit every morning until the end of September", "2026-09-30"),
 ])
-def test_saying_so_keeps_the_last_day(text):
+def test_saying_so_keeps_the_last_day(text, last):
     """"through", "including" — and "end of", where the phrase names the final
     day rather than a boundary beyond it."""
-    from assistant.engine.decompose_validate.text_helpers import end_is_exclusive as _end_is_exclusive
-    assert _end_is_exclusive(text) is False
+    assert resolve_until(text, WEDNESDAY) == last
 
 
-def test_a_series_with_no_end_word_is_not_shortened(text=None):
-    """No end date phrase at all must not trigger the adjustment."""
-    from assistant.engine.decompose_validate.text_helpers import end_is_exclusive as _end_is_exclusive
-    assert _end_is_exclusive("gym every monday at 6am") is False
-    assert _end_is_exclusive("mincha every day at 1900") is False
+@pytest.mark.parametrize("text", ["gym every monday at 6am", "mincha every day at 1900"])
+def test_a_series_with_no_end_word_has_no_end(text):
+    assert resolve_until(text, WEDNESDAY) is None

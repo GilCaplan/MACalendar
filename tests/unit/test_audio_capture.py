@@ -12,7 +12,7 @@ from assistant.exceptions import AudioCaptureError
 
 
 def _config(**kwargs) -> AudioConfig:
-    defaults = dict(sample_rate=16000, silence_threshold=0.5, silence_duration_sec=0.2, max_recording_sec=2)
+    defaults = dict(silence_threshold=0.5, silence_duration_sec=0.2, max_recording_sec=2)
     defaults.update(kwargs)
     return AudioConfig(**defaults)
 

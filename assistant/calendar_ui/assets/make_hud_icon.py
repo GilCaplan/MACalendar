@@ -40,11 +40,11 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import tempfile
 
 from PIL import Image, ImageDraw
 
 from assistant.calendar_ui import styles as _styles
+from assistant.common.app_icon import build_icns, gradient, hex_rgb, squircle_mask
 
 SIZE = 1024
 SS = 4                      # supersample, then downsample: clean antialiasing
@@ -57,27 +57,6 @@ BOTTOM = (10, 48, 74)
 CARD = (243, 245, 246)      # the card itself, very slightly cool white
 ROW_DONE = (150, 166, 176)  # a stage that has finished
 ACCENT = _styles.DEFAULT_ACCENT
-
-
-def _hex(value: str) -> tuple:
-    value = value.lstrip("#")
-    return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
-
-
-def _gradient() -> Image.Image:
-    grad = Image.new("RGB", (1, S))
-    for y in range(S):
-        t = y / (S - 1)
-        grad.putpixel((0, y), tuple(
-            round(TOP[i] + (BOTTOM[i] - TOP[i]) * t) for i in range(3)))
-    return grad.resize((S, S))
-
-
-def _squircle_mask() -> Image.Image:
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        (0, 0, S - 1, S - 1), radius=int(0.2246 * S), fill=255)
-    return mask
 
 
 def _draw_card(d: ImageDraw.ImageDraw) -> None:
@@ -102,7 +81,7 @@ def _draw_card(d: ImageDraw.ImageDraw) -> None:
     dot_r = 26
     for i, (frac, lit) in enumerate(rows):
         y = top + i * gap
-        colour = _hex(ACCENT) if lit else ROW_DONE
+        colour = hex_rgb(ACCENT) if lit else ROW_DONE
         # The marker: a filled dot for the live stage, a ring for a done one.
         d.ellipse((px(x0 - 8), px(y - dot_r // 2 - 6),
                    px(x0 - 8 + dot_r), px(y - dot_r // 2 - 6 + dot_r)),
@@ -115,26 +94,12 @@ def _draw_card(d: ImageDraw.ImageDraw) -> None:
 
 
 def build_png(out_path: str) -> str:
-    icon = _gradient()
+    icon = gradient(S, TOP, BOTTOM)
     _draw_card(ImageDraw.Draw(icon))
     icon = icon.convert("RGBA")
-    icon.putalpha(_squircle_mask())
+    icon.putalpha(squircle_mask(S))
     icon = icon.resize((SIZE, SIZE), Image.LANCZOS)
     icon.save(out_path)
-    return out_path
-
-
-def build_icns(png_path: str, out_path: str) -> str:
-    src = Image.open(png_path)
-    with tempfile.TemporaryDirectory() as tmp:
-        iconset = os.path.join(tmp, "hud.iconset")
-        os.makedirs(iconset)
-        for base in (16, 32, 128, 256, 512):
-            for scale in (1, 2):
-                px = base * scale
-                name = f"icon_{base}x{base}{'@2x' if scale == 2 else ''}.png"
-                src.resize((px, px), Image.LANCZOS).save(os.path.join(iconset, name))
-        subprocess.run(["iconutil", "-c", "icns", iconset, "-o", out_path], check=True)
     return out_path
 
 

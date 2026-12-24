@@ -301,20 +301,14 @@ def release_request() -> None:
 NOTIFY_SURFACES = ("lock_screen", "day_panel", "reminders")
 
 
-def with_mine(cfg) -> bool:
-    """Shared events count as the person's own on every surface
-    (`notifications.shared_with_mine`, Gil 2026-12-24; off by default)."""
-    return bool(getattr(cfg, "shared_with_mine", False))
-
-
 def notify_owners(viewer: str, surface: str | None = None, cfg=None) -> list[str]:
     """Whose items a person is NOTIFIED about on `surface`: their own, and —
     when that surface's switch is on — everyone who SHARES with them, kept
     as its own group (Gil, 2026-12-20, amending Q67's 2026-09-28 "never").
     The admin's "show in my calendar" switches do not count: a view is not a
     subscription, so the admin is not sent everyone's day."""
-    if surface not in NOTIFY_SURFACES or cfg is None or not active() \
-            or not (getattr(cfg, f"shared_{surface}", False) or with_mine(cfg)):
+    if surface not in NOTIFY_SURFACES or cfg is None \
+            or not getattr(cfg, f"shared_{surface}", False) or not active():
         return [viewer]
     out = [viewer]
     active_ids = set(registry.user_ids())

@@ -185,9 +185,7 @@ makes **no model call** of its own (retired 2026-09-10, CLAUDE.md); the one
 model step folded into that review is narrow — renaming a placeholder title
 (`fix_title_async`). `self_check_apply` (`config.example.yaml`) still carries
 the measurement that keeps a destructive finding from that review advisory
-rather than auto-applied: 0 fixed, 1 broken. (`verify_fast_path` is a dead
-config key from the old, model-based self-check this replaced — see
-SYSTEM_MAC.md.)
+rather than auto-applied: 0 fixed, 1 broken.
 
 **Small models, chosen for the machine.** Whisper `base` and an 8B parser are
 both several steps down from what is available. The constraint is that the whole

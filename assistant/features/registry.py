@@ -57,10 +57,6 @@ def get(name: str):
     return _cache.get((name or "").strip().lower())
 
 
-def visible() -> list:
-    return [f for f in all_features() if f.visible()]
-
-
 def start_background() -> None:
     """Every feature's `start_background`, in one thread, so a slow or broken
     one holds up neither the API nor the others."""

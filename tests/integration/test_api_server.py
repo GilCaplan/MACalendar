@@ -184,9 +184,6 @@ def verify_flow(monkeypatch):
 def test_voice_text_create_event_rule_fast_path(app_client, sample_config,
                                                 verify_flow):
     client, db = app_client
-    # The verify token is what this asserts, so ask for it explicitly rather than
-    # relying on the default — the background self-check ships off.
-    sample_config.verify_fast_path = True
     # `source: "mac"` because the BACKGROUND SELF-CHECK IS SKIPPED FOR
     # TEST TRAFFIC — `_no_bg() or state.source == "test"` — and
     # `/voice/text` defaults an unlabelled caller to "test" (that
@@ -253,7 +250,6 @@ def test_voice_verify_pending_before_ready(app_client, sample_config,
     background thread almost certainly hasn't finished — poll returns pending.
     """
     client, _ = app_client
-    sample_config.verify_fast_path = True      # the flow under test; ships off
     # Labelled "mac" for the same reason as the fast-path test above: test
     # traffic deliberately skips the background self-check, so an unlabelled
     # request is never issued a verify token.
