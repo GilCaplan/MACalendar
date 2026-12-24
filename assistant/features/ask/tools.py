@@ -499,8 +499,11 @@ def find(db, args: dict, today) -> dict:
     if not query:
         raise ToolError("query is what to look for")
     year = _dt.timedelta(days=365)
-    ahead = _told(db, today, today + year, query)
-    behind = _event_rows(db, today - year, today - _dt.timedelta(days=1), query)
+    for q in (query, *(w.lower() for pair in shorthand(query).items() for w in pair)):
+        ahead = _told(db, today, today + year, q)
+        behind = _event_rows(db, today - year, today - _dt.timedelta(days=1), q)
+        if ahead or behind:
+            break
     if not ahead and not behind:
         # the name spelt in the other alphabet: searched for "aviva", it found nothing and
         # said so, over a week with a Hebrew title naming her (lab, 2026-12-22)
@@ -620,7 +623,14 @@ def _names(question: str) -> list[str]:
             continue
         w = re.sub(r"['\u2019]s$", "", w)
         out.append(w[:-1] if w.endswith("s") and len(w) > 4 else w)
-    return out[:6]
+    return [w.lower() for pair in shorthand(question).items() for w in pair] + out[:6]
+
+
+def shorthand(text: str) -> dict[str, str]:
+    """The person's own shorthand in a text, {short: meaning}: a title says one
+    and the question the other."""
+    from assistant.stt.vocab import get_vocab
+    return get_vocab().shorthand_in(text)
 
 
 def about(rows: list[dict], question: str) -> list[dict]:

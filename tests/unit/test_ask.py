@@ -1517,6 +1517,19 @@ def test_due_soon_is_late_or_the_next_seven_days_and_undated_ones_are_said_so(db
             db.delete_todo(x)
 
 
+def test_shorthand_and_its_meaning_find_each_other(db, monkeypatch):
+    """The title says it one way and the question the other; the model is told what it stands for."""
+    monkeypatch.setattr(tools, "shorthand", lambda t: {"PTM": "parent teacher meeting"}
+                        if any(w in t.lower() for w in ("ptm", "parent teacher meeting")) else {})
+    i = db.create_event_from_dict({"title": "PTM", "date": "2031-03-20", "start_time": "18:00", "end_time": "19:00"})
+    try:
+        assert tools.run(db, "find", {"query": "parent teacher meeting"}, ALL, TODAY)["rows"][0]["title"] == "PTM"
+        assert tools.named_in(db, "when is the parent teacher meeting?", TODAY)[0].startswith("PTM")
+        assert tools.run(db, "find", {"query": "optician"}, ALL, TODAY)["count"] == 0
+    finally:
+        db.delete_event(i)
+
+
 def test_a_name_is_found_in_the_other_alphabet_but_not_every_word_that_sounds_alike(db):
     """Asked about "gil and ido and tal and emuna and aviva", it found none of the
     Hebrew titles naming them (Gil's chats, 2026-12-22). Spelt by its sounds, i and

@@ -1786,6 +1786,9 @@ Conversations are renamed, copied and deleted from one menu, which the chat's ti
 rounded box, every step a small square box. All three can be changed in Ask's
 settings (`looks.py`). A row carries what the event says beside its title: how
 long, where, who, its category, how it repeats, its notes.
+**Shorthand**: a word in your vocabulary with a meaning (Settings ▸ Vocabulary) is found by
+either spelling, the short one or the full one, and the model is told what it stands for
+(`VocabStore.shorthand_in`). Titles and questions are never rewritten.
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.
