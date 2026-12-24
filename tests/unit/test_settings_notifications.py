@@ -277,11 +277,12 @@ def test_the_shared_switches_open_on_their_defaults_and_save(app, tmp_path, monk
     seen: dict = {}
 
     def interact(dlg):
-        for key in ("shared_lock_screen", "shared_day_panel", "shared_reminders"):
+        for key in ("shared_lock_screen", "shared_day_panel", "shared_reminders", "shared_with_mine"):
             cb = dlg.findChild(QCheckBox, f"notif_{key}_cb")
             assert cb is not None, f"{key} switch missing from the dialog"
             seen[key] = cb.isChecked()
         _click(dlg.findChild(QCheckBox, "notif_shared_day_panel_cb"))
+        _click(dlg.findChild(QCheckBox, "notif_shared_with_mine_cb"))
         QTest.mouseClick(dlg.save_button, Qt.MouseButton.LeftButton)
 
     _drive(interact, failures)
@@ -290,9 +291,10 @@ def test_the_shared_switches_open_on_their_defaults_and_save(app, tmp_path, monk
         raise failures[0]
 
     assert seen == {"shared_lock_screen": True, "shared_day_panel": False,
-                    "shared_reminders": False}
+                    "shared_reminders": False, "shared_with_mine": False}
     notif = yaml.safe_load(cfg.read_text())["notifications"]
     assert notif["shared_lock_screen"] is True
     assert notif["shared_day_panel"] is True
     assert notif["shared_reminders"] is False
+    assert notif["shared_with_mine"] is True                      # off by default, clicked on
     assert window._config.notifications.shared_day_panel is True

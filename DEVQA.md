@@ -556,6 +556,10 @@
      surface is its own switch (`notifications.shared_lock_screen` on,
      `shared_day_panel` off, `shared_reminders` off). Only calendars shared
      WITH you count; the admin's view toggles still add nothing.
+     **AMENDED 2026-12-24** (Gil: *"Just add that it shows as a normal event
+     in my calendar, and not only seperately"*): one more switch,
+     `notifications.shared_with_mine`, OFF by default — on, shared and linked
+     events sit among your own on every surface, marked whose, no Shared section.
   4. **The admin's "show in my calendar" switch is the one control over
      whose calendars fill his views** — it covers people sharing with him
      too (untouched: on if they share, off otherwise; touched: his choice

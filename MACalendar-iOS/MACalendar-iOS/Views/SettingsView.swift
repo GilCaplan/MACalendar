@@ -80,6 +80,10 @@ struct SettingsView: View {
                             UserDefaults.standard.set(cfg.sharedLockScreen, forKey: LiveActivityManager.sharedKey)
                             LiveActivityManager.shared.sync()
                         }
+                        if cfg.sharedWithMine != LiveActivityManager.sharedWithMine {
+                            UserDefaults.standard.set(cfg.sharedWithMine, forKey: LiveActivityManager.withMineKey)
+                            LiveActivityManager.shared.sync()
+                        }
                     }
                 }
             }
@@ -1104,7 +1108,21 @@ struct SettingsView: View {
                 Task { await api.patchNotifications(["shared_reminders": on]) }
             }))
             .disabled(notifConfig == nil)
-        Text("What people share with you and calendars you linked by address, always in a group of its own: a Shared page on the lock-screen card, a Shared line on the widget, a Shared section at the end of the morning panel. Reminders ring on \(Hub.the).")
+        // Gil, 2026-12-24: "it shows as a normal event in my calendar, and not only separately"
+        Toggle("Show them with mine, as normal events", isOn: Binding(
+            get: { notifConfig?.sharedWithMine ?? LiveActivityManager.sharedWithMine },
+            set: { on in
+                notifConfig?.sharedWithMine = on
+                UserDefaults.standard.set(on, forKey: LiveActivityManager.withMineKey)
+                LiveActivityManager.shared.sync()
+                LocalStore.shared.refreshWidgetSnapshot()
+                Task {
+                    await api.patchNotifications(["shared_with_mine": on])
+                    await api.refreshDigests()
+                }
+            }))
+            .disabled(notifConfig == nil)
+        Text("What people share with you and calendars you linked by address, in a group of its own: a Shared page on the lock-screen card, a Shared line on the widget, a Shared section at the end of the morning panel. With the last switch on, they sit among your own events on all of them instead. Reminders ring on \(Hub.the).")
             .font(.caption).foregroundColor(.secondary)
     }
 

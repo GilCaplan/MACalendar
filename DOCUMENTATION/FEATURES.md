@@ -3830,7 +3830,10 @@ someone shares with you appears in its own "Shared" section, apart from your
 events and to-dos, one switch per surface (Settings › Notifications on the
 Mac and phone) — the lock screen card and widgets on by default (a "Shared"
 page on the card, a "SHARED" row and "N shared" on the widgets), the day
-panel's digest and per-event reminders ("title · Owner") off. A calendar linked
+panel's digest and per-event reminders ("title · Owner") off. **Show shared events with mine**
+(`notifications.shared_with_mine`, off by default, 2026-12-24) puts them among your own events
+instead, as normal events still saying whose, on every one of those surfaces and with no Shared
+section, whatever the per-surface switches say. A calendar linked
 by its address counts as shared too (`notify.linked`, 2026-12-21), under its own
 name; a signed-in Google or Outlook account is yours. The admin's
 view toggles never add to his notifications. A shared event keeps its own
