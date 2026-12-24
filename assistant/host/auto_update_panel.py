@@ -7,7 +7,6 @@ hand it a fake and never reach the live server.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QGridLayout,
@@ -15,17 +14,9 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
-from assistant.host.servers_panel import Api, Asker, AsksWhenShown, http_api
-
-
-def _plain(text: str = "") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)
-    lab.setWordWrap(True)
-    return lab
+from assistant.host.servers_panel import Api, DevicePanel, plain_label
 
 
 def version_text(row: dict) -> str:
@@ -35,16 +26,15 @@ def version_text(row: dict) -> str:
     return f"{sha} (newest)" if row.get("current") else sha
 
 
-class AutoUpdatePanel(AsksWhenShown, QWidget):
+class AutoUpdatePanel(DevicePanel):
+    PATH, NOW = "/auto_update", "/auto_update/run"
+
     def __init__(self, parent=None, port: int = 8080, api: Api | None = None):
-        super().__init__(parent)
-        self._api = api or http_api(port)
-        self._ask = Asker(self._api, self)
-        self._loading = False
+        super().__init__(parent, port, api)
         self.rows: dict[str, dict] = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(_plain(
+        lay.addWidget(plain_label(
             "Each device moves to the newest version by itself once its own checks have passed: "
             "the PC here, the Mac over the network, the iPhone built by the Mac. A device whose "
             "checks are red, or that can't be reached, waits; the others go ahead."))
@@ -56,14 +46,14 @@ class AutoUpdatePanel(AsksWhenShown, QWidget):
 
         grid = QGridLayout()
         for col, title in enumerate(("Device", "Version", "Status", "")):
-            head = _plain(title)
+            head = plain_label(title)
             font = head.font()
             font.setBold(True)
             head.setFont(font)
             grid.addWidget(head, 0, col)
         for r, (device, label) in enumerate((("pc", "PC"), ("mac", "Mac"), ("iphone", "iPhone")),
                                             start=1):
-            version, status = _plain(), _plain()
+            version, status = plain_label(), plain_label()
             paused = QCheckBox("Paused")
             paused.setObjectName(f"auto_update_pause_{device}")
             paused.setToolTip(f"Paused: the {label} stays on the version it has until you un-pause it.")
@@ -76,7 +66,7 @@ class AutoUpdatePanel(AsksWhenShown, QWidget):
         grid.setColumnStretch(2, 1)
         lay.addLayout(grid)
 
-        self.state = _plain()
+        self.state = plain_label()
         self.state.setObjectName("auto_update_state")
         lay.addWidget(self.state)
         btns = QHBoxLayout()
@@ -129,31 +119,3 @@ class AutoUpdatePanel(AsksWhenShown, QWidget):
             self.state.setText(" ".join(b for b in bits if b))
         finally:
             self._loading = False
-
-    def first(self) -> None:
-        self.refresh()
-
-    def refresh(self) -> None:
-        self._ask.ask("GET", "/auto_update", then=self._show, key="state")
-
-    def _set(self, **change) -> None:
-        if self._loading:
-            return
-        self._ask.ask("PATCH", "/auto_update", change, then=self._changed)
-
-    def _changed(self, got: dict) -> None:
-        if got.get("error"):
-            self.state.setText(str(got["error"]))
-            return
-        self._show(got)
-
-    def _now(self) -> None:
-        self._ask.ask("POST", "/auto_update/run", {}, then=self._started, key="now")
-
-    def _started(self, got: dict) -> None:
-        if got.get("error"):
-            self.state.setText(str(got["error"]))
-            return
-        self._show(got)
-        if got.get("message"):
-            self.state.setText(str(got["message"]))

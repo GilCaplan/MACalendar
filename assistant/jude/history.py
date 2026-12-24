@@ -37,8 +37,8 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import os
-import sqlite3
-from contextlib import contextmanager
+
+from assistant.common.sqlite import session
 
 DEFAULT_PATH = os.path.expanduser("~/.assistant_tools/jude_chats.db")
 
@@ -96,19 +96,8 @@ class JudeHistory:
             if "extra" not in cols:
                 c.execute("ALTER TABLE turns ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'")
 
-    @contextmanager
     def _conn(self):
-        conn = sqlite3.connect(self.path, timeout=10)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        return session(self.path)
 
     # -- writing -------------------------------------------------------------
 
