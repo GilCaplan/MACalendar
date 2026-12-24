@@ -556,6 +556,9 @@ class LocalStore: ObservableObject {
         let mine = Dictionary(events.filter { $0.id > 0 && hasQueuedWrite("/events", $0.id) }.map { ($0.id, $0) },
                               uniquingKeysWith: { a, _ in a })
         let incoming = fresh.map { mine[$0.id] ?? $0 }
+        for e in events where e.id < 0 && !local.contains(where: { $0.id == e.id }) {
+            became[e.id] = fresh.first { $0.title == e.title && $0.date == e.date && $0.startTime == e.startTime }?.id
+        }
         events = local + outside + incoming
         persist()
         // Fresh payloads carry fresh notify_at verdicts — re-mirror them into
@@ -721,7 +724,8 @@ class LocalStore: ObservableObject {
     /// The row an id stands for: itself, or — for an occurrence drawn from a
     /// series made on this phone — the series row (`id * stride - n`).
     func canonicalID(_ id: Int) -> Int {
-        id <= -Self.occurrenceStride ? -((-id) / Self.occurrenceStride) : id
+        let row = id <= -Self.occurrenceStride ? -((-id) / Self.occurrenceStride) : id
+        return became[row] ?? row
     }
     func todo(_ id: Int) -> Todo? { todos.first { $0.id == id } }
 
@@ -1202,9 +1206,25 @@ class LocalStore: ObservableObject {
         live[key] = LiveBooking(events: evs, todos: tds, keepUntil: Date().addingTimeInterval(600))
     }
 
-    /// The Mac has answered for `key`: remove its placeholders.
-    func dropLive(_ key: String) {
+    /// The hub's row for each placeholder it replaced. A page opened on the placeholder
+    /// saved to event -1, which no hub has (Gil, 2026-12-24). Not kept past a launch: no
+    /// page is open then, and the numbers start again.
+    private(set) var became: [Int: Int] = [:]
+
+    /// The hub has not answered yet for the command that made this row.
+    func isLive(_ id: Int) -> Bool {
+        live.values.contains { $0.events.contains(id) || $0.todos.contains(id) }
+    }
+
+    /// The Mac has answered for `key`: remove its placeholders. `made`: the rows it
+    /// created, which are the same things under the hub's numbers.
+    func dropLive(_ key: String, made: [VoiceResponse.CommittedRow] = []) {
         guard let b = live[key] else { return }
+        for (kind, mine) in [("event", b.events), ("todo", b.todos)] {
+            let theirs = made.filter { $0.kind == kind && ($0.action ?? "").hasPrefix("create") }.map(\.id)
+            guard mine.count == 1 || mine.count == theirs.count else { continue }     // which is which is not known
+            for (old, new) in zip(mine, theirs) { became[old] = new }
+        }
         for e in b.events { removeEvent(e) }
         for t in b.todos { removeTodo(t) }
         live[key] = nil

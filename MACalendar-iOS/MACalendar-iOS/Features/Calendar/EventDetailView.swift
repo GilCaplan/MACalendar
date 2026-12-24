@@ -543,7 +543,11 @@ struct EventDetailView: View {
                 // the server (e.g. 403 on a read-only synced event) reaches
                 // here, so surface it instead of silently discarding it.
                 saving = false
-                errorMessage = "This event couldn't be saved — it may be read-only (synced from another calendar)."
+                errorMessage = LocalStore.shared.isLive(event.id)
+                    ? "\(Hub.The) is still reading the command that made this. What you changed is still here: press Save again in a moment."
+                    : LocalStore.shared.canonicalID(event.id) < 0
+                    ? "\(Hub.The) made its own version of this event. Close this page and open the event again to change it."
+                    : "This event couldn't be saved — it may be read-only (synced from another calendar)."
             }
         }
     }

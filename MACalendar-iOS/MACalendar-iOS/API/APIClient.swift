@@ -414,9 +414,19 @@ class APIClient: ObservableObject {
         return nil
     }
 
+    /// `path` with a row this phone just made under the hub's number for it, waiting a
+    /// little for the hub to answer the command that made it.
+    private func hubPath(_ path: String) async -> String {
+        guard let id = path.prefix(while: { $0 != "?" }).split(separator: "/").compactMap({ Int($0) }).first(where: { $0 < 0 })
+        else { return path }
+        for _ in 0..<40 where LocalStore.shared.isLive(id) { try? await Task.sleep(nanoseconds: 250_000_000) }
+        return LocalStore.shared.became[id].flatMap { LocalStore.replacingSegment(of: path, id, with: $0) } ?? path
+    }
+
     func request(_ path: String, method: String = "GET",
                  body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
         if PhonePreview.current != nil { throw APIError.offline("read on this phone; \(Hub.the) reads it too") }
+        let path = await hubPath(path)
         if onBackup && !Self.backupServes(path, method: method) { throw APIError.offline(Self.backupHoldsReason) }
         let isPlaceholder = base.contains("x.x.x") || base.contains("100.x")
         guard !base.isEmpty, !isPlaceholder, let url = URL(string: base + path) else {
@@ -1095,7 +1105,7 @@ class APIClient: ObservableObject {
         burstRefresh(seconds: 10)
         do {
             _ = try await request("/events/\(id)", method: "PATCH", body: fields)
-            LocalStore.shared.patchEvent(id, fields: fields)   // the copy shows it now, not at the next GET
+            LocalStore.shared.patchEvent(LocalStore.shared.canonicalID(id), fields: fields)   // the copy shows it now, not at the next GET
         } catch APIError.offline, APIError.badURL {
             LocalStore.shared.patchEvent(id, fields: fields)   // keep local cache current
             // Record which version this edit was made from. If the same event is

@@ -3902,7 +3902,8 @@ offline. (DEVQA Q66, 2026-09-28.) **Phone first** (Q87, 2026-10-09): with
 the Mac reachable, the phone still reads and does the command itself and
 answers at once — on its own copy only, nothing sent or queued; the Mac
 reads the same command in the background, its rows replace the phone's,
-and a different reading is announced. Settings ▸ How it runs ▸ "Read on
+and a different reading is announced. A page already open on the phone's copy
+saves to the row that replaced it (`LocalStore.became`). Settings ▸ How it runs ▸ "Read on
 this phone first" (on). **Read as of when it was said** (Q88): a queued
 command carries its `recordedAt` as `said_at`, and the Mac reads "today",
 "tomorrow" and "tonight" from that moment (`assistant/clock.py`).
