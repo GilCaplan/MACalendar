@@ -63,6 +63,9 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
     /// Its linked to-do: nil with none, 0 open, 1 done (TASKS 70). The Mac
     /// sends it on every event; older caches and Macs have none.
     var linkedTodoDone: Int? = nil
+    /// 1: an event of a linked calendar shown as a normal one of the person's
+    /// own, on the hours (Gil, 2026-12-24). nil or 0: a chip.
+    var onHours: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, title, date, color, recurrence, attendees, location, description, source, category
@@ -82,6 +85,7 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
         case notifyAt               = "notify_at"
         case notifySuppressedReason = "notify_suppressed_reason"
         case linkedTodoDone         = "linked_todo_done"
+        case onHours                = "on_hours"
     }
 
     var displayTime: String {
@@ -96,7 +100,8 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
 
     /// From a calendar linked by its address (a team's): somebody else's, though its
     /// rows sit in this person's calendar. The Mac's `notify.linked`.
-    var isLinked: Bool { source == "ics" && (externalSource ?? "").hasPrefix("ics:") }
+    /// Not one the person chose to show as their own (`onHours`).
+    var isLinked: Bool { source == "ics" && (externalSource ?? "").hasPrefix("ics:") && (onHours ?? 0) == 0 }
 
     /// "Dana · " before someone else's row — display only.
     var ownerPrefix: String {

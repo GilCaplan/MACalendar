@@ -576,11 +576,14 @@ class EventsMixin:
             self._note_label_change("event", event_id, fields)
         allowed = {"title", "date", "start_time", "end_time", "attendees",
                    "location", "description", "color", "recurrence",
-                   "recurrence_end", "category", "reminder_minutes"}
+                   "recurrence_end", "category", "reminder_minutes", "on_hours"}
         updates = {k: v for k, v in fields.items() if k in allowed}
+        if "on_hours" in updates:
+            updates["on_hours"] = 1 if updates["on_hours"] else 0
         if not updates:
             return
-        _memory_feedback("event", event_id, "corrected", updates)
+        if set(updates) != {"on_hours"}:      # where it is drawn corrects nothing that was said
+            _memory_feedback("event", event_id, "corrected", updates)
         with self._conn() as conn:
             if self._is_externally_locked(conn, event_id):
                 return

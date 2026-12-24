@@ -119,6 +119,7 @@ class SourcesMixin:
             "location": data.get("location", ""),
             "description": data.get("description", ""),
             "color": data.get("color", "#0078d4"),
+            "on_hours": 0,                 # never the feed's to say: only your own edit sets it
         }
         with self._conn() as conn:
             # Your own changes to a feed's event win over the feed, field by
@@ -325,7 +326,7 @@ class SourcesMixin:
 #: The fields a feed writes and you may change for yourself; anything else
 #: (category, reminder) the feed never touches, so it needs no protecting.
 FEED_FIELDS = ("title", "date", "start_time", "end_time", "attendees",
-               "location", "description", "color")
+               "location", "description", "color", "on_hours")
 
 
 def _feed_edit(conn: sqlite3.Connection, external_source: str,

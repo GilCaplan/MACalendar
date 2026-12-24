@@ -229,7 +229,7 @@ def test_the_phone_draws_the_same_calendars_as_chips():
     cal = Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS/Features/Calendar"
     rule = (cal / "FeedChips.swift").read_text()
     assert f'feedSource = "{FEED_SOURCE}"' in rule
-    assert "e.shared == true || e.source == feedSource" in rule
+    assert "e.shared == true || (e.source == feedSource && ((e.onHours ?? 0) == 0 || isAllDay(e)))" in rule
     for view in ("WeekView.swift", "DayView.swift"):
         src = (cal / view).read_text()
         assert "FeedChips.split(" in src, view

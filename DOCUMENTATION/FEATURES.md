@@ -3690,6 +3690,10 @@ line (Gil, 2026-12-16) — the whole week in a full-width list under the day
 headers, a day's own above its hours, each with its time — three lines showing and
 the rest behind "+N more" / "Show less". They no longer stretch the visible hours to 24.
 Your own events, all-day or not, keep their block. (Gil, 2026-12-13/15.)
+**One of them can be shown as a normal event** (Gil, 2026-12-24): "Show as a normal
+event" on the edit page of a linked calendar's event, off by default, puts that one on
+the hours, drawn and reminded like your own (an all-day one stays a chip). It is your
+change only and survives every refresh (`events.on_hours`, kept in `feed_edits`).
 
 **Where.** `calendar_ui/feed_events.py` (`behind`, `split_all_day`, `when`,
 `muted`, `ink`), `allday_pill.py`, `stack_layout.py`, `day_view.py`,
