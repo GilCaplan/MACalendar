@@ -92,7 +92,7 @@ ALLOWED_SQL_SITES: dict[str, str] = {
         "column names from fixed fields dict and '?' placeholder count"
     ),
     "assistant/db/sources.py::SourcesMixin.delete_events_not_in": (
-        "placeholders is ', '.join('?' for _ in keep_external_ids)"
+        "gone is fixed text and ', '.join('?' for _ in keep_external_ids)"
     ),
     "assistant/db/timers.py::TimersMixin.get_timers": (
         "where is static '' or 'WHERE archived = 0'"
