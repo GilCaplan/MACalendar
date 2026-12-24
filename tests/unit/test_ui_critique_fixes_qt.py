@@ -122,8 +122,10 @@ def test_a_long_todo_stays_on_its_day_and_opens(app, win, monkeypatch):
     win._set_view("week")
     win._week_view.refresh()
     app.processEvents()
-    pill = win._week_view.findChildren(TodoPill)[-1]
     col = next(c for c in win._week_view._day_columns if c.date == TODAY)
+    cell = win._week_view._allday_cells[win._week_view._day_columns.index(col)].layout()
+    laid = [cell.itemAt(i).widget() for i in range(cell.count())]
+    pill = next(p for p in laid if isinstance(p, TodoPill) and p.event["id"] == tid)
     assert pill.width() <= col.width()
     at = pill.mapTo(win, QPoint(0, 0)).x() - col.mapTo(win, QPoint(0, 0)).x()
     assert 0 <= at <= 4
@@ -239,7 +241,9 @@ def test_day_has_a_side_when_there_is_width(app, win, monkeypatch):
     app.processEvents()
     assert view._side.isVisible()
     said = {line.text(): line for line in view._side.lines}
-    assert {"Water the plants", "Return the drill"} <= set(said) and not view.findChildren(TodoPill)
+    assert {"Water the plants", "Return the drill"} <= set(said)
+    strip = view._allday_strip_layout           # what is laid out: a chip taken away is deleted later
+    assert not [i for i in range(strip.count()) if isinstance(strip.itemAt(i).widget(), TodoPill)]
     seen = []
     monkeypatch.setattr(win, "show_todo", seen.append)
     QTest.mouseClick(said["Return the drill"], LEFT)
