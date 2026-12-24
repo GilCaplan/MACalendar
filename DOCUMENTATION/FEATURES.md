@@ -499,7 +499,17 @@ the items of an app source with the keys that source declares, each drawn as
 its kind, a running clock ticking, and the item's buttons; apply — pick an
 item, a date on a date picker and how many times, Preview what it would make
 and what it overlaps, then Apply; a list may carry `search` (every word must appear, whole-word hits first), `filter` (a choice field) and `top` (Show k, adjustable, "Showing k of N"), the same rules on both clients (`playground/listquery.py`, `PlayListQuery`), and its delete asks first; list_editor — an ordered list editor over an
-item's list, saved whole and validated by the server again; query_table — a
+item's list, saved whole and validated by the server again (an item may hold several
+lists, one table each, and item-level `fields`; cells are text, number, bool, a
+`choice:a|b`, an `option` or several `options` picked from what the server sends with
+the item; Save as under a new name; "Unsaved changes" until saved); grid — a table
+whose COLUMNS come with the data (`spec.GRID_SOURCES`): a header to sort by on
+screen, a Columns menu kept by the source's own action, Copy, Export CSV (Share on
+the phone), a row's `why` as its tooltip (a tap on the phone), the summary, notes and
+missing lines above; drop — files dropped, chosen, pasted or picked from Photos,
+sent as one multipart request through ONE upload action (`spec.UPLOADS`: the route
+and, per part, the file kinds it takes; anything else refused on the device), off
+the window's thread with "Reading…", folding to one line saying what is loaded; query_table — a
 source summed in groups by FIXED queries, a group-by and a filter per dimension
 picked on screen, a bar per group: the code atlas source `code_files`, every
 tracked file placed once by platform, layer, feature, language and category,
@@ -623,8 +633,10 @@ filter switch and the picture numbers the table lacks, edited as text
 (`ranker.numbers`: `PUT /ranker/numbers`); the saved rankings, one used
 (`POST /ranker/rank` with its name) or deleted after a Yes; New search after a
 Yes; the past searches as cards, opened back onto the screen, renamed or
-archived; building a ranking, loading a table or pictures and the phone's
-Mac-free ranking (DEVQA Q90) stay on the hand-built screens), then Flashcards
+archived; since 2026-12-24 the whole Mac screen: a `drop` block loads tables
+and pictures, a `grid` block draws the ranked table and the `list_editor`
+edits a ranking's three lists — the Mac panel retired (`catalog.MAC_RETIRED`)
+while the phone keeps its own screen for Mac-free ranking, DEVQA Q90), then Flashcards
 (`flashcards.json`: a study session over what is due in every set, text cards
 only, the answer revealed before the four grades, through the same
 `pick_queue`; the sets with their counts, Edit; a basic card added to a set),
@@ -745,7 +757,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | hybrid | [Coursework](#coursework) | courses + assignments tab | db `courses*`, `playground/builtin/coursework.json` |
 | hybrid | [Flashcards](#flashcards) | subjects → sets → cards, seven card types, study one set / some / all mixed, FSRS review; cards made by hand, imported, or dropped in by an agent | `assistant/features/flashcards/`, `flashcards_view.py`, `Features/Flashcards/` |
 | hybrid | [Translate](#translate) | a PDF, Word, PowerPoint, Excel or text file, or a picture, into Hebrew or English, the same layout out; every model call local | `assistant/features/translate/`, `translate_view.py`, `Features/Translate/` |
-| hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker_view.py`, `Features/Ranker/` |
+| hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker.json` (Mac), `Features/Ranker/` |
 | hybrid | [Ask](#ask--a-conversation-about-your-own-days) | a chat about your calendar and to-dos: questions, what-ifs, and changes offered for you to confirm; local model, read-only | `assistant/features/ask/`, `playground/builtin/ask.json` |
 | hybrid | [Jude](#jude--the-judaic-study-assistant) | Torah/Talmud/halacha study assistant — a separate repo, hosted as an integration | `assistant/jude/`, `assistant/integrations/`, `MACalendar-iOS/.../Jude/` |
 | hybrid | [iOS app & offline](#ios-app--offline-queues) | full client, 3 offline queues, Tailscale | `MACalendar-iOS/` |
@@ -2169,7 +2181,9 @@ when it agrees with what is shown; reads `3.62B`), `ocr.py` +
 `vision_numbers.swift` (Apple Vision, on this machine; Tesseract where there
 is no Vision), `rank.py` (recipes), `store.py` (`ranker.json`, override
 `MACALENDAR_RANKER`: recipes, the number list, the last table), `routes.py`
-(`/ranker*`); Mac `calendar_ui/ranker_view.py`; iOS `Features/Ranker/` —
+(`/ranker*`), `view.py` (what the described tab reads: the ranked grid, the
+rankings whole); Mac: the described tab `playground/builtin/ranker.json`
+(the hand-built `ranker_view.py` retired 2026-12-24); iOS `Features/Ranker/` —
 `RankerEngine.swift` (the phone's own port of the table reader, the ranking
 and the picture reader) and `RankerStore.swift` (its state, synced).
 **How:** A recipe is derived columns (sums), conditions, and criteria — a
@@ -2182,13 +2196,16 @@ screenshot that kept exactly the 30 kingdoms. The picture reader was chosen by
 measurement: Vision read 30 of 30, Tesseract 4 (2 wrong) — one screenshot, a
 probe. Tables and pictures come by drag-and-drop, a file picker, or paste on
 the Mac; on the phone from Files (iCloud Drive, Dropbox, Google Drive…) or
-Photos. The Mac panel (simplified 2026-10-11 after real use) gives the RESULT
-the space: "New search" returns to one big drop area; with a table, compact
-controls sit on top (number line + filter switch, "Rank by" rows, the rest
-under a collapsed "More options"), every column shows by default with a
-"Columns" checklist beside the summary, and the table always keeps room for
-ten rows — a short window scrolls the panel instead. The column the numbers
-match is found from the data (`rank.best_key`), not asked.
+Photos. The Mac tab is DESCRIBED (2026-12-24): a drop zone on top (one line
+saying the file, rows and columns once a table is loaded), the number list
+(Edit: the list and the filter switch), the ranked grid as the hero (#, Score
+and the key pinned; every column by default, a Columns menu kept in the
+ranking; a header sorts; Copy, Export CSV; a row's percentiles as its tooltip;
+at least ten rows of room), New search, the rankings (Use, Delete) above the
+editor (the key column, Rank by, Only rows where, Added-up columns; Save,
+Save as, "Unsaved changes"; the result follows on Save), and Past searches
+folded. Big numbers read 568K (the old panel showed 568,000 as "5.68K"). The
+column the numbers match is found from the data (`rank.best_key`), not asked.
 **The phone needs no Mac** (DEVQA Q90, 2026-10-12): it reads the table,
 reads the pictures with Apple Vision and ranks on the phone, so the tab works
 on a train. The Mac only keeps the two in step: the recipes, the number list,

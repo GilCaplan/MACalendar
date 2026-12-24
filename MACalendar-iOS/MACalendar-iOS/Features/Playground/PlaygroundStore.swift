@@ -397,6 +397,20 @@ final class PlaygroundStore: ObservableObject {
             }
             return nil
         }
+        // a drop block's files: one multipart upload through the action's fixed route (PlayUploads)
+        if PlayUploads.routes[action] != nil {
+            if refusal != nil { refusal = nil }
+            do {
+                let got = try await PlayUploads.send(api: api, action: action,
+                                                     files: values["files"] as? [(String, Data)] ?? [],
+                                                     parts: values["parts"] as? PlayValue ?? .null)
+                if reload { await refreshView(tab, api: api) }
+                return got
+            } catch {
+                refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                return nil
+            }
+        }
         guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
                                            recordSet: recordSet) else { return nil }
         if refusal != nil { refusal = nil }

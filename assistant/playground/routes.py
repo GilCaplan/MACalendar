@@ -52,6 +52,7 @@ from assistant.playground.spec import (
     DETAILS,
     DUE_CHOICES,
     EDITABLE,
+    GRID_SOURCES,
     HELP_GROUPS,
     ITEM_FIELDS,
     NEW_COLOURS,
@@ -59,9 +60,11 @@ from assistant.playground.spec import (
     QUEUES,
     SOURCE_KEYS,
     TOTAL_PERIODS,
+    UPLOADS,
     WHO_PAYS,
     TabSpec,
     check_row,
+    editable_lists,
 )
 
 log = logging.getLogger(__name__)
@@ -236,7 +239,9 @@ def _ranker(source: str, limit: int) -> list[dict]:
             got = None          # a table this ranking cannot read shows nothing, never an error page
     if source == "ranker_numbers":
         # the picture's numbers with no row in the table (only while they narrow it)
-        return [_item({"id": "numbers", "title": "Numbers", "count": len(nums),
+        title = (f"{len(nums)} number{'s' if len(nums) != 1 else ''}" + ("" if use else ", not used")) if nums \
+            else "No numbers yet"
+        return [_item({"id": "numbers", "title": title, "count": len(nums),
                        "numbers": ", ".join(map(str, nums)) or "None yet",
                        "use": "On" if use else "Off", "use_numbers": use,
                        "missing": ", ".join((got or {}).get("missing") or [])}, source)]
@@ -857,16 +862,50 @@ _PLAN_META = ("id", "created_at", "updated_at", "current_use")
 
 def _list_editor(db, spec, b) -> dict:
     """Each item WHOLE (`body`, what its save action sends back, the server
-    validating it again), the list's key, and per entry key its kind and label."""
+    validating it again), and per list it edits its key, label and each entry
+    key's kind and label; item-level `fields` and a `save_as` when the source
+    has them. `list` / `keys` stay for a one-list source (the phone reads them)."""
     ed = EDITABLE[b.source]
-    keys = ed["keys"]
-    show = b.show or list(keys)
+    every = editable_lists(b.source)
+    names = b.lists or list(every)
     items = []
     if b.source == "plans":
         items = [{"id": p["id"], "title": p.get("name") or "",
                   "body": {k: v for k, v in p.items() if k not in _PLAN_META}} for p in db.plans()]
-    return {"items": items, "list": ed["list"],
-            "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show]}
+    elif b.source == "ranker_recipe":
+        from assistant.features.ranker import view as ranker_view
+        items = ranker_view.recipes()
+
+    def keys_of(keys: dict, show: list) -> list:
+        return [{"key": k, "kind": keys[k][0], "label": keys[k][1],
+                 **({"labels": {c: CHOICE_LABELS.get(c, c) for c in keys[k][0][7:].split("|")}}
+                    if keys[k][0].startswith("choice:") else {})} for k in show]
+    lists = [{"list": n, "label": every[n]["label"],
+              "keys": keys_of(every[n]["keys"], b.show or list(every[n]["keys"]))} for n in names]
+    return {"items": items, "list": lists[0]["list"], "keys": lists[0]["keys"], "lists": lists,
+            "fields": keys_of(ed.get("fields", {}), list(ed.get("fields", {}))),
+            "save": ed["save"], "save_as": ed.get("save_as", "")}
+
+
+def _grid(db, spec, b) -> dict:
+    """A grid source's columns and rows (GRID_SOURCES), and the action that
+    keeps which columns show."""
+    got = {}
+    if b.source == "ranker_table":
+        from assistant.features.ranker import view as ranker_view
+        got = ranker_view.grid()
+    return {**got, "show_action": GRID_SOURCES[b.source].get("show", "")}
+
+
+def _drop(db, spec, b) -> dict:
+    """What a drop takes (each part's file kinds) and what was dropped last
+    (its `status` grid source's `loaded` line)."""
+    up = UPLOADS[b.action]
+    status = ""
+    if up.get("status") == "ranker_table":
+        from assistant.features.ranker import view as ranker_view
+        status = ranker_view.grid(limit=0).get("loaded", "")
+    return {"parts": {k: list(v) for k, v in up["parts"].items()}, "status": status}
 
 
 def _query_table(db, spec, b, group_by: str | None = None, where: dict | None = None) -> dict:
@@ -1127,7 +1166,7 @@ RESOLVERS = {"form": _form, "create": _create, "photo_sources": _photo_sources, 
              "table": _table, "cards": _cards, "apply": _apply, "list_editor": _list_editor,
              "query_table": _query_table, "period_grid": _period_grid,
              "time_chart": _time_chart, "flags": _flags, "pick_queue": _pick_queue, "daily_line": _daily_line,
-             "session_totals": _session_totals, "chat": _chat}
+             "session_totals": _session_totals, "chat": _chat, "grid": _grid, "drop": _drop}
 
 
 def tab_key(name: str) -> str:

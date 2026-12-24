@@ -45,7 +45,7 @@ def is_long(tab: dict) -> bool:
 
 
 def described(name: str, label: str) -> type:
-    """A built-in tab whose hand-built Mac screen RETIRED (catalog.RETIRED):
+    """A built-in tab whose hand-built Mac screen RETIRED (catalog.RETIRED, MAC_RETIRED):
     a panel the window builds like any other (`create`), drawing the shipped
     description through the API, as the phone does."""
     class Described(TabPanel):
@@ -496,7 +496,8 @@ class TabPanel(FeaturePanel):
                          library_browse=self.library_browse,
                          search_face=self._client.search_face, search_job=self._client.search_job,
                          photo_thumb=self._client.photo_thumb,
-                         face_crop=self._client.face_crop, photo_full=self._client.photo_full)
+                         face_crop=self._client.face_crop, photo_full=self._client.photo_full,
+                         reload=self.reload)
         section: list | None = None            # the blocks under a folding heading
         section_key = ""
         self._sections: dict[str, list] = {}

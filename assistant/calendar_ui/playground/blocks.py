@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QInputDialog,
     QLabel,
     QLayout,
@@ -120,6 +121,8 @@ class Ctx:
     library_search: Callable[[str], list] | None = None
     #: `library_browse(path)`: one level of it, in Sefaria's order (GET /library/browse)
     library_browse: Callable[[str], dict] | None = None
+    #: read the tab again (a block whose own slow answer changed what other blocks show)
+    reload: Callable[[], None] | None = None
 
     def __post_init__(self):
         fields = (self.tab.get("sets") or {}).get(self.record_set, []) if self.record_set \
@@ -3935,71 +3938,252 @@ class Apply(BlockView):
 
 @block("list_editor")
 class ListEditor(BlockView):
-    """An ordered list editor: pick an item; its list as a table, entries
-    moved up and down, added, changed and removed; Save sends the item whole."""
+    """An ordered list editor: pick an item; each of its lists as a table
+    (entries moved up and down, added, changed, removed), its item-level
+    values above them; Save sends the item whole, Save as under a new name,
+    and "Unsaved changes" says so until then. A cell is drawn by its kind:
+    text and number typed, bool ticked, choice / option picked from a menu,
+    options ticked in one (the item's `options` say what there is)."""
 
     def build(self):
-        self._save_action = EDITABLE.get(self.spec.get("source"), {}).get("save", "")
-        self._items = [i for i in (self.data.get("items") or []) if isinstance(i, dict)]
-        self._list = str(self.data.get("list") or "items")
-        self._keys = [k for k in (self.data.get("keys") or []) if isinstance(k, dict)]
+        d = self.data
+        self._save_action = str(d.get("save") or EDITABLE.get(self.spec.get("source"), {}).get("save", ""))
+        self._save_as = str(d.get("save_as") or "")
+        self._items = [i for i in (d.get("items") or []) if isinstance(i, dict)]
+        lists = [x for x in d.get("lists") or [] if isinstance(x, dict)] or [
+            {"list": str(d.get("list") or "items"), "label": "", "keys": d.get("keys") or []}]
+        self._fields = [f for f in d.get("fields") or [] if isinstance(f, dict)]
         self._copy = copy.deepcopy
+        self._dirty = False
+        top = QHBoxLayout()
         self.pick = QComboBox()
         self.pick.setObjectName("pg_le_pick")
         for it in self._items:
             self.pick.addItem(str(it.get("title") or ""), it.get("id"))
         self.pick.currentIndexChanged.connect(lambda _i: self._load())
-        self.lay.addWidget(self.pick)
-        self.table = QTableWidget(0, len(self._keys))
-        self.table.setObjectName("pg_le_table")
-        self.table.setHorizontalHeaderLabels([str(k.get("label") or k.get("key")) for k in self._keys])
-        self.table.setMinimumHeight(180)
-        self.lay.addWidget(self.table)
-        row = QHBoxLayout()
-        for text, name, slot in (("Up", "pg_le_up", lambda: self._move(-1)), ("Down", "pg_le_down", lambda: self._move(1)),
-                                 ("Add", "pg_le_add", self._add), ("Remove", "pg_le_remove", self._remove),
-                                 ("Save", "pg_le_save", self.save)):
+        top.addWidget(self.pick, 1)
+        self.mark = plain("", wrap=False)
+        self.mark.setObjectName("pg_le_dirty")
+        self.mark.setStyleSheet(f"color: {_styles.BLUE}; font-weight: 600;")
+        top.addWidget(self.mark)
+        self.lay.addLayout(top)
+        self.field_boxes: dict[str, QWidget] = {}
+        self.form = QFormLayout()
+        for f in self._fields:
+            w = self._cell_widget(f, None, field=True)
+            self.field_boxes[str(f.get("key"))] = w
+            self.form.addRow(str(f.get("label") or f.get("key")), w)
+        self.lay.addLayout(self.form)
+        self.tables: list[tuple[str, list, QTableWidget]] = []
+        many = len(lists) > 1
+        for lst in lists:
+            keys = [k for k in lst.get("keys") or [] if isinstance(k, dict)]
+            row = QHBoxLayout()
+            row.setSpacing(4)
+            if lst.get("label") and many:
+                cap = plain(str(lst["label"]), wrap=False)
+                cap.setObjectName("pg_le_caption")
+                cap.setStyleSheet("font-weight: 600; margin-top: 6px;")
+                row.addWidget(cap)
+            table = QTableWidget(0, len(keys))
+            table.setObjectName("pg_le_table")
+            table.setHorizontalHeaderLabels([str(k.get("label") or k.get("key")) for k in keys])
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            table.horizontalHeader().setStretchLastSection(True)
+            table.verticalHeader().hide()
+            table.verticalHeader().setDefaultSectionSize(32)
+            table.setMinimumHeight(180 if len(lists) == 1 else 0)
+            table.itemChanged.connect(lambda _it: self._changed())
+            # several lists: each one's buttons small, on its caption's line, above it
+            row.addStretch(1)
+            for text, tip, name, slot in (("↑" if many else "Up", "Move up", "pg_le_up",
+                                           lambda _t=table: self._move(_t, -1)),
+                                          ("↓" if many else "Down", "Move down", "pg_le_down",
+                                           lambda _t=table: self._move(_t, 1)),
+                                          ("+ Add" if many else "Add", "Add a row", "pg_le_add",
+                                           lambda _t=table: self._add(_t)),
+                                          ("✕" if many else "Remove", "Remove the picked row", "pg_le_remove",
+                                           lambda _t=table: self._remove(_t))):
+                b = QPushButton(text)
+                b.setObjectName(name)
+                b.setToolTip(tip)
+                b.setEnabled(bool(self._items))
+                b.clicked.connect(lambda _=False, s=slot: s())
+                row.addWidget(b)
+            if many:
+                self.lay.addLayout(row)
+                self.lay.addWidget(table)
+            else:
+                self.lay.addWidget(table)
+                self.lay.addLayout(row)
+            self.tables.append((str(lst.get("list") or "items"), keys, table))
+        foot = QHBoxLayout()
+        for text, name, slot, show in (("Save", "pg_le_save", self.save, True),
+                                       ("Save as…", "pg_le_save_as", self.save_as_asked, bool(self._save_as))):
+            if not show:
+                continue
             b = QPushButton(text)
             b.setObjectName(name)
             b.setEnabled(bool(self._items))
             b.clicked.connect(lambda _=False, s=slot: s())
-            row.addWidget(b)
-        row.addStretch(1)
-        self.lay.addLayout(row)
+            foot.addWidget(b)
+            if name == "pg_le_save":
+                self.save_btn = b
+        foot.addStretch(1)
+        self.lay.addLayout(foot)
+        # the first table keeps its old name for a one-list editor (the plans tab)
+        self.table = self.tables[0][2] if self.tables else None
+        self._keys = self.tables[0][1] if self.tables else []
         self._load()
 
+    # ------------------------------------------------------------ cells
+    def _options(self, k: dict) -> list[str]:
+        it = self._current() or {}
+        return [str(o) for o in (it.get("options") or {}).get(str(k.get("key")), [])]
+
+    def _cell_widget(self, k: dict, value, *, field: bool = False):
+        """A picker for a choice / option / options key; a line for an
+        item-level typed value; None for a typed cell (the table's own)."""
+        kind = str(k.get("kind") or "text")
+        if kind.startswith("choice:") or kind == "option":
+            box = QComboBox()
+            box.setObjectName("pg_le_choice")
+            if kind == "option":
+                box.addItem("", "")
+                for o in self._options(k):
+                    box.addItem(o, o)
+            else:
+                labels = k.get("labels") or {}
+                for c in kind[7:].split("|"):
+                    box.addItem(str(labels.get(c, c)), c)
+            if value not in (None, "") and box.findData(str(value)) < 0:
+                box.addItem(str(value), str(value))          # a column this table lacks: kept, not lost
+            box.setCurrentIndex(max(0, box.findData(str(value if value is not None else ""))))
+            box.currentIndexChanged.connect(lambda _i: self._changed())
+            return box
+        if kind == "options":
+            btn = QToolButton()
+            btn.setObjectName("pg_le_options")
+            btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            menu = QMenu(btn)
+            chosen = [str(x) for x in (value if isinstance(value, list) else [])]
+            for o in list(dict.fromkeys([*self._options(k), *chosen])):
+                act = menu.addAction(o)
+                act.setCheckable(True)
+                act.setChecked(o in chosen)
+                act.toggled.connect(lambda _on, b=btn: (self._options_text(b), self._changed()))
+            btn.setMenu(menu)
+            self._options_text(btn)
+            return btn
+        if field:
+            line = QLineEdit("" if value is None else str(value))
+            line.textEdited.connect(lambda _t: self._changed())
+            return line
+        return None
+
+    @staticmethod
+    def _options_text(btn) -> None:
+        picked = [a.text() for a in btn.menu().actions() if a.isChecked()]
+        btn.setText(", ".join(picked) or "(none)")
+
+    @staticmethod
+    def _widget_value(w):
+        if isinstance(w, QComboBox):
+            return w.currentData() or ""
+        if isinstance(w, QToolButton) and w.menu() is not None:
+            return [a.text() for a in w.menu().actions() if a.isChecked()]
+        if isinstance(w, QLineEdit):
+            return w.text().strip()
+        return None
+
+    def _put_row(self, table, keys: list, r: int, e: dict) -> None:
+        table.blockSignals(True)
+        for c, k in enumerate(keys):
+            v = e.get(k.get("key")) if isinstance(e, dict) else None
+            cell = QTableWidgetItem()
+            if k.get("kind") == "bool":
+                cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                cell.setCheckState(Qt.CheckState.Checked if v else Qt.CheckState.Unchecked)
+            elif isinstance(v, list):
+                cell.setText(", ".join(map(str, v)))
+            else:
+                cell.setText("" if v is None else (str(int(v)) if isinstance(v, float) and v == int(v) else str(v)))
+            table.setItem(r, c, cell)
+            w = self._cell_widget(k, v)
+            if w is not None:
+                table.setCellWidget(r, c, w)
+        table.blockSignals(False)
+
+    # ------------------------------------------------------------ the item
     def _current(self) -> dict | None:
         i = self.pick.currentIndex()
         return self._items[i] if 0 <= i < len(self._items) else None
 
     def _load(self):
         it = self._current()
-        entries = list(((it or {}).get("body") or {}).get(self._list) or [])
-        self.table.setRowCount(0)
-        for e in entries:
-            r = self.table.rowCount()
-            self.table.insertRow(r)
-            for c, k in enumerate(self._keys):
-                v = e.get(k.get("key")) if isinstance(e, dict) else None
-                cell = QTableWidgetItem()
-                if k.get("kind") == "bool":
-                    cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                    cell.setCheckState(Qt.CheckState.Checked if v else Qt.CheckState.Unchecked)
-                else:
-                    cell.setText("" if v is None else str(v))
-                self.table.setItem(r, c, cell)
-        self._extra = [{k: v for k, v in (e or {}).items() if k not in {x.get("key") for x in self._keys}}
-                       for e in entries]
+        body = (it or {}).get("body") or {}
+        self._extras = {}
+        for name, keys, table in self.tables:
+            entries = list(body.get(name) or [])
+            table.setRowCount(0)
+            for e in entries:
+                r = table.rowCount()
+                table.insertRow(r)
+                self._put_row(table, keys, r, e)
+            self._extras[name] = [{k: v for k, v in (e or {}).items() if k not in {x.get("key") for x in keys}}
+                                  for e in entries]
+        for f in self._fields:
+            key = str(f.get("key"))
+            old = self.field_boxes.get(key)
+            new = self._cell_widget(f, body.get(key), field=True)
+            row, role = self.form.getWidgetPosition(old)
+            if row >= 0:
+                self.form.removeWidget(old)
+                old.hide()
+                old.setParent(None)
+                old.deleteLater()
+                self.form.setWidget(row, role, new)
+                self.field_boxes[key] = new
+        self._extra = self._extras.get(self.tables[0][0], []) if self.tables else []
+        self._fit()
+        self._set_dirty(False)
 
-    def entries(self) -> list[dict]:
-        """The table as the list it edits: an empty text is left out, so the
+    def _fit(self) -> None:
+        """Each table as tall as its rows (two at least) when there are several."""
+        if len(self.tables) < 2:
+            return
+        for _n, _k, t in self.tables:
+            rows = max(t.rowCount(), 2)
+            t.setFixedHeight(rows * 32 + t.horizontalHeader().sizeHint().height() + 4)
+
+    def _changed(self) -> None:
+        self._set_dirty(True)
+
+    def _set_dirty(self, on: bool) -> None:
+        self._dirty = on
+        self.mark.setText("Unsaved changes" if on else "")
+        if getattr(self, "save_btn", None) is not None:      # Save stands out while there is something to save
+            self.save_btn.setStyleSheet(f"QPushButton {{ background: {_styles.BLUE}; color: {_styles.ON_ACCENT};"
+                                        " font-weight: 600; border-radius: 6px; padding: 4px 14px; }" if on else "")
+
+    def entries(self, which: int = 0) -> list[dict]:
+        """A table as the list it edits: an empty text is left out, so the
         server's own default decides; keys the table does not show are kept."""
+        name, keys, table = self.tables[which]
+        extra = self._extras.get(name, [])
         out = []
-        for r in range(self.table.rowCount()):
-            e = dict(self._extra[r]) if r < len(self._extra) else {}
-            for c, k in enumerate(self._keys):
-                cell = self.table.item(r, c)
-                if k.get("kind") == "bool":
+        for r in range(table.rowCount()):
+            e = dict(extra[r]) if r < len(extra) else {}
+            for c, k in enumerate(keys):
+                w = table.cellWidget(r, c)
+                cell = table.item(r, c)
+                if w is not None:
+                    v = self._widget_value(w)
+                    if v in ("", []):
+                        e.pop(k["key"], None)
+                    else:
+                        e[k["key"]] = v
+                elif k.get("kind") == "bool":
                     e[k["key"]] = cell is not None and cell.checkState() == Qt.CheckState.Checked
                 else:
                     text = cell.text().strip() if cell is not None else ""
@@ -4010,45 +4194,76 @@ class ListEditor(BlockView):
             out.append(e)
         return out
 
-    def _swap(self, a: int, b: int):
-        self._extra[a], self._extra[b] = self._extra[b], self._extra[a]
-        for c in range(self.table.columnCount()):
-            x, y = self.table.takeItem(a, c), self.table.takeItem(b, c)
-            self.table.setItem(a, c, y)
-            self.table.setItem(b, c, x)
+    def _index(self, table) -> int:
+        return next(i for i, (_n, _k, t) in enumerate(self.tables) if t is table)
 
-    def _move(self, step: int):
-        r = self.table.currentRow()
+    def _move(self, table, step: int):
+        r = table.currentRow()
         j = r + step
-        if r >= 0 and 0 <= j < self.table.rowCount():
-            self._swap(r, j)
-            self.table.setCurrentCell(j, max(self.table.currentColumn(), 0))
+        if r >= 0 and 0 <= j < table.rowCount():
+            i = self._index(table)
+            got = self.entries(i)
+            got[r], got[j] = got[j], got[r]
+            self._refill(i, got)
+            table.setCurrentCell(j, max(table.currentColumn(), 0))
+            self._changed()
 
-    def _add(self):
-        r = self.table.rowCount()
-        self.table.insertRow(r)
-        self._extra.append({})
-        for c, k in enumerate(self._keys):
-            cell = QTableWidgetItem()
-            if k.get("kind") == "bool":
-                cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                cell.setCheckState(Qt.CheckState.Unchecked)
-            self.table.setItem(r, c, cell)
-        self.table.setCurrentCell(r, 0)
+    def _refill(self, i: int, entries: list) -> None:
+        name, keys, table = self.tables[i]
+        table.setRowCount(0)
+        for e in entries:
+            r = table.rowCount()
+            table.insertRow(r)
+            self._put_row(table, keys, r, e)
+        self._extras[name] = [{k: v for k, v in e.items() if k not in {x.get("key") for x in keys}}
+                              for e in entries]
+        self._fit()
 
-    def _remove(self):
-        r = self.table.currentRow()
+    def _add(self, table=None):
+        table = table or self.table
+        name, keys, _t = self.tables[self._index(table)]
+        r = table.rowCount()
+        table.insertRow(r)
+        self._put_row(table, keys, r, {})
+        self._extras.setdefault(name, []).append({})
+        table.setCurrentCell(r, 0)
+        self._fit()
+        self._changed()
+
+    def _remove(self, table=None):
+        table = table or self.table
+        r = table.currentRow()
         if r >= 0:
-            self.table.removeRow(r)
-            self._extra.pop(r)
+            name = self.tables[self._index(table)][0]
+            table.removeRow(r)
+            if r < len(self._extras.get(name, [])):
+                self._extras[name].pop(r)
+            self._fit()
+            self._changed()
+
+    def body(self) -> dict:
+        it = self._current() or {}
+        body = self._copy(it.get("body") or {})
+        for i, (name, _k, _t) in enumerate(self.tables):
+            body[name] = self.entries(i)
+        for key, w in self.field_boxes.items():
+            body[key] = self._widget_value(w)
+        return body
 
     def save(self) -> bool:
         it = self._current()
         if it is None or self.ctx.ask is None:
             return False
-        body = self._copy(it.get("body") or {})
-        body[self._list] = self.entries()
-        return self.ctx.ask(self._save_action, body, it.get("id"), reload=True) is not None
+        return self.ctx.ask(self._save_action, self.body(), it.get("id"), reload=True) is not None
+
+    def save_as_asked(self) -> bool:
+        name, ok = QInputDialog.getText(self, "Save as", "Name")
+        return bool(ok and name.strip()) and self.save_as(name.strip())
+
+    def save_as(self, name: str) -> bool:
+        if self._current() is None or self.ctx.ask is None or not self._save_as:
+            return False
+        return self.ctx.ask(self._save_as, {**self.body(), "name": name}, None, reload=True) is not None
 
 
 @block("query_table")
@@ -4840,6 +5055,7 @@ def relearned(answer: dict) -> str:
     return "Learned, but the old version was better, so it's kept."
 
 
-# Ask's chat, in a file of its own: it draws with what is above, so it is
-# read last, and importing it is what registers it.
+# Blocks in files of their own (Ask's chat; the grid and the drop zone): they
+# draw with what is above, so they are read last, and importing registers them.
+from assistant.calendar_ui.playground import table_blocks  # noqa: E402,F401
 from assistant.calendar_ui.playground.chat_block import Chat as Chat  # noqa: E402
