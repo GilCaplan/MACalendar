@@ -614,6 +614,12 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `PATCH` | `/auto_update` |  |
 | `POST` | `/auto_update/run` |  |
 
+## /backups
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/backups/restore` | {name}: this user's stores as they were in that copy (`backup.restore`). |
+
 ## /autoreload
 
 | Method | Path | What it does |

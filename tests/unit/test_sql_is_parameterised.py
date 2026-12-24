@@ -181,6 +181,9 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/intent/memory.py::CommandMemory.pending": (
         "q built from static '' or \" WHERE status='pending'\""
     ),
+    "assistant/sync/changelog.py::new_mark": (
+        "a PRAGMA takes no parameter; int(n)"
+    ),
     "assistant/sync/changelog.py::tables": (
         "name comes from sqlite_master table listing"
     ),

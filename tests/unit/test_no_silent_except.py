@@ -36,7 +36,7 @@ SITES = {
     "assistant/host/supervisor.py": 3,     # + the console log's roll-over (2026-12-01)
     "assistant/intent/rule_parser.py": 9,
     "assistant/calendar_ui/window.py": 7,     # 9 sites, 2 of them queue.Empty (exempt)
-    "assistant/db/base.py": 6,
+    "assistant/db/base.py": 3,
     "assistant/llm_bus.py": 5,
     "assistant/checkpoint.py": 5,
 }
