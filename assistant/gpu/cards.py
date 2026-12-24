@@ -76,9 +76,16 @@ def parse(out: str) -> list[dict]:
         if slot:
             card["slot"] = slot
         card.update(id=card["uuid"], kind="nvidia", integrated=False, backend="cuda",
-                    usable=True, why="")
+                    usable=True, why="", ordinal=len(cards))
         cards.append(card)
     return cards
+
+
+def number(card: dict) -> int:
+    """The number a program gives this card: CUDA counts only the cards that answer.
+    nvidia-smi keeps a dead card's place, so with card 0 off the bus the one left was
+    asked for as 1 and every load failed (2026-12-24)."""
+    return int(card.get("ordinal", card["index"]))
 
 
 def _slot(bus_id: str) -> str:
