@@ -326,7 +326,7 @@ class LocalStore: ObservableObject {
         holidays = (try? d.decode([Holiday].self,       from: Data(contentsOf: url("mc_holidays.json")))) ?? []
         holy     = (try? d.decode(HolyWindowsCache.self, from: Data(contentsOf: url("mc_holy_windows.json")))) ?? HolyWindowsCache()
         digests  = (try? d.decode([DayDigest].self,     from: Data(contentsOf: url("mc_digests.json"))))  ?? []
-        pending  = (try? d.decode([PendingChange].self, from: Data(contentsOf: url("mc_pending.json"))))  ?? []
+        pending  = Self.kept(url("mc_pending.json"), unread: &unreadable)
         pendingCount = pending.count
         // Prevent temp-ID collisions after a restart: start below the lowest existing negative ID.
         let negIDs = (events.map { $0.id } + todos.map { $0.id }).filter { $0 < 0 }
@@ -336,6 +336,28 @@ class LocalStore: ObservableObject {
         #if DEBUG
         seedVoiceForUITest()
         #endif
+    }
+
+    /// How many waiting files this start could not read in full; the app says so once.
+    @Published var unreadable = 0
+
+    /// One row of a list, or nil where it cannot be read, so it costs only itself.
+    private struct Row<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) { value = try? T(from: decoder) }
+    }
+
+    /// A list of things not yet sent. These are the only copy, and the next save writes over the
+    /// file, so one that does not read in full is first copied aside, whole (data review #11).
+    static func kept<T: Decodable>(_ file: URL, unread: inout Int) -> [T] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        let rows = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Row<T>].self, from: $0) }
+        let good = rows?.compactMap(\.value) ?? []
+        if rows == nil || good.count < rows!.count {
+            try? FileManager.default.copyItem(at: file, to: file.appendingPathExtension("unread-\(Int(Date().timeIntervalSince1970))"))
+            unread += 1
+        }
+        return good
     }
 
     private var cacheFlush: Task<Void, Never>?
@@ -996,10 +1018,7 @@ class LocalStore: ObservableObject {
     private var voiceURL: URL { url("mc_pending_voice.json") }
 
     private func loadVoice() {
-        guard let data = try? Data(contentsOf: voiceURL),
-              let rows = try? JSONDecoder().decode([PendingVoiceCommand].self, from: data)
-        else { return }
-        pendingVoice = rows
+        pendingVoice = Self.kept(voiceURL, unread: &unreadable)
         reclaimStaleRunning()
     }
 
@@ -1029,7 +1048,7 @@ class LocalStore: ObservableObject {
 
     private func persistVoice() {
         if let data = try? JSONEncoder().encode(pendingVoice) {
-            try? data.write(to: voiceURL)
+            try? data.write(to: voiceURL, options: .atomic)
         }
     }
 

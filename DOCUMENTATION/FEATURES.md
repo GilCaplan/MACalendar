@@ -1487,6 +1487,11 @@ many of each, and nothing is changed (`assistant/db/health.py`).
 **Where:** `assistant/host/backup.py`, `sync/changelog.py` (`mark`), `~/.assistant_tools/backups/`.
 Held by `tests/unit/test_backup.py`.
 
+### What waits on the phone is never thrown away unread
+**What:** If the phone cannot read part of its list of things to send, the rest still waits,
+the file is copied aside whole, and the app says so once.
+**How:** `LocalStore.kept` (both lists), written atomically. `tests/unit/test_phone_waiting_list.py`.
+
 ### Dates and times written one way, and a create that is one write
 **What:** "9:00" is stored as "09:00", so a day's events sort in order; a time or a date that
 does not exist ("30:00", 30 February) is refused with a sentence and nothing is stored. A
