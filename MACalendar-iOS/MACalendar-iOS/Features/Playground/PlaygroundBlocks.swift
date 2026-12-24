@@ -1757,8 +1757,6 @@ struct PlayCards: View {
         }
     }
 
-    /// One line: the tick, the title and a chip per value it has, and ⋯ for the rest
-    @ViewBuilder
     /// One card, the Mac's `Cards._card` (critique #7): the title and ⋯, one
     /// big figure with its label under it, up to three facts written "label
     /// value" (an empty one left off), and the primary option; the rest,
@@ -1856,6 +1854,8 @@ struct PlayCards: View {
         return line
     }
 
+    /// One line: the tick, the title and a chip per value it has, and ⋯ for the rest
+    @ViewBuilder
     private func compactRow(_ item: PlayValue, keys: [PlayValue], actions: [String]) -> some View {
         let all = item["id"].string.isEmpty ? [] : buttons(item, actions)
         let tick = all.first { PlayCards.tickKeys.contains($0.key) }
