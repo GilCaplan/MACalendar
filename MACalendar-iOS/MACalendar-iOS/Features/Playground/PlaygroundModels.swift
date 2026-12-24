@@ -513,6 +513,21 @@ enum PlayAction {
             guard let show = values["show"] as? [String] else { return nil }
             return ("PATCH", "/ranker/presets/\(r)", ["show": Array(show.prefix(200))])
         case "ranker.load": return nil             // an upload (PlayUploads), never a JSON body
+        // a routine or a logged workout saved whole from its editor, as set rows (features/workout/view.py)
+        case "workout_template.save" where !r.isEmpty, "workout_template.save_as", "workout_template.create",
+             "workout_session.save" where !r.isEmpty:
+            var body = values.filter { ["name", "default_rest_between_sets", "default_rest_between_exercises",
+                                        "started_at", "ended_at", "notes", "sets"].contains($0.key) }
+            if action == "workout_template.create" {
+                body = ["name": "\(values["title"] ?? "")".trimmingCharacters(in: .whitespaces), "sets": [Any]()]
+            }
+            if action.hasPrefix("workout_template"),
+               "\(body["name"] ?? "")".trimmingCharacters(in: .whitespaces).isEmpty { return nil }
+            switch action {
+            case "workout_template.save": return ("PUT", "/workout/templates/\(r)/rows", body)
+            case "workout_session.save": return ("PUT", "/workout/sessions/\(r)/rows", body)
+            default: return ("POST", "/workout/templates/rows", body)
+            }
         case "counter.cashout" where !r.isEmpty:
             return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
         case "photo.source_add": return nil        // a folder is added on the computer that has it

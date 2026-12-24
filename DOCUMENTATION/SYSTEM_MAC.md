@@ -100,7 +100,6 @@ ask: a client that cannot show a dialog never gets the gate.
 | `assistant/calendar_ui/thinking_panel.py` | The card itself (step rows, result card, tap-a-word fix, 👍/👎, `_RevertBar` for one-tap revert). Three views, toggled by the two header buttons: the live **timeline**, **History** (read back from the trace bus), and the **LLM console** (`_set_view` at `:1643`; `_LLMRow` at `:1131`). Just a widget; the HUD is what hosts it. |
 | `assistant/llm_bus.py` | The LLM call log the console reads: one line per Ollama call with caller, transport and ms. Its own file (`~/.assistant_tools/llm_calls.jsonl`) and its own 400-line budget, deliberately not the trace bus — the HUD holds one current run and one file offset, so interleaved model calls in the same file would tear the timeline. |
 | `assistant/calendar_ui/agenda_view.py` | Flat chronological list across a date range. Mac-only; no iPhone equivalent. |
-| `assistant/calendar_ui/workout_view.py` | Training blocks, templates and session logs, incl. distance/pace sets. |
 | `assistant/calendar_ui/day_view.py` | Hourly timeline, resize handles (8px top/bottom), drag-to-move. |
 | `assistant/calendar_ui/week_view.py` | 7-column week grid, resize handles, drag-to-move. |
 | `assistant/calendar_ui/month_view.py` | Month grid with an optional week-number column (cells go to `col + off` — they sat one column left until 2026-09-28), shades Sun/Tue/Thu/Sat columns. Pills show the time quieter than the title. |

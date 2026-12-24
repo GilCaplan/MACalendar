@@ -2302,7 +2302,9 @@ struct PlayListEditor: View {
     @State private var said = ""
 
     /// spec.EDITABLE: source -> the action that saves an item whole
-    static let saves: [String: String] = ["plans": "plan.save", "ranker_recipe": "ranker_recipe.save"]
+    static let saves: [String: String] = ["plans": "plan.save", "ranker_recipe": "ranker_recipe.save",
+                                          "workout_template": "workout_template.save",
+                                          "workout_session": "workout_session.save"]
     /// its lists: [{list, label, keys}] (an older Mac sends one `list` and its `keys`)
     private var lists: [PlayValue] {
         let got = ctx.data["lists"].array
@@ -2452,6 +2454,16 @@ struct PlayEntryField: View {
                     Text(verbatim: key["labels"][c].string.isEmpty ? c : key["labels"][c].string).tag(c)
                 }
             } label: { Text(verbatim: label) }
+        } else if kind == "option_new" {
+            // one of the options, or a new name typed
+            HStack {
+                TextField(label, text: Binding(get: { value.string }, set: { value = $0.isEmpty ? .null : .str($0) }))
+                if !options.isEmpty {
+                    Menu {
+                        ForEach(options, id: \.self) { o in Button { value = .str(o) } label: { Text(verbatim: o) } }
+                    } label: { Image(systemName: "chevron.down.circle") }
+                }
+            }
         } else if kind == "options" {
             let on = Set(value.array.map(\.string))
             DisclosureGroup {

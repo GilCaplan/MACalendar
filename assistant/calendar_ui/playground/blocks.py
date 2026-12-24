@@ -4125,11 +4125,16 @@ class ListEditor(BlockView):
         self.lay.addLayout(top)
         self.field_boxes: dict[str, QWidget] = {}
         self.form = QFormLayout()
+        self.form.setContentsMargins(0, 0, 0, 0)
         for f in self._fields:
             w = self._cell_widget(f, None, field=True)
             self.field_boxes[str(f.get("key"))] = w
             self.form.addRow(str(f.get("label") or f.get("key")), w)
-        self.lay.addLayout(self.form)
+        fields = QWidget()                       # as wide as an add form, not the page
+        fields.setObjectName("pg_le_fields")
+        fields.setMaximumWidth(FORM_MAX_W)
+        fields.setLayout(self.form)
+        self.lay.addWidget(fields)
         self.tables: list[tuple[str, list, QTableWidget]] = []
         many = len(lists) > 1
         for lst in lists:
@@ -4144,11 +4149,19 @@ class ListEditor(BlockView):
             table = QTableWidget(0, len(keys))
             table.setObjectName("pg_le_table")
             table.setHorizontalHeaderLabels([str(k.get("label") or k.get("key")) for k in keys])
-            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-            table.horizontalHeader().setStretchLastSection(True)
+            head = table.horizontalHeader()
+            head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            if keys:                             # the spare width to the first column (a name), not a tick
+                head.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            head.setStretchLastSection(False)
             table.verticalHeader().hide()
             table.verticalHeader().setDefaultSectionSize(32)
-            table.setMinimumHeight(180 if len(lists) == 1 else 0)
+            # a ticked cell's box drawn in both states (an unticked one showed nothing at all)
+            muted = _styles.D_GRAY_TEXT if self.ctx.dark else _styles.GRAY_TEXT
+            table.setStyleSheet(
+                f"QTableWidget::indicator {{ width: 16px; height: 16px; border: 1.5px solid {muted}; border-radius: 4px; }}"
+                f" QTableWidget::indicator:checked {{ background: {_styles.BLUE}; border-color: {_styles.BLUE};"
+                f" image: url({_styles.glyph_file('tick', _styles.ON_ACCENT)}); }}")
             table.itemChanged.connect(lambda _it: self._changed())
             # several lists: each one's buttons small, on its caption's line, above it
             row.addStretch(1)
@@ -4201,10 +4214,14 @@ class ListEditor(BlockView):
         """A picker for a choice / option / options key; a line for an
         item-level typed value; None for a typed cell (the table's own)."""
         kind = str(k.get("kind") or "text")
-        if kind.startswith("choice:") or kind == "option":
+        if kind.startswith("choice:") or kind in ("option", "option_new"):
             box = QComboBox()
             box.setObjectName("pg_le_choice")
-            if kind == "option":
+            if kind == "option_new":                     # pick one, or type a new name
+                box.setEditable(True)
+                box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+                box.lineEdit().textEdited.connect(lambda _t: self._changed())
+            if kind in ("option", "option_new"):
                 box.addItem("", "")
                 for o in self._options(k):
                     box.addItem(o, o)
@@ -4245,6 +4262,8 @@ class ListEditor(BlockView):
     @staticmethod
     def _widget_value(w):
         if isinstance(w, QComboBox):
+            if w.isEditable():
+                return " ".join(w.currentText().split())
             return w.currentData() or ""
         if isinstance(w, QToolButton) and w.menu() is not None:
             return [a.text() for a in w.menu().actions() if a.isChecked()]
@@ -4305,11 +4324,12 @@ class ListEditor(BlockView):
         self._set_dirty(False)
 
     def _fit(self) -> None:
-        """Each table as tall as its rows (two at least) when there are several."""
-        if len(self.tables) < 2:
-            return
+        """Each table as tall as its rows: two at least when there are several,
+        three for one, and past twelve it scrolls (a routine's sixth set was cut
+        off under a fixed 180 points)."""
+        least = 2 if len(self.tables) > 1 else 3
         for _n, _k, t in self.tables:
-            rows = max(t.rowCount(), 2)
+            rows = min(max(t.rowCount(), least), 12)
             t.setFixedHeight(rows * 32 + t.horizontalHeader().sizeHint().height() + 4)
 
     def _changed(self) -> None:

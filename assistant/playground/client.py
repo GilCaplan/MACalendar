@@ -506,6 +506,23 @@ def request_for(tab: str, action: str, values: dict | None = None,
         if not name or len(name) > 80 or "/" in name:
             raise ValueError("A ranking needs a name (no /).")
         return "PUT", f"/ranker/presets/{quote(name, safe='')}", clean_recipe(values)
+    # a routine or a logged workout saved whole from its editor, as set rows (features/workout/view.py)
+    if action in ("workout_template.save", "workout_template.save_as", "workout_template.create",
+                  "workout_session.save"):
+        body = {k: values[k] for k in ("name", "default_rest_between_sets", "default_rest_between_exercises",
+                                       "started_at", "ended_at", "notes", "sets") if k in values}
+        if action == "workout_template.create":
+            body = {"name": str(values.get("title") or "").strip(), "sets": []}
+        if "sets" in body and not (isinstance(body["sets"], list) and all(isinstance(r, dict) for r in body["sets"])):
+            raise ValueError("Its sets are a list of rows.")
+        if action.startswith("workout_template") and not str(body.get("name") or "").strip():
+            raise ValueError("A routine needs a name.")
+        if action == "workout_template.save" and rid:
+            return "PUT", f"/workout/templates/{rid}/rows", body
+        if action == "workout_session.save" and rid:
+            return "PUT", f"/workout/sessions/{rid}/rows", body
+        if action in ("workout_template.save_as", "workout_template.create"):
+            return "POST", "/workout/templates/rows", body
     if action == "ranker_recipe.show" and rid:
         show = values.get("show")
         if not isinstance(show, list):

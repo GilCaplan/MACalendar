@@ -290,11 +290,32 @@ EDITABLE: dict[str, dict] = {
                               "value": ("text", "Value")}},
                           "derived": {"label": "Added-up columns", "keys": {
                               "name": ("text", "New column"), "sum": ("options", "Adds up")}}}},
+    # a routine as one list of set rows (features/workout/view.py): an exercise
+    # named (a new name joins the catalogue), what the set measures, its
+    # targets; ticked rows of two exercises in a row are one superset
+    "workout_template": {"save": "workout_template.save", "save_as": "workout_template.save_as",
+                         "fields": {"name": ("text", "Name"),
+                                    "default_rest_between_sets": ("number", "Rest between sets, seconds"),
+                                    "default_rest_between_exercises": ("number", "Rest between exercises, seconds")},
+                         "lists": {"sets": {"label": "Sets", "keys": {
+                             "exercise": ("option_new", "Exercise"), "type": ("choice:reps|time|distance", "Kind"),
+                             "reps": ("number", "Reps"), "seconds": ("number", "Seconds"),
+                             "weight": ("number", "kg"), "distance": ("number", "Metres"),
+                             "rest": ("number", "Rest, s"), "superset": ("bool", "Superset with next")}}}},
+    # a logged workout: its times, notes and every set as it was done (or skipped)
+    "workout_session": {"save": "workout_session.save",
+                        "fields": {"started_at": ("text", "Started"), "ended_at": ("text", "Ended"),
+                                   "notes": ("text", "Notes")},
+                        "lists": {"sets": {"label": "Sets", "keys": {
+                            "exercise": ("option_new", "Exercise"), "type": ("choice:reps|time", "Kind"),
+                            "reps": ("number", "Reps"), "seconds": ("number", "Seconds"),
+                            "weight": ("number", "kg"), "skipped": ("bool", "Skipped")}}}},
 }
 #: the kinds a list editor's cell may be: text, bool, number, choice:<a>|<b>
 #: (labels in CHOICE_LABELS), option (one of the item's `options[key]`, sent
-#: with it), options (several of them, a list)
-EDIT_KINDS = ("text", "bool", "number", "choice", "option", "options")
+#: with it), option_new (one of them or a new name typed), options (several
+#: of them, a list)
+EDIT_KINDS = ("text", "bool", "number", "choice", "option", "option_new", "options")
 
 
 def editable_lists(source: str) -> dict[str, dict]:
@@ -365,6 +386,8 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
                           ("due_date", "date", "Due")),
     "event.create": (("title", "text", "Title"), ("date", "date", "Day"), ("start_time", "time", "Starts"),
                      ("end_time", "time", "Ends")),
+    # a new routine, empty, built in its editor (features/workout/view.py)
+    "workout_template.create": (("title", "text", "Name"),),
     "flashcard.create": (("front", "text", "Front"), ("back", "text", "Back"),
                          ("set_id", "pick:flashcard_sets", "Set")),
 }
@@ -604,12 +627,14 @@ class Form(_Block):
 CHOICE_LABELS = {"work": "Work", "personal": "Personal", "owed_to_me": "They pay me", "i_owe": "I pay them",
                  "ILS": "₪ shekel", "USD": "$ dollar", "EUR": "€ euro", "GBP": "£ pound",
                  "today": "Today", "general": "General", "ideas": "Ideas", "none": "None", "low": "Low", "medium": "Medium",
-                 "high": "High", "higher": "Higher is better", "lower": "Lower is better", "tomorrow": "Tomorrow", "weekend": "This weekend", "next_week": "Next week",
+                 "high": "High", "higher": "Higher is better", "lower": "Lower is better",
+                 "reps": "Reps", "time": "Time", "distance": "Distance", "tomorrow": "Tomorrow", "weekend": "This weekend", "next_week": "Next week",
                  **{k: k.capitalize() for k in NEW_COLOURS}}
 #: the quick picks of a "due" input (any other day is picked as YYYY-MM-DD)
 DUE_CHOICES = ("none", "today", "tomorrow", "weekend", "next_week")
 #: what a create block calls each kind of new thing
-CREATE_LABELS = {"timer.create": "Timer", "counter.create": "Counter", "todo.create": "To-do"}
+CREATE_LABELS = {"timer.create": "Timer", "counter.create": "Counter", "todo.create": "To-do",
+                 "workout_template.create": "Routine"}
 
 
 class Create(_Block):

@@ -335,7 +335,9 @@ def _workout(db, source: str, limit: int) -> list[dict]:
         for t in got[:limit]:
             blocks = t.get("blocks") or []
             sets = sum(len(b.get(k) or []) for b in blocks for k in ("sets", "sets_a", "sets_b"))
-            out.append(_item({**t, "title": t.get("name"), "exercises": len(blocks), "sets": sets}, source))
+            # exercises, not blocks: a superset is two (the old Mac screen said 3 where this said 2)
+            moves = {e for b in blocks for e in (b.get("exercise_id"), b.get("exercise_id_a"), b.get("exercise_id_b")) if e}
+            out.append(_item({**t, "title": t.get("name"), "exercises": len(moves), "sets": sets}, source))
         return out
     if source == "workout_totals":
         return [_item({"id": key, "title": label, **workout_stats.totals(db.get_workout_sessions(
@@ -877,6 +879,9 @@ def _list_editor(db, spec, b) -> dict:
     elif b.source == "ranker_recipe":
         from assistant.features.ranker import view as ranker_view
         items = ranker_view.recipes()
+    elif b.source in ("workout_template", "workout_session"):
+        from assistant.features.workout import view as workout_view
+        items = workout_view.routines(db) if b.source == "workout_template" else workout_view.sessions(db)
 
     def keys_of(keys: dict, show: list) -> list:
         return [{"key": k, "kind": keys[k][0], "label": keys[k][1],

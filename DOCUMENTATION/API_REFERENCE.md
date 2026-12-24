@@ -600,11 +600,14 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/workout/sessions` |  |
 | `DELETE` | `/workout/sessions/<session_id>` |  |
 | `PATCH` | `/workout/sessions/<session_id>` |  |
+| `PUT` | `/workout/sessions/<session_id>/rows` | A logged workout as the described tab edits it: its times, notes and |
 | `GET` | `/workout/templates` |  |
 | `POST` | `/workout/templates` |  |
 | `DELETE` | `/workout/templates/<template_id>` |  |
 | `PATCH` | `/workout/templates/<template_id>` |  |
 | `PATCH` | `/workout/templates/<template_id>/approve` |  |
+| `PUT` | `/workout/templates/<template_id>/rows` | A routine as the described tab edits it: {name, rests, sets: [row]}, |
+| `POST` | `/workout/templates/rows` | A routine as the described tab edits it: {name, rests, sets: [row]}, |
 
 ## /auto_update
 
