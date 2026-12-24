@@ -600,6 +600,13 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
+        .alert("Some things waiting to be sent could not be read",
+               isPresented: Binding(get: { store.unreadable > 0 }, set: { if !$0 { store.unreadable = 0 } })) {
+            Button("OK") {}
+        } message: {
+            Text("What could be read is still waiting. A copy of the rest is kept on this phone, but it was not sent, "
+                 + "so check the last things you added or changed while offline.")
+        }
         .sheet(isPresented: $showQueue) {
             PendingQueueView()
         }
