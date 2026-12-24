@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import sqlite3
 
 from assistant.db.common import _utcnow_iso
@@ -14,6 +15,15 @@ def _source_for(external_source: str) -> str:
     """events.source for a row synced from *external_source* (an ICS feed's
     external_source is 'ics:<id>')."""
     return external_source if external_source in TWO_WAY_SOURCES else "ics"
+
+
+logger = logging.getLogger(__name__)
+
+#: Fewer events than this going missing is an ordinary day.
+MANY = 5
+EDITS_KEPT_DAYS = 30
+#: {(file, feed): what it left out last time}, waiting for a second refresh to agree
+_doubted: dict[tuple[str, str], set[str]] = {}
 
 
 class SourcesMixin:
@@ -168,29 +178,27 @@ class SourcesMixin:
         """Remove previously-synced events whose external_id no longer appears upstream.
 
         Only ever touches rows already tagged with *external_source* — never
-        local/manual events. Returns the number removed.
+        local/manual events. Returns the number removed. Most of a calendar gone at
+        once is far more often a bad answer than a real one, so it is believed when
+        the next refresh says the same; and your edits outlive their event by
+        EDITS_KEPT_DAYS, so one that comes back is still as you left it.
         """
+        gone = f"external_source = ? AND external_id NOT IN ({', '.join('?' for _ in keep_external_ids)})"
+        args = (external_source, *keep_external_ids)
         with self._conn() as conn:
-            if keep_external_ids:
-                placeholders = ", ".join("?" for _ in keep_external_ids)
-                cur = conn.execute(
-                    f"DELETE FROM events WHERE external_source = ? "
-                    f"AND external_id NOT IN ({placeholders})",
-                    (external_source, *keep_external_ids),
-                )
-                # An event the feed dropped takes your edits with it.
-                conn.execute(
-                    f"DELETE FROM feed_edits WHERE external_source = ? "
-                    f"AND external_id NOT IN ({placeholders})",
-                    (external_source, *keep_external_ids),
-                )
-            else:
-                cur = conn.execute(
-                    "DELETE FROM events WHERE external_source = ?", (external_source,)
-                )
-                conn.execute("DELETE FROM feed_edits WHERE external_source = ?",
-                             (external_source,))
-            return cur.rowcount
+            ids = {r[0] for r in conn.execute(f"SELECT external_id FROM events WHERE {gone}", args)}
+            (had,) = conn.execute("SELECT COUNT(*) FROM events WHERE external_source = ?", (external_source,)).fetchone()
+            before = _doubted.pop((self.path, external_source), None)
+            if len(ids) >= MANY and len(ids) * 2 > had and not (before and ids >= before):
+                _doubted[self.path, external_source] = ids
+                logger.warning("%s left out %d of its %d events: kept until the next refresh says so too",
+                               external_source, len(ids), had)
+                return 0
+            conn.executemany("UPDATE feed_edits SET updated_at = ? WHERE external_source = ? AND external_id = ?",
+                             [(_utcnow_iso(), external_source, i) for i in ids])
+            conn.execute(f"DELETE FROM feed_edits WHERE {gone} AND julianday(updated_at) < julianday('now') - ?",
+                         (*args, EDITS_KEPT_DAYS))
+            return conn.execute(f"DELETE FROM events WHERE {gone}", args).rowcount
 
     def feed_edit(self, external_source: str, external_id: str) -> tuple[dict, bool]:
         """(the fields you changed, whether you deleted it) for one feed event."""

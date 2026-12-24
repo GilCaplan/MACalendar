@@ -5,6 +5,7 @@
   "icon": "checklist",
   "order": 10,
   "fields": [],
+  "width": 960,
   "blocks": [
     {
       "type": "create",

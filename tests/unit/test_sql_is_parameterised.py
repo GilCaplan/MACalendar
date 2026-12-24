@@ -92,7 +92,7 @@ ALLOWED_SQL_SITES: dict[str, str] = {
         "column names from fixed fields dict and '?' placeholder count"
     ),
     "assistant/db/sources.py::SourcesMixin.delete_events_not_in": (
-        "placeholders is ', '.join('?' for _ in keep_external_ids)"
+        "gone is fixed text and ', '.join('?' for _ in keep_external_ids)"
     ),
     "assistant/db/timers.py::TimersMixin.get_timers": (
         "where is static '' or 'WHERE archived = 0'"
@@ -180,6 +180,9 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     ),
     "assistant/intent/memory.py::CommandMemory.pending": (
         "q built from static '' or \" WHERE status='pending'\""
+    ),
+    "assistant/sync/changelog.py::new_mark": (
+        "a PRAGMA takes no parameter; int(n)"
     ),
     "assistant/sync/changelog.py::tables": (
         "name comes from sqlite_master table listing"

@@ -95,7 +95,7 @@ class CustomTabs(QObject):
                 continue
             if t.get("visible") is False:
                 continue                       # switched off in Settings ▸ Tabs
-            if t.get("builtin") and t["name"] in catalog.RETIRED:
+            if t.get("builtin") and t["name"] in catalog.RETIRED | catalog.MAC_RETIRED:
                 continue                       # it IS the built-in's own panel now, no twin
             key = t["name"] + DESCRIBED if t.get("builtin") else t["name"]
             if key in w._panels and key not in self._tabs:

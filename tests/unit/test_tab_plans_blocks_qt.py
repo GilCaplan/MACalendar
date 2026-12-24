@@ -87,5 +87,7 @@ def test_a_plan_is_previewed_edited_applied_and_taken_back_by_clicking(qapp, api
     click(p.findChild(QPushButton, "pg_apply_go"))
     assert len(api.get("/plans/applications").get_json()["applications"]) == 1
     answer_yes()
-    click(p.findChild(QPushButton, "pg_card_plan.unapply"))
+    # asked first, so never a card's primary button: it sits under the card's ⋯ (critique #7)
+    from PyQt6.QtGui import QAction
+    p.findChild(QAction, "pg_card_plan.unapply").trigger()
     assert api.get("/plans/applications").get_json()["applications"] == []

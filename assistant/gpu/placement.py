@@ -569,8 +569,8 @@ def device_for(job: str, configured: str, index: int = 0, *, data: dict | None =
         mode = data["mode"]
         if passthrough():
             return configured, index if configured != "cpu" else 0, "its own setting"
+        from assistant.gpu import cards as _cards
         if cards is None:
-            from assistant.gpu import cards as _cards
             cards = _cards.read()
         need = APP_JOBS.get(job, ("", 1024))[1]
         cuda = [c for c in cards if c.get("kind") == "nvidia" and c.get("usable", True)
@@ -580,22 +580,21 @@ def device_for(job: str, configured: str, index: int = 0, *, data: dict | None =
             return "cpu", 0, "you chose the processor"
         chosen = next((c for c in cuda if c["id"] == choice), None)
         if chosen:
-            return "cuda", int(chosen["index"]), f"you chose {chosen['name']}"
+            return "cuda", _cards.number(chosen), f"you chose {chosen['name']}"
         if choice == "auto" and configured == "cpu":
             return "cpu", 0, "set to the processor"
         roomy = sorted((c for c in cuda if (c.get("free_mib") or 0) >= need),
                        key=lambda c: c.get("free_mib") or 0, reverse=True)
         screen = next((c for c in roomy if c.get("display")), None)
         if screen:
-            return "cuda", int(screen["index"]), f"{screen['name']} is the card your screen is on"
+            return "cuda", _cards.number(screen), f"{screen['name']} is the card your screen is on"
         if ram is None:
-            from assistant.gpu import cards as _cards
             ram = _cards.ram_available_mib
         free = ram()
         if free is None or free >= need:
             return "cpu", 0, "the processor, before a card the screen isn't on"
         if roomy:
-            return "cuda", int(roomy[0]["index"]), \
+            return "cuda", _cards.number(roomy[0]), \
                 f"{roomy[0]['name']}: the processor's memory is too full"
         return "cpu", 0, "no card you allow has room"
     except Exception:

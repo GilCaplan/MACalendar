@@ -205,6 +205,21 @@ def save_preset(name: str):
     return jsonify(_summary(data))
 
 
+@blueprint.patch("/ranker/presets/<name>")
+def show_columns(name: str):
+    """Which columns a ranking's result shows ({show: [...]}: the Columns
+    menu of the described tab); the ranking becomes the one in use."""
+    from assistant.features.ranker import view
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body.get("show"), list):
+        return _bad("Send {show: [column, ...]}.")
+    try:
+        view.show(name, body["show"])
+    except KeyError:
+        return _bad(f"No saved recipe called {name!r}.", 404)
+    return jsonify(_summary(store.load()))
+
+
 @blueprint.delete("/ranker/presets/<name>")
 def delete_preset(name: str):
     data = store.load()

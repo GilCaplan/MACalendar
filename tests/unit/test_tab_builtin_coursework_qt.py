@@ -108,7 +108,8 @@ def test_clear_done_states_the_count_and_a_course_opens_its_assignments(qapp, fr
     assert seen == ["Delete all 2 completed assignments of “Geology”?"]
     assert len(api.get(f"/courses/{c}/assignments").get_json()) == 2          # No kept them
 
-    choose(cards, "pg_card_detail_assignments")
+    # a course's first list is its card's one primary button (critique #7: nothing it changes is)
+    QTest.mouseClick(live(cards, QPushButton, "pg_card_detail_assignments")[0], Qt.MouseButton.LeftButton)
     dlg = cards.detail_dialog
     rows = [w.text() for w in dlg.findChildren(QLabel, "pg_detail_title") if w.isVisibleTo(dlg)]
     assert sorted(rows) == ["Map", "Rocks"]
@@ -163,5 +164,7 @@ def test_no_described_twin_for_a_retired_builtin(qapp):
     w = Window()
     host = CustomTabs(w, TabClient(transport=lambda *a: (200, {"tabs": []})), sync=True)
     host._apply([{"name": "coursework", "label": "Coursework", "builtin": True},
-                  {"name": "workout", "label": "Workout", "builtin": True}])
-    assert [n for n, _ in [(k, v) for k, v in host._tabs.items()]] == ["workout~described"]
+                  {"name": "workout", "label": "Workout", "builtin": True},
+                  {"name": "flashcards", "label": "Flashcards", "builtin": True}])
+    # Workout's Mac screen is its description too (MAC_RETIRED); Flashcards still has a hand-built one
+    assert [n for n, _ in [(k, v) for k, v in host._tabs.items()]] == ["flashcards~described"]
