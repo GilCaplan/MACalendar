@@ -66,6 +66,7 @@ def attach(root: QWidget) -> int:
             w.setProperty("info_tip_done", True)
             continue
         holder = QWidget(parent)
+        holder.setObjectName("info_holder")          # see-through (styles.py)
         row = QHBoxLayout(holder)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(4)

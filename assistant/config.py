@@ -191,7 +191,7 @@ class UIConfig(BaseModel):
     overlap_layout: Literal["indent", "stack", "lanes", "band"] = "indent"
     # The hours Week and Day fit to the window, first to last (24 = midnight);
     # the rest stay a scroll away (calendar_ui/visible_hours.py).
-    hours_from: int = 0
+    hours_from: int = 7
     hours_to: int = 24
     # How the calendar is drawn (calendar_ui/view_prefs.py): the week's first
     # day, the clock, the days Week shows, and a fixed hour-row height in px

@@ -8,7 +8,7 @@ import logging
 import time as _time
 
 from PyQt6.QtCore import QByteArray, QEvent, QMimeData, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QColor, QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QGridLayout,
@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.calendar_ui import day_tint
-from assistant.calendar_ui.allday_pill import add_pills
+from assistant.calendar_ui.allday_pill import TodoPill, add_pills
 from assistant.calendar_ui.feed_events import behind, muted, split_all_day
 from assistant.calendar_ui.feed_events import ink as feed_ink
 from assistant.calendar_ui.scrollbars import own_scrollbars
@@ -31,7 +31,6 @@ import assistant.calendar_ui.styles as _styles
 from assistant.calendar_ui import holy_times
 from assistant.calendar_ui import view_prefs as _vp
 from assistant.calendar_ui.month_view import HolidayBanner
-from assistant.calendar_ui.plain import plain, tip
 from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WEEKEND_BG, WHITE
 from assistant.hebrew_calendar import enumerate_holidays, hebrew_day_label
 
@@ -44,7 +43,6 @@ _LEFT_PAD = 2
 _RIGHT_PAD = 2
 _STACK_STEP = 8    # px each overlapping card steps in (binder tabs)
 _READ_STEP = 120   # …or as far as it takes to read the buried card (stack_layout)
-_TEAL_TODO = "#0e9f8c"   # deadline pill colour (matches month view)
 
 
 class TimeIndicatorOverlay(QWidget):
@@ -143,10 +141,12 @@ class EventBlock(QLabel):
         #: text starts this far down (indent layout); a band writes up its side
         self._label_top = 0
         self._band = False
+        self._label_cut = 0                  # …and stops this far above the bottom
         self._update_display()
 
-    def set_layout_marks(self, label_top: int, band: bool) -> None:
+    def set_layout_marks(self, label_top: int, band: bool, label_cut: int = 0) -> None:
         self._label_top, self._band = max(0, int(label_top)), bool(band)
+        self._label_cut = max(0, int(label_cut))
         self._update_display()
 
     def paintEvent(self, event):                               # noqa: N802 - Qt's name
@@ -178,6 +178,7 @@ class EventBlock(QLabel):
     def _apply_style(self, pad: tuple[int, int, int, int]) -> None:
         top, right, bottom, left = pad
         top += self._label_top
+        bottom += self._label_cut
         if self._strip and self.width() > self._strip:
             right += self.width() - self._strip
         self.setStyleSheet(
@@ -221,7 +222,7 @@ class EventBlock(QLabel):
             return
 
         def content_h(pad):
-            return h - pad[0] - self._label_top - pad[2] - 1  # -1 for the border-bottom
+            return h - pad[0] - self._label_top - self._label_cut - pad[2] - 1  # -1 for the border-bottom
 
         two_line_h = title_fm.height() + 2 + sub_fm.height()
 
@@ -367,36 +368,6 @@ class EventBlock(QLabel):
             self.clicked.emit(self.event)
 
 
-class _TodoPill(QLabel):
-    """Small teal deadline pill shown at the top of a week-view day column."""
-
-    def __init__(self, todo: dict, font_size: int = 9, parent=None):
-        super().__init__(parent)
-        self._text = f"⊙ {todo.get('title', '')}"
-        self._font_size = font_size
-        plain(self).setText(self._text)
-        self.setStyleSheet("background: transparent;")
-        self.setToolTip(tip(f"Task due: {todo.get('title', '')}"))
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = QColor(_TEAL_TODO)
-        painter.setBrush(QBrush(QColor(color.red(), color.green(), color.blue(), 30)))
-        painter.setPen(QPen(color, 1))
-        painter.drawRoundedRect(self.rect().adjusted(0, 1, -1, -2), 4, 4)
-        painter.setPen(color)
-        font = self.font()
-        font.setPointSize(self._font_size)
-        font.setBold(True)
-        painter.setFont(font)
-        fm = painter.fontMetrics()
-        elided = fm.elidedText(self._text, Qt.TextElideMode.ElideRight, self.width() - 8)
-        painter.drawText(self.rect().adjusted(4, 0, -4, 0),
-                         Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, elided)
-
-
 class DayColumn(QWidget):
     """One vertical day column in the week view."""
 
@@ -514,7 +485,7 @@ class DayColumn(QWidget):
             # set_strip refreshes the label, which setGeometry() on a still-
             # hidden widget doesn't reliably do through resizeEvent.
             block.set_strip(pl.strip)
-            block._marks = (pl.label_top, pl.band)
+            block._marks = (pl.label_top, pl.band, pl.label_cut)
             block.set_layout_marks(*block._marks)
             if not behind(ev):          # a card behind lies flat; yours lifts off the page
                 shadow = QGraphicsDropShadowEffect()
@@ -539,7 +510,7 @@ class DayColumn(QWidget):
         self._unpop()
         block._popped_geom = block.geometry()
         block._strip = 0
-        block._label_top, block._band = 0, False   # popped out: a whole card, its name at the top
+        block._label_top, block._band, block._label_cut = 0, False, 0   # popped out: a whole card, its name at the top
         block.setGeometry(full_x, block.y(), full_w, block.height())
         block._update_display()
         block._update_display()
@@ -557,7 +528,7 @@ class DayColumn(QWidget):
         try:
             block.setGeometry(block._popped_geom)
             block.set_strip(getattr(block, "_stack_strip", 0))
-            block.set_layout_marks(*getattr(block, "_marks", (0, False)))
+            block.set_layout_marks(*getattr(block, "_marks", (0, False, 0)))
             eff = block.graphicsEffect()
             if eff is not None:
                 eff.setBlurRadius(6); eff.setOffset(0, 2); eff.setColor(QColor(0, 0, 0, 55))
@@ -689,6 +660,7 @@ class WeekView(QWidget):
 
     datetime_double_clicked = pyqtSignal(datetime.datetime)
     event_clicked = pyqtSignal(dict)
+    todo_clicked = pyqtSignal(dict)
     event_rescheduled = pyqtSignal(int, dict)
 
     def __init__(self, db, parent=None):
@@ -985,8 +957,8 @@ class WeekView(QWidget):
                 cell_layout.addWidget(banner)
             add_pills(cell_layout, day_chips, self.ALLDAY_CHIPS, self.event_clicked.emit, pill_fs, pill_h)
             for todo in todos:
-                pill = _TodoPill(todo, font_size=pill_fs)
-                pill.setFixedHeight(pill_h)
+                pill = TodoPill(todo, font_size=pill_fs, pill_height=pill_h)
+                pill.clicked.connect(self.todo_clicked)
                 cell_layout.addWidget(pill)
             # pinned to the top: a day with one chip sat centred while its
             # neighbours' first chips were higher, so the row read ragged
