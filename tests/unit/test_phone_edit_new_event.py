@@ -2,7 +2,7 @@
 
 Gil, 2026-12-24: "the engine made an event but it doesn't let me edit". The phone
 draws its own copy at once as event -1; the hub's row replaced it while the page was
-open, and Save asked the hub for event -1: 404, shown as "it may be read-only".
+open, and Save asked the hub for event -1: 404, shown as "it may be read-only". (MACalendar-iOS: LocalStore, APIClient.)
 """
 import re
 import shutil
@@ -12,6 +12,7 @@ import sys
 import pytest
 
 from tests.unit._ios_sources import ios_source
+
 
 def _cut(src: str, head: str) -> str:
     """One method, from its first line to its closing brace."""
