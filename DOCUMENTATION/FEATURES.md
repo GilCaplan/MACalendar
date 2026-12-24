@@ -1514,6 +1514,25 @@ app; it starts as the computer's own, and a change is used from the next start.
 is applied in `load_config`. Workout times stay in local time: the phone reads one fixed
 form. `tests/unit/test_moments.py`.
 
+### Versions of an event or a to-do, and two people changing the same one
+**What:** Every change keeps the version before it, whoever made it: the window, the phone, a
+spoken command or another computer. An event with earlier versions says so on its page;
+each one shows what changed ("Location: Room 2 → Room 3"), and "Go back to before this"
+puts it back. Going back is itself a change, so it can be undone the same way, and a
+deleted item can be brought back. The last 30 of each item are kept, for 90 days.
+
+Two computers that change different things in one item both keep their change. If they
+change the same thing, the later one shows and a button on the calendar says it was
+changed in two places, until you keep it or go back.
+
+**Where:** PC and Mac, on events. To-dos are kept too and served by the same routes; the
+phone's screen is next.
+
+**How:** triggers in `assistant/db/versions.py`, written on the hub only; a replica sends the
+fields it changed and what they were (`changelog.install`, `replica.push`), and
+`hub.apply_push` puts them into the row as it stands. Routes `/versions/...` in
+`features/calendar/routes.py`; `calendar_ui/versions_dialog.py`. `tests/unit/test_versions.py`.
+
 ### Sync that says what it could not do
 **What:** One row that cannot come in is set aside and the rest arrive; a row the PC refuses stays on
 the Mac. Both are named, with the reason, in Settings ▸ Server on the Mac. The same event made a

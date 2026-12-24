@@ -108,6 +108,36 @@ def make_way(conn: sqlite3.Connection, table: str, pk: str, data: dict) -> None:
                 conn.execute(f"DELETE FROM {LOG} WHERE tbl = ? AND rid = ? AND origin = ''", (table, rid))
 
 
+def trigger(conn: sqlite3.Connection, name: str, body: str) -> None:
+    """Make the trigger, again only when it would read differently (a column was added)."""
+    sql = f"CREATE TRIGGER {name} {body}"
+    have = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?", (name,)).fetchone()
+    if have is None or have[0] != sql:
+        conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+        conn.execute(sql)
+
+
+def as_json(conn: sqlite3.Connection, table: str) -> str:
+    """Inside a trigger: the row before the change."""
+    return "json_object(" + ", ".join(f"'{c}', OLD.{c}" for c in columns(conn, table)) + ")"
+
+
+def state(conn: sqlite3.Connection) -> None:
+    """mute=1 while a replica applies what it pulled (so it is not pushed back);
+    origin = the replica whose push the hub is applying. Both are set and reset inside ONE
+    write transaction, so no other connection ever sees them. `cursor` is how far a replica
+    has read; the hub, and a calendar nobody shares, has none."""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS {STATE} (
+        k      INTEGER PRIMARY KEY CHECK (k = 1),
+        mute   INTEGER NOT NULL DEFAULT 0,
+        origin TEXT NOT NULL DEFAULT '',
+        cursor INTEGER)""")
+    if "layout" not in columns(conn, STATE):
+        conn.execute(f"ALTER TABLE {STATE} ADD COLUMN layout TEXT NOT NULL DEFAULT ''")   # theirs and ours at the last whole copy
+    if not conn.execute(f"SELECT 1 FROM {STATE}").fetchone():
+        conn.execute(f"INSERT OR IGNORE INTO {STATE}(k) VALUES (1)")
+
+
 def install(conn: sqlite3.Connection) -> None:
     """Create the log, the state row and the triggers. Idempotent, so it runs
     on every start: a table added by a later release gets its triggers then."""
@@ -119,32 +149,26 @@ def install(conn: sqlite3.Connection) -> None:
         origin TEXT NOT NULL DEFAULT '',
         at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))""")
     conn.execute(f"CREATE INDEX IF NOT EXISTS idx{LOG}_row ON {LOG}(tbl, rid)")
-    # mute=1 while a replica applies what it pulled (so it is not pushed back);
-    # origin = the replica whose push the hub is applying. Both are set and
-    # reset inside ONE write transaction, so no other connection ever sees them.
-    conn.execute(f"""CREATE TABLE IF NOT EXISTS {STATE} (
-        k      INTEGER PRIMARY KEY CHECK (k = 1),
-        mute   INTEGER NOT NULL DEFAULT 0,
-        origin TEXT NOT NULL DEFAULT '',
-        cursor INTEGER)""")
-    if "layout" not in columns(conn, STATE):
-        conn.execute(f"ALTER TABLE {STATE} ADD COLUMN layout TEXT NOT NULL DEFAULT ''")   # theirs and ours at the last whole copy
-    conn.execute(f"INSERT OR IGNORE INTO {STATE}(k) VALUES (1)")
+    if "was" not in columns(conn, LOG):         # on a replica: the row as the hub last had it
+        conn.execute(f"ALTER TABLE {LOG} ADD COLUMN was TEXT")
+    state(conn)
     # Rows that could not be brought in ('down') or were refused by the hub ('up'), and why.
     conn.execute(f"""CREATE TABLE IF NOT EXISTS {ASIDE} (tbl TEXT NOT NULL, rid NOT NULL, way TEXT NOT NULL,
         why TEXT NOT NULL, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), PRIMARY KEY (tbl, rid, way))""")
     when = f"WHEN (SELECT mute FROM {STATE}) = 0"
-    origin = f"(SELECT origin FROM {STATE})"
     for t, pk in tables(conn).items():
-        conn.execute(f"""CREATE TRIGGER IF NOT EXISTS _sync_{t}_i AFTER INSERT ON {t} {when}
+        # a version is written by the hub about a replica's change, so that replica needs it too
+        origin = "''" if t == "versions" else f"(SELECT origin FROM {STATE})"
+        was = f"(SELECT {as_json(conn, t)} FROM {STATE} WHERE cursor IS NOT NULL)"
+        trigger(conn, f"_sync_{t}_i", f"""AFTER INSERT ON {t} {when}
             BEGIN INSERT INTO {LOG}(tbl, rid, op, origin) VALUES ('{t}', NEW.{pk}, 'i', {origin}); END""")
-        conn.execute(f"""CREATE TRIGGER IF NOT EXISTS _sync_{t}_u AFTER UPDATE ON {t} {when}
+        trigger(conn, f"_sync_{t}_u", f"""AFTER UPDATE ON {t} {when}
             BEGIN
               INSERT INTO {LOG}(tbl, rid, op, origin)
                 SELECT '{t}', OLD.{pk}, 'd', {origin} WHERE OLD.{pk} IS NOT NEW.{pk};
-              INSERT INTO {LOG}(tbl, rid, op, origin) VALUES ('{t}', NEW.{pk}, 'u', {origin});
+              INSERT INTO {LOG}(tbl, rid, op, origin, was) VALUES ('{t}', NEW.{pk}, 'u', {origin}, {was});
             END""")
-        conn.execute(f"""CREATE TRIGGER IF NOT EXISTS _sync_{t}_d AFTER DELETE ON {t} {when}
+        trigger(conn, f"_sync_{t}_d", f"""AFTER DELETE ON {t} {when}
             BEGIN INSERT INTO {LOG}(tbl, rid, op, origin) VALUES ('{t}', OLD.{pk}, 'd', {origin}); END""")
 
 

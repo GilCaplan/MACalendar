@@ -470,6 +470,15 @@ class EventDialog(QDialog):
             form.addRow("To-do", self._todo_row)
             self._render_todo_link()
 
+        if self._db is not None and self._event and self._event.get("id") and not self._event.get("shared") \
+                and (n := len(self._db.versions("events", self._event["id"]))):
+            versions_btn = QPushButton(f"{n} earlier version{'s' if n > 1 else ''}…")
+            versions_btn.setObjectName("versions")
+            versions_btn.setAutoDefault(False)
+            versions_btn.setToolTip("What was changed in this event, and a way back")
+            versions_btn.clicked.connect(lambda: self._on_versions())
+            form.addRow("Changes", versions_btn)
+
         layout.addLayout(form)
 
         # Button row
@@ -529,6 +538,13 @@ class EventDialog(QDialog):
         layout.addLayout(btn_row)
 
         self._title.setFocus()
+
+    def _on_versions(self) -> None:
+        from assistant.calendar_ui.versions_dialog import VersionsDialog
+        if VersionsDialog(self._db, "events", self._event["id"], self).exec():
+            self.reject()                       # what this page shows is no longer how it is
+            if hasattr(self.parent(), "refresh_calendar"):
+                self.parent().refresh_calendar()
 
     def _on_duplicate(self) -> None:
         # The caller owns the copy (same flag pattern as delete): it strips

@@ -11,6 +11,8 @@ import json
 import sqlite3
 import time
 
+from assistant.db import versions
+from assistant.db.versions import WATCHED
 from assistant.sync import changelog as cl
 
 PAGE = 2000
@@ -116,6 +118,9 @@ def trim(conn: sqlite3.Connection) -> int:
     that was never shared has no log."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (cl.LOG,)).fetchone():
         return 0
+    if conn.execute(f"SELECT cursor FROM {cl.STATE}").fetchone()[0] is not None:
+        return 0                                # a replica's log is what it has not sent yet
+    versions.trim(conn)
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (RECEIPTS,)).fetchone():
         conn.execute(f"DELETE FROM {RECEIPTS} WHERE julianday(made) < julianday('now') - ?", (KEEP_DAYS,))
     return conn.execute(f"DELETE FROM {cl.LOG} WHERE at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?) OR seq NOT IN "
@@ -169,7 +174,19 @@ def apply_push(conn: sqlite3.Connection, replica: str, changes: list) -> dict:
                         remap.setdefault(t, {})[str(rid)] = data[pk]
                     if key[3] and not sent:
                         conn.execute(f"INSERT INTO {RECEIPTS} VALUES (?, ?, ?, ?, ?)", (*key, data[pk]))
-                cl.upsert(conn, t, pk, data)
+                here, was = cl.row(conn, t, pk, data[pk]), ch.get("was")
+                if here and was is not None:            # changed there: these fields. The rest stays as it is here
+                    meant = {k: data[k] for k in was}
+                    clash = any(here.get(k) not in (was[k], meant[k]) for k in set(was) & set(WATCHED.get(t, ())))
+                    merged = {**here, **meant}
+                    cl.upsert(conn, t, pk, merged)
+                    if any(merged[k] != data.get(k) for k in merged):       # and it hears how the row stands now
+                        conn.execute(f"INSERT INTO {cl.LOG}(tbl, rid, op) VALUES (?, ?, 'u')", (t, data[pk]))
+                    if clash:
+                        conn.execute("UPDATE versions SET clash = 1 WHERE id = "
+                                     "(SELECT MAX(id) FROM versions WHERE tbl = ? AND rid = ?)", (t, data[pk]))
+                else:
+                    cl.upsert(conn, t, pk, data)
                 conn.execute(f"RELEASE {savepoint}")
             except sqlite3.Error as e:
                 conn.execute(f"ROLLBACK TO {savepoint}")

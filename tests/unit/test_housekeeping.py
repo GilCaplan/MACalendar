@@ -28,7 +28,7 @@ def test_the_log_keeps_one_of_each_kind_and_a_device_that_is_behind_still_hears(
         db.update_event(i, location=f"Room {n}")
     assert hub.trim(conn) == 49
     got = hub.pull(conn, behind, "laptop", changelog.mark(conn))
-    assert not got["snapshot"] and [c["row"]["location"] for c in got["changes"]] == ["Room 49"]
+    assert not got["snapshot"] and [c["row"]["location"] for c in got["changes"] if c["t"] == "events"] == ["Room 49"]
     conn.close()
 
 

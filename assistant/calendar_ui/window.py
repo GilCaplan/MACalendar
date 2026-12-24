@@ -580,6 +580,13 @@ class CalendarWindow(QMainWindow):
         self._review_bar = ReviewBar(central)
         self._review_bar.chose.connect(self._on_review_choice)
         self._review_bar.hide()
+        self._clash_btn = QPushButton(central)
+        self._clash_btn.setObjectName("clash")
+        self._clash_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._clash_btn.setStyleSheet(f"QPushButton#clash {{ background: {_styles.BLUE}; color: white; border: none; "
+                                      f"border-radius: {_styles.RADIUS_MD}px; padding: 8px 14px; font-weight: 600; }}")
+        self._clash_btn.clicked.connect(lambda: self._show_clash())
+        self._clash_btn.hide()
 
         self._update_title()
 
@@ -1918,6 +1925,26 @@ class CalendarWindow(QMainWindow):
         side = getattr(self, "_sidebar", None)
         if side is not None and hasattr(side, "refresh_countdowns"):
             side.refresh_countdowns()
+
+        self._find_clashes()
+
+    def _find_clashes(self) -> None:
+        """Something changed in two places at once stays in sight until it is settled."""
+        btn, found = getattr(self, "_clash_btn", None), self._db.clashes()
+        if btn is None:
+            return
+        btn.setText(f"“{found[0]['title']}” was changed in two places" if len(found) == 1
+                    else f"{len(found)} things were changed in two places")
+        btn.adjustSize()
+        btn.move(16, self.height() - btn.height() - 24)
+        btn.setVisible(bool(found))
+        btn.raise_()
+
+    def _show_clash(self) -> None:
+        from assistant.calendar_ui.versions_dialog import VersionsDialog
+        first = self._db.clashes()[0]
+        VersionsDialog(self._db, first["tbl"], first["rid"], self).exec()
+        self.refresh_todos()
 
     def refresh_todos(self) -> None:
         """Reload the Tasks tab and the calendar (for deadline pills)."""

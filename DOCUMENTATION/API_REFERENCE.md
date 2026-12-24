@@ -374,6 +374,15 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/events/<int:event_id>/todo` | The to-do that is this event, or `{"todo": null}`. |
 | `POST` | `/events/<int:event_id>/todo` | Also put this event on the to-do list, linked. Returns the existing |
 
+## /versions
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/versions/<table>/<int:rid>` | An event's or a to-do's (`events` / `todos`) earlier versions, newest first, each |
+| `POST` | `/versions/<table>/<int:rid>/back` | {version}: the item becomes what it was before that change. A deleted one comes back. |
+| `POST` | `/versions/<table>/<int:rid>/keep` | The item is right as it is: its clashes are settled. |
+| `GET` | `/versions/clashes` | What was changed in two places at once and nobody has settled: {clashes: [{tbl, rid, title, at, by}]}. |
+
 ## /search
 
 | Method | Path | What it does |

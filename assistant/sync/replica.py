@@ -12,6 +12,7 @@ the tests drive a real hub through Flask's test client.
 """
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import sqlite3
@@ -89,7 +90,7 @@ class Replica:
             tabs = cl.tables(conn)
             rows = conn.execute(
                 f"SELECT tbl, rid, MAX(seq) AS seq, MAX(op = 'i') AS new, "
-                f"MIN(CASE WHEN op = 'i' THEN at END) AS made FROM {cl.LOG} "
+                f"MIN(CASE WHEN op = 'i' THEN at END) AS made, MIN(CASE WHEN was IS NOT NULL THEN seq END) AS first FROM {cl.LOG} "
                 f"WHERE origin = '' GROUP BY tbl, rid ORDER BY MIN(seq) LIMIT ?", (BATCH,)).fetchall()
             if not rows:
                 return 0
@@ -101,8 +102,11 @@ class Replica:
                 data = cl.row(conn, r["tbl"], tabs[r["tbl"]], r["rid"])
                 if data is None and r["new"]:
                     continue                    # made and deleted here; the hub never knew
-                changes.append({"t": r["tbl"], "id": r["rid"], "row": data, "new": bool(r["new"]),
-                                "made": r["made"]})
+                ch = {"t": r["tbl"], "id": r["rid"], "row": data, "new": bool(r["new"]), "made": r["made"]}
+                if r["first"] and data and not r["new"]:       # only what changed here is meant, and from what
+                    (was,) = conn.execute(f"SELECT was FROM {cl.LOG} WHERE seq = ?", (r["first"],)).fetchone()
+                    ch["was"] = {k: v for k, v in json.loads(was).items() if k in data and data[k] != v}
+                changes.append(ch)
             reply = self.transport("POST", "/sync/push", {"replica": self.name, "changes": changes}) \
                 if changes else {"remap": {}, "rejected": []}
             conn.execute("BEGIN IMMEDIATE")

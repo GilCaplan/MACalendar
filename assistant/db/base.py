@@ -12,6 +12,7 @@ import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 
+from assistant.db import versions
 from assistant.db.common import _note_own_write, _utcnow_iso
 from assistant.db.schema import (
     _CALENDAR_SOURCE_MIGRATIONS,
@@ -193,6 +194,7 @@ and the client-token lookups every area's creates share."""
                 stmt = stmt.strip()
                 if stmt:
                     conn.execute(stmt)
+            versions.install(conn)
             self._stamp_version(conn)
 
     @staticmethod
