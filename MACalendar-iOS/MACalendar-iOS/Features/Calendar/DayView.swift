@@ -141,9 +141,14 @@ struct DayView: View {
                         // next card into the one after it and cost THAT card
                         // its title — a title beats a time.
                         let titleLine: CGFloat = settings.fontDay * 1.3 + 8
-                        let band: (StackedEvent) -> CGFloat = { (_: StackedEvent) -> CGFloat in titleLine }
+                        // the first all-day event is a block; the rest are chips under its name
+                        let split = FeedChips.ownAllDay(timed)
+                        let font = CGFloat(settings.fontDay)
+                        let chipsEnd = FeedChips.gridChipEnd(count: split.chips.count, font: font)
+                        let holdsChips: (CalendarEvent) -> Bool = { !split.chips.isEmpty && FeedChips.isAllDay($0) }
+                        let band: (StackedEvent) -> CGFloat = { (s: StackedEvent) -> CGFloat in holdsChips(s.event) ? chipsEnd : titleLine }
                         let items = EventStacking.clearTitles(
-                            EventStacking.layout(timed, hourHeight: hourHeight, minHeight: 24),
+                            EventStacking.layout(split.blocks, hourHeight: hourHeight, minHeight: 24),
                             band: band, minHeight: 24)
                         let poppedCluster = items.first { $0.id == popped }?.cluster
                         ForEach(items) { it in
@@ -151,7 +156,8 @@ struct DayView: View {
                             let inset = isPopped ? 0 : EventStacking.inset(depth: it.depth, size: it.stackSize, step: 14, readStep: 110, width: colW)
                             let strip = isPopped ? 0 : EventStacking.titleStrip(it, in: items, band: band,
                                                                                 step: 14, readStep: 110, width: colW)
-                            EventBlock(event: it.event, height: it.height, strip: strip)
+                            EventBlock(event: it.event, height: it.height, strip: strip,
+                                       textHeight: holdsChips(it.event) && !isPopped ? FeedChips.gridChipTop(font: font) : nil)
                                 .frame(width: max(colW - inset, 40), height: it.height)
                                 .modifier(OwnerEdge(event: it.event, radius: 6))
                                 .modifier(StackedCardModifier(stacked: it.stackSize > 1, popped: isPopped,
@@ -161,6 +167,12 @@ struct DayView: View {
                                 .onTapGesture {
                                     if it.stackSize > 1 && !isPopped { popped = it.id } else { selected = it.event }
                                 }
+                        }
+                        if !split.chips.isEmpty {
+                            GridAllDayChips(chips: split.chips, font: font, width: max(colW - 14, 40),
+                                            onOpen: { selected = $0 })
+                                .offset(x: 58, y: FeedChips.gridChipTop(font: font))
+                                .zIndex(500)          // over the blocks, under one popped out
                         }
                     }
                     .frame(height: hourHeight * 24)
@@ -317,8 +329,11 @@ private struct EventBlock: View {
     /// Visible width when buried in a stack (0 = whole card) — the text wraps
     /// inside it so the strip that shows can be read.
     var strip: CGFloat = 0
+    /// Where its text must stop, when all-day chips sit under it; nil = the whole block.
+    var textHeight: CGFloat? = nil
 
     var body: some View {
+        let room = textHeight ?? height
         let textColor = Color.onColor(hex: event.color.isEmpty ? settings.accentColorHex : event.color)
         RoundedRectangle(cornerRadius: 6)
             .fill(Color(hex: event.color) ?? settings.accentColor)
@@ -328,16 +343,16 @@ private struct EventBlock: View {
                     // off mid-word while there is space below it.
                     IconTitle(title: event.ownerPrefix + event.donePrefix + event.title, icons: event.icons, size: settings.fontDay)
                         .font(.system(size: settings.fontDay, weight: .semibold)).foregroundColor(textColor)
-                        .lineLimit(max(1, Int((height - 8) / (settings.fontDay * 1.25))))
+                        .lineLimit(max(1, Int((room - 8) / (settings.fontDay * 1.25))))
                         .fixedSize(horizontal: false, vertical: true)
-                    if height >= settings.fontDay * 2.6 + 8 {
+                    if room >= settings.fontDay * 2.6 + 8 {
                         Text(event.displayTime).font(.system(size: settings.fontDay - 2)).foregroundColor(textColor.opacity(0.85))
                     }
                     // A planned session carries the part worth reading — the
                     // pace and the intervals — in its body. Show it on the grid
                     // when the block is tall enough to hold a line without
                     // crowding the title; a 30-minute block is not.
-                    if !event.description.isEmpty, height >= 46 {
+                    if !event.description.isEmpty, textHeight == nil, height >= 46 {
                         Text(event.description)
                             .font(.system(size: settings.fontDay - 2))
                             .foregroundColor(textColor.opacity(0.85))

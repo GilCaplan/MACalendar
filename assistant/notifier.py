@@ -308,7 +308,7 @@ def _tick(db, cfg, now: datetime.datetime, last: datetime.datetime, *,
         return
     # A calendar linked by its address is somebody else's too: the same switch.
     events, theirs = split_linked(events, db)
-    if getattr(cfg, "shared_reminders", False) or getattr(cfg, "shared_with_mine", False):
+    if getattr(cfg, "shared_reminders", False):
         events += [dict(e, title=f"{e.get('title') or ''} · {e['owner_name']}" if e["owner_name"]
                         else e.get("title")) for e in theirs]
     # What people share with this person, when `shared_reminders` is on (Gil,

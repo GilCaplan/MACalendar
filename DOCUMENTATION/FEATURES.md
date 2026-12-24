@@ -880,7 +880,8 @@ events; undo/redo. A fourth Agenda mode (Mac only) lists the next 30 days'
 events chronologically, grouped by day, with day headers skipping empty days;
 under each day its holidays and the to-dos due (smaller, a click opens one in
 Tasks), a mark on what repeats, and a Hebrew title's whole row from the right
-(2026-12-24). The event dialog has an **All day** box (Mac).
+(2026-12-24). The event dialog has an **All day** box (Mac). A day's second all-day event and any
+after it are chips under the first one's name (2026-12-24).
 **Where:** Mac `assistant/calendar_ui/` (`window.py`, `month_view` / week / day
 / `agenda_view.py` views, `styles.py`); iOS `Features/Calendar/MonthGridView.swift`,
 `WeekView.swift`, `DayView.swift`, `EventDetailView.swift`; data
@@ -3705,7 +3706,9 @@ the rest under "+N more", the time in the tooltip — and on the phone one chip 
 line (Gil, 2026-12-16) — the whole week in a full-width list under the day
 headers, a day's own above its hours, each with its time — three lines showing and
 the rest behind "+N more" / "Show less". They no longer stretch the visible hours to 24.
-Your own events, all-day or not, keep their block. (Gil, 2026-12-13/15.)
+Your own events keep their block; when a day has several all-day ones, the first
+made is the block and each further one is a chip on the grid under its name, opened
+with one click (Q103), on the phone too. (Gil, 2026-12-13/15/24.)
 **One of them can be shown as a normal event** (Gil, 2026-12-24): "Show as a normal
 event" on the edit page of a linked calendar's event, off by default, puts that one on
 the hours, drawn and reminded like your own (an all-day one stays a chip). It is your
@@ -3850,11 +3853,7 @@ someone shares with you appears in its own "Shared" section, apart from your
 events and to-dos, one switch per surface (Settings › Notifications on the
 Mac and phone) — the lock screen card and widgets on by default (a "Shared"
 page on the card, a "SHARED" row and "N shared" on the widgets), the day
-panel's digest and per-event reminders ("title · Owner") off. **Show shared events with mine**
-(`notifications.shared_with_mine`, off by default, 2026-12-24) puts them among your own events
-instead, as normal events still saying whose, on every one of those surfaces and with no Shared
-section, whatever the per-surface switches say. A calendar linked
-by its address counts as shared too (`notify.linked`, 2026-12-21), under its own
+panel's digest and per-event reminders ("title · Owner") off. A calendar linked by its address counts as shared too (`notify.linked`, 2026-12-21), under its own
 name; a signed-in Google or Outlook account is yours. The admin's
 view toggles never add to his notifications. A shared event keeps its own
 category colour, with the owner's colour as its left edge; overlapping events

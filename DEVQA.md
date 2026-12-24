@@ -1,3 +1,14 @@
+- **2026-12-24 — Q103 (ALL-DAY EVENTS, AND A SWITCH REMOVED)**, Gil: *"first all
+  day should display all day as is. If there is more than one full day chip in a
+  day the second one put as a chip towards the top but still in the normal
+  calendar (not where shared calendars are)"*. So in Day and Week, on the
+  desktop and the phone, a day's first all-day event of your own (the one made
+  first) is a full block; each further one is a chip on the grid under that
+  block's name. The strip above the hours stays for shared and linked calendars.
+  Also removed: `notifications.shared_with_mine` ("Show shared events with
+  mine"), a misreading of an earlier request that moved shared events only in
+  notifications. `events.on_hours`, per event, is what he had asked for.
+
 - **2026-12-24 — Q102 (THE DESKTOP UI CRITIQUE)**, Gil ruled on 22 findings of
   a review of the desktop app: 20 "do it", and NO to two — the Settings dialog
   keeps its look (#14), and the tabs keep MAC in front of their names (#18).
@@ -579,6 +590,7 @@
      That read the request wrong: he meant a choice PER EVENT, a linked
      calendar's event leaving the strip for the hours. It is a switch on the
      event's edit page, "Show as a normal event" (`events.on_hours`), OFF by default.
+     `shared_with_mine` was removed the same evening at his word (Q103).
   4. **The admin's "show in my calendar" switch is the one control over
      whose calendars fill his views** — it covers people sharing with him
      too (untouched: on if they share, off otherwise; touched: his choice

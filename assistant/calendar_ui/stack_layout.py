@@ -25,6 +25,9 @@ Hebrew name, at the right end of its line, was all under the next card);
 `stack` is the binder above; `lanes` (A) splits the width into side-by-side
 lanes; `band` (B) draws an event of `BAND_MINUTES` or more that has shorter ones
 on it as a narrow labelled band at the left, the short ones in lanes beside it.
+
+A day's second all-day event, and any after it, is not a block in any of these:
+it is a chip under the first one's name (Gil, 2026-12-24, `_all_day_chips`).
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from assistant.calendar_ui.feed_events import behind
+from assistant.calendar_ui.feed_events import behind, is_all_day, own_all_day
 
 
 @dataclass
@@ -50,6 +53,7 @@ class Placed:
     label_top: int = 0  # px from the card's top where its text starts (below a card covering it)
     band: bool = False  # drawn as a narrow band, its name written up the side
     label_cut: int = 0  # px from the card's bottom where its text must end (above a card covering it)
+    chip: bool = False  # a further all-day event: small, near the top, over the blocks
 
 
 #: the layouts, in the order Settings shows them: (value, name)
@@ -67,6 +71,9 @@ CROWD = 3
 NAME_H = 15
 #: …unless the lanes would be narrower than this
 LANE_MIN = 40
+#: an all-day chip's height, the gap under it, and how far down the first one
+#: sits: below two lines of the first event's name and its time
+CHIP_H, CHIP_GAP, CHIP_TOP = 22, 2, 56
 
 
 def _clusters(boxes: list[tuple]) -> list[list[tuple]]:
@@ -101,9 +108,15 @@ def _lanes(grp: list[tuple], _unused=None) -> tuple[list[int], int]:
 
 def stacked_layout(events: list[dict], avail_w: int, hour_height: float, min_h: int,
                    left_pad: int, right_pad: int, step: int, to_min: Callable[[str], int],
-                   read_step: int = 0, buried_share: float = 0.5, mode: str = "stack") -> list[Placed]:
+                   read_step: int = 0, buried_share: float = 0.5, mode: str = "stack",
+                   chip_top: int = CHIP_TOP) -> list[Placed]:
     if not events:
         return []
+    events, extra = own_all_day(events)
+    if extra:
+        out = stacked_layout(events, avail_w, hour_height, min_h, left_pad, right_pad, step, to_min,
+                             read_step, buried_share, mode)
+        return out + _all_day_chips(out, extra, avail_w - left_pad - right_pad, left_pad, chip_top)
 
     def ev_s(ev): return to_min(ev.get("start_time", "0:00"))
     def ev_e(ev): return max(to_min(ev.get("end_time", "0:00")), ev_s(ev) + 15)
@@ -135,6 +148,24 @@ def stacked_layout(events: list[dict], avail_w: int, hour_height: float, min_h: 
             out.append(Placed(ev, x, w, top + 1, h - 2, depth, n, left_pad, max(usable, 40),
                               strip))
     return out
+
+
+def _all_day_chips(blocks: list[Placed], extra: list[dict], usable: int, left: int, top: int) -> list[Placed]:
+    """The day's further all-day events, one per row under the first one's name
+    (room for two lines of it and its time). What a chip would cover moves its
+    own text clear."""
+    first = next(p for p in blocks if is_all_day(p.event) and not behind(p.event))
+    inset = BAND_W + 2 if first.band else INDENT
+    end = top + len(extra) * (CHIP_H + CHIP_GAP)
+    for p in blocks:
+        if p.band or p.top >= end or p.top + p.height <= top:
+            continue
+        if p is first and p.label_top < top // 2:            # its name stays first, above the chips
+            p.label_cut = max(p.label_cut, p.top + p.height - top)
+        elif p.top + p.label_top < end and p.top + p.height - end >= NAME_H:
+            p.label_top = end - p.top
+    return [Placed(ev, left + inset, max(usable - inset, 40), top + i * (CHIP_H + CHIP_GAP), CHIP_H, len(blocks) + i, 1,
+                   left + inset, max(usable - inset, 40), chip=True) for i, ev in enumerate(extra)]
 
 
 def _showing(top: int, h: int, over: list[tuple]) -> tuple[int, int]:

@@ -366,11 +366,6 @@ class NotificationsConfig(BaseModel):
     shared_lock_screen: bool = True
     shared_day_panel: bool = False
     shared_reminders: bool = False
-    # ...or WITH your own (Gil, 2026-12-24: "it shows as a normal event in my
-    # calendar, and not only separately"). Off by default; on, a shared or
-    # linked event counts as yours on every surface above — in your list,
-    # marked whose, with no Shared section — whatever those switches say.
-    shared_with_mine: bool = False
 
     # The PRE-EVENT reminders (a banner N minutes before something starts).
     # Off by default since the day panel replaced them — Gil asked for the
