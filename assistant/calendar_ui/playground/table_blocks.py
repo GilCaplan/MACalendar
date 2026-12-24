@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QStyle,
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
@@ -192,7 +193,8 @@ class Grid(BlockView):
         g.setSortingEnabled(True)
         g.sortItems(0, Qt.SortOrder.AscendingOrder)
         shown = max(GRID_MIN_ROWS, min(len(rows), GRID_MAX_ROWS))
-        extra = head.sizeHint().height() + g.horizontalScrollBar().sizeHint().height() + 8
+        # room for a sideways scroll bar, read from the style (never the bar itself: test_owned_scrollbars)
+        extra = head.sizeHint().height() + g.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent) + 8
         g.setMinimumHeight(min(len(rows), shown) * GRID_ROW_PX + extra)
         if len(rows) > GRID_MAX_ROWS:
             g.setMaximumHeight(GRID_MAX_ROWS * GRID_ROW_PX + extra)
