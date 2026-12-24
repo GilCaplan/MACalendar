@@ -2804,11 +2804,10 @@ class ReadingPlanDialog(QDialog):
 
 
 def _rtl(text: str) -> bool:
-    """Whether a text's first letter is written right to left (Hebrew, Arabic)."""
-    for ch in text:
-        if ch.isalpha():
-            return 0x0590 <= ord(ch) <= 0x08FF
-    return False
+    """Whether a text's first letter is written right to left (Hebrew, Arabic):
+    the app's one reading of it (`plain.rtl`, DEVQA Q102)."""
+    from assistant.calendar_ui import plain as _plain
+    return _plain.rtl(text)
 
 
 @block("day_marks")
@@ -3438,8 +3437,11 @@ class Cards(BlockView):
                     b.setMinimumHeight(32)
                 else:
                     b.setMinimumHeight(32)
-                    b.setStyleSheet(f"QPushButton {{ background: {_styles.BLUE}; color: {_styles.ON_ACCENT}; "
-                                    "border: none; border-radius: 7px; font-weight: 700; padding: 0 16px; }")
+                    # outlined in the accent: the tab's own main action is its one filled
+                    # accent button (DEVQA Q102), and a list of cards has many of these
+                    b.setStyleSheet(f"QPushButton {{ background: transparent; color: {_styles.BLUE}; "
+                                    f"border: 1.5px solid {_styles.BLUE}; border-radius: 7px; font-weight: 700; "
+                                    f"padding: 0 16px; }} QPushButton:hover {{ background: {_soft(_styles.BLUE, 0.14)}; }}")
                 row.addWidget(b)
             row.addStretch(1)
             v.addSpacing(6)

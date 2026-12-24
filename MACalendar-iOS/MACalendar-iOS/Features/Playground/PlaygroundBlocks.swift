@@ -1828,8 +1828,10 @@ struct PlayCards: View {
                                     .tint(.red).foregroundStyle(.white)
                                     .accessibilityIdentifier(b.id)
                             } else {
+                                // outlined: the tab's own main action is its one filled accent button (DEVQA Q102)
                                 Button(action: b.run) { Text(verbatim: b.label).fontWeight(.semibold) }
-                                    .accentProminent()
+                                    .buttonStyle(.bordered)
+                                    .tint(settings.accentColor)
                                     .accessibilityIdentifier(b.id)
                             }
                         }
