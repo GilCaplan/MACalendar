@@ -65,6 +65,7 @@ from PyQt6.QtWidgets import (
 
 from assistant.calendar_ui import icons
 from assistant.calendar_ui import styles as _styles
+from assistant.calendar_ui.playground.card_grid import CardGrid
 from assistant.playground.client import TabError
 from assistant.playground.listquery import query
 from assistant.playground.spec import APPLY_SOURCES, CONFIRM_ACTIONS, EDITABLE, SORTS, TICK_ACTIONS
@@ -525,6 +526,10 @@ def set_input(w: QWidget, value) -> None:
         w.setText("" if value is None else str(value))
 
 
+#: the widest an add form's inputs grow
+FORM_MAX_W = 560
+
+
 @block("form")
 class Form(BlockView):
     """Adds a record (rows.add) from the tab's fields, or an item of the app's
@@ -548,7 +553,13 @@ class Form(BlockView):
             w.setObjectName(f"pg_input_{key}")
             self.inputs[key] = w
             form.addRow(plain(f.get("label") or key, wrap=False), w)
-        self.lay.addLayout(form)
+        # an add form as wide as a card row reads as one, not a page-wide strip (critique #7)
+        box = QWidget()
+        box.setObjectName("pg_form_box")
+        box.setMaximumWidth(FORM_MAX_W)
+        box.setLayout(form)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.lay.addWidget(box)
         self._follow_key = ""
         field = str(self.data.get("follow_field") or "")
         if field in self.inputs:                        # starts on (and follows) the daily line's genre
@@ -998,6 +1009,23 @@ class _Clickable(QLabel):
 
     def mousePressEvent(self, e):
         self._on_click()
+
+
+class _RowFrame(QFrame):
+    """A compact list's row: a click on it (not on its tick or ⋯, which take
+    their own) opens the item."""
+
+    def __init__(self, on_click=None, parent=None):
+        super().__init__(parent)
+        self._on_click = on_click
+        if on_click is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, e):                # noqa: N802 - Qt's name
+        super().mouseReleaseEvent(e)
+        if self._on_click is not None and e.button() == Qt.MouseButton.LeftButton \
+                and self.rect().contains(e.position().toPoint()):
+            self._on_click()
 
 
 #: a task's priority as a colour: high red, medium amber, low blue
@@ -1766,7 +1794,7 @@ class DailyLineBlock(BlockView):
             fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             fold.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
             # as the tab's own folding headings draw (Your lines under it was a size larger)
-            fold.setStyleSheet("QToolButton { border: none; font-size: 16px; font-weight: 700; }")
+            fold.setStyleSheet(fold_style(self.ctx.dark))
             more = QWidget()
             more.setObjectName("pg_daily_more_body")
             target = QVBoxLayout(more)
@@ -2779,11 +2807,10 @@ class ReadingPlanDialog(QDialog):
 
 
 def _rtl(text: str) -> bool:
-    """Whether a text's first letter is written right to left (Hebrew, Arabic)."""
-    for ch in text:
-        if ch.isalpha():
-            return 0x0590 <= ord(ch) <= 0x08FF
-    return False
+    """Whether a text's first letter is written right to left (Hebrew, Arabic):
+    the app's one reading of it (`plain.rtl`, DEVQA Q102)."""
+    from assistant.calendar_ui import plain as _plain
+    return _plain.rtl(text)
 
 
 @block("day_marks")
@@ -3024,6 +3051,11 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
     return "" if v is None else str(v)
 
 
+def _empty(v) -> bool:
+    """A value a card leaves off rather than draw a label with nothing after it."""
+    return v is None or v == "" or v == []
+
+
 def due_words(day: str, today=None) -> str:
     """A due day as people say it: Today, Tomorrow, Yesterday, a weekday this
     week, else "Mon 14 Dec" (the year only when it is not this one). The chip
@@ -3069,7 +3101,11 @@ def due_tone(day) -> str:
     except ValueError:
         return ""
     left = (d - datetime.date.today()).days
-    return "#d0453a" if left < 0 else "#e08a1e" if left == 0 else "#2f6fd0" if left <= 7 else ""
+    return DUE_OVERDUE if left < 0 else DUE_TODAY if left == 0 else "#2f6fd0" if left <= 7 else ""
+
+
+#: the two due tones a compact row is marked with (any later date leaves it neutral)
+DUE_OVERDUE, DUE_TODAY = "#d0453a", "#e08a1e"
 
 
 def action_text(action: str) -> str:
@@ -3274,90 +3310,164 @@ class Cards(BlockView):
             bar.addStretch(1)
             self.lay.addLayout(bar)
             items = filter_items(items, fkey, self.picked)
-        grid = QGridLayout()
-        grid.setSpacing(10)
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
         skey = str(self.spec.get("sections") or "") if self.data.get("grouped", True) else ""
         groups = sections_of(items, skey)
-        place = 0                                 # grid cell: two cards a row, a heading takes a whole row
+        compact = bool(self.spec.get("compact"))
+        # a compact list (Tasks) is rows top to bottom; any other cards a grid of capped width
+        grid = QVBoxLayout() if compact else CardGrid(spacing=12)
+        if compact:
+            grid.setSpacing(8)
         items = [it for _g, members in groups for it in members]
         firsts = {id(members[0]): g for g, members in groups if members}   # a heading over each group's first
-        for i, item in enumerate(items):
+        shape = self.data.get("shape") or {}
+        for item in items:
             heading = firsts.get(id(item))
             if heading is not None and len(groups) > 1:
-                place += place % 2
                 head = plain(heading or "None", wrap=False)
                 head.setObjectName("pg_cards_section")
-                head.setStyleSheet("font-weight: 700;")
-                grid.addWidget(head, place // 2, 0, 1, 2)
-                place += 2
-            card = QFrame()
-            card.setObjectName("pg_card")
-            card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
-            colour = str(item.get("color") or "")            # the item's own colour, checked by the server
-            accent = f" border-left: 4px solid {colour};" if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""
-            tint = ""
-            if self.spec.get("compact") and not accent:
-                # a compact list (Tasks) wears the theme's colour softly (Gil: "add some more color")
-                tint = f" background: {_soft(_styles.BLUE, 0.10)}; border-color: {_soft(_styles.BLUE, 0.35)};"
-            # a label inside a card wears the card's colour, not the app's dark box (Gil, 2026-12-05)
-            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent}{tint} }}"
-                               " QFrame#pg_card QLabel { background: transparent; }")
-            v = QVBoxLayout(card)
-            title = plain(item.get("title") or "")
-            title.setStyleSheet("font-weight: 700;")
-            v.addWidget(title)
-            for k in keys:
-                line = QHBoxLayout()
-                lab = plain(k.get("label") or "", wrap=False)
-                lab.setStyleSheet(f"color: {self.ctx.muted};")
-                val = plain(fmt_value(k.get("kind", "text"), item.get(k.get("key")), item), wrap=False)
-                val.setObjectName(f"pg_card_{k.get('key')}")
-                if k.get("kind") == "due" and due_tone(item.get(k.get("key"))):
-                    val.setStyleSheet(f"color: {due_tone(item.get(k.get('key')))}; font-weight: 600;")
-                line.addWidget(lab)
-                line.addStretch(1)
-                line.addWidget(val)
-                v.addLayout(line)
-                if k.get("kind") == "duration" and item.get("running"):
-                    self._live.append((val, k.get("key"), item))
-            row = QHBoxLayout()
+                head.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {self.ctx.muted};")
+                grid.addWidget(head) if compact else grid.add(head, full=True)
             buttons = self._buttons(item, actions)
-            if self.spec.get("compact"):
-                self._compact_row(card, v, title, item, keys, buttons)
-                grid.addWidget(card, place, 0, 1, 2)
-                place += 2
-                continue
-            if any(k in PRIMARY_ACTIONS for _t, _o, _d, k in buttons):
-                self._primary_row(row, item, buttons)
-                v.addLayout(row)
-                grid.addWidget(card, place // 2, place % 2)
-                place += 1
-                continue
-            shown, more = overflow(buttons, len(actions))
-            for text, obj, do, _key in shown:
-                b = QPushButton(text)
-                b.setObjectName(obj)
-                b.clicked.connect(do)
-                if obj in BIG_BUTTONS:              # a counter's + and -: big enough to hit without looking
-                    b.setMinimumSize(64, 40)
-                    b.setStyleSheet("font-size: 18px; font-weight: 700;")
-                row.addWidget(b)
-            if more:
-                tb = self._more_button("More", more)
-                if any(obj in BIG_BUTTONS for _t, obj, _d, _k in shown):
-                    tb.setMinimumHeight(40)          # level with the + and - beside it
-                row.addWidget(tb)
-            row.addStretch(1)
-            v.addLayout(row)
-            grid.addWidget(card, place // 2, place % 2)
-            place += 1
+            if compact:
+                card = self._row_card(item, keys, buttons, border)
+                grid.addWidget(card)
+            else:
+                card = self._card(item, keys, buttons, shape, border)
+                grid.add(card)
         self.lay.addLayout(grid)
         if self._live:
             self._tick = QTimer(self)
             self._tick.setInterval(1000)
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
+
+    def _card(self, item: dict, keys: list, buttons: list, shape: dict, border: str) -> QFrame:
+        """One card (critique #7): the title and ⋯, one big figure with its
+        label under it, up to three facts written "label value" (an empty one
+        left off), and the primary option; a running item is tinted and its
+        figure ticks in the accent."""
+        card = QFrame()
+        card.setObjectName("pg_card")
+        card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
+        colour = str(item.get("color") or "")            # the item's own colour, checked by the server
+        accent = f" border-left: 4px solid {colour};" if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""
+        running = bool(item.get("running"))
+        back = f" background: {_soft(_styles.BLUE, 0.12)}; border-color: {_soft(_styles.BLUE, 0.6)};" if running else ""
+        # a label inside a card wears the card's colour, not the app's dark box (Gil, 2026-12-05)
+        card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 10px;{back}{accent} }}"
+                           " QFrame#pg_card QLabel { background: transparent; }")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(14, 12, 12, 12)
+        v.setSpacing(4)
+        by_key = {k.get("key"): k for k in keys}
+        primary = [str(p) for p in shape.get("primary") or []]
+        timer_row = any(k in PRIMARY_ACTIONS for _t, _o, _d, k in buttons)     # Gil, 2026-12-06, option B
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        title = plain(item.get("title") or "")
+        title.setObjectName("pg_card_title")
+        title.setStyleSheet("font-weight: 700; font-size: 14px;")
+        top.addWidget(title, 1)
+        if _rtl(str(item.get("title") or "")):
+            title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        rest = [b for b in buttons if b[3] not in primary]
+        extra = [by_key[k] for k in shape.get("more_facts") or [] if k in by_key]
+        if not timer_row and (rest or extra):
+            more = self._more_button("⋯", rest, facts=[(str(k.get("label") or ""), fmt_value(
+                k.get("kind", "text"), item.get(k.get("key")), item)) for k in extra
+                if not _empty(item.get(k.get("key")))])
+            more.setMinimumSize(32, 28)
+            more.setToolTip("More options")
+            more.setStyleSheet(f"QToolButton {{ border: none; background: transparent; font-size: 18px; "
+                               f"font-weight: 700; color: {self.ctx.muted}; padding: 0 6px; }}"
+                               f" QToolButton:hover {{ color: {_styles.BLUE}; }}"
+                               " QToolButton::menu-indicator { image: none; width: 0px; }")
+            top.addWidget(more, 0, Qt.AlignmentFlag.AlignTop)
+        v.addLayout(top)
+        fig = by_key.get(shape.get("figure"))
+        if fig is not None:
+            raw = item.get(fig.get("key"))
+            val = plain(fmt_value(fig.get("kind", "text"), raw, item), wrap=False)
+            val.setObjectName(f"pg_card_{fig.get('key')}")
+            tone = _styles.BLUE if running else due_tone(raw) if fig.get("kind") == "due" else ""
+            val.setStyleSheet(f"font-size: 26px; font-weight: 700;{f' color: {tone};' if tone else ''}")
+            cap = plain(str(fig.get("label") or ""), wrap=False)
+            cap.setObjectName("pg_card_figure_label")
+            cap.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            v.addSpacing(2)
+            v.addWidget(val)
+            v.addWidget(cap)
+            if fig.get("kind") == "duration" and running:
+                self._live.append((val, fig.get("key"), item))
+        facts = shape.get("facts") if shape else [k.get("key") for k in keys]
+        shown = [by_key[k] for k in facts or [] if k in by_key]
+        if timer_row:                                 # no ⋯ to hold the rest: every fact is shown
+            shown += extra
+        flow = _Flow(spacing=4)
+        for k in shown:
+            raw = item.get(k.get("key"))
+            if _empty(raw):                           # "Calendar" with nothing after it is left off
+                continue
+            flow.addWidget(self._fact(k, raw, item, running))
+        if flow.count():
+            box = QWidget()
+            box.setObjectName("pg_card_facts")
+            box.setStyleSheet("QWidget#pg_card_facts, QWidget#pg_card_facts QWidget { background: transparent; }")
+            box.setLayout(flow)
+            v.addSpacing(4)
+            v.addWidget(box)
+        v.addStretch(1)
+        if timer_row:
+            row = QHBoxLayout()
+            self._primary_row(row, item, buttons)
+            v.addSpacing(6)
+            v.addLayout(row)
+            return card
+        mains = [b for b in buttons if b[3] in primary]
+        if mains:
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            for text, obj, do, _key in mains:
+                b = QPushButton(text)
+                b.setObjectName(obj)
+                b.clicked.connect(do)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                if obj in BIG_BUTTONS:              # a counter's + and -: big enough to hit without looking
+                    b.setMinimumSize(64, 40)
+                    b.setStyleSheet("font-size: 18px; font-weight: 700;")
+                elif _key.startswith("detail:"):     # a list to open: quiet, it changes nothing
+                    b.setMinimumHeight(32)
+                else:
+                    b.setMinimumHeight(32)
+                    # outlined in the accent: the tab's own main action is its one filled
+                    # accent button (DEVQA Q102), and a list of cards has many of these
+                    b.setStyleSheet(f"QPushButton {{ background: transparent; color: {_styles.BLUE}; "
+                                    f"border: 1.5px solid {_styles.BLUE}; border-radius: 7px; font-weight: 700; "
+                                    f"padding: 0 16px; }} QPushButton:hover {{ background: {_soft(_styles.BLUE, 0.14)}; }}")
+                row.addWidget(b)
+            row.addStretch(1)
+            v.addSpacing(6)
+            v.addLayout(row)
+        return card
+
+    def _fact(self, k: dict, raw, item: dict, running: bool) -> QWidget:
+        """One fact, its value right after its label ("Total 0:00:13")."""
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 10, 0)
+        h.setSpacing(4)
+        lab = plain(str(k.get("label") or ""), wrap=False)
+        lab.setStyleSheet(f"color: {self.ctx.muted};")
+        val = plain(fmt_value(k.get("kind", "text"), raw, item), wrap=False)
+        val.setObjectName(f"pg_card_{k.get('key')}")
+        tone = due_tone(raw) if k.get("kind") == "due" else ""
+        val.setStyleSheet(f"font-weight: 600;{f' color: {tone};' if tone else ''}")
+        h.addWidget(lab)
+        h.addWidget(val)
+        if k.get("kind") == "duration" and running:
+            self._live.append((val, k.get("key"), item))
+        return w
 
     def _primary_row(self, row, item: dict, buttons: list) -> None:
         """A timer's row (Gil, 2026-12-06, option B): Start / Stop as the one
@@ -3418,9 +3528,11 @@ class Cards(BlockView):
                         lambda _=False, it=item, n=name: self._detail(it, n), "detail:" + name))
         return out
 
-    def _more_button(self, text: str, options: list):
-        """A More: its options sorted into groups (Money, History, Manage ...),
-        each saying what it does when the pointer rests on it."""
+    def _more_button(self, text: str, options: list, facts: list | None = None):
+        """A More: the card's facts past its three first (`facts`, read only),
+        then its options sorted into groups (Money, History, Manage ...), each
+        saying what it does when the pointer rests on it; a delete last, on
+        its own, never beside Done (critique #7)."""
         tb = QToolButton()
         # a worded More gets its arrow as text (Qt's own sat in the corner); a
         # task row's "⋯" is its own sign and takes none
@@ -3434,8 +3546,15 @@ class Cards(BlockView):
         menu.setToolTipsVisible(True)
         help_ = self.data.get("help") or {}
         order = list(self.data.get("groups") or []) + ["More"]
+        if facts:
+            menu.addSection("Details")
+            for label, value in facts:
+                menu.addAction(f"{label}: {value}").setEnabled(False)
         grouped: dict[str, list] = {}
+        gone = [o for o in options if o[3].endswith(".delete")]
         for opt in options:
+            if opt in gone:
+                continue
             g = str((help_.get(opt[3]) or {}).get("group") or "More")
             grouped.setdefault(g, []).append(opt)
         for g in sorted(grouped, key=lambda x: order.index(x) if x in order else len(order)):
@@ -3445,17 +3564,43 @@ class Cards(BlockView):
                 act.setObjectName(obj)
                 act.setToolTip(str((help_.get(key) or {}).get("help") or ""))
                 act.triggered.connect(do)
+        if gone:
+            menu.addSeparator()
+            for text, obj, do, key in gone:
+                act = menu.addAction(text)
+                act.setObjectName(obj)
+                act.setToolTip(str((help_.get(key) or {}).get("help") or ""))
+                act.triggered.connect(do)
         tb.setMenu(menu)
         return tb
 
-    def _compact_row(self, card, v, title, item: dict, keys: list, buttons: list):
-        """One line: a tick, the title, a chip per value it has, and ⋯ for the rest."""
-        v.removeWidget(title)
-        while v.count():                               # the key lines drawn for a full card
-            it = v.takeAt(0)
-            if it.layout() is not None:
-                _drop(it.layout())
+    def _row_card(self, item: dict, keys: list, buttons: list, border: str) -> QFrame:
+        """One line of a compact list (Tasks, layout A): a tick, the title, a
+        chip per value it has, and ⋯ for the rest. Neutral, its colour only
+        for overdue and today; laid out right to left, whole, when the title
+        is (a Hebrew title sat at the right with its chips at the left); a
+        click anywhere else on it opens the item (critique #16)."""
+        title_text = str(item.get("title") or "")
+        rtl = _rtl(title_text)
+        due = next((item.get(k.get("key")) for k in keys if k.get("kind") == "due"), None)
+        tone = due_tone(due) if not item.get("completed") else ""
+        tone = tone if tone in (DUE_OVERDUE, DUE_TODAY) else ""
+        side = "right" if rtl else "left"
+        mark = f" border-{side}: 3px solid {tone};" if tone else ""
+        opens = self._opener(item, buttons)
+        card = _RowFrame(opens)
+        card.setObjectName("pg_card")
+        card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
+        hover = "rgba(128,128,128,0.10)"
+        card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{mark} }}"
+                           f" QFrame#pg_card:hover {{ background: {hover}; }}"
+                           " QFrame#pg_card QLabel { background: transparent; }")
+        if rtl:
+            card.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        v = QVBoxLayout(card)
+        v.setContentsMargins(10, 8, 6, 8)
         line = QHBoxLayout()
+        line.setSpacing(10)
         tick = next((b for b in buttons if b[3] in TICK_ACTIONS), None)
         if tick is not None:
             t = QToolButton()
@@ -3466,9 +3611,11 @@ class Cards(BlockView):
             t.clicked.connect(tick[2])
             line.addWidget(t)
         text = QVBoxLayout()
-        text.setSpacing(2)
+        text.setSpacing(3)
+        title = plain(title_text)
+        title.setObjectName("pg_card_title")
+        title.setStyleSheet("font-size: 14px; font-weight: 500;")
         text.addWidget(title)
-        title.setStyleSheet("font-weight: 500;")
         chips = QHBoxLayout()
         chips.setSpacing(4)
         for k in keys:
@@ -3478,14 +3625,15 @@ class Cards(BlockView):
                 continue
             chip = plain(fmt_value(k.get("kind", "text"), raw, item), wrap=False)
             chip.setObjectName(f"pg_card_{k.get('key')}")
-            tone = due_tone(raw) if k.get("kind") == "due" else PRIORITY_TONES.get(str(raw)) \
+            ctone = due_tone(raw) if k.get("kind") == "due" else PRIORITY_TONES.get(str(raw)) \
                 if k.get("key") == "priority" else ""
-            back = _soft(tone, 0.16) if tone else "rgba(128,128,128,0.15)"
+            back = _soft(ctone, 0.16) if ctone else "rgba(128,128,128,0.15)"
             chip.setStyleSheet(f"background: {back}; border-radius: 8px; padding: 1px 8px; "
-                               f"font-size: 11px; color: {tone or self.ctx.muted};")
+                               f"font-size: 11px; color: {ctone or self.ctx.muted};")
             chips.addWidget(chip)
         chips.addStretch(1)
-        text.addLayout(chips)
+        if chips.count() > 1:
+            text.addLayout(chips)
         line.addLayout(text, 1)
         rest = [b for b in buttons if b is not tick]
         if rest:
@@ -3498,6 +3646,14 @@ class Cards(BlockView):
                                " QToolButton::menu-indicator { image: none; width: 0px; }")
             line.addWidget(more)
         v.addLayout(line)
+        return card
+
+    def _opener(self, item: dict, buttons: list):
+        """What a click on a row opens: its settings when it has them, else its first list."""
+        if self.data.get("edit"):
+            return lambda it=item: self._edit(it)
+        first = next((b for b in buttons if b[3].startswith("detail:")), None)
+        return first[2] if first else None
 
     #: the key the cards are ordered by on screen ("" = as listed), kept across redraws
     order = ""
@@ -4751,12 +4907,32 @@ class TimeChart(BlockView):
         self.lay.addLayout(key)
 
 
-def today_line(t) -> str:
+def fold_style(dark: bool) -> str:
+    """A folding heading: smaller than what it folds, in the muted grey
+    (critique #16: "Done / Tags / Settings" outweighed every task)."""
+    muted = _styles.D_GRAY_TEXT if dark else _styles.GRAY_TEXT
+    return (f"QToolButton {{ border: none; font-size: 13px; font-weight: 700; color: {muted}; }}"
+            f" QToolButton:hover {{ color: {_styles.BLUE}; }}")
+
+
+def _gone(w) -> bool:
+    return w is None or sip.isdeleted(w)
+
+
+def ticked(seconds, ticking, as_of, now: float | None = None) -> int:
+    """Seconds read at `as_of`, plus a second per second for each of the
+    `ticking` sessions still running: what a total says NOW (critique #6:
+    the running card said 0:00:13 while the totals under it still said 0:00:05)."""
+    gone = max(0.0, (now or time.time()) - float(as_of or 0)) if as_of else 0.0
+    return int(float(seconds or 0) + int(ticking or 0) * gone)
+
+
+def today_line(t, as_of=None, now: float | None = None) -> str:
     """The old top bar's words for today: "Today: 1:30:00 · 4 counted ·
     60.00 EUR earned · you owe 5.00 EUR · Running"."""
     if not isinstance(t, dict):
         return ""
-    secs = int(float(t.get("seconds") or 0))
+    secs = ticked(t.get("seconds"), t.get("ticking"), as_of, now)
     parts = [f"Today: {secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}"]
     if t.get("counted"):
         parts.append(f"{int(t['counted']):,} counted")
@@ -4825,13 +5001,16 @@ class SessionTotals(BlockView):
             b.setToolTip("Save the sessions behind these totals to a CSV file")
             b.clicked.connect(lambda _=False: self.export())
             self.bar.addWidget(b)
-        line = today_line(self.data.get("today"))
+        as_of = self.data.get("as_of")
+        line = today_line(self.data.get("today"), as_of)
+        self._today_lab = None
         if line:
             lab = plain(line)
             lab.setObjectName("pg_totals_today")
             lab.setStyleSheet(f"color: {self.ctx.muted};")
             self.tiles.addWidget(lab, 1, 0, 1, 4)
-        secs = int(float(self.data.get("seconds") or 0))
+            self._today_lab = lab
+        secs = ticked(self.data.get("seconds"), self.data.get("ticking"), as_of)
         earned = "  \u00b7  ".join(f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip()
                                     for e in self.data.get("earnings") or []) or "\u2014"
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
@@ -4849,9 +5028,18 @@ class SessionTotals(BlockView):
             val = plain(value, wrap=False)
             val.setObjectName(f"pg_totals_{name}")
             val.setStyleSheet("font-size: 18px; font-weight: 700;")
+            if name == "seconds":
+                self._secs_lab = val
             v.addWidget(lab)
             v.addWidget(val)
             self.tiles.addWidget(tile, 0, n)
+        # while a timer runs the totals tick with its card, on the same second
+        ticking = int(self.data.get("ticking") or 0) or int((self.data.get("today") or {}).get("ticking") or 0)
+        if getattr(self, "_tick", None) is None:
+            self._tick = QTimer(self)
+            self._tick.setInterval(1000)
+            self._tick.timeout.connect(self._tock)
+        self._tick.start() if ticking and as_of else self._tick.stop()
         timers = self.data.get("timer_list") or []
         picked = set(self.data.get("picked") or [])
         self.ticks: dict[int, QCheckBox] = {}
@@ -4869,6 +5057,14 @@ class SessionTotals(BlockView):
             box.toggled.connect(lambda _on: self.requery())
             self.ticks[t.get("id")] = box
             self.ticks_box.addWidget(box, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def _tock(self) -> None:
+        as_of = self.data.get("as_of")
+        secs = ticked(self.data.get("seconds"), self.data.get("ticking"), as_of)
+        if not _gone(self._secs_lab):
+            self._secs_lab.setText(f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}")
+        if self._today_lab is not None and not _gone(self._today_lab):
+            self._today_lab.setText(today_line(self.data.get("today"), as_of))
 
     def requery(self, period: str | None = None):
         if self.ctx.ask is None:

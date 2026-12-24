@@ -108,7 +108,8 @@ def test_clear_done_states_the_count_and_a_course_opens_its_assignments(qapp, fr
     assert seen == ["Delete all 2 completed assignments of “Geology”?"]
     assert len(api.get(f"/courses/{c}/assignments").get_json()) == 2          # No kept them
 
-    choose(cards, "pg_card_detail_assignments")
+    # a course's first list is its card's one primary button (critique #7: nothing it changes is)
+    QTest.mouseClick(live(cards, QPushButton, "pg_card_detail_assignments")[0], Qt.MouseButton.LeftButton)
     dlg = cards.detail_dialog
     rows = [w.text() for w in dlg.findChildren(QLabel, "pg_detail_title") if w.isVisibleTo(dlg)]
     assert sorted(rows) == ["Map", "Rocks"]
