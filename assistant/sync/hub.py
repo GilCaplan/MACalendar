@@ -111,14 +111,15 @@ def pull(conn: sqlite3.Connection, since: int | None, replica: str, mark: int = 
 
 
 def trim(conn: sqlite3.Connection) -> int:
-    """Drop log entries older than KEEP_DAYS; how many went. A calendar that
-    was never shared has no log."""
+    """Drop log entries older than KEEP_DAYS, and all but the last of its kind for each
+    row (whoever reads the log reads the row as it is now); how many went. A calendar
+    that was never shared has no log."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (cl.LOG,)).fetchone():
         return 0
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (RECEIPTS,)).fetchone():
         conn.execute(f"DELETE FROM {RECEIPTS} WHERE julianday(made) < julianday('now') - ?", (KEEP_DAYS,))
-    return conn.execute(f"DELETE FROM {cl.LOG} WHERE at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?)",
-                        (f"-{KEEP_DAYS} days",)).rowcount
+    return conn.execute(f"DELETE FROM {cl.LOG} WHERE at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?) OR seq NOT IN "
+                        f"(SELECT MAX(seq) FROM {cl.LOG} GROUP BY tbl, rid, origin, op)", (f"-{KEEP_DAYS} days",)).rowcount
 
 
 def apply_push(conn: sqlite3.Connection, replica: str, changes: list) -> dict:

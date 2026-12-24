@@ -339,7 +339,7 @@ def main(argv=None) -> int:
         elif a.cmd == "tick":
             try:
                 from assistant.config import load_config
-                print(backup.daily(load_config().update))
+                print(backup.daily(load_config().update, notify=ua.notify))
             except Exception as e:  # noqa: BLE001 - an update may still go ahead: it makes its own copy
                 ua.notify("MACalendar: today's backup failed", str(e)[:200])
             save(_keep_pauses(tick(state, main_head(), saved=lambda st: save(_keep_pauses(st)),

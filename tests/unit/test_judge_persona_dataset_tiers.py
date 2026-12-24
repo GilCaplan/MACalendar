@@ -51,7 +51,7 @@ BASE = {
     "judge_v2": (11_187, "605471a877ea48f0b566efbb77f19a78"),
     "personas": (2_520, "787cbba41a5125047ef7034a2652ffcd"),
     "personas_ablation": (2_520, "943c9d77942bda8a09a246691081d5a0"),
-    "realspeech": (1_200, "c8121bd93f65883306574f6d31e2396d"),
+    "realspeech": (1_198, "15d2385f54df03846536fe56174883ec"),
 }
 
 

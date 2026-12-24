@@ -20,7 +20,7 @@ Every reported number carries five things, in this order: **dataset · split
 
 - **split** is TRAIN or TEST. The sealed 300 (`dataset/inputs/test_split.json`)
   is the TEST set and is called that; each stage's own corpus has its own
-  train/test halves (FastRule 7,200, segmentation 1,549, resolver 2,884,
+  train/test halves (FastRule 7,200, segmentation 1,549, resolver 2,879,
   judge 1,800). Test rows are never read and never pick the next fix.
 - **n** is written as scored/total with the skipped count and why ("785
   cases, 115 skipped: the converter declined"). A rate over fewer than ~50

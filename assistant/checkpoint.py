@@ -100,6 +100,14 @@ CHECKPOINT_DIR = pathlib.Path(
 _REPO_DIR = pathlib.Path(__file__).resolve().parent
 
 
+def prune(days: int = 60) -> int:
+    """Remove runs nobody has added to in `days`; how many. What they said is in RESULTS.md."""
+    old = [p for p in CHECKPOINT_DIR.glob("*.jsonl") if p.stat().st_mtime < time.time() - days * 86400]
+    for p in old:
+        p.unlink()
+    return len(old)
+
+
 def _git_head() -> str | None:
     """The commit this process's code is actually running, or None outside a
     git checkout. Best-effort: a checkpoint must work in a stray sandbox with

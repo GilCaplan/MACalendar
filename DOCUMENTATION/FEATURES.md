@@ -1481,6 +1481,9 @@ built again from the photos.
 **Putting one back:** Settings ▸ Server ▸ Automatic updates ▸ Backups ▸ Restore…, on the PC
 (or `python -m assistant.host.backup restore NAME`). Today is copied first, so it can be
 undone. The calendar gets a new mark, so the Mac takes it whole instead of mixing the two.
+**Once a week** (Sunday) the copy is also read for what does not add up: links to something
+deleted, dates and times that are not one, the same event twice. A notification says how
+many of each, and nothing is changed (`assistant/db/health.py`).
 **Where:** `assistant/host/backup.py`, `sync/changelog.py` (`mark`), `~/.assistant_tools/backups/`.
 Held by `tests/unit/test_backup.py`.
 
