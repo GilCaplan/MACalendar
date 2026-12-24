@@ -24,13 +24,14 @@ def test_the_phone_uses_the_computers_cutoff_and_ink():
 
 
 def test_every_filled_accent_button_reads():
-    """Only a button filled with another colour (green or red, orange) keeps the stock style."""
+    """Only a button filled with another colour (green or red, orange; a running timer's
+    red Stop) keeps the stock style."""
     for name, src in _swift().items():
         lines = src.split("\n")
         for i, line in enumerate(lines):
             if ".buttonStyle(.borderedProminent)" in line and "Theme.swift" not in name:
                 nxt = lines[i + 1] if i + 1 < len(lines) else ""
-                assert re.search(r"\.tint\((right \? \.green : \.red|\.orange)\)", nxt), f"{name}:{i + 1}"
+                assert re.search(r"\.tint\((right \? \.green : \.red|\.orange|\.red)\)", nxt), f"{name}:{i + 1}"
 
 
 def test_chips_on_the_accent_use_the_readable_ink():

@@ -176,8 +176,9 @@ def test_a_crowded_counter_card_keeps_two_buttons_and_puts_the_rest_under_more(q
     assert shown == ["pg_card_counter.add", "pg_card_counter.subtract"]
     menu = card.findChild(QToolButton, "pg_card_more").menu()
     under = [a.objectName() for a in menu.actions() if a.objectName()]       # sections have no name
-    groups = [a.text() for a in menu.actions() if a.isSeparator()]
+    groups = [a.text() for a in menu.actions() if a.isSeparator() and a.text()]
     assert groups == ["Money", "History", "Manage"]                           # sorted by what they are for
+    assert under[-1] == "pg_card_counter.delete"                              # last, on its own (critique #7)
     assert under[0] == "pg_card_counter.cashout" and {"pg_card_counter.reset", "pg_card_counter.delete"} <= set(under)
     cash = next(a for a in menu.actions() if a.objectName() == "pg_card_counter.cashout")
     assert cash.text() == "Cash out" and "payment" in cash.toolTip()          # each says what it does

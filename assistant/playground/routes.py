@@ -61,6 +61,7 @@ from assistant.playground.spec import (
     TOTAL_PERIODS,
     WHO_PAYS,
     TabSpec,
+    card_shape,
     check_row,
 )
 
@@ -635,9 +636,10 @@ def _cards(db, spec, b) -> dict:
     items = _source(db, spec, b.source, 1000 if b.match else b.limit, archived=b.archived, completed=b.completed)
     if b.match:                              # equal on the source's own keys, as shown
         items = [i for i in items if all(str(i.get(k) or "") == v for k, v in b.match.items())][:b.limit]
-    out = {"items": items,
-           "keys": [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"],
-           "help": _card_help(b), "groups": list(HELP_GROUPS)}
+    shown = [{"key": k, "kind": keys[k][0], "label": keys[k][1]} for k in show if k != "title"]
+    out = {"items": items, "keys": shown, "help": _card_help(b), "groups": list(HELP_GROUPS),
+           # the one card design: its figure, facts and primary option, for both apps
+           "shape": card_shape(shown, b.actions, b.details)}
     if b.edit:
         ed = ITEM_FIELDS[b.source]
         out["edit"] = {"save": ed["save"], "fields": [
@@ -1052,7 +1054,10 @@ def _session_totals(db, spec, b, period: str = "week", picked: list[int] | None 
            "timer_list": [{"id": t["id"], "title": str(t.get("title") or ""),
                        "color": c if re.fullmatch(r"#[0-9a-fA-F]{6}", c := str(t.get("color") or "")) else ""}
                       for t in timers],
-           **totals.totals(db, days, chosen), "today": totals.today(db)}
+           **totals.totals(db, days, chosen), "today": totals.today(db),
+           # read at: a session still running is counted up to now, and a screen adds
+           # the time since for each one `ticking`, so the totals keep up with its card
+           "as_of": time.time()}
     if b.export:
         out["csv"] = totals.to_csv(db, days, chosen)
         out["filename"] = "timer_export.csv"

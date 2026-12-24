@@ -371,7 +371,7 @@ def test_the_card_reads_on_a_narrow_window_and_in_a_thin_genre(api, tabs, qapp):
     assert p.findChild(QScrollArea).horizontalScrollBar().maximum() == 0
     more = next(b for b in p.findChildren(QToolButton, "pg_daily_more") if b.isVisible())
     mine = next(b for b in p.findChildren(QToolButton, "pg_fold_mine") if b.isVisible())
-    assert "font-size: 16px" in more.styleSheet() and "font-size: 16px" in mine.styleSheet()
+    assert more.styleSheet() == mine.styleSheet() and "font-size: 13px" in mine.styleSheet()   # one fold style
     click(next(b for b in p.findChildren(QPushButton, "pg_daily_chip") if b.property("group") == "travel"))
     qapp.processEvents()
     shown = [lab.text() for lab in p.findChildren(QLabel) if lab.isVisible()]

@@ -251,8 +251,10 @@ def test_the_tags_i_explains_and_an_event_brings_its_todo_into_view(qapp, fresh_
     assert p.reveal(999999) is False
 
 
-def test_tasks_wear_the_theme_colour_and_priority_colours(qapp, fresh_calendar):
-    """Gil: 'on the task tab add some more color like the background color which on the pc is orange'."""
+def test_task_rows_are_neutral_and_keep_their_priority_colours(qapp, fresh_calendar):
+    """Gil asked for more colour on 2026-12-05 ('the background color which on the pc is orange')
+    and, on 2026-12-24, approved critique #16: every row amber meant nothing stood out, so rows
+    are neutral and colour is kept for what means something: priority, overdue, today."""
     from assistant.api.server import create_app
     from assistant.calendar_ui import styles
     api = create_app().test_client()
@@ -270,8 +272,10 @@ def test_tasks_wear_the_theme_colour_and_priority_colours(qapp, fresh_calendar):
     p.reload()
     today = next(c for c in p.findChildren(blocks.Cards) if c.spec.get("id") == "open")
     card = today.findChildren(QFrame, "pg_card")[0]
+    # neutral: a row wears colour only when it is overdue or due today (critique #16, 2026-12-24)
     h = styles.BLUE.lstrip("#")
-    assert f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},0.1)" in card.styleSheet()
+    assert f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},0.1)" not in card.styleSheet()
+    assert blocks.DUE_OVERDUE not in card.styleSheet() and blocks.DUE_TODAY not in card.styleSheet()
     chip = today.findChildren(QLabel, "pg_card_priority")[0]
     assert blocks.PRIORITY_TONES["high"] in chip.styleSheet()
 

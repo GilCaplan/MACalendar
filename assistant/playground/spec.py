@@ -873,6 +873,35 @@ HELP_GROUPS = ("Do", "Money", "History", "Details", "Calendar", "Order", "Manage
 #: actions a compact card draws as its tick, at the start of the row
 TICK_ACTIONS = ("todo.toggle", "assignment.toggle", "subtask.toggle")
 
+#: One card design for every tab (Gil, 2026-12-24, critique #7): a title, one
+#: big FIGURE, at most CARD_FACTS facts written "label value", one PRIMARY
+#: action, everything else behind the card's ⋯. Decided here, once, so the
+#: Mac and the phone draw the same card from the same answer (`card_shape`).
+#: The figure is the first shown key of one of these kinds.
+FIGURE_KINDS = ("duration", "count", "money", "due")
+CARD_FACTS = 3
+#: an action that is never a card's primary: moves, bulk ones and anything
+#: asked first (a delete is never drawn as prominently as Done)
+_NOT_PRIMARY = (".up", ".down", ".delete")
+#: an action whose partner is drawn beside it as an equal (a counter's + and -)
+PRIMARY_PAIRS = {"counter.add": "counter.subtract"}
+
+
+def card_shape(keys: list[dict], actions: list[str], details: list[str]) -> dict:
+    """Which shown key is a card's figure, which keys are its facts (in
+    order, at most CARD_FACTS; the rest go behind ⋯ as `more_facts`), and
+    its primary option: the first action that is not a move, a delete or
+    one asked first, else its first detail list ("detail:<name>"), else none."""
+    figure = next((k["key"] for k in keys if k.get("kind") in FIGURE_KINDS), "")
+    facts = [k["key"] for k in keys if k["key"] != figure]
+    primary = [a for a in actions if not a.endswith(_NOT_PRIMARY) and a not in CONFIRM_ACTIONS][:1]
+    if primary and primary[0] in PRIMARY_PAIRS and PRIMARY_PAIRS[primary[0]] in actions:
+        primary.append(PRIMARY_PAIRS[primary[0]])
+    if not primary and details:
+        primary = ["detail:" + details[0]]
+    return {"figure": figure, "facts": facts[:CARD_FACTS], "more_facts": facts[CARD_FACTS:],
+            "primary": primary}
+
 
 class Segments(_Block):
     """A switch between groups of blocks (Today / General): one group shown at
@@ -1284,7 +1313,17 @@ class TabSpec(BaseModel):
     #: categories AND the month's entries against them, say)
     sets: dict[str, list[TabField]] = {}
     settings: TabSettings = TabSettings()
+    #: the widest its content grows on a big screen, in points, centred (0:
+    #: the whole window). A list read top to bottom (Tasks) reads badly 1,600
+    #: points wide (critique #16); a phone is narrower than any of these.
+    width: int = 0
     blocks: list[Block] = []
+
+    @field_validator("width")
+    @classmethod
+    def _w(cls, v):
+        v = int(v or 0)
+        return 0 if v <= 0 else max(480, min(v, 1600))
 
     @field_validator("version")
     @classmethod

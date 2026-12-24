@@ -63,7 +63,9 @@ def totals(db, days: int, picked: set[int] | None = None, today: datetime.date |
     return {"seconds": round(sum(s for _t, _s, s in got), 1),
             "earnings": [{"currency": c, "amount": round(a, 2)} for c, a in earned.items()],
             "timers": len([i for i in active if not picked or i in picked]),
-            "sessions": len(got)}
+            "sessions": len(got),
+            # sessions still running: each adds a second per second until read again
+            "ticking": sum(1 for _t, s, _x in got if not s.get("end_time"))}
 
 
 def to_csv(db, days: int, picked: set[int] | None = None, today: datetime.date | None = None) -> str:
@@ -101,7 +103,7 @@ def today(db, now: datetime.datetime | None = None) -> dict:
     # still running from yesterday whole, yesterday's hours included.
     day_start = at.replace(hour=0, minute=0, second=0, microsecond=0)
     day_end = day_start + datetime.timedelta(days=1)
-    secs, counted, running = 0.0, 0, False
+    secs, counted, running, ticking = 0.0, 0, False, 0
     earned: dict[str, float] = {}
     owed: dict[str, float] = {}
     for t in db.get_timers(include_archived=False):
@@ -114,6 +116,7 @@ def today(db, now: datetime.datetime | None = None) -> dict:
             x = (min(b, day_end) - max(a, day_start)).total_seconds()
             if x > 0:
                 secs += x
+                ticking += open_
                 if rate > 0:
                     bucket = owed if t.get("direction") == "i_owe" else earned
                     bucket[cur] = bucket.get(cur, 0.0) + x / 3600 * rate
@@ -128,4 +131,4 @@ def today(db, now: datetime.datetime | None = None) -> dict:
                 bucket[cur] = bucket.get(cur, 0.0) + counter_press_amount(p, price)
     money = lambda d: [{"currency": c, "amount": round(a, 2)} for c, a in d.items()]  # noqa: E731
     return {"seconds": round(secs, 1), "counted": counted, "earned": money(earned), "owed": money(owed),
-            "running": running}
+            "running": running, "ticking": ticking}
