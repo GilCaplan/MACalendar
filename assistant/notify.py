@@ -159,6 +159,14 @@ def _shared_owners(cfg, surface: str) -> set:
         return set()
 
 
+def with_mine(cfg) -> bool:
+    """`notifications.shared_with_mine`: shared and linked events notify as the
+    person's OWN, in their list and marked whose, not in a Shared group (Gil,
+    2026-12-24: "it shows as a normal event in my calendar, and not only
+    separately"). Off by default."""
+    return bool(getattr(cfg, "shared_with_mine", False))
+
+
 def linked(row: dict) -> bool:
     """From a calendar linked by its address (a team's, a class's): somebody
     else's calendar, kept as rows in this person's own. It notifies as a
@@ -201,13 +209,15 @@ def annotate(rows: list[dict], cfg=None) -> list[dict]:
                 r["notify_at"], r["notify_suppressed_reason"] = None, "shared"
                 r.setdefault("reminder_minutes", None)
                 continue
-            r["notify_group"] = "shared"
+            if not with_mine(cfg):
+                r["notify_group"] = "shared"
         elif linked(r):
-            if not getattr(cfg, "shared_reminders", False):
+            if not (getattr(cfg, "shared_reminders", False) or with_mine(cfg)):
                 r["notify_at"], r["notify_suppressed_reason"] = None, "shared"
                 r.setdefault("reminder_minutes", None)
                 continue
-            r["notify_group"] = "shared"
+            if not with_mine(cfg):
+                r["notify_group"] = "shared"
         at, why = notify_verdict(r, cfg)
         r["notify_at"] = at
         r["notify_suppressed_reason"] = why
@@ -326,6 +336,15 @@ def build_digest(day: datetime.date, cfg, db=None, shared=None) -> dict:
              if (t.get("due_date") or "") == day.isoformat()
              or (not t.get("due_date") and day == today)]
 
+    sh_events, sh_todos = shared or ([], [])
+    if getattr(cfg, "shared_day_panel", False) or with_mine(cfg):
+        sh_events = list(sh_events) + theirs
+    if with_mine(cfg):
+        # In the person's own list, each still saying whose; no Shared section.
+        events = events + [dict(e, shared=True) for e in sh_events]
+        todos = todos + [dict(t, shared=True) for t in sh_todos]
+        sh_events, sh_todos = [], []
+
     ev_lines, td_lines = digest_lines(events, todos)
     # Occasions due a reminder today (DEVQA Q73): "Dana's 30th birthday —
     # in 3 days". Never allowed to break the panel.
@@ -334,9 +353,6 @@ def build_digest(day: datetime.date, cfg, db=None, shared=None) -> dict:
         oc_lines = reminder_lines(day)
     except Exception:
         oc_lines = []
-    sh_events, sh_todos = shared or ([], [])
-    if getattr(cfg, "shared_day_panel", False):
-        sh_events = list(sh_events) + theirs
     sh_ev, sh_td = digest_lines([dict(e, shared=True) for e in sh_events],
                                 [dict(t, shared=True) for t in sh_todos])
     sh_lines = sh_ev + sh_td
