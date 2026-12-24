@@ -2065,7 +2065,6 @@ _NEW_LIST_RE = re.compile(
     r"(?:a\s+|an\s+|the\s+)?(?:new\s+|another\s+|fresh\s+)(?:to-?do\s+|task\s+)?list\b"
     r"(?P<body>.*)$", re.I)
 
-_REMINDER_TASK_FRAME = re.compile(r"^\s*(?:please\s+)?remind me\s+to\b", re.I)
 #: COMPACT CLOCKS — how the recogniser writes a spoken "nine ten" or "eight
 #: thirty": "910am", "230PM", and after a clock preposition a bare "830" /
 #: "1040". The same two patterns as `decompose_validate/resolve.py` so the two

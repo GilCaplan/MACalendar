@@ -12,7 +12,6 @@ from assistant.hebrew_calendar import (
     _shift_yom_hashoah,
     _shift_yom_hazikaron_atzmaut,
     enumerate_holidays,
-    hebrew_date_string,
     hebrew_day_label,
     hebrew_month_year_string,
 )
@@ -20,24 +19,6 @@ from assistant.hebrew_calendar import (
 # ---------------------------------------------------------------------------
 # Date formatting
 # ---------------------------------------------------------------------------
-
-def test_hebrew_date_string_english_mode():
-    result = hebrew_date_string(datetime.date(2026, 4, 1), mode="english")
-    assert result == "14 Nissan 5786"
-
-
-def test_hebrew_date_string_hebrew_mode_uses_gematria_not_digits():
-    result = hebrew_date_string(datetime.date(2026, 4, 1), mode="hebrew")
-    assert result
-    assert not any(c.isdigit() for c in result)
-
-
-def test_hebrew_date_string_both_mode_includes_english_and_hebrew():
-    result = hebrew_date_string(datetime.date(2026, 4, 1), mode="both")
-    assert "14 Nissan 5786" in result
-    # Hebrew gematira portion is parenthesized and appended
-    assert "(" in result and ")" in result
-
 
 def test_hebrew_day_label_rosh_chodesh_includes_month_name():
     """1st of a Hebrew month should show the month name, not just the day."""
@@ -61,14 +42,12 @@ def test_hebrew_month_year_string():
 # ---------------------------------------------------------------------------
 
 def test_functions_never_raise_at_date_min():
-    hebrew_date_string(datetime.date.min)
     hebrew_day_label(datetime.date.min)
     hebrew_month_year_string(datetime.date.min)
     enumerate_holidays(datetime.date.min, datetime.date.min + datetime.timedelta(days=2))
 
 
 def test_functions_never_raise_at_date_max():
-    hebrew_date_string(datetime.date.max)
     hebrew_day_label(datetime.date.max)
     hebrew_month_year_string(datetime.date.max)
     enumerate_holidays(datetime.date.max - datetime.timedelta(days=2), datetime.date.max)

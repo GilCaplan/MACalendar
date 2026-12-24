@@ -999,10 +999,7 @@ _PREAMBLE = frozenset("""
 #: and `find_time_refs`'s own "clock" kind already recognises them
 #: (`_HOURWORD` + `_MINWORD`), so this checked less than what actually lands
 #: in `time_str`.
-#: Q15's frame: the speaker ASKING for a reminder, which outranks the "a clock
-#: means scheduled" inference. "remind me TO feed the cat at 14:00" is a task;
-#: "remind me ABOUT the dentist at 9am" is not this shape and stays an event.
-_REMINDER_TASK_FRAME = re.compile(r"^\s*(?:please\s+)?remind me\s+to\b", re.I)
+
 
 def _names_a_time(time_str: str) -> bool:
     """A word that names a time ("at sunset", "at lunch break") states a clock

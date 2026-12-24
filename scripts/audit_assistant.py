@@ -335,10 +335,6 @@ def build_corpus(seed: int = 7) -> list[dict]:
 
 # ----------------------------------------------------------------- helpers
 
-def _norm_action(a: str) -> str:
-    return a.split("|")[0]
-
-
 def _check(case: dict, resp: dict, db) -> tuple[bool, list[str], dict]:
     """Compare executed actions + DB effects against expectations.
 

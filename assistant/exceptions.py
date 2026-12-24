@@ -21,10 +21,6 @@ class WhisperError(STTError):
     """Local Whisper model error."""
 
 
-class GoogleSTTError(STTError):
-    """Google Cloud STT error."""
-
-
 class OllamaError(AssistantError):
     """Ollama LLM error."""
 

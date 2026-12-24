@@ -270,10 +270,6 @@ def made_rows(rows: list[dict]) -> None:
     threading.Thread(target=work, daemon=True, name="magic-words-made").start()
 
 
-def loader_demo() -> None:
-    _ask("loader_demo", wait=True)
-
-
 def loader_frames() -> dict | None:
     """The loader as a loop of frames the helper wrote for the HUD — which is a
     separate process and cannot talk to the helper — or None (off, never

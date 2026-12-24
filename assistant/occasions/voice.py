@@ -58,7 +58,6 @@ _NOT_AN_OCCASION = re.compile(
 _LEAD = re.compile(r"^\s*(please\s+)?(can you\s+|could you\s+)?"
                    r"(add|remember|save|note|put|set|mark|record|store|log|enter|create)?\s*"
                    r"(down\s+)?(that\s+|the fact that\s+)?", re.I)
-_TAIL = re.compile(r"\s*(to|in|on|into)\s+(my|the)\s+(calendar|occasions|list|birthdays)\s*$", re.I)
 
 
 def _date(text: str) -> tuple[str, int, int, int | None] | None:

@@ -72,7 +72,6 @@ WORKTREE = pathlib.Path(__file__).resolve().parents[1]
 # any other machine and said nothing about it, which is the failure mode
 # CLAUDE.md's "a path in an experiment rots silently" warns about.
 _LOCAL = WORKTREE / "dataset"
-DATASET_INPUTS = _LOCAL / "inputs"
 DATASET_FIXTURE = _LOCAL / "inputs" / "hwu64_sample.json"
 DATASET_BASELINE = _LOCAL / "baseline"
 

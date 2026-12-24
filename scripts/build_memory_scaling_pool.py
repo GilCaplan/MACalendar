@@ -43,7 +43,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 EXP_DIR = ROOT / "DOCUMENTATION" / "experiments" / "memory_scaling"
-FIXTURE = ROOT / "dataset" / "inputs" / "hwu64_sample.json"
 DATASET_DIR = ROOT / "dataset" / "inputs"     # self-contained history_<N>.json inputs — see fetch_hwu64_sample.py
 OUTPUT_DIR = EXP_DIR / "output"       # dummy_<N>.db — what replaying history_<N>.json produces
 POOL_DB = EXP_DIR / "pool_full.db"    # working copy the build accumulates into; not itself a deliverable

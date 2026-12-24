@@ -11,11 +11,8 @@ Usage
 
 from __future__ import annotations
 
-import logging
 import time
 from dataclasses import dataclass, field
-
-logger = logging.getLogger(__name__)
 
 # Rates to try, in preference order.
 # CoreAudio / AUHAL natively converts between hardware rates, but some
