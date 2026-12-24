@@ -915,7 +915,7 @@ struct VoiceButton: View {
         if r.offline?.verdict == "pending" {
             LocalStore.shared.extendLive(key)          // its model is busy: keep the phone's rows a while
         } else {
-            LocalStore.shared.dropLive(key)
+            LocalStore.shared.dropLive(key, made: r.committed ?? [])
         }
         api.burstRefresh()
         api.requestRefresh()
