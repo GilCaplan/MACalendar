@@ -560,6 +560,9 @@
      in my calendar, and not only seperately"*): one more switch,
      `notifications.shared_with_mine`, OFF by default — on, shared and linked
      events sit among your own on every surface, marked whose, no Shared section.
+     That read the request wrong: he meant a choice PER EVENT, a linked
+     calendar's event leaving the strip for the hours. It is a switch on the
+     event's edit page, "Show as a normal event" (`events.on_hours`), OFF by default.
   4. **The admin's "show in my calendar" switch is the one control over
      whose calendars fill his views** — it covers people sharing with him
      too (untouched: on if they share, off otherwise; touched: his choice

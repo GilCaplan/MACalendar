@@ -13,11 +13,13 @@ import SwiftUI
 ///   feed (`source == "ics"`).
 /// - Every such row is a chip in time order, all-day ones first, its time in
 ///   the chip; the viewer's own events are left exactly where they were.
+/// - Except one the person shows as a normal event (`onHours`, 2026-12-24),
+///   which goes on the hours; an all-day one has none and stays a chip.
 enum FeedChips {
     static let feedSource = "ics"
 
     static func behind(_ e: CalendarEvent) -> Bool {
-        e.shared == true || e.source == feedSource
+        e.shared == true || (e.source == feedSource && ((e.onHours ?? 0) == 0 || isAllDay(e)))
     }
 
     static func isAllDay(_ e: CalendarEvent) -> Bool {

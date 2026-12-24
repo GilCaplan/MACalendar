@@ -140,6 +140,9 @@ _MIGRATIONS = [
     # Stored comma-separated and lowercase; empty means "the same weekday as the
     # first instance", which is every series written before 2026-09-08.
     "ALTER TABLE events ADD COLUMN recur_days TEXT NOT NULL DEFAULT ''",
+    # An event from a calendar link shown as a normal event of the person's own:
+    # on the hours, not a chip in the strip (Gil, 2026-12-24). Per event, off.
+    "ALTER TABLE events ADD COLUMN on_hours INTEGER NOT NULL DEFAULT 0",
 ]
 
 _CREATE_CALENDAR_SOURCES_TABLE = """

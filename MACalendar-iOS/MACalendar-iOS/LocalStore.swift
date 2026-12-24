@@ -745,6 +745,7 @@ class LocalStore: ObservableObject {
         if fields.keys.contains("reminder_minutes") {
             events[i].reminderMinutes = fields["reminder_minutes"] as? Int
         }
+        if let v = fields["on_hours"] as? Int { events[i].onHours = v }
         persist()
         ReminderScheduler.shared.reconcile()
     }

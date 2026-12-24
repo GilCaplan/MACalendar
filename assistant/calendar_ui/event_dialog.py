@@ -443,6 +443,17 @@ class EventDialog(QDialog):
         self._category_initial = self._category.currentData()
         form.addRow("Category", self._category)
 
+        # A linked calendar's event, shown as one of your own (Gil, 2026-12-24):
+        # on the hours instead of the strip. Only such an event has the choice.
+        self._on_hours = None
+        if source == "ics" and self._event.get("id") and not self._event.get("shared"):
+            self._on_hours = QCheckBox("Show as a normal event, on the hours")
+            self._on_hours.setObjectName("event_on_hours")
+            self._on_hours.setChecked(bool(self._event.get("on_hours")))
+            self._on_hours.setToolTip("Drawn and reminded like your own events, instead of in the strip at the top. "
+                                      "An all-day event stays in the strip.")
+            form.addRow("In my calendar", self._on_hours)
+
         # The to-do this event IS (Gil, 2026-09-25: "they can be linked and
         # the same thing"). Acts at once, like the delete and share buttons —
         # the link is not a field of the event, so Cancel does not undo it.
@@ -714,6 +725,8 @@ class EventDialog(QDialog):
             self.event_data["category"] = cat
             if not self._event:
                 self.event_data["category_explicit"] = True
+        if self._on_hours is not None:
+            self.event_data["on_hours"] = int(self._on_hours.isChecked())
         if self._event:
             self.event_data["id"] = self._event["id"]
             if self._event.get("series_id"):

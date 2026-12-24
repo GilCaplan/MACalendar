@@ -16,6 +16,10 @@ the day and week views cannot drift:
   the chips run in time order. Until then only its all-day items (the
   importers' 00:00–23:59) moved, and its timed ones still covered the grid.
   The viewer's own events, all-day or not, are left exactly as they were.
+- **Unless you say it is yours.** One event of a linked calendar can be shown
+  as a normal event (`on_hours`, a switch on its edit page, off by default;
+  Gil, 2026-12-24): it takes its place on the hours, drawn like your own. An all-day one has no hours to go on and
+  stays a chip.
 
 No Qt here, so the layout tests and the views can both import it.
 """
@@ -31,7 +35,9 @@ FEED_SOURCE = "ics"
 def behind(event: dict) -> bool:
     """True for an event that is not the viewer's own to arrange: a row another
     person shared, or one from a read-only link feed."""
-    return bool(event.get("shared")) or event.get("source") == FEED_SOURCE
+    if event.get("shared"):
+        return True
+    return event.get("source") == FEED_SOURCE and (not event.get("on_hours") or is_all_day(event))
 
 
 def is_all_day(event: dict) -> bool:
