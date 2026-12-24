@@ -15,6 +15,7 @@ from assistant.db.observance import _skip_for_observance, _skip_user_day
 from assistant.db.schema import TWO_WAY_SOURCES
 from assistant.db.series import _next_date, _SeriesSeed, dates_before
 from assistant.db.sources import record_feed_edit
+from assistant.db.when import tidy
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ class EventsMixin:
         literal `"#0078d4"`, which worked only for as long as that string
         stayed the app's idea of "no choice"; see `_AUTO_COLORS`.
         """
+        intent = intent.model_copy(update=tidy({k: getattr(intent, k) for k in ("date", "start_time", "end_time")}))
         recurrence = getattr(intent, "recurrence", None) or ""
         recur_until = getattr(intent, "recur_until", None) or ""
 
@@ -256,6 +258,7 @@ class EventsMixin:
 
     def create_event_from_dict(self, data: dict) -> int:
         """Create an event from a plain dict (used by EventDialog)."""
+        data = tidy(data)
         recurrence = data.get("recurrence", "")
         recur_until = data.get("recurrence_end", "")
 
@@ -577,7 +580,7 @@ class EventsMixin:
         allowed = {"title", "date", "start_time", "end_time", "attendees",
                    "location", "description", "color", "recurrence",
                    "recurrence_end", "category", "reminder_minutes", "on_hours"}
-        updates = {k: v for k, v in fields.items() if k in allowed}
+        updates = tidy({k: v for k, v in fields.items() if k in allowed})
         if "on_hours" in updates:
             updates["on_hours"] = 1 if updates["on_hours"] else 0
         if not updates:

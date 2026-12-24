@@ -7,6 +7,7 @@ import datetime
 import logging
 import os
 import sqlite3
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 
@@ -76,6 +77,10 @@ def _default_path() -> str:
     `CalendarDB()` and the real-file guard."""
     import assistant.db as pkg
     return pkg.DB_PATH
+
+
+#: The connection of this thread's `one_write`, and the file it is on.
+_held = threading.local()
 
 
 def _column_failed(e: sqlite3.OperationalError, what: str) -> None:
@@ -355,7 +360,21 @@ and the client-token lookups every area's creates share."""
         self._add_columns(conn, "timers", _TIMER_MIGRATIONS)
 
     @contextmanager
+    def one_write(self) -> Generator[None, None, None]:
+        """Everything this thread writes here inside the block is one write: all of it
+        lands, or an exception leaves none of it."""
+        with self._conn() as conn:
+            _held.path, _held.conn = self.path, conn
+            try:
+                yield
+            finally:
+                _held.path = _held.conn = None
+
+    @contextmanager
     def _conn(self) -> Generator[sqlite3.Connection, None, None]:
+        if getattr(_held, "path", None) == self.path:
+            yield _held.conn                    # inside `one_write`: it commits, or none of it does
+            return
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
         try:

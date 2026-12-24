@@ -8,6 +8,7 @@ import sqlite3
 
 from assistant.db.common import _memory_feedback, _utcnow_iso
 from assistant.db.like import LIKE_ESCAPE, like_pattern
+from assistant.db.when import tidy
 
 
 class TodosMixin:
@@ -114,6 +115,7 @@ class TodosMixin:
         returned and nothing is inserted — a replayed create is a no-op rather
         than a second copy of the task.
         """
+        due_date = tidy({"due_date": due_date})["due_date"]
         token = (client_token or "").strip()
         if token:
             existing = self.get_todo_by_client_token(token)
@@ -287,7 +289,7 @@ class TodosMixin:
         allowed = {"title", "list", "completed", "priority", "due_date", "notes", "completed_at", "attachments", "tags", "quantity"}
         if "list_name" in fields and "list" not in fields:   # API clients send list_name
             fields["list"] = fields.pop("list_name")
-        updates = {k: v for k, v in fields.items() if k in allowed}
+        updates = tidy({k: v for k, v in fields.items() if k in allowed})
         if "tags" in updates:
             updates["tags"] = self._encode_tags(updates["tags"])
         if "quantity" in updates:
