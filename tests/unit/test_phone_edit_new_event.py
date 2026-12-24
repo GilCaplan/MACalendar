@@ -12,7 +12,12 @@ import sys
 import pytest
 
 from tests.unit._ios_sources import ios_source
-from tests.unit.test_card_keeps_own_page import _cut
+
+def _cut(src: str, head: str) -> str:
+    """One method, from its first line to its closing brace."""
+    at = src.index(head)
+    return src[at:src.index("\n    }\n", at) + 7]
+
 
 MAIN = """
 struct VoiceResponse { struct CommittedRow { let kind: String; let id: Int; let action: String? } }
