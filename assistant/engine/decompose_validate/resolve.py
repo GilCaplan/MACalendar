@@ -801,46 +801,41 @@ def resolve_quantity(said: str) -> int | None:
 
 # ---------------------------------------------------------------------------
 
-#: A SERIES BOUND, not a start date. "every tuesday until the 21st" names two
-#: different things and the resolver used to keep only one of them — the 21st
-#: became the FIRST tuesday, which was a Monday. Split before resolving.
-#:
-#: UNTIL EXCLUDES the day it names; THROUGH and INCLUDING keep it. English
-#: supports both readings, so the project picks one and applies it everywhere
-#: (CLAUDE.md) rather than guessing per sentence.
-_UNTIL = re.compile(r"\b(until|till|up to|through|thru|including)\b\s*(.+)$")
-
 #: THE FIRST INSTANCE, said explicitly. "every other tuesday starting this
 #: coming saturday" begins on the SATURDAY -- the cadence says how often, this
 #: clause says from when, and the two are different dates. Bare "from" is
 #: deliberately absent: "two weeks from now" would split on it and lose the
 #: offset.
 _START = re.compile(r"\b(?:starting|start(?:s|ing)? on|beginning|begins)\b\s*(.+)$")
-_EXCLUSIVE = ("until", "till", "up to")
 
 
 def resolve_until(said: str, anchor: dt.date) -> str | None:
-    """The END of a series, or None. Applies the until/through convention."""
-    m = _UNTIL.search((said or "").lower())
-    if not m:
+    """The END of a series, or None. "every tuesday until the 21st" names two
+    things, and the 21st is not its first day. Which words open an end, and
+    which keep their day, is `intent/series_end.py`, shared with the front door."""
+    from assistant.intent import series_end
+    low = (said or "").lower()
+    end = series_end.find(low, anchor)
+    if not end:
         return None
-    bound = resolve_date(m.group(2), anchor)
+    phrase = low[end.after:].strip()
+    bound = resolve_date(phrase, anchor)
     # A RANGE as the bound: "until next month / week / year" is the day before
     # that range STARTS, "through next month" its last day — the front door's
     # reading (`rule_parser._bound_date`). This returned no end at all, so the
     # deep track left the series open where the fast one closed it.
-    rm = re.match(r"\s*next\s+(week|month|year)\b", m.group(2))
+    rm = re.match(r"next\s+(week|month|year)\b", phrase)
     if not bound and rm:
         unit = rm.group(1)
         if unit == "week":
             start = anchor + dt.timedelta(days=7 - anchor.weekday())       # next Monday
-            end = start + dt.timedelta(days=6)
+            end_of = start + dt.timedelta(days=6)
         elif unit == "month":
             start = (anchor.replace(day=1) + dt.timedelta(days=32)).replace(day=1)
-            end = (start + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+            end_of = (start + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
         else:
-            start, end = dt.date(anchor.year + 1, 1, 1), dt.date(anchor.year + 1, 12, 31)
-        d = start - dt.timedelta(days=1) if m.group(1) in _EXCLUSIVE else end
+            start, end_of = dt.date(anchor.year + 1, 1, 1), dt.date(anchor.year + 1, 12, 31)
+        d = end_of if end.keeps_day else start - dt.timedelta(days=1)
         return d.isoformat()
     if not bound:
         return None
@@ -849,8 +844,8 @@ def resolve_until(said: str, anchor: dt.date) -> str | None:
     # exception to "until excludes its day" (CLAUDE.md: that phrase names the
     # final day, not a boundary past it), and the front door's reading
     # (`rule_parser._BOUND_END_OF`). This read it as the 30th (2026-09-26).
-    names_the_last_day = re.match(r"\s*(?:the\s+)?end\s+of\b", m.group(2))
-    if m.group(1) in _EXCLUSIVE and not names_the_last_day:
+    names_the_last_day = re.match(r"(?:the\s+)?end\s+of\b", phrase)
+    if not end.keeps_day and not names_the_last_day:
         d -= dt.timedelta(days=1)
     return d.isoformat()
 
@@ -861,8 +856,9 @@ def resolve(said: str, anchor: dt.date, context: str = "",
     # The bound is resolved from the tail and REMOVED before the start date, so
     # a series' end can never be mistaken for its beginning.
     t = (said or "").lower()
-    mu, ms = _UNTIL.search(t), _START.search(t)
-    cut = min([x.start() for x in (mu, ms) if x] or [len(t)])
+    from assistant.intent import series_end
+    ends, ms = series_end.find(t, anchor), _START.search(t)
+    cut = min(([ends.start] if ends else []) + ([ms.start()] if ms else []) or [len(t)])
     head = t[:cut]
 
     # An explicit start clause outranks everything. Then a NON-WEEKDAY date

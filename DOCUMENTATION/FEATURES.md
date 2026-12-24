@@ -41,6 +41,9 @@ phone's screen.
 after Yom Kippur", "the first night of Chanukah", "shiur on Rosh Chodesh
 Kislev", "brunch on Easter", "lunch on Eid al-Fitr", "dinner on Dana's
 birthday", "gym every monday until Pesach" — booked on that day (DEVQA Q74).
+A series' end is heard however it is said: until / up until / up to / till / before
+end the day before the day named; through / including / ending on keep it
+(`intent/series_end.py`, one reading for both tracks).
 A holiday that lasts ("on Pesach", "over Sukkot") is a range and is offered
 for confirmation. Each family — Jewish, Christian, Islamic, my occasions — is
 a switch in Settings ▸ Occasions; off, its names are just words. Beside the
