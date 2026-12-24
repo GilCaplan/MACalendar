@@ -12,11 +12,6 @@ kind of unreviewed-but-trusted data CLAUDE.md already warns degrades the
 personalisation layer. 'none' is still retrievable — only 'rejected' and
 `source='test'` are excluded — same as an untouched real command would be.
 
-Self-check (`verify_fast_path`) is off for this build only: it's a second LLM
-call per command that exists to catch bad answers before a person sees them,
-and doesn't affect whether a row is retrievable. Skipping it turns a ~6-25s
-call into ~4-12s, which matters across 3000 of them.
-
 Resumable: re-running skips any (scenario, intent, text) already present in
 the output db, so an interrupted overnight build picks back up rather than
 starting over. Progress is logged every 25 rows.
@@ -104,19 +99,7 @@ def build(limit: int | None) -> None:
     done = _already_built()
     _log(f"pool build: {len(rows)} target rows, {len(done)} already present, resuming")
 
-    # verify_fast_path off for this build only — real config.yaml untouched.
-    # server.py does `from assistant.config import load_config`, so every call
-    # site resolves the name through server's own module globals; patching
-    # assistant.config.load_config after the fact would miss all of them.
     import assistant.api.server as srv
-    _real_load_config = srv.load_config
-
-    def _load_config_no_verify(path: str = "config.yaml"):
-        cfg = _real_load_config(path)
-        cfg.verify_fast_path = False
-        return cfg
-
-    srv.load_config = _load_config_no_verify
     app = srv.create_app()
     app.config["TESTING"] = True
     client = app.test_client()

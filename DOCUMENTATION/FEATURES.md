@@ -1061,7 +1061,7 @@ already made (one-time; kept at the tag `engine-lab-2026-12`, see `retired/READM
 covers, the app asks once ("Add 'X' as a tag?") in a popup while the user is
 actively there; a reviewable history allows reversing or hiding past verdicts.
 **Where:** `assistant/actions/todo/tag_discovery.py`; API `/tags/suggestion`,
-`/tags/suggestion/answer`, `/tags/suggestions/history`,
+`/tags/suggestion/answer`,
 `/tags/suggestions/revise`; Mac popup in `calendar_ui/window.py`
 (`_fetch_tag_suggestion`); iOS alert in `Views/ContentView.swift:498`, and the
 history as the Tasks tab's `tag_suggestions` cards (answered again or hidden;

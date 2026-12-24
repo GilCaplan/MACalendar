@@ -57,7 +57,6 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/vocab/import` | Mine vocabulary candidates. Body: {"text": "..."} (WhatsApp export / notes) |
 | `GET` | `/vocab/onboarding` |  |
 | `POST` | `/vocab/onboarding` | {"answers": {"people": ["Kyra"], ...}, "presets": ["tefillah"], "done": true} |
-| `POST` | `/vocab/preview` | Dry-run: what would the corrector do to this text? (no learning) |
 | `PATCH` | `/vocab/settings` |  |
 
 ## /changes
@@ -87,7 +86,6 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/memory` |  |
 | `DELETE` | `/memory/<int:example_id>` |  |
 | `POST` | `/memory/<int:example_id>/feedback` | {"feedback": "approved"\|"corrected"\|"rejected", "correction": [...]?, "notes": "..."} |
-| `GET` | `/memory/similar` |  |
 | `GET` | `/memory/unreviewed` | Commands with no feedback yet, each with every row it touched |
 | `POST` | `/memory/unreviewed/skip` | Dismiss the whole review backlog (e.g. stale seeded history). |
 
@@ -498,7 +496,6 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/tags/rules` | The task-tag classifier, as data, so a client can run it offline. |
 | `GET` | `/tags/suggestion` | A new-tag proposal mined from the user's untagged history, or {}. |
 | `POST` | `/tags/suggestion/answer` | {"name": "...", "accept": true\|false} — yes adds the class to the |
-| `GET` | `/tags/suggestions/history` | Every past suggestion + verdict, newest first, incl. hidden flags — |
 | `POST` | `/tags/suggestions/revise` | {"name": ..., "accept": bool} changes a past verdict (un-accepting |
 
 ## /labels
