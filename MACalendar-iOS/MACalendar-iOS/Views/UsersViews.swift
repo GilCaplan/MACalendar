@@ -947,18 +947,6 @@ struct ShareLevelPicker: View {
     }
 }
 
-/// My outgoing shares, grantee -> view|edit.
-@MainActor
-func shareLevels(_ api: APIClient) async -> [String: String] {
-    guard let data = try? await api.request("/auth/me"),
-          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
-    var out: [String: String] = [:]
-    for s in (obj["shares_out"] as? [[String: Any]]) ?? [] {
-        if let g = s["grantee"] as? String { out[g] = s["level"] as? String ?? "none" }
-    }
-    return out
-}
-
 /// Returns nil on success, else what went wrong — every Account control
 /// shows that and snaps back, instead of looking done when nothing happened
 /// (Gil, 2026-09-28: "not all the toggles/buttons in account tab work").

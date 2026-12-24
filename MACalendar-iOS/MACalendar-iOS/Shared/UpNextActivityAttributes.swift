@@ -178,9 +178,6 @@ extension UpNextAttributes.ContentState {
         items.isEmpty ? 1 : max(items.count - UpNextAttributes.visibleRows, 0) + 1
     }
 
-    var hasTodoPage: Bool { !(todos ?? []).isEmpty }
-    var hasGeneralPage: Bool { !(general ?? []).isEmpty }
-
     /// Pages of three for each list — every line the card was sent.
     private static func pages(_ n: Int) -> Int {
         n == 0 ? 0 : (n + UpNextAttributes.visibleTodos - 1) / UpNextAttributes.visibleTodos
