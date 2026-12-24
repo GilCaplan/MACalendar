@@ -187,6 +187,12 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/db/health.py::problems": (
         "the table and column names are changelog.FKS's and three literals; no value comes from outside"
     ),
+    "assistant/sync/changelog.py::trigger": (
+        "a trigger's name and body come from the callers' literals and this file's own table and column names"
+    ),
+    "assistant/sync/changelog.py::state": (
+        "interpolates the module-level constant STATE"
+    ),
     "assistant/sync/changelog.py::set_aside": (
         "the ASIDE constant"
     ),

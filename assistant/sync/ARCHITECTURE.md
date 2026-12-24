@@ -42,6 +42,14 @@ The log is STATE-based: whoever reads an entry reads the row as it is now.
 - **Push before pull, always.** A row edited here and not yet sent is skipped
   by a pull: the local edit goes up next and wins.
 
+- **An edited row travels as the fields that changed, and what they were**
+  (2026-12-24). A replica's log keeps the row as the hub last had it (`was`), so the
+  hub sets only those fields and leaves the rest as it stands; the replica then
+  hears the joined row. A field the hub also changed meanwhile is a clash: the
+  later one is stored, the version before it is kept, and the person is told
+  (`db/versions.py`). A replica on older code sends no `was`, and its whole row
+  is taken as before.
+
 ## Commands made at the Mac go to the hub (one brain, 2026-12-01)
 
 The calendar window on a replica sends what is typed or said to the HUB's

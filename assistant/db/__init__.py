@@ -112,13 +112,14 @@ from assistant.db.timers import (
 )
 from assistant.db.todo_lists import TodoListsMixin
 from assistant.db.todos import TodosMixin
+from assistant.db.versions import VersionsMixin
 from assistant.db.vocab import VocabMixin
 from assistant.db.workout import WorkoutMixin
 
 
 class CalendarDB(EventsMixin, LinksMixin, TodosMixin, TodoListsMixin, TimersMixin, CourseworkMixin,
                  WorkoutMixin, SourcesMixin, ActivityMixin, CategoriesMixin,
-                 OccasionsMixin, PlansMixin, VocabMixin, DuplicatesMixin, PlaygroundMixin, StoreBase):
+                 OccasionsMixin, PlansMixin, VocabMixin, DuplicatesMixin, PlaygroundMixin, VersionsMixin, StoreBase):
     """Thread-safe SQLite store for the user's calendar.db.
 
     The areas are mixins over one connection and one file (see the module

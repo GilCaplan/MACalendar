@@ -701,7 +701,8 @@ CREATE TABLE IF NOT EXISTS plan_application_items (
 #: 4 = History's `activity` table (things done by hand or by upload).
 #: 5 = everything added since, up to 2026-12-24: from here a test holds the number.
 #: 6 = every stored moment says its zone (`_say_which_zone`).
-SCHEMA_VERSION = 6
+#: 7 = the versions of an item (`versions.py`).
+SCHEMA_VERSION = 7
 
 _CREATE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_events_date      ON events(date);

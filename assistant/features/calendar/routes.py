@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import datetime
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, abort, current_app, jsonify, request
 
 from assistant.api.server import change_token, create_event_from_body
 from assistant.features.tasks.routes import tag_rules
@@ -248,6 +248,42 @@ def event_add_todo(event_id: int):
     if todo_id is None:
         return jsonify({"error": "Event not found", "code": 404}), 404
     return jsonify({"todo": sharing.present(db.get_todo(todo_id))}), 201
+
+
+def _versioned(table: str, rid: int, edit: bool = False):
+    from assistant.db.versions import WATCHED
+    return sharing.for_request(rid, edit=edit) if table in WATCHED else abort(404)
+
+
+@blueprint.get("/versions/clashes")
+def version_clashes():
+    """What was changed in two places at once and nobody has settled: {clashes: [{tbl, rid, title, at, by}]}."""
+    from assistant.api import server
+    return jsonify({"clashes": server.get_db().clashes()})
+
+
+@blueprint.get("/versions/<table>/<int:rid>")
+def versions_of(table: str, rid: int):
+    """An event's or a to-do's (`events` / `todos`) earlier versions, newest first, each
+    with what its change did in words (`said`)."""
+    db, row = _versioned(table, rid)
+    return jsonify({"versions": db.versions(table, row)})
+
+
+@blueprint.post("/versions/<table>/<int:rid>/back")
+def version_back(table: str, rid: int):
+    """{version}: the item becomes what it was before that change. A deleted one comes back."""
+    db, row = _versioned(table, rid, edit=True)
+    ok = db.go_back(table, row, int((request.get_json(silent=True) or {}).get("version") or 0))
+    return jsonify({"ok": ok}) if ok else (jsonify({"error": "no such version", "code": 404}), 404)
+
+
+@blueprint.post("/versions/<table>/<int:rid>/keep")
+def version_keep(table: str, rid: int):
+    """The item is right as it is: its clashes are settled."""
+    db, row = _versioned(table, rid, edit=True)
+    db.keep_version(table, row)
+    return jsonify({"ok": True})
 
 
 @blueprint.get("/search")
