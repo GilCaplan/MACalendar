@@ -52,9 +52,12 @@ def _in_language(source: str, target: str, lang: str, src: str) -> bool:
     if languages.get(lang).script.id == languages.get(src).script.id:
         # one alphabet: only the words can tell, and only a clear answer counts
         return not languages.surely(target, src, (src, lang))
+    own = languages.get(lang).script
+    if not own.spaced and any(languages.surely(target, c, (c, lang)) for c, o in languages.registry().items()
+                              if o.script.id == own.id and c != lang):
+        return False                                    # simplified where traditional was asked, or the other way
     if is_target_script(target, lang, src):
         return True
-    own = languages.get(lang).script
     kept = set(re.findall(r"[^\s,;:()]+", languages.apart(source)))
     words = re.findall(r"[^\s,;:()]+", languages.apart(target))
     if not own.has(target):
