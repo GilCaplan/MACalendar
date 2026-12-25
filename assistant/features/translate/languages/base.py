@@ -55,6 +55,7 @@ class Language:
     misread: tuple[tuple[str, str], ...] = ()      # what a scan's reader gets wrong in it: (regex, what it says)
     months: tuple[str, ...] = ()       # January to December, as a date in it names them
     date: Callable[[str, str, str], str] | None = None       # (day or "", month, year or "") -> the date written out
+    ordinal: str = ""                  # what a day's number may wear in a date in it, a regex ("st|nd|rd|th")
     money: tuple[tuple[str, str], ...] = ()      # (its currency's foreign name, its own name for it)
     length: float = 1.0                # how long its text runs, English being 1
     abbreviation: str = ""             # what an abbreviation looks like in it (a regex); "" = leave them to the translator
