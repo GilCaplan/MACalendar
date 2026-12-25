@@ -104,3 +104,16 @@ def test_a_weekday_next_week_is_not_the_coming_one():
     monday = dt.date(2026, 12, 28)
     assert resolve_date("tuesday next week", monday) == resolve_date("next tuesday", monday) == "2027-01-05"
     assert resolve_date("tuesday", monday) == "2026-12-29"
+
+
+def test_the_weekend_is_friday_and_saturday():
+    assert day_range.asked("what do i have this weekend", dt.date(2026, 12, 23)) == {"scope": "today", "date": "2026-12-25", "last": "2026-12-26"}
+    assert day_range.asked("what do i have this weekend", dt.date(2026, 12, 26)) == {"scope": "today", "date": "2026-12-26", "last": None}
+
+
+def test_a_booking_after_a_question_about_next_week_waits_for_the_model(registry_with_real_actions):
+    """"if so" is a condition: only a question on its own is answered at once."""
+    from assistant.engine.fastrule.fastrule import FastRule
+    fast = FastRule(0.5)
+    assert fast.run("what do I have next week").committed
+    assert not fast.run("am I free next week? if so, book yoga tomorrow at 6pm").committed

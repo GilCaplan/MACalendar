@@ -78,6 +78,14 @@ def ahead(text: str, today: dt.date, asked: bool = False) -> Days | None:
     return Days(first, last, lead.start() if lead else j.start, j.end) if 0 < (last - first).days < MOST else None
 
 
+def weekend(today: dt.date) -> tuple[dt.date, dt.date]:
+    """The one going on or the next to come: Friday and Saturday, and on a Saturday what is left of it."""
+    if today.weekday() == 5:
+        return today, today
+    friday = today + dt.timedelta(days=(4 - today.weekday()) % 7)
+    return friday, friday + dt.timedelta(days=1)
+
+
 def asked(text: str, today: dt.date) -> dict:
     """The days a schedule QUESTION covers when they are more than one, as the
     intent's own fields; {} for a single day, which is read like any other date."""
@@ -86,5 +94,8 @@ def asked(text: str, today: dt.date) -> dict:
     low = text.lower()
     if A_DAY.search(low):                               # "on tuesday next week" is that one day
         return {}
+    if re.search(r"\b(?:this|the)\s+weekend\b", low):
+        first, last = weekend(today)
+        return {"scope": "today", "date": first.isoformat(), "last": last.isoformat() if last > first else None}
     m = re.search(r"\b(this|next)\s+(week|month)\b", low)
     return {"scope": m[0] if m[0] != "this week" else "week", "date": None} if m else {}

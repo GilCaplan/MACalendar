@@ -126,8 +126,7 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     if "weekend after next" in q:
         return None                                      # which one is not agreed on: the model's days are kept
     if re.search(r"\bweekend\b", q):
-        friday = today + ((4 - today.weekday()) % 7) * one
-        return (friday if today.weekday() != 5 else today, friday + one if today.weekday() != 5 else today)
+        return day_range.weekend(today)
     if m := re.search(r"\b(this|next|last) month\b", q):
         first = today.replace(day=1)
         for _ in range({"this": 0, "next": 1, "last": 1}[m[1]]):
