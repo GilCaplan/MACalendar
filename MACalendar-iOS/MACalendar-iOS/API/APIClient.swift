@@ -181,7 +181,9 @@ class APIClient: ObservableObject {
         isOnline = true
         Task { [weak self] in
             guard let self else { return }
-            _ = await self.syncPending()
+            // The month listens for this, not for the refresh below: a slow start
+            // that counted as unreachable left the calendar blank.
+            if !(await self.syncPending()) { CalendarNavigator.shared.reload() }
             await self.syncPendingVoice()
             self.requestRefresh()
         }
