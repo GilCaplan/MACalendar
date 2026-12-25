@@ -86,3 +86,18 @@ def test_a_question_looks_at_the_days_it_names(say, monkeypatch, said, reply):
 def test_a_trip_beside_another_ask(say, fresh_calendar):
     say("add camping from january 21 to january 25 and add buy a tent to my list")
     assert len(_days(fresh_calendar, "camping")) == 5
+
+
+@pytest.mark.parametrize("said", ["what do I have on tuesday next week", "what do I have next week on tuesday"])
+def test_a_day_of_next_week_is_that_one_day(say, said):
+    say("add yoga next monday at 5pm")
+    say("add chess next tuesday at 9am")
+    reply = say(said)
+    assert "chess" in reply and "yoga" not in reply
+
+
+def test_a_weekday_next_week_is_not_the_coming_one():
+    from assistant.engine.decompose_validate.resolve import resolve_date
+    monday = dt.date(2026, 12, 28)
+    assert resolve_date("tuesday next week", monday) == resolve_date("next tuesday", monday) == "2027-01-05"
+    assert resolve_date("tuesday", monday) == "2026-12-29"

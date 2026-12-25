@@ -16,6 +16,8 @@ _END = (rf"(?:(?:{_DAY}),?\s+)?(?:({_MONTH})\s+)?(?:the\s+)?(?<![\d:/])(\d{{1,2}
 _TO = r"(\bto\b|\buntil\b|\btill\b|\bthrough\b|\band\b|-|\u2013)"
 _JOINED = re.compile(rf"\b(?:(between)\s+)?{_END}\s*{_TO}\s*{_END}\b")
 _WEEKDAYS = re.compile(rf"\b(from|between)\s+((?:(?:this|next)\s+)?(?:{_DAY}))\s*{_TO}\s*((?:(?:this|next)\s+)?(?:{_DAY}))\b")
+#: a text that names one day
+A_DAY = re.compile(rf"\b(?:{_DAY}|today|tonight|tomorrow|\d{{1,2}}(?:st|nd|rd|th))\b")
 #: longer than this is a slip, not a stay
 MOST = 92
 
@@ -81,5 +83,8 @@ def asked(text: str, today: dt.date) -> dict:
     intent's own fields; {} for a single day, which is read like any other date."""
     if days := ahead(text, today, asked=True):
         return {"scope": "today", "date": days.first.isoformat(), "last": days.last.isoformat()}
-    m = re.search(r"\b(this|next)\s+(week|month)\b(?!\s+on\b)", text.lower())
+    low = text.lower()
+    if A_DAY.search(low):                               # "on tuesday next week" is that one day
+        return {}
+    m = re.search(r"\b(this|next)\s+(week|month)\b", low)
     return {"scope": m[0] if m[0] != "this week" else "week", "date": None} if m else {}

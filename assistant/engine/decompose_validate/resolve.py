@@ -239,7 +239,7 @@ def resolve_date(said: str, anchor: dt.date) -> str | None:
 
     for name in WEEKDAYS:
         if re.search(rf"\b{name}\b", t):
-            if re.search(rf"\bnext\s+{name}\b", t):
+            if re.search(rf"\bnext\s+{name}\b|\bnext\s+week\b", t):       # "tuesday next week" too
                 return _next_calendar_week(anchor, name).isoformat()
             return _coming(anchor, name).isoformat()
 

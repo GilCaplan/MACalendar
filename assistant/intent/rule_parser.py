@@ -3663,6 +3663,8 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             if phrase in span_lower:
                 scope = scope_val
                 break
+        if scope == "week" and temporal.get("date") and _day_range.A_DAY.search(span_lower):
+            scope = "today"                 # "on tuesday next week" is that day, not the week
         slots["scope"] = scope
         # _SCOPE_PHRASES knows "today", "tomorrow" and "week" and nothing else,
         # so a named day — "what do I have on friday" — matched no phrase and
