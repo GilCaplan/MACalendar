@@ -2409,6 +2409,8 @@ enum APIError: LocalizedError {
         case .badURL:
             return "Server URL is not configured. Go to Settings and enter your "
                 + "the server's Tailscale address (\(AppSettings.defaultServerURL))."
+        case .offline(APIClient.cancelledReason):
+            return "Stopped before \(Hub.the) answered."          // the screen went away; the server did not
         case .offline(let why):
             return "\(Hub.the) is unreachable" + (why.isEmpty ? "" : " (\(why))") + " — changes saved locally and will sync when connected."
         case .serverError(let msg):
