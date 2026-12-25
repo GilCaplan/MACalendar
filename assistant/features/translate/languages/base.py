@@ -60,6 +60,8 @@ class Language:
     ordinal: str = ""                  # what a day's number may wear in a date in it, a regex ("st|nd|rd|th")
     money: tuple[tuple[str, str], ...] = ()      # (its currency's foreign name, its own name for it)
     length: float = 1.0                # how long its text runs, English being 1
+    units: tuple[tuple[str, str], ...] = ()      # (what follows a number in another language, a regex; its own word)
+    thousands: str = ","               # what stands between them; anything else goes with a decimal comma
     numbers: Callable[[str], str] = plain      # its text with every number in plain digits: "22 h 08" -> "22:08"
     abbreviation: str = ""             # what an abbreviation looks like in it (a regex); "" = leave them to the translator
     everyday: frozenset[str] = frozenset()      # abbreviations any translator knows: explaining them only upsets the sentence

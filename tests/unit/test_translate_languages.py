@@ -297,3 +297,20 @@ def test_a_price_keeps_its_sign_and_a_page_its_number():
 def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, right, wrong):
     assert "numbers" not in checks.problems(said, right, tgt, src)
     assert "numbers" in checks.problems(said, wrong, tgt, src)
+
+
+@pytest.mark.parametrize("tgt, left, right", [
+    ("fr", "Signé le 1 June 2024", "Signé le 1er juin 2024"),
+    ("fr", "entre 2,500 et 130,000.75 euros", "entre 2\u00a0500 et 130\u00a0000,75 euros"),
+    ("fr", "« Declaration dated 4th July 1776 »", "« Declaration dated 4th July 1776 »"),      # a title kept whole
+    ("he", "המילים Declaration dated 4th July 1776", "המילים Declaration dated 4th July 1776"),
+    ("ru", "Дата: June 3, 2024", "Дата: 3 июня 2024"),
+    ("ru", "отчёт, June 2024", "отчёт, июнь 2024"),
+    ("ru", "около 17,500 miles и 20 km (0.5 NIS)", "около 17\u00a0500 миль и 20 км (0.5 шек.)"),
+    ("ar", "على ارتفاع 20 feet في 3 June 2024", "على ارتفاع 20 قدم في 3 يونيو 2024"),
+    ("he", "כ-65 km דרומית, 100 km/h", 'כ-65 ק"מ דרומית, 100 קמ"ש'),
+    ("he", "דגם 20mAh, 5 m/s, m1+0m", "דגם 20mAh, 5 m/s, m1+0m"),
+])
+def test_what_is_left_in_english_beside_a_number_is_written_by_code(tgt, left, right):
+    from assistant.features.translate.languages.dates import settle
+    assert settle(left, languages.get("en"), languages.get(tgt)) == right

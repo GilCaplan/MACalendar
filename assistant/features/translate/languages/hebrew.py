@@ -19,6 +19,9 @@ LANGUAGE = Language(
             "דצמבר"),
     date=lambda d, m, y: " ".join(x for x in (d, f"ב{m}" if d else m, y) if x),
     money=(("NIS", 'ש"ח'), ("ILS", 'ש"ח')),
+    units=(("km²|sq km", 'קמ"ר'), ("km/h", 'קמ"ש'), ("mph|miles per hour", "מייל לשעה"), ("km", 'ק"מ'), ("mm", 'מ"מ'), ("cm", 'ס"מ'), ("m", "מ'"),
+           ("kg", 'ק"ג'), ("miles?|mi", "מייל"), ("feet|foot", "רגל"), ("inch(?:es)?", "אינץ'"), ("yards?", "יארד"),
+           ("BCE?", 'לפנה"ס')),
     length=0.8,
     abbreviation=r"(?<![א-ת\"״”])[א-ת]{1,8}[\"״”][א-ת](?![א-ת\"״”])", glued="ושהבכלמ",
     everyday=frozenset('הנ"ל נ"ל כנ"ל צה"ל בע"מ מצ"ב המצ"ב רצ"ב עפ"י ע"פ ע"ש ע"י ע"ג הח"מ האו"ם או"ם הקב"ה '
