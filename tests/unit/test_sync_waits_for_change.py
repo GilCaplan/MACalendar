@@ -132,7 +132,8 @@ def test_the_phone_keeps_one_waiting_request_instead_of_asking_every_two_seconds
     from tests.unit._ios_sources import ios_source
     content, client = ios_source("ContentView.swift"), ios_source("APIClient.swift")
     assert "sinceTokenCheck" not in content                # the 2 s question is gone
-    assert "watchForChanges(from: lastToken)" in content
-    assert "await api.changeToken(after: last)" in content
+    assert "await api.changeToken(after: heard)" in content
+    # the start and every return leave the token they read with: the watcher does not read it all again
+    assert "heard = await api.bootstrap(" in content and "if let token { heard = token }" in content
     assert '"/changes?token=\\(quoted)&wait=\\(wait)"' in client
     assert "timeout: TimeInterval(wait + 15)" in client
