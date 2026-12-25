@@ -1949,7 +1949,9 @@ answers (default `~/Documents/MACalendar Chats`). One way: changing the files th
 changes nothing in the app, and it only ever moves or removes files it wrote.
 **What Ask can do** (the menu, `guide.py`) explains each part with the piece itself.
 **Magic words** play here too; one on its own is played, not asked.
-**Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`
+**Where:** `assistant/features/ask/` (`chat.py` one answer from
+start to end, `model.py` the calls to the model, `checks.py` what is checked in an answer, `facts.py`
+the notes a long conversation is folded into, `tongue.py` the translation, `settings.py`, `tools.py`
 what it may read, `question.py` the days and names a question says, `cards.py` the
 list under an answer, `progress.py` its steps, `personas.py` who it talks as,
 `store.py` the chats, `view.py` the screen's actions), the

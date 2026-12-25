@@ -56,12 +56,16 @@ import time as _time
 from assistant.features.ask import cards as _cards
 from assistant.features.ask import chat as _chat
 from assistant.features.ask import commands as _commands
+from assistant.features.ask import facts as _facts
 from assistant.features.ask import files as _files
 from assistant.features.ask import guide as _guide
 from assistant.features.ask import looks as _looks
 from assistant.features.ask import lookups as _lookups
+from assistant.features.ask import model as _model
 from assistant.features.ask import progress as _progress
+from assistant.features.ask import settings as _settings
 from assistant.features.ask import tools as _tools
+from assistant.features.ask.personas import PERSONAS
 from assistant.features.ask.store import FOLDER_CHARS, KEEP_DELETED_DAYS, SEARCH_CHARS, Store
 
 _ID = re.compile(r"^[0-9a-f]{12}$")
@@ -121,13 +125,13 @@ def _looked(t: dict) -> dict:
     if t["role"] != "assistant" or not steps:
         return {}
     return {"lookup": {"counted": t["aside"] == _commands.LOOKED,
-                       "tokens": sum(_chat.tokens(_lookups.for_model(s)) for s in steps)}}
+                       "tokens": sum(_model.tokens(_lookups.for_model(s)) for s in steps)}}
 
 
 def _options(s: dict, have: list[str], db=None) -> dict:
-    return {"lengths": list(_chat.LENGTHS), "personas": list(_chat.PERSONAS), "tongues": _chat.TONGUES, "tongue_order": list(_chat.TONGUES),
-            "keeps": {k: words for k, (words, _days) in _chat.KEEPS.items()}, "keep_order": list(_chat.KEEPS),
-            "said": {"auto": "The best one with room", **{n: about for n, (about, _how) in _chat.PERSONAS.items()}},
+    return {"lengths": list(_settings.LENGTHS), "personas": list(PERSONAS), "tongues": _settings.TONGUES, "tongue_order": list(_settings.TONGUES),
+            "keeps": {k: words for k, (words, _days) in _settings.KEEPS.items()}, "keep_order": list(_settings.KEEPS),
+            "said": {"auto": "The best one with room", **{n: about for n, (about, _how) in PERSONAS.items()}},
             "commands": _commands.options(), "looks": _looks.options(), "lookups": _lookups.forms(s["tabs"]),
             "models": ["auto", *[m for m in have if m]],
             "tabs": [{"name": k, "about": v, "on": bool(s["tabs"].get(k))} for k, v in _tools.TABS.items()],
@@ -170,18 +174,18 @@ def view(db, spec, b, *, st: Store | None = None, chat_id: str = "", have=None) 
     flagged = st.flagged(cid) if cid else set()
     busy = any(t["status"] in ("thinking", "waiting") for t in turns)
     past = st.traces() if busy else []
-    s = _chat.settings(st)
-    have = _chat.installed(_config()) if have is None else have
+    s = _settings.settings(st)
+    have = _model.installed(_config()) if have is None else have
     asked = next((t["text"] for t in reversed(turns) if t["role"] == "user"), "")
-    using = _chat.choose_model(_config(), s["model"], have) if have else ""
-    return {"chats": chats, "chat": cid, "summary": _chat.kept_notes(st, cid) if cid else "",
+    using = _model.choose_model(_config(), s["model"], have) if have else ""
+    return {"chats": chats, "chat": cid, "summary": _facts.kept_notes(st, cid) if cid else "",
             "turns": [_turn(t, past, flagged) for t in turns], "thinking": busy,
             "before": (came["title"] or "New conversation") if cid and (came := _before(st, cid)) else "",
             "next": _cards.follow_ups(turns[-1]["cards"], asked) if turns and turns[-1]["status"] == "done" else [],
             "waiting": any(t["status"] == "waiting" for t in turns), "queue": queue(st),
             "settings": {k: s[k] for k in ("model", "length", "persona", "tongue", "keep", "traits", "looks", "files_on", "files_at")},
             "files": {"at": _files.place(s) or "", "default": _files.DEFAULT_PLACE},
-            "using": using, "full": _chat.fullness(st, cid, _chat.context(_config(), using)) if cid and using else 0,
+            "using": using, "full": _facts.fullness(st, cid, _model.context(_config(), using)) if cid and using else 0,
             "options": _options(s, have, db)}
 
 
@@ -200,7 +204,7 @@ def _command(st: Store, db, cid: str, text: str, runs: bool, call=None, backgrou
         if tool:
             return _lookup(st, db, cid, tool, _lookups.typed(tool, more), text)
         st.add_turn(cid, "user", text, aside=_commands.SHOWN)
-        st.add_turn(cid, "assistant", _lookups.list_text(_chat.settings(st)["tabs"]), aside=_commands.SHOWN)
+        st.add_turn(cid, "assistant", _lookups.list_text(_settings.settings(st)["tabs"]), aside=_commands.SHOWN)
         return {"chat": cid}
     if name == "compact":
         _chat.shorten(st, db, cid, _config(), call=call, background=background)
@@ -225,7 +229,7 @@ def _command(st: Store, db, cid: str, text: str, runs: bool, call=None, backgrou
         tid = st.add_turn(cid, "assistant", "", status="thinking", aside=_commands.ACTED)
         _progress.Progress(st, tid).step("Passing it to the calendar", "act", f"\u201c{command}\u201d")
         return {"chat": cid, "run": {"command": command, "id": tid}}
-    said, card = _commands.look(db, _chat.settings(st)["tabs"], name, rest, _dt.date.today())
+    said, card = _commands.look(db, _settings.settings(st)["tabs"], name, rest, _dt.date.today())
     st.add_turn(cid, "user", text)
     # titles held and each line set its way, as a written answer is: "/today" began with
     # a Hebrew title and the phone laid the English line out right to left (2026-12-22)
@@ -239,7 +243,7 @@ def _lookup(st: Store, db, cid: str, name: str, raw, typed: str = "") -> dict:
     args = _lookups.checked(name, raw)
     if st.thinking(cid):
         raise ValueError("the last answer is still being written")
-    tabs, today = _chat.settings(st)["tabs"], _dt.date.today()
+    tabs, today = _settings.settings(st)["tabs"], _dt.date.today()
     got = _tools.run(db, name, args, tabs, today)
     if "error" in got and got["error"].startswith("there is no tool"):
         got = {"error": "it is switched off in MAChatbot's settings"}
@@ -327,7 +331,7 @@ def panel(st: Store, folder: str = "", offset: int = 0, deleted: bool = False) -
     """What the chats panel shows: every folder with how many chats it holds,
     the pinned chats, and one page of a folder's chats (or of Recently deleted).
     Chats older than Keep chats go to Recently deleted first."""
-    st.expire(_chat.KEEPS[_chat.settings(st)["keep"]][1])
+    st.expire(_settings.KEEPS[_settings.settings(st)["keep"]][1])
     st.purge()
     rows, more = st.listing(folder=folder, offset=offset, limit=PAGE, deleted=deleted)
     n = st.counts()
@@ -494,7 +498,7 @@ def _act(db, spec, b, body: dict, *, st: Store, do: str, call, background: bool,
                 "look": {"found": got["found"], "text": got["text"][:LOOK_CHARS], "words": pick_words(pick),
                          "cards": _cards.of_pick(got, pick, _dt.date.today(), db)}}
     if do == "guide":
-        return {**view(db, spec, b, st=st, chat_id=cid, have=have), "guide": _guide.parts(_chat.settings(st)["tabs"])}
+        return {**view(db, spec, b, st=st, chat_id=cid, have=have), "guide": _guide.parts(_settings.settings(st)["tabs"])}
     if do == "send":
         _tools.checked_pick(body.get("pick"), db)           # refused before a conversation is made for it
         if not cid or not st.chat(cid):
@@ -543,12 +547,12 @@ def _act(db, spec, b, body: dict, *, st: Store, do: str, call, background: bool,
     if do == "settings":
         values = {k: body[k] for k in ("length", "persona", "tongue", "keep", "traits", "model", "tabs", "looks", "files_on", "files_at")
                   if k in body}
-        changed = _chat.checked_settings(values)
+        changed = _settings.checked_settings(values)
         if "tabs" in changed:
-            changed["tabs"] = {**_chat.settings(st)["tabs"], **changed["tabs"]}
+            changed["tabs"] = {**_settings.settings(st)["tabs"], **changed["tabs"]}
         if "looks" in changed:
             # only the parts chosen are kept, so the rest follow the defaults when those change
-            now = _chat.settings(st)["looks"]
+            now = _settings.settings(st)["looks"]
             kept = st.settings().get("looks") if isinstance(st.settings().get("looks"), dict) else {}
             changed["looks"] = {**kept, **{part: {**now[part], **v} for part, v in changed["looks"].items()}}
         st.set_settings(changed)

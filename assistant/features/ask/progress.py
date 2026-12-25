@@ -18,7 +18,7 @@ import time
 USUAL = {"load": 10.0, "think": 6.0, "write": 8.0}
 #: quiet for this long, a step that should be talking is worth a word
 QUIET = {"load": 90, "think": 45, "write": 15, "wait": 25}
-#: a call with no word from the model for this long is given up (chat.CALL_TIMEOUT)
+#: a call with no word from the model for this long is given up (model.CALL_TIMEOUT)
 GIVES_UP = 180
 
 

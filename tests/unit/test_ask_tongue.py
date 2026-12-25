@@ -10,7 +10,8 @@ import re
 
 import pytest
 
-from assistant.features.ask import chat, tongue
+from assistant.features.ask import chat, facts, tongue
+from assistant.features.ask import settings as ask_settings
 from tests.unit.test_ask import NOW, Cfg, _ask_at, _model, _tool, db, st  # noqa: F401
 
 TUESDAY = {"from": "2031-03-04", "to": "2031-03-04"}
@@ -69,7 +70,7 @@ def test_a_hebrew_question_is_answered_in_hebrew_around_the_names(st, db):  # no
 def test_the_model_is_given_back_the_english_it_wrote(st, db):  # noqa: F811
     call, sent = _with_translator(_tool("events", **TUESDAY), {"content": "You have Dentist."}, {"content": "Nothing else."})
     cid, _a = _ask_at(st, db, "\u05de\u05d4 \u05d9\u05e9 \u05d1\u05d9\u05d5\u05dd \u05e9\u05dc\u05d9\u05e9\u05d9?", call)
-    given = [m["content"] for m in chat._history(st, cid) if m["role"] == "assistant"]
+    given = [m["content"] for m in facts.history(st, cid) if m["role"] == "assistant"]
     assert given == ["You have Dentist."]
 
 
@@ -78,7 +79,7 @@ def test_a_translation_that_never_comes_out_right_leaves_the_english(st, db):  #
                                   translate=lambda marked: "\u05d9\u05e9 \u05e8\u05d5\u05e4\u05d0 \u05e9\u05d9\u05e0\u05d9\u05d9\u05dd")
     _cid, a = _ask_at(st, db, "\u05de\u05d4 \u05d9\u05e9 \u05d1\u05d9\u05d5\u05dd \u05e9\u05dc\u05d9\u05e9\u05d9?", call)
     assert a["text"] == "You have Dentist from 09:00 to 09:30." and a["english"] == ""
-    assert len([p for p in sent if p["messages"][0]["content"] == tongue.ASK_HEBREW]) == chat.INTO_TRIES
+    assert len([p for p in sent if p["messages"][0]["content"] == tongue.ASK_HEBREW]) == tongue.INTO_TRIES
     again = sent[-1]["messages"]
     assert len(again) == 2 and "Copy every [#n] mark" in again[-1]["content"]          # afresh, told what was wrong
     assert any("stays in English" in m for s in a["trace"] for m in s.get("more") or [])
@@ -97,9 +98,9 @@ def test_answers_in_english_or_hebrew_whatever_the_question(st, db):  # noqa: F8
 
 
 def test_answers_in_is_one_of_three():
-    assert chat.checked_settings({"tongue": "hebrew"}) == {"tongue": "hebrew"}
+    assert ask_settings.checked_settings({"tongue": "hebrew"}) == {"tongue": "hebrew"}
     with pytest.raises(ValueError, match="tongue is one of"):
-        chat.checked_settings({"tongue": "klingon"})
+        ask_settings.checked_settings({"tongue": "klingon"})
 
 
 def test_a_question_that_asks_for_hebrew_takes_the_same_way(st, db):  # noqa: F811
@@ -107,19 +108,19 @@ def test_a_question_that_asks_for_hebrew_takes_the_same_way(st, db):  # noqa: F8
     _cid, a = _ask_at(st, db, "what's on today? answer in Hebrew", call)
     assert a["text"].startswith("\u200f") and a["english"] == "Pottery on Monday."
     st.set_settings({"tongue": "english"})                                            # English set wins
-    assert not chat.wants_hebrew(chat.settings(st), "what's on today? answer in Hebrew")
+    assert not tongue.wants_hebrew(ask_settings.settings(st), "what's on today? answer in Hebrew")
 
 
 def test_numbers_are_kept_whole_and_a_plain_sentence_is_not_told_about_marks():
     marked, kept = tongue.lock("You had a 3-hour session and 2 to-dos.", [])
     assert marked == "You had a [#1]-hour session and [#2] to-dos." and kept == ["\u20683\u2069", "\u20682\u2069"]
     call, sent = _model({"content": "\u05e0\u05e4\u05d2\u05e9\u05ea\u05dd."})
-    assert chat.hebrew(Cfg, "small", call, "See you soon.", []) == "\u200f\u05e0\u05e4\u05d2\u05e9\u05ea\u05dd."
+    assert tongue.hebrew(Cfg, "small", call, "See you soon.", []) == "\u200f\u05e0\u05e4\u05d2\u05e9\u05ea\u05dd."
     assert sent[0]["messages"][0]["content"] == tongue.ASK_HEBREW_PLAIN
 
 
 def test_every_answer_is_told_to_keep_names_in_their_own_language():
-    assert "Never translate a name." in chat.system_prompt(chat.DEFAULTS, NOW)
+    assert "Never translate a name." in chat.system_prompt(ask_settings.DEFAULTS, NOW)
 
 
 # ---------------------------------------------------------------- other languages
@@ -196,19 +197,18 @@ def test_the_language_is_named_not_shown_the_question(asked, named):
     """Given the question to say which language, the translator translated the
     question in place of the answer ("What do I have on Tuesday?", T27 bench)."""
     assert tongue.language_of(asked) == named
-    from assistant.features.ask import chat
-    assert chat.target({"tongue": "same"}, asked)[0] in (named, "Hebrew")
+    assert tongue.target({"tongue": "same"}, asked)[0] in (named, "Hebrew")
 
 
-@pytest.mark.parametrize("tongue, named, script", [
+@pytest.mark.parametrize("picked, named, script", [
     ("spanish", "Spanish", "latin"), ("german", "German", "latin"), ("french", "French", "latin"),
     ("russian", "Russian", "cyrillic"), ("arabic", "Arabic", "arabic")])
-def test_the_measured_languages_can_be_picked_whatever_the_question_is_in(tongue, named, script):
+def test_the_measured_languages_can_be_picked_whatever_the_question_is_in(picked, named, script):
     """Offered once measured: 291-299 of 300 answers each came out translated with every
     name, time and number in place (T27 bench, 2026-12-22). English and Hebrew were all."""
-    assert chat.TONGUES[tongue] == named
-    assert chat.target({"tongue": tongue}, "what do I have tomorrow?") == (named, script)
-    assert chat.checked_settings({"tongue": tongue}) == {"tongue": tongue}
+    assert ask_settings.TONGUES[picked] == named
+    assert tongue.target({"tongue": picked}, "what do I have tomorrow?") == (named, script)
+    assert ask_settings.checked_settings({"tongue": picked}) == {"tongue": picked}
 
 
 def test_the_phone_lists_the_languages_in_the_hubs_order():
@@ -223,24 +223,22 @@ def test_each_language_is_translated_by_its_best_model_when_it_can_be(monkeypatc
     """Gil, 2026-12-22: "whatever model is best per translation configuration".
     The answering model writes the English; the language's best translates it,
     when installed with room on a card, else the answering model does."""
-    from assistant.features.ask import chat
-    monkeypatch.setattr(chat, "INTO_BEST", {"hebrew": ("best:1", "next:2")})
+    monkeypatch.setattr(tongue, "INTO_BEST", {"hebrew": ("best:1", "next:2")})
     free = lambda m: ""                                                    # noqa: E731
     full = lambda m: "no room" if m == "best:1" else ""                     # noqa: E731
-    assert chat.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], free) == "best:1"
-    assert chat.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], full) == "next:2"
-    assert chat.into_model(None, "Hebrew", "answering:1", [], free) == "answering:1"
-    assert chat.into_model(None, "Hebrew", "next:2", ["best:1", "next:2"], full) == "next:2"
-    assert chat.into_model(None, "German", "answering:1", ["best:1"], free) == "answering:1"
+    assert tongue.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], free) == "best:1"
+    assert tongue.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], full) == "next:2"
+    assert tongue.into_model(None, "Hebrew", "answering:1", [], free) == "answering:1"
+    assert tongue.into_model(None, "Hebrew", "next:2", ["best:1", "next:2"], full) == "next:2"
+    assert tongue.into_model(None, "German", "answering:1", ["best:1"], free) == "answering:1"
 
 
 def test_a_model_chosen_by_hand_translates_too(monkeypatch):
-    from assistant.features.ask import chat
-    monkeypatch.setattr(chat, "INTO_BEST", {"hebrew": ("best:1",)})
+    monkeypatch.setattr(tongue, "INTO_BEST", {"hebrew": ("best:1",)})
     used = []
-    monkeypatch.setattr(chat, "translated", lambda cfg, by, *a: used.append(by) or "")
+    monkeypatch.setattr(tongue, "translated", lambda cfg, by, *a: used.append(by) or "")
     for setting, want in (("auto", "best:1"), ("mine:1", "mine:1")):
-        into = chat._into(None, {"tongue": "hebrew", "model": setting}, "what is on today?", "mine:1", None,
+        into = tongue.into(None, {"tongue": "hebrew", "model": setting}, "what is on today?", "mine:1", None,
                           have=["best:1"], blocked=lambda m: "")
         into("text", [])
         assert used[-1] == want
@@ -252,7 +250,7 @@ def test_old_chats_go_to_recently_deleted_unless_pinned_or_filed(tmp_path, monke
     to Recently deleted (30 days to bring it back); pinned or filed chats stay."""
     import datetime as dt
 
-    from assistant.features.ask import chat, view
+    from assistant.features.ask import view
     from assistant.features.ask.store import Store
     keep_st = Store(str(tmp_path / "ask.db"))
     old = (dt.datetime.now() - dt.timedelta(days=9)).isoformat(timespec="seconds")
@@ -265,7 +263,7 @@ def test_old_chats_go_to_recently_deleted_unless_pinned_or_filed(tmp_path, monke
     keep_st.add_turn(ids["busy"], "assistant", "", status="thinking")
     with keep_st._conn() as c:
         c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (old, ids["busy"]))
-    assert chat.settings(keep_st)["keep"] == "week"
+    assert ask_settings.settings(keep_st)["keep"] == "week"
     keep_st.set_settings({"keep": "forever"})
     view.panel(keep_st)
     assert keep_st.counts()["deleted"] == 0
@@ -276,4 +274,4 @@ def test_old_chats_go_to_recently_deleted_unless_pinned_or_filed(tmp_path, monke
     assert keep_st.restore([ids["quiet"]]) == 1
     import pytest
     with pytest.raises(ValueError):
-        chat.checked_settings({"keep": "daily"})
+        ask_settings.checked_settings({"keep": "daily"})
