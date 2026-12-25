@@ -33,6 +33,10 @@ def _numbers(text: str) -> Counter:
     return Counter(_number(n) for n in DIGITS.findall(text))
 
 
+def _lost(source: Counter, target: Counter) -> bool:
+    return any(not _decade(n, target) for n in source - target)
+
+
 def is_target_script(text: str, lang: str, src: str, share: float = 0.6) -> bool:
     """Are the LETTERS mostly the target's? Names and acronyms keep their own
     inside other text, so the bar is a share, not all. No letters passes."""
@@ -150,9 +154,8 @@ def problems(source: str, target: str, tgt_lang: str, src_lang: str | None = Non
         out.append("foreign")
     elif left_untranslated(tgt_plain, tgt_lang):
         out.append("untranslated")
-    here = _numbers(tgt_plain)
-    missing = [n for n in _numbers(src_plain) - here if not _decade(n, here)]
-    if missing:
+    if _lost(_numbers(src_plain), _numbers(tgt_plain)) and _lost(      # as they stand, then each language's own way
+            _numbers(languages.get(src_lang).numbers(src_plain)), _numbers(languages.get(tgt_lang).numbers(tgt_plain))):
         out.append("numbers")
     n = len(src_plain.strip())
     if n >= 20:
