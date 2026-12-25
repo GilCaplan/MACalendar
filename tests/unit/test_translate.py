@@ -280,7 +280,7 @@ def test_the_measured_languages_are_picked_in_the_app_two_or_more(client):
     """Gil, 2026-12-22: "why only english and hebrew". The list was config.yaml's
     alone; now any screen picks from the measured ones, and every screen follows."""
     o = client.get("/translate/options").json
-    assert [x["code"] for x in o["offered"]] == ["en", "he", "fr", "ru", "ar"] and o["chosen"] == ["en", "he"]
+    assert [x["code"] for x in o["offered"]] == ["en", "he", "ar", "fr", "ru"] and o["chosen"] == ["en", "he"]
     r = client.put("/translate/usual", json={"languages": ["ar", "en", "fr"]})
     assert r.status_code == 200 and set(r.json["defaults"]["fonts"]) == {"ar", "en", "fr"}
     o = client.get("/translate/options").json

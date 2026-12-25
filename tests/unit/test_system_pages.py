@@ -60,7 +60,7 @@ def test_the_numbers_and_lists_are_the_code_s():
     assert f"{len(tools.TOOLS)} look-ups" in text["machat"]
     asked = [v for k, v in chat.TONGUES.items() if k != "same"]
     assert f"in {len(asked)}" in _kit("machat", "Languages") and all(t in _kit("machat", "Languages") for t in asked)
-    assert all(languages.name(c) in _kit("mactranslate", "Languages") for c in languages.OFFERED)
+    assert all(languages.name(c) in _kit("mactranslate", "Languages") for c in languages.offered())
     assert f"top {objects.VERIFY_TOP} looked at twice" in text["macphotos"]
     assert f"{PhotosConfig().k} shown" in text["macphotos"]
     kinds = _kit("macphotos", "Files").lower()

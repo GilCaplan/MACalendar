@@ -11,7 +11,8 @@ _CENTURIES = {f"القرن {word}": str(n) for n, word in enumerate(
      "التاسع عشر", "العشرين", "الحادي والعشرين"), 11)}
 
 LANGUAGE = Language(
-    code="ar", name="Arabic", ocr="ara", script=ARABIC, tag="ar-SA",
+    code="ar", name="Arabic", script=ARABIC, tag="ar-SA",
+    offered="2026-12-22", ocr="ara", scan=("fast", "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729"),
     fonts=("arial", "times"),
     common=frozenset("في من على إلى أن هذا هذه التي الذي عن مع كان ما لا أو".split()),
     encodings=("cp1256",), length=0.9,
