@@ -72,6 +72,7 @@ ASK_SEAM_RE = _STRONG_COMPOUND_RE
 #: record; these say what to do to it.
 _CHANGE_FIELDS = ("new_title", "new_date", "new_start_time", "new_end_time",
                   "new_location", "new_description", "new_recurrence",
+                  "shift_minutes", "stretch_minutes", "length_minutes",
                   "new_list_name", "new_priority", "new_due_date", "new_tags")
 
 

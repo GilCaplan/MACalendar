@@ -113,12 +113,12 @@ def test_a_word_added_here_changes_how_a_command_parses(fresh_store):
     said = "squeeze the event at 2pm standup to be 15 minutes"
 
     before = parser.analyze(said).raw_slots.get("update_event", {})
-    assert before.get("new_end_time") is None, \
+    assert before.get("length_minutes") is None, \
         "premise changed: 'squeeze' is already a known verb"
 
     lx.get_lexicon().add("extend_verbs", "squeeze")
     after = parser.analyze(said).raw_slots.get("update_event", {})
-    assert after.get("new_end_time") == "14:15", \
+    assert (after.get("length_minutes"), after.get("match_start_time")) == (15, "14:00"), \
         f"the added verb did not reach the parser: {after}"
 
 

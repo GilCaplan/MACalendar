@@ -760,21 +760,9 @@ def resolve_duration(said: str) -> int | None:
     adding that to a clock time would produce a nonsense end. A span of days
     needs a start/end DATE pair, which X3 does not have.
     """
-    t = (said or "").lower()
-    m = re.search(r"\bfor\s+(?:(\d+)|(half\s+an?|an?|[a-z]+(?:[\s-][a-z]+)?))\s+"
-                  r"(minute|min|hour)s?\b", t)
-    if not m:
-        return None
-    word = (m.group(2) or "").strip()
-    if word.startswith("half"):
-        n = 0.5
-    elif m.group(1):
-        n = int(m.group(1))
-    else:
-        n = _NUMBER.get(word) or _NUMBER.get(word.split()[-1])
-    if n is None:
-        return None
-    return int(n * (60 if m.group(3).startswith("hour") else 1))
+    from assistant.intent.amounts import length
+    got = length(said)
+    return got[0] if got else None
 
 
 #: Nouns that make a number a LENGTH OF TIME rather than a count of things.
@@ -880,7 +868,13 @@ def resolve(said: str, anchor: dt.date, context: str = "",
     if rng:
         out["start_time"], out["end_time"] = rng
     else:
-        out["start_time"] = resolve_clock(said, context)
+        from assistant.intent.amounts import from_now
+        ahead = None if out["date"] else from_now(head)
+        if ahead:                              # "in 20 minutes": counted from the moment it was said
+            from assistant import clock
+            at = clock.now() + dt.timedelta(minutes=ahead[0])
+            out["date"] = at.date().isoformat()
+        out["start_time"] = f"{at:%H:%M}" if ahead else resolve_clock(said, context)
         win = window_for(said)
         if win:
             out["end_time"] = win[1]       # a window carries its own end

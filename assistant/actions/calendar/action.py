@@ -175,6 +175,13 @@ class UpdateEventAction(BaseAction):
         if intent.new_end_time:   updates["end_time"] = intent.new_end_time
         if intent.new_location:   updates["location"] = intent.new_location
         if intent.new_description: updates["description"] = intent.new_description
+        by = (intent.shift_minutes or 0, intent.stretch_minutes or 0, intent.length_minutes or 0)
+        if any(by):
+            from assistant.intent.amounts import changed
+            got = changed(event["start_time"], event["end_time"], event["date"], *by)
+            if isinstance(got, str):
+                return f"I left '{event['title']}' as it is: {got}."
+            updates.update({k: v for k, v in got.items() if v != event[k]})
 
         # An end time that isn't after the start is not an end time. The model
         # answers "move my 8am appointment to 9am" with new_start_time AND

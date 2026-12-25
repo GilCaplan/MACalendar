@@ -1414,7 +1414,8 @@ def _other_store(state: EngineState, item) -> tuple | None:
         db = get_db()
         if action in ("update_event", "delete_event"):
             if action == "update_event" and any(getattr(intent, f, None) for f in
-                                                ("new_start_time", "new_end_time", "new_location")):
+                                                ("new_start_time", "new_end_time", "new_location",
+                                                 "shift_minutes", "stretch_minutes", "length_minutes")):
                 return None                 # a clock or a place is the calendar's alone
             hits = {t["title"] for t in db.get_todos(include_completed=False) if strong(t["title"])}
             if len(hits) != 1:

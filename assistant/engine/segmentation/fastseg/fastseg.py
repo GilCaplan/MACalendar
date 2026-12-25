@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 import re
 
+from assistant.intent.amounts import AMOUNT as _AMOUNT
 from assistant.intent.now_word import NOW_RE as _NOW_WORD_RE
 
 _NOW_PATTERN = _NOW_WORD_RE.pattern
@@ -229,7 +230,9 @@ _TIME_PATTERNS: list[tuple[str, str]] = [
 
     # --- OFFSET IN HOURS. The offset pattern covers day/week/month and not hour,
     #     so "in two hours" produced no reference whatsoever (corpus 25x).
-    (rf"\bin\s+(?:{_COUNTWORD})\s+hours?\b", "clock"),
+    #     Minutes and "an hour and a half" with it, and "20 minutes from now"
+    #     (`intent.amounts`, 2026-12-25).
+    (rf"\bin\s+(?:about\s+)?{_AMOUNT}(?:\s+from\s+now)?|\b{_AMOUNT}\s+from\s+now\b", "clock"),
 
     # --- END OF A MONTH / YEAR (corpus 74x), outside a deadline marker too.
     (rf"\b(?:the\s+)?end\s+of\s+(?:the\s+)?(?:month|year|week|{_MONTH})\b", "date"),
@@ -1021,7 +1024,8 @@ _STATED_CLOCK = re.compile(
     r"|\bfrom\s+\S+\s+to\s+\S+|\bbetween\s+\S+\s+and\s+\S+"
     # "now" as a time is the present minute (2026-09-30) — with its vetoes, so
     # a date phrase like "two weeks from now" does not state a clock.
-    rf"|{_NOW_PATTERN}", re.I)
+    # "in 45 minutes" is a clock counted from now (`intent.amounts`).
+    rf"|{_NOW_PATTERN}|\bin\s+(?:about\s+)?{_AMOUNT}|\b{_AMOUNT}\s+from\s+now\b", re.I)
 
 #: A hedge that says nothing was actually committed to a slot — "schedule a
 #: haircut AT SOME POINT" names an intention, not an appointment, whatever
