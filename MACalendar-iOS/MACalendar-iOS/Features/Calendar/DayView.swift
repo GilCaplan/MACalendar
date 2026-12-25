@@ -126,9 +126,9 @@ struct DayView: View {
                                 Rectangle()
                                     .fill(Color(.separator))
                                     .frame(height: 0.5)
-                                    .padding(.top, 8)
                             }
-                            .frame(height: hourHeight)
+                            // the line is the hour: centred in its row it sat half an hour low
+                            .frame(height: hourHeight, alignment: .top)
                         }
                     }
 
