@@ -124,6 +124,34 @@ def _roll_to_day(anchor: dt.date, day: int, month: int | None = None) -> dt.date
     return None
 
 
+_NTH = {w: n for n, words in enumerate(("first 1st", "second 2nd", "third 3rd", "fourth 4th", "last"))
+        for w in words.split()}
+_NTH_WEEKDAY = re.compile(
+    rf"\b(?:the\s+)?({'|'.join(_NTH)})\s+({'|'.join(WEEKDAYS)})\s+(?:of|in)\s+"
+    rf"(?:(?:the|this|(next))\s+month|((?:every|each)\s+month)|({'|'.join(sorted(_MONTHS, key=len, reverse=True))}))\b", re.I)
+
+
+def nth_weekday(said: str, anchor: dt.date) -> tuple[dt.date, int, int] | None:
+    """The soonest "first monday of the month" / "last friday of january" still
+    to come, and where it was said. The first Monday of a December already past
+    was booked a YEAR on, on a Tuesday (2026-12-26)."""
+    m = _NTH_WEEKDAY.search(said or "")
+    if not m:
+        return None
+    month = _MONTHS.get((m.group(5) or "").lower())
+    nth = _NTH[m.group(1).lower()]
+    first = anchor.replace(day=1)
+    if m.group(3):
+        first = (first + dt.timedelta(days=32)).replace(day=1)
+    for _ in range(13):
+        days = [d for i in range(31) if (d := first + dt.timedelta(days=i)).month == first.month
+                and d.weekday() == _WD[m.group(2).lower()]]
+        if month in (None, first.month) and days[-1 if nth == 4 else nth] >= anchor:
+            return days[-1 if nth == 4 else nth], m.start(), m.start(4) if m.group(4) else m.end()
+        first = (first + dt.timedelta(days=32)).replace(day=1)
+    return None
+
+
 def resolve_date(said: str, anchor: dt.date) -> str | None:
     """One item's time words -> an ISO date, or None if they name no day.
 
@@ -144,6 +172,9 @@ def resolve_date(said: str, anchor: dt.date) -> str | None:
     named = _named_days.find(said, anchor, whole=True)
     if named is not None:
         return named.date.isoformat()
+
+    if nth := nth_weekday(t, anchor):
+        return nth[0].isoformat()
 
     # "the 20th of November" / "November the 20th" / "November 20" / "13 January",
     # each tried in turn until one names a real month (2026-12-03: "13 January
@@ -423,6 +454,11 @@ _EXPLICIT_CLOCK = re.compile(
     r"|\b(?:half|quarter|five|ten|twenty|twenty[\s-]five)\s+(?:past|to)\b"
     r"|\bat\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b",
     re.I)
+
+
+def part_of_day_words(said: str):
+    """Every "tonight" / "morning" / "late afternoon" in the words, in order."""
+    return re.finditer(r"\b(?:%s)\b" % "|".join(sorted(PART_OF_DAY, key=len, reverse=True)), said, re.I)
 
 
 def window_for(said: str) -> tuple[str, str] | None:
@@ -919,8 +955,8 @@ def resolve(said: str, anchor: dt.date, context: str = "",
             out["date"] = at.date().isoformat()
         out["start_time"] = f"{at:%H:%M}" if ahead else resolve_clock(said, context)
         win = window_for(said)
-        if win:
-            out["end_time"] = win[1]       # a window carries its own end
+        if win and not resolve_duration(f"{action} {said}"):
+            out["end_time"] = win[1]       # a window carries its own end, unless a length was said
 
     # HEAD, not `said`. resolve_recurrence over the whole string read the
     # BOUND's weekday as one of the series' days: "weekly until next wednesday"
@@ -949,8 +985,8 @@ def resolve(said: str, anchor: dt.date, context: str = "",
     # read from `action` and NEVER from `context`. Context is the whole
     # transcript, and taking a duration from it would let one item claim its
     # neighbour's length: the exact per-item rule this module exists to enforce.
-    if action and out["start_time"] and not out["end_time"]:
-        mins = resolve_duration(action)
+    if out["start_time"] and not out["end_time"]:
+        mins = resolve_duration(f"{action} {said}")
         if mins:
             from assistant.common.timeutil import to_hhmm, to_minutes, wrap_day
             out["end_time"] = to_hhmm(wrap_day(to_minutes(out["start_time"]) + mins))

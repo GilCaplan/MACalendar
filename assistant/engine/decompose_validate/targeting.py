@@ -102,7 +102,7 @@ def relative_dates(transcript: str) -> list:
     return out
 
 
-_TO_A_DAY = re.compile(r"\b(?:to|until|till)\s+(?:(?:the|this|next|coming)\s+)*(?:(?:day after )?tomorrow|today|tonight|"
+_TO_A_DAY = re.compile(r"\b(?:(?<!\d )to\s+(?:noon|\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)\s+(?:on\s+)?(?=[a-z])|(?:to|until|till)\s+)(?:(?:the|this|next|coming)\s+)*(?:(?:day after )?tomorrow|today|tonight|"
                        rf"(?:{'|'.join(_WEEKDAY_WORDS)})s?|\d{{1,2}}(?:st|nd|rd|th))\b")
 
 

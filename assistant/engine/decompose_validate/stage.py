@@ -93,6 +93,12 @@ def _resolve_onto_intent(state: EngineState, item, intent, today,
         # morning's window (09:00-12:00) replaced the hour said (2026-12-26).
         from assistant.engine.segmentation.fastseg.fastseg import find_time_refs
         said = " ".join(r.text for r in find_time_refs(state.text or "") if r.kind in ("clock", "range"))
+        # A part of the day the title does not hold belongs to the time: "call
+        # mom tonight" was booked at 9 in the morning, the default for no hour.
+        said += "".join(f" {m.group(0)}" for m in _resolve.part_of_day_words(state.text or "")
+                        if m.group(0).lower() not in spoken.lower())
+        if said and (long := _resolve.resolve_duration(state.text or "")):
+            said += f" for {long} minutes"
 
     # STRIP THE INJECTED FLOOR, once, here. FastSeg materialises the date floor as
     # the literal word "today" in `item.time` (fastseg.py's floor block) so its

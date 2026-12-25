@@ -41,6 +41,7 @@ def _at(db, title):
     ("move the eye test a day earlier", "eye test", ("2027-01-10", "10:00", "11:00")),
     ("change the eye test to 90 minutes", "eye test", ("2027-01-11", "10:00", "11:30")),
     ("change the eye test to 9", "eye test", ("2027-01-11", "09:00", "10:00")),
+    ("move the eye test to 3 on sunday", "eye test", ("2026-12-27", "15:00", "16:00")),
     ("make the eye test end at 1pm", "eye test", ("2027-01-11", "10:00", "13:00"))])
 def test_a_change_lands_where_it_was_said(say, fresh_calendar, said, title, now):
     say(said)
@@ -125,6 +126,25 @@ def test_the_second_tuesday_of_a_month_is_one_day(say, fresh_calendar):
     assert _at(fresh_calendar, "gym") == [("2027-01-12", "17:00", "18:00")]
 
 
+@pytest.mark.parametrize("words, day", [
+    ("first monday of the month", "2027-01-04"),              # december's is past: it went a year on
+    ("the last thursday of the month", "2026-12-31"),
+    ("the third sunday of next month", "2027-01-17"),
+    ("the first monday of every month", "2027-01-04"),
+    ("the 2nd tuesday of march", "2027-03-09"),
+    ("the first monday of the project", None),
+])
+def test_a_weekday_counted_in_its_month(words, day):
+    from assistant.engine.decompose_validate.resolve import nth_weekday
+    got = nth_weekday(words, NOW.date())
+    assert (got and got[0].isoformat()) == day
+
+
+def test_every_morning_keeps_its_hour(say, fresh_calendar):
+    say("run every morning at 6")
+    assert {x[1] for x in _at(fresh_calendar, "run")} == {"06:00"}
+
+
 @pytest.mark.parametrize("words, title, start, end", [
     # the title's part of the day replaced the hour that was said
     ("morning run tomorrow at 10", "run", "10:00", "11:00"),
@@ -135,6 +155,12 @@ def test_the_second_tuesday_of_a_month_is_one_day(say, fresh_calendar):
     ("night shift on monday from 8 to 4", "shift", "20:00", "04:00"),
     ("add work monday 8-4", "work", "08:00", "16:00"),
     ("school on monday from 8 to 3", "school", "08:00", "15:00"),
+    # no hour, but a part of the day: it was 9 in the morning
+    ("call mom tomorrow evening", "mom", "19:00", "22:00"),
+    ("remind me to call mom tonight", "mom", "19:00", "22:00"),
+    ("swim on monday at 6 in the morning", "swim", "06:00", "07:00"),
+    # the night is the name's, not the time
+    ("game night on monday at 8pm", "game night", "20:00", "21:00"),
 ])
 def test_the_hours_said_are_the_hours_booked(say, fresh_calendar, words, title, start, end):
     say(words)

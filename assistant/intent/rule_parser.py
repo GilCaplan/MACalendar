@@ -1389,6 +1389,19 @@ def _extract_temporal(span_text: str, today: datetime.date,
     elif not _bound_pass:
         result["_unread_named_day"] = _named_days.unread(span_text, today)
 
+    from assistant.engine.decompose_validate.resolve import nth_weekday
+    if not result["date"] and (nth := nth_weekday(span_text, today)):
+        day, a, b = nth
+        result["date"] = day.isoformat()
+        result["spans"].append((a, b))
+        span_text = span_text[:a] + " " * (b - a) + span_text[b:]
+
+    # "MOVIE NIGHT thursday at 8", "game night on saturday": the night is the
+    # name's, not a time ("tomorrow night" is). Hidden, so nothing below reads it.
+    for m in _NIGHT_AFTER_A_WORD.finditer(span_text):
+        if m.group(1).lower() not in _NAME_EDGE | _NAMES_NO_EVENT | _LEADS_A_NIGHT:
+            span_text = span_text[:m.start(2)] + " " * 5 + span_text[m.end(2):]
+
     if _DT_AVAILABLE:
         _ensure_dt()
     if _DT_AVAILABLE and _DT_MODEL is not None:
@@ -1924,6 +1937,10 @@ _END_OF_MONTH = re.compile(r"\bend\s+of\s+(?:the|this|next)\s+month\b", re.I)
 #: a named day with a part of it: "tuesday afternoon", "january 6 in the morning"; never "tonight" alone
 _DAY_AND_PART = re.compile(r"(.*\w)\s+(?:in\s+the\s+|at\s+)?(?:morning|afternoon|evening|night)\b", re.I)
 _THIS_PART = re.compile(r"(?:on\s+|for\s+|by\s+|from\s+)?(?:this|the|in|in the|at|last|every)", re.I)
+
+
+_NIGHT_AFTER_A_WORD = re.compile(r"\b([a-z]+)\s+(night)\b", re.I)
+_LEADS_A_NIGHT = frozenset("all late per two three".split())
 
 
 def _values_from_the_resolver(result: dict, span_text: str, today) -> None:
