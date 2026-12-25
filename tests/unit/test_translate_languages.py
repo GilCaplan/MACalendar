@@ -281,3 +281,19 @@ def test_a_price_keeps_its_sign_and_a_page_its_number():
     assert "-26-" in [x.text for x in scan._believed(body + [foot], 1.0)[0]]
     tick = w("9.", 40, 70, 160, 190, sure=83, line=5)
     assert "9." not in [x.text for x in scan._believed(body + [tick], 1.0)[0]]
+
+
+# ------------------------------------------------------------ its own way with numbers
+
+@pytest.mark.parametrize("src, tgt, said, right, wrong", [
+    ("en", "fr", "It has 19,500 seats at 9:05 p.m.", "Il y a 19 500 places à 21 h 05", "Il y a 19 600 places à 21 h 05"),
+    ("fr", "en", "Fermé à 22 h 08, il y a 1 400 ans", "Closed at 10:08 p.m., 1,400 years ago", "Closed at 10:08 a.m., 1,400 years ago"),
+    ("en", "ru", "Built in the 16th century for 6,000 people", "Построен в XVI веке для 6 000 человек",
+     "Построен в XVII веке для 6 000 человек"),
+    ("ru", "en", "Около 400 тыс. случаев", "About 400,000 cases", "About 40,000 cases"),
+    ("ar", "en", "في عام ٢٠٠٥ الساعة ١٠:٠٨ مساءً", "In 2005 at 10:08 PM", "In 2006 at 10:08 PM"),
+    ("en", "ar", "During the 1960s, 10,000 people", "خلال الستينيات، 10 آلاف شخص", "خلال السبعينيات، 10 آلاف شخص"),
+])
+def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, right, wrong):
+    assert "numbers" not in checks.problems(said, right, tgt, src)
+    assert "numbers" in checks.problems(said, wrong, tgt, src)

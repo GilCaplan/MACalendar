@@ -1,4 +1,7 @@
+from functools import partial
+
 from assistant.features.translate.languages.base import Language
+from assistant.features.translate.languages.numbers import plain
 from assistant.features.translate.languages.scripts import LATIN
 
 LANGUAGE = Language(
@@ -12,6 +15,7 @@ LANGUAGE = Language(
             "November", "December"),
     ordinal="st|nd|rd|th",
     date=lambda d, m, y: " ".join(x for x in (d, m, y) if x),
+    numbers=partial(plain, am=r"a\.? ?m\b\.?", pm=r"p\.? ?m\b\.?", scale=(("thousand", 10**3), ("million", 10**6), ("billion", 10**9))),
     # no `abbreviation`: its short forms stay as they are in a translation ("ה-IRS"), and explaining
     # them made 181 sentences worse more often than better
     signing=("signature", "signed", "sign here", "sincerely", "regards", "initials"))

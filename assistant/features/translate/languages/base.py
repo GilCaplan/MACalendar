@@ -8,6 +8,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from assistant.features.translate.languages.numbers import plain
+
 
 @dataclass(frozen=True)
 class Script:
@@ -58,6 +60,7 @@ class Language:
     ordinal: str = ""                  # what a day's number may wear in a date in it, a regex ("st|nd|rd|th")
     money: tuple[tuple[str, str], ...] = ()      # (its currency's foreign name, its own name for it)
     length: float = 1.0                # how long its text runs, English being 1
+    numbers: Callable[[str], str] = plain      # its text with every number in plain digits: "22 h 08" -> "22:08"
     abbreviation: str = ""             # what an abbreviation looks like in it (a regex); "" = leave them to the translator
     everyday: frozenset[str] = frozenset()      # abbreviations any translator knows: explaining them only upsets the sentence
     glued: str = ""                    # letters that may be joined to the front of a word ("ה" = the)
