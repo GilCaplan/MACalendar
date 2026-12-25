@@ -1936,7 +1936,8 @@ stay the same (`_say`), since the game reads its queue after every answer.
 free, what is still open, or "what if I moved choir to tomorrow?". It can offer
 a change; a button does it. In its settings: which tabs it may see (calendar and
 to-dos on; timer, coursework and workout off to begin with), the answer's length,
-its tone (four manners or five invented characters, plus your own words)
+its tone (four manners or five invented characters, plus your own words; a character
+answers plainly first, then adds one line of its own that may hold no name, day or number)
 and the model. On the phone the settings button sits beside New, at the top of
 the chat (also in the title's menu).
 **On screen, the same on every device:** the answer in a sentence, and the days
@@ -2256,9 +2257,9 @@ tab, the window or the app closed, and a restart picks it up by itself
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
 words, old encodings, the scan reader's file) or read `GET /translate/options`. Adding one is one file
-there, offered once it says the day it was measured. Portuguese (as Brazil writes) and Turkish are offered
-since 2026-12-25: on the same 240 FLORES-200 sentences each way, Portuguese scores like French and Turkish like
-Russian or better. Spanish, Mandarin (simplified signs) and Cantonese (traditional signs, as Hong Kong writes) have
+there, offered once it says the day it was measured. Portuguese (as Brazil writes), Spanish and Turkish
+are offered since 2026-12-25: on the same 240 FLORES-200 sentences each way, Portuguese scores like French and
+Turkish like Russian or better; Spanish scores like French on 200 news sentences each way. Mandarin (simplified signs) and Cantonese (traditional signs, as Hong Kong writes) have
 their files and are not offered yet; the last two also lack their scan reader's files. An answer in simplified signs where
 traditional ones were asked, or the other way round, fails the script check. Which ones a person translates
 between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
