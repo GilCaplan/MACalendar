@@ -90,8 +90,12 @@ def _no_op_mutation(intents) -> bool:
     return saw_update
 
 
-@dataclass
+def _asks_it_all(name: str, intent) -> bool:
+    """A schedule question about all of "next week": no day was picked out of it."""
+    return name == "query_schedule" and bool(intent.last or not intent.date)
 
+
+@dataclass
 class FastRuleResult:
     """A FastRule verdict. `committed` True ⇒ take `intents` on the fast
     track; False ⇒ defer to the deep track, `reason` says why."""
@@ -375,8 +379,8 @@ class FastRule:
             # caller (which knows whether the client can ask); for anything
             # that touches an EXISTING record it must not execute at all.
             if getattr(rr, "range_dates", None) and any(
-                    name not in ("create_event", "create_todo")
-                    for name, _ in rr.intents):
+                    name not in ("create_event", "create_todo") and not _asks_it_all(name, i)
+                    for name, i in rr.intents):
                 return FastRuleResult(False, rr.intents, float(rr.confidence),
                                       "range-date-target", rule_result=rr)
             # AN UPDATE THAT CHANGES NOTHING IS NOT AN UPDATE. Every `new_*`

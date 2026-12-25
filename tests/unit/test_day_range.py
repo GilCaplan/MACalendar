@@ -26,8 +26,11 @@ def test_the_days_a_command_covers(said, first, last):
 
 
 @pytest.fixture
-def say(fresh_calendar, registry_with_real_actions):
+def say(fresh_calendar, registry_with_real_actions, monkeypatch):
+    """The answers with no model running, as on CI: none of this may need one."""
     from assistant.api.server import create_app
+    from assistant.engine import llm
+    monkeypatch.setattr(llm, "is_reachable", lambda cfg: False)
     client = create_app().test_client()
     return lambda text: client.post("/voice/text", json={"transcript": text, "source": "test"}).get_json()["message"]
 
