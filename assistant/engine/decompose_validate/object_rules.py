@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
+from assistant.engine.decompose_validate.resolve import week_on_if_gone
 from assistant.engine.decompose_validate.targeting import _CREATE_VERB
 from assistant.engine.decompose_validate.text_helpers import unsupported_cadence
 
@@ -104,7 +105,7 @@ def _rule_passed_clock_means_tomorrow(state, item, intent, now) -> None:
     named a clock and no day at all, and that clock has already gone by at the
     moment of speaking, the floor rolls to tomorrow. The fast path applies the
     same rule at its own floor (`rule_parser`, the SPEC floor), so the two
-    tracks agree. A named day is never touched — that is `_rule_past_date_bump`."""
+    tracks agree. Of the named days only today's own weekday moves, by a week."""
     d, st = getattr(intent, "date", None), getattr(intent, "start_time", None)
     if not d or not st or d != now.date().isoformat():
         return
@@ -125,6 +126,11 @@ def _rule_passed_clock_means_tomorrow(state, item, intent, now) -> None:
     # never set one) falls back to its own time and text, as before.
     spoken = ((getattr(item, "source", "") or "").strip()
               or f"{item.time or ''} {item.text or ''}")
+    if gone := week_on_if_gone(spoken, d, st, now):
+        state.add_fix("validate", "passed_clock_next_week", d, gone,
+                      note=f"{st[:5]} had already passed at {now:%H:%M}")
+        intent.date = gone
+        return
     if _DAY_WORD_RE.search(spoken):
         return
     if _says_now(spoken):
