@@ -121,7 +121,7 @@ class Block:
     style: str = ""
     color: tuple = (0, 0, 0)
     align: str = "L"           # L R C J, as read from the line edges
-    spans: dict = field(default_factory=dict)       # n -> style "B" | "I" | "BI"
+    spans: dict = field(default_factory=dict)       # n -> (style "B" | "I" | "BI", colour or None for the block's)
     marker: object = None                           # the Line of its bullet or list letter
     anchor: tuple | None = None                     # (left, right) of the line it is the caption of
 
@@ -355,7 +355,8 @@ def _gutters(rows: list[list]) -> list[set]:
     gutter is two characters wide, less than the gap that splits a line, and
     its two columns were read across as one sentence. What tells it from a
     wide space is the rows above and below: five in a row open at one place,
-    with words on both sides (a clause's number is not a column)."""
+    with words on both sides (a clause's number is not a column), or five lines
+    of each column that stop short of it, where the two seldom share a height."""
     ink = [[c for c in row if c.c.strip()] for row in rows]
     gaps = [[(a.box[2], b.box[0]) for a, b in zip(r, r[1:]) if b.box[0] - a.box[2] > 0.9 * max(a.size, b.size)]
             for r in ink]
@@ -367,6 +368,7 @@ def _gutters(rows: list[list]) -> list[set]:
             continue
         tried.append(x)
         run: list[int] = []
+        alone = [0, 0]                                 # lines of the left column only, and of the right one
         for i in range(len(rows) + 1):
             open_here = i < len(rows) and any(a <= x <= b for a, b in gaps[i])
             if open_here and (not run or ink[run[-1]][0].y - ink[i][0].y < 8 * ink[i][0].size):
@@ -374,13 +376,14 @@ def _gutters(rows: list[list]) -> list[set]:
                 continue
             if i < len(rows) and not any(c.box[0] < x < c.box[2] for c in ink[i]) \
                     and (not ink[i] or ink[i][0].box[0] > x or ink[i][-1].box[2] < x):
+                alone[bool(ink[i]) and ink[i][0].box[0] > x] += sum(c.c.isalpha() for c in ink[i]) >= 8
                 continue                               # only one of the columns has a line here
             words = [k for k in run if min(sum(c.c.isalpha() for c in ink[k] if c.x < x),
                                            sum(c.c.isalpha() for c in ink[k] if c.x >= x)) >= 8]
-            if len(words) >= 5 and len(words) >= len(run) / 2:
+            if len(words) >= 5 and len(words) >= len(run) / 2 or min(alone) >= 5:
                 for k in run:
                     cuts[k].add(x)
-            run = [i] if open_here else []
+            run, alone = [i] if open_here else [], [0, 0]
     return cuts
 
 
@@ -908,9 +911,13 @@ def _logical(line: Line) -> list[Char]:
 
 def block_segment(bk: Block) -> str:
     """The block as a marked segment: its base style unmarked, a differently
-    styled word (bold, italic) as a span."""
-    base = bk.style
+    styled word (bold, italic, another colour) as a span."""
+    base = bk.style, None
     out, sn, cur_style, buf = [], 0, None, []
+
+    def look(c):
+        far = sum(abs(a - b) for a, b in zip(c.color, bk.color)) > 90 and c.font != "scan"
+        return c.style, c.color if far else None
 
     def flush():
         nonlocal sn
@@ -940,7 +947,7 @@ def block_segment(bk: Block) -> str:
             else:
                 buf.append(" ")
         for c in chars:
-            style = c.style
+            style = look(c)
             if style != cur_style and c.c.strip():
                 flush()
                 cur_style = style
@@ -1176,6 +1183,32 @@ def _font_path(font: str, style: str, letter: str = "") -> str | None:
     return None
 
 
+# Signs that take no width and no part in the reading order, before and after words in another colour.
+TINT, PLAIN = 0xE0020, chr(0xE007F)
+TINTED = re.compile("([\U000E0020-\U000E007F])")
+
+
+def _sheet():
+    """An fpdf2 document that also reads the colour signs `_md` writes: its
+    markdown knows bold, italic and underlined, and every coloured word came out black."""
+    from fpdf import FPDF
+
+    class Sheet(FPDF):
+        def _parse_chars(self, text, markdown, *, _initial_emphasis=None):
+            for part in TINTED.split(text):
+                if not TINTED.match(part or " "):
+                    yield from super()._parse_chars(part, markdown, _initial_emphasis=_initial_emphasis)
+                    _initial_emphasis = getattr(self, "_markdown_emphasis", _initial_emphasis) if markdown else _initial_emphasis
+                elif part == PLAIN:
+                    self.text_color = self.usual
+                else:
+                    self.usual = self.text_color
+                    self.set_text_color(*next(c for c, k in self.inks.items() if k == ord(part) - TINT))
+    sheet = Sheet(unit="pt")
+    sheet.inks = {}                            # colour -> its sign's number, on this document
+    return sheet
+
+
 _HEIGHTS: dict[tuple, float] = {}
 
 
@@ -1209,23 +1242,26 @@ def _seen_height(chars: list) -> dict[str, float]:
     return {f: statistics.median(v) for f, v in got.items() if len(v) >= 8}
 
 
-def _md(marked: str, spans: dict, base: str = "") -> tuple[str, bool]:
+def _md(marked: str, spans: dict, base: str = "", inks: dict | None = None) -> tuple[str, bool]:
     """The translation as fpdf2 markdown when that is safe; plain text
     otherwise (fpdf2's markdown has no escape, so text that holds `**`, `__`,
     `--` or `~~` itself is drawn in the base style). Each mark TOGGLES, so a
-    span marks only where it differs from the block."""
+    span marks only where it differs from the block. A colour is a zero-width
+    sign (`_Sheet`)."""
     pieces = markup.parse(marked)
     plain = "".join(p.text for p in pieces)
     if not spans or re.search(r"\*\*|__|--|~~", plain):
         return plain, False
     out = []
     for p in pieces:
-        st = spans.get(p.span, base) if p.span else base
+        st, colour = spans.get(p.span, (base, None)) if p.span else (base, None)
         core = p.text.strip()
         t = core
         for flag, mark in (("U", "--"), ("I", "__"), ("B", "**")):
             if core and (flag in st) != (flag in base):
                 t = f"{mark}{t}{mark}"
+        if core and colour and inks is not None:
+            t = chr(TINT + inks.setdefault(colour, len(inks) % 95)) + t + PLAIN
         out.append(p.text.replace(core, t, 1) if core else p.text)
     return "".join(out), True
 
@@ -1295,7 +1331,8 @@ class PdfDoc:
                 x0, _, x1, _ = visible(page)
                 self.edges[i] = (x0, x1)
                 self.leads[i] = leading_spaces(chars)
-                for font, h in _seen_height(chars).items():
+                # (a scan's letters each carry their word's box, and its size was read from their height)
+                for font, h in _seen_height(chars if i not in self.scans else []).items():
                     self.heights.setdefault(font, []).append(h)
                 lines = drawn[i]
                 self.unders[i] = underline(lines, self.rules[i])
@@ -1381,6 +1418,12 @@ class PdfDoc:
                 if abs((x0 + x1) - (r[0] + r[2])) < 0.8 * size:
                     bk.align = "C"
                 return
+        for r in [q for q in rules if q[3] - q[1] > 1.2 * size and _over(q, bk.box) > 0.95] + [
+                (q[0], 0, q[2], 0) for q in self.marks.get(bk.page, []) if -size < q[1] - y1 < 2 * size]:
+            # the middle of a button or a coloured bar, or under an icon
+            if abs((x0 + x1) - (r[0] + r[2])) < 0.8 * size and (not r[3] or r[2] - r[0] > x1 - x0 + 3 * size):
+                bk.align = "C"
+                return
         # an icon beside it counts as company too: a screenshot's row, next to its
         # logo, sat mid-page by chance and was centred as a title (2026-12-22)
         beside = boxes + self.solid.get(bk.page, []) + self.marks.get(bk.page, [])
@@ -1415,7 +1458,6 @@ class PdfDoc:
         src = src or languages.source_of(self.segments, tgt)
         self.turns = languages.get(src).rtl != languages.get(tgt).rtl
         import pikepdf
-        from fpdf import FPDF
         pdf = pikepdf.open(io.BytesIO(self.data))
         by_page: dict[int, list[tuple[Block, str]]] = {}
         for bk, seg, t in zip(self.blocks, self.segments, translations):
@@ -1452,7 +1494,7 @@ class PdfDoc:
 
         # 2. draw, on a page the size of the MediaBox (a CropBox or /Rotate put the
         #    overlay in the wrong place when sized from the visible page: QA C7)
-        over = FPDF(unit="pt")
+        over = _sheet()
         over.set_auto_page_break(False)
         over.set_margins(0, 0, 0)
         over.c_margin = 0
@@ -1630,6 +1672,9 @@ class PdfDoc:
             if r[1] <= mid <= r[3] and r[3] - r[1] > 0.8 * bk.size:
                 lefts += [x + inset for x in (r[0], r[2]) if x <= x0 + 1]
                 rights += [x - inset for x in (r[0], r[2]) if x >= x1 - 1]
+            elif r[3] - r[1] < 3 and r[2] - r[0] > 2 * bk.size and -0.8 * bk.size < r[1] - y0 < 0.4 * (y1 - y0):
+                lefts += [r[2] + inset] if r[2] <= x0 + 1 else []      # a form's blank to write on
+                rights += [r[0] - inset] if r[0] >= x1 - 1 else []
         flipped = bk.align != "C" and align != bk.align
         if flipped:
             # the side it moves to keeps the margin the text kept on the side it
@@ -1639,6 +1684,12 @@ class PdfDoc:
             text_l, text_r = _margins(boxes)
             lefts.append(near + far - text_r)
             rights.append(near + far - text_l)
+            # and it keeps to its column: beside the end of a shorter one, a paragraph
+            # ran across both. A column is a paragraph's edge no other paragraph crosses
+            paras = [o.box for o in self.blocks if o.page == bk.page and len(o.lines) > 1]
+            open_ = [x for o in paras for x in (o[0], o[2]) if not any(q[0] + 5 < x < q[2] - 5 for q in paras)]
+            lefts += [x + bk.size for x in open_ if x <= x0 - 3 and any(o[2] == x for o in paras)]
+            rights += [x - bk.size for x in open_ if x >= x1 + 3 and any(o[0] == x for o in paras)]
             lo, hi = min(max(lefts), x0), max(min(rights), x1)
         else:
             lo, hi = min(max(lefts + [page_l]), x0), max(min(rights + [page_r]), x1)
@@ -1648,6 +1699,13 @@ class PdfDoc:
             return (lo, x1) if flipped else (x0, hi)
         grow = max(0.0, min(x0 - lo, hi - x1))
         return x0 - grow, x1 + grow
+
+    def _ticked(self, bk: Block) -> bool:
+        """Does a drawn box to tick stand right before the block's first word?"""
+        x0, y0, x1, y1 = bk.box
+        return any(0.5 < (r[2] - r[0]) / bk.size < 1.7 and abs((r[2] - r[0]) - (r[3] - r[1])) < 2 and r[1] < y1 and r[3] > y0
+                   and -1 < (r[0] - x1 if bk.align == "R" else x0 - r[2]) < 1.2 * bk.size
+                   for r in self.rules.get(bk.page, []))
 
     def _moved(self, bk: Block, where: str, x0: float, x1: float) -> tuple[float, float]:
         """Where the user put a block: as wide as it was going to be, against the
@@ -1679,13 +1737,14 @@ class PdfDoc:
         font = bk.family if chosen == ORIGINAL_FONT or bk.family == "mono" else chosen
         self._fonts(over, font, loaded)
         mark = None
+        marked = TINTED.sub("", marked)          # the document's own (inside a flag emoji) are not our colours
         if bk.marker:
             m = _text(bk.marker)
             mark = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
-        text, rich = _md(marked, bk.spans, bk.style)
+        text, rich = _md(marked, bk.spans, bk.style, over.inks)
         lang = languages.get(tgt)
         align = bk.align                        # text that changes direction changes sides
-        if self.turns:
+        if self.turns and not self._ticked(bk):         # (a box's label belongs beside its box)
             align = {(True, "L"): "R", (False, "R"): "L"}.get((lang.rtl, align), align)
         x0, x1 = self._room(bk, align)
         moved = self._place_of.get(id(bk))
@@ -1702,7 +1761,7 @@ class PdfDoc:
         if mark:
             hung = self._hang(over, bk, mark, font, size, lang.rtl, x0, x1)
             if hung is None:                     # nowhere to hang it: it leads the text, as before
-                text, rich = _md(f"{mark} {marked}", bk.spans, bk.style)
+                text, rich = _md(f"{mark} {marked}", bk.spans, bk.style, over.inks)
             else:
                 x0, x1 = hung["x0"], hung["x1"]
         plan = {"bk": bk, "plain": markup.plain(marked), "text": text, "rich": rich, "align": align,

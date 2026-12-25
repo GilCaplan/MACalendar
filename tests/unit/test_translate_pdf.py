@@ -284,3 +284,42 @@ def test_section_numbers_hang_and_keep_their_depth_when_text_changes_sides():
     assert 12 < r1 - r2 < 32                           # the sub-item stays ~22pt deeper
     for r, left, t in got:                             # the words hang beside the number
         assert t < left - 2
+
+
+def _drawn(draw) -> bytes:
+    pdf = fpdf.FPDF(unit="pt", format=(W, H))
+    pdf.set_auto_page_break(False)
+    pdf.add_page()
+    pdf.add_font("S", "", _font_path("sans", ""))
+    pdf.set_font("S", "", 11)
+    draw(pdf)
+    return bytes(translate_document(bytes(pdf.output()), Pseudo(), src="en", tgt="he").data)
+
+
+def test_a_coloured_word_keeps_its_colour():
+    def page(pdf):
+        pdf.text(40, 60, "The meeting is")
+        pdf.set_text_color(200, 0, 0)
+        pdf.text(116, 60, "tomorrow morning")
+        pdf.set_text_color(0)
+        pdf.text(206, 60, "in the large room")
+    img = pdfium.PdfDocument(_drawn(page))[0].render(scale=2).to_pil().convert("RGB")
+    seen = [img.getpixel((x, y)) for x in range(img.width) for y in range(img.height)]
+    red, black = (sum(1 for p in seen if test(p)) for test in (lambda p: p[0] > 150 and p[1] < 60, lambda p: max(p) < 60))
+    assert red > 30 and black > red
+
+
+def test_a_flag_emoji_is_not_read_as_a_colour():
+    """A flag is spelled with the same invisible signs that carry a word's colour."""
+    from assistant.features.translate.formats.pdf import PdfDoc
+    doc = PdfDoc(make_pdf())
+    flag = "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"
+    assert doc.rebuild([f"שלום {flag}"] * len(doc.segments), "he", src="en").startswith(b"%PDF")
+
+
+def test_a_label_before_a_line_to_fill_in_stays_off_the_line():
+    def page(pdf):
+        pdf.text(40, 60, "Full name")
+        pdf.line(100, 62, 360, 62)
+    ink = [b for c, b in chars(_drawn(page)) if HEBREW.match(c)]
+    assert ink and max(b[2] for b in ink) < 104

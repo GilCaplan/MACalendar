@@ -10,8 +10,9 @@ A paragraph becomes ONE segment:
     holding the most characters is the BASE and needs no mark, every other
     group occurrence becomes a span <n>…</n> whose formatting is remembered;
   * a hyperlink holding only text becomes a span too, its link kept;
-  * anything else — a picture, a tab, a break, a footnote reference, a whole
-    field from begin to end, a bookmark — is an ATOM <xN/>, moved back as is.
+  * so does a field whose shown text has words (a link, a cross-reference);
+  * anything else — a picture, a tab, a break, a footnote reference, a page
+    number's field, a bookmark — is an ATOM <xN/>, moved back as is.
 
 Direction (Hebrew is complex script in Word's model, which is where the traps are):
   * to Hebrew: `w:bidi` on the paragraph, `w:rtl` on each run, and the
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import copy
 import io
+import itertools
 import re
 import zipfile
 
@@ -37,7 +39,7 @@ from lxml import etree
 from assistant.features.translate import languages
 from assistant.features.translate.formats import charts
 from assistant.features.translate.formats import look as looks
-from assistant.features.translate.formats.runs import flatten, look_key, place, unflatten, write_zip
+from assistant.features.translate.formats.runs import WORDY, flatten, look_key, place, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -47,7 +49,7 @@ TEXT_PARTS = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes|
 # tracked insertion, a smart tag, a content control. Their text is translated
 # and the wrapper kept around it (QA C14: tracked insertions, smart tags and
 # content controls stayed untranslated as atoms).
-WRAPPERS = {"hyperlink": None, "ins": None, "smartTag": None, "sdt": "sdtContent"}
+WRAPPERS = {"hyperlink": None, "ins": None, "smartTag": None, "fldSimple": None, "sdt": "sdtContent"}
 
 
 def w(tag: str) -> str:
@@ -75,11 +77,56 @@ def _get_or_make(parent, name, order):
 
 
 def _is_text_run(r) -> bool:
-    return all(etree.QName(c).localname in ("rPr", "t") for c in r) and r.find(w("t")) is not None
+    return etree.QName(r).localname == "r" and r.find(w("t")) is not None and all(
+        etree.QName(c).localname in ("rPr", "t") for c in r)
 
 
 def _run_text(r) -> str:
-    return "".join(t.text or "" for t in r.findall(w("t")))
+    return "".join(t.text or "" for t in r.iter(w("t")))
+
+
+def _loosen(box) -> None:
+    """One thing per run: "text, tab, text" in one run was carried back whole,
+    in the source language. Word's note of where a page last ended goes."""
+    for r in box.findall(w("r")):
+        rpr, inside = r.find(w("rPr")), []
+        for c in r:
+            name = etree.QName(c).localname
+            if name in ("rPr", "lastRenderedPageBreak", "softHyphen"):
+                continue
+            if name == "noBreakHyphen":
+                c = etree.Element(w("t"))
+                c.text = "\u2011"
+            inside.append(c)
+        if not any(etree.QName(c).localname == "t" for c in inside):
+            continue
+        for group, same in itertools.groupby(inside, lambda c: etree.QName(c).localname == "t"):
+            for some in ([list(same)] if group else [[c] for c in same]):
+                one = etree.Element(w("r"))
+                if rpr is not None:
+                    one.append(copy.deepcopy(rpr))
+                one.extend(some)
+                r.addprevious(one)
+        box.remove(r)
+
+
+def _mark(el) -> str:
+    """"begin", "separate" or "end" when the element is one of a field's marks."""
+    fc = el.find(w("fldChar"))
+    return fc.get(w("fldCharType")) if fc is not None else ""
+
+
+def _field(els: list) -> tuple[int, int]:
+    """Of a field starting at els[0]: where its shown text starts, and its end (0: in a later paragraph)."""
+    depth = shown = 0
+    for i, el in enumerate(els):
+        kind = _mark(el)
+        depth += (kind == "begin") - (kind == "end")
+        if kind == "separate" and depth == 1:
+            shown = i + 1
+        if not depth:
+            return shown, i
+    return shown, 0
 
 
 class DocxDoc:
@@ -103,46 +150,46 @@ class DocxDoc:
     # ---------------------------------------------------------------- extract
 
     def _take(self, p) -> None:
-        items = []           # ("text", str, rPr) | ("link", str, el, rPr) | ("atom", [els])
-        field_depth, field_els = 0, []
-        for child in list(p):
-            name = etree.QName(child).localname
-            if name == "pPr":
-                continue
-            if name in ("proofErr",):
-                p.remove(child)
-                continue
-            if name == "r":
-                fc = child.find(w("fldChar"))
-                kind = fc.get(w("fldCharType")) if fc is not None else None
-                if kind == "begin":
-                    field_depth += 1
-                if field_depth:
-                    field_els.append(child)
-                    if kind == "end":
-                        field_depth -= 1
-                        if not field_depth:
-                            items.append(("atom", field_els))
-                            field_els = []
+        """A paragraph, or a wrapper inside one that holds more than text (a
+        line of a table of contents: a link with a tab and a page field in it)."""
+        items = []           # ("text", str, rPr) | ("link", str, holder, rPr) | ("atom", [els])
+        _loosen(p)
+        els = [c for c in p if etree.QName(c).localname not in ("pPr", "proofErr")]
+        for c in p.findall(w("proofErr")):
+            p.remove(c)
+        i = 0
+        while i < len(els):
+            child, name = els[i], etree.QName(els[i]).localname
+            i += 1
+            if _mark(child) == "begin":
+                shown, end = _field(els[i - 1:])
+                shown, end = i - 1 + (shown or 1), i - 1 + end
+                inner = els[shown:end]
+                worded = WORDY.search("".join("".join(e.itertext(w("t"))) for e in inner))
+                if end < i or worded and not all(map(_is_text_run, inner)):
+                    items.append(("atom", els[i - 1:shown]))   # it ends in a later paragraph, or holds a tab too:
+                    i = shown                                  # only its code is passed over
                     continue
-                if _is_text_run(child):
-                    items.append(("text", _run_text(child), child.find(w("rPr"))))
-                    continue
-            elif field_depth:
-                field_els.append(child)
+                if worded:
+                    items.append(("link", "".join(map(_run_text, inner)), (els[i - 1:shown], els[end:end + 1]),
+                                  inner[0].find(w("rPr"))))
+                else:
+                    items.append(("atom", els[i - 1:end + 1]))
+                i = end + 1
                 continue
-            elif name in WRAPPERS:
+            if _is_text_run(child):
+                items.append(("text", _run_text(child), child.find(w("rPr"))))
+                continue
+            if name in WRAPPERS:
                 inner = child.find(w(WRAPPERS[name])) if WRAPPERS[name] else child
-                runs = [r for r in (inner if inner is not None else [])
-                        if etree.QName(r).localname not in ("smartTagPr", "proofErr")]
-                if runs and all(etree.QName(r).localname == "r" and _is_text_run(r) for r in runs):
-                    items.append(("link", "".join(_run_text(r) for r in runs), child,
-                                  runs[0].find(w("rPr"))))
-                    continue
+                if inner is not None:
+                    _loosen(inner)
+                    runs = [r for r in inner if etree.QName(r).localname not in ("smartTagPr", "proofErr")]
+                    if runs and all(map(_is_text_run, runs)):
+                        items.append(("link", "".join(map(_run_text, runs)), child, runs[0].find(w("rPr"))))
+                        continue
+                    self._take(inner)
             items.append(("atom", [child]))
-        if field_els:
-            items.append(("atom", field_els))
-
         flat = flatten(items)
         if flat is None:
             return                       # nothing to translate: leave it exactly as it is
@@ -154,16 +201,19 @@ class DocxDoc:
     def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
                 src: str | None = None) -> bytes:
         assert len(translations) == len(self.paras) + len(self.charts.bits)
-        self.charts.put(translations[len(self.paras):], languages.get(tgt).tag)
+        src = src or languages.source_of(self.segments, tgt)
+        self.charts.put(translations[len(self.paras):], languages.get(tgt))
         translations = translations[:len(self.paras)]
         for (p, flat), marked in zip(self.paras, translations):
             for child in list(p):
-                if etree.QName(child).localname != "pPr":
+                if etree.QName(child).localname not in ("pPr", "smartTagPr"):
                     p.remove(child)
             for it in unflatten(flat, marked):
                 if it[0] == "atom":
                     for el in it[1]:
                         p.append(el)
+                elif it[0] == "link" and isinstance(it[2], tuple):         # a field: its code, its text, its end
+                    p.extend([*it[2][0], self._run(it[1], it[3], tgt, src), *it[2][1]])
                 elif it[0] == "link":
                     holder = copy.deepcopy(it[2])
                     inner_name = WRAPPERS.get(etree.QName(holder).localname)
@@ -171,19 +221,19 @@ class DocxDoc:
                     for c in list(inner):
                         if etree.QName(c).localname not in ("sdtPr", "sdtEndPr", "smartTagPr"):
                             inner.remove(c)
-                    inner.append(self._run(it[1], it[3], tgt))
+                    inner.append(self._run(it[1], it[3], tgt, src))
                     p.append(holder)
                 else:
-                    p.append(self._run(it[1], it[2], tgt))
-            self._direction(p, tgt)
-        looks.word(self.zin, self.parts, style, src or languages.source_of(self.segments, tgt), tgt, RPR_ORDER)
+                    p.append(self._run(it[1], it[2], tgt, src))
+            self._direction(p if p.tag == w("p") else next(p.iterancestors(w("p"))), tgt)
+        looks.word(self.zin, self.parts, style, src, tgt, RPR_ORDER)
         return write_zip(self.zin, {**self.parts, **self.charts.parts})
 
     @staticmethod
-    def _run(text: str, rpr, tgt: str):
+    def _run(text: str, rpr, tgt: str, src: str):
         r = etree.Element(w("r"))
         rpr = copy.deepcopy(rpr) if rpr is not None else etree.Element(w("rPr"))
-        _direct_run(rpr, tgt)
+        _direct_run(rpr, tgt, src)
         if len(rpr):
             r.append(rpr)
         t = etree.SubElement(r, w("t"))
@@ -213,15 +263,18 @@ SLOT = {"latin": ("ascii", "hAnsi"), "cs": ("cs",), "ea": ("eastAsia",)}       #
 LANG = {"latin": "val", "cs": "bidi", "ea": "eastAsia"}                        # and its w:lang
 
 
-def _direct_run(rpr, tgt: str) -> None:
+def _direct_run(rpr, tgt: str, src: str) -> None:
     """Give a run the look its new language is drawn with (see module doc)."""
     lang = languages.get(tgt)
     slot = lang.script.slot
     for latin, cs in (("b", "bCs"), ("i", "iCs"), ("sz", "szCs")):
         have, want = (latin, cs) if slot == "cs" else (cs, latin)
-        src = rpr.find(w(have))
-        if src is not None and rpr.find(w(want)) is None:
-            el = copy.deepcopy(src)
+        seen, twin = rpr.find(w(have)), rpr.find(w(want))
+        if twin is not None and slot == "cs" and languages.get(src).script.slot != "cs":
+            rpr.remove(twin)                   # never seen: the source's letters were drawn with the other
+            twin = None
+        if seen is not None and twin is None:
+            el = copy.deepcopy(seen)
             el.tag = w(want)
             place(rpr, el, RPR_ORDER)
     fonts = rpr.find(w("rFonts"))

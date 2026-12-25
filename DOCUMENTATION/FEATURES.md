@@ -2123,6 +2123,12 @@ Charts are translated whole (2026-12-13): besides their titles, a chart's catego
 labels and series names (the cached values it is drawn with) in PowerPoint and Word,
 and an Excel chart's own title; numbers stay, and the workbook behind a chart keeps
 its original cells.
+The finished page (2026-12-25): Word's table of contents, link fields and lines with a
+tab in them are translated; in Excel so are notes, text boxes, the printed header and
+footer, and a cell's prompt and list of choices, and a longer text widens its column (up
+to twice), raises its row or runs on over the empty cells beside it instead of being cut.
+A PDF's coloured words stay coloured, a form's label stays off the line or box to fill in,
+and a paragraph stays in its own column. A dark screenshot is read as a light one.
 Pictures (2026-12-17): a PNG, JPEG, HEIC (an iPhone photo), WebP, TIFF, BMP or GIF
 goes in like a document (`formats/image.py`): it is laid on a page of its own, a
 small one enlarged up to three times so the scan reader sees its letters, read as
