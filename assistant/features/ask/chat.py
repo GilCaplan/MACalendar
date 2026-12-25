@@ -450,7 +450,7 @@ def _tokens(messages: list) -> int:
 
 
 _OFFERED = {"status": "NOT done yet: it waits for the person to press the button. Say you have offered it, "
-                      "never that it is done."}
+                      "never that it is done. If they asked something else as well, answer that too."}
 
 
 def _offer(command: str) -> list[dict]:

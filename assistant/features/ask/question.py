@@ -93,7 +93,8 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     sunday = (today.weekday() + 1) % 7                                                # the week here starts on Sunday
     for words, got in (("day after tomorrow", at(2)), ("tomorrow", at(1)), ("yesterday", at(-1)),
                        ("tonight", at(0)), ("today", at(0)), ("this week", (today, today + (6 - sunday) * one)),
-                       ("next week", at(7 - sunday, 6)), ("last week", at(-7 - sunday, 6))):
+                       ("next week", at(7 - sunday, 6)), ("last week", at(-7 - sunday, 6)),
+                       ("week after next", at(14 - sunday, 6)), ("week before last", at(-14 - sunday, 6))):
         if re.search(rf"\b{words}\b", q):
             return got if got[0] != got[1] or "week" not in words else at(0, 6)
     if re.search(r"\bweekend\b", q):
