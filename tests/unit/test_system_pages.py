@@ -37,9 +37,9 @@ def test_every_file_it_names_is_there_and_every_picture_can_be_drawn(name):
         steps = x.get("steps", s["steps"])
         assert {f["v"] for f in x["frames"]} <= drawn
         assert all(0 <= f["s"] < len(steps) == 6 for f in x["frames"])
-    icons = {k["icon"] for k in s["kit"]} | {st["icon"] for x in s["examples"] for st in [*s["steps"], *x.get("steps", [])]}
+    icons = {k["icon"] for k in [*s["kit"], *(k for x in s["examples"] for k in x.get("kit", []))]} | {st["icon"] for x in s["examples"] for st in [*s["steps"], *x.get("steps", [])]}
     assert all(re.search(rf"\b{i}: 'M", viewer) for i in icons), icons
-    assert len(s["kit"]) == 4 and re.fullmatch(r"[0-9a-f]{8,}", s["commit"])
+    assert all(len(k) == 4 for k in [s["kit"], *(x["kit"] for x in s["examples"] if "kit" in x)]) and re.fullmatch(r"[0-9a-f]{8,}", s["commit"])
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -72,6 +72,19 @@ def test_the_numbers_and_lists_are_the_code_s():
     assert f"{GpuConfig().keep_loaded.rstrip('m')} minutes, yours to change" in text["engine"]
     assert f"{llmjudge.MAX_REENTRIES} retries at most" in text["engine"]
     assert OllamaConfig().model == "llama3.1:8b" and "Llama 3.1 8B" in text["engine"]
+
+
+def test_the_other_tabs_count_as_the_code_does():
+    from assistant.engine.label import train
+    from assistant.features.flashcards import cardformat, fsrs
+    from assistant.jude import followup
+    text, viewer = json.dumps(_content("tabs"), ensure_ascii=False), (PAGES / "system.js").read_text(encoding="utf-8")
+    weights = re.search(r"const W = \[(.*?)\]", viewer).group(1)
+    assert tuple(float(w) for w in weights.split(",")) == fsrs.W and f"Math.min({fsrs.MAX_DAYS}," in viewer
+    assert f"back in {fsrs.RELEARN_MINUTES} minutes" in text and len(cardformat.TYPES) == 7 and "Seven kinds" in text
+    assert f"count {train.PERSONAL_WEIGHT} times" in text and f"Needs {train.MIN_PERSONAL_TO_JUDGE} answers" in text
+    assert f"lose {train.GENERIC_TOLERANCE * 100:g} points" in text
+    assert f"reuses {followup.MAX_SOURCES} of them" in text
 
 
 def test_no_page_says_only_one_computer_has_an_engine():

@@ -30,7 +30,9 @@ copy there**: a fix made only on the site is lost at the next copy.
 
 Beside it, one animated page for each system that uses a language model: `engine.html`
 (with the devices and the graphics card), `mactranslate.html`, `machat.html` and
-`macphotos.html`. A page holds only its content (`window.SYSTEM`); `system.js` and
+`macphotos.html`; and `tabs.html`, for the other tabs with an idea worth showing
+(Flashcards, Ranker, MACJude, MACTeach; Timer, Coursework and Workout are lists and
+counts, so they have none). A page holds only its content (`window.SYSTEM`); `system.js` and
 `system.css` draw them all.
 
 Rules for these pages: a reader should understand by watching, so **a picture before a
