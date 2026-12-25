@@ -908,6 +908,10 @@ def at_the_time(db, question: str, today) -> list[str]:
         hit = [o for o in rows if o["id"] != r["id"] and _mins(o["start"]) < end and start < _mins(o["end"])]
         return [f"Worked out for the question: {r['title']} moved to {new} on {said} would overlap "
                 + ("; ".join(f"{o['title']} {o['start']}-{o['end']}" for o in hit) if hit else "nothing") + "."]
+    if side := re.search(r"\b(before|after)\s+\d", q):
+        on = [o for o in rows if (o["start"] < at if side[1] == "before" else o["end"] > at or o["end"] < o["start"])]
+        return [f"Worked out for the question: {side[1]} {at} on {said} there is "
+                + ("; ".join(f"{o['title']} {o['start']}-{o['end']}" for o in on) or "nothing") + "."]
     now = [o for o in rows if _mins(o["start"]) <= _mins(at) < _mins(o["end"])]
     return [f"Worked out for the question: at {at} on {said} " + (
         "you are in " + "; ".join(f"{o['title']} {o['start']}-{o['end']}" for o in now) + ", so you are NOT free then"
@@ -918,33 +922,78 @@ def at_the_time(db, question: str, today) -> list[str]:
 GLANCE_ALSO = 20
 
 
+def _rows_said(about: str, rows: list[dict], line) -> list[str]:
+    return ([f"{about} ({len(rows)}):"] + ([f"- {line(r)}" for r in rows[:GLANCE_ALSO]] or ["- none"])
+            + ([f"- and {len(rows) - GLANCE_ALSO} more"] if len(rows) > GLANCE_ALSO else []))
+
+
+def finished(db, args: dict, today) -> dict:
+    """To-dos ticked off between two days, newest first."""
+    rows = [_todo_row(db, t, today) for t in db.get_todos(include_completed=True) if t.get("completed")]
+    return {"rows": sorted((r for r in rows if args["from"] <= r["finished"][:10] <= args["to"]),
+                           key=lambda r: r["finished"], reverse=True)}
+
+
+class Also(NamedTuple):
+    """What a tab holds besides the coming events and the open to-dos."""
+    tab: str
+    about: str
+    read: Callable
+    days: Callable      # today -> the first and last day, from today, with no days asked about
+    line: Callable
+    words: str          # a question with one of these is about it
+
+
+ALSO = (
+    Also("calendar", "Holidays, fasts, and when Shabbat starts and ends", day_info, lambda t: (0, 34),
+         lambda r: f"{_dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""),
+         r"candles?|shabb(?:at|os|es)|havdal\w*|holidays?|fast(?:s|ing| day)?|yom tov|chag|purim|pesach|passover|c?hann?ukk?ah?|sukk?ot|"
+         r"rosh hashan\w*|(?:yom )?kippur|shavuot"),
+    Also("tasks", "To-dos finished", finished, lambda t: (-30, 0), lambda r: f"{r['title']}, finished {_dated(r, 'finished')}",
+         r"finish\w*|complet\w+|(?:tick|check|cross)(?:ed)? \w* ?off|(?:get|got) done|(?:have|did) i done?"),
+    Also("coursework", "Open assignments, soonest first", assignments, lambda t: None, assignment_line,
+         r"assignments?|homework|coursework"),
+    Also("workout", "Workouts done", workouts, lambda t: (-30, 0), workout_line, r"work(?:ed|ing)? ?outs?|train(?:ed|ing)|(?:i|we) train|exercis\w+"),
+    Also("timer", "Time tracked", timer_totals, lambda t: (-((t.weekday() + 1) % 7), 0), timer_line, r"track(?:ed)?|timers?"),
+)
+
+
 def _also(db, on: set, today) -> list[str]:
     """What else each tab holds, a line a row. The glance listed only the coming
     events and the open to-dos, and the model took what it left out for not
     there: "you didn't finish anything" with four finished, no look-up made.
     Telling it to look first changed nothing (712 chats, 2026-12-25), so the
     rows are put in front of it here too."""
-    day = lambda n: (today + _dt.timedelta(days=n)).isoformat()                       # noqa: E731
+    return [x for a in ALSO if a.tab in on for x in _also_said(db, a, None, today)]
+
+
+def _also_said(db, a: Also, span, today) -> list[str]:
+    days = a.days(today)
+    if days is None:
+        return _rows_said(a.about, a.read(db, {}, today)["rows"], a.line)
+    start, end = span or (today + _dt.timedelta(days=days[0]), today + _dt.timedelta(days=days[1]))
+    rows = [r for r in a.read(db, {"from": start.isoformat(), "to": end.isoformat()}, today)["rows"] if r.get("minutes", 1) or a.tab != "timer"]
+    return _rows_said(f"{a.about}, {days_said(start, end)}", rows, a.line)
+
+
+def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
+    """What a question is about, said again beside it: with the rows further up
+    only, a small model said it had no candle lighting times and "you trained
+    twice" of five. A tab that is off is said to be off: it made up the hours."""
     out: list[str] = []
-
-    def add(tab: str, about: str, tool, args: dict, line, keep=lambda r: True) -> None:
-        if tab not in on:
-            return
-        rows = [r for r in tool(db, args, today)["rows"] if keep(r)]
-        out.extend([f"{about} ({len(rows)}):"] + ([f"- {line(r)}" for r in rows[:GLANCE_ALSO]] or ["- none"]))
-        if len(rows) > GLANCE_ALSO:
-            out.append(f"- and {len(rows) - GLANCE_ALSO} more")
-
-    add("calendar", "Holidays, fasts, and when Shabbat starts and ends, the next 5 weeks", day_info, {"from": day(0), "to": day(34)},
-        lambda r: f"{_dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""))
-    done = [_todo_row(db, t, today) for t in db.get_todos(include_completed=True) if t.get("completed")] if "tasks" in on else []
-    done = sorted((r for r in done if r["finished"] >= day(-30)), key=lambda r: r["finished"], reverse=True)
-    add("tasks", "To-dos finished in the last 30 days, newest first", lambda *_a: {"rows": done}, {},
-        lambda r: f"{r['title']}, finished {_dated(r, 'finished')}")
-    add("coursework", "Open assignments, soonest first", assignments, {}, assignment_line)
-    add("workout", "Workouts done in the last 30 days, newest first", workouts, {}, workout_line)
-    add("timer", "Time tracked this week, since Sunday", timer_totals, {"from": day(-((today.weekday() + 1) % 7)), "to": day(0)},
-        timer_line, keep=lambda r: r["minutes"])
+    for a in ALSO:
+        if not re.search(rf"\b(?:{a.words})\b", question, re.I):
+            continue
+        if tabs.get(a.tab, DEFAULT_TABS[a.tab]):
+            out += _also_said(db, a, days_in(question, today), today)
+            seen.append(f"{a.about}: read again for this question")
+        else:
+            out.append(f"If they mean {TABS[a.tab]}: that is switched off in MAChatbot's settings, so you have none of it. Say that, "
+                       "and that it can be switched on there. Never work it out from events.")
+    if re.search(r"\b(?:do|start|tackle|begin)(?: with| on)? first\b|\bstart with\b|\bmost urgent\b|\bpriorit", question, re.I) \
+            and tabs.get("tasks", True):
+        rows = [r for r in todos(db, {}, today)["rows"] if r.get("due")]
+        out += _rows_said("To-dos with a due date, the first one to do at the top", rows, lambda r: f"{r['title']}, due {r['due']}, {r['when']}")
     return out
 
 
