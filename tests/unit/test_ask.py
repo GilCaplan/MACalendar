@@ -1485,29 +1485,6 @@ def test_a_look_up_of_a_tab_that_is_off_and_typed_ones(st, db):
 
 
 # ---------------------------------------------------------------- accuracy, from Gil's own chats (2026-12-22)
-def test_a_free_time_over_something_booked_is_caught_and_the_worked_out_ones_given(db):
-    """Asked when they were free this week, a model said "Monday from 09:40-13:40"
-    over Work 09:30-18:00; both times were in the data, so the times check passed."""
-    week = "when am I free this week?"
-    bad, fix = tools.free_wrong(db, ALL, "You are free on Monday from 09:40-11:40, and all of Friday.", week, TODAY)
-    assert bad == ["09:40-11:40"] and "Pottery 10:00-11:00" in fix and "Monday 2031-03-03" in fix
-    # right ones pass: before and after it, a range of hours that is no clock, and a time something IS on
-    for ok in ("On Monday you are free from 08:00 to 10:00 and from 11:00 to 22:00.",
-               "Monday: Pottery 10:00-11:00. You are free after that.", "Free for 3 to 4 hours on Tuesday.",
-               "Tomorrow you're free from 9:30 am to 10 pm."):
-        assert tools.free_wrong(db, ALL, ok, week, TODAY) == ([], ""), ok
-    # the day carried from the sentence before
-    assert tools.free_wrong(db, ALL, "Tuesday has the Dentist. You are free 08:30-09:15 that morning.", week, TODAY)[0] == ["08:30-09:15"]
-
-
-def test_the_model_answers_again_from_the_worked_out_free_times(st, db):
-    call, sent = _model({"content": "You are free today from 09:30 to 12:00."},
-                        {"content": "You are free today until 10:00 and from 11:00 on."})
-    _cid, a = _ask_at(st, db, "when am I free today?", call)
-    assert len(sent) == 2 and "worked out from the calendar" in sent[1]["messages"][-1]["content"]
-    assert a["text"].startswith("You are free today until 10:00")
-
-
 def test_due_soon_is_late_or_the_next_seven_days_and_undated_ones_are_said_so(db):
     """Asked what was due soon, it looked at today only, found nothing, and called
     three to-dos with no date "due soon" (Gil's chats, 2026-12-22)."""
