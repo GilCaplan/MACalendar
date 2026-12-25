@@ -73,9 +73,9 @@ class PptxDoc(Document):
         self.segments: list[str] = []
         self._roots: dict[str, object] = {}      # any part read, for inheritance lookups
         self._algn: dict = {}                    # a:p -> the alignment it inherits
-        size = re.search(rb'<p:sldSz[^>]*\bcx="(\d+)"', self.zin.read("ppt/presentation.xml")) \
-            if "ppt/presentation.xml" in self.zin.namelist() else None
-        self.slide_w = int(size.group(1)) if size else 0
+        size = self._root("ppt/presentation.xml")
+        size = size.find(p_("sldSz")) if size is not None else None
+        self.slide_w, self.slide_h = (int(size.get(k)) for k in ("cx", "cy")) if size is not None else (0, 0)
         for name in sorted(self.zin.namelist(), key=_natural):
             if TEXT_PARTS.match(name):
                 root = self._root(name)
@@ -209,7 +209,8 @@ class PptxDoc(Document):
                 g[0] += len(markup.plain(flat.marked))
                 g[1] += len(markup.plain(marked))
         for body, (s, t) in grown.items():
-            _fit(body, s, t)
+            if _fit(body, s, t):
+                self._end_at_the_slide(body)
         looks.powerpoint(self.zin, self.parts, style, src or languages.source_of(self.segments, tgt), tgt)
         return write_zip(self.zin, self.parts)
 
@@ -234,13 +235,18 @@ class PptxDoc(Document):
         A banner drawn half off the left edge showed its right-aligned Hebrew;
         mirrored to the left, the English started off the slide and was cut."""
         sp = next((anc for anc in p.iterancestors() if etree.QName(anc).localname == "sp"), None)
-        if sp is None or not self.slide_w or etree.QName(sp.getparent()).localname != "spTree":
-            return ""                                    # in a group its place is the group's
-        off, ext = sp.find(f"{p_('spPr')}/{a('xfrm')}/{a('off')}"), sp.find(f"{p_('spPr')}/{a('xfrm')}/{a('ext')}")
-        if off is None or ext is None:
-            return ""
-        x, w = int(off.get("x", "0")), int(ext.get("cx", "0"))
+        x, w = _across(sp) if sp is not None and self.slide_w else (0, 0)
         return "l" if x < 0 else "r" if x + w > self.slide_w else ""
+
+    def _end_at_the_slide(self, body) -> None:
+        """A box drawn past the slide's bottom ends there, so text shrunk to fit the box is on the slide."""
+        sp = body.getparent().getparent()
+        off, ext = sp.find(f"{p_('spPr')}/{a('xfrm')}/{a('off')}"), sp.find(f"{p_('spPr')}/{a('xfrm')}/{a('ext')}")
+        if off is None or ext is None or body.get("anchor", "t") != "t" or etree.QName(sp.getparent()).localname != "spTree":
+            return
+        y = int(off.get("y"))
+        if 0 <= y < self.slide_h < y + int(ext.get("cy")):
+            ext.set("cy", str(self.slide_h - y))
 
     @staticmethod
     def _direction(p, tgt: str, inherited: str = "l", off: str = "") -> None:
@@ -267,10 +273,28 @@ def _in_placeholder(p) -> bool:
     return False
 
 
-def _fit(body, src_chars: int, tgt_chars: int) -> None:
-    """Ask a fixed box to shrink its text when the translation is longer."""
+def _across(shape) -> tuple[float, float]:
+    """Where a shape starts across the slide, and its width: through the groups it is
+    in, each of which has a measure of its own. (0, 0) when it takes its place from the layout."""
+    off, ext = (shape.find(f"{p_('spPr')}/{a('xfrm')}/{a(k)}") for k in ("off", "ext"))
+    if off is None or ext is None:
+        return 0, 0
+    x, w = float(off.get("x", "0")), float(ext.get("cx", "0"))
+    for group in shape.iterancestors(p_("grpSp")):
+        xf = group.find(f"{p_('grpSpPr')}/{a('xfrm')}")
+        if xf is None or xf.find(a("chOff")) is None:
+            continue
+        at, wide, inner, of = (float(xf.find(a(k)).get(n)) for k, n in
+                               (("off", "x"), ("ext", "cx"), ("chOff", "x"), ("chExt", "cx")))
+        k = wide / of if of else 1.0
+        x, w = at + (x - inner) * k, w * k
+    return x, w
+
+
+def _fit(body, src_chars: int, tgt_chars: int) -> bool:
+    """Ask a fixed box to shrink its text when the translation is longer; whether it was asked."""
     if not src_chars or tgt_chars <= src_chars * 1.1:
-        return
+        return False
     scale = max(0.5, (src_chars / tgt_chars) ** 0.5)  # area grows with the square of size
     old = body.find(a("normAutofit"))
     if old is not None:
@@ -285,6 +309,7 @@ def _fit(body, src_chars: int, tgt_chars: int) -> None:
     if scale < 0.9:
         fit.set("lnSpcReduction", "10000" if scale >= 0.75 else "20000")
     place(body, fit, BODYPR_ORDER)
+    return True
 
 
 def _natural(name: str):

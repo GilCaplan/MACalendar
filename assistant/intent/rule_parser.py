@@ -3968,6 +3968,12 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # anaphora ("move it to friday") resolves it. Dropping one turned both
         # into a plain deferral (2026-09-26, caught by their tests).
 
+    day, start = ("new_date", "new_start_time") if action_name == "update_event" else ("date", "start_time")
+    if action_name in ("create_event", "update_event") and not slots.get("recurrence"):
+        from assistant.engine.decompose_validate.resolve import week_on_if_gone
+        if gone := week_on_if_gone(span.text, slots.get(day), slots.get(start), _clock.now()):
+            slots[day] = gone
+
     return slots
 
 

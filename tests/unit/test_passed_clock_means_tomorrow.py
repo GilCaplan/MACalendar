@@ -126,3 +126,28 @@ def test_the_date_floor_segmentation_writes_is_not_a_spoken_day():
     intent = SimpleNamespace(date="2026-09-23", start_time="08:00")
     O._rule_passed_clock_means_tomorrow(_St(), said, intent, now)
     assert intent.date == "2026-09-23"            # a spoken "today" is kept
+
+
+# --- today's own weekday, its hour gone by: a week on ------------------------
+
+@pytest.mark.parametrize("said, day", [
+    ("friday at 3pm", "2027-01-15"), ("friday at 9pm", "2027-01-08"), ("this friday at 3pm", "2027-01-08"),
+    ("today, friday, at 3pm", "2027-01-08"), ("monday at 3pm", "2027-01-11")])
+def test_a_weekday_whose_hour_has_gone_is_next_weeks(fresh_calendar, registry_with_real_actions, monkeypatch, said, day):
+    """"move piano to friday at 3pm", said on a Friday evening, moved it to that afternoon."""
+    from assistant.api.server import create_app
+    from assistant.engine import llm
+    monkeypatch.setattr(llm, "is_reachable", lambda cfg: False)
+    client = create_app().test_client()
+    with freeze_time("2027-01-08 18:30:00"):                                    # a friday
+        client.post("/events", json={"title": "piano lesson", "date": "2027-01-12", "start_time": "10:00", "end_time": "11:00"})
+        for text in (f"move the piano lesson to {said}", f"book the dentist {said}"):
+            client.post("/voice/text", json={"transcript": text, "source": "test"})
+        for title in ("piano", "dentist"):
+            assert [e["date"] for e in fresh_calendar.search_events(title)] == [day], title
+
+
+def test_the_deep_path_reads_it_the_same_way():
+    now, intent = datetime.datetime(2027, 1, 8, 18, 30), SimpleNamespace(date="2027-01-08", start_time="15:00")
+    OR._rule_passed_clock_means_tomorrow(_state(), _item("the dentist", "friday at 3pm"), intent, now)
+    assert intent.date == "2027-01-15"

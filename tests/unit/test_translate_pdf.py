@@ -353,3 +353,19 @@ def test_a_column_goes_on_below_a_break():
     page(pdf)
     got = reader.group_lines([c for c in reader.read_chars(pdfium.PdfDocument(bytes(pdf.output()))[0]) if c])
     assert not [ln for ln in got if ln.box[0] < 100 and ln.box[2] > 220]
+
+
+def test_a_columns_cells_come_out_in_like_sizes():
+    """Each cell was made to fit alone: one at two thirds the size of the one above it."""
+    from types import SimpleNamespace as Fake
+
+    from assistant.features.translate.formats.pdf import PdfDoc
+
+    def cell(x0, size, lines=1):
+        return {"bk": Fake(box=(x0, 0, 90, 10), lines=[0] * lines, style="", size=11.0), "size": size, "want": 11.0}
+    column, other, long = [cell(20, z) for z in (11.0, 8.2, 11.0, 9.5)], cell(300, 11.0), cell(20, 11.0, lines=3)
+    other["bk"].box = (300, 0, 400, 10)
+    PdfDoc._alike([*column, other, long])
+    got = [p["size"] for p in column]
+    assert max(got) <= 1.11 * min(got) and min(got) == 8.2
+    assert other["size"] == long["size"] == 11.0
