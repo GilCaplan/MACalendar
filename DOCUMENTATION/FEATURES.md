@@ -194,8 +194,8 @@ borrowing computer's the same way; Jude's `macalendar` branch reads
 (reserves, games) are `gpu/guard.py`.
 
 **The whole app, not only ollama** (Gil, 2026-12-19: "the gpu in settings
-should apply everywhere"). Speech to text (Whisper), the photo models (faces,
-search, objects) and the translation engine's NMT run on CUDA libraries of their
+should apply everywhere"). Speech to text (Whisper) and the photo models (faces,
+search, objects) run on CUDA libraries of their
 own; each has a row on the page (`placement.APP_JOBS`, `device_for`).
 Automatic keeps one set to the processor there, and one
 set to a card goes to the card the screen is plugged into (when it can run it and

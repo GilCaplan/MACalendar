@@ -17,7 +17,7 @@ from assistant.features.translate.chain import translate_document
 from assistant.features.translate.detect import detect_format
 from assistant.features.translate.formats.docx import W, char_looks
 from assistant.features.translate.languages import identify
-from assistant.features.translate.translators import Cached, Hybrid, Identity, Pseudo, parse_numbered
+from assistant.features.translate.translators import Cached, Identity, Pseudo
 
 NS = f'xmlns:w="{W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 
@@ -116,12 +116,6 @@ def test_checks_name_the_problem():
     assert checks.problems("1,000 people", "1000 אנשים", "he") == []
 
 
-def test_numbered_lines_survive_hebrew_quotes():
-    reply = '1\tד"ר כהן, יו"ר הוועד\n2. שורה שנייה\n'
-    assert parse_numbered(reply, 3) == ['ד"ר כהן, יו"ר הוועד', "שורה שנייה", ""]
-    assert parse_numbered("רק תשובה", 1) == ["רק תשובה"]
-
-
 # ------------------------------------------------------------------ docx
 
 def test_docx_segments_carry_spans_and_atoms():
@@ -212,21 +206,6 @@ def test_cache_makes_a_rerun_free_and_identical(tmp_path):
     n = len(calls)
     second = translate_document(doc, t, src="en", tgt="he").data
     assert len(calls) == n and first == second
-
-
-def test_hybrid_sends_marked_segments_to_the_marked_engine():
-    seen = {"plain": [], "marked": []}
-
-    class Rec(Identity):
-        def __init__(self, k):
-            self.k, self.name = k, k
-
-        def translate(self, batch, src, tgt, notes=None):
-            seen[self.k] += batch
-            return list(batch)
-
-    Hybrid(Rec("plain"), Rec("marked")).translate(["a b", "a <1>b</1>", "c <x1/>"], "en", "he")
-    assert seen == {"plain": ["a b"], "marked": ["a <1>b</1>", "c <x1/>"]}
 
 
 def test_text_file_keeps_lines_and_blank_lines():

@@ -473,15 +473,8 @@ def render_page(pdf_path: pathlib.Path, page: int, width: int = 900) -> tuple[by
 # ---------------------------------------------------------------- running
 
 def make_translator(cfg, cache_path):
-    from assistant.features.translate.translators import NMT, Cached, Hybrid, Ollama
-    tc = cfg.translate
-    llm = Ollama(tc.model, url=cfg.ollama.base_url)
-    engine = llm
-    if tc.nmt_dir:
-        from assistant.gpu import placement
-        device, index, _why = placement.device_for("app:nmt", tc.nmt_device, tc.nmt_gpu)
-        engine = Hybrid(NMT(tc.nmt_dir, device=device, device_index=index), llm)
-    return Cached(engine, cache_path)
+    from assistant.features.translate.translators import Cached, Ollama
+    return Cached(Ollama(cfg.translate.model, url=cfg.ollama.base_url), cache_path)
 
 
 def picture_sent(store: JobStore, jid: str) -> bytes | None:
