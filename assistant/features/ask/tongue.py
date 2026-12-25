@@ -71,7 +71,9 @@ def is_english(text: str) -> bool:
     words = re.findall(r"[a-z']+", text.lower())
     other = sum(w in _OTHER_WORDS and w not in _ENGLISH_WORDS for w in words)
     english = sum(w in _ENGLISH_WORDS for w in words)
-    return not (other and other > english)
+    # two of its everyday words at least as many as the English ones: "Was habe ich am Dienstag?"
+    # has "was" and "am", English words too, and was answered as English (2026-12-22)
+    return not (other and (other > english or (other >= 2 and other >= english)))
 
 
 def ask_into(language: str) -> str:
@@ -140,11 +142,51 @@ def lock(text: str, names, days: bool = True) -> tuple[str, list[str]]:
     return every.sub(one, text), kept
 
 
+def _kind(kept: str) -> str:
+    """What a mark stands for, from what it holds: a day (written in Hebrew, no
+    isolates), a time, a number, or a name."""
+    if not kept.startswith("\u2068"):
+        return "day"
+    inner = kept.strip("\u2068\u2069")
+    if re.fullmatch(r"\d{1,2}:\d\d(?:\u2013\d{1,2}:\d\d)?", inner):
+        return "time"
+    return "num" if re.fullmatch(r"\d+(?:[.,]\d+)?", inner) else "name"
+
+
+#: the languages a question in Latin letters is told apart by, each by its everyday words
+_LATIN = {"German": "ich habe hab ist und wann wie wo mein meine meinen der die das den dem ein eine morgen heute gestern nicht noch bin hast termin woche",
+          "French": "je j'ai qu'est qu est ce que quoi quand quel quelle le la les mon ma mes demain aujourd'hui hier semaine rien suis",
+          "Spanish": "tengo tienes hoy ayer cuando cual donde mi mis el los las semana nada esta estoy qué",
+          "Italian": "cosa che ho hai domani oggi ieri settimana sono mio mia",
+          "Portuguese": "tenho hoje ontem meu minha amanhã",
+          "Dutch": "wat heb heeft vandaag gisteren mijn ik morgen"}
+
+
+def language_of(text: str) -> str:
+    """The language a question is in, by name ("German"), or "" when it cannot
+    be told. Named, because given the question itself to say which language,
+    the translator translated the QUESTION in place of the answer: "What do I
+    have on Tuesday?" came back for a whole answer (T27 bench, 2026-12-22)."""
+    script = script_of(text)
+    if script != "latin":
+        return {"hebrew": "Hebrew", "arabic": "Arabic", "cyrillic": "Russian"}.get(script, "")
+    words = re.findall(r"[a-zà-ÿ']+", text.lower())
+    score = {lang: sum(w in set(said.split()) for w in words) for lang, said in _LATIN.items()}
+    best = max(score, key=score.get)
+    return best if score[best] else ""
+
+
 def unlock(said: str, marked: str, kept: list[str], script: str = "hebrew") -> tuple[str, str]:
     """(the translated answer, "") or ("", what is wrong with it). `script` is
     the alphabet it must be written in."""
     said = said.strip()
-    if _MARK.findall(said) != _MARK.findall(marked):
+    got, want = _MARK.findall(said), _MARK.findall(marked)
+    # each once, and names in their order, times in theirs: "move [A] to [B]" swapped is another
+    # meaning. Of different kinds they may change places, as the language's order puts them:
+    # "a [2]-hour [Yoga] event" is "an event [Yoga] of [2] hours" in Hebrew, and requiring the
+    # English order threw away right translations (T27 bench, 2026-12-22)
+    if sorted(got) != sorted(want) or any([m for m in got if _kind(kept[int(m) - 1]) == k] !=
+                                          [m for m in want if _kind(kept[int(m) - 1]) == k] for k in ("name", "time", "num", "day")):
         return "", "a name, day or time was not in its place"
     bare = _MARK.sub(" ", said)
     if sorted(re.findall(r"\d+", bare)) != sorted(re.findall(r"\d+", _MARK.sub(" ", marked))):

@@ -43,6 +43,8 @@ import shlex
 import subprocess
 import sys
 
+from assistant.host import backup
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SERVICES = ("macalendar-brain", "jude")        # user services that run this checkout
 RUNNER = "com.macalendar.devrun"
@@ -89,24 +91,39 @@ def find_uv() -> str | None:
     return str(local) if local.is_file() else None
 
 
-def update_pc(r: Run, target: str = "") -> None:
+def branch_of(cfg=None) -> str:
+    """The branch every device runs: config.yaml's `update.branch`, main unless set."""
+    if cfg is None:
+        from assistant.config import load_config
+        cfg = load_config().update
+    return str(getattr(cfg, "branch", "") or "main")
+
+
+def update_pc(r: Run, target: str = "", branch: str = "main") -> None:
     say("This computer (the hub)")
     git = ["git", "-C", str(REPO)]
-    branch = r.sh(git + ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip() or "main"
-    if branch != "main" and not r.dry:
-        return r.done("PC", NEEDS_YOU, f"this checkout is on '{branch}', not main. "
-                      "Switch it back to main, then run Update again.")
-    r.sh(git + ["fetch", "-q", "origin"])
+    on = r.sh(git + ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip() or branch
+    if on != branch and not r.dry:
+        return r.done("PC", NEEDS_YOU, f"this checkout is on '{on}', not {branch}. "
+                      f"Switch it to {branch}, then run Update again.")
+    # The branch by name into its remote ref: a clone made single-branch
+    # (main) never fetches dev with a bare `fetch origin`.
+    r.sh(git + ["fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"])
     before = r.sh(git + ["rev-parse", "HEAD"]).stdout.strip()
     # `target`: the exact commit whose checks were read (auto_update), not
     # whatever main became in between.
-    pulled = r.sh(git + ["merge", "--ff-only", "-q", target or "origin/main"])
+    try:
+        if not r.dry:
+            backup.make(f"before-{before[:8]}")         # the code can be put back; its changes to the data could not
+    except Exception as e:  # noqa: BLE001 - said, and no update without it
+        return r.done("PC", FAILED, f"no update: the copy of your data could not be made ({e})")
+    pulled = r.sh(git + ["merge", "--ff-only", "-q", target or f"origin/{branch}"])
     if pulled.returncode != 0:
-        return r.done("PC", NEEDS_YOU, "main could not fast-forward (local commits?). "
+        return r.done("PC", NEEDS_YOU, f"{branch} could not fast-forward (local commits?). "
                       "Nothing was changed; tell Claude.")
     after = r.sh(git + ["rev-parse", "HEAD"]).stdout.strip()
     if before == after and not r.dry:
-        print("   Already the newest main.")
+        print(f"   Already the newest {branch}.")
     else:
         changed = r.sh(git + ["diff", "--name-only", before, after]).stdout.split()
         if "pyproject.toml" in changed or "uv.lock" in changed:
@@ -126,7 +143,7 @@ def update_pc(r: Run, target: str = "") -> None:
     if check.returncode != 0 and not r.dry:
         return r.done("PC", FAILED, "the installer's check found a problem:\n"
                       + (check.stdout or check.stderr)[-1200:])
-    r.done("PC", OK, f"on main {after[:8] or 'newest'}; services restarted; check passed")
+    r.done("PC", OK, f"on {branch} {after[:8] or 'newest'}; services restarted; check passed")
 
 
 # -- the Mac -------------------------------------------------------------------
@@ -234,7 +251,7 @@ def update_mac(cfg, r: Run) -> None:
     root = cfg.mac_checkout.rstrip("/").rsplit("/", 1)[0]
     job = (f"cd {sh_path(cfg.mac_checkout)} || exit 3\n"
            f"{sh_path(cfg.mac_python)} install/install.py --root {sh_path(root)} "
-           "--existing update --yes --no-model\n")
+           f"--existing update --yes --no-model --branch {shlex.quote(branch_of(cfg))}\n")
     got = _runner_job(cfg, r, job)
     tail = (got.stdout or "")[-1500:]
     if "NO_RUNNER" in tail:
@@ -259,7 +276,7 @@ BUILD_IDLE_LIMIT = 300
 
 
 def iphone_job(checkout: str, build_id: str, device_id: str,
-               idle_limit: int = BUILD_IDLE_LIMIT, tick: int = 10) -> str:
+               idle_limit: int = BUILD_IDLE_LIMIT, tick: int = 10, branch: str = "main") -> str:
     """Build the phone app clean from `checkout` and install it: run on a Mac.
 
     A phone the Mac cannot see (locked and asleep, away from its Wi-Fi) is
@@ -272,8 +289,11 @@ def iphone_job(checkout: str, build_id: str, device_id: str,
     # Build what main is NOW, not whatever the checkout last held: --only iphone
     # skipped the Mac's own update and installed a build from before a fix
     # (2026-12-03: a launch crash that was already fixed on main, installed again).
+    b = shlex.quote(branch)
     return (f"cd {checkout} || exit 3\n"
-            "git fetch -q origin main && git merge --ff-only -q origin/main "
+            f"git fetch -q origin +refs/heads/{b}:refs/remotes/origin/{b} "
+            f"&& {{ git checkout -q {b} 2>/dev/null || git checkout -q -b {b} origin/{b}; }} "
+            f"&& git merge --ff-only -q origin/{b} "
             "|| { echo CODE_BEHIND; exit 7; }\n"
             "echo BUILDING_AT $(git rev-parse --short HEAD)\n"
             f"cd {checkout}/MACalendar-iOS || exit 3\n"
@@ -315,14 +335,14 @@ def update_iphone(cfg, r: Run, *, local: bool = False) -> None:
         return r.done("iPhone", SKIPPED, "no iPhone set in config.yaml (update.iphone_*)")
     if local:
         got = r.sh(["bash", "-c", iphone_job(str(REPO), cfg.iphone_build_id,
-                                            cfg.iphone_device_id)], timeout=2400)
+                                            cfg.iphone_device_id, branch=branch_of(cfg))], timeout=2400)
     else:
         got = _runner_job(cfg, r, iphone_job(cfg.mac_checkout, cfg.iphone_build_id,
-                                             cfg.iphone_device_id))
+                                             cfg.iphone_device_id, branch=branch_of(cfg)))
     out = got.stdout or ""
     at = next((ln.split()[-1] for ln in out.splitlines() if ln.startswith("BUILDING_AT ")), "")
     if "INSTALL_OK" in out or r.dry:
-        return r.done("iPhone", OK, "built and installed" + (f" (main {at})" if at else ""))
+        return r.done("iPhone", OK, "built and installed" + (f" ({branch_of(cfg)} {at})" if at else ""))
     lines = set(out.splitlines())
     if "CODE_BEHIND" in lines:
         return r.done("iPhone", NEEDS_YOU, "the Mac's copy of the code could not be brought up "
@@ -353,7 +373,7 @@ def update_this_mac(r: Run) -> None:
     """On the Mac itself: the installer's own update, right here."""
     say("This Mac")
     got = r.sh([sys.executable, REPO / "install/install.py", "--root", REPO.parent,
-                "--existing", "update", "--yes", "--no-model"], cwd=REPO, timeout=2400)
+                "--existing", "update", "--yes", "--no-model", "--branch", branch_of()], cwd=REPO, timeout=2400)
     if got.returncode != 0 and not r.dry:
         return r.done("Mac", FAILED, "the update stopped:\n" + (got.stdout or got.stderr)[-1500:])
     note = apps_note(got.stdout or "")
@@ -526,22 +546,22 @@ def install_shortcut() -> pathlib.Path:
     return path
 
 
-def ci_allows(r: Run, key: str, label: str, gate=None) -> bool:
-    """Is main green for this device? Red or running: the device is SKIPPED
+def ci_allows(r: Run, key: str, label: str, gate=None, branch: str = "main") -> bool:
+    """Is the branch green for this device? Red or running: the device is SKIPPED
     with the reason. A dry run does not ask (it reaches GitHub)."""
     if r.dry:
-        print(f"   (would check main's CI for {label})", flush=True)
+        print(f"   (would check {branch}'s CI for {label})", flush=True)
         return True
     from assistant.host import ci_gate
-    state, lines = (gate or ci_gate.gate)(key)
+    state, lines = (gate or ci_gate.gate)(key, branch)
     if state == ci_gate.GREEN:
         return True
     why = "; ".join(lines[:3])
     if state == ci_gate.UNKNOWN:
-        print(f"   ! main's CI unknown for {label} ({why}) — installing anyway", flush=True)
+        print(f"   ! {branch}'s CI unknown for {label} ({why}) — installing anyway", flush=True)
         return True
     word = "red" if state == ci_gate.RED else "still running"
-    r.done(label, SKIPPED, f"main's checks for the {label} are {word}: {why} "
+    r.done(label, SKIPPED, f"{branch}'s checks for the {label} are {word}: {why} "
                            "(wait for them, or --skip-ci)")
     return False
 
@@ -579,7 +599,7 @@ def _run(p, a) -> tuple[Run, int]:
     skip_ci = getattr(a, "skip_ci", False)
 
     def ok_to_install(key: str, label: str) -> bool:
-        return skip_ci or ci_allows(r, key, label)
+        return skip_ci or ci_allows(r, key, label, branch=branch_of(cfg))
 
     if on_mac:
         # The Mac updates itself and the phone it builds; the hub updates itself.
@@ -594,7 +614,7 @@ def _run(p, a) -> tuple[Run, int]:
                 update_iphone(cfg, r, local=True)
         return r, summary(r)
     if "pc" in want and ok_to_install("pc", "PC"):
-        update_pc(r)
+        update_pc(r, branch=branch_of(cfg))
     if "mac" in want and ok_to_install("mac", "Mac"):
         update_mac(cfg, r)
     if "iphone" in want:

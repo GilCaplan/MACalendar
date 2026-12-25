@@ -215,7 +215,7 @@ class Installer:
         # that is already shallow is fetched at depth 1 — that turned the
         # Mac's full working copy shallow, and the phone build after it could
         # no longer fast-forward to main.
-        branch = self.default_branch()
+        branch = self.a.branch or self.default_branch()
         shallow = self.a.dry_run or subprocess.run(
             ["git", "-C", str(self.repo), "rev-parse", "--is-shallow-repository"],
             capture_output=True, text=True).stdout.strip() != "false"
@@ -963,6 +963,7 @@ def parse(argv=None):
     p.add_argument("--no-launch", action="store_true")
     p.add_argument("--verify", action="store_true",
                    help="only check that an existing install works (exit 1 if not)")
+    p.add_argument("--branch", help="update to this branch (default: the repository's own, main)")
     p.add_argument("--existing", choices=("update", "reinstall", "keep"),
                    help="when MACalendar is already installed: update it (default), delete "
                         "and reinstall it, or leave it as it is")

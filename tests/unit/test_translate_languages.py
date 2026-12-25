@@ -169,11 +169,11 @@ def test_an_answer_left_in_the_source_is_caught_even_in_one_alphabet():
 
 def test_what_is_offered_follows_the_settings():
     two = languages.options(settings("en", "he", fonts={"he": "frank"}))
-    assert [d["label"] for d in two["directions"]] == ["Auto", "English → Hebrew", "Hebrew → English"]
+    assert [d["label"] for d in two["directions"]] == ["English \u21c4 Hebrew, either way", "English → Hebrew", "Hebrew → English"]
     assert two["defaults"]["fonts"] == {"en": "times", "he": "frank"}
     more = languages.options(settings("he", "en", "ru"))
     assert [(d["label"], d["tgt"]) for d in more["directions"]] == [
-        ("To Hebrew", "he"), ("To English", "en"), ("To Russian", "ru")]
+        ("Into Hebrew", "he"), ("Into English", "en"), ("Into Russian", "ru")]
     with pytest.raises(ValueError, match="Unknown language"):
         languages.active(settings("en", "xx"))
 
@@ -190,3 +190,94 @@ def test_a_language_is_added_by_its_definition_alone(monkeypatch):
     res = translate_document(text.encode(), Pseudo(), tgt="he", among=("en", "he", "es"))
     assert (res.src, res.tgt) == ("es", "he") and re.search("[א-ת]", res.data.decode())
     assert languages.options(settings("en", "es"))["directions"][1]["label"] == "English → Spanish"
+
+
+def test_a_scan_is_read_with_the_languages_whose_file_is_here(tmp_path, monkeypatch):
+    """French ticked and its reading file never installed, a Hebrew scan was
+    refused whole: "the reading file for fra is not installed" (Gil's phone,
+    2026-12-22). It reads with what is here; with nothing here it still says
+    which file is missing. And every offered language has a pinned file."""
+    from assistant.features.translate import languages, ocr
+    from assistant.features.translate.formats import scan
+    monkeypatch.setenv("MACALENDAR_OCR_DATA", str(tmp_path))
+    assert scan.codes(("he", "en", "fr")) == ("heb", "eng", "fra")             # none here: all, to be named
+    for c in ("heb", "eng"):
+        (tmp_path / f"{c}.traineddata").write_bytes(b"x")
+    assert scan.codes(("he", "en", "fr")) == ("heb", "eng")
+    assert {languages.get(c).ocr for c in languages.OFFERED} <= set(ocr.FILES)
+
+
+def test_a_picture_keeps_its_own_look_not_the_usual_document_fonts():
+    """A phone's screenshot came back in David and Times, the usual fonts for
+    documents (Gil, 2026-12-22): a picture is drawn in its own plain face."""
+    from assistant.features.translate import jobs
+    from assistant.features.translate.style import ORIGINAL_FONT, Style
+    usual = Style.chosen({"he": "david", "en": "times"})
+    pic = jobs._as_pictured(usual, {"fmt": "png", "name": "shot.png"})
+    assert pic.font("he") == pic.font("en") == pic.font("fr") == ORIGINAL_FONT
+    doc = jobs._as_pictured(usual, {"fmt": "pdf", "name": "a.pdf"})
+    assert doc.font("he") == "david"
+
+
+def test_a_screenshots_icons_are_not_read_as_words_and_a_list_number_is():
+    """A phone's screenshot (Gil, 2026-12-22): its back arrow read as "4", a ring
+    as "O", a logo as "2." and "₪", a chevron as "A"; they were translated and
+    made lines read as bold. Measured from that picture: an icon stands more
+    than a line's height away and is not letter-sized, or is no letter at all."""
+    from assistant.features.translate.formats import scan
+    from assistant.features.translate.ocr import Word
+
+    def w(text, x0, x1, y0=100, y1=140, letters=()):
+        return Word(text, (x0, y0, x1, y1), 95, 0, y1, list(letters))
+
+    def texts(ws):
+        return [x.text for x in scan._without_icons(ws)]
+    # the back arrow (tall, far), a ring before "Checks", a chevron after "failed" (short, far)
+    assert texts([w("4", 90, 120, 85, 152), w("A", 220, 245), w("quiet", 262, 340)]) == ["A", "quiet"]
+    assert texts([w("O", 100, 150, 92, 148), w("Checks", 210, 330), w("failed", 350, 440),
+                  w("Vv", 1060, 1100, 120, 140)]) == ["Checks", "failed"]
+    # a logo read as "2." (three times the letters' height), and as a sign
+    assert texts([w("2.", 140, 180, 60, 170), w("Successful", 247, 420)]) == ["Successful"]
+    assert texts([w("\u20aa", 170, 200, 95, 146), w("Tests", 245, 330)]) == ["Tests"]
+    # a list's number stands close and as tall as its text; a lone word stays
+    assert texts([w("2.", 100, 125), w("Introduction", 140, 330)]) == ["2.", "Introduction"]
+    assert texts([w("Status", 50, 200)]) == ["Status"]
+    # the last letter of "Tests" reached across "/ phone": cut to its fellows' width
+    word = w("Tests", 362, 716, letters=[(c, (a, 100, b, 140)) for c, a, b in
+                                         (("T", 362, 394), ("e", 393, 420), ("s", 426, 450), ("t", 454, 471), ("s", 475, 716))])
+    scan._narrow(word)
+    assert word.box[2] < 520 and word.letters[-1][1][2] < 520
+
+
+def test_the_scan_bench_draws_its_pages_with_their_truth():
+    """The icon rule is measured on many drawn pages, not one screenshot; the
+    bench must still draw each kind with every word and icon it put there."""
+    from assistant.features.translate.experiments import scan_bench
+    kinds = set()
+    for seed in range(5):
+        page, im = scan_bench.make(seed)
+        kinds.add(page.kind)
+        assert page.words and im.width > 1000
+        assert all(b[2] > b[0] and b[3] > b[1] for _, b in page.words)
+    assert kinds == {"phone", "tabs", "document"}
+
+
+def test_a_price_keeps_its_sign_and_a_page_its_number():
+    """Scan bench (600 drawn pages): documents kept 77% of their numbers and
+    money signs. A "₪" or "€" has no letter, so it was cut off a line's end as a
+    speck; a page number alone on its line, read at 83, went with the specks."""
+    from assistant.features.translate.formats import scan
+    from assistant.features.translate.ocr import Word
+
+    def w(text, x0, x1, y0=100, y1=140, sure=95, line=0):
+        return Word(text, (x0, y0, x1, y1), sure, line, y1, [])
+
+    body = [w("Transfer", 100, 300, line=1), w("today", 320, 420, line=1),
+            w("Balance", 100, 280, 200, 240, line=2), w("212", 300, 370, 200, 240, line=2), w("$", 380, 400, 200, 240, line=2)]
+    kept = [x.text for x in scan._believed(body + [w("€", 900, 925, 100, 140, sure=93, line=1)], 1.0)[0]]
+    assert "€" in kept and "$" in kept
+    # the page's number at its foot stays; a tick read as "9." between two lines does not
+    foot = w("-26-", 500, 540, 900, 915, sure=83, line=9)           # small type, as page numbers are
+    assert "-26-" in [x.text for x in scan._believed(body + [foot], 1.0)[0]]
+    tick = w("9.", 40, 70, 160, 190, sure=83, line=5)
+    assert "9." not in [x.text for x in scan._believed(body + [tick], 1.0)[0]]

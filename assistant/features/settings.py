@@ -26,6 +26,7 @@ it into `features:` and the old key is ignored from then on.
 
 from __future__ import annotations
 
+import copy
 import os
 import threading
 
@@ -57,10 +58,22 @@ def config_path() -> str:
     return os.path.normpath(os.path.join(here, "..", "..", "config.yaml"))
 
 
+#: (path, mtime, size) -> what it held. Every tab asks on its own, eight times
+#: as Settings opens; parsing config.yaml each time was most of building it.
+_cache: dict[tuple, dict] = {}
+
+
 def _read() -> dict:
+    path = config_path()
     try:
-        with open(config_path()) as f:
-            return yaml.safe_load(f) or {}
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+        if key not in _cache:
+            with open(path) as f:
+                data = yaml.safe_load(f) or {}
+            _cache.clear()
+            _cache[key] = data
+        return copy.deepcopy(_cache[key])
     except (OSError, yaml.YAMLError):
         # A missing or unreadable config must not blank the tab bar: every
         # feature falls back to its own default, which is "visible" for all

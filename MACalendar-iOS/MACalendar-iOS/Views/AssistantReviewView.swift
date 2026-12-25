@@ -123,14 +123,6 @@ private struct ReviewRow: View {
     /// the command asked for.
     private var lines: [String] { FixObject.build(from: example).map(\.summary) }
 
-    /// "2026-08-27" → "Thu 27 Aug"
-    static func prettyDate(_ iso: String) -> String {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
-        guard let d = f.date(from: iso) else { return iso }
-        let o = DateFormatter(); o.dateFormat = "EEE d MMM"
-        return o.string(from: d)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {

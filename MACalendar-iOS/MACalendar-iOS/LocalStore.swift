@@ -326,7 +326,7 @@ class LocalStore: ObservableObject {
         holidays = (try? d.decode([Holiday].self,       from: Data(contentsOf: url("mc_holidays.json")))) ?? []
         holy     = (try? d.decode(HolyWindowsCache.self, from: Data(contentsOf: url("mc_holy_windows.json")))) ?? HolyWindowsCache()
         digests  = (try? d.decode([DayDigest].self,     from: Data(contentsOf: url("mc_digests.json"))))  ?? []
-        pending  = (try? d.decode([PendingChange].self, from: Data(contentsOf: url("mc_pending.json"))))  ?? []
+        pending  = Self.kept(url("mc_pending.json"), unread: &unreadable)
         pendingCount = pending.count
         // Prevent temp-ID collisions after a restart: start below the lowest existing negative ID.
         let negIDs = (events.map { $0.id } + todos.map { $0.id }).filter { $0 < 0 }
@@ -336,6 +336,28 @@ class LocalStore: ObservableObject {
         #if DEBUG
         seedVoiceForUITest()
         #endif
+    }
+
+    /// How many waiting files this start could not read in full; the app says so once.
+    @Published var unreadable = 0
+
+    /// One row of a list, or nil where it cannot be read, so it costs only itself.
+    private struct Row<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) { value = try? T(from: decoder) }
+    }
+
+    /// A list of things not yet sent. These are the only copy, and the next save writes over the
+    /// file, so one that does not read in full is first copied aside, whole (data review #11).
+    static func kept<T: Decodable>(_ file: URL, unread: inout Int) -> [T] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        let rows = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Row<T>].self, from: $0) }
+        let good = rows?.compactMap(\.value) ?? []
+        if rows == nil || good.count < rows!.count {
+            try? FileManager.default.copyItem(at: file, to: file.appendingPathExtension("unread-\(Int(Date().timeIntervalSince1970))"))
+            unread += 1
+        }
+        return good
     }
 
     private var cacheFlush: Task<Void, Never>?
@@ -556,6 +578,9 @@ class LocalStore: ObservableObject {
         let mine = Dictionary(events.filter { $0.id > 0 && hasQueuedWrite("/events", $0.id) }.map { ($0.id, $0) },
                               uniquingKeysWith: { a, _ in a })
         let incoming = fresh.map { mine[$0.id] ?? $0 }
+        for e in events where e.id < 0 && !local.contains(where: { $0.id == e.id }) {
+            became[e.id] = fresh.first { $0.title == e.title && $0.date == e.date && $0.startTime == e.startTime }?.id
+        }
         events = local + outside + incoming
         persist()
         // Fresh payloads carry fresh notify_at verdicts — re-mirror them into
@@ -721,7 +746,8 @@ class LocalStore: ObservableObject {
     /// The row an id stands for: itself, or — for an occurrence drawn from a
     /// series made on this phone — the series row (`id * stride - n`).
     func canonicalID(_ id: Int) -> Int {
-        id <= -Self.occurrenceStride ? -((-id) / Self.occurrenceStride) : id
+        let row = id <= -Self.occurrenceStride ? -((-id) / Self.occurrenceStride) : id
+        return became[row] ?? row
     }
     func todo(_ id: Int) -> Todo? { todos.first { $0.id == id } }
 
@@ -738,6 +764,7 @@ class LocalStore: ObservableObject {
         if fields.keys.contains("reminder_minutes") {
             events[i].reminderMinutes = fields["reminder_minutes"] as? Int
         }
+        if let v = fields["on_hours"] as? Int { events[i].onHours = v }
         persist()
         ReminderScheduler.shared.reconcile()
     }
@@ -943,22 +970,6 @@ class LocalStore: ObservableObject {
         return tags
     }
 
-    func insertTag(_ tag: TodoTag) {
-        var current = allTags()
-        guard !current.contains(where: { $0.name.caseInsensitiveCompare(tag.name) == .orderedSame }) else { return }
-        current.append(tag)
-        tags = current
-        persist()
-    }
-
-    func removeTag(_ name: String) {
-        tags = allTags().filter { $0.name.caseInsensitiveCompare(name) != .orderedSame }
-        for i in todos.indices {
-            todos[i].tags.removeAll { $0.caseInsensitiveCompare(name) == .orderedSame }
-        }
-        persist()
-    }
-
     // MARK: - Pending queue
 
     func enqueue(method: String, path: String, body: [String: Any]? = nil) {
@@ -1007,10 +1018,7 @@ class LocalStore: ObservableObject {
     private var voiceURL: URL { url("mc_pending_voice.json") }
 
     private func loadVoice() {
-        guard let data = try? Data(contentsOf: voiceURL),
-              let rows = try? JSONDecoder().decode([PendingVoiceCommand].self, from: data)
-        else { return }
-        pendingVoice = rows
+        pendingVoice = Self.kept(voiceURL, unread: &unreadable)
         reclaimStaleRunning()
     }
 
@@ -1040,7 +1048,7 @@ class LocalStore: ObservableObject {
 
     private func persistVoice() {
         if let data = try? JSONEncoder().encode(pendingVoice) {
-            try? data.write(to: voiceURL)
+            try? data.write(to: voiceURL, options: .atomic)
         }
     }
 
@@ -1217,9 +1225,25 @@ class LocalStore: ObservableObject {
         live[key] = LiveBooking(events: evs, todos: tds, keepUntil: Date().addingTimeInterval(600))
     }
 
-    /// The Mac has answered for `key`: remove its placeholders.
-    func dropLive(_ key: String) {
+    /// The hub's row for each placeholder it replaced. A page opened on the placeholder
+    /// saved to event -1, which no hub has (Gil, 2026-12-24). Not kept past a launch: no
+    /// page is open then, and the numbers start again.
+    private(set) var became: [Int: Int] = [:]
+
+    /// The hub has not answered yet for the command that made this row.
+    func isLive(_ id: Int) -> Bool {
+        live.values.contains { $0.events.contains(id) || $0.todos.contains(id) }
+    }
+
+    /// The Mac has answered for `key`: remove its placeholders. `made`: the rows it
+    /// created, which are the same things under the hub's numbers.
+    func dropLive(_ key: String, made: [VoiceResponse.CommittedRow] = []) {
         guard let b = live[key] else { return }
+        for (kind, mine) in [("event", b.events), ("todo", b.todos)] {
+            let theirs = made.filter { $0.kind == kind && ($0.action ?? "").hasPrefix("create") }.map(\.id)
+            guard mine.count == 1 || mine.count == theirs.count else { continue }     // which is which is not known
+            for (old, new) in zip(mine, theirs) { became[old] = new }
+        }
         for e in b.events { removeEvent(e) }
         for t in b.todos { removeTodo(t) }
         live[key] = nil

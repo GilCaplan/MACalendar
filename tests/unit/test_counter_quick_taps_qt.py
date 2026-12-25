@@ -84,6 +84,31 @@ def test_the_phone_reads_the_tab_once_the_taps_stop():
     store = ios_source("PlaygroundStore.swift")
     read = store[store.index("func refreshView("):store.index("private func rest(")]
     assert "asked == taps[name, default: 0], unanswered[name, default: 0] == 0" in read
-    act = store[store.index("func act("):store.index("private func settleCounter")]
-    assert "await rest(tab, after:" in act
-    assert 'answer["count"].number == card["count"].number' in ios_source("PlaygroundModels.swift")
+    send = store[store.index("private func send(tab:"):store.index("private func settleCounter")]
+    assert "await rest(tab, after:" in send
+    # one press at a time, so an answer is never behind the card: no guessing which is old
+    assert "while !l.unsent.isEmpty" in send
+
+
+def test_minus_with_nothing_today_says_so_and_does_not_move(card):  # noqa: F811
+    """Today never goes below zero; the card is not moved first and put back."""
+    p, cid = card
+    minus = p.findChild(QPushButton, "pg_card_counter.subtract")
+    click(minus)
+    assert _shown(p)[0] == "0" and not p._waiting
+    assert p._note.isVisible() and "Every press" in p._note.text()
+    click(p.findChild(QPushButton, "pg_card_counter.add"))
+    click(minus)
+    assert _shown(p)[0] == "0"
+    _until(lambda: not p._waiting)
+    assert _shown(p)[0] == "0"
+
+
+def test_the_phone_does_not_rebuild_a_counter_each_second_and_feels_each_tap():
+    blocks = ios_source("PlaygroundBlocks.swift")
+    assert 'TimelineView(.periodic(from: .now, by: item["running"].bool ? 1 : 3600))' in blocks
+    assert "UIImpactFeedbackGenerator(style: .light).impactOccurred(); b.run()" in blocks
+    assert 'a == "counter.subtract", (item["today_count"].number ?? 0) <= 0' in blocks
+    assert panel_mod.NOTHING_TO_TAKE_OFF in blocks          # the same words on both apps, the hub's own
+    from assistant.features.timer import routes
+    assert routes.NOTHING_TO_TAKE_OFF == panel_mod.NOTHING_TO_TAKE_OFF

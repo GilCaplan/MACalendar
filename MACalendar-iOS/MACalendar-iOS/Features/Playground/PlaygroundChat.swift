@@ -239,7 +239,9 @@ struct PlayChat: View {
                 ToolbarItem(placement: .principal) { more }
                 // the settings in sight, not only in the title's menu: "I don't see
                 // chat settings like tone or persona" (Gil, 2026-12-22)
-                ToolbarItem(placement: .navigationBarTrailing) { HStack(spacing: 14) { settingsButton; new } }
+                // a group, so the system spaces them as it spaces any two buttons (Gil: "spacing on
+                // top bar in chat tab is awkward", one HStack in one item, 2026-12-22)
+                ToolbarItemGroup(placement: .navigationBarTrailing) { settingsButton; new }
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -325,7 +327,7 @@ struct PlayChat: View {
                 Label("Shorten for the model" + (full > 0 ? " (\(full)% full)" : ""), systemImage: "arrow.down.right.and.arrow.up.left")
             }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-compact")
-            Button { send("/clear") } label: { Label("Make the model forget it", systemImage: "eraser") }.disabled(!some)
+            Button { send("/clear") } label: { Label("Clear: start a new chat", systemImage: "eraser") }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-clear")
             Button(role: .destructive) { deleting = true } label: { Label("Delete", systemImage: "trash") }.disabled(!some)
                 .accessibilityIdentifier("pg-chat-delete")
@@ -693,7 +695,9 @@ struct PlayChat: View {
     @ViewBuilder private func under(_ t: PlayValue, _ id: Int, _ last: Bool) -> some View {
         let secs = Int(t["secs"].number ?? 0), open = openHow.contains(id)
         FlowLayout(spacing: 10) {
-            ForEach([t["cards"]["count"].string, t["cards"]["span"].string].filter { !$0.isEmpty }, id: \.self) { words in
+            // one button, "2 free times · Wed 23 Dec": two that opened the same list read as two things
+            let listed = [t["cards"]["count"].string, t["cards"]["span"].string].filter { !$0.isEmpty }.joined(separator: " · ")
+            ForEach(listed.isEmpty ? [] : [listed], id: \.self) { words in
                 Button { withAnimation { flip(&openDays, id) } } label: {
                     HStack(spacing: 2) {
                         Text(verbatim: words)
@@ -736,8 +740,9 @@ struct PlayChat: View {
                 .accessibilityIdentifier("pg-chat-lookup-count")
             }
             Menu { answerActions(t, id, last) } label: {
-                Image(systemName: "ellipsis").font(.footnote).foregroundColor(.secondary)
-                    .frame(width: 32, height: 24).contentShape(Rectangle())
+                // the size and colour of the words beside it, on their line ("look out of place", 2026-12-22)
+                Image(systemName: "ellipsis").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+                    .padding(.vertical, 4).padding(.horizontal, 6).contentShape(Rectangle())
             }
             .accessibilityLabel("This answer: copy, again, branch")
             .accessibilityIdentifier("pg-chat-answer-more")
@@ -766,6 +771,18 @@ struct PlayChat: View {
             Button { withAnimation { flip(&openHow, id) } } label: {
                 Label(openHow.contains(id) ? "Hide how it answered" : "How it answered", systemImage: "list.bullet.indent")
             }
+        }
+        if t["status"].string == "done" {
+            // kept with its question for the weekly review, so the next fix is aimed at real misses
+            let on = !t["flagged"].bool
+            Button {
+                run(["do": "flag", "id": id, "on": on])
+                note = on ? "Marked wrong: it goes into the weekly review." : "No longer marked wrong."
+            } label: {
+                Label(on ? "This answer is wrong" : "Not wrong after all",
+                      systemImage: on ? "hand.thumbsdown" : "hand.thumbsdown.fill")
+            }
+            .accessibilityIdentifier("pg-chat-flag")
         }
     }
 
@@ -1128,7 +1145,9 @@ struct PlayChat: View {
                     if !tongues.isEmpty {
                         Picker("Answers in", selection: Binding(get: { s["tongue"].string.isEmpty ? "same" : s["tongue"].string },
                                                                 set: { v in Task { await query(["do": "settings", "tongue": v]) } })) {
-                            ForEach(["same", "english", "hebrew"].filter { tongues[$0] != nil }, id: \.self) { v in
+                            // the hub's order; an older hub sends none (Spanish to Arabic added 2026-12-22)
+                            ForEach((opts["tongue_order"].array.map { $0.string }.isEmpty ? ["same", "english", "hebrew"]
+                                     : opts["tongue_order"].array.map { $0.string }).filter { tongues[$0] != nil }, id: \.self) { v in
                                 Text(verbatim: tongues[v]?.string ?? v).tag(v)
                             }
                         }
@@ -1141,6 +1160,23 @@ struct PlayChat: View {
                     Text("How it talks")
                 } footer: {
                     Text("Tone is the manner it answers in; your words add to it (e.g. dry humour, short, uses emoji).")
+                }
+                // "Keep chats": {value: words} from the hub; an older hub sends none and none is shown
+                let keeps = opts["keeps"].object
+                if !keeps.isEmpty {
+                    Section {
+                        Picker("Keep chats", selection: Binding(get: { s["keep"].string.isEmpty ? "week" : s["keep"].string },
+                                                                set: { v in Task { await query(["do": "settings", "keep": v]) } })) {
+                            ForEach(opts["keep_order"].array.map { $0.string }.filter { keeps[$0] != nil }, id: \.self) { v in
+                                Text(verbatim: keeps[v]?.string ?? v).tag(v)
+                            }
+                        }
+                        .accessibilityIdentifier("pg-chat-keep")
+                    } header: {
+                        Text("Keeping chats")
+                    } footer: {
+                        Text("A chat with nothing said in it for this long goes to Recently deleted, and is gone 30 days later. Pinned chats and chats in a folder are always kept.")
+                    }
                 }
                 Section("How it looks") {
                     let looks = opts["looks"]

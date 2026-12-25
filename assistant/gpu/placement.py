@@ -468,6 +468,49 @@ def after(model: str, r: Route, free: int | None) -> None:
         logger.debug("could not measure %s", model, exc_info=True)
 
 
+#: a call that waited longer than this for its turn is placed again before it is sent
+REPLAN_MS = 1000
+
+
+def in_turn(model: str, base_url: str, send: Callable, kind: str | None = None):
+    """One generating call, start to finish: the ONE way a call reaches a card,
+    the app's own (`model_hosts/router.py`) and another program's through the
+    gate (`integrations/ollama_gate.py`) alike.
+
+    ``send(route, waited_ms)`` makes the call and returns something with a
+    ``status_code``. Where it goes is decided when it is asked and AGAIN when
+    its turn comes: a call can wait minutes behind another, and a game or
+    another model may have taken the room meanwhile. What a load took is
+    remembered, and a model that landed on the processor is let go. A server
+    that answers 5xx (out of memory: another program took the card after it was
+    read) is asked again somewhere else, three times at most.
+
+    Raises ``GpuUnavailableError`` when no card has room, and what ``send`` raises."""
+    from assistant import model_protocol
+    got = None
+    for _attempt in range(3):
+        r = route(model, base_url)
+        with model_protocol.hold(kind, lanes=lanes(r)) as waited:
+            if waited > REPLAN_MS:
+                now = route(model, base_url)
+                if now.where != r.where:
+                    continue
+                r = now
+            free = before(model, r)
+            got = send(r, waited)
+            if r.where == PASSTHROUGH or got.status_code < 500:
+                after(model, r, free)
+                return got
+            logger.warning("the model server answered %s for %s; looking again", got.status_code, model)
+            if free is not None:                    # it was loading: it did not fit after all
+                refused(model, r.where)
+            forget()
+    if got is not None:
+        return got
+    from assistant.exceptions import GpuUnavailableError
+    raise GpuUnavailableError("No graphics card can take the model now: its server is not answering")
+
+
 def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
     """The queues a call on route ``r`` waits in (``model_protocol.hold``).
 
@@ -526,8 +569,8 @@ def device_for(job: str, configured: str, index: int = 0, *, data: dict | None =
         mode = data["mode"]
         if passthrough():
             return configured, index if configured != "cpu" else 0, "its own setting"
+        from assistant.gpu import cards as _cards
         if cards is None:
-            from assistant.gpu import cards as _cards
             cards = _cards.read()
         need = APP_JOBS.get(job, ("", 1024))[1]
         cuda = [c for c in cards if c.get("kind") == "nvidia" and c.get("usable", True)
@@ -537,22 +580,21 @@ def device_for(job: str, configured: str, index: int = 0, *, data: dict | None =
             return "cpu", 0, "you chose the processor"
         chosen = next((c for c in cuda if c["id"] == choice), None)
         if chosen:
-            return "cuda", int(chosen["index"]), f"you chose {chosen['name']}"
+            return "cuda", _cards.number(chosen), f"you chose {chosen['name']}"
         if choice == "auto" and configured == "cpu":
             return "cpu", 0, "set to the processor"
         roomy = sorted((c for c in cuda if (c.get("free_mib") or 0) >= need),
                        key=lambda c: c.get("free_mib") or 0, reverse=True)
         screen = next((c for c in roomy if c.get("display")), None)
         if screen:
-            return "cuda", int(screen["index"]), f"{screen['name']} is the card your screen is on"
+            return "cuda", _cards.number(screen), f"{screen['name']} is the card your screen is on"
         if ram is None:
-            from assistant.gpu import cards as _cards
             ram = _cards.ram_available_mib
         free = ram()
         if free is None or free >= need:
             return "cpu", 0, "the processor, before a card the screen isn't on"
         if roomy:
-            return "cuda", int(roomy[0]["index"]), \
+            return "cuda", _cards.number(roomy[0]), \
                 f"{roomy[0]['name']}: the processor's memory is too full"
         return "cpu", 0, "no card you allow has room"
     except Exception:

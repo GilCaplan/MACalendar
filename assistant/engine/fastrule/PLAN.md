@@ -384,8 +384,9 @@ files" could reasonably be read as including them:
   the retiring convention exists so a superseded design stays readable as itself.
 - **`DOCUMENTATION/artifacts/explorer.html`** — Gil, this session: *"ignore
   explorer.html, it's stale."* Left alone deliberately, not overlooked.
-- `DEVQA.md` and `DOCUMENTATION/FASTRULE2_DESIGN.md` — check what each is before
-  editing; a design doc for a superseded proposal is history, a live QA script is not.
+- `DEVQA.md` — a live QA script, not history. (`DOCUMENTATION/FASTRULE2_DESIGN.md`,
+  the superseded proposal, left main on 2026-12-24 and is kept at the tag
+  `engine-lab-2026-12`.)
 
 **B3's acceptance test** is the wiring's own, not a score:
 

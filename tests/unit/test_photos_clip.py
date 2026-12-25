@@ -69,3 +69,26 @@ def test_any_number_of_results_up_to_200(store):
     from assistant.photos import face_search, objects
     assert face_search.MAX_K == objects.MAX_K == 200
     assert routes._more(10) == 20 and routes._more(200) == 200
+
+
+def test_a_bursts_near_identical_shots_fold_into_its_first(store):
+    """Photo Finder: a burst of one shot came back as five results. Taken within
+    seconds AND alike: folded, the first saying how many. A shot a minute
+    later, or a different picture a second later, stays its own result."""
+    rng = np.random.default_rng(7)
+    base = clip._unit(rng.normal(size=clip.DIM))
+    other = clip._unit(rng.normal(size=clip.DIM))
+    near = clip._unit(base + 0.05 * clip._unit(rng.normal(size=clip.DIM)))
+    shots = {"b0": ("10:00:00", base), "b1": ("10:00:02", near), "b2": ("10:00:04", base),
+             "late": ("10:05:00", base), "diff": ("10:00:01", other)}
+    src = store.sources()[0]["id"]
+    with store.conn() as c:
+        for pid, (hms, v) in shots.items():
+            c.execute("INSERT INTO photos (id, source_id, rel_path, taken_at, date_source, indexed_at) VALUES (?,?,?,?,?,0)",
+                      (pid, src, pid + ".jpg", f"2025-08-01T{hms}", "exif"))
+            c.execute("INSERT INTO clip_vecs (photo_id, vec) VALUES (?, ?)", (pid, v.astype(np.float16).tobytes()))
+    clip._matrix.clear()
+    got, folded = clip.bursts(store, [{"id": p} for p in ("b0", "diff", "b1", "late", "b2")])
+    assert [p["id"] for p in got] == ["b0", "diff", "late"] and folded == 2
+    assert got[0]["similar"] == 2 and "similar" not in got[1]
+    assert routes._fold(store, [{"id": "b0"}, {"id": "b1"}], "1") == ([{"id": "b0"}, {"id": "b1"}], 0)

@@ -57,7 +57,6 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/vocab/import` | Mine vocabulary candidates. Body: {"text": "..."} (WhatsApp export / notes) |
 | `GET` | `/vocab/onboarding` |  |
 | `POST` | `/vocab/onboarding` | {"answers": {"people": ["Kyra"], ...}, "presets": ["tefillah"], "done": true} |
-| `POST` | `/vocab/preview` | Dry-run: what would the corrector do to this text? (no learning) |
 | `PATCH` | `/vocab/settings` |  |
 
 ## /changes
@@ -87,7 +86,6 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/memory` |  |
 | `DELETE` | `/memory/<int:example_id>` |  |
 | `POST` | `/memory/<int:example_id>/feedback` | {"feedback": "approved"\|"corrected"\|"rejected", "correction": [...]?, "notes": "..."} |
-| `GET` | `/memory/similar` |  |
 | `GET` | `/memory/unreviewed` | Commands with no feedback yet, each with every row it touched |
 | `POST` | `/memory/unreviewed/skip` | Dismiss the whole review backlog (e.g. stale seeded history). |
 
@@ -376,6 +374,15 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/events/<int:event_id>/todo` | The to-do that is this event, or `{"todo": null}`. |
 | `POST` | `/events/<int:event_id>/todo` | Also put this event on the to-do list, linked. Returns the existing |
 
+## /versions
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/versions/<table>/<int:rid>` | An event's or a to-do's (`events` / `todos`) earlier versions, newest first, each |
+| `POST` | `/versions/<table>/<int:rid>/back` | {version}: the item becomes what it was before that change. A deleted one comes back. |
+| `POST` | `/versions/<table>/<int:rid>/keep` | The item is right as it is: its clashes are settled. |
+| `GET` | `/versions/clashes` | What was changed in two places at once and nobody has settled: {clashes: [{tbl, rid, title, at, by}]}. |
+
 ## /search
 
 | Method | Path | What it does |
@@ -451,6 +458,7 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/ranker/numbers` | Read the numbers in one or more pictures and keep them as the list. |
 | `PUT` | `/ranker/numbers` | The number list as edited, and (optionally) the filter switch. |
 | `DELETE` | `/ranker/presets/<name>` |  |
+| `PATCH` | `/ranker/presets/<name>` | Which columns a ranking's result shows ({show: [...]}: the Columns |
 | `PUT` | `/ranker/presets/<name>` |  |
 | `POST` | `/ranker/rank` | Rank a table by a recipe, narrowed to the picture's numbers when there are any. |
 | `GET` | `/ranker/table` | The last table with every row, for the phone to rank with. |
@@ -498,7 +506,6 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/tags/rules` | The task-tag classifier, as data, so a client can run it offline. |
 | `GET` | `/tags/suggestion` | A new-tag proposal mined from the user's untagged history, or {}. |
 | `POST` | `/tags/suggestion/answer` | {"name": "...", "accept": true\|false} — yes adds the class to the |
-| `GET` | `/tags/suggestions/history` | Every past suggestion + verdict, newest first, incl. hidden flags — |
 | `POST` | `/tags/suggestions/revise` | {"name": ..., "accept": bool} changes a past verdict (un-accepting |
 
 ## /labels
@@ -599,11 +606,14 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `POST` | `/workout/sessions` |  |
 | `DELETE` | `/workout/sessions/<session_id>` |  |
 | `PATCH` | `/workout/sessions/<session_id>` |  |
+| `PUT` | `/workout/sessions/<session_id>/rows` | A logged workout as the described tab edits it: its times, notes and |
 | `GET` | `/workout/templates` |  |
 | `POST` | `/workout/templates` |  |
 | `DELETE` | `/workout/templates/<template_id>` |  |
 | `PATCH` | `/workout/templates/<template_id>` |  |
 | `PATCH` | `/workout/templates/<template_id>/approve` |  |
+| `PUT` | `/workout/templates/<template_id>/rows` | A routine as the described tab edits it: {name, rests, sets: [row]}, |
+| `POST` | `/workout/templates/rows` | A routine as the described tab edits it: {name, rests, sets: [row]}, |
 
 ## /auto_update
 
@@ -612,6 +622,12 @@ All endpoints are served by the Mac at `http://<tailscale-ip>:8080`; the iOS app
 | `GET` | `/auto_update` |  |
 | `PATCH` | `/auto_update` |  |
 | `POST` | `/auto_update/run` |  |
+
+## /backups
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/backups/restore` | {name}: this user's stores as they were in that copy (`backup.restore`). |
 
 ## /autoreload
 

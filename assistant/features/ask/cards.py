@@ -27,9 +27,18 @@ _LEFT = re.compile(r"[ \t*_`(\[]*\bSHOW[ :*_`]+(?:[a-z_]+|[A-Z_]+\b)[^\n]*$")
 _RTL, _STRONG = re.compile(r"[\u0590-\u08ff]"), re.compile(r"[A-Za-z\u00c0-\u024f\u0400-\u04ff]|[\u0590-\u08ff]")
 
 
+#: the line in lowercase, as a character who writes in lowercase put it (Luna, 7 of 20 in a
+#: probe, 2026-12-23): taken only as the very end of the answer, which prose does not end with
+_SHOW_LOW = re.compile(r"[ \t*_`(\[]*\bshow[ :]+(events|free|todos|nothing)\b(?:[ \t]+(\d{4}-\d\d-\d\d))?"
+                       r"(?:[ \t]+(\d{4}-\d\d-\d\d))?[ \t.)\]*_`]*\Z")
+
+
 def split(text: str) -> tuple[str, dict | None]:
     """(the answer without its SHOW line, what that line asked for)."""
     found = list(_SHOW.finditer(text))
+    if not found and (low := _SHOW_LOW.search(text.rstrip())):
+        kind, a, b = low.groups()
+        return text.rstrip()[:low.start()].strip(), {"kind": kind, "from": a or "", "to": b or a or ""}
     if not found:
         return _LEFT.sub("", text).strip(), None
     kind, a, b = found[-1].groups()
@@ -118,7 +127,7 @@ def _free(rows: list[dict]) -> list[dict]:
     for r in rows:
         out.setdefault(r["date"], {"title": day_name(r["date"]), "tags": [], "rows": []})["rows"].append(
             {"at": "" if r.get("open_start") else r["from"], "to": "" if r.get("open_start") or r.get("open_end") else r["to"],
-             "title": {"until": f"Free until {r['to']}", "on": "Free from then on", "all": "Free all day"}.get(
+             "title": {"until": f"Free before {r['to']}", "on": "Free for the rest of the day", "all": "Free all day"}.get(
                  "all" if r.get("open_start") and r.get("open_end") else "until" if r.get("open_start")
                  else "on" if r.get("open_end") else "", "Free")})
     return [out[d] for d in sorted(out)]
@@ -230,6 +239,7 @@ def said(asked: dict | None, card: dict | None) -> str:
     rows = [(g, r) for g in card["groups"] for r in g["rows"]]
     if len(rows) <= 3 and card["kind"] != "free" and not card["left"]:
         words = [f"{r['title']}" + (f", {g['title']} {r['at']} to {r['to']}" if r["at"] else
+                                    f", all day {g['title']}" if card["kind"] == "events" else   # an event is never "due"
                                     "" if g["title"] == "No date" else f" ({g['title'].lower() if g['title'] == 'Overdue' else 'due ' + g['title'][4:]})")
                  for g, r in rows] + [f"{t}, all of {g['title']}" for g in card["groups"] for t in g["tags"]]
         return "; ".join(words) + "."
@@ -280,6 +290,26 @@ def follow_ups(card: dict | None, question: str) -> list[str]:
     return [q for q in out if q.lower().rstrip("?") != said][:3]
 
 
+#: what a model writes for a screen that draws markdown: a code fence, a table's rule and its rows
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_RULE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+_ROW = re.compile(r"^\s*\|.*\|\s*$")
+
+
+def as_written(text: str, names) -> str:
+    """Their names in their own case. A character who writes in lowercase
+    wrote "dinner with dana" for their "Dinner with Dana" (Luna, 9 of 20 in a
+    probe, 2026-12-23). A name of one word that is also an English word
+    ("Work", "Gym") is left alone: lowercase it is just the word."""
+    from assistant.stt.vocab import _english
+    english = _english()
+    for name in sorted({str(n) for n in names if n}, key=len, reverse=True):
+        if len(name) < 3 or name.lower() == name or (" " not in name and name.lower() in english):
+            continue
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", name, text, flags=re.I)
+    return text
+
+
 def tidy(text: str, card: dict | None = None) -> str:
     """The model's words as a screen shows them, which draws no markdown: no
     stars or hashes, one kind of bullet, and every line in the direction of
@@ -287,6 +317,11 @@ def tidy(text: str, card: dict | None = None) -> str:
     other side, and the times after a title swapped places."""
     lines = []
     for line in text.splitlines():
+        if _FENCE.match(line) or _RULE.match(line):
+            continue                               # ``` and |---|---| draw as themselves on a plain screen (T31)
+        if _ROW.match(line):                       # | a | b | -> a · b
+            line = " \u00b7 ".join(c.strip() for c in line.strip().strip("|").split("|") if c.strip())
+        line = re.sub(r"`([^`\n]+)`", r"\1", line)
         line = re.sub(r"^(\s*)#{1,6}\s+", r"\1", line)
         line = re.sub(r"^\s*[*+\-\u2022]\s+", "\u2022 ", line)
         lines.append(re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m[1] or m[2], line).rstrip())
@@ -298,5 +333,10 @@ def tidy(text: str, card: dict | None = None) -> str:
         t for g in (card or {}).get("groups", []) for t in g["tags"]}
     for name in sorted((n for n in names if _RTL.search(n)), key=len, reverse=True):
         out = out.replace(name, f"\u2068{name}\u2069")
-    mark = "\u200f" if _RTL.match(first[0]) else "\u200e"
+
+    # the answer's way by its OWN words, the held titles left out: "פא עם עמית (due 22 Dec);
+    # Work, Tue 22 Dec 09:30 to 18:00." began with a Hebrew title and was laid out right
+    # to left, its hours and full stop at the wrong ends (Gil's phone, 2026-12-22)
+    own = _STRONG.search(re.sub("\u2068[^\u2069]*\u2069", "", out)) or first
+    mark = "\u200f" if _RTL.match(own[0]) else "\u200e"
     return "\n".join(mark + line if line else line for line in out.split("\n"))

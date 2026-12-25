@@ -20,6 +20,7 @@ else:
     _SD_ERROR = None
 
 from assistant.audio.probe import WHISPER_RATE, probe_audio
+from assistant.common.resample import resample
 from assistant.config import AudioConfig
 from assistant.exceptions import AudioCaptureError
 
@@ -30,18 +31,6 @@ _audio_lock = threading.Lock()
 
 # Calibration: sample this many seconds at the start to measure ambient noise
 _CALIBRATION_SEC = 0.5
-
-
-def _resample(audio: np.ndarray, orig_rate: int, target_rate: int) -> np.ndarray:
-    """Linear interpolation resample — sufficient quality for speech."""
-    if orig_rate == target_rate:
-        return audio
-    n_out = int(len(audio) * target_rate / orig_rate)
-    return np.interp(
-        np.linspace(0, len(audio) - 1, n_out),
-        np.arange(len(audio)),
-        audio,
-    ).astype(np.float32)
 
 
 class AudioCapture:
@@ -146,7 +135,7 @@ class AudioCapture:
             interval_chunks = int(streaming_interval_sec / 0.1)
             if streaming_callback and chunk_count[0] % interval_chunks == 0:
                 raw = np.concatenate(frames).astype(np.float32)
-                resampled = _resample(raw, rate, WHISPER_RATE)
+                resampled = resample(raw, rate, WHISPER_RATE)
                 threading.Thread(
                     target=streaming_callback, args=(resampled,), daemon=True
                 ).start()
@@ -163,7 +152,7 @@ class AudioCapture:
             raise AudioCaptureError("No audio recorded.")
 
         raw = np.concatenate(frames).astype(np.float32)
-        return _resample(raw, rate, WHISPER_RATE)
+        return resample(raw, rate, WHISPER_RATE)
 
     def _try_open(
         self,

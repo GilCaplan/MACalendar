@@ -214,17 +214,16 @@ final class PlaygroundStore: ObservableObject {
     /// while the Mac is away; a refusal is said and the view read again.
     func act(tab: String, action: String, values: [String: Any] = [:], rowId: String? = nil, recordSet: String = "",
              api: APIClient) async {
+        if action == "counter.add" || action == "counter.subtract", let rowId, !rowId.isEmpty {
+            tap(tab: tab, rowId: rowId, by: action == "counter.add" ? 1 : -1, api: api)
+            return
+        }
         guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
                                            recordSet: recordSet) else { return }
         if refusal != nil { refusal = nil }
         // a new item is drawn at once under a local name, so the answer can find it again
         let local = Self.madeBy[action] == nil ? "" : UUID().uuidString
         applyLocally(tab: tab, action: action, values: values, rowId: rowId, recordSet: recordSet, local: local)
-        let isTap = action == "counter.add" || action == "counter.subtract"
-        if isTap {
-            taps[tab, default: 0] += 1
-            unanswered[tab, default: 0] += 1
-        }
         do {
             let answer = try await api.mutate(req.path, method: req.method, body: req.body)
             if !local.isEmpty {
@@ -239,25 +238,71 @@ final class PlaygroundStore: ObservableObject {
                said["todo"]["title"].string.isEmpty {
                 refusal = said["message"].string.isEmpty ? nil : said["message"].string
             }
-            if isTap, let rowId, let answer,
-               let counter = try? JSONDecoder().decode(PlayValue.self, from: answer) {
-                settleCounter(tab: tab, rowId: rowId, answer: counter)
-            }
         } catch {
             refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
             // refused (or cancelled): nothing will make it, so it is not left looking made
             if !local.isEmpty { settle(tab: tab, local: local, id: nil, queued: false) }
-            // a tap that was not counted comes off the card again
-            if isTap { applyLocally(tab: tab, action: action == "counter.add" ? "counter.subtract" : "counter.add",
-                                    values: values, rowId: rowId) }
         }
-        if isTap {
+        await refreshView(tab, api: api)
+    }
+
+    // MARK: - a counter's taps, on this phone first
+
+    /// Each counter's taps as this phone sees them (`CounterLive`).
+    private var lives: [String: CounterLive] = [:]
+    func live(_ rowId: String) -> CounterLive {
+        if let l = lives[rowId] { return l }
+        let l = CounterLive()
+        lives[rowId] = l
+        return l
+    }
+
+    /// A + or -. Counted HERE, on the card alone, and sent behind it one press
+    /// at a time; the tab's copy changes once, when the run is over. Each tap
+    /// used to change the whole tab's copy (every card redrawn), went out beside
+    /// the taps still in flight, and its answer was then guessed old or new
+    /// (Gil, 2026-12-22: "work on the phone smoothly and send updates to pc
+    /// rather than send to pc and wait for it to come back").
+    func tap(tab: String, rowId: String, by d: Double, api: APIClient) {
+        if refusal != nil { refusal = nil }
+        let l = live(rowId)
+        l.pending += d
+        l.unsent.append((d, APIClient.stamp()))
+        taps[tab, default: 0] += 1
+        unanswered[tab, default: 0] += 1
+        if !l.sending { Task { await send(tab: tab, rowId: rowId, l, api: api) } }
+    }
+
+    private func send(tab: String, rowId: String, _ l: CounterLive, api: APIClient) async {
+        l.sending = true
+        while !l.unsent.isEmpty {
+            let (d, at) = l.unsent.removeFirst()
+            let body: [String: Any] = ["delta": Int(d), "pressed_at": at]
+            do {
+                if let answer = try await api.mutate("/counters/\(rowId)/press", method: "POST", body: body),
+                   let said = try? JSONDecoder().decode(PlayValue.self, from: answer) {
+                    l.answered(said, by: d)              // one change on the card: the same figure, now the hub's
+                } else {
+                    // waiting in the offline queue: it stays on the tab's copy, as made here
+                    l.pending -= d
+                    applyLocally(tab: tab, action: d > 0 ? "counter.add" : "counter.subtract", values: [:], rowId: rowId)
+                }
+            } catch {
+                // refused or cancelled: not counted, so it comes off the card again
+                l.pending -= d
+                if !APIClient.isCancellation(error) {
+                    refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                }
+            }
             unanswered[tab, default: 0] -= 1
-            // the last answer of a run reads the tab, once, whichever tap it was for
-            if unanswered[tab, default: 0] == 0 { await rest(tab, after: taps[tab, default: 0], api: api) }
-        } else {
-            await refreshView(tab, api: api)
         }
+        l.sending = false
+        // the run is over: the hub's last word goes into the tab's copy, once
+        if let said = l.heard {
+            settleCounter(tab: tab, rowId: rowId, answer: said)
+            l.heard = nil
+        }
+        if unanswered[tab, default: 0] == 0 { await rest(tab, after: taps[tab, default: 0], api: api) }
     }
 
     /// A tap's answer on every card of that counter (the tab may not be
@@ -270,7 +315,7 @@ final class PlaygroundStore: ObservableObject {
             let key = b["id"].string.isEmpty ? String(i) : b["id"].string
             guard var block = data[key]?.object else { continue }
             block["items"] = .arr((block["items"] ?? .null).array.map {
-                $0["id"].string == rowId ? PlayCounter.settled($0, answer: answer) : $0
+                $0["id"].string == rowId ? PlayCounter.heard($0, answer: answer) : $0
             })
             data[key] = .obj(block)
         }
@@ -351,6 +396,20 @@ final class PlaygroundStore: ObservableObject {
                 refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
             }
             return nil
+        }
+        // a drop block's files: one multipart upload through the action's fixed route (PlayUploads)
+        if PlayUploads.routes[action] != nil {
+            if refusal != nil { refusal = nil }
+            do {
+                let got = try await PlayUploads.send(api: api, action: action,
+                                                     files: values["files"] as? [(String, Data)] ?? [],
+                                                     parts: values["parts"] as? PlayValue ?? .null)
+                if reload { await refreshView(tab, api: api) }
+                return got
+            } catch {
+                refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                return nil
+            }
         }
         guard let req = PlayAction.request(tab: tab, action: action, values: values, rowId: rowId,
                                            recordSet: recordSet) else { return nil }
@@ -449,5 +508,28 @@ final class PlaygroundStore: ObservableObject {
         o["data"] = .obj(data)
         view = .obj(o)
         put(tab, view)
+    }
+}
+
+/// One counter's taps on this phone. What the card shows is the tab's copy,
+/// then the hub's last answer during a run (`heard`), then the taps not yet
+/// answered (`pending`): so a tap moves the number at once, an answer changes
+/// nothing you can see, and only this card redraws while you tap.
+@MainActor
+final class CounterLive: ObservableObject {
+    @Published var pending: Double = 0
+    @Published var heard: PlayValue?
+    var unsent: [(Double, String)] = []
+    var sending = false
+
+    /// The hub answered one press: its figure in, that press out of `pending`.
+    func answered(_ said: PlayValue, by d: Double) {
+        heard = said
+        pending -= d
+    }
+
+    func shown(_ card: PlayValue) -> PlayValue {
+        let base = heard.map { PlayCounter.heard(card, answer: $0) } ?? card
+        return pending == 0 ? base : PlayCounter.tapped(base, by: pending)
     }
 }

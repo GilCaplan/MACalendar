@@ -99,4 +99,23 @@ def test_a_job_no_machine_picked_up_is_run_again_and_a_real_failure_is_not():
 
 def test_the_simulator_launch_runs_only_when_the_phone_changed():
     job = _workflow()["jobs"]["phone-launch"]
-    assert job["if"] == "needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'"
+    assert job["if"].startswith("(needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch') && ")
+
+
+def test_dev_then_main_the_mac_machines_run_once_per_merge_and_main_comes_from_dev():
+    """Gil, 2026-12-22: the devices run dev; main moves only by a PR from dev with
+    every check green. A PR into dev runs the Linux checks only: the macOS jobs (the
+    scarce machines) run on the push to dev, which gates the devices, and on the PR
+    into main."""
+    w = _workflow()
+    on = w.get("on", w.get(True))
+    assert on["push"]["branches"] == ["main", "dev"] and on["pull_request"]["branches"] == ["main", "dev"]
+    mac_if = "github.event_name != 'pull_request' || github.base_ref == 'main'"
+    for name in ("phone", "mac"):
+        assert w["jobs"][name]["if"] == mac_if, name
+    assert w["jobs"]["phone-launch"]["if"].endswith(f"({mac_if})")
+    for name in ("checks", "core", "ui"):
+        assert "if" not in w["jobs"][name], name                  # every PR, either branch
+    gate = w["jobs"]["from-dev"]
+    assert gate["name"] == "from dev" and gate["if"] == "github.event_name == 'pull_request' && github.base_ref == 'main'"
+    assert '"${{ github.head_ref }}" != "dev"' in gate["steps"][0]["run"]

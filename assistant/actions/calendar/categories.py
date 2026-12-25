@@ -24,6 +24,8 @@ import re
 import threading
 from typing import Any
 
+from assistant.sync import is_replica as _is_replica
+
 # MACALENDAR_CATEGORIES: scratch override for tests (see MACALENDAR_DB).
 CATEGORIES_PATH = os.environ.get("MACALENDAR_CATEGORIES") or os.path.expanduser("~/.assistant_tools/categories.json")
 
@@ -202,14 +204,6 @@ def _take_in_file(db) -> None:
     if doc is not None:
         db.save_category_doc(doc)
     db.set_category_import_stamp(path, stamp)
-
-
-def _is_replica() -> bool:
-    try:
-        from assistant.config import load_config
-        return bool(load_config().sync.hub)
-    except Exception:                    # noqa: BLE001 — no config is a hub of its own
-        return False
 
 
 def _user_doc() -> dict[str, Any]:

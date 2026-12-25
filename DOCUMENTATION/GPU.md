@@ -111,8 +111,8 @@ rules on this page, the queue and Settings do not change.
 
 It cannot stop a card from dropping off the bus. When one goes, what fits on the
 others goes on there and the rest waits; the lost card is used again after a
-restart. Jude's ordinary-ollama calls through `/v1/` carry no options, so they
-are placed but keep Ollama's own context size.
+restart. A call another program makes through `/v1/` carries no options, so it
+is placed but keeps Ollama's own context size (Jude's own use `/api/`).
 
 ## Measured
 
@@ -125,6 +125,7 @@ layers.
 
 Code: `protocol` (rules) · `placement` (reads the computer, carries it out) ·
 `keeper` (between calls) · `server` (the one model server) · `ollama` (how
-Ollama does it) · `cards`, `guard` (readings) · `model_hosts/router.py` (the one door). Tests: `test_gpu_protocol`,
+Ollama does it) · `cards`, `guard` (readings) · `model_hosts/router.py` and
+`integrations/ollama_gate.py` (the two doors, both through `placement.in_turn`). Tests: `test_gpu_protocol`,
 `test_gpu_placement`, `test_gpu_scenarios` (this page as events on a pretend
 computer, and random ones), `test_gpu_lanes`, `test_gpu_panel_qt`, `test_ask`.

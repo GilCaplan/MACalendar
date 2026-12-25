@@ -26,6 +26,8 @@ import pathlib
 import subprocess
 import sys
 
+from assistant.engine.sealed import unsealed
+
 HERE = pathlib.Path(__file__).resolve().parent
 BASE = HERE / "fastrule_7200.jsonl"
 TIER_DIR = HERE / "tiers"
@@ -65,7 +67,7 @@ def ensure(size: str = "base") -> pathlib.Path:
 
 def load(size: str = "base", split: str | None = None) -> list[dict]:
     rows = [json.loads(line) for line in ensure(size).open(encoding="utf-8") if line.strip()]
-    return [r for r in rows if split is None or r["split"] == split]
+    return [r for r in unsealed(rows) if split is None or r["split"] == split]
 
 
 def add_argument(ap) -> None:

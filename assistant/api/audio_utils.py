@@ -6,19 +6,9 @@ import io
 
 import numpy as np
 
+from assistant.common.resample import resample
+
 WHISPER_RATE = 16_000
-
-
-def _resample(audio: np.ndarray, orig_rate: int, target_rate: int) -> np.ndarray:
-    """Linear-interpolation resample — sufficient quality for speech."""
-    if orig_rate == target_rate:
-        return audio
-    n_out = int(len(audio) * target_rate / orig_rate)
-    return np.interp(
-        np.linspace(0, len(audio) - 1, n_out),
-        np.arange(len(audio)),
-        audio,
-    ).astype(np.float32)
 
 
 def _decode_av(data: bytes) -> np.ndarray:
@@ -75,4 +65,4 @@ def audio_bytes_to_numpy(data: bytes) -> np.ndarray:
     if audio.ndim == 2:
         audio = audio.mean(axis=1)
 
-    return _resample(audio, sr, WHISPER_RATE)
+    return resample(audio, sr, WHISPER_RATE)

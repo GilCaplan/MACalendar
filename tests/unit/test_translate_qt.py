@@ -47,8 +47,8 @@ class FakeClient:
     def options(self):
         from assistant.features.translate import languages
         from tests.unit.test_translate_languages import settings
-        got = languages.options(settings(*self.offered))
         u = getattr(self, "usual", {})
+        got = languages.options(settings(*self.offered), u.get("languages"))
         d = got["defaults"]
         return {**got, "defaults": {**d, **{k: u[k] for k in ("size", "signatures", "names") if k in u},
                                     "fonts": {**d["fonts"], **u.get("fonts", {})}},
@@ -437,6 +437,7 @@ def test_fonts_and_size_go_with_the_file_and_can_be_changed_after(qapp, tmp_path
     v = TranslateView(client=fake)
     v.resize(1100, 700)
     v.show()
+    QTest.mouseClick(v.options_btn, Qt.MouseButton.LeftButton)     # the file's look folds away until asked for
     assert v._look() == {"fonts": {"en": "times", "he": "david"}, "size": 1.0, "signatures": "keep",
                          "names": "keep"}                                                    # the defaults
     doc = tmp_path / "plan.docx"
@@ -524,6 +525,7 @@ def test_the_fonts_menu_lists_each_language_the_translation_first(qapp):
     fake = FakeClient()
     v = _open(fake)
     v.direction.setCurrentIndex(2)                            # Hebrew -> English
+    QTest.mouseClick(v.options_btn, Qt.MouseButton.LeftButton)     # the file's look folds away until asked for
     assert v.fonts_btn.text().startswith("Fonts: Times New Roman · ")
     assert v.fonts_btn.isVisible() and not any(b.isVisible() for b in v.font_boxes.values())
     seen = {}
@@ -612,6 +614,7 @@ def test_a_choice_made_on_the_pc_is_kept_on_the_main_computer_for_the_phone(qapp
         m = v.fonts_menu
         frank = next(a for a in m.actions() if a.text() == "Frank Ruehl" and not a.isSeparator())
         QTest.mouseClick(m, Qt.MouseButton.LeftButton, pos=m.actionGeometry(frank).center())
+    QTest.mouseClick(v.options_btn, Qt.MouseButton.LeftButton)     # the file's look folds away until asked for
     QTimer.singleShot(150, pick)
     QTest.mouseClick(v.fonts_btn, Qt.MouseButton.LeftButton)
     _settle(qapp, lambda: ("usual", {"fonts": {"he": "frank"}}) in fake.calls)
@@ -660,3 +663,27 @@ def test_a_word_files_sentences_have_no_place_to_move_to(qapp, monkeypatch):
     v.reload()
     _settle(qapp, lambda: v.table.rowCount() == 2)
     assert _right_click(qapp, v, 1, monkeypatch, "Centre") == []
+
+
+def test_languages_are_ticked_in_a_menu_and_two_are_always_kept(qapp):
+    """Gil, 2026-12-22: "why only english and hebrew". The measured ones can be
+    ticked; the choice is kept on the main computer, and the directions follow."""
+    from PyQt6.QtCore import QTimer
+    fake = FakeClient()
+    v = _open(fake)
+
+    def tick(name):
+        def go():
+            m = v.langs_menu
+            a = next(a for a in m.actions() if a.text() == name)
+            QTest.mouseClick(m, Qt.MouseButton.LeftButton, pos=m.actionGeometry(a).center())
+        QTimer.singleShot(150, go)
+        QTest.mouseClick(v.langs_btn, Qt.MouseButton.LeftButton)
+    tick("French")
+    _settle(qapp, lambda: ("usual", {"languages": ["en", "he", "fr"]}) in fake.calls)
+    _settle(qapp, lambda: any("French" in v.direction.itemText(i) for i in range(v.direction.count())))
+    tick("Hebrew")
+    _settle(qapp, lambda: ("usual", {"languages": ["en", "fr"]}) in fake.calls)
+    tick("French")                                             # the last two stay
+    _settle(qapp, lambda: "at least two" in v.status.text())
+    assert ("usual", {"languages": ["en"]}) not in fake.calls

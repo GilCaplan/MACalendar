@@ -63,6 +63,9 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
     /// Its linked to-do: nil with none, 0 open, 1 done (TASKS 70). The Mac
     /// sends it on every event; older caches and Macs have none.
     var linkedTodoDone: Int? = nil
+    /// 1: an event of a linked calendar shown as a normal one of the person's
+    /// own, on the hours (Gil, 2026-12-24). nil or 0: a chip.
+    var onHours: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, title, date, color, recurrence, attendees, location, description, source, category
@@ -82,6 +85,7 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
         case notifyAt               = "notify_at"
         case notifySuppressedReason = "notify_suppressed_reason"
         case linkedTodoDone         = "linked_todo_done"
+        case onHours                = "on_hours"
     }
 
     var displayTime: String {
@@ -96,7 +100,8 @@ struct CalendarEvent: Identifiable, Codable, Equatable {
 
     /// From a calendar linked by its address (a team's): somebody else's, though its
     /// rows sit in this person's calendar. The Mac's `notify.linked`.
-    var isLinked: Bool { source == "ics" && (externalSource ?? "").hasPrefix("ics:") }
+    /// Not one the person chose to show as their own (`onHours`).
+    var isLinked: Bool { source == "ics" && (externalSource ?? "").hasPrefix("ics:") && (onHours ?? 0) == 0 }
 
     /// "Dana · " before someone else's row — display only.
     var ownerPrefix: String {
@@ -184,13 +189,6 @@ struct Todo: Identifiable, Codable, Equatable {
     var ownerPrefix: String {
         (shared == true && !(ownerName ?? "").isEmpty) ? "\(ownerName!) · " : ""
     }
-
-    /// Shown next to the title only when there is more than one.
-    var quantityLabel: String? { quantity > 1 ? "×\(quantity)" : nil }
-
-    func hasTag(_ name: String) -> Bool {
-        tags.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
-    }
 }
 
 /// A tag in the shared palette (server table `todo_tags`).
@@ -212,29 +210,6 @@ struct TodoTag: Identifiable, Codable, Equatable, Hashable {
         name    = try c.decode(String.self, forKey: .name)
         color   = try c.decodeIfPresent(String.self, forKey: .color) ?? ""
         builtin = try c.decodeIfPresent(Int.self, forKey: .builtin) ?? 0
-    }
-
-    /// Fallback palette so tags still look distinct when the server sends no color.
-    static let defaultPalette: [String: String] = [
-        "coursework": "#7c6ff0", "groceries": "#3fb27f", "errands": "#e0a020",
-        "work": "#4a9edd", "personal": "#e0608a",
-    ]
-
-    var hexColor: String {
-        if !color.isEmpty { return color }
-        if let c = Self.defaultPalette[name.lowercased()] { return c }
-        // Deterministic hue from the name so custom tags get a stable color.
-        let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff }
-        let hue = Double(h % 360) / 360.0
-        return UIColor(hue: hue, saturation: 0.55, brightness: 0.8, alpha: 1).hexString
-    }
-}
-
-extension UIColor {
-    var hexString: String {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        getRed(&r, green: &g, blue: &b, alpha: &a)
-        return String(format: "#%02x%02x%02x", Int(r * 255), Int(g * 255), Int(b * 255))
     }
 }
 
@@ -530,9 +505,6 @@ struct VocabWord: Codable, Identifiable, Equatable {
         self.word = word; self.aliases = aliases; self.hits = hits
         self.label = label; self.expandsTo = expandsTo
     }
-
-    /// True when the word does more than fix a mishearing.
-    var carriesMeaning: Bool { !label.isEmpty || !expandsTo.isEmpty }
 }
 
 struct VocabRecent: Codable, Identifiable {

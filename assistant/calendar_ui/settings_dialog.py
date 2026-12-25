@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import zoneinfo
 
 from PyQt6.QtCore import QDate, QSettings, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPixmap
@@ -556,6 +557,14 @@ def open_settings(self) -> None:
     clock_combo.addItem("24-hour (14:30)", "24h")
     clock_combo.setCurrentIndex(max(0, clock_combo.findData(str(getattr(_ui, "clock", "12h")))))
     appearance_form.addRow("Clock:", clock_combo)
+    zone_combo = QComboBox()
+    zone_combo.setObjectName("timezone")
+    zone_combo.addItem("The computer's own", "")
+    for _z in sorted(zoneinfo.available_timezones()):
+        zone_combo.addItem(_z.replace("_", " "), _z)
+    zone_combo.setCurrentIndex(max(0, zone_combo.findData(str(getattr(_ui, "timezone", "")))))
+    zone_combo.setToolTip("What today and now mean in the app. Used from the next start.")
+    appearance_form.addRow("Time zone:", zone_combo)
 
     _day_order = [("sun", "S"), ("mon", "M"), ("tue", "T"), ("wed", "W"),
                   ("thu", "T"), ("fri", "F"), ("sat", "S")]
@@ -1983,6 +1992,7 @@ def open_settings(self) -> None:
                        "hours_to": _checked_hours()[1],
                        "week_starts": week_starts_combo.currentData(),
                        "clock": clock_combo.currentData(),
+                       "timezone": zone_combo.currentData(),
                        "week_days": _checked_days(),
                        "hour_height": hour_height_combo.currentData(),
                        "show_week_numbers": week_numbers_cb.isChecked(),

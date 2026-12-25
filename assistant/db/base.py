@@ -6,11 +6,14 @@ from __future__ import annotations
 import datetime
 import logging
 import os
+import re
 import sqlite3
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from assistant.db.common import _note_own_write
+from assistant.db import versions
+from assistant.db.common import _note_own_write, _utcnow_iso
 from assistant.db.schema import (
     _CALENDAR_SOURCE_MIGRATIONS,
     _COUNTER_MIGRATIONS,
@@ -64,7 +67,7 @@ from assistant.db.schema import (
     DEFAULT_TODO_TAGS,
     SCHEMA_VERSION,
 )
-from assistant.db.timers import link_presses_to_payouts
+from assistant.db.timers import instant, link_presses_to_payouts
 from assistant.db.todo_lists import _CREATE_TODO_LISTS_TABLE
 
 logger = logging.getLogger(__name__)
@@ -76,6 +79,19 @@ def _default_path() -> str:
     `CalendarDB()` and the real-file guard."""
     import assistant.db as pkg
     return pkg.DB_PATH
+
+
+#: A date and a time with no zone: local time, as the store wrote them until schema 6.
+BARE_MOMENT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?")
+
+#: The connection of this thread's `one_write`, and the file it is on.
+_held = threading.local()
+
+
+def _column_failed(e: sqlite3.OperationalError, what: str) -> None:
+    """Another process adding it first is fine; anything else leaves the file short a column."""
+    if "duplicate column" not in str(e):
+        logger.error("calendar.db was not brought up to date (%s): %s", what, e)
 
 
 class StoreBase:
@@ -178,6 +194,7 @@ and the client-token lookups every area's creates share."""
                 stmt = stmt.strip()
                 if stmt:
                     conn.execute(stmt)
+            versions.install(conn)
             self._stamp_version(conn)
 
     @staticmethod
@@ -188,8 +205,8 @@ and the client-token lookups every area's creates share."""
             if stmt.split("ADD COLUMN")[1].strip().split()[0] not in existing:
                 try:
                     conn.execute(stmt)
-                except sqlite3.OperationalError:
-                    logger.debug("Failed to add column", exc_info=True)  # another process added it first
+                except sqlite3.OperationalError as e:
+                    _column_failed(e, stmt)
 
     def table_names(self) -> set[str]:
         """Every table in the file, for health checks (`assistant doctor`)."""
@@ -204,7 +221,33 @@ and the client-token lookups every area's creates share."""
             logger.warning("%s was written by newer code (schema %d, this code knows %d)",
                            self.path, found, SCHEMA_VERSION)
         elif found < SCHEMA_VERSION:
+            if found < 6:
+                self._say_which_zone(conn)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    @staticmethod
+    def _say_which_zone(conn: sqlite3.Connection) -> None:
+        """Moments stored as bare local time get their zone (data review #14): bookkeeping in
+        UTC, a timer's own times in local time with its offset. Every device does the same to
+        its copy, so none of it is sent. Workout times stay: the phone reads one fixed form."""
+        def moment(said, utc):
+            if not BARE_MOMENT.fullmatch(str(said)):
+                return said
+            return (instant(said).astimezone(datetime.UTC) if utc else instant(said)).isoformat()
+        conn.create_function("moment", 2, moment)
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        shared = "_sync_state" in tables
+        if shared:
+            conn.execute("UPDATE _sync_state SET mute = 1")
+        for t in tables:
+            if t.startswith(("sqlite_", "_sync", "workout_", "reminder_log")):
+                continue
+            for col in {r[1] for r in conn.execute(f"PRAGMA table_info({t})")} & {
+                    "created_at", "updated_at", "completed_at", "start_time", "end_time", "cycle_started_at", "payout_at"}:
+                conn.execute(f"UPDATE {t} SET {col} = moment({col}, ?) WHERE moment({col}, ?) IS NOT {col}",
+                             (utc := col in ("created_at", "updated_at", "completed_at"), utc))
+        if shared:
+            conn.execute("UPDATE _sync_state SET mute = 0")
 
     def row_by_client_token(self, table: str, client_token: str) -> dict | None:
         """The row a client already created with this token, or None.
@@ -307,8 +350,8 @@ and the client-token lookups every area's creates share."""
                 try:
                     conn.execute(f"ALTER TABLE {table} "
                                  "ADD COLUMN client_token TEXT NOT NULL DEFAULT ''")
-                except sqlite3.OperationalError:
-                    logger.debug("Failed to add client_token column", exc_info=True)
+                except sqlite3.OperationalError as e:
+                    _column_failed(e, f"client_token on {table}")
             try:
                 conn.execute(
                     f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{table}_client_token "
@@ -331,14 +374,14 @@ and the client-token lookups every area's creates share."""
                 try:
                     conn.execute(stmt)
                     cache[table].add(col)
-                except sqlite3.OperationalError:
-                    logger.debug("Failed to add column", exc_info=True)  # already exists
+                except sqlite3.OperationalError as e:
+                    _column_failed(e, stmt)
 
     def _seed_default_tags(self, conn: sqlite3.Connection) -> None:
         """Insert the built-in tag palette once (first launch after upgrade)."""
         if conn.execute("SELECT COUNT(*) FROM todo_tags").fetchone()[0]:
             return
-        now = datetime.datetime.now().isoformat()
+        now = _utcnow_iso()
         conn.executemany(
             "INSERT OR IGNORE INTO todo_tags (name, color, builtin, created_at) VALUES (?, ?, 1, ?)",
             [(n, c, now) for n, c in DEFAULT_TODO_TAGS],
@@ -349,7 +392,21 @@ and the client-token lookups every area's creates share."""
         self._add_columns(conn, "timers", _TIMER_MIGRATIONS)
 
     @contextmanager
+    def one_write(self) -> Generator[None, None, None]:
+        """Everything this thread writes here inside the block is one write: all of it
+        lands, or an exception leaves none of it."""
+        with self._conn() as conn:
+            _held.path, _held.conn = self.path, conn
+            try:
+                yield
+            finally:
+                _held.path = _held.conn = None
+
+    @contextmanager
     def _conn(self) -> Generator[sqlite3.Connection, None, None]:
+        if getattr(_held, "path", None) == self.path:
+            yield _held.conn                    # inside `one_write`: it commits, or none of it does
+            return
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
         try:

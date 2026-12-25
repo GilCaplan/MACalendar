@@ -26,7 +26,7 @@ MOST = 5000          # pixels on the long side: a poster is not read at 300 dpi
 SURE = 60            # a line read with less confidence than this is left as it is
 WORD_SURE = 35
 KEEP_DAYS = 30       # a page read is kept on disk this long, then read again if asked
-READING = 1          # raise when how a page is read changes: pages kept on disk are read again
+READING = 3          # raise when how a page is read changes: pages kept on disk are read again
 
 # Where pages already read are kept, so a job that stopped (a restart, a crash)
 # does not read its scan again. Set by the job worker to a folder beside its
@@ -87,7 +87,14 @@ def is_scan(page) -> bool:
 
 
 def codes(among: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(c for c in (languages.get(a).ocr for a in among) if c))
+    """The reader's names for these languages, those whose file is on this
+    machine: French ticked and its file missing, a Hebrew scan was refused
+    whole (Gil's phone, 2026-12-22). None of them there: all, so that
+    `ocr.missing` says which file to install."""
+    import os
+    every = tuple(dict.fromkeys(c for c in (languages.get(a).ocr for a in among) if c))
+    here = tuple(c for c in every if os.path.exists(os.path.join(ocr.data_dir(), f"{c}.traineddata")))
+    return here or every
 
 
 def shoot(page) -> tuple:
@@ -670,6 +677,10 @@ def _believed(words: list, scale: float) -> tuple[list, int]:
     for w in words:
         lines.setdefault(w.line, []).append(w)
     kept, unread = [], 0
+    for w in words:
+        _narrow(w)
+    real = [w.box[3] - w.box[1] for w in words if _letters(w.text) >= 3]       # icons skew a short page's
+    usual = statistics.median(real) if real else float("inf")
     for ws in lines.values():
         ws = sorted(ws, key=lambda w: w.box[0])
         ws = [w for w in ws if (w.box[3] - w.box[1]) < 2.5 * max(1, w.box[2] - w.box[0]) / max(1, len(w.text))
@@ -684,8 +695,9 @@ def _believed(words: list, scale: float) -> tuple[list, int]:
         # Specks, pieces of a logo and pen strokes come out as odd signs at a
         # line's ends. Inside a line every word stays: left out, it would stand
         # in the original's language in the middle of the translation.
-        good = [w.sure >= (WORD_SURE if _letters(w.text) > 1 else SURE) and bool(re.search(r"\w", w.text))
-                for w in ws]
+        good = [w.sure >= (WORD_SURE if _letters(w.text) > 1 else SURE) and (bool(re.search(r"\w", w.text))
+                                                                          or _money(ws, k))
+                for k, w in enumerate(ws)]
         if not any(good):
             continue
         ws = ws[good.index(True):len(good) - good[::-1].index(True)]
@@ -694,13 +706,97 @@ def _believed(words: list, scale: float) -> tuple[list, int]:
             if len(ws) > 2 and ws[end].sure < 60 and not re.search(r"\d", ws[end].text) and max(
                     ws[end].box[0] - ws[then].box[2], ws[then].box[0] - ws[end].box[2]) > 0.9 * tall:
                 ws.pop(end)
+        ws = _without_icons(ws)
         ws = [w for w in ws if w.text.strip("|_-—~‘’'`. ") or w.text in (".", "-", "—")]
+        if not ws:
+            continue
+        # a line that is only an icon: a tab bar's ring above its label read as "O"
+        # (scan bench). No digit in it, so a page number alone on its line stays.
+        if len(ws) <= 2 and all(len(w.text.strip()) <= 2 and not re.search(r"\d", w.text) for w in ws) \
+                and min(w.box[3] - w.box[1] for w in ws) > 1.6 * usual:
+            continue
         if _trust(ws) < (SURE if _size(ws, scale) < 26 else 90) or _size(ws, scale) < 4.8 \
-                or max(_letters(w.text) for w in ws) < 3 and (_trust(ws) < 85 or not _typed(ws)):
+                or max(_letters(w.text) for w in ws) < 3 and (_trust(ws) < (75 if _page_number(ws, words) else 85)
+                                                              or not _typed(ws)):
             unread += any(_letters(w.text) > 2 for w in ws)
             continue
         kept += ws
     return kept, unread
+
+
+def _narrow(w) -> None:
+    """A letter box far wider than the word's others, cut to their width: the
+    last s of "Tests" reached across "/ phone", and the line came out as
+    "T e/sts phone" (a phone's screenshot, 2026-12-22)."""
+    if len(w.letters) < 3:
+        return
+    usual = statistics.median(b[2] - b[0] for _, b in w.letters)
+    fixed = [(c, (b[0], b[1], b[0] + usual, b[3]) if b[2] - b[0] > 2.5 * usual else b) for c, b in w.letters]
+    if fixed != w.letters:
+        w.letters = fixed
+        w.box = (w.box[0], w.box[1], max(b[2] for _, b in fixed), w.box[3])
+
+
+def _without_icons(ws: list) -> list:
+    """A line without the icons beside it read as words of it: a screenshot's
+    back arrow came out as "4", a ring as "O", a chevron as "A", a logo as "2."
+    and "₪", and they were translated, and made the line read as bold. An icon
+    stands apart at the line's end (more than a line's height from the next
+    word, where words are half that), is one or two signs, and is either no
+    letter, or not letter-sized (a logo is taller, a chevron shorter), or one
+    of two such pieces in a row (a logo read as "0." then "₪"). A list's "2."
+    is one piece before its words and stays, at any gap: unsure readings and
+    ink measured nothing apart (scan bench, 600 pages, 2026-12-22)."""
+    while len(ws) > 1:
+        for end, then in ((0, 1), (-1, -2)):
+            w, n = ws[end], ws[then]
+            # the others' height: with two words a logo's own would set the measure
+            tall = statistics.median(o.box[3] - o.box[1] for o in (ws[1:] if end == 0 else ws[:-1]))
+            gap = max(w.box[0] - n.box[2], n.box[0] - w.box[2])
+            high = (w.box[3] - w.box[1]) / max(1, tall)
+            short = len(w.text.strip())
+            if gap > tall and (short <= 2 and (high > 1.3 or high < 0.6 or not re.search(r"[^\W_]", w.text)
+                                               or _cluster(ws, end, tall))
+                               or short == 3 and high > 1.5) \
+                    and not (_money(ws, end % len(ws)) and 0.6 <= high <= 1.3):   # a price's sign, letter-sized
+                ws = ws[1:] if end == 0 else ws[:-1]
+                break
+        else:
+            return ws
+    return ws
+
+
+def _cluster(ws: list, end: int, tall: float) -> bool:
+    """The piece at `end` is followed, inward, by another short piece that also
+    stands apart from the words: two fragments of one picture."""
+    step = 1 if end == 0 else -1
+    if len(ws) < 3:
+        return False
+    n, m = ws[end + step], ws[end + 2 * step]
+    gap = max(m.box[0] - n.box[2], n.box[0] - m.box[2])
+    return len(n.text.strip()) <= 2 and gap > 0.9 * tall
+
+
+def _money(ws: list, k: int) -> bool:
+    """A currency sign beside a number ("₪ 7", "212 $"), or read surely at a
+    line's end (its number read as a line of its own; at a line's start, before
+    a word, a screenshot's logo was read as "₪"). It has no letter and no
+    digit, so it was trimmed off the line's end as a speck, and the price came
+    out without its money (scan bench: 96 of the 162 numbers and signs lost on
+    the TRAIN documents)."""
+    return ws[k].text.strip() in ("₪", "$", "€", "£") and (ws[k].sure >= 90 and k == len(ws) - 1 or any(
+        re.search(r"\d", ws[j].text) for j in (k - 1, k + 1) if 0 <= j < len(ws)))
+
+
+def _page_number(ws: list, words: list) -> bool:
+    """A line that is one number and nothing else, above or below every other
+    word on the page: "-26-", "12". Read a little less surely than a word (83-84
+    on the bench), it was dropped with the specks. Only at the page's top or
+    foot: in the middle of a screenshot a tick read as "9." is a line alone too."""
+    if len(ws) != 1 or not re.fullmatch(r"[-–—(\[]?\d{1,4}[.)\]–—-]?", ws[0].text.strip()):
+        return False
+    others = [w for w in words if w.line != ws[0].line]
+    return not others or ws[0].box[3] <= min(w.box[1] for w in others) or ws[0].box[1] >= max(w.box[3] for w in others)
 
 
 def _typed(ws: list) -> bool:
@@ -883,9 +979,9 @@ def ink(scan: Scan, box: tuple, picture) -> tuple:
     return (0, 0, 0) if c.max() < 100 and c.max() - c.min() < 40 else tuple(int(v) for v in c)
 
 
-def pictures(scan: Scan) -> list[tuple]:
+def pictures(scan: Scan, least: tuple[float, float] = (18, 8)) -> list[tuple]:
     """What is drawn on the page beside its words and lines: logos, stamps,
-    signatures. In points."""
+    signatures. In points, those at least `least` (points across, down)."""
     import numpy as np
     from PIL import Image
     grey = np.array(Image.fromarray(picture(scan)).convert("L"))
@@ -895,7 +991,15 @@ def pictures(scan: Scan) -> list[tuple]:
             grey[max(0, y0 - 3):y1 + 4, max(0, x0 - 3):x1 + 4] = 255
     s = scan.scale
     return [scan.to_page(b) for b in leftover(grey, scan.words, (int(8 * s), int(5 * s)))
-            if b[2] - b[0] > 18 * s and b[3] - b[1] > 8 * s]
+            if b[2] - b[0] > least[0] * s and b[3] - b[1] > least[1] * s]
+
+
+def marks(scan: Scan) -> list[tuple]:
+    """Every mark beside the words, small ones too: the arrow at a row's end,
+    an icon. Too small to keep text off as a picture is, but a translation that
+    widens must stop at them; Hebrew drawn over each row's › on a phone's
+    screenshot (Gil, 2026-12-22)."""
+    return pictures(scan, (2, 4))
 
 
 def picture(scan: Scan):

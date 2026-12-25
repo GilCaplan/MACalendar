@@ -23,10 +23,11 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
-import sqlite3
 import threading
 import time
 import uuid
+
+from assistant.common.sqlite import session
 
 DEFAULT_PATH = os.path.expanduser("~/.assistant_tools/photos.db")
 THUMBS_DIR = "photos_thumbs"
@@ -138,7 +139,6 @@ _SOURCE_FACE_IDS = ("SELECT f.id FROM faces f JOIN photos p ON p.id = f.photo_id
                     "WHERE p.source_id = ?")
 _FORGET_PERSON = "DELETE FROM people WHERE id = ?"
 _SEEN = "SELECT id, size, mtime FROM photos WHERE source_id = ? AND rel_path = ?"
-_SEEN_ASSET = "SELECT id FROM photos WHERE source_id = ? AND asset_id = ?"
 _UPSERT_PHOTO = (
     "INSERT INTO photos (id, source_id, rel_path, asset_id, sha, size, mtime, width, height, "
     "orientation, taken_at, date_source, lat, lon, place, region, country, thumb, indexed_at) "
@@ -201,19 +201,8 @@ class PhotoStore:
             with self.conn() as c:
                 c.executescript(_SCHEMA)
 
-    @contextlib.contextmanager
     def conn(self):
-        conn = sqlite3.connect(self.path, timeout=10)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        return session(self.path)
 
     def thumbs_dir(self) -> str:
         _private_dir(self.thumbs)
@@ -292,11 +281,6 @@ class PhotoStore:
         with self.conn() as c:
             row = c.execute(_SEEN, (source_id, rel_path)).fetchone()
         return dict(row) if row else None
-
-    def seen_asset(self, source_id: str, asset_id: str) -> str | None:
-        with self.conn() as c:
-            row = c.execute(_SEEN_ASSET, (source_id, asset_id)).fetchone()
-        return row[0] if row else None
 
     def write_private(self, name: str, data: bytes) -> None:
         """One owner-only file in the thumbnails folder (a thumbnail or a face crop)."""

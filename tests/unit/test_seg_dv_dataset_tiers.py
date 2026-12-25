@@ -8,7 +8,7 @@ that are SUPERSETS of it, written to gitignored `tiers/` folders:
     sequence.jsonl / chain.jsonl    base 3,580  -> 10k, 40k   (sequence/tiers.py)
     segmentation generated.jsonl    base 1,549  -> 10k, 40k   (datasets/tiers.py)
     split_traps / nosplit_traps     base 75/87  -> grown (an honest ceiling)
-    decompose_validate generated    base 2,884  -> 10k, 40k   (dv datasets/tiers.py)
+    decompose_validate generated    base 2,879  -> 10k, 40k   (dv datasets/tiers.py)
 
 The default run pins the base files byte for byte and checks a SMOKE draw of
 every tier source (a few dozen families each, seconds). Building the full 10k
@@ -42,7 +42,7 @@ BASE = {
     SGT.BASE_FILES["nosplit_traps"]: (87, "c4b466326c7f23fe2a5fc00f4d9ab429"),
     SQ.OUT_SEQ: (3580, "5fc3f772be3a0b4dea12636c4a1c87e0"),
     SQ.OUT_CHAIN: (3580, "462cea7a651381015a8f096b8c9f0a9f"),
-    DVT.BASE: (2884, "ce4fcebbcb831d0de8ec7b3cd23e3f64"),
+    DVT.BASE: (2879, "77d18ddcdc16ba782a87ecc217236491"),
 }
 
 

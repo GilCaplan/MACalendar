@@ -22,6 +22,9 @@ from functools import lru_cache
 from assistant.features.translate.languages.base import Language, Script
 
 DEFAULT = ("en", "he")
+#: the ones a person may pick in the app: measured on FLORES-200 with the tab's own model first
+#: (the board, `experiments/bakeoff.py`); English and Hebrew 2026-12-10, the rest 2026-12-22
+OFFERED = ("en", "he", "fr", "ru", "ar")
 _NOT_LANGUAGES = {"base", "scripts"}
 
 
@@ -54,8 +57,12 @@ def alphabets() -> list[Script]:
     return list({lang.script.id: lang.script for lang in registry().values()}.values())
 
 
-def active(cfg=None) -> tuple[str, ...]:
-    """The codes the user translates between, in order. `cfg` is the app's."""
+def active(cfg=None, chosen=None) -> tuple[str, ...]:
+    """The codes the user translates between, in order: what they picked in
+    the app (`chosen`, kept in the tab's store), else config.yaml's list."""
+    picked = tuple(dict.fromkeys(c for c in chosen or () if c in OFFERED and get(c)))
+    if len(picked) > 1:
+        return picked
     if cfg is None:
         return DEFAULT
     codes = tuple(dict.fromkeys(c for c in cfg.translate.languages if get(c)))
@@ -74,9 +81,11 @@ def directions(among: Iterable[str] = DEFAULT) -> list[dict]:
     codes = list(among)
     if len(codes) == 2:
         a, b = codes
-        return [{"label": "Auto", "src": None, "tgt": None},
+        # the languages named even on the default: "Auto" alone never said what came
+        # back, or that it could be changed (Gil, 2026-12-22)
+        return [{"label": f"{name(a)} \u21c4 {name(b)}, either way", "src": None, "tgt": None},
                 *({"label": f"{name(s)} → {name(t)}", "src": s, "tgt": t} for s, t in ((a, b), (b, a)))]
-    return [{"label": f"To {name(c)}", "src": None, "tgt": c} for c in codes]
+    return [{"label": f"Into {name(c)}", "src": None, "tgt": c} for c in codes]
 
 
 # ------------------------------------------------------------ reading text
@@ -146,11 +155,11 @@ def item_letters() -> str:
     return "".join(s.lower for s in alphabets())
 
 
-def options(cfg) -> dict:
+def options(cfg, chosen=None) -> dict:
     """Everything a screen needs to offer the choices, so that no screen holds
     a list of languages or fonts of its own."""
     from assistant.features.translate.style import ORIGINAL_FONT, SIZES, Style, label
-    codes = active(cfg)
+    codes = active(cfg, chosen)
     style = Style.of(cfg)
     return {
         "languages": [{"code": c, "name": get(c).name, "rtl": get(c).rtl,
@@ -162,4 +171,7 @@ def options(cfg) -> dict:
                      "signatures": style.signatures, "names": style.names},
         "signatures": [{"id": "keep", "label": "Keep as they are"}, {"id": "remove", "label": "Remove"}],
         "names": [{"id": "keep", "label": "As written"}, {"id": "target", "label": "In its letters"}],
+        # the languages that may be picked, and the ones that are (Gil, 2026-12-22: "why only english and hebrew")
+        "offered": [{"code": c, "name": get(c).name} for c in OFFERED if get(c)],
+        "chosen": list(codes),
     }

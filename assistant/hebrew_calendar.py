@@ -24,7 +24,6 @@ from typing import Literal
 from pyluach.dates import HebrewDate
 from pyluach.hebrewcal import to_hebrew_numeral
 
-DisplayMode = Literal["english", "hebrew", "both"]
 HolidayCategory = Literal["major", "minor", "fast", "modern"]
 
 # Hebrew month numbers per pyluach's HebrewDate constructor (Nissan = 1).
@@ -65,24 +64,6 @@ class Holiday:
 # datetime.date.min when a user navigates to year 1, or overflowing past
 # date.max near year 9999) must degrade gracefully here rather than crash —
 # this is the single place that guarantee is enforced for every caller.
-
-def hebrew_date_string(date: datetime.date, mode: DisplayMode = "english") -> str:
-    """Format *date* per the configured Hebrew-calendar display mode.
-
-    'hebrew' mode always renders traditional Hebrew gematria letters (e.g.
-    "כ״ט תשרי תשפ״ו"), never Arabic numerals.
-    """
-    try:
-        hd = HebrewDate.from_pydate(date)
-        if mode == "hebrew":
-            return hd.hebrew_date_string()
-        english = f"{hd.day} {hd.month_name()} {hd.year}"
-        if mode == "english":
-            return english
-        return f"{english}  ({hd.hebrew_date_string()})"
-    except Exception:
-        return date.isoformat() if mode != "hebrew" else ""
-
 
 def hebrew_day_label(date: datetime.date) -> str:
     """Compact per-cell subtitle for grid views: just the day in gematria
@@ -228,7 +209,7 @@ def enumerate_holidays(
     begins at sundown); `gregorian_end` is its last full civil day. Returns
     `[]` instead of raising if the computation fails for any reason (e.g. a
     date range up against datetime.date.min/max) — see the module-level note
-    above `hebrew_date_string()` for why this must never propagate.
+    above `hebrew_day_label()` for why this must never propagate.
 
     Memoized: Month/Week/Day views each re-derive their visible date range
     and call this on every `refresh()` (event add/edit/delete/sync, not just

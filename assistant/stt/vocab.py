@@ -339,10 +339,6 @@ class VocabEntry:
     expands_to: str = ""
     label: str = ""
 
-    @property
-    def is_acronym(self) -> bool:
-        return bool(self.expands_to)
-
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"word": self.word, "aliases": self.aliases,
                              "hits": self.hits, "added": self.added}
@@ -1086,28 +1082,15 @@ class VocabStore:
                     return e.label
         return ""
 
-    def acronyms(self) -> list[VocabEntry]:
-        """Shorthand this user uses, longest first. Never substituted into
-        their text — see VocabEntry — but worth telling the model about."""
+    def shorthand_in(self, text: str) -> dict[str, str]:
+        """{short: what it means} for each of this user's shorthands *text*
+        uses, written short OR in full. Never substituted into their words (see
+        VocabEntry): it is for looking up both spellings and for telling a model."""
         self._load()
+        hay = " " + re.sub(r"[^\w\s'-]", " ", (text or "").lower()) + " "
         with self._lock:
-            return sorted((e for e in self._entries if e.expands_to),
-                          key=lambda x: -len(x.word))
-
-    def expansion_note(self, text: str) -> str:
-        """A one-line gloss of any shorthand in *text*, for the LLM prompt.
-
-        "Chapter of MT" stays exactly that in the task; the model is simply
-        told, alongside it, that MT means Mishnah Torah.
-        """
-        if not text:
-            return ""
-        hay = " " + re.sub(r"[^\w\s'-]", " ", text.lower()) + " "
-        found = [e for e in self.acronyms() if " " + e.word.lower() + " " in hay]
-        if not found:
-            return ""
-        return "Shorthand this user uses: " + ", ".join(
-            f"{e.word} = {e.expands_to}" for e in found)
+            return {e.word: e.expands_to for e in self._entries if e.expands_to
+                    and any(f" {w.lower()} " in hay for w in (e.word, e.expands_to))}
 
     @staticmethod
     def _looks_like_english(word: str, english: set[str]) -> bool:

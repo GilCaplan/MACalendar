@@ -41,7 +41,6 @@ final class PhonePreview: @unchecked Sendable {
 
 @MainActor
 class APIClient: ObservableObject {
-    @Published var isLoading  = false
     @Published var lastError: String?
     /// The last write the Mac REFUSED, in a sentence, until the user dismisses
     /// it. Not the same thing as `lastError`: an unreachable Mac is queued and
@@ -216,7 +215,7 @@ class APIClient: ObservableObject {
     /// deny-list would let a forgotten one write to a copy that never syncs.
     static let backupReadWrite = ["/events", "/todos", "/upload", "/tags", "/timers", "/timer_sessions", "/counters",
                                   "/counter_presses", "/courses", "/assignments", "/workout",
-                                  "/voice", "/offline", "/pending"]
+                                  "/voice", "/offline", "/pending", "/versions"]
     /// Read there, written only on the main server (each has a store of its own).
     static let backupReadOnly = ["/health", "/changes", "/sync", "/search", "/holidays", "/digest",
                                  "/observance", "/categories", "/event_defaults", "/features", "/tips",
@@ -415,9 +414,19 @@ class APIClient: ObservableObject {
         return nil
     }
 
+    /// `path` with a row this phone just made under the hub's number for it, waiting a
+    /// little for the hub to answer the command that made it.
+    private func hubPath(_ path: String) async -> String {
+        guard let id = path.prefix(while: { $0 != "?" }).split(separator: "/").compactMap({ Int($0) }).first(where: { $0 < 0 })
+        else { return path }
+        for _ in 0..<40 where LocalStore.shared.isLive(id) { try? await Task.sleep(nanoseconds: 250_000_000) }
+        return LocalStore.shared.became[id].flatMap { LocalStore.replacingSegment(of: path, id, with: $0) } ?? path
+    }
+
     func request(_ path: String, method: String = "GET",
                  body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
         if PhonePreview.current != nil { throw APIError.offline("read on this phone; \(Hub.the) reads it too") }
+        let path = await hubPath(path)
         if onBackup && !Self.backupServes(path, method: method) { throw APIError.offline(Self.backupHoldsReason) }
         let isPlaceholder = base.contains("x.x.x") || base.contains("100.x")
         guard !base.isEmpty, !isPlaceholder, let url = URL(string: base + path) else {
@@ -1051,15 +1060,6 @@ class APIClient: ObservableObject {
         return snap.token
     }
 
-    /// The tag classifier's own table, when only it is wanted (the bootstrap
-    /// carries it too). Failure leaves the phone on the copy it already has,
-    /// which is the whole point of caching it.
-    func refreshTagRules() async {
-        guard let data = try? await request("/tags/rules"),
-              let rules = try? JSONDecoder().decode(TagRules.self, from: data) else { return }
-        TagClassifier.shared.update(rules)
-    }
-
     /// Undo a destructive background patch by re-creating what the host removed.
     /// Each item's `body` is exactly what its create endpoint accepts, so this
     /// is a plain re-POST — no special revert endpoint, no db bypass.
@@ -1105,7 +1105,7 @@ class APIClient: ObservableObject {
         burstRefresh(seconds: 10)
         do {
             _ = try await request("/events/\(id)", method: "PATCH", body: fields)
-            LocalStore.shared.patchEvent(id, fields: fields)   // the copy shows it now, not at the next GET
+            LocalStore.shared.patchEvent(LocalStore.shared.canonicalID(id), fields: fields)   // the copy shows it now, not at the next GET
         } catch APIError.offline, APIError.badURL {
             LocalStore.shared.patchEvent(id, fields: fields)   // keep local cache current
             // Record which version this edit was made from. If the same event is
@@ -1164,6 +1164,23 @@ class APIClient: ObservableObject {
             count         = (try? c.decode(Int.self, forKey: .count)) ?? 0
             instances     = (try? c.decode([CalendarEvent].self, forKey: .instances)) ?? []
         }
+    }
+
+    /// An event's or a to-do's earlier versions, newest first (`table`: events | todos).
+    func versions(_ table: String, id: Int) async throws -> [ItemVersion] {
+        try decode([String: [ItemVersion]].self, from: try await request("/versions/\(table)/\(id)"))["versions"] ?? []
+    }
+
+    /// What was changed in two places at once and nobody has settled yet.
+    func versionClashes() async throws -> [VersionClash] {
+        try decode([String: [VersionClash]].self, from: try await request("/versions/clashes"))["clashes"] ?? []
+    }
+
+    /// Back to before that change, or, with none, keep the item as it is now.
+    func settleVersion(_ table: String, id: Int, backTo version: Int?) async throws {
+        _ = try await request("/versions/\(table)/\(id)/" + (version == nil ? "keep" : "back"), method: "POST",
+                              body: version.map { ["version": $0] } ?? [:])
+        requestRefresh()
     }
 
     func eventSeries(id: Int) async throws -> EventSeries {
@@ -2420,14 +2437,6 @@ enum APIError: LocalizedError {
 // MARK: - JSON upload (TASKS 68)
 
 extension APIClient {
-    /// POST /upload and say, in a line or two, what the hub did. Offline it is
-    /// queued (`mutate`), which is safe: the hub skips items it already has.
-    /// Photo Finder: the photos with the face in `image`, in the folders and
-    /// period picked. The picture goes to the hub once and is never kept.
-    func searchFace(image: Data, sources: [String], period: String, k: Int) async throws -> Data {
-        try await searchByPicture(image: image, object: false, points: nil, sources: sources, period: period, k: k)
-    }
-
     /// A search by picture: a face (the largest in it) or an object, circled
     /// by `points` (0..1 of the width and height; nil = the whole picture).
     func searchByPicture(image: Data, object: Bool, points: [[Double]]?, sources: [String],
@@ -2478,6 +2487,8 @@ extension APIClient {
         return data
     }
 
+    /// POST /upload and say, in a line or two, what the hub did. Offline it is
+    /// queued (`mutate`), which is safe: the hub skips items it already has.
     func uploadItems(_ doc: [String: Any]) async -> String {
         do {
             guard let data = try await mutate("/upload", method: "POST", body: doc) else {
@@ -2665,7 +2676,6 @@ struct SharedSettings: Decodable, Equatable {
         case seriesEndMonthlyMonths = "series_end_monthly_months"
         case seriesEndYearlyYears = "series_end_yearly_years"
     }
-    enum UIKeys: String, CodingKey { case accentColor = "accent_color" }
     enum HebrewKeys: String, CodingKey {
         case displayMode = "display_mode"
         case showHolidays = "show_holidays"

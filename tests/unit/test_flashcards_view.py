@@ -123,7 +123,15 @@ def test_library_shows_imported_sets_with_counts(store, qapp):
     assert any("2 sets · 9 cards" in t for t in texts)
     names = sorted(cb.text() for cb in view._lib_body.findChildren(QCheckBox))
     assert names == ["A", "B"]
-    assert view._inbox_lbl.text() == store.inbox_dir
+    # the agent inbox is Import ▸ Advanced, not a line on the library (critique #17)
+    assert not [w for w in view._lib_page.findChildren(QLabel) if w.text() == store.inbox_dir]
+    menu = view._import_more.menu()
+    act = next(a for a in menu.actions() if a.objectName() == "fc_inbox_open")
+    act.trigger()
+    assert view.inbox_dialog.isVisible() and view._inbox_lbl.text() == store.inbox_dir
+    _click(view._copy_btn)
+    assert QApplication.clipboard().text() == store.inbox_dir and view._copy_btn.text() == "Copied"
+    view.inbox_dialog.close()
     assert not view._study_btn.isEnabled()                     # nothing selected yet
 
 
@@ -296,7 +304,8 @@ def test_rtl_set_lays_its_card_out_right_to_left(store, qapp):
     _start(view, [sid])
     assert view._face.layoutDirection() == Qt.LayoutDirection.RightToLeft
     q = next(l for l in view._face.findChildren(QLabel) if l.text() == "שלום")
-    assert q.alignment() & Qt.AlignmentFlag.AlignRight
+    # a basic card's question sits in the middle, large, either direction (critique #17)
+    assert q.alignment() & Qt.AlignmentFlag.AlignHCenter and q.font().pixelSize() >= 30
 
 
 def test_typed_marks_missing_words_ignoring_niqqud_and_punctuation():
@@ -664,28 +673,37 @@ def test_editing_a_card_keeps_its_english(store, qapp):
     assert card["tags"] == ["colours"] and card["en"]["back"] == "Green"
 
 
+def _copy(view, name):
+    """A Copy under the card's ⋯ at the bottom right (critique #17), or None."""
+    from PyQt6.QtGui import QAction
+    more = view._face.findChild(QToolButton, "fc_card_more")
+    act = more.menu().findChild(QAction, name) if more is not None else None
+    return act
+
+
 def test_copy_buttons_copy_the_question_and_the_answer(store, qapp):
-    """Gil, 2026-10-12: a copy button at the bottom right of the question and
-    of the answer — to paste the Hebrew into a translator, say."""
+    """Gil, 2026-10-12: a copy option at the bottom right of the question and
+    of the answer — to paste the Hebrew into a translator, say; since the
+    2026-12-24 critique (#17) both under one ⋯ there."""
     sid = store.import_doc(_doc(HE, set_="He", lang="he"))[0]["set_id"]
     view = _view(store, qapp)
     _start(view, [sid])
-    copy_q = view._face.findChild(QToolButton, "fc_copy_prompt")
-    _click(copy_q)
+    _copy(view, "fc_copy_prompt").trigger()
     assert QApplication.clipboard().text() == "מה צבע הערכה?"
-    assert copy_q.text() == "Copied"
-    assert view._face.findChild(QToolButton, "fc_copy_answer") is None   # not before the answer
+    assert view._face.findChild(QToolButton, "fc_card_more").toolTip() == "Copied"
+    assert _copy(view, "fc_copy_answer") is None                                # not before the answer
     _click(view._action_btn)
-    _click(view._face.findChild(QToolButton, "fc_copy_answer"))
+    _copy(view, "fc_copy_answer").trigger()
     assert QApplication.clipboard().text() == "ירוק"
+    assert len(view._face.findChildren(QToolButton, "fc_card_more")) == 1      # one ⋯, both copies
 
 
 def test_a_card_without_english_still_has_copy(store, qapp):
     sid = store.import_doc(_doc(MC[:1], set_="M"))[0]["set_id"]
     view = _view(store, qapp)
     _start(view, [sid])
-    _click(view._face.findChild(QToolButton, "fc_copy_prompt"))
+    _copy(view, "fc_copy_prompt").trigger()
     assert QApplication.clipboard().text().startswith("m0\n")
     _click(_tile(view, "right"))
-    _click(view._face.findChild(QToolButton, "fc_copy_answer"))
+    _copy(view, "fc_copy_answer").trigger()
     assert QApplication.clipboard().text() == "right"

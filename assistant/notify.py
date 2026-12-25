@@ -165,8 +165,9 @@ def linked(row: dict) -> bool:
     SHARED one does. Gil's shared calendar was exactly this (2026-12-21,
     "notifications are still showing shared calendar"), and the switches
     looked only at other users of the app. A Google or Outlook account signed
-    in to is the person's own, and is not this."""
-    return row.get("source") == "ics" and str(row.get("external_source") or "").startswith("ics:")
+    in to is the person's own, and is not this. Nor is one event the person
+    chose to show as a normal one (`on_hours`, 2026-12-24)."""
+    return not row.get("on_hours") and row.get("source") == "ics" and str(row.get("external_source") or "").startswith("ics:")
 
 
 def split_linked(rows: list[dict], db) -> tuple[list[dict], list[dict]]:

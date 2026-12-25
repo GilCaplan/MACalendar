@@ -41,6 +41,9 @@ phone's screen.
 after Yom Kippur", "the first night of Chanukah", "shiur on Rosh Chodesh
 Kislev", "brunch on Easter", "lunch on Eid al-Fitr", "dinner on Dana's
 birthday", "gym every monday until Pesach" — booked on that day (DEVQA Q74).
+A series' end is heard however it is said: until / up until / up to / till / before
+end the day before the day named; through / including / ending on keep it
+(`intent/series_end.py`, one reading for both tracks).
 A holiday that lasts ("on Pesach", "over Sukkot") is a range and is offered
 for confirmation. Each family — Jewish, Christian, Islamic, my occasions — is
 a switch in Settings ▸ Occasions; off, its names are just words. Beside the
@@ -499,7 +502,17 @@ the items of an app source with the keys that source declares, each drawn as
 its kind, a running clock ticking, and the item's buttons; apply — pick an
 item, a date on a date picker and how many times, Preview what it would make
 and what it overlaps, then Apply; a list may carry `search` (every word must appear, whole-word hits first), `filter` (a choice field) and `top` (Show k, adjustable, "Showing k of N"), the same rules on both clients (`playground/listquery.py`, `PlayListQuery`), and its delete asks first; list_editor — an ordered list editor over an
-item's list, saved whole and validated by the server again; query_table — a
+item's list, saved whole and validated by the server again (an item may hold several
+lists, one table each, and item-level `fields`; cells are text, number, bool, a
+`choice:a|b`, an `option` or several `options` picked from what the server sends with
+the item; Save as under a new name; "Unsaved changes" until saved); grid — a table
+whose COLUMNS come with the data (`spec.GRID_SOURCES`): a header to sort by on
+screen, a Columns menu kept by the source's own action, Copy, Export CSV (Share on
+the phone), a row's `why` as its tooltip (a tap on the phone), the summary, notes and
+missing lines above; drop — files dropped, chosen, pasted or picked from Photos,
+sent as one multipart request through ONE upload action (`spec.UPLOADS`: the route
+and, per part, the file kinds it takes; anything else refused on the device), off
+the window's thread with "Reading…", folding to one line saying what is loaded; query_table — a
 source summed in groups by FIXED queries, a group-by and a filter per dimension
 picked on screen, a bar per group: the code atlas source `code_files`, every
 tracked file placed once by platform, layer, feature, language and category,
@@ -623,8 +636,10 @@ filter switch and the picture numbers the table lacks, edited as text
 (`ranker.numbers`: `PUT /ranker/numbers`); the saved rankings, one used
 (`POST /ranker/rank` with its name) or deleted after a Yes; New search after a
 Yes; the past searches as cards, opened back onto the screen, renamed or
-archived; building a ranking, loading a table or pictures and the phone's
-Mac-free ranking (DEVQA Q90) stay on the hand-built screens), then Flashcards
+archived; since 2026-12-24 the whole Mac screen: a `drop` block loads tables
+and pictures, a `grid` block draws the ranked table and the `list_editor`
+edits a ranking's three lists — the Mac panel retired (`catalog.MAC_RETIRED`)
+while the phone keeps its own screen for Mac-free ranking, DEVQA Q90), then Flashcards
 (`flashcards.json`: a study session over what is due in every set, text cards
 only, the answer revealed before the four grades, through the same
 `pick_queue`; the sets with their counts, Edit; a basic card added to a set),
@@ -676,7 +691,11 @@ The editor reads the block types and each one's properties off `spec.py`
 
 **The foot of a reading, and a past day's zoom.** A reading's page ends with Back to top and, beside it, Mark as read (Unmark once marked): the same mark as the day's square, for the reading's own day (`day` in the text_pair's data, turning over at its hour). The pop-up a past day's square opens has the reading's zoom too, the same setting as the page (Mac: a slider; phone: the magnifier in its title bar). Task ticks are drawn larger on both, to hit at a glance.
 
-**Day marks and long tabs.** A day_marks block is one line (the run) that opens to the days under their weekday, each with its date, with an i that explains it (`info`); a long tab ends with Back to top. Account is always the last tab. Photo Finder is a person's own tab from two blocks: `photo_sources` (the folders it reads, Add folder on the computer that has it, Remove asked first, Read new photos, Find faces) and `face_search` (a picture chosen on the device, folders and a period, the best photos as thumbnails, POST /photos/search/face). Two more blocks: `photo_search` (typed words become a checked filter, the best photos come back each saying who, when and where it matched; a name nobody has named yet is asked about, never guessed; POST /photos/search through the named action `photo.search`) and `who_is_this` (one face at a time: a suggested name, a typed name, Not a person, Skip, Never ask; `photo.who`), which is how faces get names for a search by words. A search by picture looks for a person or ANY object (9h.7): the object is circled with a finger or the mouse; DINOv2 vectors per photo and per window find candidates, then SIFT keypoints inside the circle and a RANSAC homography mark the same object first (`assistant/photos/objects.py`, POST /photos/search/object). A phone adds its own photos from the Photos tab (iOS permission, all or chosen), sending reduced copies the PC indexes (a 1280 px working copy beside the thumbnail). It runs behind the scenes: the phone sends new photos on its own (Settings > Photo Finder: on by default, Wi-Fi only, battery at least 70% or charging, how often, batch size), and the PC reads new photos in its folders and looks inside them every `photos.refresh_minutes` and as soon as photos arrive (`assistant/photos/autorun.py`). Object vectors live in a FAISS index beside photos.db (`vector_index.py`), added to as photos are looked inside and rebuilt from the table when a source goes. Words about what is IN a photo ('beach', 'handwritten notes', 'a dog') are ranked by CLIP (ViT-B/16, `clip.py`), within what the time, place and people in the words allow; each result says what it looks like. The search box takes any number of results, 1-200, and **More options** (2026-12-06, folded, nothing set by default): a From and a To date, people picked from the names given (all of them in the photo, or any), a place, which folders, and the order (best match, newest, oldest); each one set takes the place of what the words say about it, a search may be options alone, and a picture search honours them too (`query.apply_options`, `options` on POST /photos/search and on the picture searches' form). Photos of someone without a shirt are hidden from every search by default (Settings > Photo Finder on the phone, a checkbox on the PC; only photos with a face are checked, threshold set by looking at the library), and a search that hid some says so with Show them. Words typed with a picture only narrow when, where and with whom: "me", "this person" or "my face" mean whoever is in the picture, a model's reading keeps only the names, places and dates the words actually say (`query.grounded`), and words that would leave no photo are set aside and said so; the answer lists what the search did step by step (`steps`), shown under the results on both apps. Both apps run a picture search as a job (`job=1`, `GET /photos/search/jobs/<id>`, `assistant/photos/jobs.py`) and show its steps while it runs: reading the words, finding the face, comparing with every face, putting the best first. Tasks is layout A: Add task (a create block whose form taps its list, due day, priority and tags), a Today / General switch (`segments`), compact rows (`compact`: a tick, the title, chips, and ⋯), and Done, Tags and Settings folded. On the PC (2026-12-05 tidy) Add task is the theme-coloured button, the switch is one control with the picked side filled, a row's title and ⋯ have no boxes, a due chip says Today / Tomorrow / a weekday / "Mon 14 Dec" on both apps, and Back to top shows only when there is something to scroll. A task's steps open as a checklist on both apps: how many are done with an "i" explaining steps, a tick per step (crossed out when done), rename and remove, and a line to type the next step (the answer carries `checklist` and `info`). Every card option is filed under a group with a sentence (spec.ACTION_HELP), shown in More. A reading zooms on a continuous scale, on one language or both. A passage held down (phone) or right-clicked or held with the mouse (PC) asks Jude about it: highlight the words meant, type a question, and Jude opens asking it with the passage and where it is from (`AskJudeDialog`, `python -m assistant.jude.app --ask`). The library is browsed in Sefaria's order on both apps (sections, the books of Tanakh, the six orders and their tractates, commentary shelves after the text; `library_order.py`), a search result says where it sits, and a reading's plan is built the reader's way (2026-12-05): books in any order, each opening to the sections it is read from and to, a book more than once if wanted, moved up and down, removed, added by search or from the library's sections (`parts` on the reading; the phone's ReadingDay.swift reads them too, held to the hub by scripts/reading_parity.py). A `create` block is one New button for several kinds (Timer, Counter): pick the kind, then its settings (name, colour, amount per hour or per press, currency, type, who pays). A heading with `fold` folds the blocks under it (Archived starts folded). A heading with `sub` is a smaller label inside a section that does not end its fold (Timer's Archived: Timers, then Counters). A counter shows Payout (owed since the last cash-out) and Paid out (every cash-out, all time). A period_grid with `editable` gets an Edit switch at its top: rows renamed in place, their other fields behind …, removed after a confirm, added at the bottom, switched-off rows shown (greyed) only while editing.
+**A list editor's cell may also be `option_new`** (2026-12-24, Workout): one of the item's options or a new name typed (an editable box on the PC, a field with a menu on the phone). A ticked cell draws its box in both states, the spare width goes to the first column, and a table is as tall as its rows up to twelve.
+
+**One card design (2026-12-24, critique #7, #6, #16).** Every cards block draws the same card, on the PC and the phone: the title and a ⋯, one big FIGURE (the first shown key of kind duration, count, money or due) with its label under it, at most three facts written "label value" with an empty one left off (the rest under ⋯ as Details), and ONE primary option (the first action that is not a move, a delete or asked first; else the card's first list; a counter's + and - are a pair); everything else under ⋯, a delete last on its own. What is which is decided once on the hub (`spec.card_shape`, sent as `shape`), so both apps agree. On the PC the cards sit in a grid of at most 420-point cards (`card_grid.py`), as many columns as fit; a timer keeps its Start / Stop with icons (option B, 2026-12-06). A running item is tinted, its figure ticks in the accent, and the timers' totals tick with it (`ticking` and `as_of` in the totals; `blocks.ticked`). A compact list (Tasks, layout A) is neutral rows, marked only when overdue (red) or due today (orange), a Hebrew title turns the whole row right to left, and a click on a row opens the task. A tab may cap its content's width (`width`, 480-1600 points, centred; Tasks 960); a folding heading is smaller than what it folds, and an add form grows no wider than 560 points.
+
+**Day marks and long tabs.** A day_marks block is one line (the run) that opens to the days under their weekday, each with its date, with an i that explains it (`info`); a long tab ends with Back to top. Account is always the last tab. Photo Finder is a person's own tab from two blocks: `photo_sources` (the folders it reads, Add folder on the computer that has it, Remove asked first, Read new photos, Find faces) and `face_search` (a picture chosen on the device, folders and a period, the best photos as thumbnails, POST /photos/search/face). Two more blocks: `photo_search` (typed words become a checked filter, the best photos come back each saying who, when and where it matched; a name nobody has named yet is asked about, never guessed; POST /photos/search through the named action `photo.search`) and `who_is_this` (one face at a time: a suggested name, a typed name, Not a person, Skip, Never ask; `photo.who`), which is how faces get names for a search by words. A search by picture looks for a person or ANY object (9h.7): the object is circled with a finger or the mouse; DINOv2 vectors per photo and per window find candidates, then SIFT keypoints inside the circle and a RANSAC homography mark the same object first (`assistant/photos/objects.py`, POST /photos/search/object). A phone adds its own photos from the Photos tab (iOS permission, all or chosen), sending reduced copies the PC indexes (a 1280 px working copy beside the thumbnail). It runs behind the scenes: the phone sends new photos on its own (Settings > Photo Finder: on by default, Wi-Fi only, battery at least 70% or charging, how often, batch size), and the PC reads new photos in its folders and looks inside them every `photos.refresh_minutes` and as soon as photos arrive (`assistant/photos/autorun.py`). Object vectors live in a FAISS index beside photos.db (`vector_index.py`), added to as photos are looked inside and rebuilt from the table when a source goes. Words about what is IN a photo ('beach', 'handwritten notes', 'a dog') are ranked by CLIP (ViT-B/16, `clip.py`), within what the time, place and people in the words allow; each result says what it looks like. The search box takes any number of results, 1-200, and **More options** (2026-12-06, folded, nothing set by default): a From and a To date, people picked from the names given (all of them in the photo, or any), a place, which folders, and the order (best match, newest, oldest); each one set takes the place of what the words say about it, a search may be options alone, and a picture search honours them too (`query.apply_options`, `options` on POST /photos/search and on the picture searches' form). Photos of someone without a shirt are hidden from every search by default (Settings > Photo Finder on the phone, a checkbox on the PC; only photos with a face are checked, threshold set by looking at the library), and a search that hid some says so with Show them. A burst's near-identical shots (within 15 seconds and CLIP-alike by 0.96, `clip.bursts`) fold into its first, and the search says how many, with the same Show them. Words typed with a picture only narrow when, where and with whom: "me", "this person" or "my face" mean whoever is in the picture, a model's reading keeps only the names, places and dates the words actually say (`query.grounded`), and words that would leave no photo are set aside and said so; the answer lists what the search did step by step (`steps`), shown under the results on both apps. Both apps run a picture search as a job (`job=1`, `GET /photos/search/jobs/<id>`, `assistant/photos/jobs.py`) and show its steps while it runs: reading the words, finding the face, comparing with every face, putting the best first. Tasks is layout A: Add task (a create block whose form taps its list, due day, priority and tags), a Today / General switch (`segments`), compact rows (`compact`: a tick, the title, chips, and ⋯), and Done, Tags and Settings folded. On the PC (2026-12-05 tidy) Add task is the theme-coloured button, the switch is one control with the picked side filled, a row's title and ⋯ have no boxes, a due chip says Today / Tomorrow / a weekday / "Mon 14 Dec" on both apps, and Back to top shows only when there is something to scroll. A task's steps open as a checklist on both apps: how many are done with an "i" explaining steps, a tick per step (crossed out when done), rename and remove, and a line to type the next step (the answer carries `checklist` and `info`). Every card option is filed under a group with a sentence (spec.ACTION_HELP), shown in More. A reading zooms on a continuous scale, on one language or both. A passage held down (phone) or right-clicked or held with the mouse (PC) asks Jude about it: highlight the words meant, type a question, and Jude opens asking it with the passage and where it is from (`AskJudeDialog`, `python -m assistant.jude.app --ask`). The library is browsed in Sefaria's order on both apps (sections, the books of Tanakh, the six orders and their tractates, commentary shelves after the text; `library_order.py`), a search result says where it sits, and a reading's plan is built the reader's way (2026-12-05): books in any order, each opening to the sections it is read from and to, a book more than once if wanted, moved up and down, removed, added by search or from the library's sections (`parts` on the reading; the phone's ReadingDay.swift reads them too, held to the hub by scripts/reading_parity.py). A `create` block is one New button for several kinds (Timer, Counter): pick the kind, then its settings (name, colour, amount per hour or per press, currency, type, who pays). A heading with `fold` folds the blocks under it (Archived starts folded). A heading with `sub` is a smaller label inside a section that does not end its fold (Timer's Archived: Timers, then Counters). A counter shows Payout (owed since the last cash-out) and Paid out (every cash-out, all time). A day's count never goes below zero: − with nothing pressed today says so, and a press from an earlier day is taken off in Every press (the hub refuses it too, 409). A period_grid with `editable` gets an Edit switch at its top: rows renamed in place, their other fields behind …, removed after a confirm, added at the bottom, switched-off rows shown (greyed) only while editing.
 
 **Show / hide.** Each of the person's tabs has a "Show <label> tab" switch in Settings ▸ Tabs on the phone and the Mac, listed by itself from `GET /tabs` (every tab carries `visible`); `PATCH /tabs/<name>/visible` writes the hub's `features:` map under `tab:<name>`, so every device follows.
 
@@ -745,7 +764,7 @@ The editor reads the block types and each one's properties off `spec.py`
 | hybrid | [Coursework](#coursework) | courses + assignments tab | db `courses*`, `playground/builtin/coursework.json` |
 | hybrid | [Flashcards](#flashcards) | subjects → sets → cards, seven card types, study one set / some / all mixed, FSRS review; cards made by hand, imported, or dropped in by an agent | `assistant/features/flashcards/`, `flashcards_view.py`, `Features/Flashcards/` |
 | hybrid | [Translate](#translate) | a PDF, Word, PowerPoint, Excel or text file, or a picture, into Hebrew or English, the same layout out; every model call local | `assistant/features/translate/`, `translate_view.py`, `Features/Translate/` |
-| hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker_view.py`, `Features/Ranker/` |
+| hybrid | [Ranker](#ranker) | rank any table (HTML / CSV / TSV / JSON) by a saved recipe, narrowed to the numbers read from a screenshot; first recipe: picking a kingdom to migrate to | `assistant/features/ranker/`, `ranker.json` (Mac), `Features/Ranker/` |
 | hybrid | [Ask](#ask--a-conversation-about-your-own-days) | a chat about your calendar and to-dos: questions, what-ifs, and changes offered for you to confirm; local model, read-only | `assistant/features/ask/`, `playground/builtin/ask.json` |
 | hybrid | [Jude](#jude--the-judaic-study-assistant) | Torah/Talmud/halacha study assistant — a separate repo, hosted as an integration | `assistant/jude/`, `assistant/integrations/`, `MACalendar-iOS/.../Jude/` |
 | hybrid | [iOS app & offline](#ios-app--offline-queues) | full client, 3 offline queues, Tailscale | `MACalendar-iOS/` |
@@ -802,7 +821,9 @@ circle (`test_toolbar_tidy_qt.py`).
 Overlapping events in Day and Week are drawn the user's way (2026-12-06,
 Settings ▸ Appearance ▸ Overlapping events, tiles drawn by the real layout;
 `ui.overlap_layout`, `calendar_ui/stack_layout.py`): a small even indent with a
-covered event's name moved below what covers its start (the default), the
+covered event's name written in the part of it still in sight (the default;
+side by side when a name would have no such part or three or more overlap at
+once, a day-long event keeping its width under them, 2026-12-24), the
 binder stack, side-by-side lanes, or a long event (4 h+) with shorter ones on it
 as a narrow band named up its side. A timer card is one big Start / Stop (red
 while running) and same-size icons for Edit, Sessions and Delete, Delete
@@ -832,6 +853,14 @@ or deleting a repeating event asks "this instance or the series?"; ⌘Z /
 (`_on_event_rescheduled`, `_on_undo/_on_redo`), `event_dialog.py`.
 **How:** An undo stack of inverse operations over db writes; drag PATCHes
 feed the same implicit-feedback hooks as any edit.
+
+### Day view's side
+**What:** Beside the hours, when the view is at least 820 px wide: the day's
+holidays, when Shabbat or yom tov begins and ends, the to-dos due, and on today
+the overdue ones (2026-12-24). Clicking a to-do opens it in Tasks, as does a
+to-do chip in Week or Day. On a narrower view they are chips above the hours.
+**Where:** `calendar_ui/day_side.py`, `calendar_ui/day_things.py` (what a day
+holds beside its events; Agenda reads it too).
 
 ### Morning briefing
 **What:** A "Brief Me" button on the Day view — the day's schedule
@@ -867,7 +896,11 @@ changes it, per device (2026-09-24, Gil). iOS `AppSettings.defaultCalendarView`;
 Mac `ui.start_view` (month | week | day | agenda).
 **What:** The Outlook-style calendar — browse, create, edit, drag-reschedule
 events; undo/redo. A fourth Agenda mode (Mac only) lists the next 30 days'
-events chronologically, grouped by day, with day headers skipping empty days.
+events chronologically, grouped by day, with day headers skipping empty days;
+under each day its holidays and the to-dos due (smaller, a click opens one in
+Tasks), a mark on what repeats, and a Hebrew title's whole row from the right
+(2026-12-24). The event dialog has an **All day** box (Mac). A day's second all-day event and any
+after it are chips under the first one's name (2026-12-24).
 **Where:** Mac `assistant/calendar_ui/` (`window.py`, `month_view` / week / day
 / `agenda_view.py` views, `styles.py`); iOS `Features/Calendar/MonthGridView.swift`,
 `WeekView.swift`, `DayView.swift`, `EventDetailView.swift`; data
@@ -912,7 +945,7 @@ On the Mac:
 On iOS:
 - `LinkedTodoSection` in the event sheet, where you can also tick the to-do off;
 - the same Tasks card (`tasks.json`), drawn by the playground renderer;
-- `TodoPickerSheet` and `EventPickerSheet` (`Features/Calendar/LinkedTodo.swift`).
+- `TodoPickerSheet` (`Features/Calendar/LinkedTodo.swift`).
 
 The voice rule is `intent/encounter.py` `is_role_call`, filed by
 `CreateEventAction`. For Q61 the rule is the tagger's `repeating_task` path
@@ -1045,7 +1078,7 @@ already made (one-time; kept at the tag `engine-lab-2026-12`, see `retired/READM
 covers, the app asks once ("Add 'X' as a tag?") in a popup while the user is
 actively there; a reviewable history allows reversing or hiding past verdicts.
 **Where:** `assistant/actions/todo/tag_discovery.py`; API `/tags/suggestion`,
-`/tags/suggestion/answer`, `/tags/suggestions/history`,
+`/tags/suggestion/answer`,
 `/tags/suggestions/revise`; Mac popup in `calendar_ui/window.py`
 (`_fetch_tag_suggestion`); iOS alert in `Views/ContentView.swift:498`, and the
 history as the Tasks tab's `tag_suggestions` cards (answered again or hidden;
@@ -1386,6 +1419,9 @@ authorization code + PKCE — a loopback listener on 127.0.0.1 for the Mac's
 Desktop client, `ASWebAuthenticationSession` + the iOS client on the phone,
 which posts the code back for the brain to exchange. Synced rows are marked
 by source; an ICS row is editable for you alone, with a banner saying so (`feed_edits`).
+A refresh that brings back something other than a whole calendar changes nothing, and one
+that leaves out most of the events is believed only when the next one agrees; an edit of
+yours is kept for 30 days after its event leaves the link.
 
 ### Workout & training scheduling
 **What:** Workout templates, live sessions with set logging, stats, and an
@@ -1395,6 +1431,19 @@ rules).
 `workout_*` tables; iOS `Features/Workout/*` (views + `WorkoutStore.swift`).
 **How:** The planner reads the same observance windows as the calendar;
 voice-triggered via `generate_workout_routine` / `schedule_workout` actions.
+**On the computer the tab is its shipped description** (2026-12-24,
+`playground/builtin/workout.json`, `catalog.MAC_RETIRED`; the hand-built
+`workout_view.py` retired): New routine, this week's plan, the routines and
+the drafts to approve, then a folded editor that builds or changes a routine
+as one list of set rows (an exercise picked or a new name typed, which joins
+the catalogue; reps, time or distance; rows of two exercises ticked "superset
+with next" are one superset), the logged workouts, a folded editor that fixes
+one (its times, notes and every set, skipped ones included), and the stats.
+`features/workout/view.py` turns a routine or a workout into rows and back
+(`PUT /workout/templates/<id>/rows`, `POST /workout/templates/rows`,
+`PUT /workout/sessions/<id>/rows`); a bad row is refused before any new
+exercise is added. The phone keeps its own screens: it logs a workout live,
+with rest timers, on a phone with no Mac.
 
 ### Timer (work tracking)
 **What:** Multi-project timers with earnings calculation and sub-sessions.
@@ -1422,6 +1471,76 @@ status | reconcile [--apply]`.
 **How:** SQLite triggers log every write to `_sync_log`; the Mac's API runs
 the push/pull loop. Not yet: flashcards, memory, vocabulary, categories, Jude
 chats, and users other than the default one.
+
+### Backups — a copy every day, and one before each update
+**What:** The PC copies your calendar, to-dos, flashcards, chats and settings once a day
+and before every update of itself. It keeps the last seven days, four Sundays and the
+latest three made for a reason, and sends them to the Mac as well. A copy counts only
+once each file in it opens and passes SQLite's check. Photos' index is left out: it is
+built again from the photos.
+**Putting one back:** Settings ▸ Server ▸ Automatic updates ▸ Backups ▸ Restore…, on the PC
+(or `python -m assistant.host.backup restore NAME`). Today is copied first, so it can be
+undone. The calendar gets a new mark, so the Mac takes it whole instead of mixing the two.
+**Once a week** (Sunday) the copy is also read for what does not add up: links to something
+deleted, dates and times that are not one, the same event twice. A notification says how
+many of each, and nothing is changed (`assistant/db/health.py`).
+**Where:** `assistant/host/backup.py`, `sync/changelog.py` (`mark`), `~/.assistant_tools/backups/`.
+Held by `tests/unit/test_backup.py`.
+
+### What waits on the phone is never thrown away unread
+**What:** If the phone cannot read part of its list of things to send, the rest still waits,
+the file is copied aside whole, and the app says so once.
+**How:** `LocalStore.kept` (both lists), written atomically. `tests/unit/test_phone_waiting_list.py`.
+
+### Dates and times written one way, and a create that is one write
+**What:** "9:00" is stored as "09:00", so a day's events sort in order; a time or a date that
+does not exist ("30:00", 30 February) is refused with a sentence and nothing is stored. A
+computer that stops half way through adding something leaves nothing behind, so the phone's
+second try makes one row and not two.
+
+**Where:** events, tasks and assignments, from every screen, the phone and a spoken command.
+
+**How:** `assistant/db/when.py` `tidy()` at every create and update (`NotAWhen` is a 400 over
+HTTP); `db.one_write()` holds the row and its `client_token` in one transaction
+(`features/idempotency.py`). `tests/unit/test_dates_and_creates.py`.
+
+### Every stored moment says its zone, and the app's time zone is a setting
+**What:** When something was made, changed or finished is stored in UTC, and a timer's own
+times with their offset, so two devices, or summer and winter time, never disagree about
+which came first. Settings ▸ Appearance ▸ Time zone sets what "now" and "today" mean in the
+app; it starts as the computer's own, and a change is used from the next start.
+
+**How:** `CalendarDB._say_which_zone` converted the old rows once (schema 6); `ui.timezone`
+is applied in `load_config`. Workout times stay in local time: the phone reads one fixed
+form. `tests/unit/test_moments.py`.
+
+### Versions of an event or a to-do, and two people changing the same one
+**What:** Every change keeps the version before it, whoever made it: the window, the phone, a
+spoken command or another computer. An event with earlier versions says so on its page;
+each one shows what changed ("Location: Room 2 → Room 3"), and "Go back to before this"
+puts it back. Going back is itself a change, so it can be undone the same way, and a
+deleted item can be brought back. The last 30 of each item are kept, for 90 days.
+
+Two computers that change different things in one item both keep their change. If they
+change the same thing, the later one shows and a button on the calendar says it was
+changed in two places, until you keep it or go back.
+
+**Where:** PC, Mac and phone, on events; a clash shows for to-dos too, as a bar over every tab on
+the phone. An edit made offline on the phone is joined the same way instead of being refused.
+
+**How:** triggers in `assistant/db/versions.py`, written on the hub only; a replica sends the
+fields it changed and what they were (`changelog.install`, `replica.push`), and
+`hub.apply_push` puts them into the row as it stands. Routes `/versions/...` in
+`features/calendar/routes.py`; `calendar_ui/versions_dialog.py`. `tests/unit/test_versions.py`.
+
+### Sync that says what it could not do
+**What:** One row that cannot come in is set aside and the rest arrive; a row the PC refuses stays on
+the Mac. Both are named, with the reason, in Settings ▸ Server on the Mac. The same event made a
+to-do on both sides is one to-do. A push sent again after a lost reply makes no second row. When
+either computer's calendar gains a column, everything is read once more, so nothing set while one of
+them was on older code is missed.
+**Where:** `assistant/sync/` (`_sync_aside`, `_sync_receipts`, `changelog.layout`), `GET /sync/status`.
+Held by `tests/unit/test_sync_steady.py`.
 
 ### The Mac as backup server — while the PC is away
 **What:** When the phone cannot reach the PC, it switches to the Mac, which
@@ -1770,11 +1889,15 @@ Conversations are renamed, copied and deleted from one menu, which the chat's ti
 rounded box, every step a small square box. All three can be changed in Ask's
 settings (`looks.py`). A row carries what the event says beside its title: how
 long, where, who, its category, how it repeats, its notes.
+**Shorthand**: a word in your vocabulary with a meaning (Settings ▸ Vocabulary) is found by
+either spelling, the short one or the full one, and the model is told what it stands for
+(`VocabStore.shorthand_in`). Titles and questions are never rewritten.
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.
 **Answers in your language** (`tongue.py`, Settings ▸ "Answers in": the question's own language,
-English or Hebrew): the model answers in English, which it reads and reasons in best. For any
+English, Hebrew, Spanish, German, French, Russian or Arabic; the last five offered once 291-299
+of 300 answers each came out translated with every name, time and number in place): the model answers in English, which it reads and reasons in best. For any
 other language, code takes every name, time and number out of the answer (for Hebrew its days
 too; names come from what the look-ups returned, never guessed), the words around them are
 translated into the question's language in one call, and a translation that lost, moved or
@@ -1784,6 +1907,15 @@ stays. Asked without this, the model translated event names (Zahnarzt for Dentis
 shows while the translation is written, is kept beside it (an "English" button under the
 answer), and is what the model is given back. A Hebrew or Arabic line reads and sits right to
 left on the computer and the phone, each name held together inside it.
+**Every event field with a value** is in what the model reads (the coming days, the days a
+question names, its look-ups and picked rows): place, who, category, reminder, its to-do,
+how it repeats, and its notes (whole for a few days, a line each for many). Empty fields are
+left out. Before this it read only the hours and the title, and asked what to pack for a trip
+it never saw the trip's own "Pack sport clothes".
+The same holds in every tab it reads: a to-do's notes, quantity, files and linked event; a
+timer's sessions, rate, earnings and session notes; a workout's length, skipped sets, each
+exercise as done ("Squat: 8 reps at 60 kg") and notes; an assignment's course number,
+partners and linked event.
 **`/mcp`** runs one of the model's own look-ups by hand, with no model (`lookups.py`): picked
 from the list it opens a form built from the look-up's fields (a day, a time, a number, a
 switch, a choice or words; empty keeps its default), on the computer and the phone, and
@@ -1793,7 +1925,7 @@ and a "Count in the conversation" switch, on to start, that gives it to the mode
 the next question, saying how many tokens it takes.
 **Long conversations** are shortened for the model by themselves, right after an
 answer, once they fill 60% of what it can hold; `/compact` does it now and `/clear`
-makes it start fresh (both also in the menu, which says how full it is). Every message
+opens a new, empty chat, the old one kept in your chats (both also in the menu, which says how full it is). Every message
 stays on screen. What is folded becomes two things (`facts.py`): **facts**, one line
 each, which code keeps, joins when they say the same and counts each time they come up
 (the most used are always given to the model, 600 tokens of them; the rest are still
@@ -1806,7 +1938,7 @@ model (SQLite's FTS5 index, trigrams, so a Hebrew word with a letter written ont
 found too), lights them up, and opens the chat at that message. Below it: Pinned,
 folders within folders, the chats in no folder by Today / This week / Earlier, Show more
 for every older one, and Recently deleted, where a chat waits 30 days and can be put
-back (Delete has Undo). A branch sits under the chat it came from. Drag a chat onto a
+back (Delete has Undo). **Keep chats** (Settings, default 1 week; 1 month, 3 months, 1 year or until deleted): a chat with nothing said in it that long goes to Recently deleted by itself; pinned chats and chats in a folder are always kept (`store.expire`). **This answer is wrong** (an answer's menu, PC and phone): the question, the answer and its look-ups are kept apart for 90 days (`store.flags`), and `python -m scripts.ask_review` prints the week's flag rate and each one marked. A branch sits under the chat it came from. Drag a chat onto a
 folder, rename in place, right-click (hold on the phone) to pin or "Move to"; deleting a
 folder moves its chats up one. Several at once: Shift- or Ctrl-click on the computer,
 Select on the phone, then move or delete them together. **Chats as files** (`files.py`, Settings): every chat is
@@ -1830,8 +1962,13 @@ to keep:
   tags and words. What that finds is listed under it and follows every change. The question then carries those rows
   and the model gets no tools, so all it does is answer.
 - **It is shown the data.** Every question carries the coming eight days (events
-  and free gaps) and the open to-dos, read by code, and beside the question the
-  days it names; the tools reach the rest.
+  and free gaps), the open to-dos, holidays and Shabbat times for five weeks, what was
+  finished or trained in the last 30 days, open assignments and this week's tracked time
+  (of the tabs on), read by code, and beside the question the
+  days it names; the tools reach the rest. A day so far on ("in two weeks", "3 days
+  from now", "a week from today") is counted by the engine's own date reader; the
+  rest stays Ask's, since that reader makes a coming day of everything (a question
+  about last Monday, the 11th just gone, or "3 days ago" would read as days ahead).
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in
@@ -1940,7 +2077,8 @@ Hebrew right to left. A text box translates pasted text at once. The source and
 translated pages show side by side; each sentence is listed with its
 translation, and a correction rebuilds the file with your words. A font for each
 language (David for Hebrew, Times New Roman for English) and the text size
-(matched to the original by eye, or 80% to 150%) are chosen before sending and
+(matched to the original by eye, or 80% to 150%) are chosen before sending
+(under **Options** on the computer, with the kind of file, signatures and names) and
 can be changed on a finished translation without translating it again.
 How it was translated is shown (2026-12-12): the chain's steps run across the
 top as they happen (read, language, already done, abbreviations, translate,
@@ -2026,9 +2164,11 @@ tab, the window or the app closed, and a restart picks it up by itself
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
 words, old encodings) or read `GET /translate/options`. Adding one is one file
-there plus its code in `translate.languages`. Arabic, French and Russian are
-registered and run through every format in the tests, but are not offered: how
-well the model translates them has not been measured.
+there plus its code in `translate.languages`. Which ones a person translates
+between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
+the phone), two or more of `languages.OFFERED`, the ones measured on FLORES-200 with
+the tab's own model (`experiments/bakeoff.py`); kept on the main computer, so every
+screen follows. config.yaml's list is the default until something is picked.
 One step is a model; the rest are deterministic. Detect the format
 from the bytes and the language from the alphabet → extract every paragraph as
 one segment with its formatting marked inline → translate one segment per call,
@@ -2093,6 +2233,10 @@ folder and the databases; and docs, tests and examples use neutral facts.
 or a .zip with pictures); and the **inbox** — an agent writes a set file into
 `flashcards_inbox/` beside the store and it is imported the next time the tab
 loads (`.append.` in the name adds to the set instead of replacing it).
+On the computer the inbox's path and its how-to sit in Import ▾ ▸ Advanced ▸
+Agent inbox, not on the library (2026-12-24 critique #17); a study card is
+centred, capped in width and as tall as its text, and copying the question or
+answer is under the card's ⋯.
 Re-importing keeps progress on every card whose content did not change (tags,
 page and explanation are not part of a card's identity). The phone caches every
 set and its pictures and builds rounds locally, so it studies offline; reviews
@@ -2143,7 +2287,9 @@ when it agrees with what is shown; reads `3.62B`), `ocr.py` +
 `vision_numbers.swift` (Apple Vision, on this machine; Tesseract where there
 is no Vision), `rank.py` (recipes), `store.py` (`ranker.json`, override
 `MACALENDAR_RANKER`: recipes, the number list, the last table), `routes.py`
-(`/ranker*`); Mac `calendar_ui/ranker_view.py`; iOS `Features/Ranker/` —
+(`/ranker*`), `view.py` (what the described tab reads: the ranked grid, the
+rankings whole); Mac: the described tab `playground/builtin/ranker.json`
+(the hand-built `ranker_view.py` retired 2026-12-24); iOS `Features/Ranker/` —
 `RankerEngine.swift` (the phone's own port of the table reader, the ranking
 and the picture reader) and `RankerStore.swift` (its state, synced).
 **How:** A recipe is derived columns (sums), conditions, and criteria — a
@@ -2156,13 +2302,16 @@ screenshot that kept exactly the 30 kingdoms. The picture reader was chosen by
 measurement: Vision read 30 of 30, Tesseract 4 (2 wrong) — one screenshot, a
 probe. Tables and pictures come by drag-and-drop, a file picker, or paste on
 the Mac; on the phone from Files (iCloud Drive, Dropbox, Google Drive…) or
-Photos. The Mac panel (simplified 2026-10-11 after real use) gives the RESULT
-the space: "New search" returns to one big drop area; with a table, compact
-controls sit on top (number line + filter switch, "Rank by" rows, the rest
-under a collapsed "More options"), every column shows by default with a
-"Columns" checklist beside the summary, and the table always keeps room for
-ten rows — a short window scrolls the panel instead. The column the numbers
-match is found from the data (`rank.best_key`), not asked.
+Photos. The Mac tab is DESCRIBED (2026-12-24): a drop zone on top (one line
+saying the file, rows and columns once a table is loaded), the number list
+(Edit: the list and the filter switch), the ranked grid as the hero (#, Score
+and the key pinned; every column by default, a Columns menu kept in the
+ranking; a header sorts; Copy, Export CSV; a row's percentiles as its tooltip;
+at least ten rows of room), New search, the rankings (Use, Delete) above the
+editor (the key column, Rank by, Only rows where, Added-up columns; Save,
+Save as, "Unsaved changes"; the result follows on Save), and Past searches
+folded. Big numbers read 568K (the old panel showed 568,000 as "5.68K"). The
+column the numbers match is found from the data (`rank.best_key`), not asked.
 **The phone needs no Mac** (DEVQA Q90, 2026-10-12): it reads the table,
 reads the pictures with Apple Vision and ranks on the phone, so the tab works
 on a train. The Mac only keeps the two in step: the recipes, the number list,
@@ -2437,7 +2586,9 @@ Hebrew date, Month/Week/Day/Agenda, one labelled **More** menu (Import,
 Connected calendars, Tag suggestion history, Jude) — then the user chip,
 settings, theme and the mic. The feature panels (Tasks, Timer, Account…)
 are the **sidebar's section list**, lit for the current one; the date
-arrows and Today hide on a panel, and a date picked in the mini-calendar
+arrows, Today and the four views hide on a panel, where "+ New Event" is a plain
+button; More tabs unfolds while you are on a tab under it; a window narrower than
+1100 px folds the sidebar to icons (all 2026-12-24); and a date picked in the mini-calendar
 there opens that day. The **Account** page is the phone's design: a header
 card, then one card per person with both directions of sharing and every
 control about them on the card.
@@ -3677,7 +3828,13 @@ the rest under "+N more", the time in the tooltip — and on the phone one chip 
 line (Gil, 2026-12-16) — the whole week in a full-width list under the day
 headers, a day's own above its hours, each with its time — three lines showing and
 the rest behind "+N more" / "Show less". They no longer stretch the visible hours to 24.
-Your own events, all-day or not, keep their block. (Gil, 2026-12-13/15.)
+Your own events keep their block; when a day has several all-day ones, the first
+made is the block and each further one is a chip on the grid under its name, opened
+with one click (Q103), on the phone too. (Gil, 2026-12-13/15/24.)
+**One of them can be shown as a normal event** (Gil, 2026-12-24): "Show as a normal
+event" on the edit page of a linked calendar's event, off by default, puts that one on
+the hours, drawn and reminded like your own (an all-day one stays a chip). It is your
+change only and survives every refresh (`events.on_hours`, kept in `feed_edits`).
 
 **Where.** `calendar_ui/feed_events.py` (`behind`, `split_all_day`, `when`,
 `muted`, `ink`), `allday_pill.py`, `stack_layout.py`, `day_view.py`,
@@ -3818,8 +3975,7 @@ someone shares with you appears in its own "Shared" section, apart from your
 events and to-dos, one switch per surface (Settings › Notifications on the
 Mac and phone) — the lock screen card and widgets on by default (a "Shared"
 page on the card, a "SHARED" row and "N shared" on the widgets), the day
-panel's digest and per-event reminders ("title · Owner") off. A calendar linked
-by its address counts as shared too (`notify.linked`, 2026-12-21), under its own
+panel's digest and per-event reminders ("title · Owner") off. A calendar linked by its address counts as shared too (`notify.linked`, 2026-12-21), under its own
 name; a signed-in Google or Outlook account is yours. The admin's
 view toggles never add to his notifications. A shared event keeps its own
 category colour, with the owner's colour as its left edge; overlapping events
@@ -3858,7 +4014,8 @@ offline. (DEVQA Q66, 2026-09-28.) **Phone first** (Q87, 2026-10-09): with
 the Mac reachable, the phone still reads and does the command itself and
 answers at once — on its own copy only, nothing sent or queued; the Mac
 reads the same command in the background, its rows replace the phone's,
-and a different reading is announced. Settings ▸ How it runs ▸ "Read on
+and a different reading is announced. A page already open on the phone's copy
+saves to the row that replaced it (`LocalStore.became`). Settings ▸ How it runs ▸ "Read on
 this phone first" (on). **Read as of when it was said** (Q88): a queued
 command carries its `recordedAt` as `said_at`, and the Mac reads "today",
 "tomorrow" and "tonight" from that moment (`assistant/clock.py`).

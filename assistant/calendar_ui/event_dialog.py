@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 import assistant.calendar_ui.styles as _styles
 from assistant.calendar_ui import icons
 from assistant.calendar_ui.dialog_utils import install_enter_confirms
+from assistant.calendar_ui.feed_events import ALL_DAY_ENDS, ALL_DAY_START, is_all_day
 from assistant.calendar_ui.styles import EVENT_COLORS, GRAY_TEXT
 
 # The Repeat combo's rows, in order. The product's four cadences (CLAUDE.md,
@@ -303,8 +304,14 @@ class EventDialog(QDialog):
         time_row.addWidget(self._start)
         time_row.addWidget(QLabel("–"))
         time_row.addWidget(self._end)
+        time_row.addSpacing(10)
+        self._all_day = QCheckBox("All day")
+        self._all_day.setObjectName("event_all_day")
+        self._all_day.toggled.connect(self._all_day_toggled)
+        time_row.addWidget(self._all_day)
         time_row.addStretch()
         form.addRow("Time", time_row)
+        self._all_day.setChecked(bool(self._event) and is_all_day(self._event))
 
         # Attendees
         self._attendees = QLineEdit()
@@ -443,6 +450,17 @@ class EventDialog(QDialog):
         self._category_initial = self._category.currentData()
         form.addRow("Category", self._category)
 
+        # A linked calendar's event, shown as one of your own (Gil, 2026-12-24):
+        # on the hours instead of the strip. Only such an event has the choice.
+        self._on_hours = None
+        if source == "ics" and self._event.get("id") and not self._event.get("shared"):
+            self._on_hours = QCheckBox("Show as a normal event, on the hours")
+            self._on_hours.setObjectName("event_on_hours")
+            self._on_hours.setChecked(bool(self._event.get("on_hours")))
+            self._on_hours.setToolTip("Drawn and reminded like your own events, instead of in the strip at the top. "
+                                      "An all-day event stays in the strip.")
+            form.addRow("In my calendar", self._on_hours)
+
         # The to-do this event IS (Gil, 2026-09-25: "they can be linked and
         # the same thing"). Acts at once, like the delete and share buttons —
         # the link is not a field of the event, so Cancel does not undo it.
@@ -451,6 +469,15 @@ class EventDialog(QDialog):
             self._todo_row = QHBoxLayout()
             form.addRow("To-do", self._todo_row)
             self._render_todo_link()
+
+        if self._db is not None and self._event and self._event.get("id") and not self._event.get("shared") \
+                and (n := len(self._db.versions("events", self._event["id"]))):
+            versions_btn = QPushButton(f"{n} earlier version{'s' if n > 1 else ''}…")
+            versions_btn.setObjectName("versions")
+            versions_btn.setAutoDefault(False)
+            versions_btn.setToolTip("What was changed in this event, and a way back")
+            versions_btn.clicked.connect(lambda: self._on_versions())
+            form.addRow("Changes", versions_btn)
 
         layout.addLayout(form)
 
@@ -512,6 +539,13 @@ class EventDialog(QDialog):
 
         self._title.setFocus()
 
+    def _on_versions(self) -> None:
+        from assistant.calendar_ui.versions_dialog import VersionsDialog
+        if VersionsDialog(self._db, "events", self._event["id"], self).exec():
+            self.reject()                       # what this page shows is no longer how it is
+            if hasattr(self.parent(), "refresh_calendar"):
+                self.parent().refresh_calendar()
+
     def _on_duplicate(self) -> None:
         # The caller owns the copy (same flag pattern as delete): it strips
         # series identity so duplicating one instance yields a one-off, not a
@@ -558,6 +592,20 @@ class EventDialog(QDialog):
         self._form.setRowVisible(self._repeat_hint, bool(hint))
         self._until.setVisible(repeating and self._ends.currentIndex() == 1)
         self._repeat_hint.setText(hint)
+        if self.isVisible():
+            self._fit_height()
+
+    def _fit_height(self) -> None:
+        """Tall enough for the hint's wrapped lines. Qt opens a dialog at a
+        height that does not count them, and a repeating event's Notes box was
+        drawn into the Repeat row below it."""
+        need = self.layout().totalHeightForWidth(self.width())
+        room = self.screen().availableGeometry().height() - 40
+        self.setMinimumHeight(min(max(need, 0), room))
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().showEvent(event)
+        self._fit_height()
 
     def _on_start_date_changed(self) -> None:
         # The floor follows the event: moving it later drags an end that would
@@ -634,9 +682,19 @@ class EventDialog(QDialog):
         self._db.unlink_todo(todo_id)
         self._render_todo_link()
 
+    def _all_day_toggled(self, on: bool) -> None:
+        """All day is midnight to 23:59, as the brain stores it; the times are
+        kept greyed out for when it is unticked. An event that came in all-day
+        has none to go back to: it gets the morning and the usual length."""
+        self._start.setEnabled(not on)
+        self._end.setEnabled(not on)
+        if not on and self._start.time() == QTime(0, 0) and self._end.time() == QTime(23, 59):
+            self._start.setTime(QTime(9, 0))
+            self._end.setTime(QTime(9, 0).addSecs(self.default_length_minutes() * 60))
+
     def _set_read_only_widgets(self) -> None:
         for w in (
-            self._title, self._date, self._start, self._end, self._attendees,
+            self._title, self._date, self._start, self._end, self._all_day, self._attendees,
             self._location, self._description, self._repeat, self._ends, self._until,
         ):
             w.setEnabled(False)
@@ -690,6 +748,8 @@ class EventDialog(QDialog):
         date_str = self._date.date().toString("yyyy-MM-dd")
         start_str = self._start.time().toString("HH:mm")
         end_str = self._end.time().toString("HH:mm")
+        if self._all_day.isChecked():
+            start_str, end_str = ALL_DAY_START, ALL_DAY_ENDS[0]
 
         recurrence = self._recurrence()
         end = self._end_date()
@@ -714,6 +774,8 @@ class EventDialog(QDialog):
             self.event_data["category"] = cat
             if not self._event:
                 self.event_data["category_explicit"] = True
+        if self._on_hours is not None:
+            self.event_data["on_hours"] = int(self._on_hours.isChecked())
         if self._event:
             self.event_data["id"] = self._event["id"]
             if self._event.get("series_id"):

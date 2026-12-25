@@ -310,7 +310,7 @@ class CompleteTodoAction(BaseAction):
         context_memory.update_todo(todo["id"], todo["title"])
         if intent.complete:
             db.update_todo(todo["id"], completed=1,
-                           completed_at=__import__("datetime").datetime.now().isoformat())
+                           completed_at=__import__("datetime").datetime.now(__import__("datetime").UTC).isoformat())
             return f"Marked '{todo['title']}' as done."
         else:
             db.update_todo(todo["id"], completed=0, completed_at="")

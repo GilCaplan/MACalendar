@@ -18,10 +18,16 @@ shared row OR one from a read-only link feed (2026-12-13).
 How a cluster is drawn is the user's choice since 2026-12-06 (Settings ▸
 Appearance ▸ Overlapping events, `ui.overlap_layout`; Gil picked C and asked for
 all four): `indent` (C, the default) steps every card on top by the same small
-`INDENT` and moves a buried card's name below whatever covers its start;
+`INDENT` and writes a buried card's name in the part of it that still shows —
+and draws the cluster side by side instead when some name would have no such
+part, or when `CROWD` or more overlap at once (Gil, 2026-12-24, on the UI critique: a
+Hebrew name, at the right end of its line, was all under the next card);
 `stack` is the binder above; `lanes` (A) splits the width into side-by-side
 lanes; `band` (B) draws an event of `BAND_MINUTES` or more that has shorter ones
 on it as a narrow labelled band at the left, the short ones in lanes beside it.
+
+A day's second all-day event, and any after it, is not a block in any of these:
+it is a chip under the first one's name (Gil, 2026-12-24, `_all_day_chips`).
 """
 
 from __future__ import annotations
@@ -29,7 +35,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from assistant.calendar_ui.feed_events import behind
+from assistant.calendar_ui.feed_events import behind, is_all_day, own_all_day
 
 
 @dataclass
@@ -46,6 +52,8 @@ class Placed:
     strip: int = 0      # visible width of a buried card (0 = the whole card shows)
     label_top: int = 0  # px from the card's top where its text starts (below a card covering it)
     band: bool = False  # drawn as a narrow band, its name written up the side
+    label_cut: int = 0  # px from the card's bottom where its text must end (above a card covering it)
+    chip: bool = False  # a further all-day event: small, near the top, over the blocks
 
 
 #: the layouts, in the order Settings shows them: (value, name)
@@ -57,6 +65,29 @@ INDENT = 16
 BAND_MINUTES = 240
 #: a band's width
 BAND_W = 22
+#: in `indent`: this many overlapping at once are drawn side by side…
+CROWD = 3
+#: …as is any pair with less than this height left to write a name in…
+NAME_H = 15
+#: …unless the lanes would be narrower than this
+LANE_MIN = 40
+#: an all-day chip's height, the gap under it, and how far down the first one
+#: sits: below two lines of the first event's name and its time
+CHIP_H, CHIP_GAP, CHIP_TOP = 22, 2, 56
+
+
+def _clusters(boxes: list[tuple]) -> list[list[tuple]]:
+    """Boxes (by start) in groups that overlap — by *pixel*, so a 15-minute
+    event stretched to its least height still counts."""
+    clusters: list[list[tuple]] = []
+    bottom = -1
+    for b in boxes:
+        if not clusters or b[1] >= bottom:
+            clusters.append([])
+            bottom = -1
+        clusters[-1].append(b)
+        bottom = max(bottom, b[1] + b[2])
+    return clusters
 
 
 def _lanes(grp: list[tuple], _unused=None) -> tuple[list[int], int]:
@@ -77,9 +108,15 @@ def _lanes(grp: list[tuple], _unused=None) -> tuple[list[int], int]:
 
 def stacked_layout(events: list[dict], avail_w: int, hour_height: float, min_h: int,
                    left_pad: int, right_pad: int, step: int, to_min: Callable[[str], int],
-                   read_step: int = 0, buried_share: float = 0.5, mode: str = "stack") -> list[Placed]:
+                   read_step: int = 0, buried_share: float = 0.5, mode: str = "stack",
+                   chip_top: int = CHIP_TOP) -> list[Placed]:
     if not events:
         return []
+    events, extra = own_all_day(events)
+    if extra:
+        out = stacked_layout(events, avail_w, hour_height, min_h, left_pad, right_pad, step, to_min,
+                             read_step, buried_share, mode)
+        return out + _all_day_chips(out, extra, avail_w - left_pad - right_pad, left_pad, chip_top)
 
     def ev_s(ev): return to_min(ev.get("start_time", "0:00"))
     def ev_e(ev): return max(to_min(ev.get("end_time", "0:00")), ev_s(ev) + 15)
@@ -90,18 +127,7 @@ def stacked_layout(events: list[dict], avail_w: int, hour_height: float, min_h: 
         h = max(int((ev_e(ev) - ev_s(ev)) / 60 * hour_height), min_h)
         boxes.append((ev, top, h))
 
-    # Clusters by *pixel* overlap so a 15-minute event stretched to min_h still stacks.
-    clusters: list[list[tuple]] = []
-    cur: list[tuple] = []
-    cur_bottom = -1
-    for b in boxes:
-        if cur and b[1] >= cur_bottom:
-            clusters.append(cur); cur = []; cur_bottom = -1
-        cur.append(b)
-        cur_bottom = max(cur_bottom, b[1] + b[2])
-    if cur:
-        clusters.append(cur)
-
+    clusters = _clusters(boxes)
     usable = avail_w - left_pad - right_pad
     out: list[Placed] = []
     if mode in ("lanes", "band", "indent"):
@@ -124,6 +150,40 @@ def stacked_layout(events: list[dict], avail_w: int, hour_height: float, min_h: 
     return out
 
 
+def _all_day_chips(blocks: list[Placed], extra: list[dict], usable: int, left: int, top: int) -> list[Placed]:
+    """The day's further all-day events, one per row under the first one's name
+    (room for two lines of it and its time). What a chip would cover moves its
+    own text clear."""
+    first = next(p for p in blocks if is_all_day(p.event) and not behind(p.event))
+    inset = BAND_W + 2 if first.band else INDENT
+    end = top + len(extra) * (CHIP_H + CHIP_GAP)
+    for p in blocks:
+        if p.band or p.top >= end or p.top + p.height <= top:
+            continue
+        if p is first and p.label_top < top // 2:            # its name stays first, above the chips
+            p.label_cut = max(p.label_cut, p.top + p.height - top)
+        elif p.top + p.label_top < end and p.top + p.height - end >= NAME_H:
+            p.label_top = end - p.top
+    return [Placed(ev, left + inset, max(usable - inset, 40), top + i * (CHIP_H + CHIP_GAP), CHIP_H, len(blocks) + i, 1,
+                   left + inset, max(usable - inset, 40), chip=True) for i, ev in enumerate(extra)]
+
+
+def _showing(top: int, h: int, over: list[tuple]) -> tuple[int, int]:
+    """The part of a card (from, to) that the cards `over` it leave in sight:
+    the first with room for its name, else the tallest."""
+    parts, at = [], top
+    for _ev, t, hh in sorted(over, key=lambda b: b[1]):
+        if t > at:
+            parts.append((at, min(t, top + h)))
+        at = max(at, t + hh)
+        if at >= top + h:
+            break
+    if at < top + h:
+        parts.append((at, top + h))
+    return next((p for p in parts if p[1] - p[0] >= NAME_H),
+                max(parts, key=lambda p: p[1] - p[0], default=(top + h, top + h)))
+
+
 def _placed(grp: list[tuple], mode: str, usable: int, left: int, hour_height: float) -> list[Placed]:
     """One cluster in `lanes`, `band` or `indent` (see the module's note)."""
     n = len(grp)
@@ -133,15 +193,29 @@ def _placed(grp: list[tuple], mode: str, usable: int, left: int, hour_height: fl
         return [Placed(ev, left, full_w, top + 1, h - 2, 0, 1, left, full_w)]
     out: list[Placed] = []
     if mode == "indent":
-        grp = sorted(grp, key=lambda b: 0 if behind(b[0]) else 1)
-        for depth, (ev, top, h) in enumerate(grp):
-            x = left + depth * INDENT
-            # the name starts below any card drawn over this one's start
-            covered = [t + hh for (_e, t, hh) in grp[depth + 1:] if t <= top + 4 and t + hh > top]
-            label = min(max(covered) - top, max(h - 20, 0)) if covered else 0
-            out.append(Placed(ev, x, max(usable - depth * INDENT, 40), top + 1, h - 2, depth, n, left,
-                              full_w, 0, label))
-        return out
+        by_depth = sorted(grp, key=lambda b: 0 if behind(b[0]) else 1)
+        free = [_showing(top, h, by_depth[depth + 1:]) for depth, (_ev, top, h) in enumerate(by_depth)]
+        count = _lanes(grp)[1]
+        crowded = count >= CROWD or any(b - a < NAME_H for a, b in free)
+        base = by_depth[0]
+        if crowded and n >= 3 and base[2] >= BAND_MINUTES / 60 * hour_height and free[0][1] - free[0][0] >= NAME_H:
+            # a day of work with meetings on it: it keeps its width and its
+            # name, and only what sits on it is arranged
+            (ev, top, h), (a, b) = base, free[0]
+            out.append(Placed(ev, left, full_w, top + 1, h - 2, 0, n, left, full_w, 0, a - top,
+                              label_cut=top + h - b))
+            for sub in _clusters([box for box in grp if box is not base]):
+                for pl in _placed(sub, mode, usable - INDENT, left + INDENT, hour_height):
+                    pl.depth, pl.stack_size, pl.full_x, pl.full_w = pl.depth + 1, n, left, full_w
+                    out.append(pl)
+            return out
+        if not (crowded and usable // count >= LANE_MIN):
+            for depth, ((ev, top, h), (a, b)) in enumerate(zip(by_depth, free)):
+                if b - a < NAME_H:                       # no room anywhere: its last lines
+                    a, b = top + max(min(a - top, h - 20), 0), top + h
+                out.append(Placed(ev, left + depth * INDENT, max(usable - depth * INDENT, 40), top + 1, h - 2,
+                                  depth, n, left, full_w, 0, a - top, label_cut=top + h - b))
+            return out
     long_mins = BAND_MINUTES / 60 * hour_height
     bands = [b for b in grp if mode == "band" and b[2] >= long_mins] if mode == "band" else []
     if bands and len(bands) == n:                      # all long: nothing shorter sits on them

@@ -16,7 +16,8 @@ from PyQt6.QtWidgets import (
 )
 
 import assistant.calendar_ui.styles as _styles
-from assistant.calendar_ui.plain import plain
+from assistant.calendar_ui.day_things import DayThings
+from assistant.calendar_ui.plain import plain, rtl
 from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, MONO_FONT, WHITE
 from assistant.hebrew_calendar import hebrew_day_label
 
@@ -51,7 +52,11 @@ class _EventRow(QFrame):
                                   if (start or end) else "")
         self._time_label.setObjectName("agenda_row_time")
         self._time_label.setFixedWidth(96)
+        self._time_label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         lay.addWidget(self._time_label)
+        if rtl(event.get("title")):         # the whole row reads from the right, not its title alone
+            self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            self._time_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         from assistant.calendar_ui import icons as _icons
         for name in _vp.title_icons(event.get("title", "")):     # label/title_icons
@@ -64,6 +69,12 @@ class _EventRow(QFrame):
         self._title_label = plain(QLabel(owner_prefix(event) + done_prefix(event) + event.get("title", "")))
         self._title_label.setObjectName("agenda_row_title")
         lay.addWidget(self._title_label)
+
+        if event.get("series_id"):
+            self._repeat = QLabel()
+            self._repeat.setObjectName("agenda_row_icon")
+            self._repeat.setToolTip("Repeats " + (event.get("recurrence") or ""))
+            lay.addWidget(self._repeat)
 
         location = event.get("location") or ""
         self._location_label: QLabel | None = None
@@ -83,6 +94,9 @@ class _EventRow(QFrame):
         hover = _styles.D_GRAY_LIGHT if dark else _styles.GRAY_LIGHT
         color = self.event.get("color") or _styles.BLUE
         fs = self._font_size
+        if self.event.get("series_id"):
+            from assistant.calendar_ui import icons as _icons
+            self._repeat.setPixmap(_icons.pixmap("repeat", text2, fs))
         self.setStyleSheet(
             f"QFrame#agenda_row {{ background: transparent;"
             f" border-radius: {_styles.RADIUS_SM}px; }}"
@@ -91,6 +105,7 @@ class _EventRow(QFrame):
             f" border-radius: 2px; }}"
             f"QLabel#agenda_row_time {{ color: {text2}; font-size: {fs - 1}px;"
             f" font-family: {MONO_FONT}; background: transparent; }}"
+            "QLabel#agenda_row_icon { background: transparent; }"
             f"QLabel#agenda_row_title {{ color: {text_main}; font-size: {fs}px;"
             f" font-weight: 600; background: transparent; }}"
             f"QLabel#agenda_row_location {{ color: {text2};"
@@ -101,6 +116,49 @@ class _EventRow(QFrame):
         if event.button() == Qt.MouseButton.LeftButton and \
                 self.rect().contains(event.pos()):
             self.clicked.emit(self.event)
+        super().mouseReleaseEvent(event)
+
+
+class _NoteRow(QFrame):
+    """A smaller, quieter line under a day: its holiday, or a to-do due then."""
+
+    def __init__(self, text: str, color: str, font_size: int, on_click=None, tip_text: str = "", parent=None):
+        super().__init__(parent)
+        self.text = text
+        self._on_click = on_click
+        self.opens = on_click is not None
+        self.setObjectName("agenda_note")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 2, 10, 2)
+        lay.setSpacing(10)
+        mark = QLabel("⊙" if on_click else "")
+        mark.setObjectName("agenda_note_mark")
+        mark.setFixedWidth(110)                 # under the times, so the words line up with the titles
+        mark.setAlignment(Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(mark)
+        self._label = plain(QLabel(text))
+        self._label.setObjectName("agenda_note_text")
+        lay.addWidget(self._label)
+        lay.addStretch()
+        if rtl(text):
+            self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        if on_click:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        if tip_text:
+            self.setToolTip(tip_text)
+        text2 = _styles.D_GRAY_TEXT if _styles._dark else GRAY_TEXT
+        hover = _styles.D_GRAY_LIGHT if _styles._dark else _styles.GRAY_LIGHT
+        back = _styles.D_WHITE if _styles._dark else WHITE
+        self.setStyleSheet(
+            f"QFrame#agenda_note {{ background: transparent; border-radius: {_styles.RADIUS_SM}px; }}"
+            + (f"QFrame#agenda_note:hover {{ background-color: {hover}; }}" if on_click else "")
+            + f"QLabel#agenda_note_mark {{ color: {color}; font-size: {font_size}px; background: transparent; }}"
+            f"QLabel#agenda_note_text {{ color: {text2 if on_click else _styles.legible(color, back)};"
+            f" font-size: {font_size - 1}px; background: transparent; }}")
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        if self._on_click and event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
+            self._on_click()
         super().mouseReleaseEvent(event)
 
 
@@ -139,6 +197,7 @@ class AgendaView(QWidget):
     """
 
     event_clicked = pyqtSignal(dict)
+    todo_clicked = pyqtSignal(dict)
 
     def __init__(self, db, ui_config=None, parent=None):
         super().__init__(parent)
@@ -158,6 +217,9 @@ class AgendaView(QWidget):
         self._scroll = scroll
 
         body = QWidget()
+        # a list is read along its lines: past this they only drift apart, a
+        # Hebrew row at one end of a wide screen and an English one at the other
+        body.setMaximumWidth(900)
         self._body = body
         self._list_layout = QVBoxLayout(body)
         self._list_layout.setContentsMargins(8, 0, 8, 12)
@@ -210,11 +272,15 @@ class AgendaView(QWidget):
         show_hebrew = bool(self._hebrew_config
                            and self._hebrew_config.display_mode != "english")
 
+        self._notes: list[_NoteRow] = []
+        things = DayThings(self._db, self._start_date,
+                           self._start_date + datetime.timedelta(days=DAYS_AHEAD - 1), self._hebrew_config)
         insert_at = 0
         for offset in range(DAYS_AHEAD):
             day = self._start_date + datetime.timedelta(days=offset)
             events = self._db.get_events_for_day(day)
-            if not events:
+            named, todos = things.named(day), things.todos(day)
+            if not (events or named or todos):
                 continue
 
             base = day.strftime("%a %-d %b")
@@ -229,14 +295,25 @@ class AgendaView(QWidget):
             insert_at += 1
             self._headers.append(header)
 
+            notes = [_NoteRow(n.text, n.color, fs) for n in named]
+            notes += [_NoteRow(t.get("title") or "", things.TODO_COLOR, fs, tip_text="Due this day: open it in Tasks",
+                               on_click=lambda t=t: self.todo_clicked.emit(t)) for t in todos]
+            for note in notes[:len(named)]:
+                self._list_layout.insertWidget(insert_at, note)
+                insert_at += 1
             for ev in sorted(events, key=lambda e: e.get("start_time", "")):
                 row = _EventRow(ev, font_size=fs, compact=dense)
                 row.clicked.connect(self.event_clicked)
                 self._list_layout.insertWidget(insert_at, row)
                 insert_at += 1
                 self._rows.append(row)
+            for note in notes[len(named):]:
+                self._list_layout.insertWidget(insert_at, note)
+                insert_at += 1
+            self._notes += notes
 
-        has_events = bool(self._rows)
+        # holidays alone are still "nothing": they are there every month
+        has_events = bool(self._rows or any(n.opens for n in self._notes))
         self._scroll.setVisible(has_events)
         self._empty_label.setVisible(not has_events)
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime
 
-from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
@@ -17,11 +16,10 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QSpinBox,
     QVBoxLayout,
-    QWidget,
 )
 
 from assistant.host.autoreload import DAYS_RANGE, INTERVAL_RANGE
-from assistant.host.servers_panel import Api, http_api
+from assistant.host.servers_panel import Api, DevicePanel, plain_label
 
 
 def _when(epoch) -> str:
@@ -30,21 +28,14 @@ def _when(epoch) -> str:
     return datetime.datetime.fromtimestamp(int(epoch)).strftime("%a %-d %b, %H:%M")
 
 
-def _plain(text: str = "") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)
-    lab.setWordWrap(True)
-    return lab
+class AutoreloadPanel(DevicePanel):
+    PATH, NOW = "/autoreload", "/autoreload/now"
 
-
-class AutoreloadPanel(QWidget):
     def __init__(self, parent=None, port: int = 8080, api: Api | None = None):
-        super().__init__(parent)
-        self._api = api or http_api(port)
-        self._loading = False
+        super().__init__(parent, port, api)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(_plain(
+        lay.addWidget(plain_label(
             "The phone app is signed with a free Apple ID, which expires about every 7 days. "
             "The Mac rebuilds and reinstalls it before then, by itself, when the phone is nearby."))
 
@@ -73,7 +64,7 @@ class AutoreloadPanel(QWidget):
         row.addStretch(1)
         lay.addLayout(row)
 
-        self.state = _plain()
+        self.state = plain_label()
         self.state.setObjectName("autoreload_state")
         lay.addWidget(self.state)
         btns = QHBoxLayout()
@@ -87,7 +78,9 @@ class AutoreloadPanel(QWidget):
         self.enabled.toggled.connect(lambda on: self._set(enabled=bool(on)))
         self.days.editingFinished.connect(lambda: self._set(days=self.days.value()))
         self.interval.editingFinished.connect(lambda: self._set(interval_minutes=self.interval.value()))
-        self.refresh()
+        self.state.setText("Checking…")
+        for w in (self.enabled, self.days, self.interval, self.now_btn):  # until the server says
+            w.setEnabled(False)
 
     # ------------------------------------------------------------------
     def _show(self, st: dict) -> None:
@@ -117,24 +110,3 @@ class AutoreloadPanel(QWidget):
             self.state.setText(" ".join(lines))
         finally:
             self._loading = False
-
-    def refresh(self) -> None:
-        self._show(self._api("GET", "/autoreload"))
-
-    def _set(self, **change) -> None:
-        if self._loading:
-            return
-        got = self._api("PATCH", "/autoreload", change)
-        if got.get("error"):
-            self.state.setText(str(got["error"]))
-            return
-        self._show(got)
-
-    def _now(self) -> None:
-        got = self._api("POST", "/autoreload/now", {})
-        if got.get("error"):                    # refused or unreachable: say why, keep the state shown
-            self.state.setText(str(got["error"]))
-            return
-        self._show(got)
-        if got.get("message"):
-            self.state.setText(str(got["message"]))

@@ -18,11 +18,15 @@ name: Tests
 # OFF, so without this the suite would be testing a degraded vocabulary and
 # skipping the test that says so.
 
+# Two branches (Gil, 2026-12-22): every change is a PR into `dev`, which the devices
+# run while it is tested; `main` moves only by a PR from dev with every check green.
+# A PR into dev runs the Linux checks only; the Mac and phone ones, on scarce machines,
+# run once per merge (a push to dev gates the devices) and on the PR into main.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 jobs:
@@ -283,6 +287,19 @@ jobs:
               - 'scripts/ios_launch_check.sh'
               - '.github/workflows/tests.yml'
 
+  from-dev:
+    # main is reached from dev only (Gil, 2026-12-22): a PR into main from any
+    # other branch fails here, and `from dev` is required on main.
+    name: from dev
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ "${{ github.head_ref }}" != "dev" ]; then
+            echo "A PR into main comes from dev. Open this one into dev instead."
+            exit 1
+          fi
+
   phone:
     # The phone's own check: the parity tests that compile its Swift and hold
     # it to the Mac's lexicon, calendar and gold (Q85) — they skip on Linux,
@@ -291,6 +308,8 @@ jobs:
     # (#234, 2026-12-03).
     name: phone
     needs: changes
+    # not on a PR into dev: run once the change is merged there, and on the PR into main
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -340,7 +359,7 @@ jobs:
     # Also on main only when the phone's code changed: the PR already launched
     # it, and a squash merge puts exactly that change on main. A macOS machine
     # is the scarce thing (a job waiting ~15 min for one is cancelled).
-    if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
+    if: (needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || github.base_ref == 'main')
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -360,6 +379,7 @@ jobs:
     # The tests gated on macOS that are not the phone's: the menu-bar Server,
     # the installer, update_all, the app loader, notifications.
     name: mac
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

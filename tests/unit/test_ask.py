@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 
 import pytest
 
@@ -79,9 +80,9 @@ def test_events_free_time_and_todos_read_the_calendar(db):
     assert tools.run(db, "events", {"from": "2031-03-03", "to": "2031-03-04", "query": "pott"}, ALL, TODAY)["count"] == 1
     gaps = tools.run(db, "free_time", {"from": "2031-03-03", "to": "2031-03-03"}, ALL, TODAY)["rows"]
     assert gaps == [{"date": "2031-03-03", "day": "Monday", "from": "08:00", "to": "10:00", "minutes": 120,
-                     "open_start": True, "said": "until 10:00"},
+                     "open_start": True, "said": "before 10:00"},
                     {"date": "2031-03-03", "day": "Monday", "from": "11:00", "to": "22:00", "minutes": 660,
-                     "open_end": True, "said": "from 11:00 on"}]
+                     "open_end": True, "said": "after 11:00"}]
     assert tools.run(db, "todos", {"query": "ferns"}, ALL, TODAY)["rows"][0]["title"] == "Water the ferns"
 
 
@@ -119,7 +120,7 @@ def test_every_question_carries_the_days_and_the_open_todos(st, db):
     tid = st.add_turn(cid, "assistant", "", status="thinking")
     chat.answer(st, db, cid, tid, Cfg, chat.settings(st), now=NOW, call=call, have=[])
     system = sent[0]["messages"][0]["content"]
-    assert "Monday 2031-03-03 (today): 10:00-11:00 Pottery (1 h booked). Free: until 10:00, from 11:00 on." in system
+    assert re.search(r"Monday 2031-03-03 \(today\): 10:00-11:00 Pottery( \([^)]*\))? \(1 h booked\)\. Free: before 10:00, after 11:00\.", system)
     assert "Tuesday 2031-03-04 (tomorrow): 09:00-09:30 Dentist" in system
     assert "Water the ferns (in the list called today)" in system
     assert "cannot see them: timer" in system
@@ -128,6 +129,19 @@ def test_every_question_carries_the_days_and_the_open_todos(st, db):
 def test_the_glance_shows_nothing_of_a_tab_switched_off(db):
     got = tools.glance(db, {"calendar": False, "tasks": False}, TODAY)
     assert "Pottery" not in got and "ferns" not in got and "calendar (events" in got
+
+
+def test_the_glance_holds_what_the_coming_days_and_open_to_dos_leave_out(db):
+    """Asked what they finished, with four finished, a model said "nothing" and
+    never looked: every kind of row is in front of it, of the tabs on only."""
+    db.update_todo(db.create_todo("Post the parcel"), completed=1, completed_at=f"{TODAY}T09:00:00+00:00")
+    db.update_todo(db.create_todo("Old errand"), completed=1, completed_at="2030-01-01T09:00:00+00:00")
+    db.create_assignment(db.create_course("101", "Botany", "#fff", []), "Leaf essay", TODAY.isoformat())
+    got = tools.glance(db, {t: True for t in tools.TABS}, TODAY)
+    assert "- Post the parcel, finished" in got and "Old errand" not in got
+    assert "- Leaf essay (Botany), due Monday" in got and "Shabbat starts" in got and "Workouts done" in got
+    off = tools.glance(db, {"calendar": True, "tasks": True}, TODAY)
+    assert "Leaf essay" not in off and "Workouts done" not in off
 
 
 def test_a_change_handed_to_a_read_is_pointed_at_propose(db):
@@ -479,7 +493,7 @@ def test_an_hour_outside_the_day_is_said_to_be_free_and_an_all_day_entry_takes_n
     try:
         text = tools.glance(db, ALL, TODAY)
         line = next(x for x in text.splitlines() if "2031-03-04" in x)
-        assert "all day Dana away" in line and "Free: until 09:00, 09:30-22:00." in line
+        assert "all day Dana away" in line and "Free: before 09:00, 09:30-22:00." in line
         assert "Before 08:00" not in line and "After 22:00: 22:30-23:30 Night bus" in line
         got = tools.run(db, "free_time", {"from": "2031-03-04", "to": "2031-03-04"}, ALL, TODAY)
         assert "Before 08:00: free" in got["other_times"]["2031-03-04"]
@@ -496,11 +510,11 @@ def test_free_time_up_to_the_days_hours_is_open_not_cut_there(db):
     work = db.create_event_from_dict({"title": "Work", "date": "2031-03-06", "start_time": "09:30", "end_time": "18:00"})
     try:
         rows = tools.run(db, "free_time", {"from": "2031-03-06", "to": "2031-03-06"}, ALL, TODAY)["rows"]
-        assert [r["said"] for r in rows] == ["until 09:30", "from 18:00 on"]
+        assert [r["said"] for r in rows] == ["before 09:30", "after 18:00"]
         assert [(r["at"], r["title"], r["to"]) for r in cards._free(rows)[0]["rows"]] == \
-            [("", "Free until 09:30", ""), ("18:00", "Free from then on", "")]
+            [("", "Free before 09:30", ""), ("18:00", "Free for the rest of the day", "")]
         line = next(x for x in tools.glance(db, ALL, TODAY).splitlines() if "2031-03-06" in x)
-        assert "Free: until 09:30, from 18:00 on." in line and "in all" not in line and "08:00" not in line
+        assert "Free: before 09:30, after 18:00." in line and "in all" not in line and "08:00" not in line
         # hours asked for are a real edge: "free between 10 and 12" stays cut there
         asked = tools.run(db, "free_time", {"from": "2031-03-06", "to": "2031-03-06", "day_start": "18:00",
                                             "day_end": "20:00"}, ALL, TODAY)["rows"]
@@ -552,6 +566,14 @@ def test_the_words_carry_no_markdown_and_keep_their_side():
     assert "*" not in said and "+" not in said
     assert all(line[0] == "\u200e" for line in said.splitlines())       # an English answer: every line starts left
     assert cards.tidy("2 * 3 is 6") == "2 * 3 is 6"
+
+
+def test_a_long_answer_with_a_table_or_code_reads_as_plain_lines():
+    """T31: the answer is drawn as plain text on the PC and the phone, so a
+    markdown table showed its pipes and dashes, and code its backticks."""
+    said = cards.tidy("Your week:\n\n| Day | Event |\n|---|:---:|\n| Mon | Yoga |\n\n```\nfree_time\n```\n---\nAsk `todos`.")
+    assert said == "Your week:\n\nDay \u00b7 Event\nMon \u00b7 Yoga\n\nfree_time\nAsk todos."
+    assert cards.tidy("a | b") == "a | b" and cards.tidy("1 - 2 = -1") == "1 - 2 = -1"
 
 
 # ---------------------------------------------------------------- slow or stuck
@@ -652,7 +674,7 @@ def test_sums_searches_and_clashes_are_done_here(db):
         clash = tools.run(db, "clashes", week, ALL, TODAY)["rows"]
         assert [c["shared"] for c in clash] == ["10:30-11:00"]
         assert tools.run(db, "find", {"query": "barber"}, ALL, TODAY)["rows"][0]["when"] == "last"
-        assert "Barber: Monday 2031-01-20" in tools.glance(db, ALL, TODAY, None, "when was I at the barber's?")
+        assert re.search(r"Barber( \([^)]*\))?: Monday 2031-01-20", tools.glance(db, ALL, TODAY, None, "when was I at the barber's?"))
         assert "Night shift 16 h (2 times)" in tools.glance(db, ALL, TODAY)
     finally:
         for i in made:
@@ -668,7 +690,7 @@ def test_overlaps_overdue_and_a_named_time_are_worked_out_for_the_model(db):
     try:
         seen = tools.glance(db, ALL, TODAY)
         assert f"Friday {day}: Board meeting 14:00-15:30 and Call with Ravid 15:00-15:30" in seen
-        assert "Overdue, due before today: Send the invoice\n" in seen + "\n" and "Water the ferns" not in seen.split("Overdue")[1]
+        assert "Overdue, due before today: Send the invoice\n" in seen + "\n" and "Water the ferns" not in seen.split("Overdue")[1].split("\n")[0]
         busy = tools.glance(db, ALL, TODAY, None, "Am I free on Friday at 2pm?")
         assert "at 14:00 on Friday " + day + " you are in Board meeting 14:00-15:30, so you are NOT free then" in busy
         assert "at 12:00 on Friday " + day + " nothing is booked" in tools.glance(db, ALL, TODAY, None, "free on friday at 12:00?")
@@ -703,6 +725,17 @@ def test_the_days_a_question_names(q, a, b):
 def test_a_date_said_in_words_is_that_day(q, want):
     got = tools.days_in(q, TODAY)
     assert got == (None if want is None else (dt.date.fromisoformat(want),) * 2)
+
+
+@pytest.mark.parametrize("q, n", [
+    ("what's on in 10 days?", 10), ("anything in two weeks?", 14), ("what do I have a week from today?", 7),
+    ("3 days from now?", 3), ("in a week, what's planned?", 7),
+    # the same words as a span or one side of one name no single day
+    ("what did I do 3 days ago?", None), ("what's due within two weeks?", None), ("is there anything for 2 weeks straight?", None),
+    ("a week from tuesday?", None), ("remind me in 2 hours", None), ("what's on in two weeks' time, that whole week?", None)])
+def test_a_day_so_far_on_is_counted_by_the_engines_reader(q, n):
+    got = tools.days_in(q, TODAY)
+    assert got == (None if n is None else (TODAY + dt.timedelta(days=n),) * 2)
 
 
 @pytest.mark.parametrize("q, want", [
@@ -826,6 +859,47 @@ def test_a_character_changes_how_it_talks_and_not_the_facts(who):
     said = chat.system_prompt({**chat.DEFAULTS, "persona": who}, dt.datetime(2031, 3, 3, 9))
     assert personas.PERSONAS[who][1] in said and "Never claim to be a real person." in said
     assert ("exactly as it is in the data" in said) == (who in personas.CHARACTERS)
+
+
+def test_the_chosen_voice_is_said_again_beside_the_question_and_never_kept(st, db):
+    """Gil, 2026-12-23: "the tone doesn't seem to apply in the chat". Said only
+    in the system prompt, ahead of the data, the voice showed in 25 of 100
+    answers (a probe, qwen3:14b); said again beside the question, in 91."""
+    call, sent = _model({"content": "Dentist, Fri. Thx, legend."})
+    st.set_settings(chat.checked_settings({"persona": "brad"}))
+    cid, _a = _ask(st, db, "what's on friday?", call)
+    last = sent[0]["messages"][-1]
+    assert last["role"] == "user" and last["content"].startswith("what's on friday?")
+    assert personas.PERSONAS["brad"][1] in last["content"] and "their own letters and case" in last["content"]
+    call2, sent2 = _model({"content": "Free."})
+    _ask(st, db, "and saturday?", call2, cid=cid)
+    earlier = [m["content"] for m in sent2[0]["messages"][1:-1] if m["role"] == "user"]
+    assert earlier == ["what's on friday?"]                      # the note is not kept in the chat
+    call3, sent3 = _model({"content": "Two."})
+    chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call3, background=False)
+    assert personas.PERSONAS["brad"][1] in sent3[0]["messages"][-1]["content"]
+
+
+def test_a_plain_voice_adds_nothing_and_their_own_words_are_said_too():
+    assert chat.voice_note(chat.DEFAULTS) == ""
+    note = chat.voice_note({**chat.DEFAULTS, "traits": "dry humour"})
+    assert "dry humour" in note and "Your manner" not in note
+
+
+def test_a_show_line_in_lowercase_is_read_only_at_the_very_end():
+    """Luna writes in lowercase and wrote the SHOW line so too (7 of 20 in a probe)."""
+    from assistant.features.ask import cards
+    assert cards.split("literally free, bestie.   show free 2031-03-07 2031-03-07") == (
+        "literally free, bestie.", {"kind": "free", "from": "2031-03-07", "to": "2031-03-07"})
+    assert cards.split("I can show free time if you like.") == ("I can show free time if you like.", None)
+    assert cards.split("Done.\nshow todos")[1] == {"kind": "todos", "from": "", "to": ""}
+
+
+def test_their_names_come_back_in_their_own_case_and_plain_words_stay_words():
+    from assistant.features.ask import cards
+    said = cards.as_written("dinner with dana, then get to work. buy a gift for noa, see the dentist.",
+                            ["Dinner with Dana", "Work", "Buy a gift for Noa", "Dentist"])
+    assert said == "Dinner with Dana, then get to work. Buy a gift for Noa, see the dentist."
 
 
 # ---------------------------------------------------------------- words that are not orders
@@ -1030,6 +1104,59 @@ def test_the_computer_sends_a_look_up_whole_and_leaves_checking_to_the_hub():
 
 
 # ------------------------------------------------------------ details, looks and the guide
+def test_every_tab_gives_the_model_each_field_with_a_value_and_none_empty(db):
+    """Gil, 2026-12-22: "same for fields in todo's ... and also check for other
+    tabs it would have access to". To-dos lost their notes, quantity, files and
+    event; timers their rate and session notes; workouts what was done; assignments
+    the course number, partners and event."""
+    eid = db.create_event_from_dict({"title": "Trip", "date": "2031-03-05", "start_time": "18:00", "end_time": "20:00"})
+    tid = db.create_todo("Pack", "general")
+    db.update_todo(tid, notes="sport clothes", quantity=2, attachments='[{"id": "a1", "name": "list.pdf"}]')
+    with db._conn() as conn:
+        conn.execute("UPDATE todos SET linked_event_id = ? WHERE id = ?", (eid, tid))
+    bare = db.create_todo("Call", "general")
+    timer = db.create_timer("Client", hourly_rate=100, currency="ILS")
+    sid = db.create_timer_session(timer, title="Design review", start_time="2031-03-03T08:00:00")
+    db.update_timer_session(sid, end_time="2031-03-03T08:30:00", notes="sent the drafts")
+    db.create_workout_exercise("ex-squat", "Squat")
+    db.create_workout_session({"id": "w1", "started_at": "2031-03-02T07:00:00", "ended_at": "2031-03-02T07:45:00",
+                               "notes": "knee fine", "set_logs": [
+                                   {"id": "s1", "exercise_id": "ex-squat", "type": "reps", "actual_reps": 8, "actual_weight_kg": 60},
+                                   {"id": "s2", "exercise_id": "ex-squat", "type": "reps", "skipped": True}]})
+    course = db.create_course("0368-2157", "Algorithms", "#123456", ["Noa"])
+    aid = db.create_assignment(course, "Sheet 3", "2031-03-05")
+    db.update_assignment(aid, calendar_event_id=eid)
+    try:
+        rows = {r["title"]: r for r in tools.run(db, "todos", {}, ALL, TODAY)["rows"]}
+        assert rows["Pack"]["notes"] == "sport clothes" and rows["Pack"]["quantity"] == 2
+        assert rows["Pack"]["files"] == ["list.pdf"] and rows["Pack"]["event"] == "Trip 2031-03-05 18:00"
+        assert set(rows["Call"]) <= {"id", "title", "list", "when"} and rows["Call"]["when"] == "no due date"
+        assert "Pack (in the list called general; 2 of them; for the event Trip 2031-03-05 18:00; files: list.pdf; notes: sport clothes)" \
+            in tools.glance(db, ALL, TODAY)
+        t = next(r for r in tools.run(db, "timer_totals", {"from": "2031-03-03", "to": "2031-03-03"}, ALL, TODAY)["rows"]
+                 if r["timer"] == "Client")
+        assert t["minutes"] == 30 and t["sessions"] == 1 and t["earned"] == "50.00 ILS"
+        assert t["notes"] == ["Design review", "sent the drafts"]
+        w = tools.run(db, "workouts", {"from": "2031-03-02", "to": "2031-03-02"}, ALL, TODAY)["rows"][0]
+        assert w["minutes"] == 45 and w["skipped"] == 1 and w["notes"] == "knee fine"
+        assert w["exercises"] == ["Squat: 8 reps at 60 kg"]
+        a = next(r for r in tools.run(db, "assignments", {}, ALL, TODAY)["rows"] if r["title"] == "Sheet 3")
+        assert a["course_number"] == "0368-2157" and a["partners"] == ["Noa"] and a["event"] == "Trip 2031-03-05 18:00"
+        text = tools.picked(db, {"from": "2031-03-02", "to": "2031-03-05", "tabs": ["tasks", "timer", "workout", "coursework"],
+                                 "tags": [], "words": ""})["text"]
+        assert "notes: sport clothes" in text and "earned 50.00 ILS" in text and "Squat: 8 reps at 60 kg" in text
+        assert "partners Noa" in text and "None" not in text
+    finally:
+        for x in (tid, bare):
+            db.delete_todo(x)
+        db.delete_event(eid)
+        db.delete_timer(timer)
+        db.delete_workout_session("w1")
+        db.delete_course(course)
+        with db._conn() as conn:
+            conn.execute("DELETE FROM workout_exercises WHERE id = 'ex-squat'")
+
+
 def test_a_row_says_everything_the_event_does(st, db):
     eid = db.create_event_from_dict({"title": "Fitting", "date": "2031-03-05", "start_time": "10:00", "end_time": "11:30", "category": "Social",
                                      "location": "12 Main Street", "attendees": "Dana",
@@ -1049,7 +1176,10 @@ def test_a_row_says_everything_the_event_does(st, db):
         told = tools.run(db, "events", {"from": "2031-03-05", "to": "2031-03-05"}, {}, view._dt.date(2031, 3, 3))["rows"]
         assert next(r for r in told if r["title"] == "Fitting")["with"] == "Dana"
         said = tools.asked_days(db, {}, "what is on tomorrow?", view._dt.date(2031, 3, 4), [])
-        assert "Fitting (at 12 Main Street)" in said
+        # every field it has a value in, none it is empty in (Gil, 2026-12-22: the trip's own note was never read)
+        assert "Fitting (at 12 Main Street; with Dana; category Social; notes: Bring the shoes & the receipt)" in said
+        assert "Fair (at The park; category Social)" in said and "reminder" not in said and "None" not in said
+        assert next(r for r in told if r["title"] == "Fitting")["notes"] == "Bring the shoes & the receipt"
     finally:
         db.delete_event(eid)
         db.delete_event(aid)
@@ -1172,18 +1302,20 @@ def test_a_conversation_longer_than_one_call_can_read_is_folded_in_parts(st, mon
     assert st.chat(cid)["summary"] == f"NOTES {len(sent) - 1}"
 
 
-def test_clear_forgets_and_a_branch_from_above_remembers(st, db):
+def test_clear_opens_a_new_empty_chat_and_keeps_the_old_one(st, db):
+    """2026-12-22: "/clear should clear chat not say what it does"."""
     cid = _talk(st, 6)
     st.set_summary(cid, "OLD NOTES", st.turns(cid)[1]["id"])
     call, sent = _model({"content": "hello"})
     got = view.act(db, None, None, {"do": "send", "chat": cid, "text": "/clear"}, st=st, call=call, background=False, have=[])
-    assert not sent and got["summary"] == "" and got["turns"][-1]["text"].startswith("Done.") and len(got["turns"]) == 8
-    assert chat._history(st, cid) == []
-    _ask(st, db, "hello there", call, cid)
+    assert not sent and got["chat"] != cid and got["turns"] == [] and got["summary"] == ""
+    assert len(st.turns(cid)) == 6 and st.chat(cid)["summary"] == "OLD NOTES"      # the old chat is kept whole
+    _ask(st, db, "hello there", call, got["chat"])
     told = " ".join(m["content"] for m in sent[0]["messages"])
     assert "hello there" in told and "turn 5" not in told and "OLD NOTES" not in told
-    back = view.act(db, None, None, {"do": "fork", "chat": cid, "id": st.turns(cid)[5]["id"]}, st=st, have=[])
-    assert "turn 0" in " ".join(m["content"] for m in chat._history(st, back["chat"]))
+    again = view.act(db, None, None, {"do": "send", "chat": got["chat"], "text": "/clear"}, st=st, call=call, background=False, have=[])
+    empty = view.act(db, None, None, {"do": "send", "chat": again["chat"], "text": "/clear"}, st=st, call=call, background=False, have=[])
+    assert empty["chat"] == again["chat"]                  # an empty chat is clear already: no pile of new ones
 
 
 def test_notes_being_written_when_it_is_cleared_do_not_come_back(st):
@@ -1310,7 +1442,7 @@ def test_every_look_up_has_a_form_built_from_its_own_fields():
     kinds = {x["name"]: x["kind"] for x in got["free_time"]["fields"]}
     assert kinds == {"from": "date", "to": "date", "min_minutes": "number", "day_start": "time", "day_end": "time"}
     due = next(x for x in got["todos"]["fields"] if x["name"] == "due")
-    assert due["kind"] == "choice" and due["options"] == ["overdue", "today", "week"]
+    assert due["kind"] == "choice" and due["options"] == ["overdue", "today", "week", "soon"]
     assert got["workouts"]["on"] is False and all(x["label"] and x["hint"] for f in got.values() for x in f["fields"])
 
 
@@ -1363,3 +1495,99 @@ def test_a_look_up_of_a_tab_that_is_off_and_typed_ones(st, db):
     got = view.act(db, None, None, {"do": "send", "chat": got["chat"], "text": "/mcp find dentist"}, st=st, have=[])
     assert got["turns"][-1]["text"] == "Find (words dentist): 0 found." or got["turns"][-1]["text"].startswith("Find")
     assert "lookups" in got["options"] and "mcp" in {c["name"] for c in got["options"]["commands"]}
+
+
+# ---------------------------------------------------------------- accuracy, from Gil's own chats (2026-12-22)
+def test_due_soon_is_late_or_the_next_seven_days_and_undated_ones_are_said_so(db):
+    """Asked what was due soon, it looked at today only, found nothing, and called
+    three to-dos with no date "due soon" (Gil's chats, 2026-12-22)."""
+    late, week, far = (db.create_todo(t, "general") for t in ("Late one", "This week", "Far off"))
+    db.update_todo(late, due_date="2031-03-01")
+    db.update_todo(week, due_date="2031-03-07")
+    db.update_todo(far, due_date="2031-04-20")
+    try:
+        name, args = question.as_asked("todos", {"due": "today"}, tools.TOOLS["todos"][3], "what's due soon?", TODAY)
+        assert args["due"] == "soon"
+        got = [r["title"] for r in tools.run(db, "todos", args, ALL, TODAY)["rows"]]
+        assert got == ["Late one", "This week"]
+        ferns = next(r for r in tools.run(db, "todos", {}, ALL, TODAY)["rows"] if r["title"] == "Water the ferns")
+        assert ferns["when"] == "no due date"
+        assert "Due in the next 7 days, today included: This week (due in 4 days)" in tools.glance(db, ALL, TODAY)
+    finally:
+        for x in (late, week, far):
+            db.delete_todo(x)
+
+
+def test_shorthand_and_its_meaning_find_each_other(db, monkeypatch):
+    """The title says it one way and the question the other; the model is told what it stands for."""
+    monkeypatch.setattr(tools, "shorthand", lambda t: {"PTM": "parent teacher meeting"}
+                        if any(w in t.lower() for w in ("ptm", "parent teacher meeting")) else {})
+    i = db.create_event_from_dict({"title": "PTM", "date": "2031-03-20", "start_time": "18:00", "end_time": "19:00"})
+    try:
+        assert tools.run(db, "find", {"query": "parent teacher meeting"}, ALL, TODAY)["rows"][0]["title"] == "PTM"
+        assert tools.named_in(db, "when is the parent teacher meeting?", TODAY)[0].startswith("PTM")
+        assert tools.run(db, "find", {"query": "optician"}, ALL, TODAY)["count"] == 0
+    finally:
+        db.delete_event(i)
+
+
+def test_a_name_is_found_in_the_other_alphabet_but_not_every_word_that_sounds_alike(db):
+    """Asked about "gil and ido and tal and emuna and aviva", it found none of the
+    Hebrew titles naming them (Gil's chats, 2026-12-22). Spelt by its sounds, i and
+    o included, a name is found; a common English word ("set", "milk") never is."""
+    made = [db.create_event_from_dict({"title": t, "date": "2031-03-06", "start_time": "12:00", "end_time": "13:00"})
+            for t in ("\u05e7\u05e4\u05d4 \u05e2\u05dd \u05d0\u05d1\u05d9\u05d1\u05d4", "\u05d1\u05df \u05d1\u05de\u05d1\u05d7\u05df",
+                      "\u05e1\u05d8 \u05d7\u05dc\u05d1")]
+    try:
+        near = tools.named_in(db, "when do I see aviva?", TODAY)
+        assert len(near) == 1 and near[0].startswith("\u05e7\u05e4\u05d4 \u05e2\u05dd \u05d0\u05d1\u05d9\u05d1\u05d4")
+        assert '"\u05d0\u05d1\u05d9\u05d1\u05d4" in the title is "aviva" written in Hebrew letters' in near[0]
+        assert tools.named_in(db, "set a reminder to buy milk for vinay", TODAY) == []
+        # and the look-up a model makes finds it too: searched, it trusted an empty answer (lab)
+        got = tools.run(db, "find", {"query": "aviva"}, ALL, TODAY)
+        assert got["the_next_one"].startswith("Thursday 2031-03-06") and "aviva" in got["rows"][0]["spelt"]
+        assert tools.run(db, "find", {"query": "milk"}, ALL, TODAY)["count"] == 0
+        # and the look-up over a span of days, which the model called and read "none" (lab)
+        week = tools.run(db, "events", {"query": "aviva", "from": "2031-03-02", "to": "2031-03-09"}, ALL, TODAY)
+        assert [r["date"] for r in week["rows"]] == ["2031-03-06"] and "other alphabet" in week["note"]
+        assert tools.run(db, "events", {"query": "milk", "from": "2031-03-02", "to": "2031-03-09"}, ALL, TODAY)["rows"] == []
+        assert tools._latin_sounds("shira") in tools._title_sounds("\u05e9\u05d9\u05e8\u05d4")
+    finally:
+        for i in made:
+            db.delete_event(i)
+
+
+def test_every_model_is_asked_not_to_think():
+    """Only qwen3 was told not to think: gemma4 chosen in the settings spent its
+    whole budget thinking and the answer came back empty (300 of 300 in the
+    Hebrew bench, 2026-12-22)."""
+    from assistant.features.ask import chat
+    for m in ("qwen3:14b", "gemma4:12b", "llama3.1:8b"):
+        assert chat._payload(m, [], 100, None, 4096)["think"] is False
+
+
+def test_a_slash_answer_starting_with_a_hebrew_title_still_reads_left_to_right(db):
+    """/today on Gil's phone: "פא עם עמית (due 22 Dec); Work, Tue 22 Dec 09:30 to
+    18:00." The answer began with a Hebrew title, so the line was laid out right
+    to left, and an all-day event was called "due" like a to-do (2026-12-22)."""
+    title = "\u05e4\u05d0 \u05e2\u05dd \u05e2\u05de\u05d9\u05ea"
+    day = "2033-06-15"                                  # a day of its own: the suite shares one calendar
+    made = [db.create_event_from_dict({"title": title, "date": day, "start_time": "00:00", "end_time": "23:59", "all_day": True}),
+            db.create_event_from_dict({"title": "Work", "date": day, "start_time": "09:30", "end_time": "18:00"})]
+    try:
+        rows = tools._event_rows(db, dt.date(2033, 6, 15), dt.date(2033, 6, 15), "")
+        card = cards.made("events", rows, "", TODAY)
+        said = cards.said({"kind": "events"}, card)
+        assert "due" not in said and title in said, said
+        # a linked calendar's all-day event comes with no hours, as on the phone: never "due"
+        linked = {"kind": "events", "left": 0, "count": "2 events", "span": "", "groups": [{"title": "Tue 22 Dec", "tags": [], "rows": [
+            {"title": title, "at": "", "to": ""}, {"title": "Work", "at": "09:30", "to": "18:00"}]}]}
+        assert cards.said({"kind": "events"}, linked) == f"{title}, all day Tue 22 Dec; Work, Tue 22 Dec 09:30 to 18:00."
+        shown = cards.tidy(said, card)
+        assert shown.startswith("\u200e") and f"\u2068{title}\u2069" in shown
+        # a Hebrew answer stays right to left, its English names held
+        assert cards.tidy("\u05d9\u05e9 \u05dc\u05da Work \u05d4\u05d9\u05d5\u05dd", {"groups": [
+            {"title": "x", "tags": [], "rows": [{"title": "Work"}]}]}).startswith("\u200f")
+    finally:
+        for i in made:
+            db.delete_event(i)

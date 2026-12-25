@@ -73,7 +73,7 @@ enum PlayCounter {
 
     /// At once, before the hub answers: the counts by `d`, the money by the
     /// counter's price. A minus takes back the last plus at what THAT was
-    /// worth, which only the hub knows after a price change: `settled` puts
+    /// worth, which only the hub knows after a price change: `heard` puts
     /// its figure in.
     static func tapped(_ card: PlayValue, by d: Double) -> PlayValue {
         var o = card.object
@@ -84,11 +84,11 @@ enum PlayCounter {
         return .obj(o)
     }
 
-    /// The press's own answer (`POST /counters/<id>/press`) on the card: exact,
-    /// and here even when the tab cannot be read again. Only when it speaks of the
-    /// count on the card: the answer to an earlier tap of a quick run is behind it.
-    static func settled(_ card: PlayValue, answer: PlayValue) -> PlayValue {
-        guard answer["count"].number == card["count"].number else { return card }
+    /// The press's own answer (`POST /counters/<id>/press`) on the card: the
+    /// hub's exact counts and money. The phone sends one press at a time and
+    /// keeps what is still unsent apart (`CounterLive`), so an answer is never
+    /// behind the card it is put on.
+    static func heard(_ card: PlayValue, answer: PlayValue) -> PlayValue {
         var o = card.object
         for k in counts + ["payout"] where answer[k].number != nil { o[k] = answer[k] }
         return .obj(o)
@@ -500,6 +500,34 @@ enum PlayAction {
             guard let body = PlayItemSettings.check(values.merging(["numbers": ""] as [String: Any]) { old, _ in old }) else { return nil }
             return ("PUT", "/ranker/numbers", body)
         case "ranker.new": return ("POST", "/ranker/new", [:])
+        // a ranking saved whole by the list editor, or under a new name; which columns its result shows
+        case "ranker_recipe.save" where !r.isEmpty:
+            guard let body = PlayRecipe.clean(values) else { return nil }
+            return ("PUT", "/ranker/presets/\(r)", body)
+        case "ranker_recipe.save_as":
+            let name = "\(values["name"] ?? "")".trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, name.count <= 80, !name.contains("/"), let body = PlayRecipe.clean(values),
+                  let n = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+            return ("PUT", "/ranker/presets/\(n)", body)
+        case "ranker_recipe.show" where !r.isEmpty:
+            guard let show = values["show"] as? [String] else { return nil }
+            return ("PATCH", "/ranker/presets/\(r)", ["show": Array(show.prefix(200))])
+        case "ranker.load": return nil             // an upload (PlayUploads), never a JSON body
+        // a routine or a logged workout saved whole from its editor, as set rows (features/workout/view.py)
+        case "workout_template.save" where !r.isEmpty, "workout_template.save_as", "workout_template.create",
+             "workout_session.save" where !r.isEmpty:
+            var body = values.filter { ["name", "default_rest_between_sets", "default_rest_between_exercises",
+                                        "started_at", "ended_at", "notes", "sets"].contains($0.key) }
+            if action == "workout_template.create" {
+                body = ["name": "\(values["title"] ?? "")".trimmingCharacters(in: .whitespaces), "sets": [Any]()]
+            }
+            if action.hasPrefix("workout_template"),
+               "\(body["name"] ?? "")".trimmingCharacters(in: .whitespaces).isEmpty { return nil }
+            switch action {
+            case "workout_template.save": return ("PUT", "/workout/templates/\(r)/rows", body)
+            case "workout_session.save": return ("PUT", "/workout/sessions/\(r)/rows", body)
+            default: return ("POST", "/workout/templates/rows", body)
+            }
         case "counter.cashout" where !r.isEmpty:
             return ("POST", "/counters/\(r)/cashout", ["cashed_at": ISO8601DateFormatter().string(from: Date())])
         case "photo.source_add": return nil        // a folder is added on the computer that has it
@@ -647,5 +675,52 @@ enum PlayDue {
             return choice
         }
         return calendar.date(byAdding: .day, value: days, to: start).map { f.string(from: $0) }
+    }
+}
+
+/// A ranking as the list editor sends it, checked here as the Mac's
+/// `features/ranker/view.clean_recipe` checks it: each list's rows with what
+/// they need, a half-filled row kept; nil for anything malformed.
+enum PlayRecipe {
+    static let ops: Set<String> = ["<", "<=", ">", ">=", "=", "!="]
+
+    private static func text(_ v: Any?) -> String {
+        guard let v, !(v is NSNull) else { return "" }
+        return String("\(v)".split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80))
+    }
+
+    private static func rows(_ v: Any?) -> [[String: Any]]? {
+        if v == nil || v is NSNull { return [] }
+        return (v as? [Any])?.compactMap { $0 as? [String: Any] }
+    }
+
+    static func clean(_ values: [String: Any]) -> [String: Any]? {
+        guard let criteria = rows(values["criteria"]), let filters = rows(values["filters"]),
+              let derived = rows(values["derived"]) else { return nil }
+        var out: [String: Any] = ["key": text(values["key"]),
+                                  "show": (values["show"] as? [Any] ?? []).map { text($0) }.filter { !$0.isEmpty }]
+        var crit: [[String: Any]] = []
+        for c in criteria.prefix(60) {
+            let better = text(c["better"]).isEmpty ? "higher" : text(c["better"])
+            guard better == "higher" || better == "lower" else { return nil }
+            let w = text(c["weight"])
+            guard let weight = w.isEmpty ? 1 : Double(w) else { return nil }
+            crit.append(["column": text(c["column"]), "better": better, "weight": weight])
+        }
+        var conds: [[String: Any]] = []
+        for f in filters.prefix(60) {
+            let op = text(f["op"]).isEmpty ? ">=" : text(f["op"])
+            guard ops.contains(op) else { return nil }
+            conds.append(["column": text(f["column"]), "op": op, "value": text(f["value"])])
+        }
+        let sums: [[String: Any]] = derived.prefix(60).map { d in
+            let parts = (d["sum"] as? [Any])?.map { text($0) } ?? text(d["sum"]).split(separator: ",").map { text(String($0)) }
+            let name = text(d["name"])
+            return ["name": name, "label": name, "sum": parts.filter { !$0.isEmpty }]
+        }
+        out["criteria"] = crit
+        out["filters"] = conds
+        out["derived"] = sums
+        return out
     }
 }

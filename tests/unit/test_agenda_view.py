@@ -67,6 +67,9 @@ def test_rows_and_headers_render_in_date_order(qapp, tmp_path):
 
     view = _shown(AgendaView(db), qapp)
     widgets = _list_widgets(view)
+    # a day with only a holiday or a parasha has a header too: not this test's
+    held = {(TODAY + datetime.timedelta(days=n)) for n in (0, 3, 10)}
+    widgets = [w for w in widgets if not isinstance(w, _DayHeader) or w.date in held]
     headers = [w for w in widgets if isinstance(w, _DayHeader)]
     rows = [w for w in widgets if isinstance(w, _EventRow)]
 

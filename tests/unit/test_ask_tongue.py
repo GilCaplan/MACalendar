@@ -43,7 +43,7 @@ def test_names_days_and_times_are_taken_out_and_come_back_as_they_were():
 
 
 @pytest.mark.parametrize("said, wrong", [
-    ("\u05d9\u05e9 [#2] [#1] [#3], \u05d5\u05d0\u05d6 [#4].", "not in its place"),       # two swapped
+    ("\u05d9\u05e9 [#4] [#2] [#3], \u05d5\u05d0\u05d6 [#1].", "not in its place"),       # two names swapped
     ("\u05d9\u05e9 [#1] [#2], \u05d5\u05d0\u05d6 [#4].", "not in its place"),             # one lost
     ("\u05d9\u05e9 [#1] [#2] [#3] 5, \u05d5\u05d0\u05d6 [#4].", "number changed"),          # a number made up
     ("\u05d9\u05e9 [#1] [#2] [#3], then [#4].", "another language"),                   # a word left in English
@@ -139,18 +139,141 @@ def test_a_german_question_gets_german_around_the_name_as_stored(st, db):  # noq
                                   translate=german)
 
     def both(cfg, payload):                                # the German translator is asked in its own words
-        if payload["messages"][0]["content"].startswith("Translate to everyday the same language"):
+        if payload["messages"][0]["content"].startswith("Translate to everyday German"):
             sent.append(payload)
             return {"content": german(payload["messages"][-1]["content"])}
         return call(cfg, payload)
     _cid, a = _ask_at(st, db, "Was habe ich morgen?", both)
     asked = sent[-1]["messages"]
-    assert 'this question: "Was habe ich morgen?"' in asked[0]["content"] and "Dentist" not in asked[-1]["content"]
+    assert 'everyday German' in asked[0]["content"] and "Dentist" not in asked[-1]["content"]
     assert "\u2068Dentist\u2069" in a["text"] and not a["text"].startswith("\u200f")   # left to right, the name kept
     assert a["english"] == "You have Dentist from 09:00 to 09:30."
+
+
+def test_a_name_read_only_in_the_glance_is_kept_as_stored(st, db):  # noqa: F811
+    """T27 lab, 2026-12-22: answered from the days in front of it, with no look-up,
+    the German answer had their Pottery and Water the ferns put into German:
+    only looked-up names were kept. Every name it was shown is kept now."""
+    def german(marked):
+        return re.sub(r"[A-Za-z]+", "wort", marked)
+    call, sent = _with_translator({"content": "Today you have Pottery, and Water the ferns is still open."}, translate=german)
+
+    def both(cfg, payload):
+        if payload["messages"][0]["content"].startswith("Translate to everyday German"):
+            sent.append(payload)
+            return {"content": german(payload["messages"][-1]["content"])}
+        return call(cfg, payload)
+    _cid, a = _ask_at(st, db, "Was habe ich heute?", both)
+    marked = sent[-1]["messages"][-1]["content"]
+    assert "Pottery" not in marked and "ferns" not in marked
+    assert "\u2068Pottery\u2069" in a["text"] and "\u2068Water the ferns\u2069" in a["text"]
 
 
 def test_a_cyrillic_translation_with_latin_words_left_in_is_refused():
     marked, kept = tongue.lock("You have Dentist at 09:00.", ["Dentist"], days=False)
     assert tongue.unlock("\u0423 \u0432\u0430\u0441 [#1] \u0432 [#2].", marked, kept, "cyrillic")[0]
     assert tongue.unlock("\u0423 \u0432\u0430\u0441 [#1] at [#2].", marked, kept, "cyrillic")[1] == "a word was left in another language"
+
+
+def test_things_of_different_kinds_may_change_places_as_the_language_orders_them():
+    """T27 bench, 2026-12-22: "a [2]-hour [Yoga] event" is "an event [Yoga] of [2]
+    hours" in Hebrew; the English order was required, and right translations
+    were thrown away. Two names, or two times, still may not swap."""
+    marked, kept = tongue.lock("You have a 2-hour Yoga event, then Dentist.", ["Yoga", "Dentist"])
+    assert marked == "You have a [#1]-hour [#2] event, then [#3]."
+    he, wrong = tongue.unlock("\u05d9\u05e9 \u05dc\u05da \u05d0\u05d9\u05e8\u05d5\u05e2 [#2] \u05e9\u05dc [#1] \u05e9\u05e2\u05d5\u05ea, \u05d5\u05d0\u05d6 [#3].", marked, kept)
+    assert not wrong and he.index("Yoga") < he.index("2") < he.index("Dentist")
+    _he, wrong = tongue.unlock("\u05d9\u05e9 \u05dc\u05da \u05d0\u05d9\u05e8\u05d5\u05e2 [#3] \u05e9\u05dc [#1] \u05e9\u05e2\u05d5\u05ea, \u05d5\u05d0\u05d6 [#2].", marked, kept)
+    assert "not in its place" in wrong
+
+
+@pytest.mark.parametrize("asked, named", [
+    ("Was habe ich am Dienstag?", "German"), ("¿Qué tengo el martes?", "Spanish"),
+    ("Qu'est-ce que j'ai mardi ?", "French"), ("Что у меня во вторник?", "Russian"),
+    ("ماذا لدي يوم الثلاثاء؟", "Arabic"), ("Cosa ho domani?", "Italian"), ("O que tenho hoje?", "Portuguese"),
+])
+def test_the_language_is_named_not_shown_the_question(asked, named):
+    """Given the question to say which language, the translator translated the
+    question in place of the answer ("What do I have on Tuesday?", T27 bench)."""
+    assert tongue.language_of(asked) == named
+    from assistant.features.ask import chat
+    assert chat.target({"tongue": "same"}, asked)[0] in (named, "Hebrew")
+
+
+@pytest.mark.parametrize("tongue, named, script", [
+    ("spanish", "Spanish", "latin"), ("german", "German", "latin"), ("french", "French", "latin"),
+    ("russian", "Russian", "cyrillic"), ("arabic", "Arabic", "arabic")])
+def test_the_measured_languages_can_be_picked_whatever_the_question_is_in(tongue, named, script):
+    """Offered once measured: 291-299 of 300 answers each came out translated with every
+    name, time and number in place (T27 bench, 2026-12-22). English and Hebrew were all."""
+    assert chat.TONGUES[tongue] == named
+    assert chat.target({"tongue": tongue}, "what do I have tomorrow?") == (named, script)
+    assert chat.checked_settings({"tongue": tongue}) == {"tongue": tongue}
+
+
+def test_the_phone_lists_the_languages_in_the_hubs_order():
+    from tests.unit._ios_sources import ios_source
+    assert 'opts["tongue_order"]' in ios_source("PlaygroundChat.swift")
+    from assistant.features.ask import view
+    got = view._options({"tabs": {}}, [])
+    assert got["tongue_order"][:3] == ["same", "english", "hebrew"] and set(got["tongue_order"]) == set(got["tongues"])
+
+
+def test_each_language_is_translated_by_its_best_model_when_it_can_be(monkeypatch):
+    """Gil, 2026-12-22: "whatever model is best per translation configuration".
+    The answering model writes the English; the language's best translates it,
+    when installed with room on a card, else the answering model does."""
+    from assistant.features.ask import chat
+    monkeypatch.setattr(chat, "INTO_BEST", {"hebrew": ("best:1", "next:2")})
+    free = lambda m: ""                                                    # noqa: E731
+    full = lambda m: "no room" if m == "best:1" else ""                     # noqa: E731
+    assert chat.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], free) == "best:1"
+    assert chat.into_model(None, "Hebrew", "answering:1", ["best:1", "next:2"], full) == "next:2"
+    assert chat.into_model(None, "Hebrew", "answering:1", [], free) == "answering:1"
+    assert chat.into_model(None, "Hebrew", "next:2", ["best:1", "next:2"], full) == "next:2"
+    assert chat.into_model(None, "German", "answering:1", ["best:1"], free) == "answering:1"
+
+
+def test_a_model_chosen_by_hand_translates_too(monkeypatch):
+    from assistant.features.ask import chat
+    monkeypatch.setattr(chat, "INTO_BEST", {"hebrew": ("best:1",)})
+    used = []
+    monkeypatch.setattr(chat, "translated", lambda cfg, by, *a: used.append(by) or "")
+    for setting, want in (("auto", "best:1"), ("mine:1", "mine:1")):
+        into = chat._into(None, {"tongue": "hebrew", "model": setting}, "what is on today?", "mine:1", None,
+                          have=["best:1"], blocked=lambda m: "")
+        into("text", [])
+        assert used[-1] == want
+
+
+def test_old_chats_go_to_recently_deleted_unless_pinned_or_filed(tmp_path, monkeypatch):
+    """Gil, 2026-12-22: "every week we clean up all the chats ... configurable for
+    the user in the settings of the tab". Keep chats: a chat quiet that long goes
+    to Recently deleted (30 days to bring it back); pinned or filed chats stay."""
+    import datetime as dt
+
+    from assistant.features.ask import chat, view
+    from assistant.features.ask.store import Store
+    keep_st = Store(str(tmp_path / "ask.db"))
+    old = (dt.datetime.now() - dt.timedelta(days=9)).isoformat(timespec="seconds")
+    ids = {name: keep_st.new_chat(name) for name in ("quiet", "pinned", "filed", "fresh", "busy")}
+    with keep_st._conn() as c:
+        for name in ("quiet", "pinned", "filed", "busy"):
+            c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (old, ids[name]))
+    keep_st.pin(ids["pinned"], True)
+    keep_st.move([ids["filed"]], keep_st.new_folder("Kept"))
+    keep_st.add_turn(ids["busy"], "assistant", "", status="thinking")
+    with keep_st._conn() as c:
+        c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (old, ids["busy"]))
+    assert chat.settings(keep_st)["keep"] == "week"
+    keep_st.set_settings({"keep": "forever"})
+    view.panel(keep_st)
+    assert keep_st.counts()["deleted"] == 0
+    keep_st.set_settings({"keep": "week"})
+    view.panel(keep_st)
+    gone = {r["id"] for r in keep_st.listing(deleted=True, limit=50)[0]}
+    assert gone == {ids["quiet"]}
+    assert keep_st.restore([ids["quiet"]]) == 1
+    import pytest
+    with pytest.raises(ValueError):
+        chat.checked_settings({"keep": "daily"})

@@ -555,6 +555,8 @@ class CalendarWindow(QMainWindow):
         self._month_view.event_clicked.connect(self._on_event_clicked)
         self._week_view.datetime_double_clicked.connect(self._on_datetime_double_clicked)
         self._week_view.event_clicked.connect(self._on_event_clicked)
+        for view in (self._week_view, self._day_view, self._agenda_view):
+            view.todo_clicked.connect(lambda t: self.show_todo(t["id"]))
         self._day_view.datetime_double_clicked.connect(self._on_datetime_double_clicked)
         self._day_view.event_clicked.connect(self._on_event_clicked)
         self._agenda_view.event_clicked.connect(self._on_event_clicked)
@@ -564,8 +566,9 @@ class CalendarWindow(QMainWindow):
         self._day_view.event_rescheduled.connect(self._on_event_rescheduled)
         splitter.addWidget(self._stack)
 
-        splitter.setSizes([200, 900])
+        splitter.setSizes([Sidebar.WIDE_W, 900])
         splitter.setStretchFactor(1, 1)
+        self._splitter = splitter
         root.addWidget(splitter, stretch=1)
 
         # Toast notification (overlaid)
@@ -577,6 +580,13 @@ class CalendarWindow(QMainWindow):
         self._review_bar = ReviewBar(central)
         self._review_bar.chose.connect(self._on_review_choice)
         self._review_bar.hide()
+        self._clash_btn = QPushButton(central)
+        self._clash_btn.setObjectName("clash")
+        self._clash_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._clash_btn.setStyleSheet(f"QPushButton#clash {{ background: {_styles.BLUE}; color: white; border: none; "
+                                      f"border-radius: {_styles.RADIUS_MD}px; padding: 8px 14px; font-weight: 600; }}")
+        self._clash_btn.clicked.connect(lambda: self._show_clash())
+        self._clash_btn.hide()
 
         self._update_title()
 
@@ -693,6 +703,7 @@ class CalendarWindow(QMainWindow):
             # in __init__ — no need to style twice here.
         self._seg_group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout.addWidget(self._seg_group, alignment=v_center)
+        self._calendar_only += (self._seg_group,)
 
         # ── Separator ────────────────────────────────────────────────
         layout.addSpacing(8)
@@ -702,6 +713,7 @@ class CalendarWindow(QMainWindow):
         sep.setFixedHeight(22)
         sep.setStyleSheet(f"color: {GRAY_BORDER};")
         layout.addWidget(sep, alignment=v_center)
+        self._calendar_only += (sep,)
         layout.addSpacing(6)
 
         # ── Group 3: tools ───────────────────────────────────────────
@@ -915,7 +927,8 @@ class CalendarWindow(QMainWindow):
         if side is not None:                    # folded over the tab on screen: More is lit for it
             self._style_nav_btn(side.more_btn, not side.more_open
                                 and side.under_more(getattr(self, f"_view_btn_{mode}", None)))
-        # the date controls mean nothing on a panel
+            side.set_calendar(on_calendar)
+        # the date controls and the calendar's views mean nothing on a panel
         for w in getattr(self, "_calendar_only", ()):
             w.setVisible(on_calendar)
 
@@ -1007,6 +1020,9 @@ class CalendarWindow(QMainWindow):
             from assistant.calendar_ui.toolbar_icons import keyboard_icon
             typer.setIcon(keyboard_icon(ink, 16))
             typer.setIconSize(QSize(16, 16))
+        upload = vars(self).get("_upload_btn")
+        if upload is not None:
+            upload.setIcon(icons.icon("upload", ink, 15))
         if mic is not None and not mic.text():
             mic.setIcon(mic_icon(_styles.ON_ACCENT))
             mic.setIconSize(QSize(16, 16))
@@ -1181,6 +1197,7 @@ class CalendarWindow(QMainWindow):
         }.get(mode) or self._panels.get(mode) or self._month_view
         self._stack.setCurrentWidget(widget)
         self.refresh_rail()
+        self._sidebar.show_current(getattr(self, f"_view_btn_{mode}", None))
         if mode in self._CALENDAR_MODES:
             self._last_calendar_mode = mode
         self._restyle_view_buttons()
@@ -1198,13 +1215,24 @@ class CalendarWindow(QMainWindow):
                 )
         self._navigate()
 
+    #: a window narrower than this gives the sidebar's width to the tab
+    NARROW = 1100
+
     def refresh_rail(self) -> None:
         """The sidebar folds to a strip of icons while the panel on screen has
-        a side panel of its own (`FeaturePanel.wants_rail`; Ask's chats, T35)."""
+        a side panel of its own (`FeaturePanel.wants_rail`; Ask's chats, T35),
+        or the window is narrow (`NARROW`)."""
         side = getattr(self, "_sidebar", None)
         stack = getattr(self, "_stack", None)
-        if side is not None and stack is not None:
-            side.set_rail(bool(getattr(stack.currentWidget(), "wants_rail", False)))
+        if side is None or stack is None:
+            return
+        rail = bool(getattr(stack.currentWidget(), "wants_rail", False)) or self.width() < self.NARROW
+        if rail != side.rail:
+            side.set_rail(rail)
+            # the splitter keeps the old column otherwise: an empty strip
+            # beside the icons (UI critique, 2026-12-24)
+            split = self._splitter
+            split.setSizes([side.width(), max(split.width() - side.width() - split.handleWidth(), 1)])
 
     def _title_with_hebrew(self, base: str, representative_date: datetime.date) -> str:
         """Append/replace *base* with the Hebrew month+year per the configured
@@ -1898,6 +1926,26 @@ class CalendarWindow(QMainWindow):
         if side is not None and hasattr(side, "refresh_countdowns"):
             side.refresh_countdowns()
 
+        self._find_clashes()
+
+    def _find_clashes(self) -> None:
+        """Something changed in two places at once stays in sight until it is settled."""
+        btn, found = getattr(self, "_clash_btn", None), self._db.clashes()
+        if btn is None:
+            return
+        btn.setText(f"“{found[0]['title']}” was changed in two places" if len(found) == 1
+                    else f"{len(found)} things were changed in two places")
+        btn.adjustSize()
+        btn.move(16, self.height() - btn.height() - 24)
+        btn.setVisible(bool(found))
+        btn.raise_()
+
+    def _show_clash(self) -> None:
+        from assistant.calendar_ui.versions_dialog import VersionsDialog
+        first = self._db.clashes()[0]
+        VersionsDialog(self._db, first["tbl"], first["rid"], self).exec()
+        self.refresh_todos()
+
     def refresh_todos(self) -> None:
         """Reload the Tasks tab and the calendar (for deadline pills)."""
         if getattr(self, "_todo_view", None) is not None:
@@ -1918,6 +1966,7 @@ class CalendarWindow(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.refresh_rail()
         if hasattr(self, "_review_bar"):
             self._position_review_bar()
         if hasattr(self, "_toast"):
@@ -1935,6 +1984,7 @@ class CalendarWindow(QMainWindow):
         self._apply_theme(self._dark, show_toast=True)
 
     def _apply_theme(self, dark: bool, show_toast: bool = False) -> None:
+        self._dark = dark                    # what the sidebar and the toolbar's buttons are drawn from
         self._apply_theme_inner(dark, show_toast)
         if vars(self).get("_input_group") is not None:
             self._style_input_group()

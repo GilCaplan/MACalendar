@@ -23,7 +23,9 @@ import sys
 import tempfile
 from contextlib import closing
 
+from assistant.db.base import BARE_MOMENT
 from assistant.db.schema import _LEGACY_LINK_SOURCE
+from assistant.db.timers import instant
 
 
 def _rows(path: str) -> dict[str, list[dict]]:
@@ -38,6 +40,8 @@ def _rows(path: str) -> dict[str, list[dict]]:
 def _expected(table: str, old: dict, column: str, new) -> bool:
     """A change the store makes on purpose every time it opens a file
     (`base.StoreBase`), so finding it is not a loss."""
+    if BARE_MOMENT.fullmatch(str(old.get(column))) and new:
+        return instant(old[column]) == instant(new)        # the same moment, with its zone (_say_which_zone)
     if table == "events" and column == "category":
         return old.get("category") in ("Running", "Gym") and new == "Fitness"   # _migrate
     if table == "todos" and column in ("source", "source_event_id", "linked_event_id"):

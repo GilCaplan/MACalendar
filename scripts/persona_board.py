@@ -39,7 +39,6 @@ import argparse
 import collections
 import json
 import pathlib
-import re
 import statistics
 import sys
 
@@ -57,6 +56,7 @@ from assistant.common.scratch_env import scratch_env  # noqa: E402
 scratch_env("persona_board_", keep=("MODELS", "LABEL_FEEDBACK", "HEARTBEATS",
                                     "HUD_STATE", "DEVICE_SECRET", "DEVICES"))
 from assistant.engine.fastrule.experiments import fastrule_shape as FS  # noqa: E402
+from assistant.engine.fastrule.experiments.gold import time_is_unambiguous  # noqa: E402
 
 DATA = ROOT / "dataset" / "personas" / "personas.jsonl"
 BASE = ["observant_student", "household_parent", "freelance_consultant",
@@ -98,32 +98,6 @@ def blocks_of(labels):
         return [("VOCABULARY VARIES, phrasing held at the control", v),
                 ("PHRASING VARIES, vocabulary held at the control", f)]
     return [("across personas", list(labels))]
-
-
-#: `\bam\b` does NOT match "8:45am" — digit and letter are both word
-#: characters, so there is no boundary between them. The lookbehind is what
-#: makes "8:45am" match while "program" does not.
-_AMPM = re.compile(r"(?<![a-z])(?:am|pm)\b|\bnoon\b|\bmidnight\b|\bmidday\b", re.I)
-_CLOCK24 = re.compile(r"^(?:at\s+)?(\d{1,2}):(\d{2})$")
-
-
-def time_is_unambiguous(phrase: str) -> bool:
-    """Does the speaker's own phrase FIX the half of the day?
-
-    This split matters because the scorer's `_phrase_to_hhmm` resolves a
-    spelled-out hour ('quarter past four') to AM, while the engine applies an
-    afternoon preference — so a mismatch there is a CONVENTION disagreement,
-    not a parse error, and it lands entirely on the personas who spell times
-    out. Only the unambiguous half ('7pm', '07:00', 'noon') is evidence of a
-    real defect, so the board reports the two separately and never mixes them.
-    """
-    s = (phrase or "").strip().lower()
-    if _AMPM.search(s):
-        return True
-    m = _CLOCK24.match(s)
-    if m:
-        return int(m.group(1)) >= 13 or m.group(1).startswith("0")
-    return False
 
 
 class Bucket:

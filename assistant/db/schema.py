@@ -140,6 +140,9 @@ _MIGRATIONS = [
     # Stored comma-separated and lowercase; empty means "the same weekday as the
     # first instance", which is every series written before 2026-09-08.
     "ALTER TABLE events ADD COLUMN recur_days TEXT NOT NULL DEFAULT ''",
+    # An event from a calendar link shown as a normal event of the person's own:
+    # on the hours, not a chip in the strip (Gil, 2026-12-24). Per event, off.
+    "ALTER TABLE events ADD COLUMN on_hours INTEGER NOT NULL DEFAULT 0",
 ]
 
 _CREATE_CALENDAR_SOURCES_TABLE = """
@@ -696,7 +699,10 @@ CREATE TABLE IF NOT EXISTS plan_application_items (
 #: 2 = timers and counters say which way the money runs (`direction`).
 #: 3 = each counter press records the cash-out that paid it (`payout_id`).
 #: 4 = History's `activity` table (things done by hand or by upload).
-SCHEMA_VERSION = 4
+#: 5 = everything added since, up to 2026-12-24: from here a test holds the number.
+#: 6 = every stored moment says its zone (`_say_which_zone`).
+#: 7 = the versions of an item (`versions.py`).
+SCHEMA_VERSION = 7
 
 _CREATE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_events_date      ON events(date);

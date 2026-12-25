@@ -24,6 +24,8 @@ NON_SQL_EXECUTE: dict[str, str] = {
 ALLOWED_SQL_SITES: dict[str, str] = {
     "assistant/photos/query.py::describe": (
         "_BY_IDS is the module constant _SELECT + WHERE p.id IN ({marks}); {marks} is '?' joined per id"),
+    "assistant/photos/clip.py::bursts": (
+        "a constant SELECT + WHERE id IN ({marks}); {marks} is ','.join('?' * len(asked)), every id a parameter"),
     "assistant/photos/query.py::narrowed": (
         "the SELECT from compile_sql (the same constant clauses as query.search); only the "
         "LIMIT parameter is raised; every value a parameter"),
@@ -46,6 +48,9 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     ),
     "assistant/db/base.py::StoreBase._add_columns": (
         "internal caller table name and static ALTER TABLE migration tuple"
+    ),
+    "assistant/db/base.py::StoreBase._say_which_zone": (
+        "table names from sqlite_master, columns from a literal set; the values are bound"
     ),
     "assistant/db/base.py::StoreBase._stamp_version": (
         "interpolates module-level int constant SCHEMA_VERSION"
@@ -90,7 +95,7 @@ ALLOWED_SQL_SITES: dict[str, str] = {
         "column names from fixed fields dict and '?' placeholder count"
     ),
     "assistant/db/sources.py::SourcesMixin.delete_events_not_in": (
-        "placeholders is ', '.join('?' for _ in keep_external_ids)"
+        "gone is fixed text and ', '.join('?' for _ in keep_external_ids)"
     ),
     "assistant/db/timers.py::TimersMixin.get_timers": (
         "where is static '' or 'WHERE archived = 0'"
@@ -178,6 +183,30 @@ ALLOWED_SQL_SITES: dict[str, str] = {
     ),
     "assistant/intent/memory.py::CommandMemory.pending": (
         "q built from static '' or \" WHERE status='pending'\""
+    ),
+    "assistant/db/health.py::problems": (
+        "the table and column names are changelog.FKS's and three literals; no value comes from outside"
+    ),
+    "assistant/sync/changelog.py::trigger": (
+        "a trigger's name and body come from the callers' literals and this file's own table and column names"
+    ),
+    "assistant/sync/changelog.py::state": (
+        "interpolates the module-level constant STATE"
+    ),
+    "assistant/sync/changelog.py::set_aside": (
+        "the ASIDE constant"
+    ),
+    "assistant/sync/changelog.py::make_way": (
+        "table, pk and columns from tables(conn) and the file's own index list"
+    ),
+    "assistant/sync/replica.py::Replica.aside": (
+        "the ASIDE constant"
+    ),
+    "assistant/sync/replica.py::Replica.pull": (
+        "the STATE constant"
+    ),
+    "assistant/sync/changelog.py::new_mark": (
+        "a PRAGMA takes no parameter; int(n)"
     ),
     "assistant/sync/changelog.py::tables": (
         "name comes from sqlite_master table listing"

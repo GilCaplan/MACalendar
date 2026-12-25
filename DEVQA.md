@@ -1,3 +1,39 @@
+- **2026-12-24 — Q104 (RANKER, WORKOUT AND FLASHCARDS AS PLAYGROUND TABS)**, Gil:
+  *"For 3 you decide"*. Decided: the phone keeps its own Ranker and Workout screens
+  (they work with no Mac); Ranker ranks when you press Save, not at every edit; the
+  Mac reads the hub's Ranker store like every other tab; task rows are neutral, with
+  colour only for overdue and today (this replaces the 12-05 accent rows); Timer keeps
+  Start / Stop and its icons, the rest under ⋯. Flashcards is rebuilt with the design's
+  defaults: forgiving typed answers that you can overrule, all three study modes, sets
+  ticked to study, occlusion boxes edited on the computer, the phone holding the next
+  three days' cards. Any of these is his to change.
+- **2026-12-24 — Q103 (ALL-DAY EVENTS, AND A SWITCH REMOVED)**, Gil: *"first all
+  day should display all day as is. If there is more than one full day chip in a
+  day the second one put as a chip towards the top but still in the normal
+  calendar (not where shared calendars are)"*. So in Day and Week, on the
+  desktop and the phone, a day's first all-day event of your own (the one made
+  first) is a full block; each further one is a chip on the grid under that
+  block's name. The strip above the hours stays for shared and linked calendars.
+  Also removed: `notifications.shared_with_mine` ("Show shared events with
+  mine"), a misreading of an earlier request that moved shared events only in
+  notifications. `events.on_hours`, per event, is what he had asked for.
+
+- **2026-12-24 — Q102 (THE DESKTOP UI CRITIQUE)**, Gil ruled on 22 findings of
+  a review of the desktop app: 20 "do it", and NO to two — the Settings dialog
+  keeps its look (#14), and the tabs keep MAC in front of their names (#18).
+  What it changed in standing designs:
+  1. **Overlaps** (amends Q67.1's follow-up, the small even indent): events go
+     side by side by themselves when three or more overlap at once, or when a
+     covered one would have nowhere to show its name (a Hebrew name, at the
+     right of its line, was all under the next card). A long event with others
+     on it keeps its width. The four choices in Settings stand.
+  2. **Show hours** starts at 7 AM to midnight on a new computer, as on the
+     phone; a computer that has chosen its own keeps them.
+  3. **A Hebrew title turns its whole row** (Agenda, the Day side, chips), not
+     its words alone.
+  4. Below 1100 px the sidebar folds to icons; the calendar's own controls show
+     on the calendar only.
+
 - **2026-12-06 — Q101 (A LIST NAMED BY VOICE IS WHERE THE TO-DO GOES;
   NOTHING ELSE CHANGES Q95)**, Gil, after Ideas and lists of one's own
   shipped: *"have the voice engine extend to tabs and new tabs, see if there
@@ -65,7 +101,8 @@
   or evening, or the due day is today or past; a later due day is General and
   keeps its day; "general", "someday", "backlog" are General; no day said is
   General with NO due date (the floor is dropped). A new list stays Q33's.
-  To-dos made by hand keep `todo.default_list`; a to-do filed for an event
+  To-dos made by hand go to Today (`todo.default_list` was read by nothing,
+  removed 2026-12-24); a to-do filed for an event
   keeps the event's day. The phone's offline reader follows (`LocalEngine`:
   Today only for a day said that is today or past) — its "tonight" with no
   day still reads General there, unmeasured.
@@ -556,6 +593,14 @@
      surface is its own switch (`notifications.shared_lock_screen` on,
      `shared_day_panel` off, `shared_reminders` off). Only calendars shared
      WITH you count; the admin's view toggles still add nothing.
+     **AMENDED 2026-12-24** (Gil: *"Just add that it shows as a normal event
+     in my calendar, and not only seperately"*): one more switch,
+     `notifications.shared_with_mine`, OFF by default — on, shared and linked
+     events sit among your own on every surface, marked whose, no Shared section.
+     That read the request wrong: he meant a choice PER EVENT, a linked
+     calendar's event leaving the strip for the hours. It is a switch on the
+     event's edit page, "Show as a normal event" (`events.on_hours`), OFF by default.
+     `shared_with_mine` was removed the same evening at his word (Q103).
   4. **The admin's "show in my calendar" switch is the one control over
      whose calendars fill his views** — it covers people sharing with him
      too (untouched: on if they share, off otherwise; touched: his choice

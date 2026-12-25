@@ -215,12 +215,3 @@ def same_picture(a: int, b: int, bits: int = SAME_BITS) -> bool:
     """Whether two dhashes are the same picture (at most `bits` of 256 differ)."""
     return bin(a ^ b).count("1") <= bits
 
-
-def viewing_copy(data: bytes, *, max_bytes: int, max_pixels: int, side: int = 2048) -> bytes:
-    """A JPEG of a photo up to `side` a side, upright: what a device shows and shares."""
-    Image, _ = _pil()
-    import io as _io
-    rgb = load_rgb(data, max_bytes=max_bytes, max_pixels=max_pixels, max_side=side)
-    out = _io.BytesIO()
-    Image.fromarray(rgb).save(out, "JPEG", quality=88)
-    return out.getvalue()

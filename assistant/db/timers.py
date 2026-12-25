@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 
+from assistant.db.common import _utcnow_iso
 from assistant.db.schema import DIRECTIONS
 
 
@@ -119,7 +120,7 @@ class TimersMixin:
             cur = conn.execute(
                 "INSERT INTO timers (title, hourly_rate, color, created_at, timer_type, currency, "
                 "max_session_minutes, direction) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (title, hourly_rate, color, datetime.datetime.now().isoformat(), timer_type, currency,
+                (title, hourly_rate, color, _utcnow_iso(), timer_type, currency,
                  max_session_minutes, direction),
             )
             return cur.lastrowid
@@ -270,7 +271,7 @@ class TimersMixin:
             cur = conn.execute(
                 "INSERT INTO counters (title, price_per_unit, currency, color, created_at, direction) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (title, price_per_unit, currency, color, datetime.datetime.now().isoformat(), direction),
+                (title, price_per_unit, currency, color, _utcnow_iso(), direction),
             )
             return cur.lastrowid
 

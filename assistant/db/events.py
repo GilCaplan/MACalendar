@@ -15,6 +15,7 @@ from assistant.db.observance import _skip_for_observance, _skip_user_day
 from assistant.db.schema import TWO_WAY_SOURCES
 from assistant.db.series import _next_date, _SeriesSeed, dates_before
 from assistant.db.sources import record_feed_edit
+from assistant.db.when import tidy
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ class EventsMixin:
         literal `"#0078d4"`, which worked only for as long as that string
         stayed the app's idea of "no choice"; see `_AUTO_COLORS`.
         """
+        intent = intent.model_copy(update=tidy({k: getattr(intent, k) for k in ("date", "start_time", "end_time")}))
         recurrence = getattr(intent, "recurrence", None) or ""
         recur_until = getattr(intent, "recur_until", None) or ""
 
@@ -98,7 +100,7 @@ class EventsMixin:
                     intent.location or "",
                     intent.description or "",
                     color,
-                    datetime.datetime.now().isoformat(),
+                    _utcnow_iso(),
                     # Stamped at creation, not only on the first edit, so a client
                     # can quote it back for the conflict check on PATCH.
                     _utcnow_iso(),
@@ -211,7 +213,7 @@ class EventsMixin:
                     intent.location or "",
                     intent.description or "",
                     color,
-                    datetime.datetime.now().isoformat(),
+                    _utcnow_iso(),
                     _utcnow_iso(),
                     first_id,
                     recurrence,
@@ -256,6 +258,7 @@ class EventsMixin:
 
     def create_event_from_dict(self, data: dict) -> int:
         """Create an event from a plain dict (used by EventDialog)."""
+        data = tidy(data)
         recurrence = data.get("recurrence", "")
         recur_until = data.get("recurrence_end", "")
 
@@ -281,7 +284,7 @@ class EventsMixin:
                     data.get("location", ""),
                     data.get("description", ""),
                     color,
-                    datetime.datetime.now().isoformat(),
+                    _utcnow_iso(),
                     _utcnow_iso(),      # so clients have a version to quote back
                     None,
                     recurrence,
@@ -576,11 +579,14 @@ class EventsMixin:
             self._note_label_change("event", event_id, fields)
         allowed = {"title", "date", "start_time", "end_time", "attendees",
                    "location", "description", "color", "recurrence",
-                   "recurrence_end", "category", "reminder_minutes"}
-        updates = {k: v for k, v in fields.items() if k in allowed}
+                   "recurrence_end", "category", "reminder_minutes", "on_hours"}
+        updates = tidy({k: v for k, v in fields.items() if k in allowed})
+        if "on_hours" in updates:
+            updates["on_hours"] = 1 if updates["on_hours"] else 0
         if not updates:
             return
-        _memory_feedback("event", event_id, "corrected", updates)
+        if set(updates) != {"on_hours"}:      # where it is drawn corrects nothing that was said
+            _memory_feedback("event", event_id, "corrected", updates)
         with self._conn() as conn:
             if self._is_externally_locked(conn, event_id):
                 return
@@ -768,7 +774,7 @@ class EventsMixin:
                 seed = _SeriesSeed(first)
                 anchored = _skip_for_observance(first_day, seed.start_time, seed.title,
                                                 seed.description, user_days=False)
-                now, stamp = datetime.datetime.now().isoformat(), _utcnow_iso()
+                now = stamp = _utcnow_iso()
                 for day in dates_before(first_day, start, first["recurrence"], seed.recur_days):
                     if (_skip_for_observance(day, seed.start_time, seed.title, seed.description)
                             if not anchored else _skip_user_day(day)):

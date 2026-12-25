@@ -29,9 +29,6 @@ from __future__ import annotations
 
 from typing import Any
 
-_EVENT_FIELDS = ("title", "date", "start_time", "end_time")
-_TODO_FIELDS = ("title", "due_date", "list", "completed")
-
 
 def _event_view(row: dict) -> dict:
     return {"title": row.get("title") or "", "date": row.get("date") or "",

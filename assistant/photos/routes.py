@@ -240,6 +240,7 @@ def _face_work(data: bytes, form: dict, emit):
     emit(f"Compared it with {got.get('faces_compared', 0):,} faces. Putting the best first...")
     got["filter"] = read
     got["photos"], got["hidden"] = _hide(store, got["photos"], form.get("show_all"))
+    got["photos"], got["similar"] = _fold(store, got["photos"], form.get("show_all"))
     got["photos"] = got["photos"][:want]
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"
@@ -287,6 +288,7 @@ def search():
             results = named + looked
             out["looks_like"] = looks
     results, out["hidden"] = _hide(store, results, body.get("show_all"))
+    results, out["similar"] = _fold(store, results, body.get("show_all"))
     results = results[:k]
     _log_search(body.get("request") if how != "given" else None, len(results))
     if not results and not looks and not query.constrained(f, ids):
@@ -350,6 +352,15 @@ def faces_state():
 def _more(k: int) -> int:
     """How many to fetch so that, after hiding, k are still left."""
     return min(200, k + max(10, k // 2))
+
+
+def _fold(store: PhotoStore, photos: list, show_all) -> tuple[list, int]:
+    """A burst's near-identical shots folded into its first (`clip.bursts`),
+    unless this search asked to show everything; and how many were folded."""
+    if show_all in (True, "1", "true"):
+        return photos, 0
+    from assistant.photos import clip
+    return clip.bursts(store, photos)
 
 
 def _hide(store: PhotoStore, photos: list, show_all) -> tuple[list, int]:
@@ -500,6 +511,7 @@ def _object_work(data: bytes, form: dict, emit):
         return _fail(str(e))
     got["filter"] = read
     got["photos"], got["hidden"] = _hide(store, got["photos"], form.get("show_all"))
+    got["photos"], got["similar"] = _fold(store, got["photos"], form.get("show_all"))
     got["photos"] = got["photos"][:want]
     for p in got["photos"]:
         p["thumb"] = f"/photos/thumb/{p['id']}"

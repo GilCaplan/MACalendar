@@ -202,16 +202,19 @@ def todo_update(todo_id: int):
     if todo is None:
         return jsonify({"error": "Todo not found", "code": 404}), 404
 
-    # Same optimistic-concurrency check as events: a client that edited this
-    # while disconnected quotes the version it worked from, and is told when
-    # the task has moved on rather than overwriting the newer change.
-    base = str(data.pop("base_updated_at", "") or "")
-    if base and str(todo.get("updated_at") or "") not in ("", base):
-        return jsonify({"error": "Task changed on the Mac since you edited it",
-                        "code": 409, "current": sharing.present(todo)}), 409
-
+    # The same check as events: an edit made from an older version is joined.
+    base, clash = str(data.pop("base_updated_at", "") or ""), False
     data.pop("attachments", None)             # only the attachment routes write the file list
+    if base and str(todo.get("updated_at") or "") not in ("", base):
+        joined = db.join("todos", rid, base, data)
+        if joined is None:
+            return jsonify({"error": "Task changed on the Mac since you edited it",
+                            "code": 409, "current": sharing.present(todo)}), 409
+        data, clash = joined
+
     db.update_todo(rid, **data)
+    if clash:
+        db.mark_clash("todos", rid)
     return jsonify({"id": todo_id})
 
 
@@ -598,14 +601,6 @@ def tag_suggestion_answer():
     created = answer(name, bool(body.get("accept")))
     return jsonify({"name": name, "accepted": bool(body.get("accept")),
                     "tag": created})
-
-
-@blueprint.get("/tags/suggestions/history")
-def tag_suggestion_history():
-    """Every past suggestion + verdict, newest first, incl. hidden flags —
-    the reviewable record behind the app's history view."""
-    from assistant.actions.todo.tag_discovery import history
-    return jsonify(history())
 
 
 @blueprint.post("/tags/suggestions/revise")

@@ -256,6 +256,8 @@ struct ContentView: View {
                 .buttonStyle(.plain)
             }
 
+            if !calendarFullScreen && !settings.phoneOnly { ClashBar() }
+
             // Voice commands parked because the Mac was away. Shown whether or
             // not we're online: while offline so you know it was kept, and after
             // reconnecting so you can see what it went on to do. Behind the same
@@ -599,6 +601,13 @@ struct ContentView: View {
         // layout exists to remove — and Settings was the item it hid.
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .alert("Some things waiting to be sent could not be read",
+               isPresented: Binding(get: { store.unreadable > 0 }, set: { if !$0 { store.unreadable = 0 } })) {
+            Button("OK") {}
+        } message: {
+            Text("What could be read is still waiting. A copy of the rest is kept on this phone, but it was not sent, "
+                 + "so check the last things you added or changed while offline.")
         }
         .sheet(isPresented: $showQueue) {
             PendingQueueView()

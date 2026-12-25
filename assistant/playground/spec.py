@@ -276,6 +276,73 @@ EDITABLE: dict[str, dict] = {
         "day": ("text", "Day"), "start": ("text", "Start"), "end": ("text", "End"),
         "title": ("text", "Title"), "category": ("text", "Category"), "location": ("text", "Location"),
         "notes": ("text", "Notes"), "also_todo": ("bool", "Also a to-do")}},
+    # a saved ranking (features/ranker/view.py): the column naming a row, then
+    # its three lists, one table each; `option` / `options` pick from the
+    # columns of the table on screen, sent with the item (`options`)
+    "ranker_recipe": {"save": "ranker_recipe.save", "save_as": "ranker_recipe.save_as",
+                      "fields": {"key": ("option", "Rows are named by")},
+                      "lists": {
+                          "criteria": {"label": "Rank by", "keys": {
+                              "column": ("option", "Column"), "better": ("choice:higher|lower", "Better"),
+                              "weight": ("number", "Weight")}},
+                          "filters": {"label": "Only rows where", "keys": {
+                              "column": ("option", "Column"), "op": ("choice:>=|>|<=|<|=|!=", "Is"),
+                              "value": ("text", "Value")}},
+                          "derived": {"label": "Added-up columns", "keys": {
+                              "name": ("text", "New column"), "sum": ("options", "Adds up")}}}},
+    # a routine as one list of set rows (features/workout/view.py): an exercise
+    # named (a new name joins the catalogue), what the set measures, its
+    # targets; ticked rows of two exercises in a row are one superset
+    "workout_template": {"save": "workout_template.save", "save_as": "workout_template.save_as",
+                         "fields": {"name": ("text", "Name"),
+                                    "default_rest_between_sets": ("number", "Rest between sets, seconds"),
+                                    "default_rest_between_exercises": ("number", "Rest between exercises, seconds")},
+                         "lists": {"sets": {"label": "Sets", "keys": {
+                             "exercise": ("option_new", "Exercise"), "type": ("choice:reps|time|distance", "Kind"),
+                             "reps": ("number", "Reps"), "seconds": ("number", "Seconds"),
+                             "weight": ("number", "kg"), "distance": ("number", "Metres"),
+                             "rest": ("number", "Rest, s"), "superset": ("bool", "Superset with next")}}}},
+    # a logged workout: its times, notes and every set as it was done (or skipped)
+    "workout_session": {"save": "workout_session.save",
+                        "fields": {"started_at": ("text", "Started"), "ended_at": ("text", "Ended"),
+                                   "notes": ("text", "Notes")},
+                        "lists": {"sets": {"label": "Sets", "keys": {
+                            "exercise": ("option_new", "Exercise"), "type": ("choice:reps|time", "Kind"),
+                            "reps": ("number", "Reps"), "seconds": ("number", "Seconds"),
+                            "weight": ("number", "kg"), "skipped": ("bool", "Skipped")}}}},
+}
+#: the kinds a list editor's cell may be: text, bool, number, choice:<a>|<b>
+#: (labels in CHOICE_LABELS), option (one of the item's `options[key]`, sent
+#: with it), option_new (one of them or a new name typed), options (several
+#: of them, a list)
+EDIT_KINDS = ("text", "bool", "number", "choice", "option", "option_new", "options")
+
+
+def editable_lists(source: str) -> dict[str, dict]:
+    """An editable source's lists: name -> {label, keys}. A source with one
+    list names it `list` and its entry keys `keys` (plans)."""
+    ed = EDITABLE[source]
+    if "lists" in ed:
+        return ed["lists"]
+    return {ed["list"]: {"label": "", "keys": ed["keys"]}}
+
+
+#: sources a `grid` block draws as a table whose COLUMNS come with the data
+#: (each implemented in its feature's folder): source -> the action that keeps
+#: which columns show ("" = chosen on the screen only)
+GRID_SOURCES: dict[str, dict[str, str]] = {
+    # the table on screen ranked by the ranking in use (features/ranker/view.py)
+    "ranker_table": {"show": "ranker_recipe.show"},
+}
+#: what a `drop` block sends: action -> its ONE route, and per multipart part
+#: the file kinds that go as it (by extension); anything else is refused on
+#: the device before sending. `status`: a grid source whose `loaded` line says
+#: what was dropped last.
+UPLOADS: dict[str, dict] = {
+    # a table, pictures whose numbers narrow it, or both at once
+    "ranker.load": {"route": "/ranker/rank", "status": "ranker_table", "parts": {
+        "table": ("html", "htm", "csv", "tsv", "json", "txt"),
+        "image": ("png", "jpg", "jpeg", "heic", "heif", "gif", "bmp", "tif", "tiff", "webp")}},
 }
 #: sources a `query_table` sums by fixed queries: the dimensions it groups and
 #: filters by, and what a group can measure (`playground/atlas.py` for code)
@@ -319,6 +386,8 @@ ADD_INPUTS: dict[str, tuple[tuple[str, str, str], ...]] = {
                           ("due_date", "date", "Due")),
     "event.create": (("title", "text", "Title"), ("date", "date", "Day"), ("start_time", "time", "Starts"),
                      ("end_time", "time", "Ends")),
+    # a new routine, empty, built in its editor (features/workout/view.py)
+    "workout_template.create": (("title", "text", "Name"),),
     "flashcard.create": (("front", "text", "Front"), ("back", "text", "Back"),
                          ("set_id", "pick:flashcard_sets", "Set")),
 }
@@ -363,6 +432,8 @@ ACTIONS = tuple(dict.fromkeys((
            *(e["save"] for e in ITEM_FIELDS.values()),
            *(a for acts in ITEM_ACTIONS.values() for a in acts),
            *(a for pair in APPLY_SOURCES.values() for a in pair), *(e["save"] for e in EDITABLE.values()),
+           *(e["save_as"] for e in EDITABLE.values() if e.get("save_as")),
+           *(g["show"] for g in GRID_SOURCES.values() if g.get("show")), *UPLOADS,
            *sorted({q[k] for q in QUEUES.values() for k in ("pick", "again")} - {""}), *DETAIL_ACTIONS,
            *COMPLETABLE.values(), *BUTTON_ACTIONS,
            "block.query", *PHOTO_ACTIONS)))
@@ -556,12 +627,14 @@ class Form(_Block):
 CHOICE_LABELS = {"work": "Work", "personal": "Personal", "owed_to_me": "They pay me", "i_owe": "I pay them",
                  "ILS": "₪ shekel", "USD": "$ dollar", "EUR": "€ euro", "GBP": "£ pound",
                  "today": "Today", "general": "General", "ideas": "Ideas", "none": "None", "low": "Low", "medium": "Medium",
-                 "high": "High", "tomorrow": "Tomorrow", "weekend": "This weekend", "next_week": "Next week",
+                 "high": "High", "higher": "Higher is better", "lower": "Lower is better",
+                 "reps": "Reps", "time": "Time", "distance": "Distance", "tomorrow": "Tomorrow", "weekend": "This weekend", "next_week": "Next week",
                  **{k: k.capitalize() for k in NEW_COLOURS}}
 #: the quick picks of a "due" input (any other day is picked as YYYY-MM-DD)
 DUE_CHOICES = ("none", "today", "tomorrow", "weekend", "next_week")
 #: what a create block calls each kind of new thing
-CREATE_LABELS = {"timer.create": "Timer", "counter.create": "Counter", "todo.create": "To-do"}
+CREATE_LABELS = {"timer.create": "Timer", "counter.create": "Counter", "todo.create": "To-do",
+                 "workout_template.create": "Routine"}
 
 
 class Create(_Block):
@@ -873,6 +946,35 @@ HELP_GROUPS = ("Do", "Money", "History", "Details", "Calendar", "Order", "Manage
 #: actions a compact card draws as its tick, at the start of the row
 TICK_ACTIONS = ("todo.toggle", "assignment.toggle", "subtask.toggle")
 
+#: One card design for every tab (Gil, 2026-12-24, critique #7): a title, one
+#: big FIGURE, at most CARD_FACTS facts written "label value", one PRIMARY
+#: action, everything else behind the card's ⋯. Decided here, once, so the
+#: Mac and the phone draw the same card from the same answer (`card_shape`).
+#: The figure is the first shown key of one of these kinds.
+FIGURE_KINDS = ("duration", "count", "money", "due")
+CARD_FACTS = 3
+#: an action that is never a card's primary: moves, bulk ones and anything
+#: asked first (a delete is never drawn as prominently as Done)
+_NOT_PRIMARY = (".up", ".down", ".delete")
+#: an action whose partner is drawn beside it as an equal (a counter's + and -)
+PRIMARY_PAIRS = {"counter.add": "counter.subtract"}
+
+
+def card_shape(keys: list[dict], actions: list[str], details: list[str]) -> dict:
+    """Which shown key is a card's figure, which keys are its facts (in
+    order, at most CARD_FACTS; the rest go behind ⋯ as `more_facts`), and
+    its primary option: the first action that is not a move, a delete or
+    one asked first, else its first detail list ("detail:<name>"), else none."""
+    figure = next((k["key"] for k in keys if k.get("kind") in FIGURE_KINDS), "")
+    facts = [k["key"] for k in keys if k["key"] != figure]
+    primary = [a for a in actions if not a.endswith(_NOT_PRIMARY) and a not in CONFIRM_ACTIONS][:1]
+    if primary and primary[0] in PRIMARY_PAIRS and PRIMARY_PAIRS[primary[0]] in actions:
+        primary.append(PRIMARY_PAIRS[primary[0]])
+    if not primary and details:
+        primary = ["detail:" + details[0]]
+    return {"figure": figure, "facts": facts[:CARD_FACTS], "more_facts": facts[CARD_FACTS:],
+            "primary": primary}
+
 
 class Segments(_Block):
     """A switch between groups of blocks (Today / General): one group shown at
@@ -1010,6 +1112,9 @@ class ListEditor(_Block):
     type: Literal["list_editor"]
     source: str
     show: list[str] = []
+    #: which of the item's lists it edits, one table each (a source with
+    #: several, `editable_lists`); empty = all of them
+    lists: list[str] = []
 
     @field_validator("source")
     @classmethod
@@ -1020,10 +1125,64 @@ class ListEditor(_Block):
 
     @model_validator(mode="after")
     def _keys(self):
-        keys = EDITABLE[self.source]["keys"]
+        every = editable_lists(self.source)
+        if any(n not in every for n in self.lists):
+            raise ValueError(f"its lists are: {', '.join(every)}")
+        if self.show and len(every) > 1:
+            raise ValueError("show picks the keys of a single list; this source has several (lists)")
+        keys = next(iter(every.values()))["keys"]
         if any(k not in keys for k in self.show):
             raise ValueError(f"its entries show only: {', '.join(keys)}")
         return self
+
+
+class Grid(_Block):
+    """A table whose columns come WITH the data (GRID_SOURCES): a header to
+    sort by on screen, a Columns menu (kept by the source's `show` action),
+    Copy the rows as shown, Export them as CSV, and a row's `why` when it is
+    pointed at or tapped. A summary line, notes and a missing line above."""
+    type: Literal["grid"]
+    source: str
+    copy_rows: bool = True
+    export: bool = True
+    columns: bool = True
+    #: said when there are no rows yet
+    empty: str = ""
+
+    _e = _lined("empty", 200)
+
+    @field_validator("source")
+    @classmethod
+    def _s(cls, v):
+        if v not in GRID_SOURCES:
+            raise ValueError(f"a grid reads one of: {', '.join(GRID_SOURCES)}")
+        return v
+
+    @model_validator(mode="after")
+    def _named(self):
+        if not self.id:
+            raise ValueError("a grid needs an id (the screen keeps its sort and columns by it)")
+        return self
+
+
+class Drop(_Block):
+    """Files dropped, chosen or pasted, sent through ONE upload action
+    (UPLOADS): each file as the part its kind names, anything else refused on
+    the device. While it sends it says so; then the tab is read again."""
+    type: Literal["drop"]
+    action: str
+    label: str = ""
+    hint: str = ""
+
+    _l = _lined("label", 80)
+    _h = _lined("hint", 200)
+
+    @field_validator("action")
+    @classmethod
+    def _a(cls, v):
+        if v not in UPLOADS:
+            raise ValueError(f"a drop sends one of: {', '.join(UPLOADS)}")
+        return v
 
 
 class QueryTable(_Block):
@@ -1250,13 +1409,13 @@ TOTAL_PERIODS: dict[str, tuple[str, int]] = {"week": ("Week", 7), "month": ("Mon
 
 Block = Annotated[Heading | Text | ListBlock | Form | Create | Segments | PhotoSources | FaceSearch | PhotoSearch | WhoIsThis | Button | Stat | TextPair | DayMarks | Table | Cards
                   | Apply | ListEditor | QueryTable | PeriodGrid | TimeChart | Flags | PickQueue
-                  | SessionTotals | TickSize | DailyLine | Chat,
+                  | SessionTotals | TickSize | DailyLine | Chat | Grid | Drop,
                   Field(discriminator="type")]
 #: every block type this schema knows, read off the union above
 BLOCK_TYPES = tuple(m.model_fields["type"].annotation.__args__[0]
                     for m in (Heading, Text, ListBlock, Form, Create, Segments, PhotoSources, FaceSearch, PhotoSearch, WhoIsThis, Button, Stat, TextPair, DayMarks, Table, Cards,
                               Apply, ListEditor, QueryTable, PeriodGrid, TimeChart, Flags, PickQueue,
-                              SessionTotals, TickSize, DailyLine, Chat))
+                              SessionTotals, TickSize, DailyLine, Chat, Grid, Drop))
 
 
 class TabSettings(BaseModel):
@@ -1284,7 +1443,17 @@ class TabSpec(BaseModel):
     #: categories AND the month's entries against them, say)
     sets: dict[str, list[TabField]] = {}
     settings: TabSettings = TabSettings()
+    #: the widest its content grows on a big screen, in points, centred (0:
+    #: the whole window). A list read top to bottom (Tasks) reads badly 1,600
+    #: points wide (critique #16); a phone is narrower than any of these.
+    width: int = 0
     blocks: list[Block] = []
+
+    @field_validator("width")
+    @classmethod
+    def _w(cls, v):
+        v = int(v or 0)
+        return 0 if v <= 0 else max(480, min(v, 1600))
 
     @field_validator("version")
     @classmethod

@@ -6,7 +6,7 @@ never translates in the window's process: what was sent goes on there with the
 tab, or the whole window, closed. Every request runs off the UI
 thread; the answer comes back through a signal.
 
-    [ Document | Text ]   direction: Auto / English → Hebrew / Hebrew → English
+    [ Document | Text ]   Translate: English ⇄ Hebrew, either way / English → Hebrew / … [Languages]
                           output:    Same format / PDF / Word / Text / Picture (PNG, JPEG)
                           look:      Fonts (a menu, one section per language offered,
                                      the translation's first), text size, signatures
@@ -398,10 +398,6 @@ class TranslateView(FeaturePanel):
 
         bar = QHBoxLayout()
         bar.setSpacing(10)
-        title = QLabel("MACTranslate")
-        title.setObjectName("translateTitle")
-        bar.addWidget(title)
-        bar.addSpacing(8)
         seg = QFrame()
         seg.setObjectName("translateSegment")
         sl = QHBoxLayout(seg)
@@ -422,21 +418,28 @@ class TranslateView(FeaturePanel):
         bar.addWidget(seg)
         bar.addStretch(1)
         self.direction = QComboBox()
-        self.direction.setToolTip("The language of the original is read from the document unless you name it")
+        self.direction.setToolTip("What it is translated into. Either way: the language you wrote is found and "
+                                  "it comes back in the other one. Languages ▾ picks which languages these are")
         self.direction.currentIndexChanged.connect(self._direction_picked)
         self.output = QComboBox()
         for shown, value in OUTPUTS:
             self.output.addItem(shown, value)
         self.output.currentIndexChanged.connect(self._output_changed)
         self.output.setToolTip("Which kind of file the translation comes back as")
-        self._dir_label = QLabel("Direction")
+        self._dir_label = QLabel("Translate")
         self._out_label = QLabel("Output")
-        for w in (self._dir_label, self._out_label):
-            w.setObjectName("translateMuted")
+        self._dir_label.setObjectName("translateMuted")
         bar.addWidget(self._dir_label)
         bar.addWidget(self.direction)
-        bar.addWidget(self._out_label)
-        bar.addWidget(self.output)
+        bar.addWidget(self._languages_button())        # beside what it changes, in both modes
+        # How the file looks is chosen now and then, so it folds away: seven
+        # boxes in the header ran off a small window (UI critique, 2026-12-24)
+        self.options_btn = QPushButton("Options ▾")
+        self.options_btn.setCheckable(True)
+        self.options_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.options_btn.setToolTip("The translated file: its kind, fonts, text size, signatures and names")
+        self.options_btn.toggled.connect(self._show_options)
+        bar.addWidget(self.options_btn)
         root.addLayout(bar)
         root.addWidget(self._build_look())
         self._options: dict = {}
@@ -466,17 +469,29 @@ class TranslateView(FeaturePanel):
         self.apply_theme(dark)
 
     # ------------------------------------------------------------ building
+    def _languages_button(self) -> QPushButton:
+        """Which languages to translate between: the measured ones, two or more
+        (Gil, 2026-12-22). Beside the direction, which it changes: kept with the
+        document's look it was out of sight in Text mode."""
+        self.langs_btn = QPushButton("Languages")
+        self.langs_btn.setObjectName("translateLanguages")
+        self.langs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.langs_btn.setToolTip("The languages you translate between, here and on the phone")
+        self.langs_menu = QMenu(self.langs_btn)
+        self.langs_menu.aboutToShow.connect(self._fill_languages)
+        self.langs_btn.setMenu(self.langs_menu)
+        return self.langs_btn
+
     def _build_look(self) -> QWidget:
         """Fonts and text size for the files sent next; remembered on this
         computer. "Apply look" sets a finished translation again with them."""
-        self.look = QWidget()
-        row = QHBoxLayout(self.look)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(10)
-        row.addStretch(1)
-        self.look_fields = QHBoxLayout()               # filled by `_offer`
-        self.look_fields.setSpacing(10)
-        row.addLayout(self.look_fields)
+        from assistant.calendar_ui.thinking_panel import FlowLayout
+        self.look = QFrame()
+        self.look.setObjectName("translateCard")
+        self.look.hide()                               # until Options is pressed
+        self.look_fields = FlowLayout(self.look, spacing=12)     # wraps; the rest filled by `_offer`
+        self.look_fields.setContentsMargins(12, 10, 12, 10)
+        self.look_fields.addWidget(self._pair(self._out_label, self.output))
         self.font_boxes: dict[str, QComboBox] = {}     # language code -> its font (kept off screen: the menu sets them)
         self.fonts_btn = QPushButton("Fonts")
         self.fonts_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -486,6 +501,23 @@ class TranslateView(FeaturePanel):
         self.fonts_btn.setMenu(self.fonts_menu)
         self.size, self.signatures, self.names = QComboBox(), QComboBox(), QComboBox()
         return self.look
+
+    @staticmethod
+    def _pair(name: QLabel, box: QComboBox) -> QWidget:
+        """A choice and its name, kept together when the row wraps."""
+        pair = QWidget()
+        pair.setObjectName("translatePair")
+        row = QHBoxLayout(pair)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        name.setObjectName("translateMuted")
+        row.addWidget(name)
+        row.addWidget(box)
+        return pair
+
+    def _show_options(self, on: bool) -> None:
+        self.options_btn.setText("Options ▴" if on else "Options ▾")
+        self.look.setVisible(on and self.stack.currentIndex() == 0)
 
     def _offer(self, options: dict) -> None:
         """Build the choices from what is on offer: no language, font or size is
@@ -506,8 +538,8 @@ class TranslateView(FeaturePanel):
         self.direction.setCurrentIndex(max(0, self.direction.findData(was)))
         self.direction.blockSignals(False)
 
-        while self.look_fields.count():
-            w = self.look_fields.takeAt(0).widget()
+        while self.look_fields.count() > 1:            # the first, the kind of file, stays
+            w = self.look_fields.takeAt(1).widget()
             if w is not self.fonts_btn:                # kept: it lives as long as the panel
                 w.deleteLater()
         for box in self.font_boxes.values():           # off screen, so not in the layout
@@ -517,7 +549,6 @@ class TranslateView(FeaturePanel):
 
         def field(text: str, key: str, items: list, default, tip: str, shown: bool = True) -> QComboBox:
             name, box = QLabel(text), QComboBox(self.look)
-            name.setObjectName("translateMuted")
             box.setToolTip(tip)
             for label, value in items:
                 box.addItem(label, value)
@@ -525,8 +556,7 @@ class TranslateView(FeaturePanel):
             box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._look_changed(k, b))
             box.label = name
             if shown:
-                self.look_fields.addWidget(name)
-                self.look_fields.addWidget(box)
+                self.look_fields.addWidget(self._pair(name, box))
             else:
                 box.hide()
                 name.deleteLater()
@@ -582,6 +612,29 @@ class TranslateView(FeaturePanel):
                 # by code, not the box: a new answer from the main computer replaces the boxes
                 a.triggered.connect(lambda _c=False, c=code, k=i: self.font_boxes[c].setCurrentIndex(k)
                                     if c in self.font_boxes else None)
+
+    def _fill_languages(self) -> None:
+        """A tick for every language that may be picked, ticked when it is."""
+        self.langs_menu.clear()
+        chosen = list((self._options or {}).get("chosen") or [])
+        for lang in (self._options or {}).get("offered") or []:
+            a = self.langs_menu.addAction(lang["name"])
+            a.setCheckable(True)
+            a.setChecked(lang["code"] in chosen)
+            a.triggered.connect(lambda on, c=lang["code"]: self._language_ticked(c, on))
+
+    def _language_ticked(self, code: str, on: bool) -> None:
+        order = [lang["code"] for lang in self._options.get("offered") or []]
+        chosen = set(self._options.get("chosen") or [])
+        chosen = chosen | {code} if on else chosen - {code}
+        picked = [c for c in order if c in chosen]
+        if len(picked) < 2:
+            self._say("Keep at least two languages to translate between.")
+            return
+        self._options = {**self._options, "chosen": picked}
+        self._bg(lambda: self.client().set_usual({"languages": picked}),
+                 lambda _r, err: self._say(str(err)) if err else
+                 self._bg(lambda: self.client().options(), self._options_done))
 
     def _options_done(self, options, err) -> None:
         if not err:
@@ -1050,9 +1103,8 @@ class TranslateView(FeaturePanel):
         self.stack.setCurrentIndex(i)
         self.mode_doc.setChecked(i == 0)
         self.mode_text.setChecked(i == 1)
-        self.output.setVisible(i == 0)
-        self._out_label.setVisible(i == 0)
-        self.look.setVisible(i == 0)
+        self.options_btn.setVisible(i == 0)             # a pasted text has no file to set
+        self._show_options(self.options_btn.isChecked())
         self._quiet()
 
     # ------------------------------------------------------------ text
@@ -1700,7 +1752,7 @@ class TranslateView(FeaturePanel):
         self._dark = dark
         c = _palette(dark)
         self.setStyleSheet(f"""
-            QLabel#translateTitle {{ font-size: 22px; font-weight: 700; }}
+            QWidget#translatePair {{ background: transparent; }}
             QLabel#translateMuted {{ color: {c['muted']}; }}
             QLabel#translateCaption {{ color: {c['muted']}; font-size: 12px; font-weight: 600;
                                       letter-spacing: 0.3px; }}

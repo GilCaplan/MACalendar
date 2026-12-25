@@ -340,6 +340,10 @@ def counters_delete(cid: int):
     return jsonify({"ok": True})
 
 
+NOTHING_TO_TAKE_OFF = ("Nothing pressed today to take off. To take off a press from an earlier day, "
+                       "open Every press under More.")
+
+
 @blueprint.post("/counters/<int:cid>/press")
 def counters_press(cid: int):
     """One tap. `pressed_at` optional — WHEN it was tapped, if not now;
@@ -366,6 +370,13 @@ def counters_press(cid: int):
         pressed_at = _instant_or_none(str(b["pressed_at"]).strip())
         if pressed_at is None:
             return jsonify({"error": "pressed_at is an ISO date and time", "code": 400}), 400
+    if delta < 0:
+        # a day's count never goes below zero; an earlier day's press is taken off in Every press
+        # (Gil, 2026-12-22: "shouldn't let me go to negative clicks on today")
+        day = local_day(pressed_at) if pressed_at else datetime.date.today().isoformat()
+        that_day = sum(int(p["delta"]) for p in db.get_counter_presses(cid) if local_day(p["pressed_at"]) == day)
+        if that_day + delta < 0:
+            return jsonify({"error": NOTHING_TO_TAKE_OFF, "code": 409}), 409
     db.create_counter_press(cid, delta=delta, label=str(b.get("label") or ""),
                             pressed_at=pressed_at,
                             amount=abs(float(amount)) if amount is not None else None)

@@ -39,7 +39,25 @@ def test_an_edit_from_the_version_you_saw_is_applied(client):
     assert client.get(f"/events/{event['id']}").get_json()["title"] == "Lunch with Shaul"
 
 
-def test_an_edit_from_a_stale_version_is_refused(client):
+def test_an_offline_edit_of_something_else_is_joined(client):
+    """The phone sends its whole form, so what it did not touch must not go back."""
+    event = _event(client)
+    client.patch(f"/events/{event['id']}", json={"start_time": "13:30"})
+    r = client.patch(f"/events/{event['id']}", json={"title": "Lunch", "start_time": "13:00", "location": "Cafe",
+                                                     "base_updated_at": event["updated_at"]})
+    assert r.status_code == 200
+    now = client.get(f"/events/{event['id']}").get_json()
+    assert (now["start_time"], now["location"]) == ("13:30", "Cafe")
+    assert not [c for c in client.get("/versions/clashes").get_json()["clashes"] if c["rid"] == event["id"]]
+
+
+def test_an_edit_from_a_version_no_longer_kept_is_refused(client):
+    event = _event(client)
+    r = client.patch(f"/events/{event['id']}", json={"title": "Late", "base_updated_at": "2020-01-01T00:00:00+00:00"})
+    assert r.status_code == 409 and r.get_json()["current"]["title"] == "Lunch"
+
+
+def test_the_same_thing_changed_on_both_is_a_clash_not_a_loss(client):
     event = _event(client)
     # someone edits it on the Mac in the meantime
     client.patch(f"/events/{event['id']}", json={"title": "Lunch (moved)"})
@@ -47,10 +65,10 @@ def test_an_edit_from_a_stale_version_is_refused(client):
     r = client.patch(f"/events/{event['id']}",
                      json={"title": "Lunch with Shaul", "base_updated_at": event["updated_at"]})
 
-    assert r.status_code == 409
-    assert r.get_json()["current"]["title"] == "Lunch (moved)"
-    # and the Mac's version survived
-    assert client.get(f"/events/{event['id']}").get_json()["title"] == "Lunch (moved)"
+    assert r.status_code == 200
+    assert client.get(f"/events/{event['id']}").get_json()["title"] == "Lunch with Shaul"
+    newest = client.get(f"/versions/events/{event['id']}").get_json()["versions"][0]
+    assert newest["clash"] and newest["title"] == "Lunch (moved)"       # and the other one is a tap away
 
 
 def test_an_edit_without_a_base_version_still_works(client):
@@ -88,12 +106,13 @@ def test_a_task_edit_from_the_version_you_saw_is_applied(client):
     assert r.status_code == 200, r.get_data(as_text=True)
 
 
-def test_a_task_edit_from_a_stale_version_is_refused(client):
+def test_a_task_changed_on_both_is_a_clash_too(client):
     todo = _todo(client)
     client.patch(f"/todos/{todo['id']}", json={"title": "Buy challah (Dad is bringing it)"})
 
     r = client.patch(f"/todos/{todo['id']}",
                      json={"title": "Buy challah and wine", "base_updated_at": todo["updated_at"]})
 
-    assert r.status_code == 409
-    assert r.get_json()["current"]["title"] == "Buy challah (Dad is bringing it)"
+    assert r.status_code == 200
+    newest = client.get(f"/versions/todos/{todo['id']}").get_json()["versions"][0]
+    assert newest["clash"] and newest["title"] == "Buy challah (Dad is bringing it)"

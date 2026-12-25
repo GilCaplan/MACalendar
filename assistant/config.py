@@ -2,6 +2,7 @@
 
 import copy
 import os
+import time
 from typing import Literal
 
 import yaml
@@ -98,7 +99,6 @@ class MicrosoftConfig(BaseModel):
 
 
 class AudioConfig(BaseModel):
-    sample_rate: int = 16000
     silence_threshold: float = 0.01
     silence_duration_sec: float = 20.0   # stop after 20s of silence
     max_recording_sec: int = 120         # hard cap
@@ -132,7 +132,6 @@ class TodoSyncConfig(BaseModel):
 class TodoConfig(BaseModel):
     sync: TodoSyncConfig = TodoSyncConfig()
     show_completed: bool = False
-    default_list: Literal["today", "general"] = "today"
     # "Tag mode": every newly created task (Mac UI, voice, API without explicit
     # tags) automatically gets this tag. Empty = off.
     auto_tag: str = ""
@@ -191,13 +190,14 @@ class UIConfig(BaseModel):
     overlap_layout: Literal["indent", "stack", "lanes", "band"] = "indent"
     # The hours Week and Day fit to the window, first to last (24 = midnight);
     # the rest stay a scroll away (calendar_ui/visible_hours.py).
-    hours_from: int = 0
+    hours_from: int = 7
     hours_to: int = 24
     # How the calendar is drawn (calendar_ui/view_prefs.py): the week's first
     # day, the clock, the days Week shows, and a fixed hour-row height in px
     # (0 = fit the shown hours to the window).
     week_starts: Literal["sunday", "monday"] = "sunday"
     clock: Literal["12h", "24h"] = "12h"
+    timezone: str = ""                  # e.g. "Europe/London"; empty = this computer's own
     week_days: list[str] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
     hour_height: int = 0
     font_month: int = 11
@@ -556,11 +556,6 @@ class LabelsConfig(BaseModel):
     #: rules answer only where the model abstains. Needs `model_event` /
     #: `model_task` on too; a missing or unconfident model still falls back.
     model_first: bool = False
-    #: Retrain in the background once this many NEW user CORRECTIONS have
-    #: accumulated. Corrections, not items: fifty tasks nobody corrected teach
-    #: nothing.
-    retrain_every: int = 25
-    auto_retrain: bool = False
 
 
 class JudeConfig(BaseModel):
@@ -664,6 +659,9 @@ class UpdateConfig(BaseModel):
     mac_python: str = "python3.11"  # what stage one picks on the Mac
     iphone_build_id: str = ""       # xcodebuild destination id (the phone's UDID)
     iphone_device_id: str = ""      # devicectl device id
+    # the branch every device runs and updates to (Gil, 2026-12-22): "dev" while
+    # testing, main reached only by a dev -> main PR with every check green
+    branch: str = "main"
 
 
 class HistoryConfig(BaseModel):
@@ -782,12 +780,6 @@ class AppConfig(BaseModel):
     sync: SyncConfig = SyncConfig()
     google_calendar: GoogleCalendarConfig = GoogleCalendarConfig()
     confirmation_level: int = 1
-    # Background LLM re-check of rule-parser results. OFF by default: across four
-    # audit runs it proposed a correction on ~96% of commands and fixed none
-    # (2026-08-28: 78 proposed of 81, 0 fixed, 0 broken). It is what turns a
-    # 6.7 s answer into a ~21 s settled one, for a second LLM call per command.
-    # Set true to bring it back — it still only advises unless self_check_apply.
-    verify_fast_path: bool = False
     # Apply the self-check's corrections automatically? The 2026-08-26 audit showed the
     # verifier proposes changes on ~98% of commands and fixes fewer than it breaks, so
     # by default it is ADVISORY: logged + shown in the trace, not applied.
@@ -882,6 +874,10 @@ def load_config(path: str = "config.yaml") -> AppConfig:
         data["confirmation_level"] = int(level)
 
     try:
-        return AppConfig(**data)
+        cfg = AppConfig(**data)
     except Exception as e:
         raise ConfigError(f"Configuration error: {e}") from e
+    if cfg.ui.timezone and cfg.ui.timezone != os.environ.get("TZ"):
+        os.environ["TZ"] = cfg.ui.timezone      # what "now" and "today" mean here, and in what this starts
+        time.tzset()
+    return cfg

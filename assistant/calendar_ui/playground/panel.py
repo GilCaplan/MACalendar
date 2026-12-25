@@ -17,6 +17,7 @@ from urllib.parse import quote
 from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
+    QWIDGETSIZE_MAX,
     QApplication,
     QFrame,
     QHBoxLayout,
@@ -45,7 +46,7 @@ def is_long(tab: dict) -> bool:
 
 
 def described(name: str, label: str) -> type:
-    """A built-in tab whose hand-built Mac screen RETIRED (catalog.RETIRED):
+    """A built-in tab whose hand-built Mac screen RETIRED (catalog.RETIRED, MAC_RETIRED):
     a panel the window builds like any other (`create`), drawing the shipped
     description through the API, as the phone does."""
     class Described(TabPanel):
@@ -69,6 +70,9 @@ def _gone(widget) -> bool:
 
 #: a counter's + and -: drawn on the card at once, sent behind it
 TAPS = {"counter.add": 1, "counter.subtract": -1}
+#: the hub's own words for a minus with nothing pressed today (timer/routes.py)
+NOTHING_TO_TAKE_OFF = ("Nothing pressed today to take off. To take off a press from an earlier day, "
+                       "open Every press under More.")
 #: the tab is read again this long after the last tap of a run
 TAP_REST_MS = 600
 
@@ -141,6 +145,7 @@ class TabPanel(FeaturePanel):
         self._lay.setContentsMargins(24, 16, 24, 16)
         self._lay.setSpacing(10)
         scroll.setWidget(self._body)
+        scroll.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self._scroll = scroll
         outer.addWidget(scroll, 1)
 
@@ -259,7 +264,7 @@ class TabPanel(FeaturePanel):
         row.setStyleSheet(
             "QWidget#pg_switch { background: rgba(128,128,128,0.14); border-radius: 10px; }"
             " QWidget#pg_switch QPushButton { border: none; background: transparent; border-radius: 8px;"
-            " padding: 4px 10px; font-weight: 600; color: palette(mid); }"
+            f" padding: 4px 10px; font-weight: 600; color: {styles.D_GRAY_TEXT if self._dark else styles.GRAY_TEXT}; }}"
             f" QWidget#pg_switch QPushButton:checked {{ background: {styles.BLUE};"
             f" color: {styles.on_color(styles.BLUE)}; }}")
         lay = QHBoxLayout(row)
@@ -297,7 +302,7 @@ class TabPanel(FeaturePanel):
         b.setChecked(self._folds[key])
         b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         b.setArrowType(Qt.ArrowType.DownArrow if self._folds[key] else Qt.ArrowType.RightArrow)
-        b.setStyleSheet("QToolButton { border: none; font-size: 16px; font-weight: 700; }")
+        b.setStyleSheet(blocks.fold_style(self._dark))
 
         def flip(on: bool):
             self._folds[key] = on
@@ -357,6 +362,10 @@ class TabPanel(FeaturePanel):
         answered and then redraw the whole tab, every tap (Gil, 2026-12-21:
         "the counter is laggy"). Now the card moves at once, the taps go one
         after another behind it, and the tab is read once they stop."""
+        if TAPS[action] < 0 and self._today(item_id) <= 0:
+            # today never goes below zero: the hub refuses it, and the card is not moved first
+            self._say(NOTHING_TO_TAKE_OFF)
+            return False
         self._taps += 1
         self._waiting += 1
         self._say("")
@@ -397,6 +406,14 @@ class TabPanel(FeaturePanel):
         if self._unsent and not self._sync and not (self._sender and self._sender.is_alive()):
             self._sender = threading.Thread(target=self._send_taps, name=f"tab-{self.feature_name}-taps")
             self._sender.start()               # tapped just as the last run ended
+
+    def _today(self, item_id: str) -> int:
+        """Presses today on that counter's card, as drawn now (taps not yet answered included)."""
+        for w in self._body.findChildren(blocks.Cards):
+            for item in (w.data.get("items") or []) if w.spec.get("source") == "counters" else []:
+                if str(item.get("id")) == item_id:
+                    return int(item.get("today_count") or 0)
+        return 1                               # not drawn here: the hub decides
 
     def _move_count(self, item_id: str, by: int = 0, answer: dict | None = None) -> None:
         for w in self._body.findChildren(blocks.Cards):
@@ -474,6 +491,9 @@ class TabPanel(FeaturePanel):
         self._retired = retired
         tab = view.get("tab") or {}
         data = view.get("data") or {}
+        # a tab may say how wide its content grows (Tasks: a list read top to bottom), centred
+        width = int(tab.get("width") or 0)
+        self._body.setMaximumWidth(width + 48 if width > 0 else QWIDGETSIZE_MAX)
         ctx = blocks.Ctx(tab=tab, act=self.act, dark=self._dark, ask=self.ask, ask_any=self.ask,
                          ask_later=self.ask_later,
                          reading_plan=self.reading_plan, reading_sections=self.reading_sections,
@@ -481,7 +501,8 @@ class TabPanel(FeaturePanel):
                          library_browse=self.library_browse,
                          search_face=self._client.search_face, search_job=self._client.search_job,
                          photo_thumb=self._client.photo_thumb,
-                         face_crop=self._client.face_crop, photo_full=self._client.photo_full)
+                         face_crop=self._client.face_crop, photo_full=self._client.photo_full,
+                         reload=self.reload)
         section: list | None = None            # the blocks under a folding heading
         section_key = ""
         self._sections: dict[str, list] = {}

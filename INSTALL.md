@@ -189,7 +189,7 @@ HOME=/tmp/mc-home python3 install/install.py --yes --root /tmp/mc-root \
 
 ## Updating every device ("Update everything")
 
-When `main` has new code, one command on the hub (the PC) updates MACalendar
+When the update branch has new code, one command on the hub (the PC) updates MACalendar
 on this computer, the Mac and the iPhone, and says what to check on each:
 
 ```bash
@@ -199,7 +199,8 @@ on this computer, the Mac and the iPhone, and says what to check on each:
 ./.venv/bin/python -m assistant.host.update_all --install-shortcut   # "Update MACalendar" in the app menu and on the Desktop
 ```
 
-**Each device waits for its own checks on `main`.** The iPhone needs
+**Each device follows the branch `update.branch` names** (`main` unless set;
+the developer's devices run `dev`) **and waits for its own checks on it.** The iPhone needs
 `checks`, `core` and `phone` green; the Mac adds `desktop UI` and `mac`; the
 PC needs `checks`, `core` and `desktop UI`. If one is red or still running,
 that device is skipped with the check named, and the others go ahead.
@@ -212,14 +213,14 @@ alone; `--skip-ci` installs anyway.
 ./.venv/bin/python -m assistant.host.auto_update install    # a timer: every 15 minutes
 ./.venv/bin/python -m assistant.host.auto_update status     # what each device runs, and why
 ./.venv/bin/python -m assistant.host.auto_update pause mac  # pc | mac | iphone | all; resume the same way
-./.venv/bin/python -m assistant.host.auto_update adopt all  # they are already on main: record it
+./.venv/bin/python -m assistant.host.auto_update adopt all  # they are already on the branch: record it
 ```
 
-Each round reads `main`'s newest commit and, for each device, that device's
+Each round reads the branch's newest commit and, for each device, that device's
 checks. Green and newer: that device alone is updated (the PC here, the Mac
 over SSH, the iPhone built by the Mac). Checks red, running or unreadable
 mean wait. A device that can't be reached is tried again next round; a
-commit that fails three times waits for a newer `main`. The PC waits while
+commit that fails three times waits for a newer commit. The PC waits while
 it is in use (a command in the last 10 minutes), because updating restarts
 the brain. Each outcome arrives as one notification.
 The same controls are in the PC's **Settings ▸ Server ▸ Automatic updates**.
@@ -241,8 +242,8 @@ signing needs). `--install-shortcut` there puts **Update MACalendar.app** on
 the Desktop. The Mac's
 `config.yaml` needs only `update.iphone_build_id` and `update.iphone_device_id`.
 
-- **PC:** fast-forwards to `main` (never moves a checkout that is not on
-  `main`), refreshes packages if `pyproject.toml` changed, restarts the
+- **PC:** fast-forwards to the branch (never moves a checkout that is on
+  another one), refreshes packages if `pyproject.toml` changed, restarts the
   running user services, then runs `install.py --verify`.
 - **Mac** (over SSH, key login): runs the installer's own update
   (`install.py --existing update`), which rebuilds the apps in place in

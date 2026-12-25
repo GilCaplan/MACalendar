@@ -74,6 +74,8 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     for words, english in _HEBREW_DAYS + _HEBREW_MONTHS:
         q = re.sub(words, english, q)
     at = lambda n, m=0: (today + n * one, today + (n + m) * one)                      # noqa: E731
+    if (later := _ahead(q, today)) is not None:            # first: "a week from today" is no "from today" and no "today"
+        return later, later
     if re.search(r"(?<!day )\b(?:after|since|until|till|before|from) (?:this |next |last )?(?:week|month|today|tomorrow|yesterday|"
                  + "|".join(_WEEKDAYS) + r")\b", q):
         return None                                      # the days on one side of it, not it
@@ -113,6 +115,27 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
         first = _dt.date(today.year + (named[0] + 1 < today.month), named[0] + 1, 1)
         return first, (first + 32 * one).replace(day=1) - one
     return None
+
+
+#: "in two weeks", "3 days from now", "a week from today": one day so far on
+_OFFSET = re.compile(r"\bin\s+\w+\s+(?:day|week)s?\b|\b\w+\s+(?:day|week)s?\s+from\s+(?:now|today)\b")
+#: words that make the same phrase a span or one side of one ("within two weeks", "for 3 days", "a week ago")
+_SPAN = re.compile(r"\b(?:next|last|past|within|over|for|during|ago|until|till|since|after|before|between|every|straight|whole)\b")
+
+
+def _ahead(q: str, today: _dt.date) -> _dt.date | None:
+    """The day an offset names, counted by the engine's own date reader
+    (`decompose_validate.resolve.resolve_date`); which words are an offset at
+    all is read here, since that reader makes ONE day of anything an item says:
+    given whole questions it named a wrong day for 511 of 1,291 that name no
+    single day ("what did I do 3 days ago?", "what's on until tuesday?",
+    "from 7 April to 11 April"), and the right one for 14 (2026-12-24)."""
+    m = _OFFSET.search(q)
+    if not m or _SPAN.search(q):
+        return None
+    from assistant.engine.decompose_validate.resolve import resolve_date
+    said = resolve_date(m[0], today)
+    return _dt.date.fromisoformat(said) if said else None
 
 
 #: words of a question that name nothing in a calendar
@@ -209,6 +232,11 @@ def as_asked(name: str, args: dict, takes, question: str, today: _dt.date) -> tu
             args.setdefault("due", "overdue")
         if name == "find" and named:
             name, takes = "events", ("from", "to")
+    if name == "todos" and "due" in takes and _SOON.search(question) and args.get("due") in (None, "", "today", "week"):
+        args["due"] = "soon"                       # asked what was due soon, it looked at today only (2026-12-22)
     if named and "from" in takes:
         args.update({"from": named[0].isoformat(), "to": named[1].isoformat()})
     return name, args
+
+
+_SOON = re.compile(r"\b(?:soon|coming up|upcoming|next few days|deadlines?)\b", re.I)

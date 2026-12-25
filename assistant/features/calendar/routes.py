@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import datetime
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, abort, current_app, jsonify, request
 
 from assistant.api.server import change_token, create_event_from_body
 from assistant.features.tasks.routes import tag_rules
@@ -250,6 +250,42 @@ def event_add_todo(event_id: int):
     return jsonify({"todo": sharing.present(db.get_todo(todo_id))}), 201
 
 
+def _versioned(table: str, rid: int, edit: bool = False):
+    from assistant.db.versions import WATCHED
+    return sharing.for_request(rid, edit=edit) if table in WATCHED else abort(404)
+
+
+@blueprint.get("/versions/clashes")
+def version_clashes():
+    """What was changed in two places at once and nobody has settled: {clashes: [{tbl, rid, title, at, by}]}."""
+    from assistant.api import server
+    return jsonify({"clashes": server.get_db().clashes()})
+
+
+@blueprint.get("/versions/<table>/<int:rid>")
+def versions_of(table: str, rid: int):
+    """An event's or a to-do's (`events` / `todos`) earlier versions, newest first, each
+    with what its change did in words (`said`)."""
+    db, row = _versioned(table, rid)
+    return jsonify({"versions": db.versions(table, row)})
+
+
+@blueprint.post("/versions/<table>/<int:rid>/back")
+def version_back(table: str, rid: int):
+    """{version}: the item becomes what it was before that change. A deleted one comes back."""
+    db, row = _versioned(table, rid, edit=True)
+    ok = db.go_back(table, row, int((request.get_json(silent=True) or {}).get("version") or 0))
+    return jsonify({"ok": ok}) if ok else (jsonify({"error": "no such version", "code": 404}), 404)
+
+
+@blueprint.post("/versions/<table>/<int:rid>/keep")
+def version_keep(table: str, rid: int):
+    """The item is right as it is: its clashes are settled."""
+    db, row = _versioned(table, rid, edit=True)
+    db.keep_version(table, row)
+    return jsonify({"ok": True})
+
+
 @blueprint.get("/search")
 def search():
     """Substring search over events and tasks for the toolbar/search UIs."""
@@ -287,15 +323,20 @@ def event_update(event_id: int):
 
     # Optional optimistic-concurrency check. A client that edited the event
     # while disconnected sends the `updated_at` it was working from; if the
-    # event has moved on since (someone changed it on the Mac meanwhile),
-    # refuse rather than silently overwriting their work, and hand back what
-    # the event looks like now so the client can say so.
-    base = str(data.pop("base_updated_at", "") or "")
+    # event has moved on since, only what the client changed is written, and
+    # the same thing changed on both is a clash the person settles
+    # (`db/versions.py`). A version too old to tell from is refused.
+    base, clash = str(data.pop("base_updated_at", "") or ""), False
     if base and str(event.get("updated_at") or "") not in ("", base):
-        return jsonify({"error": "Event changed on the Mac since you edited it",
-                        "code": 409, "current": sharing.present(event)}), 409
+        joined = db.join("events", rid, base, data)
+        if joined is None:
+            return jsonify({"error": "Event changed on the Mac since you edited it",
+                            "code": 409, "current": sharing.present(event)}), 409
+        data, clash = joined
 
     db.update_event(rid, **data)
+    if clash:
+        db.mark_clash("events", rid)
     if data.get("recurrence"):
         db.promote_to_series(rid)
     return jsonify({"id": event_id})

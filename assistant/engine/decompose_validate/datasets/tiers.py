@@ -50,6 +50,7 @@ import json
 import random
 from pathlib import Path
 
+from assistant.engine import sealed
 from assistant.engine.decompose_validate.datasets import generate as DV
 from assistant.engine.segmentation.datasets import tiers as SEGT
 
@@ -131,7 +132,7 @@ def draw_all(max_per_source: int | None = None):
     base_rows = [json.loads(line) for line in base_lines]
     base_split = {r["family"]: r["split"] for r in base_rows}
     orig_banks, grown_banks = _banks()
-    seen = {r["text"].lower() for r in base_rows}
+    seen = {r["text"].lower() for r in base_rows} | sealed.texts()
     agree, disagree = agreeing_families(base_rows)
     complex_ = json.load(open(Path(DV._BANKS) / "complex_patterns.json"))
     grown_t = json.load(open(Path(DV._GROWN) / "grown_patterns.json"))

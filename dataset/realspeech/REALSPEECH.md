@@ -369,7 +369,7 @@ the only inputs. No network, no wall-clock, no personal store, no LLM, no
 dict-iteration-order dependence (every RNG stream is reseeded from a stable
 string key, per family). **Two consecutive runs produce a byte-identical
 `realspeech_1200.jsonl`** — verified; current build's md5 is
-`c8121bd93f65883306574f6d31e2396d`, 1,200 rows, 793,967 bytes.
+`15d2385f54df03846536fe56174883ec`, 1,198 rows, 793,258 bytes (two TRAIN rows held a TEST sentence; removed 2026-12-24).
 
 The script self-verifies before writing, and any violation raises rather than
 writing a bad file: all texts unique, all ids unique, no family straddling the

@@ -221,12 +221,6 @@ def push(db: CalendarDB, client: GoogleCalendarClient, tz_name: str) -> int:
     return pushed
 
 
-def is_configured(cfg) -> bool:
-    """Credentials exist for at least one sign-in surface."""
-    g = cfg.google_calendar
-    return bool(g.enabled and (google_oauth.desktop_client(g) or google_oauth.ios_client(g)))
-
-
 def sync_google(db: CalendarDB, config, session=None, tally: Counter | None = None) -> dict:
     """One full Google cycle — pull then push. Never raises.
     Returns {"pulled", "pushed", "removed", "error", "ran"}."""

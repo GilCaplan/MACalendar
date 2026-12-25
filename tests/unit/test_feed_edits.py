@@ -70,13 +70,15 @@ def test_a_deleted_event_stays_deleted(db):
     assert _row(db, "u2") is not None
 
 
-def test_the_feed_dropping_an_event_drops_your_edit_too(db):
+def test_your_edit_outlives_its_event_by_a_month(db):
     _refresh(db, ("u1", _feed()))
     db.update_event(_row(db, "u1")["id"], description="mine")
     _refresh(db)                                    # the feed no longer has it
-    assert _row(db, "u1") is None
-    assert db.feed_edit(SRC, "u1") == ({}, False)
-    _refresh(db, ("u1", _feed()))                   # back upstream: the feed's own
+    assert _row(db, "u1") is None and db.feed_edit(SRC, "u1")[0] == {"description": "mine"}
+    with db._conn() as conn:
+        conn.execute("UPDATE feed_edits SET updated_at = '2026-01-01T00:00:00'")
+    _refresh(db)
+    _refresh(db, ("u1", _feed()))                   # back after that: the feed's own
     assert _row(db, "u1")["description"] == ""
 
 
@@ -138,3 +140,32 @@ def test_a_rename_does_not_pin_the_calendars_colour(db):
     assert db.feed_edit(SRC, "u1") == ({"title": "Gym workout"}, False)
     _refresh(db, ("u1", {**_feed(), "color": "#0078d4"}))
     assert _row(db, "u1")["color"] == "#0078d4"
+
+
+def test_a_feed_that_lost_most_of_itself_is_believed_the_second_time(db):
+    """A bad download emptied a linked calendar and forgot every edit made to it (data review #2)."""
+    all_ = [(f"u{i}", _feed(title=f"Class {i}")) for i in range(8)]
+    _refresh(db, *all_)
+    db.update_event(_row(db, "u3")["id"], description="mine")
+    _refresh(db, all_[0])                                       # one bad answer
+    assert _row(db, "u7")
+    _refresh(db, *all_)                                         # it was a bad answer: the doubt is over
+    _refresh(db, all_[0])
+    assert _row(db, "u7")
+    _refresh(db, all_[0])                                       # twice running: it is so
+    assert _row(db, "u7") is None and _row(db, "u0")
+    _refresh(db, *all_)                                         # and back, with your edit still on it
+    assert _row(db, "u3")["description"] == "mine"
+
+
+def test_one_event_dropped_goes_at_once_and_a_page_is_not_a_calendar(db, monkeypatch):
+    from assistant.calendar_sync import ics_subscription as ics
+    all_ = [(f"u{i}", _feed(title=f"Class {i}")) for i in range(8)]
+    _refresh(db, *all_)
+    _refresh(db, *all_[:-1])
+    assert _row(db, "u7") is None and _row(db, "u6")
+    for body in (b"<html>Sign in</html>", b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n"):
+        monkeypatch.setattr(ics.requests, "get", lambda *a, _b=body, **k: type("R", (), {
+            "content": _b, "raise_for_status": lambda self: None})())
+        with pytest.raises(ValueError, match="whole calendar"):
+            ics.fetch_ics("https://example.com/a.ics")

@@ -7,7 +7,7 @@ import logging
 import time as _time
 
 from PyQt6.QtCore import QByteArray, QEvent, QMimeData, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QDrag, QFont, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QColor, QDrag, QFont, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QHBoxLayout,
@@ -20,8 +20,8 @@ from PyQt6.QtWidgets import (
 )
 
 from assistant.calendar_ui import day_tint
-from assistant.calendar_ui.allday_pill import add_pills
-from assistant.calendar_ui.feed_events import behind, muted, split_all_day
+from assistant.calendar_ui.allday_pill import TodoPill, add_pills
+from assistant.calendar_ui.feed_events import CHIP_EDGE, behind, muted, split_all_day
 from assistant.calendar_ui.feed_events import ink as feed_ink
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
@@ -31,7 +31,6 @@ import assistant.calendar_ui.styles as _styles
 from assistant.calendar_ui import holy_times
 from assistant.calendar_ui import view_prefs as _vp
 from assistant.calendar_ui.month_view import HolidayBanner
-from assistant.calendar_ui.plain import plain, tip
 from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WHITE
 from assistant.calendar_ui.week_view import TimeIndicatorOverlay  # the same red now-line
 from assistant.hebrew_calendar import enumerate_holidays
@@ -44,6 +43,7 @@ _COL_GAP = 3       # px gap between side-by-side event columns
 _LEFT_PAD = 4      # px left of first column
 _RIGHT_PAD = 6     # px right of last column
 _STACK_STEP = 14   # px each overlapping card steps in (binder tabs)
+MAX_EVENT_W = 760   # an event is no wider than this, whatever the window
 _READ_STEP = 130   # …or as far as it takes to read the buried card (stack_layout)
 
 
@@ -101,8 +101,14 @@ class EventBlock(QLabel):
     #: drawn as a narrow band with its name up the side (band layout)
     _band = False
 
-    def set_layout_marks(self, label_top: int, band: bool) -> None:
+    #: …and stops this far above the card's bottom
+    _label_cut = 0
+    #: too short for two lines: one, in the middle, with next to no padding
+    _one_line = False
+
+    def set_layout_marks(self, label_top: int, band: bool, label_cut: int = 0) -> None:
         self._label_top, self._band = max(0, int(label_top)), bool(band)
+        self._label_cut = max(0, int(label_cut))
         self._apply_block_style()
         self._fit()
 
@@ -134,19 +140,28 @@ class EventBlock(QLabel):
         if self._band:
             self.setText("")                                   # written up the side instead
             return
-        room = self.height() - 5 - self._label_top - 4 - 1    # the padding and the bottom border
+        room = self.height() - 5 - self._label_top - self._label_cut - 4 - 1    # the padding and the bottom border
         width = (min(self.width(), self._strip) if self._strip else self.width()) - 10 - 8 - 6
         two = fm.height() * 2 + 2
         if room >= two and fm.horizontalAdvance(self._title_text) <= max(width, 10) * max(1, (room - fm.height()) // fm.height()):
+            self._set_one_line(False)
             self.setWordWrap(True)
             where = self._where if room >= fm.height() * 3 + 4 else ""
             self.setText(f"<b>{self._art}{_html.escape(self._title_text)}</b><br>"
                          f"<span style='opacity:0.85;font-size:{self._font_size - 1}px'>"
                          f"{_html.escape(self._when)}</span>" + where)
             return
+        self._set_one_line(True)
         self.setWordWrap(False)
         line = fm.elidedText(f"{self._title_text} · {self._when}", Qt.TextElideMode.ElideRight, max(width, 10))
         self.setText(f"<b>{self._art}{_html.escape(line)}</b>")
+
+    def _set_one_line(self, on: bool) -> None:
+        if on != self._one_line:
+            self._one_line = on
+            self._apply_block_style()
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | (
+            Qt.AlignmentFlag.AlignVCenter if on else Qt.AlignmentFlag.AlignTop))
 
     def resizeEvent(self, event):                              # noqa: N802 - Qt's name
         super().resizeEvent(event)
@@ -167,16 +182,18 @@ class EventBlock(QLabel):
     def _apply_block_style(self) -> None:
         fs = self._font_size
         right = 8
+        over, under = (1, 1) if self._one_line else (5, 4)
         col_w = getattr(self, "_col_w", 0)
         if self._strip and col_w > self._strip:
             right += col_w - self._strip
         self.setStyleSheet(f"""
             QLabel {{
+                {CHIP_EDGE if self._chip else ""}
                 background-color: {muted(self._color) if behind(self.event) else self._color};
                 color: {feed_ink(self.event, self._color, _styles.on_color, _styles._dark)};
                 border-radius: 6px;
                 font-size: {fs}px;
-                padding: {5 + self._label_top}px {right}px 4px {4 if self._band else 10}px;
+                padding: {over + self._label_top}px {right}px {under + self._label_cut}px {4 if self._band else 10}px;
                 border-left: {6 if self.event.get("shared") else 5}px solid {self._edge_color()};
                 border-bottom: 1px solid rgba(0,0,0,0.20);
             }}
@@ -186,7 +203,13 @@ class EventBlock(QLabel):
     def _snap_px(self) -> int:
         return max(self._hour_height // 4, 3)  # 15-minute snap grid
 
+    #: a day's further all-day event (stack_layout): its height is not its hours,
+    #: so it has no edges to pull
+    _chip = False
+
     def _edge_at(self, y: int) -> str | None:
+        if self._chip:
+            return None
         if y <= RESIZE_HANDLE:
             return "top"
         if y >= self.height() - RESIZE_HANDLE:
@@ -271,46 +294,6 @@ class EventBlock(QLabel):
             self.clicked.emit(self.event)
 
 
-_TEAL_TODO = "#0e9f8c"
-_TODO_PILL_H_DEFAULT = 20
-
-
-class _TodoPill(QLabel):
-    """Small teal deadline pill shown in the all-day strip."""
-
-    def __init__(self, todo: dict, font_size: int = 9, pill_height: int = _TODO_PILL_H_DEFAULT, parent=None):
-        super().__init__(parent)
-        self._text = f"⊙ {todo.get('title', '')}"
-        self._font_size = font_size
-        plain(self).setText(self._text)
-        self.setStyleSheet("background: transparent;")
-        self.setToolTip(tip(f"Task due: {todo.get('title', '')}"))
-        self.setFixedHeight(pill_height)
-        # Measured with the font it PAINTS with (bold, `font_size` pt). The
-        # label's own size hint used its stylesheet font, so the pill came out
-        # narrower than its text and clipped "walk jada" to "walk …".
-        f = self.font()
-        f.setPointSize(font_size)
-        f.setBold(True)
-        from PyQt6.QtGui import QFontMetrics
-        self.setMinimumWidth(QFontMetrics(f).horizontalAdvance(self._text) + 16)
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = QColor(_TEAL_TODO)
-        painter.setBrush(QBrush(QColor(color.red(), color.green(), color.blue(), 30)))
-        painter.setPen(QPen(color, 1))
-        painter.drawRoundedRect(self.rect().adjusted(0, 1, -1, -2), 4, 4)
-        painter.setPen(color)
-        font = self.font()
-        font.setPointSize(self._font_size)
-        font.setBold(True)
-        painter.setFont(font)
-        fm = painter.fontMetrics()
-        elided = fm.elidedText(self._text, Qt.TextElideMode.ElideRight, self.width() - 8)
-        painter.drawText(self.rect().adjusted(4, 0, -4, 0),
-                         Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, elided)
 
 
 class DayTimeline(QWidget):
@@ -388,6 +371,7 @@ class DayTimeline(QWidget):
         """
         if not events:
             return []
+        avail_w = min(avail_w, MAX_EVENT_W)
 
         def ev_s(ev): return self._to_min(ev.get("start_time", "0:00"))
         def ev_e(ev):
@@ -423,10 +407,13 @@ class DayTimeline(QWidget):
             block._col_x = x
             block._col_w = w
             pl = self._placed[len(self._event_widgets)]
+            block._chip = pl.chip                # before the marks below, which restyle it
+            if pl.chip:
+                block._when = "All day"
             block._stack = (pl.depth, pl.stack_size, pl.full_x, pl.full_w)
             block._stack_strip = pl.strip
             block.set_strip(pl.strip)
-            block._marks = (pl.label_top, pl.band)
+            block._marks = (pl.label_top, pl.band, pl.label_cut)
             block.clicked.connect(self._on_block_clicked)
             block.resized.connect(self.event_rescheduled)
             block.setGeometry(x, top, w, h)
@@ -470,7 +457,7 @@ class DayTimeline(QWidget):
         try:
             block.setGeometry(block._popped_geom)
             block.set_strip(getattr(block, "_stack_strip", 0))
-            block.set_layout_marks(*getattr(block, "_marks", (0, False)))
+            block.set_layout_marks(*getattr(block, "_marks", (0, False, 0)))
             eff = block.graphicsEffect()
             if eff is not None:
                 eff.setBlurRadius(8); eff.setOffset(0, 2); eff.setColor(QColor(0, 0, 0, 55))
@@ -607,6 +594,7 @@ class DayView(QWidget):
 
     datetime_double_clicked = pyqtSignal(datetime.datetime)
     event_clicked = pyqtSignal(dict)
+    todo_clicked = pyqtSignal(dict)
     briefing_requested = pyqtSignal()
     event_rescheduled = pyqtSignal(int, dict)
 
@@ -707,7 +695,17 @@ class DayView(QWidget):
         self._span = (0, 24)
         self._window = HourWindow(body)
         scroll.setWidget(self._window)
-        layout.addWidget(scroll, stretch=1)
+        # the hours, and beside them what else the day holds, when there is width
+        from assistant.calendar_ui.day_side import DaySide
+        across = QHBoxLayout()
+        across.setSpacing(0)
+        across.addWidget(scroll, stretch=5)
+        self._side = DaySide()
+        self._side.setMaximumWidth(560)
+        self._side.todo_clicked.connect(self.todo_clicked)
+        self._side.hide()
+        across.addWidget(self._side, stretch=3)
+        layout.addLayout(across, stretch=1)
         self._scroll = own_scrollbars(scroll)
 
         # Compress hour rows to fit the available height instead of always
@@ -726,6 +724,15 @@ class DayView(QWidget):
         self._update_header()
 
         QTimer.singleShot(120, self._scroll_to_now)
+
+    #: a view at least this wide has the side beside its hours
+    SIDE_FROM = 820
+
+    def resizeEvent(self, event):                               # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        if (self.width() >= self.SIDE_FROM) != (not self._side.isHidden()):
+            self._side.setVisible(self.width() >= self.SIDE_FROM)
+            self._refresh_allday()
 
     def eventFilter(self, obj, event):
         if obj is self._scroll.viewport() and event.type() == QEvent.Type.Resize:
@@ -842,6 +849,11 @@ class DayView(QWidget):
         from assistant.calendar_ui.occasion_ui import OccasionBanner, banners_between
         occasions = banners_between(self._date, self._date).get(date_str, [])
         chips = getattr(self, "_allday_events", [])
+        if not self._side.isHidden():           # the side says these, with room for their names
+            from assistant.calendar_ui.day_things import DayThings
+            self._side.show_day(self._date, DayThings(self._db, self._date, self._date, self._hebrew_config),
+                                12 if not self._ui_config else self._ui_config.font_day)
+            todos, holidays, occasions = [], [], []
         if todos or holidays or occasions or chips:
             # Scale with the user's configured Day font size like every
             # other element in this view already does, instead of a
@@ -859,7 +871,8 @@ class DayView(QWidget):
                 layout.addWidget(banner)
             add_pills(layout, chips, self.ALLDAY_CHIPS, self.event_clicked.emit, pill_fs, pill_h)
             for todo in todos:
-                pill = _TodoPill(todo, font_size=pill_fs, pill_height=pill_h)
+                pill = TodoPill(todo, font_size=pill_fs, pill_height=pill_h)
+                pill.clicked.connect(self.todo_clicked)
                 layout.addWidget(pill)
             layout.addStretch()
             self._allday_strip.setFixedHeight(pill_h + 8)

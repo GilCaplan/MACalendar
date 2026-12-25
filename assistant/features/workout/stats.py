@@ -1,6 +1,6 @@
 """Workout numbers over logged sessions: totals per period and each
 exercise's best and most recent set, as the Mac's Stats panel computes them
-(`calendar_ui/workout_view.py`), in one place a described tab can read.
+(the Mac's old WorkoutView, retired 2026-12-24), in one place a described tab can read.
 
 A set counts when it was not skipped; VOLUME is weight x reps over sets
 done by reps; a session's time counts only when it has an end (a session

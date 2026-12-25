@@ -34,7 +34,6 @@ import sqlite3
 import statistics
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-EXP_DIR = ROOT / "DOCUMENTATION" / "experiments" / "memory_scaling"
 FIXTURE = ROOT / "dataset" / "inputs" / "hwu64_sample.json"
 
 #: A title that is ONE of these words and nothing else is not a title — it's

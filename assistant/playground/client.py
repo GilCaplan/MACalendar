@@ -23,6 +23,8 @@ import re
 import uuid
 from urllib.parse import quote
 
+from assistant.playground.spec import UPLOADS
+
 logger = logging.getLogger(__name__)
 
 AWAY = "The assistant isn't answering right now."
@@ -243,6 +245,32 @@ def _block_query_body(values: dict) -> dict:
         return {"period": str(values.get("period") or "")[:7]}
     where = values.get("where") if isinstance(values.get("where"), dict) else {}
     return {"group_by": str(values.get("group_by") or ""), "where": {str(k): str(v) for k, v in where.items()}}
+
+
+def upload_part(action: str, name: str) -> str:
+    """Which part of an upload a file goes as, by its kind; "" = refused."""
+    ext = os.path.splitext(str(name or ""))[1].lower().lstrip(".")
+    return next((part for part, kinds in UPLOADS.get(action, {}).get("parts", {}).items() if ext in kinds), "")
+
+
+def upload_parts(action: str, files: list) -> list:
+    """[(part, (name, bytes))] for requests' `files`; TabError when there is
+    nothing to send or a file is of a kind the action does not take."""
+    if action not in UPLOADS:
+        raise TabError("That is not something a tab can send.")
+    out, refused = [], []
+    for name, data in files:
+        part = upload_part(action, name)
+        if not part:
+            refused.append(os.path.basename(str(name)))
+        else:
+            out.append((part, (os.path.basename(str(name)), bytes(data))))
+    if refused:
+        kinds = ", ".join("." + k for ks in UPLOADS[action]["parts"].values() for k in ks)
+        raise TabError(f"Can't read {', '.join(refused)}: it takes {kinds}.")
+    if not out:
+        raise TabError("Nothing to send.")
+    return out
 
 
 def request_for(tab: str, action: str, values: dict | None = None,
@@ -471,6 +499,35 @@ def request_for(tab: str, action: str, values: dict | None = None,
         return "PUT", "/ranker/numbers", item_settings("ranker_numbers", {"numbers": "", **values})
     if action == "ranker.new":
         return "POST", "/ranker/new", {}
+    # a ranking saved whole (the list editor), or as a copy under a new name; its columns shown
+    if action in ("ranker_recipe.save", "ranker_recipe.save_as"):
+        from assistant.features.ranker.view import clean_recipe
+        name = str(values.get("name") or "").strip() if action.endswith("save_as") else str(row_id or "")
+        if not name or len(name) > 80 or "/" in name:
+            raise ValueError("A ranking needs a name (no /).")
+        return "PUT", f"/ranker/presets/{quote(name, safe='')}", clean_recipe(values)
+    # a routine or a logged workout saved whole from its editor, as set rows (features/workout/view.py)
+    if action in ("workout_template.save", "workout_template.save_as", "workout_template.create",
+                  "workout_session.save"):
+        body = {k: values[k] for k in ("name", "default_rest_between_sets", "default_rest_between_exercises",
+                                       "started_at", "ended_at", "notes", "sets") if k in values}
+        if action == "workout_template.create":
+            body = {"name": str(values.get("title") or "").strip(), "sets": []}
+        if "sets" in body and not (isinstance(body["sets"], list) and all(isinstance(r, dict) for r in body["sets"])):
+            raise ValueError("Its sets are a list of rows.")
+        if action.startswith("workout_template") and not str(body.get("name") or "").strip():
+            raise ValueError("A routine needs a name.")
+        if action == "workout_template.save" and rid:
+            return "PUT", f"/workout/templates/{rid}/rows", body
+        if action == "workout_session.save" and rid:
+            return "PUT", f"/workout/sessions/{rid}/rows", body
+        if action in ("workout_template.save_as", "workout_template.create"):
+            return "POST", "/workout/templates/rows", body
+    if action == "ranker_recipe.show" and rid:
+        show = values.get("show")
+        if not isinstance(show, list):
+            raise ValueError("Send the columns to show as a list.")
+        return "PATCH", f"/ranker/presets/{rid}", {"show": [str(c)[:80] for c in show][:200]}
     if action == "counter.cashout" and rid:
         return "POST", f"/counters/{rid}/cashout", {"cashed_at": datetime.datetime.now().astimezone().isoformat()}
     # The instant goes WITH the request, as the phone's queued writes send it:
@@ -726,11 +783,26 @@ class TabClient:
             return self.attach(row_id, str((values or {}).get("file") or ""))
         if action == "attachment.open":
             return {"open_path": self.copy_of(row_id, (values or {}).get("file") or {}, (values or {}).get("copies"))}
+        if action in UPLOADS:
+            return self.upload(action, (values or {}).get("files") or [])
         try:
             method, path, body = request_for(tab, action, values, row_id, record_set)
         except ValueError as e:
             raise TabError(str(e)) from None
         return self.call(method, path, body)
+
+    # ------------------------------------------------------------ a drop block's files
+    def upload(self, action: str, files: list) -> dict:
+        """Files a `drop` block took — each (name, bytes) — sent through the
+        action's ONE route, each as the part its kind names (spec.UPLOADS)."""
+        parts = upload_parts(action, files)
+        status, body = self._bytes("POST", UPLOADS[action]["route"], files=parts)
+        if status >= 400:
+            raise self._refusal(status, body)
+        try:
+            return json.loads(body or b"{}")
+        except ValueError:
+            return {}
 
     # ------------------------------------------------------------ a task's files
     def _bytes(self, method: str, path: str, files=None) -> tuple[int, bytes]:

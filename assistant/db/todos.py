@@ -8,6 +8,7 @@ import sqlite3
 
 from assistant.db.common import _memory_feedback, _utcnow_iso
 from assistant.db.like import LIKE_ESCAPE, like_pattern
+from assistant.db.when import tidy
 
 
 class TodosMixin:
@@ -114,6 +115,7 @@ class TodosMixin:
         returned and nothing is inserted — a replayed create is a no-op rather
         than a second copy of the task.
         """
+        due_date = tidy({"due_date": due_date})["due_date"]
         token = (client_token or "").strip()
         if token:
             existing = self.get_todo_by_client_token(token)
@@ -147,7 +149,7 @@ class TodosMixin:
                         notes,
                         source,
                         source_event_id,
-                        datetime.datetime.now().isoformat(),
+                        _utcnow_iso(),
                         _utcnow_iso(),      # a version for clients to quote back
                         max_pos + 1,
                         tags_json,
@@ -191,7 +193,7 @@ class TodosMixin:
         key = " ".join((title or "").split()).lower()
         if not key:
             return None
-        cutoff = (datetime.datetime.now()
+        cutoff = (datetime.datetime.now(datetime.UTC)
                   - datetime.timedelta(seconds=within_seconds)).isoformat()
         with self._conn() as conn:
             rows = conn.execute(
@@ -287,7 +289,7 @@ class TodosMixin:
         allowed = {"title", "list", "completed", "priority", "due_date", "notes", "completed_at", "attachments", "tags", "quantity"}
         if "list_name" in fields and "list" not in fields:   # API clients send list_name
             fields["list"] = fields.pop("list_name")
-        updates = {k: v for k, v in fields.items() if k in allowed}
+        updates = tidy({k: v for k, v in fields.items() if k in allowed})
         if "tags" in updates:
             updates["tags"] = self._encode_tags(updates["tags"])
         if "quantity" in updates:
@@ -339,7 +341,7 @@ class TodosMixin:
         if todo is None:
             return False
         new_state = 0 if todo["completed"] else 1
-        completed_at = datetime.datetime.now().isoformat() if new_state else ""
+        completed_at = _utcnow_iso() if new_state else ""
         self.update_todo(todo_id, completed=new_state, completed_at=completed_at)
         # read back: a repeating to-do (Q61) rolls on instead of completing
         return bool((self.get_todo(todo_id) or {}).get("completed"))
@@ -463,7 +465,7 @@ class TodosMixin:
                 return dict(existing)
             conn.execute(
                 "INSERT INTO todo_tags (name, color, builtin, created_at) VALUES (?, ?, 0, ?)",
-                (name, color, datetime.datetime.now().isoformat()),
+                (name, color, _utcnow_iso()),
             )
             return dict(conn.execute("SELECT * FROM todo_tags WHERE name = ?", (name,)).fetchone())
 
@@ -519,7 +521,7 @@ class TodosMixin:
             ).fetchone()[0]
             cur = conn.execute(
                 "INSERT INTO subtasks (todo_id, title, completed, position, created_at) VALUES (?, ?, 0, ?, ?)",
-                (todo_id, title, max_pos + 1, datetime.datetime.now().isoformat()),
+                (todo_id, title, max_pos + 1, _utcnow_iso()),
             )
             return cur.lastrowid
 
@@ -541,15 +543,6 @@ class TodosMixin:
         """Delete all subtasks belonging to a todo. Call before delete_todo()."""
         with self._conn() as conn:
             conn.execute("DELETE FROM subtasks WHERE todo_id = ?", (todo_id,))
-
-    def reorder_subtasks(self, todo_id: int, ids: list[int]) -> None:
-        """Update position of subtasks to match the given id order."""
-        with self._conn() as conn:
-            for pos, subtask_id in enumerate(ids):
-                conn.execute(
-                    "UPDATE subtasks SET position = ? WHERE id = ? AND todo_id = ?",
-                    (pos, subtask_id, todo_id),
-                )
 
     # ------------------------------------------------------------------
     # Todos: Calendar Sync

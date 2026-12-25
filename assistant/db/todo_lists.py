@@ -21,10 +21,11 @@ places, and a third list would have had to be taught to each.
 from __future__ import annotations
 
 import dataclasses
-import datetime
 import logging
 import re
 from dataclasses import dataclass
+
+from assistant.db.common import _utcnow_iso
 
 logger = logging.getLogger(__name__)
 
@@ -209,7 +210,7 @@ class TodoListsMixin:
                 "INSERT INTO todo_lists (name, label, position, dated, surprise, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (name, label, position, int(bool(dated)), int(bool(surprise)),
-                 datetime.datetime.now().isoformat()))
+                 _utcnow_iso()))
         return self.todo_list(name)
 
     def update_todo_list(self, name: str, **settings) -> TaskList:
@@ -240,7 +241,7 @@ class TodoListsMixin:
                 "position = excluded.position, dated = excluded.dated, surprise = excluded.surprise, "
                 "blurb = excluded.blurb",
                 (name, merged["label"], merged["position"], int(merged["dated"]), int(merged["surprise"]),
-                 merged["blurb"], lst.picked, datetime.datetime.now().isoformat()))
+                 merged["blurb"], lst.picked, _utcnow_iso()))
             if lst.dated and not merged["dated"]:
                 conn.execute("UPDATE todos SET due_date = '' WHERE list = ? AND due_date != ''", (name,))
         return self.todo_list(name)
@@ -254,7 +255,7 @@ class TodoListsMixin:
             raise KeyError(name)
         to = max(0, min(len(order) - 1, at + (1 if by > 0 else -1)))
         order.insert(to, order.pop(at))
-        now = datetime.datetime.now().isoformat()
+        now = _utcnow_iso()
         with self._conn() as conn:
             for i, lst in enumerate(order):
                 conn.execute("INSERT INTO todo_lists (name, position, created_at) VALUES (?, ?, ?) "
@@ -291,5 +292,5 @@ class TodoListsMixin:
             conn.execute(
                 "INSERT INTO todo_lists (name, picked, created_at) VALUES (?, ?, ?) "
                 "ON CONFLICT(name) DO UPDATE SET picked = excluded.picked",
-                (name, pick["id"], datetime.datetime.now().isoformat()))
+                (name, pick["id"], _utcnow_iso()))
         return pick

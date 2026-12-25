@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QInputDialog,
     QLabel,
     QLayout,
@@ -64,6 +65,7 @@ from PyQt6.QtWidgets import (
 
 from assistant.calendar_ui import icons
 from assistant.calendar_ui import styles as _styles
+from assistant.calendar_ui.playground.card_grid import CardGrid
 from assistant.playground.client import TabError
 from assistant.playground.listquery import query
 from assistant.playground.spec import APPLY_SOURCES, CONFIRM_ACTIONS, EDITABLE, SORTS, TICK_ACTIONS
@@ -120,6 +122,8 @@ class Ctx:
     library_search: Callable[[str], list] | None = None
     #: `library_browse(path)`: one level of it, in Sefaria's order (GET /library/browse)
     library_browse: Callable[[str], dict] | None = None
+    #: read the tab again (a block whose own slow answer changed what other blocks show)
+    reload: Callable[[], None] | None = None
 
     def __post_init__(self):
         fields = (self.tab.get("sets") or {}).get(self.record_set, []) if self.record_set \
@@ -522,6 +526,10 @@ def set_input(w: QWidget, value) -> None:
         w.setText("" if value is None else str(value))
 
 
+#: the widest an add form's inputs grow
+FORM_MAX_W = 560
+
+
 @block("form")
 class Form(BlockView):
     """Adds a record (rows.add) from the tab's fields, or an item of the app's
@@ -545,7 +553,13 @@ class Form(BlockView):
             w.setObjectName(f"pg_input_{key}")
             self.inputs[key] = w
             form.addRow(plain(f.get("label") or key, wrap=False), w)
-        self.lay.addLayout(form)
+        # an add form as wide as a card row reads as one, not a page-wide strip (critique #7)
+        box = QWidget()
+        box.setObjectName("pg_form_box")
+        box.setMaximumWidth(FORM_MAX_W)
+        box.setLayout(form)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.lay.addWidget(box)
         self._follow_key = ""
         field = str(self.data.get("follow_field") or "")
         if field in self.inputs:                        # starts on (and follows) the daily line's genre
@@ -997,6 +1011,23 @@ class _Clickable(QLabel):
         self._on_click()
 
 
+class _RowFrame(QFrame):
+    """A compact list's row: a click on it (not on its tick or ⋯, which take
+    their own) opens the item."""
+
+    def __init__(self, on_click=None, parent=None):
+        super().__init__(parent)
+        self._on_click = on_click
+        if on_click is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, e):                # noqa: N802 - Qt's name
+        super().mouseReleaseEvent(e)
+        if self._on_click is not None and e.button() == Qt.MouseButton.LeftButton \
+                and self.rect().contains(e.position().toPoint()):
+            self._on_click()
+
+
 #: a task's priority as a colour: high red, medium amber, low blue
 PRIORITY_TONES = {"high": "#e5484d", "medium": "#f5a524", "low": "#3b82f6"}
 
@@ -1380,8 +1411,11 @@ class PhotoSearch(BlockView):
         bits = [f"{len(found)} found" if found else (got.get("note") or "No photos match that.")]
         if hidden:
             bits.append(f"{hidden} shirtless hidden")
+        similar = int(got.get("similar") or 0)            # a burst's other shots, folded into its first
+        if similar:
+            bits.append(f"{similar} near-identical shot{'' if similar == 1 else 's'} folded")
         self.note.setText(" · ".join(bits))
-        self.show_hidden.setVisible(bool(hidden))
+        self.show_hidden.setVisible(bool(hidden or similar))
         for i, p in enumerate(found):
             cell = QVBoxLayout()
             data = b""
@@ -1760,7 +1794,7 @@ class DailyLineBlock(BlockView):
             fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             fold.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
             # as the tab's own folding headings draw (Your lines under it was a size larger)
-            fold.setStyleSheet("QToolButton { border: none; font-size: 16px; font-weight: 700; }")
+            fold.setStyleSheet(fold_style(self.ctx.dark))
             more = QWidget()
             more.setObjectName("pg_daily_more_body")
             target = QVBoxLayout(more)
@@ -2773,11 +2807,10 @@ class ReadingPlanDialog(QDialog):
 
 
 def _rtl(text: str) -> bool:
-    """Whether a text's first letter is written right to left (Hebrew, Arabic)."""
-    for ch in text:
-        if ch.isalpha():
-            return 0x0590 <= ord(ch) <= 0x08FF
-    return False
+    """Whether a text's first letter is written right to left (Hebrew, Arabic):
+    the app's one reading of it (`plain.rtl`, DEVQA Q102)."""
+    from assistant.calendar_ui import plain as _plain
+    return _plain.rtl(text)
 
 
 @block("day_marks")
@@ -3018,6 +3051,11 @@ def fmt_value(kind: str, v, item: dict, now: float | None = None) -> str:
     return "" if v is None else str(v)
 
 
+def _empty(v) -> bool:
+    """A value a card leaves off rather than draw a label with nothing after it."""
+    return v is None or v == "" or v == []
+
+
 def due_words(day: str, today=None) -> str:
     """A due day as people say it: Today, Tomorrow, Yesterday, a weekday this
     week, else "Mon 14 Dec" (the year only when it is not this one). The chip
@@ -3063,7 +3101,11 @@ def due_tone(day) -> str:
     except ValueError:
         return ""
     left = (d - datetime.date.today()).days
-    return "#d0453a" if left < 0 else "#e08a1e" if left == 0 else "#2f6fd0" if left <= 7 else ""
+    return DUE_OVERDUE if left < 0 else DUE_TODAY if left == 0 else "#2f6fd0" if left <= 7 else ""
+
+
+#: the two due tones a compact row is marked with (any later date leaves it neutral)
+DUE_OVERDUE, DUE_TODAY = "#d0453a", "#e08a1e"
 
 
 def action_text(action: str) -> str:
@@ -3268,90 +3310,164 @@ class Cards(BlockView):
             bar.addStretch(1)
             self.lay.addLayout(bar)
             items = filter_items(items, fkey, self.picked)
-        grid = QGridLayout()
-        grid.setSpacing(10)
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
         skey = str(self.spec.get("sections") or "") if self.data.get("grouped", True) else ""
         groups = sections_of(items, skey)
-        place = 0                                 # grid cell: two cards a row, a heading takes a whole row
+        compact = bool(self.spec.get("compact"))
+        # a compact list (Tasks) is rows top to bottom; any other cards a grid of capped width
+        grid = QVBoxLayout() if compact else CardGrid(spacing=12)
+        if compact:
+            grid.setSpacing(8)
         items = [it for _g, members in groups for it in members]
         firsts = {id(members[0]): g for g, members in groups if members}   # a heading over each group's first
-        for i, item in enumerate(items):
+        shape = self.data.get("shape") or {}
+        for item in items:
             heading = firsts.get(id(item))
             if heading is not None and len(groups) > 1:
-                place += place % 2
                 head = plain(heading or "None", wrap=False)
                 head.setObjectName("pg_cards_section")
-                head.setStyleSheet("font-weight: 700;")
-                grid.addWidget(head, place // 2, 0, 1, 2)
-                place += 2
-            card = QFrame()
-            card.setObjectName("pg_card")
-            card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
-            colour = str(item.get("color") or "")            # the item's own colour, checked by the server
-            accent = f" border-left: 4px solid {colour};" if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""
-            tint = ""
-            if self.spec.get("compact") and not accent:
-                # a compact list (Tasks) wears the theme's colour softly (Gil: "add some more color")
-                tint = f" background: {_soft(_styles.BLUE, 0.10)}; border-color: {_soft(_styles.BLUE, 0.35)};"
-            # a label inside a card wears the card's colour, not the app's dark box (Gil, 2026-12-05)
-            card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{accent}{tint} }}"
-                               " QFrame#pg_card QLabel { background: transparent; }")
-            v = QVBoxLayout(card)
-            title = plain(item.get("title") or "")
-            title.setStyleSheet("font-weight: 700;")
-            v.addWidget(title)
-            for k in keys:
-                line = QHBoxLayout()
-                lab = plain(k.get("label") or "", wrap=False)
-                lab.setStyleSheet(f"color: {self.ctx.muted};")
-                val = plain(fmt_value(k.get("kind", "text"), item.get(k.get("key")), item), wrap=False)
-                val.setObjectName(f"pg_card_{k.get('key')}")
-                if k.get("kind") == "due" and due_tone(item.get(k.get("key"))):
-                    val.setStyleSheet(f"color: {due_tone(item.get(k.get('key')))}; font-weight: 600;")
-                line.addWidget(lab)
-                line.addStretch(1)
-                line.addWidget(val)
-                v.addLayout(line)
-                if k.get("kind") == "duration" and item.get("running"):
-                    self._live.append((val, k.get("key"), item))
-            row = QHBoxLayout()
+                head.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {self.ctx.muted};")
+                grid.addWidget(head) if compact else grid.add(head, full=True)
             buttons = self._buttons(item, actions)
-            if self.spec.get("compact"):
-                self._compact_row(card, v, title, item, keys, buttons)
-                grid.addWidget(card, place, 0, 1, 2)
-                place += 2
-                continue
-            if any(k in PRIMARY_ACTIONS for _t, _o, _d, k in buttons):
-                self._primary_row(row, item, buttons)
-                v.addLayout(row)
-                grid.addWidget(card, place // 2, place % 2)
-                place += 1
-                continue
-            shown, more = overflow(buttons, len(actions))
-            for text, obj, do, _key in shown:
-                b = QPushButton(text)
-                b.setObjectName(obj)
-                b.clicked.connect(do)
-                if obj in BIG_BUTTONS:              # a counter's + and -: big enough to hit without looking
-                    b.setMinimumSize(64, 40)
-                    b.setStyleSheet("font-size: 18px; font-weight: 700;")
-                row.addWidget(b)
-            if more:
-                tb = self._more_button("More", more)
-                if any(obj in BIG_BUTTONS for _t, obj, _d, _k in shown):
-                    tb.setMinimumHeight(40)          # level with the + and - beside it
-                row.addWidget(tb)
-            row.addStretch(1)
-            v.addLayout(row)
-            grid.addWidget(card, place // 2, place % 2)
-            place += 1
+            if compact:
+                card = self._row_card(item, keys, buttons, border)
+                grid.addWidget(card)
+            else:
+                card = self._card(item, keys, buttons, shape, border)
+                grid.add(card)
         self.lay.addLayout(grid)
         if self._live:
             self._tick = QTimer(self)
             self._tick.setInterval(1000)
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
+
+    def _card(self, item: dict, keys: list, buttons: list, shape: dict, border: str) -> QFrame:
+        """One card (critique #7): the title and ⋯, one big figure with its
+        label under it, up to three facts written "label value" (an empty one
+        left off), and the primary option; a running item is tinted and its
+        figure ticks in the accent."""
+        card = QFrame()
+        card.setObjectName("pg_card")
+        card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
+        colour = str(item.get("color") or "")            # the item's own colour, checked by the server
+        accent = f" border-left: 4px solid {colour};" if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else ""
+        running = bool(item.get("running"))
+        back = f" background: {_soft(_styles.BLUE, 0.12)}; border-color: {_soft(_styles.BLUE, 0.6)};" if running else ""
+        # a label inside a card wears the card's colour, not the app's dark box (Gil, 2026-12-05)
+        card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 10px;{back}{accent} }}"
+                           " QFrame#pg_card QLabel { background: transparent; }")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(14, 12, 12, 12)
+        v.setSpacing(4)
+        by_key = {k.get("key"): k for k in keys}
+        primary = [str(p) for p in shape.get("primary") or []]
+        timer_row = any(k in PRIMARY_ACTIONS for _t, _o, _d, k in buttons)     # Gil, 2026-12-06, option B
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        title = plain(item.get("title") or "")
+        title.setObjectName("pg_card_title")
+        title.setStyleSheet("font-weight: 700; font-size: 14px;")
+        top.addWidget(title, 1)
+        if _rtl(str(item.get("title") or "")):
+            title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        rest = [b for b in buttons if b[3] not in primary]
+        extra = [by_key[k] for k in shape.get("more_facts") or [] if k in by_key]
+        if not timer_row and (rest or extra):
+            more = self._more_button("⋯", rest, facts=[(str(k.get("label") or ""), fmt_value(
+                k.get("kind", "text"), item.get(k.get("key")), item)) for k in extra
+                if not _empty(item.get(k.get("key")))])
+            more.setMinimumSize(32, 28)
+            more.setToolTip("More options")
+            more.setStyleSheet(f"QToolButton {{ border: none; background: transparent; font-size: 18px; "
+                               f"font-weight: 700; color: {self.ctx.muted}; padding: 0 6px; }}"
+                               f" QToolButton:hover {{ color: {_styles.BLUE}; }}"
+                               " QToolButton::menu-indicator { image: none; width: 0px; }")
+            top.addWidget(more, 0, Qt.AlignmentFlag.AlignTop)
+        v.addLayout(top)
+        fig = by_key.get(shape.get("figure"))
+        if fig is not None:
+            raw = item.get(fig.get("key"))
+            val = plain(fmt_value(fig.get("kind", "text"), raw, item), wrap=False)
+            val.setObjectName(f"pg_card_{fig.get('key')}")
+            tone = _styles.BLUE if running else due_tone(raw) if fig.get("kind") == "due" else ""
+            val.setStyleSheet(f"font-size: 26px; font-weight: 700;{f' color: {tone};' if tone else ''}")
+            cap = plain(str(fig.get("label") or ""), wrap=False)
+            cap.setObjectName("pg_card_figure_label")
+            cap.setStyleSheet(f"color: {self.ctx.muted}; font-size: 11px;")
+            v.addSpacing(2)
+            v.addWidget(val)
+            v.addWidget(cap)
+            if fig.get("kind") == "duration" and running:
+                self._live.append((val, fig.get("key"), item))
+        facts = shape.get("facts") if shape else [k.get("key") for k in keys]
+        shown = [by_key[k] for k in facts or [] if k in by_key]
+        if timer_row:                                 # no ⋯ to hold the rest: every fact is shown
+            shown += extra
+        flow = _Flow(spacing=4)
+        for k in shown:
+            raw = item.get(k.get("key"))
+            if _empty(raw):                           # "Calendar" with nothing after it is left off
+                continue
+            flow.addWidget(self._fact(k, raw, item, running))
+        if flow.count():
+            box = QWidget()
+            box.setObjectName("pg_card_facts")
+            box.setStyleSheet("QWidget#pg_card_facts, QWidget#pg_card_facts QWidget { background: transparent; }")
+            box.setLayout(flow)
+            v.addSpacing(4)
+            v.addWidget(box)
+        v.addStretch(1)
+        if timer_row:
+            row = QHBoxLayout()
+            self._primary_row(row, item, buttons)
+            v.addSpacing(6)
+            v.addLayout(row)
+            return card
+        mains = [b for b in buttons if b[3] in primary]
+        if mains:
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            for text, obj, do, _key in mains:
+                b = QPushButton(text)
+                b.setObjectName(obj)
+                b.clicked.connect(do)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                if obj in BIG_BUTTONS:              # a counter's + and -: big enough to hit without looking
+                    b.setMinimumSize(64, 40)
+                    b.setStyleSheet("font-size: 18px; font-weight: 700;")
+                elif _key.startswith("detail:"):     # a list to open: quiet, it changes nothing
+                    b.setMinimumHeight(32)
+                else:
+                    b.setMinimumHeight(32)
+                    # outlined in the accent: the tab's own main action is its one filled
+                    # accent button (DEVQA Q102), and a list of cards has many of these
+                    b.setStyleSheet(f"QPushButton {{ background: transparent; color: {_styles.BLUE}; "
+                                    f"border: 1.5px solid {_styles.BLUE}; border-radius: 7px; font-weight: 700; "
+                                    f"padding: 0 16px; }} QPushButton:hover {{ background: {_soft(_styles.BLUE, 0.14)}; }}")
+                row.addWidget(b)
+            row.addStretch(1)
+            v.addSpacing(6)
+            v.addLayout(row)
+        return card
+
+    def _fact(self, k: dict, raw, item: dict, running: bool) -> QWidget:
+        """One fact, its value right after its label ("Total 0:00:13")."""
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 10, 0)
+        h.setSpacing(4)
+        lab = plain(str(k.get("label") or ""), wrap=False)
+        lab.setStyleSheet(f"color: {self.ctx.muted};")
+        val = plain(fmt_value(k.get("kind", "text"), raw, item), wrap=False)
+        val.setObjectName(f"pg_card_{k.get('key')}")
+        tone = due_tone(raw) if k.get("kind") == "due" else ""
+        val.setStyleSheet(f"font-weight: 600;{f' color: {tone};' if tone else ''}")
+        h.addWidget(lab)
+        h.addWidget(val)
+        if k.get("kind") == "duration" and running:
+            self._live.append((val, k.get("key"), item))
+        return w
 
     def _primary_row(self, row, item: dict, buttons: list) -> None:
         """A timer's row (Gil, 2026-12-06, option B): Start / Stop as the one
@@ -3412,9 +3528,11 @@ class Cards(BlockView):
                         lambda _=False, it=item, n=name: self._detail(it, n), "detail:" + name))
         return out
 
-    def _more_button(self, text: str, options: list):
-        """A More: its options sorted into groups (Money, History, Manage ...),
-        each saying what it does when the pointer rests on it."""
+    def _more_button(self, text: str, options: list, facts: list | None = None):
+        """A More: the card's facts past its three first (`facts`, read only),
+        then its options sorted into groups (Money, History, Manage ...), each
+        saying what it does when the pointer rests on it; a delete last, on
+        its own, never beside Done (critique #7)."""
         tb = QToolButton()
         # a worded More gets its arrow as text (Qt's own sat in the corner); a
         # task row's "⋯" is its own sign and takes none
@@ -3428,8 +3546,15 @@ class Cards(BlockView):
         menu.setToolTipsVisible(True)
         help_ = self.data.get("help") or {}
         order = list(self.data.get("groups") or []) + ["More"]
+        if facts:
+            menu.addSection("Details")
+            for label, value in facts:
+                menu.addAction(f"{label}: {value}").setEnabled(False)
         grouped: dict[str, list] = {}
+        gone = [o for o in options if o[3].endswith(".delete")]
         for opt in options:
+            if opt in gone:
+                continue
             g = str((help_.get(opt[3]) or {}).get("group") or "More")
             grouped.setdefault(g, []).append(opt)
         for g in sorted(grouped, key=lambda x: order.index(x) if x in order else len(order)):
@@ -3439,17 +3564,43 @@ class Cards(BlockView):
                 act.setObjectName(obj)
                 act.setToolTip(str((help_.get(key) or {}).get("help") or ""))
                 act.triggered.connect(do)
+        if gone:
+            menu.addSeparator()
+            for text, obj, do, key in gone:
+                act = menu.addAction(text)
+                act.setObjectName(obj)
+                act.setToolTip(str((help_.get(key) or {}).get("help") or ""))
+                act.triggered.connect(do)
         tb.setMenu(menu)
         return tb
 
-    def _compact_row(self, card, v, title, item: dict, keys: list, buttons: list):
-        """One line: a tick, the title, a chip per value it has, and ⋯ for the rest."""
-        v.removeWidget(title)
-        while v.count():                               # the key lines drawn for a full card
-            it = v.takeAt(0)
-            if it.layout() is not None:
-                _drop(it.layout())
+    def _row_card(self, item: dict, keys: list, buttons: list, border: str) -> QFrame:
+        """One line of a compact list (Tasks, layout A): a tick, the title, a
+        chip per value it has, and ⋯ for the rest. Neutral, its colour only
+        for overdue and today; laid out right to left, whole, when the title
+        is (a Hebrew title sat at the right with its chips at the left); a
+        click anywhere else on it opens the item (critique #16)."""
+        title_text = str(item.get("title") or "")
+        rtl = _rtl(title_text)
+        due = next((item.get(k.get("key")) for k in keys if k.get("kind") == "due"), None)
+        tone = due_tone(due) if not item.get("completed") else ""
+        tone = tone if tone in (DUE_OVERDUE, DUE_TODAY) else ""
+        side = "right" if rtl else "left"
+        mark = f" border-{side}: 3px solid {tone};" if tone else ""
+        opens = self._opener(item, buttons)
+        card = _RowFrame(opens)
+        card.setObjectName("pg_card")
+        card.setProperty("item_id", str(item.get("id")))     # found again by TabPanel.reveal
+        hover = "rgba(128,128,128,0.10)"
+        card.setStyleSheet(f"QFrame#pg_card {{ border: 1px solid {border}; border-radius: 8px;{mark} }}"
+                           f" QFrame#pg_card:hover {{ background: {hover}; }}"
+                           " QFrame#pg_card QLabel { background: transparent; }")
+        if rtl:
+            card.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        v = QVBoxLayout(card)
+        v.setContentsMargins(10, 8, 6, 8)
         line = QHBoxLayout()
+        line.setSpacing(10)
         tick = next((b for b in buttons if b[3] in TICK_ACTIONS), None)
         if tick is not None:
             t = QToolButton()
@@ -3460,9 +3611,11 @@ class Cards(BlockView):
             t.clicked.connect(tick[2])
             line.addWidget(t)
         text = QVBoxLayout()
-        text.setSpacing(2)
+        text.setSpacing(3)
+        title = plain(title_text)
+        title.setObjectName("pg_card_title")
+        title.setStyleSheet("font-size: 14px; font-weight: 500;")
         text.addWidget(title)
-        title.setStyleSheet("font-weight: 500;")
         chips = QHBoxLayout()
         chips.setSpacing(4)
         for k in keys:
@@ -3472,14 +3625,15 @@ class Cards(BlockView):
                 continue
             chip = plain(fmt_value(k.get("kind", "text"), raw, item), wrap=False)
             chip.setObjectName(f"pg_card_{k.get('key')}")
-            tone = due_tone(raw) if k.get("kind") == "due" else PRIORITY_TONES.get(str(raw)) \
+            ctone = due_tone(raw) if k.get("kind") == "due" else PRIORITY_TONES.get(str(raw)) \
                 if k.get("key") == "priority" else ""
-            back = _soft(tone, 0.16) if tone else "rgba(128,128,128,0.15)"
+            back = _soft(ctone, 0.16) if ctone else "rgba(128,128,128,0.15)"
             chip.setStyleSheet(f"background: {back}; border-radius: 8px; padding: 1px 8px; "
-                               f"font-size: 11px; color: {tone or self.ctx.muted};")
+                               f"font-size: 11px; color: {ctone or self.ctx.muted};")
             chips.addWidget(chip)
         chips.addStretch(1)
-        text.addLayout(chips)
+        if chips.count() > 1:
+            text.addLayout(chips)
         line.addLayout(text, 1)
         rest = [b for b in buttons if b is not tick]
         if rest:
@@ -3492,6 +3646,14 @@ class Cards(BlockView):
                                " QToolButton::menu-indicator { image: none; width: 0px; }")
             line.addWidget(more)
         v.addLayout(line)
+        return card
+
+    def _opener(self, item: dict, buttons: list):
+        """What a click on a row opens: its settings when it has them, else its first list."""
+        if self.data.get("edit"):
+            return lambda it=item: self._edit(it)
+        first = next((b for b in buttons if b[3].startswith("detail:")), None)
+        return first[2] if first else None
 
     #: the key the cards are ordered by on screen ("" = as listed), kept across redraws
     order = ""
@@ -3932,71 +4094,272 @@ class Apply(BlockView):
 
 @block("list_editor")
 class ListEditor(BlockView):
-    """An ordered list editor: pick an item; its list as a table, entries
-    moved up and down, added, changed and removed; Save sends the item whole."""
+    """An ordered list editor: pick an item; each of its lists as a table
+    (entries moved up and down, added, changed, removed), its item-level
+    values above them; Save sends the item whole, Save as under a new name,
+    and "Unsaved changes" says so until then. A cell is drawn by its kind:
+    text and number typed, bool ticked, choice / option picked from a menu,
+    options ticked in one (the item's `options` say what there is)."""
 
     def build(self):
-        self._save_action = EDITABLE.get(self.spec.get("source"), {}).get("save", "")
-        self._items = [i for i in (self.data.get("items") or []) if isinstance(i, dict)]
-        self._list = str(self.data.get("list") or "items")
-        self._keys = [k for k in (self.data.get("keys") or []) if isinstance(k, dict)]
+        d = self.data
+        self._save_action = str(d.get("save") or EDITABLE.get(self.spec.get("source"), {}).get("save", ""))
+        self._save_as = str(d.get("save_as") or "")
+        self._items = [i for i in (d.get("items") or []) if isinstance(i, dict)]
+        lists = [x for x in d.get("lists") or [] if isinstance(x, dict)] or [
+            {"list": str(d.get("list") or "items"), "label": "", "keys": d.get("keys") or []}]
+        self._fields = [f for f in d.get("fields") or [] if isinstance(f, dict)]
         self._copy = copy.deepcopy
+        self._dirty = False
+        top = QHBoxLayout()
         self.pick = QComboBox()
         self.pick.setObjectName("pg_le_pick")
         for it in self._items:
             self.pick.addItem(str(it.get("title") or ""), it.get("id"))
         self.pick.currentIndexChanged.connect(lambda _i: self._load())
-        self.lay.addWidget(self.pick)
-        self.table = QTableWidget(0, len(self._keys))
-        self.table.setObjectName("pg_le_table")
-        self.table.setHorizontalHeaderLabels([str(k.get("label") or k.get("key")) for k in self._keys])
-        self.table.setMinimumHeight(180)
-        self.lay.addWidget(self.table)
-        row = QHBoxLayout()
-        for text, name, slot in (("Up", "pg_le_up", lambda: self._move(-1)), ("Down", "pg_le_down", lambda: self._move(1)),
-                                 ("Add", "pg_le_add", self._add), ("Remove", "pg_le_remove", self._remove),
-                                 ("Save", "pg_le_save", self.save)):
+        top.addWidget(self.pick, 1)
+        self.mark = plain("", wrap=False)
+        self.mark.setObjectName("pg_le_dirty")
+        self.mark.setStyleSheet(f"color: {_styles.BLUE}; font-weight: 600;")
+        top.addWidget(self.mark)
+        self.lay.addLayout(top)
+        self.field_boxes: dict[str, QWidget] = {}
+        self.form = QFormLayout()
+        self.form.setContentsMargins(0, 0, 0, 0)
+        for f in self._fields:
+            w = self._cell_widget(f, None, field=True)
+            self.field_boxes[str(f.get("key"))] = w
+            self.form.addRow(str(f.get("label") or f.get("key")), w)
+        fields = QWidget()                       # as wide as an add form, not the page
+        fields.setObjectName("pg_le_fields")
+        fields.setMaximumWidth(FORM_MAX_W)
+        fields.setLayout(self.form)
+        self.lay.addWidget(fields)
+        self.tables: list[tuple[str, list, QTableWidget]] = []
+        many = len(lists) > 1
+        for lst in lists:
+            keys = [k for k in lst.get("keys") or [] if isinstance(k, dict)]
+            row = QHBoxLayout()
+            row.setSpacing(4)
+            if lst.get("label") and many:
+                cap = plain(str(lst["label"]), wrap=False)
+                cap.setObjectName("pg_le_caption")
+                cap.setStyleSheet("font-weight: 600; margin-top: 6px;")
+                row.addWidget(cap)
+            table = QTableWidget(0, len(keys))
+            table.setObjectName("pg_le_table")
+            table.setHorizontalHeaderLabels([str(k.get("label") or k.get("key")) for k in keys])
+            head = table.horizontalHeader()
+            head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            if keys:                             # the spare width to the first column (a name), not a tick
+                head.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            head.setStretchLastSection(False)
+            table.verticalHeader().hide()
+            table.verticalHeader().setDefaultSectionSize(32)
+            # a ticked cell's box drawn in both states (an unticked one showed nothing at all)
+            muted = _styles.D_GRAY_TEXT if self.ctx.dark else _styles.GRAY_TEXT
+            table.setStyleSheet(
+                f"QTableWidget::indicator {{ width: 16px; height: 16px; border: 1.5px solid {muted}; border-radius: 4px; }}"
+                f" QTableWidget::indicator:checked {{ background: {_styles.BLUE}; border-color: {_styles.BLUE};"
+                f" image: url({_styles.glyph_file('tick', _styles.ON_ACCENT)}); }}")
+            table.itemChanged.connect(lambda _it: self._changed())
+            # several lists: each one's buttons small, on its caption's line, above it
+            row.addStretch(1)
+            for text, tip, name, slot in (("↑" if many else "Up", "Move up", "pg_le_up",
+                                           lambda _t=table: self._move(_t, -1)),
+                                          ("↓" if many else "Down", "Move down", "pg_le_down",
+                                           lambda _t=table: self._move(_t, 1)),
+                                          ("+ Add" if many else "Add", "Add a row", "pg_le_add",
+                                           lambda _t=table: self._add(_t)),
+                                          ("✕" if many else "Remove", "Remove the picked row", "pg_le_remove",
+                                           lambda _t=table: self._remove(_t))):
+                b = QPushButton(text)
+                b.setObjectName(name)
+                b.setToolTip(tip)
+                b.setEnabled(bool(self._items))
+                b.clicked.connect(lambda _=False, s=slot: s())
+                row.addWidget(b)
+            if many:
+                self.lay.addLayout(row)
+                self.lay.addWidget(table)
+            else:
+                self.lay.addWidget(table)
+                self.lay.addLayout(row)
+            self.tables.append((str(lst.get("list") or "items"), keys, table))
+        foot = QHBoxLayout()
+        for text, name, slot, show in (("Save", "pg_le_save", self.save, True),
+                                       ("Save as…", "pg_le_save_as", self.save_as_asked, bool(self._save_as))):
+            if not show:
+                continue
             b = QPushButton(text)
             b.setObjectName(name)
             b.setEnabled(bool(self._items))
             b.clicked.connect(lambda _=False, s=slot: s())
-            row.addWidget(b)
-        row.addStretch(1)
-        self.lay.addLayout(row)
+            foot.addWidget(b)
+            if name == "pg_le_save":
+                self.save_btn = b
+        foot.addStretch(1)
+        self.lay.addLayout(foot)
+        # the first table keeps its old name for a one-list editor (the plans tab)
+        self.table = self.tables[0][2] if self.tables else None
+        self._keys = self.tables[0][1] if self.tables else []
         self._load()
 
+    # ------------------------------------------------------------ cells
+    def _options(self, k: dict) -> list[str]:
+        it = self._current() or {}
+        return [str(o) for o in (it.get("options") or {}).get(str(k.get("key")), [])]
+
+    def _cell_widget(self, k: dict, value, *, field: bool = False):
+        """A picker for a choice / option / options key; a line for an
+        item-level typed value; None for a typed cell (the table's own)."""
+        kind = str(k.get("kind") or "text")
+        if kind.startswith("choice:") or kind in ("option", "option_new"):
+            box = QComboBox()
+            box.setObjectName("pg_le_choice")
+            if kind == "option_new":                     # pick one, or type a new name
+                box.setEditable(True)
+                box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+                box.lineEdit().textEdited.connect(lambda _t: self._changed())
+            if kind in ("option", "option_new"):
+                box.addItem("", "")
+                for o in self._options(k):
+                    box.addItem(o, o)
+            else:
+                labels = k.get("labels") or {}
+                for c in kind[7:].split("|"):
+                    box.addItem(str(labels.get(c, c)), c)
+            if value not in (None, "") and box.findData(str(value)) < 0:
+                box.addItem(str(value), str(value))          # a column this table lacks: kept, not lost
+            box.setCurrentIndex(max(0, box.findData(str(value if value is not None else ""))))
+            box.currentIndexChanged.connect(lambda _i: self._changed())
+            return box
+        if kind == "options":
+            btn = QToolButton()
+            btn.setObjectName("pg_le_options")
+            btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            menu = QMenu(btn)
+            chosen = [str(x) for x in (value if isinstance(value, list) else [])]
+            for o in list(dict.fromkeys([*self._options(k), *chosen])):
+                act = menu.addAction(o)
+                act.setCheckable(True)
+                act.setChecked(o in chosen)
+                act.toggled.connect(lambda _on, b=btn: (self._options_text(b), self._changed()))
+            btn.setMenu(menu)
+            self._options_text(btn)
+            return btn
+        if field:
+            line = QLineEdit("" if value is None else str(value))
+            line.textEdited.connect(lambda _t: self._changed())
+            return line
+        return None
+
+    @staticmethod
+    def _options_text(btn) -> None:
+        picked = [a.text() for a in btn.menu().actions() if a.isChecked()]
+        btn.setText(", ".join(picked) or "(none)")
+
+    @staticmethod
+    def _widget_value(w):
+        if isinstance(w, QComboBox):
+            if w.isEditable():
+                return " ".join(w.currentText().split())
+            return w.currentData() or ""
+        if isinstance(w, QToolButton) and w.menu() is not None:
+            return [a.text() for a in w.menu().actions() if a.isChecked()]
+        if isinstance(w, QLineEdit):
+            return w.text().strip()
+        return None
+
+    def _put_row(self, table, keys: list, r: int, e: dict) -> None:
+        table.blockSignals(True)
+        for c, k in enumerate(keys):
+            v = e.get(k.get("key")) if isinstance(e, dict) else None
+            cell = QTableWidgetItem()
+            if k.get("kind") == "bool":
+                cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                cell.setCheckState(Qt.CheckState.Checked if v else Qt.CheckState.Unchecked)
+            elif isinstance(v, list):
+                cell.setText(", ".join(map(str, v)))
+            else:
+                cell.setText("" if v is None else (str(int(v)) if isinstance(v, float) and v == int(v) else str(v)))
+            table.setItem(r, c, cell)
+            w = self._cell_widget(k, v)
+            if w is not None:
+                table.setCellWidget(r, c, w)
+        table.blockSignals(False)
+
+    # ------------------------------------------------------------ the item
     def _current(self) -> dict | None:
         i = self.pick.currentIndex()
         return self._items[i] if 0 <= i < len(self._items) else None
 
     def _load(self):
         it = self._current()
-        entries = list(((it or {}).get("body") or {}).get(self._list) or [])
-        self.table.setRowCount(0)
-        for e in entries:
-            r = self.table.rowCount()
-            self.table.insertRow(r)
-            for c, k in enumerate(self._keys):
-                v = e.get(k.get("key")) if isinstance(e, dict) else None
-                cell = QTableWidgetItem()
-                if k.get("kind") == "bool":
-                    cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                    cell.setCheckState(Qt.CheckState.Checked if v else Qt.CheckState.Unchecked)
-                else:
-                    cell.setText("" if v is None else str(v))
-                self.table.setItem(r, c, cell)
-        self._extra = [{k: v for k, v in (e or {}).items() if k not in {x.get("key") for x in self._keys}}
-                       for e in entries]
+        body = (it or {}).get("body") or {}
+        self._extras = {}
+        for name, keys, table in self.tables:
+            entries = list(body.get(name) or [])
+            table.setRowCount(0)
+            for e in entries:
+                r = table.rowCount()
+                table.insertRow(r)
+                self._put_row(table, keys, r, e)
+            self._extras[name] = [{k: v for k, v in (e or {}).items() if k not in {x.get("key") for x in keys}}
+                                  for e in entries]
+        for f in self._fields:
+            key = str(f.get("key"))
+            old = self.field_boxes.get(key)
+            new = self._cell_widget(f, body.get(key), field=True)
+            row, role = self.form.getWidgetPosition(old)
+            if row >= 0:
+                self.form.removeWidget(old)
+                old.hide()
+                old.setParent(None)
+                old.deleteLater()
+                self.form.setWidget(row, role, new)
+                self.field_boxes[key] = new
+        self._extra = self._extras.get(self.tables[0][0], []) if self.tables else []
+        self._fit()
+        self._set_dirty(False)
 
-    def entries(self) -> list[dict]:
-        """The table as the list it edits: an empty text is left out, so the
+    def _fit(self) -> None:
+        """Each table as tall as its rows: two at least when there are several,
+        three for one, and past twelve it scrolls (a routine's sixth set was cut
+        off under a fixed 180 points)."""
+        least = 2 if len(self.tables) > 1 else 3
+        for _n, _k, t in self.tables:
+            rows = min(max(t.rowCount(), least), 12)
+            t.setFixedHeight(rows * 32 + t.horizontalHeader().sizeHint().height() + 4)
+
+    def _changed(self) -> None:
+        self._set_dirty(True)
+
+    def _set_dirty(self, on: bool) -> None:
+        self._dirty = on
+        self.mark.setText("Unsaved changes" if on else "")
+        if getattr(self, "save_btn", None) is not None:      # Save stands out while there is something to save
+            self.save_btn.setStyleSheet(f"QPushButton {{ background: {_styles.BLUE}; color: {_styles.ON_ACCENT};"
+                                        " font-weight: 600; border-radius: 6px; padding: 4px 14px; }" if on else "")
+
+    def entries(self, which: int = 0) -> list[dict]:
+        """A table as the list it edits: an empty text is left out, so the
         server's own default decides; keys the table does not show are kept."""
+        name, keys, table = self.tables[which]
+        extra = self._extras.get(name, [])
         out = []
-        for r in range(self.table.rowCount()):
-            e = dict(self._extra[r]) if r < len(self._extra) else {}
-            for c, k in enumerate(self._keys):
-                cell = self.table.item(r, c)
-                if k.get("kind") == "bool":
+        for r in range(table.rowCount()):
+            e = dict(extra[r]) if r < len(extra) else {}
+            for c, k in enumerate(keys):
+                w = table.cellWidget(r, c)
+                cell = table.item(r, c)
+                if w is not None:
+                    v = self._widget_value(w)
+                    if v in ("", []):
+                        e.pop(k["key"], None)
+                    else:
+                        e[k["key"]] = v
+                elif k.get("kind") == "bool":
                     e[k["key"]] = cell is not None and cell.checkState() == Qt.CheckState.Checked
                 else:
                     text = cell.text().strip() if cell is not None else ""
@@ -4007,45 +4370,76 @@ class ListEditor(BlockView):
             out.append(e)
         return out
 
-    def _swap(self, a: int, b: int):
-        self._extra[a], self._extra[b] = self._extra[b], self._extra[a]
-        for c in range(self.table.columnCount()):
-            x, y = self.table.takeItem(a, c), self.table.takeItem(b, c)
-            self.table.setItem(a, c, y)
-            self.table.setItem(b, c, x)
+    def _index(self, table) -> int:
+        return next(i for i, (_n, _k, t) in enumerate(self.tables) if t is table)
 
-    def _move(self, step: int):
-        r = self.table.currentRow()
+    def _move(self, table, step: int):
+        r = table.currentRow()
         j = r + step
-        if r >= 0 and 0 <= j < self.table.rowCount():
-            self._swap(r, j)
-            self.table.setCurrentCell(j, max(self.table.currentColumn(), 0))
+        if r >= 0 and 0 <= j < table.rowCount():
+            i = self._index(table)
+            got = self.entries(i)
+            got[r], got[j] = got[j], got[r]
+            self._refill(i, got)
+            table.setCurrentCell(j, max(table.currentColumn(), 0))
+            self._changed()
 
-    def _add(self):
-        r = self.table.rowCount()
-        self.table.insertRow(r)
-        self._extra.append({})
-        for c, k in enumerate(self._keys):
-            cell = QTableWidgetItem()
-            if k.get("kind") == "bool":
-                cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                cell.setCheckState(Qt.CheckState.Unchecked)
-            self.table.setItem(r, c, cell)
-        self.table.setCurrentCell(r, 0)
+    def _refill(self, i: int, entries: list) -> None:
+        name, keys, table = self.tables[i]
+        table.setRowCount(0)
+        for e in entries:
+            r = table.rowCount()
+            table.insertRow(r)
+            self._put_row(table, keys, r, e)
+        self._extras[name] = [{k: v for k, v in e.items() if k not in {x.get("key") for x in keys}}
+                              for e in entries]
+        self._fit()
 
-    def _remove(self):
-        r = self.table.currentRow()
+    def _add(self, table=None):
+        table = table or self.table
+        name, keys, _t = self.tables[self._index(table)]
+        r = table.rowCount()
+        table.insertRow(r)
+        self._put_row(table, keys, r, {})
+        self._extras.setdefault(name, []).append({})
+        table.setCurrentCell(r, 0)
+        self._fit()
+        self._changed()
+
+    def _remove(self, table=None):
+        table = table or self.table
+        r = table.currentRow()
         if r >= 0:
-            self.table.removeRow(r)
-            self._extra.pop(r)
+            name = self.tables[self._index(table)][0]
+            table.removeRow(r)
+            if r < len(self._extras.get(name, [])):
+                self._extras[name].pop(r)
+            self._fit()
+            self._changed()
+
+    def body(self) -> dict:
+        it = self._current() or {}
+        body = self._copy(it.get("body") or {})
+        for i, (name, _k, _t) in enumerate(self.tables):
+            body[name] = self.entries(i)
+        for key, w in self.field_boxes.items():
+            body[key] = self._widget_value(w)
+        return body
 
     def save(self) -> bool:
         it = self._current()
         if it is None or self.ctx.ask is None:
             return False
-        body = self._copy(it.get("body") or {})
-        body[self._list] = self.entries()
-        return self.ctx.ask(self._save_action, body, it.get("id"), reload=True) is not None
+        return self.ctx.ask(self._save_action, self.body(), it.get("id"), reload=True) is not None
+
+    def save_as_asked(self) -> bool:
+        name, ok = QInputDialog.getText(self, "Save as", "Name")
+        return bool(ok and name.strip()) and self.save_as(name.strip())
+
+    def save_as(self, name: str) -> bool:
+        if self._current() is None or self.ctx.ask is None or not self._save_as:
+            return False
+        return self.ctx.ask(self._save_as, {**self.body(), "name": name}, None, reload=True) is not None
 
 
 @block("query_table")
@@ -4533,12 +4927,32 @@ class TimeChart(BlockView):
         self.lay.addLayout(key)
 
 
-def today_line(t) -> str:
+def fold_style(dark: bool) -> str:
+    """A folding heading: smaller than what it folds, in the muted grey
+    (critique #16: "Done / Tags / Settings" outweighed every task)."""
+    muted = _styles.D_GRAY_TEXT if dark else _styles.GRAY_TEXT
+    return (f"QToolButton {{ border: none; font-size: 13px; font-weight: 700; color: {muted}; }}"
+            f" QToolButton:hover {{ color: {_styles.BLUE}; }}")
+
+
+def _gone(w) -> bool:
+    return w is None or sip.isdeleted(w)
+
+
+def ticked(seconds, ticking, as_of, now: float | None = None) -> int:
+    """Seconds read at `as_of`, plus a second per second for each of the
+    `ticking` sessions still running: what a total says NOW (critique #6:
+    the running card said 0:00:13 while the totals under it still said 0:00:05)."""
+    gone = max(0.0, (now or time.time()) - float(as_of or 0)) if as_of else 0.0
+    return int(float(seconds or 0) + int(ticking or 0) * gone)
+
+
+def today_line(t, as_of=None, now: float | None = None) -> str:
     """The old top bar's words for today: "Today: 1:30:00 · 4 counted ·
     60.00 EUR earned · you owe 5.00 EUR · Running"."""
     if not isinstance(t, dict):
         return ""
-    secs = int(float(t.get("seconds") or 0))
+    secs = ticked(t.get("seconds"), t.get("ticking"), as_of, now)
     parts = [f"Today: {secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}"]
     if t.get("counted"):
         parts.append(f"{int(t['counted']):,} counted")
@@ -4607,13 +5021,16 @@ class SessionTotals(BlockView):
             b.setToolTip("Save the sessions behind these totals to a CSV file")
             b.clicked.connect(lambda _=False: self.export())
             self.bar.addWidget(b)
-        line = today_line(self.data.get("today"))
+        as_of = self.data.get("as_of")
+        line = today_line(self.data.get("today"), as_of)
+        self._today_lab = None
         if line:
             lab = plain(line)
             lab.setObjectName("pg_totals_today")
             lab.setStyleSheet(f"color: {self.ctx.muted};")
             self.tiles.addWidget(lab, 1, 0, 1, 4)
-        secs = int(float(self.data.get("seconds") or 0))
+            self._today_lab = lab
+        secs = ticked(self.data.get("seconds"), self.data.get("ticking"), as_of)
         earned = "  \u00b7  ".join(f"{float(e.get('amount') or 0):,.2f} {e.get('currency') or ''}".strip()
                                     for e in self.data.get("earnings") or []) or "\u2014"
         border = _styles.D_GRAY_BORDER if self.ctx.dark else _styles.GRAY_BORDER
@@ -4631,9 +5048,18 @@ class SessionTotals(BlockView):
             val = plain(value, wrap=False)
             val.setObjectName(f"pg_totals_{name}")
             val.setStyleSheet("font-size: 18px; font-weight: 700;")
+            if name == "seconds":
+                self._secs_lab = val
             v.addWidget(lab)
             v.addWidget(val)
             self.tiles.addWidget(tile, 0, n)
+        # while a timer runs the totals tick with its card, on the same second
+        ticking = int(self.data.get("ticking") or 0) or int((self.data.get("today") or {}).get("ticking") or 0)
+        if getattr(self, "_tick", None) is None:
+            self._tick = QTimer(self)
+            self._tick.setInterval(1000)
+            self._tick.timeout.connect(self._tock)
+        self._tick.start() if ticking and as_of else self._tick.stop()
         timers = self.data.get("timer_list") or []
         picked = set(self.data.get("picked") or [])
         self.ticks: dict[int, QCheckBox] = {}
@@ -4651,6 +5077,14 @@ class SessionTotals(BlockView):
             box.toggled.connect(lambda _on: self.requery())
             self.ticks[t.get("id")] = box
             self.ticks_box.addWidget(box, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def _tock(self) -> None:
+        as_of = self.data.get("as_of")
+        secs = ticked(self.data.get("seconds"), self.data.get("ticking"), as_of)
+        if not _gone(self._secs_lab):
+            self._secs_lab.setText(f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}")
+        if self._today_lab is not None and not _gone(self._today_lab):
+            self._today_lab.setText(today_line(self.data.get("today"), as_of))
 
     def requery(self, period: str | None = None):
         if self.ctx.ask is None:
@@ -4837,6 +5271,7 @@ def relearned(answer: dict) -> str:
     return "Learned, but the old version was better, so it's kept."
 
 
-# Ask's chat, in a file of its own: it draws with what is above, so it is
-# read last, and importing it is what registers it.
+# Blocks in files of their own (Ask's chat; the grid and the drop zone): they
+# draw with what is above, so they are read last, and importing registers them.
+from assistant.calendar_ui.playground import table_blocks  # noqa: E402,F401
 from assistant.calendar_ui.playground.chat_block import Chat as Chat  # noqa: E402

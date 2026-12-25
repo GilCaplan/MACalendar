@@ -18,6 +18,8 @@ struct EventDetailView: View {
     /// N = minutes before start. Mirrors reminder_minutes, where "inherit"
     /// is the column being NULL.
     @State private var reminderChoice: Int
+    /// A linked calendar's event shown as one of the person's own, on the hours.
+    @State private var onHours: Bool
     @State private var saving = false
     /// The SERIES rule. Separate from the instance fields above because
     /// changing it edits every instance, not this row: Save writes the other
@@ -72,6 +74,11 @@ struct EventDetailView: View {
     /// surface that failure instead of silently swallowing it.
     private var isReadOnly: Bool { !isNew && event.isReadOnly }
 
+    /// Only an event of a calendar linked by its address has the choice.
+    private var canShowOnHours: Bool {
+        !isNew && event.shared != true && event.source == FeedChips.feedSource
+    }
+
     init(event: CalendarEvent, isNew: Bool = false, onDismiss: (() -> Void)? = nil) {
         self.event = event
         self.isNew = isNew
@@ -86,6 +93,7 @@ struct EventDetailView: View {
         _attendees = State(initialValue: event.attendees)
         _notes     = State(initialValue: event.description)
         _reminderChoice = State(initialValue: event.reminderMinutes ?? -1)
+        _onHours = State(initialValue: (event.onHours ?? 0) != 0)
         _lengthMinutes = State(initialValue: EventDefaults.length(for: event.category))
         _category = State(initialValue: isNew ? "" : (event.category ?? ""))
         initialCategory = isNew ? "" : (event.category ?? "")
@@ -191,6 +199,13 @@ struct EventDetailView: View {
                 .task {
                     if let cats = try? await api.categories() { categoryNames = cats.map(\.name) }
                 }
+                if canShowOnHours {
+                    Section {
+                        Toggle("Show as a normal event", isOn: $onHours)
+                    } footer: {
+                        Text("On the hours and in your reminders like your own events, instead of in the list at the top. An all-day event stays at the top.")
+                    }
+                }
                 Section {
                     Picker("Reminder", selection: $reminderChoice) {
                         Text("Inherit").tag(-1)
@@ -244,6 +259,15 @@ struct EventDetailView: View {
                         showTodoAfter = id
                         save()
                     })
+                }
+                if !isNew && event.id > 0 && event.shared != true {
+                    Section {
+                        NavigationLink {
+                            VersionsView(table: "events", id: event.id) { dismiss() }
+                        } label: {
+                            Label("Versions", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
                 }
                 GuestsSection(attendees: $attendees, title: title, date: date, startTime: startTime, endTime: endTime, location: location)
                 if !isNew {
@@ -481,6 +505,9 @@ struct EventDetailView: View {
                     // to Inherit. The offline patchEvent path reads the same
                     // convention.
                     fields["reminder_minutes"] = reminderChoice == -1 ? NSNull() : reminderChoice
+                    if canShowOnHours && onHours != ((event.onHours ?? 0) != 0) {
+                        fields["on_hours"] = onHours ? 1 : 0
+                    }
                     if let span = chosenSpan, span.scope != "this" {
                         // More than this one: the hub changes the span (only
                         // what may differ between events of a series).
@@ -525,7 +552,11 @@ struct EventDetailView: View {
                 // the server (e.g. 403 on a read-only synced event) reaches
                 // here, so surface it instead of silently discarding it.
                 saving = false
-                errorMessage = "This event couldn't be saved — it may be read-only (synced from another calendar)."
+                errorMessage = LocalStore.shared.isLive(event.id)
+                    ? "\(Hub.The) is still reading the command that made this. What you changed is still here: press Save again in a moment."
+                    : LocalStore.shared.canonicalID(event.id) < 0
+                    ? "\(Hub.The) made its own version of this event. Close this page and open the event again to change it."
+                    : "This event couldn't be saved — it may be read-only (synced from another calendar)."
             }
         }
     }

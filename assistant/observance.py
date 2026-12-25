@@ -236,13 +236,8 @@ def _take_in_file(db) -> None:
     key, stamp = f"observance:{p}", f"{st.st_size}:{st.st_mtime_ns}"
     if db.file_import_stamp(key) == stamp:
         return
-    replica = False
-    try:
-        from assistant.config import load_config
-        replica = bool(load_config().sync.hub)
-    except Exception:            # noqa: BLE001
-        pass
-    if not replica:
+    from assistant.sync import is_replica
+    if not is_replica():
         try:
             with open(p, encoding="utf-8") as f:
                 got = _parse_file(json.load(f) or {})
@@ -329,11 +324,6 @@ def set_day_overrides(overrides: dict, israel: bool = True) -> dict[datetime.dat
 def exception_dates() -> frozenset[datetime.date]:
     """Q59's view of the store: the dates the user ALLOWED."""
     return frozenset(d for d, v in _read_overrides().items() if v == ALLOW)
-
-
-def is_exception(date: datetime.date) -> bool:
-    """Q59's question — has the user let the engine book this date?"""
-    return day_override(date) == ALLOW
 
 
 def set_exception_dates(dates) -> list[str]:
@@ -782,11 +772,6 @@ def kept_off(date: datetime.date, israel: bool = True) -> bool:
     if override is not None:
         return override == KEEP_OFF
     return default_kept_off(date, israel)
-
-
-def engine_allowed(date: datetime.date, israel: bool = True) -> bool:
-    """May the engine book on *date* as on any day? The switch, inverted."""
-    return not kept_off(date, israel)
 
 
 def holy_kept_off(date: datetime.date, israel: bool = True) -> bool:

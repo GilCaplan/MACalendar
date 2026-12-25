@@ -36,6 +36,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from assistant.engine.decompose_validate.datasets import normalization as N  # noqa: E402
+from assistant.engine.sealed import unsealed  # noqa: E402
 from assistant.engine.segmentation.experiments import generate as SEG  # noqa: E402
 
 #: The ORIGINAL families' banks, read-only. Editing this file would reshuffle
@@ -380,7 +381,7 @@ def build(per_template: int = 3, seed: int = 20260908):
                            if f in base_families and sp != {"train"})
     if original_test:
         raise ValueError(f"an original family reached test: {original_test}")
-    return rows, dropped
+    return unsealed(rows), dropped
 
 
 def main() -> None:

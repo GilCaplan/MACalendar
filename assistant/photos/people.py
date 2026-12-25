@@ -20,7 +20,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import logging
 import threading
 import time
 
@@ -28,8 +27,6 @@ import numpy as np
 
 from assistant.photos import consent, faces, imaging
 from assistant.photos.store import PhotoStore, face_crop_name, new_id
-
-logger = logging.getLogger(__name__)
 
 #: a face joins a cluster whose centre is at least this similar
 CLUSTER_SIM = 0.45
@@ -52,7 +49,6 @@ _FACES = ("SELECT id, photo_id, embedding, cluster, person_id, label_source, sta
 _SET_CLUSTER = "UPDATE faces SET cluster = ? WHERE id = ?"
 _CLEAR_MODELS = "DELETE FROM person_model"
 _ADD_MODEL = "INSERT INTO person_model (person_id, centroid, examples, fitted_at) VALUES (?, ?, ?, ?)"
-_MODELS = "SELECT person_id, centroid, examples FROM person_model"
 _PEOPLE = ("SELECT pe.id, pe.name, (SELECT COUNT(*) FROM faces f WHERE f.person_id = pe.id "
            "AND f.label_source IN ('user', 'cluster')) AS examples, (SELECT COUNT(*) FROM faces f "
            "WHERE f.person_id = pe.id AND f.label_source = 'auto') AS auto FROM people pe ORDER BY pe.name")

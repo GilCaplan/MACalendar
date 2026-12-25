@@ -115,7 +115,6 @@ struct CategoryEditView: View {
 
     @State private var color: Color = .gray
     @State private var alt: Color = .gray
-    @State private var keywordText = ""
     @State private var newKeyword = ""
     @State private var saving = false
     /// The category's own length / gap as typed; empty = the global setting.

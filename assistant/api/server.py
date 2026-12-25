@@ -436,6 +436,8 @@ def create_app() -> Flask:
     app = Flask(__name__)
     app.request_class = _Request
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
+    from assistant.db.when import NotAWhen
+    app.register_error_handler(NotAWhen, lambda e: (jsonify({"error": str(e), "code": 400}), 400))
     _no_bg = os.environ.get("MACALENDAR_NO_WARMUP") == "1"   # tests
     # Under --reload, Werkzeug runs this module twice: once in the watcher that
     # does nothing but restart the child, and once in the child that serves. The
@@ -1382,16 +1384,6 @@ def create_app() -> Flask:
                 added += 1
         return jsonify({"added": added, "total": len(store.entries)})
 
-    @app.post("/vocab/preview")
-    def vocab_preview():
-        """Dry-run: what would the corrector do to this text? (no learning)"""
-        from assistant.stt.vocab import get_vocab
-        body = request.get_json(silent=True) or {}
-        text = str(body.get("text", ""))
-        fixed, fixes = get_vocab().correct(text, learn=False)
-        return jsonify({"original": text, "corrected": fixed,
-                        "corrections": [c.to_dict() for c in fixes]})
-
     # ------------------------------------------------------------------
     # Pending commands (failed because the LLM was offline/slow)
     # ------------------------------------------------------------------
@@ -1442,12 +1434,6 @@ def create_app() -> Flask:
         """Dismiss the whole review backlog (e.g. stale seeded history)."""
         from assistant.intent.memory import get_memory
         return jsonify({"skipped": get_memory().skip_unreviewed()})
-
-    @app.get("/memory/similar")
-    def memory_similar():
-        from assistant.intent.memory import get_memory
-        q = request.args.get("q", "")
-        return jsonify(get_memory().retrieve(q, k=int(request.args.get("k", 4))))
 
     @app.post("/memory/<int:example_id>/feedback")
     def memory_feedback(example_id: int):

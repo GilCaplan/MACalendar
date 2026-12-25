@@ -33,6 +33,7 @@ def _dump(path):
 
 def test_every_row_written_before_the_split_reads_back_unchanged(legacy):
     from assistant.db import CalendarDB
+    from assistant.db.verify import _expected
     before = json.loads((FIX / "legacy_calendar.rows.json").read_text())
     CalendarDB(str(legacy))                       # opens and migrates
     after = _dump(legacy)
@@ -40,7 +41,8 @@ def test_every_row_written_before_the_split_reads_back_unchanged(legacy):
     for table, rows in before.items():
         assert len(after[table]) == len(rows), f"{table}: {len(rows)} rows became {len(after[table])}"
         for old, new in zip(rows, after[table]):
-            changed = {k: (v, new.get(k)) for k, v in old.items() if json.loads(json.dumps(new.get(k), default=str)) != v}
+            changed = {k: (v, new.get(k)) for k, v in old.items() if json.loads(json.dumps(new.get(k), default=str)) != v
+                       and not _expected(table, old, k, new.get(k))}
             assert not changed, f"{table} row {old.get('id')}: {changed}"
 
 

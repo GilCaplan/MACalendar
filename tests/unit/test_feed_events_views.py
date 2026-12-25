@@ -59,10 +59,14 @@ def test_a_feed_event_is_stacked_under_your_own():
     own = {"title": "mine", "start_time": "09:00", "end_time": "10:00", "source": "local"}
     feed = {"title": "team", "start_time": "09:00", "end_time": "10:00", "source": "ics"}
     to_min = lambda t: int(t[:2]) * 60 + int(t[3:])                          # noqa: E731
-    for mode in ("stack", "indent"):
-        placed = stacked_layout([own, feed], 400, 60, 20, 4, 4, 16, to_min, mode=mode)
+    longer = {**feed, "end_time": "12:00"}
+    for mode, other in (("stack", feed), ("indent", longer)):
+        placed = stacked_layout([own, other], 400, 60, 20, 4, 4, 16, to_min, mode=mode)
         by = {p.event["title"]: p.depth for p in placed}
         assert by["team"] < by["mine"], mode             # 0 = the bottom of the stack
+    # at the very same hours one would hide the other's name whole: side by side
+    a, b = sorted(stacked_layout([own, feed], 400, 60, 20, 4, 4, 16, to_min, mode="indent"), key=lambda p: p.x)
+    assert a.x + a.w <= b.x
 
 
 # ---------------------------------------------------------------------------
@@ -229,10 +233,11 @@ def test_the_phone_draws_the_same_calendars_as_chips():
     cal = Path(__file__).resolve().parents[2] / "MACalendar-iOS/MACalendar-iOS/Features/Calendar"
     rule = (cal / "FeedChips.swift").read_text()
     assert f'feedSource = "{FEED_SOURCE}"' in rule
-    assert "e.shared == true || e.source == feedSource" in rule
+    assert "e.shared == true || (e.source == feedSource && ((e.onHours ?? 0) == 0 || isAllDay(e)))" in rule
     for view in ("WeekView.swift", "DayView.swift"):
         src = (cal / view).read_text()
         assert "FeedChips.split(" in src, view
     # the week's columns are handed eventsForDay, already the timed half
-    assert "EventStacking.layout(timed," in (cal / "DayView.swift").read_text()
+    assert "FeedChips.ownAllDay(timed)" in (cal / "DayView.swift").read_text()
+    assert "FeedChips.ownAllDay(events)" in (cal / "WeekView.swift").read_text()
     assert "FeedChips.split(allForDay(date)).timed" in (cal / "WeekView.swift").read_text()

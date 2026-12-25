@@ -226,6 +226,8 @@ QTreeWidget#pg_chats_tree::item, QListWidget#pg_chats_found::item {{ padding: 4p
 QTreeWidget#pg_chats_tree::item:hover, QListWidget#pg_chats_found::item:hover {{ background: {c['hover']}; }}
 QTreeWidget#pg_chats_tree::item:selected, QListWidget#pg_chats_found::item:selected {{
     background: {_soft(c['accent'], 0.18)}; color: {c['text']}; }}
+/* the space left of a chat's name is not a tile of its own: only the name is marked */
+QTreeWidget#pg_chats_tree::branch:selected, QTreeWidget#pg_chats_tree::branch:hover {{ background: transparent; }}
 QLabel#pg_chats_nothing {{ color: {c['muted']}; font-size: 12px; padding: 12px; }}
 QFrame#pg_chats_undo {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 10px; }}
 QFrame#pg_chats_undo QLabel {{ color: {c['text']}; font-size: 12px; background: transparent; }}

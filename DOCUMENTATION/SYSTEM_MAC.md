@@ -100,7 +100,6 @@ ask: a client that cannot show a dialog never gets the gate.
 | `assistant/calendar_ui/thinking_panel.py` | The card itself (step rows, result card, tap-a-word fix, 👍/👎, `_RevertBar` for one-tap revert). Three views, toggled by the two header buttons: the live **timeline**, **History** (read back from the trace bus), and the **LLM console** (`_set_view` at `:1643`; `_LLMRow` at `:1131`). Just a widget; the HUD is what hosts it. |
 | `assistant/llm_bus.py` | The LLM call log the console reads: one line per Ollama call with caller, transport and ms. Its own file (`~/.assistant_tools/llm_calls.jsonl`) and its own 400-line budget, deliberately not the trace bus — the HUD holds one current run and one file offset, so interleaved model calls in the same file would tear the timeline. |
 | `assistant/calendar_ui/agenda_view.py` | Flat chronological list across a date range. Mac-only; no iPhone equivalent. |
-| `assistant/calendar_ui/workout_view.py` | Training blocks, templates and session logs, incl. distance/pace sets. |
 | `assistant/calendar_ui/day_view.py` | Hourly timeline, resize handles (8px top/bottom), drag-to-move. |
 | `assistant/calendar_ui/week_view.py` | 7-column week grid, resize handles, drag-to-move. |
 | `assistant/calendar_ui/month_view.py` | Month grid with an optional week-number column (cells go to `col + off` — they sat one column left until 2026-09-28), shades Sun/Tue/Thu/Sat columns. Pills show the time quieter than the title. |
@@ -114,7 +113,6 @@ ask: a client that cannot show a dialog never gets the gate.
 |---------|--------------|
 | `llm_engine` | `ollama` (default), `openai`, `gemini`, `claude` |
 | `ollama.timeout_seconds` | `60` default; scales dynamically +15s per extra detected action |
-| `verify_fast_path` | **Dead key.** It gated the old brain's `verify_fast_path_async`, turned off 2026-08-28 after four audit runs in which it proposed a correction on ~96% of commands and fixed none while adding ~14 s to every command. Nothing reads it today — `grep -rn verify_fast_path assistant/` returns only the dataclass field (`assistant/config.py:470`) and the unrelated method name. Note `config.example.yaml:73` still sets it `true`, which is harmless only because it is inert. The live equivalent is the engine's own review: `engine.reconcile` (`always` / `uncertain`) decides whether it runs at all behind a fast commit, and `self_check_apply` decides only whether a destructive finding (an extra row) gets removed rather than just reported. |
 | `audio.silence_duration_sec` | `6.0` — stops 6s after speech ends (or on keyword) |
 | `whisper.beam_size` | `1` — greedy decode, ~4× faster than beam_size=5 |
 | `tts` | `voice`, `rate`, `mute` |

@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import html
 import json
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QFontDatabase
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -55,7 +56,121 @@ def http_api(port: int = 8080) -> Api:
                 return {"error": str(e)}
         except Exception as e:                  # not running, refused, timed out
             return {"error": f"the server isn't answering ({type(e).__name__})"}
+    call.over_network = True
     return call
+
+
+# -- how a settings panel talks to the server ------------------------------------
+#
+# Opening Settings used to wait on the network (Gil, 2026-12-22: "why is opening
+# settings so heavy sometimes?"). Building every page took 0.18 s; the panels
+# that ask the server took the rest, each asking while it was BUILT and on the
+# window's own thread: the iPhone panel waited 6 s every time the Mac was not
+# answering, the updates panel 1-2 s on GitHub. So two rules, for every panel
+# that talks to the server:
+#
+#   1. Built, it asks nothing. It asks the first time it is SHOWN (its page
+#      opened) and when Refresh is pressed: nobody opens every page at once.
+#   2. A question to the server runs off the window's thread; the answer is
+#      drawn on it when it comes. The window never waits on the network.
+#
+# An `api` that is not the HTTP one (a test's fake, in-process) has nothing to
+# wait on and is answered at once, in order.
+
+class Asker(QObject):
+    """Asks the server for a panel without making its window wait."""
+    _answered = pyqtSignal(object, object, object)
+
+    def __init__(self, api: Api, parent: QObject):
+        super().__init__(parent)
+        self.api = api
+        self._busy: set[str] = set()
+        self._answered.connect(self._deliver)
+
+    def _call(self, method: str, path: str, body: dict | None) -> dict:
+        return self.api(method, path) if body is None else self.api(method, path, body)
+
+    def ask(self, method: str, path: str, body: dict | None = None,
+            then: Callable[[dict], None] | None = None, *, key: str | None = None) -> None:
+        """`then(answer)` on the window's thread. A `key` still being asked is
+        not asked again (a timer's refresh, a double click)."""
+        if not getattr(self.api, "over_network", False):
+            got = self._call(method, path, body)
+            if then is not None:
+                then(got)
+            return
+        if key is not None:
+            if key in self._busy:
+                return
+            self._busy.add(key)
+
+        def work() -> None:
+            got = self._call(method, path, body)
+            try:
+                self._answered.emit(then, got, key)
+            except RuntimeError:            # the window closed meanwhile
+                pass
+        threading.Thread(target=work, daemon=True, name="settings-ask").start()
+
+    def _deliver(self, then, got, key) -> None:
+        self._busy.discard(key)
+        if then is not None:
+            then(got)
+
+
+class AsksWhenShown:
+    """Mixin for rule 1: `first()` runs the first time the panel is shown."""
+    _asked_once = False
+
+    def first(self) -> None:                # each panel says what its first look is
+        raise NotImplementedError
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if not self._asked_once:
+            self._asked_once = True
+            self.first()
+
+
+def plain_label(text: str = "") -> QLabel:
+    lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)
+    lab.setWordWrap(True)
+    return lab
+
+
+class DevicePanel(AsksWhenShown, QWidget):
+    """A page that shows one endpoint's state, changes its settings (PATCH) and
+    has one "do it now" button. A panel gives PATH, NOW, a `state` label and
+    `_show(state)`, which sets `_loading` while it fills its controls in."""
+    PATH = NOW = ""
+
+    def __init__(self, parent=None, port: int = 8080, api: Api | None = None):
+        super().__init__(parent)
+        self._ask = Asker(api or http_api(port), self)
+        self._loading = False
+
+    def first(self) -> None:
+        self.refresh()
+
+    def refresh(self) -> None:
+        self._ask.ask("GET", self.PATH, then=self._show, key="state")
+
+    def _set(self, **change) -> None:
+        if self._loading:
+            return
+        self._ask.ask("PATCH", self.PATH, change, then=self._changed)
+
+    def _changed(self, got: dict) -> None:
+        if got.get("error"):                    # refused or unreachable: say why, keep the state shown
+            self.state.setText(str(got["error"]))
+            return
+        self._show(got)
+        if got.get("message"):
+            self.state.setText(str(got["message"]))
+
+    def _now(self) -> None:
+        self._ask.ask("POST", self.NOW, {}, then=self._changed, key="now")
 
 
 def _dot(host: dict) -> str:
@@ -158,11 +273,12 @@ class AddHelperDialog(QDialog):
         self.accept()
 
 
-class ServersPanel(QWidget):
+class ServersPanel(AsksWhenShown, QWidget):
     def __init__(self, parent=None, port: int = 8080, api: Api | None = None,
                  open_terminal: Callable[[], None] | None = None):
         super().__init__(parent)
         self._api = api or http_api(port)
+        self._ask = Asker(self._api, self)
         self._open_terminal = open_terminal
         self.state: dict = {}
 
@@ -170,7 +286,7 @@ class ServersPanel(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
 
-        self.this = QLabel("")
+        self.this = QLabel("Checking…")
         self.this.setWordWrap(True)
         self.this.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.this)
@@ -256,11 +372,19 @@ class ServersPanel(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self.refresh_log)
-        self.reload()
 
     # -- loading ----------------------------------------------------------------
-    def reload(self) -> None:
-        got = self._api("GET", "/servers")
+    def first(self) -> None:
+        self.reload()
+
+    def reload(self, then: Callable[[], None] | None = None) -> None:
+        def got_it(got: dict) -> None:
+            self._shown(got)
+            if then is not None:
+                then()
+        self._ask.ask("GET", "/servers", then=got_it, key="servers")
+
+    def _shown(self, got: dict) -> None:
         if got.get("error") or "hosts" not in got:
             self.state = {}
             self.this.setText("The server isn't answering. Start MACalendar Server and "
@@ -286,10 +410,12 @@ class ServersPanel(QWidget):
         self.refresh_log()
 
     def refresh_log(self) -> None:
-        got = self._api("GET", "/servers/logs?lines=300"
-                        f"&level={self.level_combo.currentData()}"
-                        f"&requests={self.requests_combo.currentData()}"
-                        f"&since={self.since_combo.currentData()}")
+        self._ask.ask("GET", "/servers/logs?lines=300"
+                      f"&level={self.level_combo.currentData()}"
+                      f"&requests={self.requests_combo.currentData()}"
+                      f"&since={self.since_combo.currentData()}", then=self._log_shown, key="log")
+
+    def _log_shown(self, got: dict) -> None:
         lines = got.get("lines")
         if lines is None:
             return
@@ -335,22 +461,28 @@ class ServersPanel(QWidget):
         if not (0 <= row < len(order) and 0 <= to < len(order)):
             return
         order[row], order[to] = order[to], order[row]
-        if not self._show_error(self._api("PUT", "/servers/order", {"order": order})):
-            self.reload()
-            self.hosts.setCurrentRow(to)
+
+        def moved(got: dict) -> None:
+            if not self._show_error(got):
+                self.reload(then=lambda: self.hosts.setCurrentRow(to))
+        self._ask.ask("PUT", "/servers/order", {"order": order}, then=moved, key="change")
 
     def remove(self) -> None:
         hid = self._selected()
         if hid in (None, "local"):
             return
-        if not self._show_error(self._api("DELETE", f"/servers/helpers/{hid}")):
-            self.reload()
+
+        def removed(got: dict) -> None:
+            if not self._show_error(got):
+                self.reload()
+        self._ask.ask("DELETE", f"/servers/helpers/{hid}", then=removed, key="change")
 
     def add_helper(self) -> None:
-        found = self._api("GET", "/servers/found").get("found", [])
-        dlg = AddHelperDialog(self, api=self._api, found=found)
-        if dlg.exec() and dlg.added:
-            self.reload()
+        def found(got: dict) -> None:
+            dlg = AddHelperDialog(self, api=self._api, found=got.get("found", []))
+            if dlg.exec() and dlg.added:
+                self.reload()
+        self._ask.ask("GET", "/servers/found", then=found, key="found")
 
     def open_terminal(self) -> None:
         if self._open_terminal is not None:

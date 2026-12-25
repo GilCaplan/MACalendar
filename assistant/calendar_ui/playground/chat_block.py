@@ -15,7 +15,7 @@ import re
 import time
 from collections.abc import Callable
 
-from PyQt6.QtCore import QDate, QEvent, QRectF, QSettings, QSize, Qt, QTimer
+from PyQt6.QtCore import QDate, QEvent, QObject, QRectF, QSettings, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -112,7 +112,7 @@ QPushButton#pg_chat_how:hover {{ color: {c['text']}; }}
 QPushButton#pg_chat_show {{ font-size: 14px; font-weight: 600; color: {c['said']}; }}
 QToolButton#pg_chat_answer_more, QToolButton#pg_chat_english {{
     font-size: 12px; color: {c['muted']}; padding: 4px 8px; background: transparent; border: none; }}
-QToolButton#pg_chat_answer_more {{ font-size: 15px; font-weight: 700; }}
+QToolButton#pg_chat_answer_more {{ font-size: 12px; font-weight: 600; padding: 4px 6px; }}
 QToolButton#pg_chat_answer_more::menu-indicator {{ image: none; }}
 QPushButton#pg_chat_span {{ background: transparent; border: none; padding: 4px 2px; font-size: 12px; color: {c['muted']}; }}
 QPushButton#pg_chat_span:hover {{ color: {c['text']}; }}
@@ -614,6 +614,27 @@ class LookupForm(QFrame):
             self.on_run(self.name(), self.value())
 
 
+
+
+class _OutsidePress(QObject):
+    """Calls `close` on a mouse press outside `inside`, not in a popup window."""
+
+    def __init__(self, inside: QWidget, close: Callable[[], None]) -> None:
+        super().__init__()
+        self.inside, self.close = inside, close
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.Type.MouseButtonPress and isinstance(obj, QWidget) and self.inside.isVisible():
+            # its type, not a bit test: Popup's bits include Window's, so every window "was" one
+            popup = obj.window().windowType() == Qt.WindowType.Popup
+            # by where it landed: a press nobody inside takes is passed up to the parents,
+            # which are outside, so the receiver alone would close it on a press inside
+            at = self.inside.mapFromGlobal(event.globalPosition().toPoint())
+            if not popup and not self.inside.rect().contains(at):
+                QTimer.singleShot(0, self.close)
+        return False
+
+
 @block("chat")
 class Chat(BlockView):
     """The conversation, how each answer was found folded under it, a proposed
@@ -734,8 +755,8 @@ class Chat(BlockView):
         self.of_chat = [menu.addAction("Rename…", self.rename), menu.addAction("Copy the conversation", self.copy_all)]
         self.shorten = menu.addAction("Shorten for the model", lambda: self.send("/compact"))
         self.shorten.setToolTip("Older messages become short notes the model keeps. You still see all of them.")
-        forget = menu.addAction("Make the model forget it", lambda: self.send("/clear"))
-        forget.setToolTip("It starts fresh from here. Your messages stay on screen.")
+        forget = menu.addAction("Clear: start a new chat", lambda: self.send("/clear"))
+        forget.setToolTip("Opens a new, empty chat. This one stays in your chats.")
         menu.setToolTipsVisible(True)
         self.of_chat += [self.shorten, forget]
         sure = menu.addMenu("Delete the conversation")
@@ -990,7 +1011,23 @@ class Chat(BlockView):
             self.note.setText(self.engine_said(got))
 
     def toggle_settings(self) -> None:
-        self.settings.setVisible(not self.settings.isVisible())
+        self.show_settings(not self.settings.isVisible())
+
+    def show_settings(self, on: bool) -> None:
+        """Open or closed; while open, a press anywhere outside it closes it
+        (Gil, 2026-12-22: "when I press settings the moment I press to open
+        something else close that"). Its own lists and menus open in popup
+        windows of their own, which do not count as outside."""
+        self.settings.setVisible(on)
+        app = QApplication.instance()
+        if app is None:
+            return
+        if on and not getattr(self, "_closer", None):
+            self._closer = _OutsidePress(self.settings, lambda: self.show_settings(False))
+            app.installEventFilter(self._closer)
+        elif not on and getattr(self, "_closer", None):
+            app.removeEventFilter(self._closer)
+            self._closer = None
 
     def open_guide(self) -> None:
         got = self.ctx.ask("chat.query", {"chat": self.data.get("chat") or "", "do": "guide"}, self.spec.get("id") or "") if self.ctx.ask else None
@@ -1383,8 +1420,10 @@ class Chat(BlockView):
         """Under an answer: the days it covers, how it got there, and what can
         be done with it."""
         row, key, steps = _Flow(spacing=8), t.get("id"), t.get("trace") or []
-        for words in filter(None, ((t.get("cards") or {}).get("count"), (t.get("cards") or {}).get("span"))):
-            chip = pill(str(words), "pg_chat_span", checkable=False, tip="Show them")
+        # one chip, "2 free times · Wed 23 Dec": two that opened the same list read as two things
+        said = " · ".join(filter(None, ((t.get("cards") or {}).get("count"), (t.get("cards") or {}).get("span"))))
+        if said:
+            chip = pill(said + (" ⌃" if key in self.shown_rows else " ›"), "pg_chat_span", checkable=False, tip="Show them")
             chip.clicked.connect(lambda _=False: self._flip(self.shown_rows, key))
             row.addWidget(chip)
         if t.get("lookup"):                          # a look-up run by hand: is the model given it?
@@ -1449,6 +1488,14 @@ class Chat(BlockView):
             if t.get("trace"):
                 menu.addAction("Hide how it answered" if key in self.shown_how else "How it answered",
                                lambda: self._flip(self.shown_how, key))
+            if t.get("status") == "done":
+                # kept with its question for the weekly review, so the next fix is aimed at real misses
+                on = not t.get("flagged")
+                a = menu.addAction("This answer is wrong" if on else "Not wrong after all",
+                                   lambda: (self.query({"do": "flag", "id": key, "on": on}),
+                                            self.note.setText("Marked wrong: it goes into the weekly review." if on
+                                                              else "No longer marked wrong.")))
+                a.setObjectName("pg_chat_flag")
         return menu
 
     def _ask_next(self, col) -> None:
@@ -1550,7 +1597,8 @@ class Chat(BlockView):
         form.setContentsMargins(18, 14, 18, 14)
         form.setVerticalSpacing(9)
         s, opts = self.data.get("settings") or {}, self.data.get("options") or {}
-        for key, label in (("length", "Answer length"), ("persona", "Tone"), ("tongue", "Answers in"), ("model", "Model")):
+        for key, label in (("length", "Answer length"), ("persona", "Tone"), ("tongue", "Answers in"), ("model", "Model"),
+                           ("keep", "Keep chats")):
             box = QComboBox()
             box.setObjectName(f"pg_chat_{key}")
             named = opts.get(key + "s") or []          # a list, or {value: words} (tongues)
@@ -1559,6 +1607,9 @@ class Chat(BlockView):
                             (opts.get("said") or {}).get(v) or (str(v) if key == "model" else str(v).capitalize()), v)
             box.setCurrentIndex(max(0, box.findData(s.get(key))))
             box.activated.connect(lambda i, k=key, b=box: self.query({"do": "settings", k: b.itemData(i)}))
+            if key == "keep":
+                box.setToolTip("A chat with nothing said in it for this long goes to Recently deleted, and is gone "
+                               "30 days later. Pinned chats and chats in a folder are always kept.")
             form.addRow(label, box)
         traits = QLineEdit(str(s.get("traits") or ""))
         traits.setObjectName("pg_chat_traits")
