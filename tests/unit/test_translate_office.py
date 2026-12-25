@@ -425,6 +425,29 @@ def test_a_longer_text_in_a_cell_is_not_cut_off():
     assert out["B1"].value == 5 and out.row_dimensions[5].height >= 30
 
 
+def test_a_cell_that_just_fitted_is_given_room_and_a_wrapped_one_its_lines():
+    """The original was measured in the translation's font, so a heading that filled its cell counted
+    as cut off already; and lines were counted by length, as if words could be broken."""
+    from openpyxl.styles import Alignment, Font
+    from assistant.features.translate.formats import xlsx
+    from assistant.features.translate.style import Style
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    said, font = "Illicit bill files", Font(name="Times New Roman", sz=11)
+    ws["A1"], ws["A1"].font, ws["B1"] = said, font, 5
+    ws["C5"], ws["C5"].font, ws["C5"].alignment = "Short", font, Alignment(wrap_text=True)
+    ws.row_dimensions[5].height = 15
+    ws.column_dimensions["A"].width = xlsx._long(said, "times", 11, False) - 1.2
+    ws.column_dimensions["C"].width = 19
+    buf = io.BytesIO()
+    wb.save(buf)
+    doc = xlsx.XlsxDoc(buf.getvalue())
+    new = {said: "תנאים והגבלות של השירות הזה", "Short": " ".join(["המקצועית"] * 4)}
+    out = openpyxl.load_workbook(io.BytesIO(doc.rebuild([new[t] for t in doc.segments], "he", Style.chosen(), "en"))).active
+    assert out.column_dimensions["A"].width > ws.column_dimensions["A"].width + 1
+    assert out.row_dimensions[5].height > 50                 # four words, none of which fits beside another
+
+
 def test_word_reads_a_contents_list_a_tab_and_a_link_field():
     """Each was passed over whole: a run with a tab in it, and a field's result."""
     from tests.unit.test_translate_core import make_docx, r
