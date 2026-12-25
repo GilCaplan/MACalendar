@@ -8,7 +8,9 @@ start a game, or when a game ends. So this one:
   WITHOUT the game stays, because loading it again is slow;
 - lets go what is on a card that was switched off;
 - loads the command model again when it is on no card and there is room for it
-  without pushing anything else out.
+  without pushing anything else out. Not on a device whose commands go to a hub:
+  a Mac held 5.6 GB of its 16 for a model the PC was running (2026-12-25). It
+  loads there when the hub cannot be reached and a command needs it.
 
 It never makes room for the command model: your next command does that.
 """
@@ -30,7 +32,7 @@ _tried = {"at": 0.0}
 _thread: threading.Thread | None = None
 
 
-def step(base_url: str, *, seen=None, now: float | None = None) -> list[str]:
+def step(base_url: str, *, seen=None, now: float | None = None, keep_ready: bool = True) -> list[str]:
     """One look. Returns what it did, in words (for the log and the tests)."""
     if placement.passthrough():
         return []
@@ -41,7 +43,7 @@ def step(base_url: str, *, seen=None, now: float | None = None) -> list[str]:
     for h, why in leaving:
         placement.let_go([h], base_url)
         did.append(f"let go of {h.model}: {why}")
-    if not leaving and w.command and not any(h.model == w.command for h in w.held) \
+    if keep_ready and not leaving and w.command and not any(h.model == w.command for h in w.held) \
             and now - _tried["at"] >= RETRY_S and w.need(w.command):
         r = placement.decide(w.command, base_url, seen=w)
         if r.plan and r.where != "none" and not r.plan.evict:
@@ -70,13 +72,14 @@ def start() -> None:
         return
 
     def loop():
+        from assistant.client_route import hub_for_commands
         from assistant.config import load_config
         while True:
             time.sleep(EVERY_S)
             try:
                 cfg = load_config()
                 if cfg.llm_engine == "ollama":
-                    step(cfg.ollama.base_url.rstrip("/"))
+                    step(cfg.ollama.base_url.rstrip("/"), keep_ready=hub_for_commands(cfg) is None)
             except Exception:  # noqa: BLE001 - it looks again in a few seconds
                 logger.debug("gpu keeper", exc_info=True)
     _thread = threading.Thread(target=loop, daemon=True, name="gpu-keeper")

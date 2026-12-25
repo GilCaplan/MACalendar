@@ -24,6 +24,24 @@ from assistant.hebrew_calendar import hebrew_day_label
 DAYS_AHEAD = 30  # the window of upcoming days the agenda lists
 
 
+def _row_css(fs: int) -> str:
+    """How every event row looks. On the list, once: 150 rows each reading a
+    sheet of their own was most of a 0.4 s freeze when Agenda opened."""
+    dark = _styles._dark
+    text_main = _styles.D_GRAY_DARK if dark else GRAY_DARK
+    text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT
+    hover = _styles.D_GRAY_LIGHT if dark else _styles.GRAY_LIGHT
+    return (
+        f"QFrame#agenda_row {{ background: transparent; border-radius: {_styles.RADIUS_SM}px; }}"
+        f"QFrame#agenda_row:hover {{ background-color: {hover}; }}"
+        f"QLabel#agenda_row_time {{ color: {text2}; font-size: {fs - 1}px;"
+        f" font-family: {MONO_FONT}; background: transparent; }}"
+        "QLabel#agenda_row_icon { background: transparent; }"
+        f"QLabel#agenda_row_title {{ color: {text_main}; font-size: {fs}px;"
+        f" font-weight: 600; background: transparent; }}"
+        f"QLabel#agenda_row_location {{ color: {text2}; font-size: {fs - 1}px; background: transparent; }}")
+
+
 class _EventRow(QFrame):
     """One compact clickable row: category color bar, times, title, location."""
 
@@ -88,29 +106,11 @@ class _EventRow(QFrame):
         self.apply_style()
 
     def apply_style(self) -> None:
-        dark = _styles._dark
-        text_main = _styles.D_GRAY_DARK if dark else GRAY_DARK
-        text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT
-        hover = _styles.D_GRAY_LIGHT if dark else _styles.GRAY_LIGHT
-        color = self.event.get("color") or _styles.BLUE
-        fs = self._font_size
         if self.event.get("series_id"):
             from assistant.calendar_ui import icons as _icons
-            self._repeat.setPixmap(_icons.pixmap("repeat", text2, fs))
-        self.setStyleSheet(
-            f"QFrame#agenda_row {{ background: transparent;"
-            f" border-radius: {_styles.RADIUS_SM}px; }}"
-            f"QFrame#agenda_row:hover {{ background-color: {hover}; }}"
-            f"QFrame#agenda_row_bar {{ background-color: {color};"
-            f" border-radius: 2px; }}"
-            f"QLabel#agenda_row_time {{ color: {text2}; font-size: {fs - 1}px;"
-            f" font-family: {MONO_FONT}; background: transparent; }}"
-            "QLabel#agenda_row_icon { background: transparent; }"
-            f"QLabel#agenda_row_title {{ color: {text_main}; font-size: {fs}px;"
-            f" font-weight: 600; background: transparent; }}"
-            f"QLabel#agenda_row_location {{ color: {text2};"
-            f" font-size: {fs - 1}px; background: transparent; }}"
-        )
+            self._repeat.setPixmap(_icons.pixmap("repeat", _styles.D_GRAY_TEXT if _styles._dark else GRAY_TEXT,
+                                                 self._font_size))
+        self._bar.setStyleSheet(f"background-color: {self.event.get('color') or _styles.BLUE}; border-radius: 2px;")
 
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton and \
@@ -275,10 +275,13 @@ class AgendaView(QWidget):
         self._notes: list[_NoteRow] = []
         things = DayThings(self._db, self._start_date,
                            self._start_date + datetime.timedelta(days=DAYS_AHEAD - 1), self._hebrew_config)
+        by_day: dict[str, list] = {}
+        for ev in self._db.get_events_between(self._start_date, self._start_date + datetime.timedelta(days=DAYS_AHEAD - 1)):
+            by_day.setdefault(ev["date"], []).append(ev)
         insert_at = 0
         for offset in range(DAYS_AHEAD):
             day = self._start_date + datetime.timedelta(days=offset)
-            events = self._db.get_events_for_day(day)
+            events = by_day.get(day.isoformat(), [])
             named, todos = things.named(day), things.todos(day)
             if not (events or named or todos):
                 continue
@@ -324,6 +327,7 @@ class AgendaView(QWidget):
 
     def apply_ui_config(self, ui_config) -> None:
         self._ui_config = ui_config
+        self._apply_theme_styles()
         self.refresh()
 
     def apply_hebrew_config(self, hebrew_config) -> None:
@@ -338,7 +342,8 @@ class AgendaView(QWidget):
         dark = _styles._dark
         bg = _styles.D_WHITE if dark else WHITE
         text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT
-        self._body.setStyleSheet(f"background-color: {bg};")
+        fs = 13 if not self._ui_config else self._ui_config.font_day
+        self._body.setStyleSheet(f"QWidget {{ background-color: {bg}; }}" + _row_css(fs))
         self._empty_label.setStyleSheet(
             f"QLabel#agenda_empty {{ color: {text2}; font-size: 14px;"
             f" background-color: {bg}; }}"
