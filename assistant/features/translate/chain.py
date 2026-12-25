@@ -8,8 +8,8 @@ nothing wrong goes back into the document silently.
 """
 from __future__ import annotations
 
-import logging
 import dataclasses
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
