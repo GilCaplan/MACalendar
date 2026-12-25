@@ -1,7 +1,7 @@
 <html data-theme="dark">
 <meta charset="utf-8">
 <title>The Engine — Explorer</title>
-<meta name="checked-at" content="f54e94da">
+<meta name="checked-at" content="a56e257f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
   :root {
@@ -1110,7 +1110,10 @@
   .sdemo .pgauge i { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink); }
   .sdemo .glabels { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
   .sdemo .outcome { margin-top: 10px; font-size: 12px; }
-  #views .readmode { margin-left: auto; display: inline-flex; gap: 0; }
+  #views .readmode { display: none; gap: 0; }
+  body.options #views .readmode { display: inline-flex; }
+  body:not(.options) #devctl { display: none; }
+  #views .more { margin-left: auto; border-color: transparent; background: none; color: var(--muted); }
   #views .readmode button { border-radius: 0; }
   #views .readmode button:first-child { border-radius: 999px 0 0 999px; }
   #views .readmode button:last-child { border-radius: 0 999px 999px 0; margin-left: -1px; }
@@ -1118,7 +1121,8 @@
 </style>
 
 <header>
-  <p class="lede" style="max-width:none"><a href="engine.html" style="color:var(--amber)">The engine in motion, with your devices</a> · <a href="mactranslate.html" style="color:var(--amber)">MACTranslate</a> · <a href="machat.html" style="color:var(--amber)">MAChat</a> · <a href="macphotos.html" style="color:var(--amber)">MACPhotos</a></p>
+  <nav aria-label="Systems" style="display:flex;flex-wrap:wrap;gap:2px;font-size:14px;margin:0 0 14px -10px"><a href="engine.html#simple-parts" aria-current="true" style="padding:9px 10px;text-decoration:none;white-space:nowrap;text-decoration:underline;text-decoration-color:var(--amber);text-decoration-thickness:2px;text-underline-offset:8px;color:var(--ink)">Calendar engine</a><a href="mactranslate.html" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">MACTranslate</a><a href="machat.html" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">MAChat</a><a href="macphotos.html" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">MACPhotos</a><a href="tabs.html" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">Other tabs</a></nav>
+  <p style="margin:0 0 12px;font-size:14px"><a href="engine.html#simple-parts" style="color:var(--amber)">← Back to the engine</a></p>
   <nav id="views" aria-label="Switch view"></nav>
   <h1>MACalendar Software System</h1>
   <p class="lede">Every command flows through <strong>six stages</strong>. Click any box to see what happens inside.
@@ -1748,7 +1752,7 @@
     brain: {
       view: "system", tag: "the thesis", name: "the brain", rl: "◆ one brain", title: "One brain",
       z: [352, 256, 1.9],
-      sum: `<p>One engine has the last word: the main computer's. <strong>Every device also carries an engine of its own</strong> &mdash; the phone answers first and the main computer re-checks it; a second Mac uses its own only when the main computer cannot be reached.</p>
+      sum: `<p>One engine has the last word: the main computer's. <strong>Every device also carries an engine of its own</strong> &mdash; the phone answers first and the main computer re-checks it; another computer uses its own only when the main computer cannot be reached.</p>
     <p class="figs">16 actions · 10 of them reachable by rule alone · twenty named rules · a test suite</p>`,
       more: `<h3>How one command becomes an answer</h3>
     <p>Read straight through for the story; the engine view has each component's own mechanics.</p>
@@ -2229,7 +2233,7 @@ series_id   NULL
     &ldquo;rewind&rdquo; rewrote &ldquo;rewind the video to the start&rdquo; for
     them, and helped nobody else.</p>
     <p class="figs">stop word → cleanup → command words → false start → vocabulary → the doubt gate</p>`,
-      more: `<svg viewBox="0 0 380 280" role="img" aria-label="Six steps in order, each narrowing the transcript: the stop keyword, spoken noise, the command frame and misspelled command words, the false-start filter, the personal vocabulary, and the doubt gate. The first four are generic; the vocabulary is personal. Two worked lines: the first loses its opener and trailing hedge; the second shows a personal term whose word boundaries the speech model moved, bar rista course, put back as barista course. A side note marks this as the only person-specific stage, and marks that an ignored false start is never remembered.">
+      more: `<svg viewBox="0 0 380 280" role="img" aria-label="Six steps in order, each narrowing the transcript: the stop keyword, spoken noise, the command frame and misspelled command words and days, the false-start filter, the personal vocabulary, and the doubt gate. The first four are generic; the vocabulary is personal. Two worked lines: the first loses its opener and trailing hedge; the second shows a personal term whose word boundaries the speech model moved, bar rista course, put back as barista course. A side note marks this as the only person-specific stage, and marks that an ignored false start is never remembered.">
   <text x="0" y="8" font-size="7" letter-spacing="1" fill="var(--muted)">SIX STEPS, IN ORDER &#183; GENERIC FIRST, PERSONAL LAST</text>
   <rect x="0" y="15" width="380" height="21" rx="4" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>
   <text x="9" y="29" font-size="7" font-weight="600" fill="var(--amber)">1</text>
@@ -2241,8 +2245,8 @@ series_id   NULL
   <text x="372" y="54" text-anchor="end" font-size="6.5" fill="var(--muted)">openers, fillers, stutters, hedges, interjections</text>
   <rect x="0" y="65" width="380" height="21" rx="4" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>
   <text x="9" y="79" font-size="7" font-weight="600" fill="var(--amber)">3</text>
-  <text x="20" y="79" font-size="7">command frame &#183; command words</text>
-  <text x="372" y="79" text-anchor="end" font-size="6.5" fill="var(--muted)">&#8220;rewind me to&#8221;, &#8220;note to self&#8221;, &#8220;shedule&#8221;</text>
+  <text x="20" y="79" font-size="7">command frame &#183; command words &#183; days</text>
+  <text x="372" y="79" text-anchor="end" font-size="6.5" fill="var(--muted)">&#8220;rewind me to&#8221;, &#8220;shedule&#8221;, &#8220;thrsday&#8221;</text>
   <rect x="0" y="90" width="380" height="21" rx="4" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>
   <text x="9" y="104" font-size="7" font-weight="600" fill="var(--amber)">4</text>
   <text x="20" y="104" font-size="7">false start</text>
@@ -2300,11 +2304,17 @@ series_id   NULL
       A leading &ldquo;note to self,&rdquo; becomes &ldquo;remind me to&rdquo;, and misspelled
       command words that are not English words at all (&ldquo;updat&rdquo;, &ldquo;shedule&rdquo;,
       &ldquo;cancle&rdquo;) are put back &mdash; so &ldquo;updat milk on my list&rdquo; changes an existing
-      task rather than creating one called &lsquo;updat milk&rsquo;.</li>
+      task rather than creating one called &lsquo;updat milk&rsquo;.
+      A <strong>day</strong> or month misspelled by one letter (&ldquo;thrsday&rdquo;) is put right too, never
+      a dictionary word, and a word that does not end in &ldquo;day&rdquo; only after &ldquo;on&rdquo;,
+      &ldquo;next&rdquo; and the like, so a name stays a name. &ldquo;The first of every month&rdquo;
+      becomes &ldquo;the 1st&rdquo;, which every date reader knows.</li>
       <li><strong>The false-start filter.</strong> An acknowledgement, a stop word said alone, a syllable
       abandoned: anything with fewer than two meaningful words is <em>ignored</em> — not parsed, not
       executed, and above all <strong>not remembered</strong>. That last one is the point: the memory feeds
-      examples of how you speak, and a run of false starts teaches it that false starts are normal.</li>
+      examples of how you speak, and a run of false starts teaches it that false starts are normal.
+      A command with no English in it stops here as well, with a plain answer: &ldquo;I only understand
+      commands in English for now.&rdquo;</li>
       <li><strong>The personal vocabulary.</strong> Confident fixes applied, with phonetic matching; a word
       can also expand shorthand or carry a label the rest of the system uses. Fuzzy matching never touches
       a list of protected everyday words, so a name can never swallow the word <em>data</em>.
@@ -2483,6 +2493,11 @@ series_id   NULL
     carved out first so a time is never mistaken for part of a title. Which slots count as required depends
     on the action: creating an event needs a title, a date and a start time, while deleting one is
     satisfied by naming the event <em>or</em> giving the time that pins it down.</p>
+    <p><strong>An amount of time is not a clock.</strong> &ldquo;In 20 minutes&rdquo; is counted from the
+    moment it was said, &ldquo;for half an hour&rdquo; is a length, and &ldquo;an hour later&rdquo; or
+    &ldquo;15 minutes shorter&rdquo; changes an event from its own times. One small reader knows all of
+    them, and segmentation, the date step and this one share it. A day with a part of it
+    (&ldquo;Tuesday afternoon&rdquo;) means those hours of that day.</p>
     <p><strong>Score.</strong> The score starts at the fraction of required slots filled, then pays for its
     doubts. Each is a named signal, and every one is a multiplier:</p>
     <div class="tblwrap"><table>
@@ -3023,7 +3038,9 @@ series_id   NULL
       <li>A <strong>target that cannot be found</strong> produces &ldquo;I couldn't find…&rdquo; &mdash; but
       first it looks on the other list: a change aimed at the calendar whose target is a to-do (or the other
       way round) runs there, when exactly one title matches. A title is matched whole first, and a tie
-      between two different titles matches nothing. Deleting is destructive: when the engine cannot
+      between two different titles matches nothing. Everyday words like &ldquo;evening&rdquo; or
+      &ldquo;meeting&rdquo; name an event only when its title holds every word said, and an hour never
+      stands in for a name. Deleting is destructive: when the engine cannot
       identify what to delete, empty hands are the right answer and guessing is not.</li>
     </ul>
     <p>It also records what actually ran, per item — which kind, which row, which action, in which position
@@ -3596,7 +3613,10 @@ series_id   NULL
       b.addEventListener("click", () => setReadMode(k));
       rm.appendChild(b);
     });
-    viewsEl.appendChild(rm);
+    const more = document.createElement("button");
+    more.type = "button"; more.className = "more"; more.textContent = "Options"; more.setAttribute("aria-expanded", "false");
+    more.addEventListener("click", () => more.setAttribute("aria-expanded", String(document.body.classList.toggle("options"))));
+    viewsEl.append(more, rm);
   }
   function markRail() {
     viewsEl.querySelectorAll("button[data-view]").forEach(b =>
