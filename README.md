@@ -90,6 +90,29 @@ and nothing leaves your computer. The engine map:
 improved against 3,000 real utterances:
 [DOCUMENTATION/SELF_IMPROVEMENT.md](DOCUMENTATION/SELF_IMPROVEMENT.md).
 
+### Where the language models are
+
+Four parts of MACalendar use a language model, all on your own computer. The
+purple steps are the model; every other step is ordinary code. The rule is the
+same in all four: **code gathers the facts, the model does the one thing code
+cannot, and code checks the result.**
+
+<table>
+<tr><td colspan="2"><img src="DOCUMENTATION/img/llm-engine.svg" alt="The engine's six steps, one of them a language model" width="100%"></td></tr>
+<tr><td width="50%" valign="top"><b>The model</b><br>Reads an ask only when the rules could not.</td><td width="50%" valign="top"><b>The code</b><br>Splits, dates, checks and saves. A clear command never waits for a model.<br><a href="assistant/engine/ARCHITECTURE.md">The engine's map</a></td></tr>
+<tr><td colspan="2"><img src="DOCUMENTATION/img/llm-translate.svg" alt="MACTranslate's six steps, one of them a language model" width="100%"></td></tr>
+<tr><td width="50%" valign="top"><b>The model</b><br>Translates one passage at a time. It also says whether a small drawing is a signature.</td><td width="50%" valign="top"><b>The code</b><br>Takes the text out, checks it, and puts it back where it was.<br><a href="assistant/features/translate/">The code</a></td></tr>
+<tr><td colspan="2"><img src="DOCUMENTATION/img/llm-chat.svg" alt="MAChat's six steps, two of them a language model" width="100%"></td></tr>
+<tr><td width="50%" valign="top"><b>The model</b><br>Chooses which look-ups to run, then writes the answer.</td><td width="50%" valign="top"><b>The code</b><br>Runs the look-ups, does the sums and checks the times. Hebrew questions and answers are translated separately.<br><a href="assistant/features/ask/">The code</a></td></tr>
+<tr><td colspan="2"><img src="DOCUMENTATION/img/llm-photos.svg" alt="Photo Finder's six steps, one of them a language model" width="100%"></td></tr>
+<tr><td width="50%" valign="top"><b>The model</b><br>Turns your request into a filter.</td><td width="50%" valign="top"><b>The code</b><br>Validates it, searches and ranks. Without the model, rules fill the filter.<br><a href="assistant/photos/DECISION.md">The design and its limits</a></td></tr>
+</table>
+
+Go deeper on the website:
+[gilcaplan.github.io/macalendar](https://gilcaplan.github.io/macalendar/).
+Which model runs where, and on which graphics card:
+[MODELS.md](DOCUMENTATION/MODELS.md), [GPU.md](DOCUMENTATION/GPU.md).
+
 ### Nothing leaves the machine
 
 Whisper runs from a cached model, the language and embedding models are Ollama
@@ -103,6 +126,8 @@ transcripts to that provider; off by default).
 
 ### Explainer pages
 
+The interactive explorer is live at
+**[gilcaplan.github.io/macalendar](https://gilcaplan.github.io/macalendar/)**.
 Four illustrated pages live in
 [DOCUMENTATION/artifacts/](DOCUMENTATION/artifacts/); open them in a browser:
 `architecture.html` (the big picture), `explorer.html` (click into each stage,
