@@ -250,7 +250,7 @@ enum LocalEngine {
         match(#"^(?:swap|switch)\s+\S.*\s(?:and|with)\s+\S|^(?:undo|revert)\s+(?:that|it|this|the last\b.*)$|^take\s+(?:that|it)\s+back$|^stop\s+repeating\s"#
               + #"|^(?:do not|don't)\s+(?:cancel|delete|remove|move|change|clear|reschedule)\b"#
               // a whole series: one of it is not what was asked
-              + #"|^(?:cancel|delete|remove|move|change|shift|push|rename)\s+(?:(?:all|every)\s+(?:(?:of|the|my)\s+)*(?!day\b|hands\b|(?:to-?dos?|tasks?|reminders?)\b)\S|(?:(?:the|my)\s+)?\S.*\sseries$)|\bfrom\s+now\s+on\b"#, text) != nil
+              + #"|^(?:cancel|delete|remove|move|change|shift|push|rename)\s+(?:(?:all|every)\s+(?:(?:of|the|my)\s+)*(?!day\b|hands\b|(?:to-?dos?|tasks?|reminders?)\b)\S|(?:(?:the|my)\s+)?\S.*\sseries$)|^from\s+now\s+on\b|\bfrom\s+now\s+on$"#, text) != nil
     }
 
     // MARK: - One ask

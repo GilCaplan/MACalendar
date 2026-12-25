@@ -89,6 +89,10 @@ def test_what_it_cannot_do_is_left_unread(engine, said):
     assert engine(said) == []                               # each was a to-do of those words, or one of the series
 
 
+def test_two_weeks_from_now_on_a_calendar_is_a_date(engine):
+    assert one(engine("mark two weeks from now on my calendar as my birthday"))["title"] == "my birthday"
+
+
 def test_to_be_finished_by_a_day_is_still_to_do(engine):
     assert one(engine("finish the report by friday"))["op"] == "create"
     assert one(engine("finish the laundry"))["op"] == "complete"
