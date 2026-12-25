@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from assistant.intent import amounts as _amounts
+from assistant.intent import day_range as _day_range
 from assistant.intent.list_split import lead_verb, split_items
 
 logger = logging.getLogger(__name__)
@@ -3052,6 +3053,9 @@ def _bare_noun_event(span, temporal: dict) -> bool:
     `analyze` routes to create_event when no verb mapped. A question, a
     pronoun or a leading verb never qualifies; the words left once the time is
     taken must name something (Q38's gate)."""
+    days = _day_range.ahead(span.text, _clock.today())
+    if days:
+        temporal = {"date": days.first.isoformat(), "spans": [(days.start, days.end)]}
     if not (temporal.get("date") or temporal.get("start_time")):
         return False
     text = span.text.strip()
@@ -3059,14 +3063,15 @@ def _bare_noun_event(span, temporal: dict) -> bool:
         return False
     toks = [t for t in span if not t.is_punct and t.lower_ not in
             ("um", "uh", "so", "ok", "okay", "hey", "please", "just", "the", "a", "an", "my", "our")]
-    if not toks or toks[0].pos_ not in ("NOUN", "PROPN", "ADJ"):
+    outing = bool(days and toks and toks[0].tag_ == "VBG")     # "camping from january 24 to january 28"
+    if not toks or not (toks[0].pos_ in ("NOUN", "PROPN", "ADJ") or outing):
         return False
     # NO VERB ANYWHERE. A verb the router could not map ("vet appointment
     # TAKES all day", "take the medicine at 9" when spaCy tags the imperative
     # as a noun) is a sentence this rule cannot title honestly — it kept
     # "takes" in the title — so the model keeps it.
     if any(t.pos_ in ("VERB", "AUX") or t.tag_ in ("VB", "VBP", "VBZ", "VBD")
-           for t in span if not t.is_punct):
+           for t in span if not t.is_punct and not (outing and t.i == toks[0].i)):
         return False
     if toks[0].lemma_.lower() in _BARE_LEAD_VERBS:
         return False
@@ -3093,8 +3098,8 @@ def _bare_noun_event(span, temporal: dict) -> bool:
     # "open house between 5 and 6:30 at the end of the month" left "open house
     # between 5" and a wrong clock. Then the reading is not trusted and the
     # model keeps the sentence.
-    if re.search(r"\d|\b(?:between|from|until|till|at|on|in|by|before|after|around|to)\b",
-                 title or "", re.I):
+    left = r"\d|\b(?:between|from|until|till|at|on|in|by|before|after|around|to)\b"
+    if re.search(left.replace("|to)", ")") if days else left, title or "", re.I):    # "trip TO EILAT from … to …"
         return False
     return bool(title) and names_something(title)
 
@@ -3374,6 +3379,11 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         _, a, b = named
         when = _extract_temporal(span.text[:a] + " " * (b - a) + span.text[b:], _clock.today())
         temporal = {**temporal, "_from_daypart": False, **when}
+    days = _day_range.ahead(span.text, _clock.today()) if action_name == "create_event" else None
+    if days:                                             # what is left once the days are out: a clock, a cadence
+        rest = span.text[:days.start] + " " * (days.end - days.start) + span.text[days.end:]
+        temporal = {**temporal, "_from_daypart": False, **_extract_temporal(rest, _clock.today())}
+        temporal["spans"] = [*temporal["spans"], (days.start, days.end)]
     temporal_spans = temporal.get("spans", [])
     slots: dict = {}
 
@@ -3429,6 +3439,14 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             slots["start_time"] = temporal["start_time"]
         # end_time defaults to "" so the CalendarIntent model_validator can auto-fill it
         slots["end_time"] = temporal.get("end_time") or ""
+        if days:
+            # "camping from january 24 to january 28" is every one of those days;
+            # it was one hour on the first (2026-12-25)
+            slots.update(date=days.first.isoformat(), recur_until=days.last.isoformat())
+            if not slots.get("recurrence"):
+                slots["recurrence"] = "daily"
+                if not slots.get("start_time"):
+                    slots.update(start_time="00:00", end_time="23:59", several_days=True)
         if temporal.get("length") and slots.get("start_time") and (
                 not slots["end_time"] or temporal.get("_from_daypart")):
             from assistant.common.timeutil import clamp_day, to_hhmm, to_minutes
@@ -3652,6 +3670,7 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # resolves it, so the two agree about what Friday means.
         if scope != "week" and temporal.get("date"):
             slots["date"] = temporal["date"]
+        slots.update(_day_range.asked(span_lower, _clock.today()))
         # "am I free tuesday AFTERNOON" asks about those hours, not the day
         part = re.findall(r"\b(?:morning|afternoon|evening|night)\b", span_lower.replace("tonight", "night"))
         if len(part) == 1 and scope != "week" and not re.search(r"\bat\s+\d|\d\s*(?::|[ap]\.?m\b)", span_lower):
@@ -3659,8 +3678,8 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # Query type
         if any(w in span_lower for w in ("first", "earliest")):
             slots["query_type"] = "first"
-        elif any(w in span_lower for w in ("next", "upcoming")):
-            slots["query_type"] = "next"
+        elif re.search(r"\bupcoming\b|\bnext\b(?!\s+(?:week|month|\w*day)\b)", span_lower):
+            slots["query_type"] = "next"        # "next tuesday" is a day, not what comes next
         elif any(w in span_lower for w in ("how many", "count", "number")):
             slots["query_type"] = "count"
         else:

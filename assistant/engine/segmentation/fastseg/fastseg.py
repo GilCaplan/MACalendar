@@ -332,6 +332,10 @@ def find_time_refs(text: str) -> list[TimeRef]:
     for n in _named_days.find_all(text):
         a, b = n.phrase_span
         candidates.append((a, b, "date"))
+    # DAYS JOINED ("from monday to wednesday") are one reference to all of them:
+    # as two, a question about three days became two questions of one day each.
+    from assistant.intent import day_range as _day_range
+    candidates += [(j.start, j.end, "date") for j in _day_range.pairs(text.lower(), asked=True)]
     # WORDS THAT NAME A TIME — "at sunset", "at candle lighting", the person's
     # own "at lunch break" (`intent.time_words`): a clock, like "at 7pm".
     from assistant.intent import time_words as _time_words

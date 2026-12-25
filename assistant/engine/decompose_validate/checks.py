@@ -60,6 +60,9 @@ _NO_RULING = re.compile(
     r"|every year|annually|yearly)\b")
 
 
+_QUESTION = re.compile(r"\s*(?:what|when|am i|are we|do i|do we|how many|show|list|read|check)\b", re.I)
+
+
 @dataclasses.dataclass
 class Fix:
     """A repair that was applied. Lands in the trace and in board G."""
@@ -253,7 +256,8 @@ def every_phrase_honoured(item, said, transcript, anchor, fixes, flags):
     surface — the speaker named something real and nothing carries it.
     """
     m = _NO_RULING.search(f"{item.get('time') or ''} {item.get('text') or ''}".lower())
-    if m:
+    # a question about next week or next month is answered for all of it
+    if m and not (m[0] in ("next week", "next month") and _QUESTION.match(item.get("text") or "")):
         flags.append(Flag("every_phrase_honoured",
                           f"{m.group(0)!r} has no agreed value, so nothing "
                           f"carries it"))
