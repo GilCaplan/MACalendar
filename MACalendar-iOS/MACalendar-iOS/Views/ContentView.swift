@@ -628,7 +628,7 @@ struct ContentView: View {
     private var tabContent: some View {
         ZStack {
             ForEach(contentTabs) { feature in
-                tabLayer(feature.name) { feature.make() }
+                tabLayer(feature.name) { TabScreen(name: feature.name, make: feature.make).equatable() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -719,6 +719,16 @@ struct ContentView: View {
         _ = try? await api.workoutTemplates(includeDrafts: false)
         _ = try? await api.workoutSessions(limit: 50)
     }
+}
+
+/// A tab's screen, the same one for as long as its name is: the shell redraws on every
+/// switch, and without this each redraw remade and compared all twelve hidden tabs too.
+/// What a tab watches still redraws it.
+private struct TabScreen: View, Equatable {
+    let name: String
+    let make: () -> AnyView
+    static func == (a: Self, b: Self) -> Bool { a.name == b.name }
+    var body: some View { make() }
 }
 
 /// Voice commands recorded while the Mac was unreachable, and what became of
