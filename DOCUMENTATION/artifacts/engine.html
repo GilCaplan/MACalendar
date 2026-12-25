@@ -507,6 +507,16 @@ window.SYSTEM = {
       ]
      }
     }
+   ],
+   "inside": [
+    {
+     "title": "Who does what, from top to bottom",
+     "html": "<svg viewBox=\"0 0 860 300\" role=\"img\" aria-label=\"The iPhone answers at once on its own copy and sends the words. The main computer reads them again and sends its result to every device.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><g data-on=\"speak first\"><rect class=\"b\" x=\"40\" y=\"5\" width=\"150\" height=\"44\" rx=\"10\"/><text x=\"115\" y=\"32\" text-anchor=\"middle\">iPhone<\/text><\/g><g data-on=\"recheck\"><rect class=\"b\" x=\"355\" y=\"5\" width=\"150\" height=\"44\" rx=\"10\"/><text x=\"430\" y=\"32\" text-anchor=\"middle\">Main computer<\/text><\/g><g data-on=\"same away\"><rect class=\"b\" x=\"670\" y=\"5\" width=\"150\" height=\"44\" rx=\"10\"/><text x=\"745\" y=\"32\" text-anchor=\"middle\">Mac<\/text><\/g><path class=\"l\" d=\"M115 50V290M430 50V290M745 50V290\" style=\"opacity:.5\"/><g data-on=\"first\"><rect class=\"b\" x=\"30\" y=\"70\" width=\"170\" height=\"38\" rx=\"10\"/><text x=\"115\" y=\"94\" text-anchor=\"middle\">answers you<\/text><\/g><path class=\"l \" d=\"M205 120H425\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"315\" y=\"112\" text-anchor=\"middle\">your words, and its own reading<\/text><g data-on=\"recheck\"><rect class=\"b m\" x=\"345\" y=\"130\" width=\"170\" height=\"38\" rx=\"10\"/><text x=\"430\" y=\"154\" text-anchor=\"middle\">reads them again<\/text><\/g><path class=\"l \" d=\"M425 200H120\" marker-end=\"url(#a)\"/><path class=\"l \" d=\"M435 200H740\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"272\" y=\"192\" text-anchor=\"middle\">the result that stays<\/text><text class=\"q\" x=\"590\" y=\"192\" text-anchor=\"middle\">the same result<\/text><g data-on=\"same\"><rect class=\"b\" x=\"30\" y=\"215\" width=\"170\" height=\"38\" rx=\"10\"/><text x=\"115\" y=\"239\" text-anchor=\"middle\">tells you if new<\/text><\/g><g data-on=\"same\"><rect class=\"b\" x=\"660\" y=\"215\" width=\"170\" height=\"38\" rx=\"10\"/><text x=\"745\" y=\"239\" text-anchor=\"middle\">shows it<\/text><\/g><\/svg>"
+    },
+    {
+     "title": "What the two readings can come to",
+     "html": "<table><tr data-on=\"\"><th>Verdict<\/th><th>It means<\/th><th>The iPhone then<\/th><\/tr><tr data-on=\"recheck same\"><td>same<\/td><td>Both read it alike<\/td><td>swaps its copy for the real one<\/td><\/tr><tr data-on=\"same\"><td>changed<\/td><td>The main computer read it differently<\/td><td>shows the new one and tells you<\/td><\/tr><tr data-on=\"recheck\"><td>pending<\/td><td>The main computer’s model was busy<\/td><td>keeps its own until it has run<\/td><\/tr><tr data-on=\"away\"><td>deferred<\/td><td>The iPhone could not read it<\/td><td>waits for the main computer<\/td><\/tr><\/table>"
+    }
    ]
   },
   {
@@ -743,6 +753,25 @@ window.SYSTEM = {
      },
      "say": "Your turn: fill the card"
     }
+   ],
+   "inside": [
+    {
+     "title": "Where a model goes: the first that works",
+     "html": "<svg viewBox=\"0 0 860 150\" role=\"img\" aria-label=\"Already loaded; else one card; else split over all cards; else after others leave; else it waits.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><g data-on=\"call\"><rect class=\"b\" x=\"5\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"80\" y=\"75\" text-anchor=\"middle\">Already there<\/text><text class=\"q\" x=\"80\" y=\"92\" text-anchor=\"middle\">nothing to load<\/text><\/g><path class=\"l \" d=\"M157 77h16\" marker-end=\"url(#a)\"/><g data-on=\"place\"><rect class=\"b\" x=\"177\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"252\" y=\"75\" text-anchor=\"middle\">One card<\/text><text class=\"q\" x=\"252\" y=\"92\" text-anchor=\"middle\">one with no game<\/text><\/g><path class=\"l \" d=\"M329 77h16\" marker-end=\"url(#a)\"/><g data-on=\"place\"><rect class=\"b\" x=\"349\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"424\" y=\"75\" text-anchor=\"middle\">Split<\/text><text class=\"q\" x=\"424\" y=\"92\" text-anchor=\"middle\">over all the cards<\/text><\/g><path class=\"l \" d=\"M501 77h16\" marker-end=\"url(#a)\"/><g data-on=\"make\"><rect class=\"b\" x=\"521\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"596\" y=\"75\" text-anchor=\"middle\">Make room<\/text><text class=\"q\" x=\"596\" y=\"92\" text-anchor=\"middle\">longest idle goes<\/text><\/g><path class=\"l \" d=\"M673 77h16\" marker-end=\"url(#a)\"/><g data-on=\"make\"><rect class=\"b\" x=\"693\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"768\" y=\"75\" text-anchor=\"middle\">Wait<\/text><text class=\"q\" x=\"768\" y=\"92\" text-anchor=\"middle\">and say why<\/text><\/g><text class=\"q\" x=\"430\" y=\"30\" text-anchor=\"middle\">never on the processor<\/text><text class=\"q\" x=\"430\" y=\"135\" text-anchor=\"middle\">another computer’s model is tried before anything waits<\/text><\/svg>"
+    },
+    {
+     "title": "What it counts",
+     "pick": [
+      [
+       "The sum",
+       "<pre><span data-on=\"count\"><u>needs<\/u>   = file × 1.1  +  memory for the text  +  0.5 GB to work in<\/span><span data-on=\"place\"><u>fits<\/u>    when  free − needs ≥ what the card keeps free<\/span><span data-on=\"place\"><u>keeps<\/u>   1 GB  +1.5 with the screen  +2 with a game<\/span><span data-on=\"tidy\"><u>leaves<\/u>  after 10 quiet minutes, or when a game needs the card<\/span><\/pre>"
+      ],
+      [
+       "The models",
+       "<table><tr data-on=\"\"><th>Model<\/th><th>Needs<\/th><th>For<\/th><\/tr><tr data-on=\"count\"><td>Llama 3.1 8B<\/td><td>5.7 GB<\/td><td>commands, photo searches, MACJude<\/td><\/tr><tr data-on=\"count\"><td>Gemma 4 12B<\/td><td>8.8 GB<\/td><td>MACTranslate, Hebrew answers<\/td><\/tr><tr data-on=\"count\"><td>Qwen 3 14B<\/td><td>11.1 GB<\/td><td>MAChat<\/td><\/tr><tr data-on=\"count\"><td>Qwen 3.6 27B<\/td><td>19.7 GB<\/td><td>MAChat, with more room<\/td><\/tr><\/table>"
+      ]
+     ]
+    }
    ]
   }
  ],
@@ -937,7 +966,17 @@ window.SYSTEM = {
    "planned": []
   }
  ],
- "commit": "f73b2510",
+ "inside": [
+  {
+   "title": "Two roads to your calendar",
+   "html": "<svg viewBox=\"0 0 860 242\" role=\"img\" aria-label=\"A clear command goes straight from the rules to your calendar. Anything else is split, read, checked, and sent back if a check fails.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><g data-on=\"repair\"><rect class=\"b\" x=\"5\" y=\"85\" width=\"100\" height=\"44\" rx=\"10\"/><text x=\"55\" y=\"112\" text-anchor=\"middle\">Repair<\/text><\/g><path class=\"l \" d=\"M107 107h26\" marker-end=\"url(#a)\"/><g data-on=\"clear\"><rect class=\"b\" x=\"137\" y=\"85\" width=\"130\" height=\"44\" rx=\"10\"/><text x=\"202\" y=\"112\" text-anchor=\"middle\">One clear ask?<\/text><\/g><path class=\"l t\" d=\"M202 83V40H752V81\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"480\" y=\"31\" text-anchor=\"middle\">yes: the fast road, no model<\/text><path class=\"l \" d=\"M202 131V167H233\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"196\" y=\"152\" text-anchor=\"end\">no<\/text><g data-on=\"split\"><rect class=\"b\" x=\"237\" y=\"145\" width=\"100\" height=\"44\" rx=\"10\"/><text x=\"287\" y=\"172\" text-anchor=\"middle\">Split<\/text><\/g><path class=\"l \" d=\"M339 167h30\" marker-end=\"url(#a)\"/><g data-on=\"read\"><rect class=\"b m\" x=\"373\" y=\"145\" width=\"170\" height=\"44\" rx=\"10\"/><text x=\"458\" y=\"172\" text-anchor=\"middle\">Read the hard ones<\/text><\/g><path class=\"l \" d=\"M545 167h30\" marker-end=\"url(#a)\"/><g data-on=\"check\"><rect class=\"b\" x=\"579\" y=\"145\" width=\"100\" height=\"44\" rx=\"10\"/><text x=\"629\" y=\"172\" text-anchor=\"middle\">Check<\/text><\/g><path class=\"l \" d=\"M681 167H752V133\" marker-end=\"url(#a)\"/><g data-on=\"save\"><rect class=\"b\" x=\"702\" y=\"85\" width=\"100\" height=\"44\" rx=\"10\"/><text x=\"752\" y=\"112\" text-anchor=\"middle\">Save<\/text><\/g><path class=\"l x\" d=\"M629 191V215H287V193\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"458\" y=\"232\" text-anchor=\"middle\">you never said that: reworded, 3 retries at most<\/text><\/svg>"
+  },
+  {
+   "title": "One real command, handed from step to step",
+   "html": "<pre><span data-on=\"repair\"><u>heard<\/u>    book the gym at 6 and remind me to buy milk<\/span><span data-on=\"clear\"><u>rules<\/u>    two asks joined by “and”: <b>not one clear ask<\/b><\/span><span data-on=\"split\"><u>split<\/u>    event  book the gym · <b>today at 6<\/b>\n         to-do  remind me to buy milk · <b>today<\/b><\/span><span data-on=\"split\"><u>dates<\/u>    <b>2026-09-09<\/b>  18:00\n         <b>2026-09-09<\/b><\/span><span data-on=\"read\"><u>built<\/u>    create event  title=gym  date=2026-09-09  start_time=18:00\n         create todo   title=buy milk  due_date=2026-09-09\n         <i>the rules built both: the model was not asked<\/i><\/span><span data-on=\"check\"><u>check<\/u>    every field traced back to the words<\/span><span data-on=\"save\"><u>saved<\/u>    gym, Wednesday 6 PM to 7 PM\n         buy milk, tagged Groceries<\/span><\/pre>"
+  }
+ ],
+ "commit": "f54e94da",
  "date": "25 December 2026"
 };
 </script>
