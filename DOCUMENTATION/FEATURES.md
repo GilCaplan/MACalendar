@@ -1098,7 +1098,7 @@ button discards a recording outright** — beside the mic while it is listening
 and in the review bar on both platforms. Replies
 optionally spoken (mute, voice picker, speaking rate, Test Audio preview).
 **Where:** STT `assistant/stt/` (engine-selectable: local Whisper CPU,
-Apple-GPU mlx-whisper, or opt-in Google cloud STT); Mac capture
+Apple-GPU mlx-whisper, which gives its 1.3 GB back after a minute's rest, or opt-in Google cloud STT); Mac capture
 `pipeline.py` (`cancel_recording()`) + toolbar/review-bar buttons in
 `calendar_ui/window.py`; iOS `Voice/VoiceRecorder.swift` (`cancel()`,
 on-device stop-word recognition), `Views/VoiceButton.swift` (`discard()`),
