@@ -333,6 +333,12 @@ class QueryScheduleAction(BaseAction):
         db = get_db()
 
         today = _clock.today()
+        if intent.title:
+            ev = _find_event(db, intent.title, intent.date)
+            if ev is None:
+                return f"I couldn't find an event called '{intent.title}'."
+            hours = "all day" if (ev["start_time"], ev["end_time"]) == ("00:00", "23:59") else f"at {_fmt_time(ev['start_time'])}"
+            return f"{ev['title']} {'was' if ev['date'] < today.isoformat() else 'is'} on {_fmt_date(ev['date'])}, {hours}."
         # A named day wins over scope: scope can only say today/tomorrow/week,
         # so "friday" used to arrive as the default and answer for today.
         named = None

@@ -1253,6 +1253,10 @@ def _create_spec(item) -> list:
             if body["start_time"] and body["end_time"]
             else (_fmt_time(body["start_time"]) if body["start_time"] else ""),
         ) if p)
+        if getattr(intent, "several_days", False):
+            # with no hour, as the phone files a trip: with one it would skip Shabbat
+            body.update(start_time="", end_time="")
+            when = f"{_fmt_date(body['date'])} to {_fmt_date(body['recurrence_end'])}"
         return [{"kind": "event", "body": body,
                  "summary": f"“{title}”" + (f" on {when}" if when else "")}]
     if item.action == "create_todo":
@@ -1471,6 +1475,7 @@ def _recheck_not_found(state: EngineState, cfg, item) -> tuple | None:
     """One LLM second opinion on a confident parse whose target is missing.
     Returns (action, intent) to run instead, or None to let the not-found
     stand — including when the LLM agrees the target really is absent."""
+    from assistant.engine.decompose_validate.object_rules import books_instead
     from assistant.trace import LLM, RULE
 
     if not _has_candidates(item):
@@ -1501,6 +1506,8 @@ def _recheck_not_found(state: EngineState, cfg, item) -> tuple | None:
     # against `total_ms: ~40,000` on every latency board (row 84, TASKS.md).
     state.llm_ms += parser.last_llm_ms
     candidates = [(n, i) for n, i in retried if n != "unknown"]
+    if candidates and books_instead(state.text, candidates[0][0]):
+        candidates = []
     if len(candidates) == 1 and candidates[0][0] != item.action:
         if state.trace:
             state.trace.step(LLM, "LLM",

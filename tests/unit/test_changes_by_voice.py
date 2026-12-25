@@ -1,0 +1,125 @@
+"""Moving, removing and asking about what is already booked, as people say it
+(the 2026-12-25 device test: each of these did something else)."""
+from __future__ import annotations
+
+import datetime as dt
+import types
+
+import pytest
+
+NOW = dt.datetime(2026, 12, 25, 19, 0)              # a friday evening
+
+
+@pytest.fixture
+def say(fresh_calendar, registry_with_real_actions, monkeypatch):
+    from assistant import clock
+    from assistant.api.server import create_app
+    from assistant.engine import llm
+    monkeypatch.setattr(clock, "now", lambda: NOW)
+    monkeypatch.setattr(clock, "today", lambda: NOW.date())
+    monkeypatch.setattr(llm, "is_reachable", lambda cfg: False)
+    client = create_app().test_client()
+
+    def one(text):
+        return client.post("/voice/text", json={"transcript": text, "source": "test"}).get_json()["message"]
+    one("add eye test on january 11 at 10am")
+    one("add piano on december 29 at 6pm")
+    return one
+
+
+def _at(db, title):
+    return [(e["date"], e["start_time"], e["end_time"]) for e in sorted(db.search_events(title), key=lambda e: e["date"])]
+
+
+@pytest.mark.parametrize("said, title, now", [
+    ("move the eye test to sunday", "eye test", ("2026-12-27", "10:00", "11:00")),          # looked for on the sunday
+    ("move the eye test to sunday at 2pm", "eye test", ("2026-12-27", "14:00", "15:00")),
+    ("move tuesday's piano to thursday", "piano", ("2026-12-31", "18:00", "19:00")),        # moved to the tuesday it is on
+    ("move piano on tuesday to 7pm", "piano", ("2026-12-29", "19:00", "20:00")),
+    ("postpone the eye test by a week", "eye test", ("2027-01-18", "10:00", "11:00")),
+    ("push piano back two days", "piano", ("2026-12-31", "18:00", "19:00")),
+    ("move the eye test a day earlier", "eye test", ("2027-01-10", "10:00", "11:00")),
+    ("change the eye test to 90 minutes", "eye test", ("2027-01-11", "10:00", "11:30")),
+    ("change the eye test to 9", "eye test", ("2027-01-11", "09:00", "10:00")),
+    ("make the eye test end at 1pm", "eye test", ("2027-01-11", "10:00", "13:00"))])
+def test_a_change_lands_where_it_was_said(say, fresh_calendar, said, title, now):
+    say(said)
+    assert _at(fresh_calendar, title) == [now]
+
+
+def test_the_place_of_an_event_is_set(say, fresh_calendar):
+    say("set the location of the eye test to the clinic on main street")
+    assert fresh_calendar.search_events("eye test")[0]["location"].lower() == "the clinic on main street"
+
+
+def test_two_things_named_in_one_delete_both_go(say, fresh_calendar):
+    say("delete the eye test and the piano")
+    assert not fresh_calendar.search_events("eye test") and not fresh_calendar.search_events("piano")
+
+
+def test_one_thing_with_an_and_in_it_is_one_delete(say, fresh_calendar):
+    say("add dinner with sam on december 28 at 7pm")
+    say("cancel the dinner with sam and the piano")
+    assert fresh_calendar.search_events("piano")
+
+
+def test_skipping_one_of_them_takes_it_out(say, fresh_calendar):
+    say("skip piano on tuesday")
+    assert not fresh_calendar.search_events("piano")
+
+
+@pytest.mark.parametrize("said", ["delete the parnt evening on sunday at 5pm", "move the parnt evening to sunday at 5pm"])
+def test_a_missing_one_is_said_to_be_missing_never_booked(say, fresh_calendar, monkeypatch, said):
+    """The model's second opinion read "delete the parnt evening" as a new event."""
+    from assistant.actions.calendar.intent import CalendarIntent
+    from assistant.actions.todo.intent import CreateTodoIntent
+    from assistant.engine import llm
+    event = ("create_event", CalendarIntent(title="Parnt evening", date="2026-12-27", start_time="17:00", end_time="18:00"))
+    for new in (event, ("create_todo", CreateTodoIntent(titles=["delete parent evening"])))[:2 if said[0] == "d" else 1]:
+        monkeypatch.setattr(llm, "get_parser", lambda cfg, new=new: types.SimpleNamespace(parse=lambda *_a, **_k: [new], last_llm_ms=1))
+        assert "couldn't find" in say(said)
+    assert not fresh_calendar.search_events("evening") and not fresh_calendar.search_todos("evening")
+
+
+def test_an_end_the_model_made_up_is_not_the_end_of_a_series():
+    from assistant.actions.calendar.intent import CalendarIntent
+    from assistant.engine.decompose_validate.object_rules import _rule_series_default_end
+    state = types.SimpleNamespace(add_fix=lambda *a, **k: None)
+    for said, kept in (("gym every other tuesday at 6pm", False), ("gym every tuesday until my trip", True)):
+        intent = CalendarIntent(title="gym", date="2026-12-29", start_time="18:00", recurrence="weekly", recur_until="2027-01-03")
+        _rule_series_default_end(state, intent, types.SimpleNamespace(slots={"built_by": "model"}, spoken=lambda s=said: s))
+        assert (intent.recur_until == "2027-01-03") is kept
+
+
+@pytest.mark.parametrize("said, reply", [
+    ("when is my eye test", "eye test is on Monday, Jan 11, 2027, at 10 AM."),               # it read out today
+    ("what time is piano", "piano is on Tuesday, Dec 29, 2026, at 6 PM."),
+    ("when is the wombat party", "I couldn't find an event called 'wombat party'."),
+    ("when is my next meeting", "Your next event is piano on Tuesday, 29 December at 6 PM."),
+    ("do I have anything next weekend", "Your schedule is clear from Friday, 1 January to Saturday, 2 January. Nothing planned.")])
+def test_asking_when_something_is(say, said, reply):
+    assert say(said) == reply
+
+
+@pytest.mark.parametrize("said, title, start, end", [
+    ("block two hours for writing on sunday morning", "writing", "09:00", "11:00"),
+    ("deep work on monday from 9 for three hours", "deep work", "09:00", "12:00"),
+    ("book fair on sunday at 11am", "book fair", "11:00", "12:00"),
+    ("can you schedule a trip to eilat on sunday at 11am", "trip to eilat", "11:00", "12:00")])
+def test_how_long_and_what_it_is_called(say, fresh_calendar, said, title, start, end):
+    say(said)
+    (e,) = fresh_calendar.search_events(title)
+    assert (e["title"].lower(), e["start_time"], e["end_time"]) == (title, start, end)
+
+
+@pytest.mark.parametrize("said, cadence", [("therapy every second tuesday at 5pm", "weekly"), ("water the plants every three days", "daily"),
+                                           ("swim every two weeks on monday at 5pm", "weekly")])
+def test_a_repeat_it_cannot_keep_is_rounded_and_said(say, fresh_calendar, said, cadence):
+    reply = say(said)
+    assert "I can only repeat" in reply and f"became {cadence}" in reply
+    assert fresh_calendar.search_events(said.split(" every")[0])[0]["recurrence"] == cadence
+
+
+def test_the_second_tuesday_of_a_month_is_one_day(say, fresh_calendar):
+    say("gym on the second tuesday of january at 5pm")
+    assert _at(fresh_calendar, "gym") == [("2027-01-12", "17:00", "18:00")]

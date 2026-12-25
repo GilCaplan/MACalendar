@@ -1753,7 +1753,7 @@
       view: "system", tag: "the thesis", name: "the brain", rl: "◆ one brain", title: "One brain",
       z: [352, 256, 1.9],
       sum: `<p>One engine has the last word: the main computer's. <strong>Every device also carries an engine of its own</strong> &mdash; the phone answers first and the main computer re-checks it; another computer uses its own only when the main computer cannot be reached.</p>
-    <p class="figs">16 actions · 10 of them reachable by rule alone · twenty named rules · a test suite</p>`,
+    <p class="figs">16 actions · 10 of them reachable by rule alone · 21 named rules · a test suite</p>`,
       more: `<h3>How one command becomes an answer</h3>
     <p>Read straight through for the story; the engine view has each component's own mechanics.</p>
     <ol>
@@ -1772,7 +1772,7 @@
       each of those into atomic pieces.</li>
       <li><strong>Read each piece.</strong> Every atomic piece goes back to FastRule first; the model is
       asked only about the pieces the rules could not read, grounded on that piece's own words.</li>
-      <li><strong>Check the fields.</strong> Twenty named rules run on the finished objects &mdash; and
+      <li><strong>Check the fields.</strong> 21 named rules run on the finished objects &mdash; and
       the observance gate, on what the assistant itself books.</li>
       <li><strong>Save what is ready.</strong> On a live command, whatever the rules built and the judge
       has no complaint about is saved before the model reads the rest, so the first events appear in
@@ -2415,7 +2415,7 @@ series_id   NULL
       view: "engine", tag: "fastrule · step 1", name: "the parse", rl: "1 parse", title: "parse — normalize, route, fill",
       z: [820, 200, 2.2],
       sum: `<p>Seven phases, every one of them arithmetic on the words themselves. Nothing here calls the language model. Before them, one narrow reader files a birthday, anniversary, yahrzeit or countdown stated with a calendar date as an occasion &mdash; and leaves anything with a time, a relative day or a plan (&ldquo;birthday dinner Tuesday at 8&rdquo;) to the phases.</p>
-    <p class="figs">occasion reader · preprocess · split · times · route · slots · anaphora · confidence<br>123 verb mappings · 10 of the 16 actions reachable this way</p>`,
+    <p class="figs">occasion reader · preprocess · split · times · route · slots · anaphora · confidence<br>124 verb mappings · 10 of the 16 actions reachable this way</p>`,
       more: `<svg viewBox="0 0 380 226" role="img" aria-label="The parse in three bands. Seven numbered phases run left to right, all of them arithmetic on the words. Below, one command is followed through: the dictation is normalized, the verb and domain route to an action, four slots fill, and a confidence bar reaches 1.00 against a bar set at 0.80. At the foot: before the seven phases, a narrow occasion reader files a stated birthday, anniversary, yahrzeit or countdown as an occasion.">
   <text x="0" y="8" font-size="7" letter-spacing="1" fill="var(--muted)">SEVEN PHASES &#183; NO MODEL, NO DATABASE, NO CLOCK</text>
   <rect x="2" y="15" width="50" height="30" rx="4" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>
@@ -2861,9 +2861,9 @@ series_id   NULL
     the rest of the command still runs.</p>`
     },
     validateobj: {
-      view: "engine", tag: "stage 3 · the object pass", name: "the field rules", rl: "3″ field rules", title: "The twenty named rules",
+      view: "engine", tag: "stage 3 · the object pass", name: "the field rules", rl: "3″ field rules", title: "The 21 named rules",
       z: [820, 82, 2.0],
-      sum: `<p>Twenty named rules run in a fixed order on the finished objects — each with a name, its own test, and its own line in the trace when it fires.</p>
+      sum: `<p>21 named rules run in a fixed order on the finished objects — each with a name, its own test, and its own line in the trace when it fires.</p>
     <p class="figs">no model involved · every applied fix is shown under its name</p>`,
       more: `<div class="tblwrap"><table>
       <tr><th>what it catches</th><th>the ruling</th></tr>
@@ -2879,6 +2879,7 @@ series_id   NULL
       <tr><td>a to-do with no day, like &ldquo;renew the passport&rdquo;</td><td>it goes on General; Today only when you say today (or tonight, this evening) or it is due today</td></tr>
       <tr><td>&ldquo;what&rsquo;s on my ideas list?&rdquo; read as every to-do</td><td>a question about a named list reads that list, not all of them</td></tr>
       <tr><td>&ldquo;the one you just made&rdquo;</td><td>resolved as a reference, never guessed as a title</td></tr>
+      <tr><td>&ldquo;Lena is visiting from January 18 to 21&rdquo;, booked on the 18th alone</td><td>one event over all of those days, all day unless an hour is said</td></tr>
       <tr><td>a repeating event with no end said</td><td>it stops after a default for its cadence &mdash; daily 2 weeks, weekly 8, monthly 12 months, yearly 10 years, each a setting &mdash; and the reply says it is the default</td></tr>
       <tr><td>a booked event longer than the configured cap (4 hours, default)</td><td>clipped from the end &mdash; only an end the assistant itself supplied; an end you said, and a whole-day block, are kept</td></tr>
       <tr><td>a start or end time inside quiet hours (23:00&ndash;06:00, default)</td><td>flagged in the reply, never changed &mdash; spoken or defaulted, either way</td></tr>

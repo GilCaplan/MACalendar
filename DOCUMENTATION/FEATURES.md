@@ -104,11 +104,26 @@ too; "until" leaves its day out. With an hour said, it is that hour each day. "b
 wednesday" is a choice of one day when booking, and all of them in a question. "What do I have from
 monday to wednesday", "next week" and "next month" are answered for all those days, each event with
 its day; "next tuesday" is that Tuesday; "what's next" looks two months ahead, not only at today.
-A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
+"Sunday to Tuesday" said bare, "for 5 days starting January 11" and "Lena is visiting from January 18 to
+21" are read too, whoever built the event (`_rule_days_joined`). "Next weekend" is the one of the next
+calendar week. A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
 **Where:** `assistant/intent/day_range.py` (the one reader, used by the rule parser, FastRule's build,
 segmentation's time finder and the chat's `question.py`); `CalendarIntent.several_days`,
 `QueryScheduleIntent.last`; `QueryScheduleAction`. The phone with no computer reads the same shapes itself
 (`DateParse.several` and `asked` in `LocalEngine.swift`). Tests: `tests/unit/test_day_range.py`, `test_phone_engine.py`.
+
+## Changing and asking about what is booked, as people say it
+
+**What:** "move the car service to sunday" puts it there, and "move tuesday's yoga to thursday" takes
+that one; "postpone the eye test by a week", "a day earlier", "change it to 90 minutes", "make it end
+at 1pm" and "set the location of the eye test to …" change that and keep the rest. "Skip yoga on
+tuesday" removes that one; "delete the haircut and the eye test" removes both. A delete or a change
+that finds nothing says so and never books an event of that name. "When is my eye test" and "what time
+is choir" answer with its day and hour. "Every second tuesday" and "every three days" are kept as the
+nearest repeat there is, and the reply says so.
+**Where:** `intent/amounts.py`, `targeting._rule_anaphor_guard`, `object_rules.books_instead` (used by
+`_recheck_not_found` and `llmjudge/rescue.py`), the rule parser's `_SETS_AN_EDGE`, `_SETS_THE_PLACE`
+and `_WHEN_IS`, `QueryScheduleIntent.title`, `intent/recurrence.py`. Tests: `tests/unit/test_changes_by_voice.py`.
 
 ## The installer: one file per OS
 

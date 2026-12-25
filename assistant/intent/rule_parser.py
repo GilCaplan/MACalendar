@@ -205,6 +205,11 @@ _STT_EXPANSIONS: list[tuple[str, str]] = [
     # reads the RAW text, so stripping here cannot smuggle a question past it.
     (r"^(?:can|could|would|will)\s+you\s+(?:please\s+)?", ""),          # "…what's on my calendar" = query
     (r"^(?:could|can|would)\s+you\s+(?=remind\b)", ""),     # "could you remind me to X"
+    # "delete the haircut and the eye test" deleted the first and said nothing
+    # of the second (2026-12-25). Not past a preposition: "cancel the dinner
+    # with my boss and the team" is one thing.
+    (r"^((?:please\s+)?(delete|cancel|remove|erase|skip)\s+(?:the|my)\s+(?:(?!(?:with|for|to|about|of|from|and)\b)\S+\s+)+?)and\s+((?:the|my)\s+(?!.*\band\b))",
+     r"\1and \2 \3"),
     # "let's do/have/get X" is create-speak the verb map can't key on
     (r"^let'?s\s+(?:do|have|get)\s+", "book "),
     # STT misspellings the expansion table lacked (measured, not guessed)
@@ -330,6 +335,7 @@ INTENT_MAP: dict[tuple[str, str | None], str] = {
     ("edit", "calendar"): "update_event",
     # --- Calendar delete ---
     ("cancel", None): "delete_event",
+    ("skip", None): "delete_event",        # "skip yoga next tuesday": that one, not a new event called so
     ("delete", "calendar"): "delete_event",
     ("remove", "calendar"): "delete_event",
     ("clear", "calendar"): "delete_event",
@@ -2330,6 +2336,14 @@ def _delete_target_kind(span) -> tuple[str, bool] | None:
     return None
 
 
+#: "when is my eye test", "what time is choir rehearsal": the event of that name, not a day's list
+_WHEN_IS = re.compile(r"^(?:and\s+)?(?:when|what\s+(?:time|day|date))(?:\s+is|\s*['\u2019]s|\s+are)\s+"
+                      r"(?!(?:(?:the|my|our)\s+)?(?:next|first|last|earliest|it|that|this)\b)(?:the\s+|my\s+|our\s+)?(?P<name>[^?]+?)\s*(?:again|happening|scheduled)?\s*[.?!]*$", re.I)
+#: "make the budget review end at 1pm": the, my or a name's own words, never "make a meeting end at 1"
+_SETS_AN_EDGE = re.compile(r"\b(?:make|have|let)\s+(?:the|my|our)\s+(?P<target>\S.*?)\s+(?P<edge>end|finish|start|begin)\s+(?:at|by)\s+(?=\d|noon|midnight)", re.I)
+_SETS_THE_PLACE = re.compile(r"\b(?:set|change|update)\s+the\s+(?:location|place|address)\s+(?:of|for)\s+(?:the\s+|my\s+|our\s+)?(?P<target>\S.*?)\s+to\s+(?P<place>\S.*?)\s*[.!?]?$", re.I)
+
+
 def _route_intent(span, current_view: str) -> tuple[str | None, str, bool, bool]:
     """Route a span to an (action_name, domain, domain_inferred, domain_material) tuple.
 
@@ -2347,7 +2361,7 @@ def _route_intent(span, current_view: str) -> tuple[str | None, str, bool, bool]
     # --- Phrase-level overrides (checked before verb heuristics) ---
     if _marks_a_day(span_text):
         return "create_event", "calendar", False, False
-    if _amounts.change(span_text, _extend_verbs()):
+    if _amounts.change(span_text, _extend_verbs()) or _SETS_AN_EDGE.search(span_text) or _SETS_THE_PLACE.search(span_text):
         return "update_event", "calendar", False, False
     for pat, action in _ROUTE_OVERRIDES:
         if pat.search(span_text):
@@ -2718,7 +2732,7 @@ def _todo_tags_from_text(text: str) -> list[str]:
 #: the dentist" and is the object in "return the book", and position is the only
 #: thing that tells them apart.
 _FRAME_LEAD = re.compile(
-    r"^(?:\s*(?:please|kindly|can you|could you|would you|i want to|"
+    r"^(?:\s*(?:please|kindly|(?:should|shall|can|could) (?:i|we)|can you|could you|would you|i want to|"
     r"i'd like to|let's|lets|go ahead and|um|uh|ok|okay|alright|right)\b[,\s]*)*"
     rf"(?:\s*(?:{_SPEAKER_FRAME}))?"
     # THE REMINDER FRAMES, widened 2026-09-20. "remind me to" and "remind me"
@@ -2757,7 +2771,7 @@ _FRAME_LEAD = re.compile(
     r"(?:to|about|of|for|that)|"
     r"set\s+(?:an?\s+)?(?:reminder|alert)\s+(?:to|about|of|for|that)|"
     r"remind\s+me\s+(?:to|about|of|when|that)|remember\s+me\s+to|remind\s+me|remind|"
-    r"set|create|make|add|book|schedule|put|arrange|organise|organize|"
+    r"set|create|make|add|book(?!\s+(?:fair|club|group|launch|signing|swap)\b)|schedule|put|arrange|organise|organize|"
     r"start|get|have)\b\s*)?"
     r"(?:\s*(?:up|an|a|the|my|me|for me|for us)\b\s*)*"
     # "create an EVENT FOR staff meeting", "book an APPOINTMENT FOR flu shot":
@@ -3119,6 +3133,7 @@ def _subtractive_title(span_text: str, temporal_spans) -> str:
     # depend on. Local growth is an implementation fix; a wider span in the
     # shared dict would be a contract change.
     text = _blank_spans(span_text, _grow_stranded(span_text, spans))
+    text = re.sub(r"[?!.\s]+$", "", text)      # left alone, the "?" of "can you add a trip to eilat on friday?" was no title at all
     # A POSSESSIVE BELONGS TO ITS TIME WORD. Blanking "today" out of "add
     # grocery shopping to TODAY'S to-do list" leaves the "'s" behind, and the
     # title came out "grocery shopping 's to-do list" — two of the eight junk
@@ -3158,6 +3173,7 @@ def _subtractive_title(span_text: str, temporal_spans) -> str:
     else:
         out = " ".join([head] + things + quals)  # "meeting" keeps "with etai"
     out = _SOURCE_TAIL.sub("", _tidy_part(out))
+    out = re.sub(r"^block\s+(?:off\s+|out\s+)?for\s+(?=\w)", "", out, flags=re.I)      # "block two hours for writing"
     if not names_something(out):
         # Only scaffolding survived, so there is no name here. Empty sends the
         # caller to its missing-slots / generic-title refusal, which is the
@@ -3464,6 +3480,11 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             if slots.get("title", "").lower() in {"meeting", "set meeting", "event", "appointment", "call", "lunch", "dinner", "coffee", "zoom"}:
                 slots["title"] = f"{slots['title'].replace('set ', '')} with {' and '.join(attendees)}"
 
+    elif action_name == "update_event" and (m := _SETS_AN_EDGE.search(span.text)) and temporal.get("start_time"):
+        slots["match_title"] = _clean_title(m["target"])
+        slots["new_end_time" if m["edge"] in ("end", "finish") else "new_start_time"] = temporal["start_time"]
+    elif action_name == "update_event" and (m := _SETS_THE_PLACE.search(span.text)):
+        slots["match_title"], slots["new_location"] = _clean_title(m["target"]), m["place"].strip()
     elif action_name == "update_event" and (by := _amounts.change(span.text, _extend_verbs())):
         # "push the dentist back an hour": what is named, and by how much. The
         # event's own times are needed to say to when, so the action works it out.
@@ -3673,6 +3694,8 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         if scope != "week" and temporal.get("date"):
             slots["date"] = temporal["date"]
         slots.update(_day_range.asked(span_lower, _clock.today()))
+        if (m := _WHEN_IS.search(span_lower)) and not set(re.findall(r"[a-z]+", m["name"])) <= _CALENDAR_SIGNALS | {"and", "or", "on", "at", "in", "today", "tomorrow", "tonight"}:
+            slots["title"] = m["name"]
         # "am I free tuesday AFTERNOON" asks about those hours, not the day
         part = re.findall(r"\b(?:morning|afternoon|evening|night)\b", span_lower.replace("tonight", "night"))
         if len(part) == 1 and scope != "week" and not re.search(r"\bat\s+\d|\d\s*(?::|[ap]\.?m\b)", span_lower):
@@ -3680,7 +3703,7 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # Query type
         if any(w in span_lower for w in ("first", "earliest")):
             slots["query_type"] = "first"
-        elif re.search(r"\bupcoming\b|\bnext\b(?!\s+(?:week|month|\w*day)\b)", span_lower):
+        elif re.search(r"\bupcoming\b|\bnext\b(?!\s+(?:week|weekend|month|\w*day)\b)", span_lower):
             slots["query_type"] = "next"        # "next tuesday" is a day, not what comes next
         elif any(w in span_lower for w in ("how many", "count", "number")):
             slots["query_type"] = "count"
@@ -4075,6 +4098,9 @@ def _compute_missing_slots(action_name: str, slots: dict) -> list[str]:
             # SPEAKER asks for (the branch above), not what we fall back to.
             slots["start_time"] = "09:00"
             slots["end_time"] = slots.get("end_time") or ""
+        if not slots["end_time"] and (long := _amounts.length(slots.get("_raw_text", ""))):
+            from assistant.common.timeutil import clamp_day, to_hhmm, to_minutes
+            slots["end_time"] = to_hhmm(clamp_day(to_minutes(slots["start_time"]) + long[0]))
         return []
     # THE MIRROR CASE (Q26, Gil, 2026-09-18): a stated CLOCK and no day.
     # "remind me to feed the cat at 14:00" and "I need to walk Val at 3pm" —

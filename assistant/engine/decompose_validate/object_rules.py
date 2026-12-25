@@ -201,13 +201,47 @@ def _states_its_end(spoken: str) -> bool:
             or bool(_STATED_END.search(spoken)) or bool(resolve_duration(spoken)))
 
 
-def _rule_series_default_end(state, intent) -> None:
+def _rule_days_joined(state, item, intent, today) -> None:
+    """One thing over several days, whoever built it: "Lena is visiting from
+    January 18 to 21" went to the model, which has no field for a last day, and
+    was booked on the 18th alone (2026-12-25). The rules' own reading fills the
+    same fields (`rule_parser._fill_slots`)."""
+    if getattr(intent, "several_days", False) or getattr(intent, "recurrence", None):
+        return
+    from assistant.engine.decompose_validate import resolve as _resolve
+    from assistant.intent import day_range as _day_range
+    words = item.spoken() or state.text or ""
+    days = _day_range.ahead(words, today)
+    if not days:
+        return
+    rest = f"{words[:days.start]} {words[days.end:]}"
+    clock = _resolve.resolve(rest, today, rest).get("start_time")
+    was = str(intent.date)
+    intent.date, intent.recur_until, intent.recurrence = days.first.isoformat(), days.last.isoformat(), "daily"
+    if not clock:
+        intent.start_time, intent.end_time, intent.several_days = "00:00", "23:59", True
+    if item.slots is not None:       # the words' own values, which the judge compares with
+        item.slots.update({f: getattr(intent, f) for f in ("date", "start_time", "end_time", "recurrence", "recur_until")})
+    state.add_fix("validate", "days_joined", was, f"{intent.date} to {intent.recur_until}",
+                  note="every day the words name")
+
+
+_SAYS_AN_END = re.compile(r"\b(?:until|till|til|through|thru|to|for|end(?:s|ing)?|by|next|up)\b|\d\s*(?:times|weeks|days|months)", re.I)
+
+
+def _rule_series_default_end(state, intent, item=None) -> None:
     """A SERIES WITH NO END GETS A DEFAULT ONE (DEVQA Q57, Gil 2026-09-26:
     *"there should be an end limit, a default"* — daily 2 weeks, weekly 8
     weeks, monthly 12 months, yearly 10 years, each a setting). A stated end
     ("until …", "through …") always wins; this fills only an empty one, on
     what the ENGINE builds — a series made by hand in the app is untouched."""
     cadence = getattr(intent, "recurrence", None)
+    slots = getattr(item, "slots", None) or {}
+    if (cadence and getattr(intent, "recur_until", None) and slots.get("built_by") == "model"
+            and not slots.get("recur_until") and not _SAYS_AN_END.search(item.spoken())):
+        # "gym every other tuesday at 6pm": the model put its end five days on (2026-12-25)
+        state.add_fix("validate", "invented_end", intent.recur_until, "", note="no end was said")
+        intent.recur_until = None
     if not cadence or getattr(intent, "recur_until", None) or not getattr(intent, "date", None):
         return
     from assistant.event_defaults import series_count, series_default_until
@@ -422,6 +456,28 @@ _MUTATE_VERBS = frozenset({
     # the duration family — `rule_parser._EXTEND_VERBS`
     "extend", "lengthen", "shorten", "stretch", "prolong", "trim",
 })
+
+
+#: a command that OPENS by taking away or moving something already booked. "Move",
+#: "change" and the like only with where to: "move furniture at 5pm" is an event.
+_ABOUT_A_BOOKED_ONE = re.compile(
+    r"^\s*(?:(?:please|ok(?:ay)?|hey|(?:can|could|would|will)\s+you|i\s+(?:want|need)\s+to)[,\s]+)*"
+    r"(?:(?:delete|cancel|remove|erase|skip|reschedule|postpone|rename|retitle|shorten|extend|lengthen)\b"
+    r"|(?:move|change|push|shift|delay|bring)\s+\S.*\s(?:to|by|back|earlier|later|forward)\b)", re.I)
+
+
+#: those of them that are no errand: "cancel the gym membership" is, "delete the parent evening" is not
+_NO_ERRAND = re.compile(r"\W*(?:\w+\W+){0,3}?(?:delete|erase|skip|reschedule|postpone|rename|retitle)\b", re.I)
+
+
+def books_instead(text: str, action: str) -> bool:
+    """Would this reading MAKE something for words that change or remove it?
+    "Delete the parnt evening" matched nothing, and the model's second reading
+    put an event, or a to-do, of that name in (2026-12-25). "I couldn't find
+    it" is the answer then."""
+    if not _ABOUT_A_BOOKED_ONE.match(text or ""):
+        return False
+    return action == "create_event" or (action == "create_todo" and bool(_NO_ERRAND.match(text)))
 
 
 def _verb_pattern(words) -> re.Pattern:
