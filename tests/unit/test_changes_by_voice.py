@@ -140,6 +140,22 @@ def test_a_weekday_counted_in_its_month(words, day):
     assert (got and got[0].isoformat()) == day
 
 
+def test_a_part_of_the_day_that_opens_a_name_stays_in_it(say, fresh_calendar):
+    say("afternoon tea on monday")                            # booked as "tea"
+    assert [e["title"] for e in fresh_calendar.search_events("tea")] == ["afternoon tea"]
+
+
+@pytest.mark.parametrize("words, clock, window", [
+    ("6 in the evening", "18:00", None),                     # it was the evening's hours, 19:00 to 22:00
+    ("6:30 in the evening", "18:30", None),
+    ("january 6 in the evening", "19:00", ("19:00", "22:00")),
+    ("first thing in the morning", "08:00", ("08:00", "09:00")),
+])
+def test_an_hour_beside_a_part_of_the_day(words, clock, window):
+    from assistant.engine.decompose_validate import resolve
+    assert (resolve.resolve_clock(words), resolve.window_for(words)) == (clock, window)
+
+
 def test_every_morning_keeps_its_hour(say, fresh_calendar):
     say("run every morning at 6")
     assert {x[1] for x in _at(fresh_calendar, "run")} == {"06:00"}

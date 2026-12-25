@@ -1818,7 +1818,10 @@ def _extract_temporal(span_text: str, today: datetime.date,
             result["_from_daypart"] = True
             if end_v and not result["end_time"]:
                 result["end_time"] = _normalize_time(end_v)
-            result["spans"].append(span)
+            # "AFTERNOON TEA on sunday": the hours, and still the thing's name.
+            named = re.match(r"(?:morning|afternoon|evening|night)\s+([a-z]+)", span_text[span[0]:], re.I)
+            if not named or named.group(1).lower() in _NAME_EDGE | _NAMES_NO_EVENT:
+                result["spans"].append(span)
 
     # An end time before the start means the range crossed noon without saying so
     # ("lunch from 12 to 1" → 12:00–01:00, a negative hour). Push the end into

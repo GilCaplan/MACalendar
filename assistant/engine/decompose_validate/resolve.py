@@ -317,6 +317,9 @@ PART_OF_DAY = {"tonight": ("19:00", "22:00"),
                "late afternoon": ("17:00", "19:00"),
                "around lunchtime": ("12:00", "13:00"),
                "lunchtime": ("12:00", "13:00"),
+               # the front door reads both as 8 o'clock; one answer on both ways in
+               "first thing in the morning": ("08:00", "09:00"),
+               "early morning": ("08:00", "09:00"),
                "morning": ("09:00", "12:00"),
                "afternoon": ("12:00", "17:00"),
                "evening": ("19:00", "22:00"),
@@ -461,6 +464,15 @@ def part_of_day_words(said: str):
     return re.finditer(r"\b(?:%s)\b" % "|".join(sorted(PART_OF_DAY, key=len, reverse=True)), said, re.I)
 
 
+_MONTH_BEFORE = re.compile(rf"\b(?:{'|'.join(_MONTHS)})\s+$")
+
+
+def _with_at(said: str) -> str:
+    """"6 in the evening" -> "at 6 in the evening": an hour, not the evening's window."""
+    return re.sub(r"(?<!at )(?<!to )(?<!past )(?<![\d:./-])(\d{1,2})(?=\s+(?:in the (?:morning|afternoon|evening)|at night)\b)",
+                  lambda m: m[0] if _MONTH_BEFORE.search(said[:m.start()]) else f"at {m[1]}", said)
+
+
 def window_for(said: str) -> tuple[str, str] | None:
     """The coarse window a phrase names, or None.
 
@@ -471,7 +483,7 @@ def window_for(said: str) -> tuple[str, str] | None:
     Longest phrase first -- "late afternoon" contains "afternoon", and letting
     dict order decide put 12:00 where 17:00 belongs, five hours out.
     """
-    t = (said or "").lower()
+    t = _with_at((said or "").lower())
     if _EXPLICIT_CLOCK.search(t):
         return None
     # WORD BOUNDARIES, not `in`. A bare substring test found "night" inside
@@ -488,7 +500,7 @@ def window_for(said: str) -> tuple[str, str] | None:
 
 def resolve_clock(said: str, context: str = "") -> str | None:
     """One item's time words -> "HH:MM", or None if they name no clock time."""
-    t = (said or "").lower()
+    t = _with_at((said or "").lower())
     ctx = f"{t} {context or ''}"
 
     for word, (h, mi) in _WORD_CLOCK.items():

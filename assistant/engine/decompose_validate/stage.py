@@ -95,8 +95,11 @@ def _resolve_onto_intent(state: EngineState, item, intent, today,
         said = " ".join(r.text for r in find_time_refs(state.text or "") if r.kind in ("clock", "range"))
         # A part of the day the title does not hold belongs to the time: "call
         # mom tonight" was booked at 9 in the morning, the default for no hour.
-        said += "".join(f" {m.group(0)}" for m in _resolve.part_of_day_words(state.text or "")
-                        if m.group(0).lower() not in spoken.lower())
+        # Not one that says where a series ends, and not two of them.
+        head = re.split(r"\b(?:until|till|through)\b", state.text or "", flags=re.I)[0]
+        parts = {m.group(0).lower() for m in _resolve.part_of_day_words(head)}
+        if len(parts) == 1 and (part := parts.pop()) not in spoken.lower():
+            said += f" {part}"
         if said and (long := _resolve.resolve_duration(state.text or "")):
             said += f" for {long} minutes"
 
