@@ -10,6 +10,7 @@ LANGUAGE = Language(
     encodings=("cp1252",),
     months=("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
             "November", "December"),
+    ordinal="st|nd|rd|th",
     date=lambda d, m, y: " ".join(x for x in (d, m, y) if x),
     # no `abbreviation`: its short forms stay as they are in a translation ("ה-IRS"), and explaining
     # them made 181 sentences worse more often than better

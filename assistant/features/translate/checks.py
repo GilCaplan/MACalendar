@@ -23,8 +23,8 @@ def _number(n: str) -> str:
 
 
 def _decade(n: str, others) -> bool:
-    """Hebrew says "the twenties" in two digits (שנות ה-20), English in four
-    (1920s): the same decade either way."""
+    """"The twenties" in two digits (שנות ה-20, les années 20, 20-е годы) or in
+    four (1920s): the same decade either way."""
     return len(n) in (2, 4) and n.isdigit() and n[-1] == "0" and any(
         o.isdigit() and {len(o), len(n)} == {2, 4} and o[-2:] == n[-2:] for o in others)
 

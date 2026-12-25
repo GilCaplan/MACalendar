@@ -179,7 +179,7 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                                    [by[s] for s, _ in send] if notes else None) if send else []
         ans = {}
         for (s, c), t in zip(send, got):
-            raw = markup.tidy(c, t or "")
+            raw = markup.tidy(c, t or "", src)
             ans[s] = dates.settle(raw, languages.get(src), languages.get(tgt))
             if ans[s] != raw:
                 said[s] = markup.plain(raw)
