@@ -37,10 +37,7 @@ window.SYSTEM = {
    "slash commands"
   ]
  ],
- "planned": [
-  "better on finished to-dos, holidays, workouts, follow-ups",
-  "does a voice cost facts? test it"
- ],
+ "planned": [],
  "examples": [
   {
    "title": "A question",
@@ -277,8 +274,8 @@ window.SYSTEM = {
    "out": "The days it names",
    "does": [
     "Days read by code",
-    "A question or a change?",
-    "A glance at your week"
+    "“And before 9?” keeps the last day",
+    "What it is about, put beside it"
    ],
    "fail": "Unclear day: the model picks",
    "files": [
@@ -296,12 +293,11 @@ window.SYSTEM = {
     ]
    ],
    "limits": [
+    "A tab you closed: it says so",
     "Commands are the engine's to read"
    ],
    "model": false,
-   "planned": [
-    "questions put into English once"
-   ]
+   "planned": []
   },
   {
    "id": "choose",
@@ -327,6 +323,7 @@ window.SYSTEM = {
    ],
    "limits": [
     "4 rounds at most",
+    "A look-up written as the answer is run, never shown",
     "Only tabs you allow"
    ],
    "model": true,
@@ -365,7 +362,8 @@ window.SYSTEM = {
    "in": "The rows",
    "out": "A draft",
    "does": [
-    "In the voice you picked",
+    "In the manner you picked",
+    "A character answers plainly first",
     "Remembers what you told it"
    ],
    "fail": "Empty: asked again",
@@ -399,13 +397,18 @@ window.SYSTEM = {
    "does": [
     "Times it was never told",
     "“Moved it”, when it did not",
-    "A change it forgot to offer"
+    "A change it forgot to offer",
+    "A character adds one line, no new facts"
    ],
    "fail": "Sent back with the reason",
    "files": [
     [
      "assistant/features/ask/checks.py",
      "checks"
+    ],
+    [
+     "assistant/features/ask/personas.py",
+     "the line in character"
     ],
     [
      "assistant/features/ask/tongue.py",
@@ -495,6 +498,7 @@ window.SYSTEM = {
    "icon": "globe",
    "short": "Asks and answers in 7",
    "more": [
+    "Answers in the one you asked in",
     "English, Hebrew, Spanish, German",
     "French, Russian, Arabic"
    ],
@@ -644,7 +648,7 @@ window.SYSTEM = {
       "i": "form",
       "lo": 3,
       "hi": 3,
-      "t": "Which days a question names",
+      "t": "Which days a question names, or goes on from",
       "f": "assistant/features/ask/question.py"
      },
      {
@@ -667,11 +671,11 @@ window.SYSTEM = {
      },
      {
       "id": "pers",
-      "n": "Manners",
+      "n": "Manners and characters",
       "i": "star",
       "lo": 3,
       "hi": 3,
-      "t": "How it talks",
+      "t": "How it talks. A character’s line comes after the plain answer",
       "f": "assistant/features/ask/personas.py"
      }
     ]
@@ -999,7 +1003,7 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "5e979194",
+ "commit": "995a45f2",
  "date": "25 December 2026"
 };
 </script>
