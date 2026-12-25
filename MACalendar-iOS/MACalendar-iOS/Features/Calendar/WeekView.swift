@@ -463,18 +463,6 @@ private struct WeekDayColumn: View {
         let comps = Calendar.current.dateComponents([.hour, .minute], from: now)
         return CGFloat((comps.hour ?? 0) * 60 + (comps.minute ?? 0)) / 60 * hourHeight
     }
-
-    private func eventPos(_ ev: CalendarEvent) -> (CGFloat, CGFloat)? {
-        let s = ev.startTime.split(separator: ":").compactMap { Int($0) }
-        let e = ev.endTime.split(separator: ":").compactMap { Int($0) }
-        guard s.count == 2, e.count == 2 else { return nil }
-        let start = s[0] * 60 + s[1]
-        let end   = e[0] * 60 + e[1]
-        guard end > start else { return nil }
-        let top    = CGFloat(start) / 60 * hourHeight
-        let height = max(CGFloat(end - start) / 60 * hourHeight, 18)
-        return (top, height)
-    }
 }
 
 // MARK: - Event block

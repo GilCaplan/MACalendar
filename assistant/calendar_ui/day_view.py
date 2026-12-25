@@ -373,12 +373,6 @@ class DayTimeline(QWidget):
             return []
         avail_w = min(avail_w, MAX_EVENT_W)
 
-        def ev_s(ev): return self._to_min(ev.get("start_time", "0:00"))
-        def ev_e(ev):
-            s = ev_s(ev)
-            e = self._to_min(ev.get("end_time", "0:00"))
-            return max(e, s + 15)
-
         from assistant.calendar_ui.stack_layout import stacked_layout
         self._placed = stacked_layout(events, avail_w, self.hour_height, 30, _LEFT_PAD, _RIGHT_PAD,
                                       _STACK_STEP, self._to_min, read_step=_READ_STEP,

@@ -194,8 +194,8 @@ def end_after_start(item, said, transcript, anchor, fixes, flags):
     contradiction whose wrong half is unknowable, so it flags.
     """
     start, end = item.get("start_time"), item.get("end_time")
-    if not (start and end) or end > start:
-        return
+    if not (start and end) or end > start or (said.get("start_time"), said.get("end_time")) == (start, end):
+        return                             # said so: "9pm to 1am" ends the day after
     h, mi = (int(x) for x in end.split(":"))
     if h < 12:
         bumped = f"{h + 12:02d}:{mi:02d}"

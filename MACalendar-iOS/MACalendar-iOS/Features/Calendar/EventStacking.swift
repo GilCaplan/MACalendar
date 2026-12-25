@@ -33,7 +33,7 @@ enum EventStacking {
         var boxes: [(CalendarEvent, CGFloat, CGFloat)] = []
         for ev in events {
             guard let s = minutes(ev.startTime), let e0 = minutes(ev.endTime) else { continue }
-            let e = max(e0, s + 15)
+            let e = e0 < s ? 24 * 60 : max(e0, s + 15)        // "9pm to 1am": to the end of its day
             boxes.append((ev, CGFloat(s) / 60 * hourHeight, max(CGFloat(e - s) / 60 * hourHeight, minHeight)))
         }
         boxes.sort { a, b in a.1 != b.1 ? a.1 < b.1 : a.2 > b.2 }

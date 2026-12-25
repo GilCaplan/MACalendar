@@ -459,12 +459,6 @@ class DayColumn(QWidget):
         # too short for two lines, so this only needs to guarantee that much.
         min_block_h = max(20, font_size + 9)
 
-        def ev_s(ev): return self._to_min(ev.get("start_time", "0:00"))
-        def ev_e(ev):
-            s = ev_s(ev)
-            e = self._to_min(ev.get("end_time", "0:00"))
-            return max(e, s + 15)
-
         from assistant.calendar_ui.stack_layout import CHIP_TOP, stacked_layout
         self._placed = stacked_layout(events, avail_w, self.hour_height, min_block_h, _LEFT_PAD, _RIGHT_PAD,
                                       _STACK_STEP, self._to_min, read_step=_READ_STEP,

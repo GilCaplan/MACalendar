@@ -68,6 +68,12 @@ _COUNTWORD = (r"a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twe
 _RANGEEND = (rf"(?:\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm|a\.m\.|p\.m\.)?"
              rf"|noon|midday|midnight|{_HOURWORD})")
 
+#: "9pm to 1am", "10 at night until 6 in the morning": a range past midnight,
+#: both halves of the day said. It needs no "from": nothing else reads this way.
+OVERNIGHT = (r"(?:(?:from|between)\s+)?(\d{1,2})(?::(\d{2}))?\s*(?:pm\b|p\.m\.|in\s+the\s+evening\b|at\s+night\b)"
+             r"\s*(?:to|until|till|and|through|-|\u2013)\s*"
+             r"(?:(\d{1,2})(?::(\d{2}))?\s*(?:am\b|a\.m\.|in\s+the\s+morning\b)|midnight\b)")
+
 #: One time IN A LIST of times (§8.1): a clock with the words it is spoken with
 #: ("6 in the evening", "8 o'clock"), or a part of the day said as a time
 #: ("late afternoon", "first thing in the morning"). Only digit clocks were
@@ -185,6 +191,7 @@ _TIME_PATTERNS: list[tuple[str, str]] = [
     #     left "from 3" in the action and "to 4pm" as the whole time.
     (rf"\b(?:from|between)\s+{_RANGEEND}\s+(?:to|until|till|and|through|thru)\s+"
      rf"{_RANGEEND}\b", "range"),
+    (rf"\b{OVERNIGHT}", "range"),
 
     # --- CLOCK + half of day as ONE span. Two refs before this, so the digit
     #     stranded in the action AND "in the morning" read as a DAY, which

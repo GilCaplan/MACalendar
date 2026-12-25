@@ -111,6 +111,8 @@ calendar week. A series said to run "for a month" or "for the next 6 weeks" stop
 segmentation's time finder and the chat's `question.py`); `CalendarIntent.several_days`,
 `QueryScheduleIntent.last`; `QueryScheduleAction`. The phone with no computer reads the same shapes itself
 (`DateParse.several` and `asked` in `LocalEngine.swift`). Tests: `tests/unit/test_day_range.py`, `test_phone_engine.py`.
+A range past midnight ("night shift tomorrow 8pm to 6am", "movie 11pm to midnight") is one event ending the next
+morning, when both halves of the day are said; the calendar draws it to the end of its day (`resolve.overnight`).
 
 ## Changing and asking about what is booked, as people say it
 

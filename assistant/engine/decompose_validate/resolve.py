@@ -568,8 +568,31 @@ _RANGE_TAIL = re.compile(
     r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b.*$", re.I)
 
 
+#: "move my 9pm to 8am" changes one time into another: no range in it
+_MOVES = re.compile(r"\b(?:move|change|push|shift(?=\s+(?:my|the|it|that|this)\b)|switch|reschedule|bring|postpone)\b", re.I)
+
+
+def overnight(said: str) -> tuple[str, str] | None:
+    """"9pm to 1am", "from 11 pm until midnight" -> (start, end), the end on
+    the day after. Every other reader takes an end before its start for a
+    mistake, so a night shift could not be booked at all (2026-12-25)."""
+    from assistant.engine.segmentation.fastseg.fastseg import OVERNIGHT
+    t = (said or "").lower()
+    m = re.search(rf"\b{OVERNIGHT}", t)
+    if not m or _MOVES.search(t):
+        return None
+    sh, eh = int(m[1]), int(m[3] or 0)
+    if not 1 <= sh <= 12 or eh > 12:
+        return None
+    start, end = f"{sh % 12 + 12:02d}:{m[2] or '00'}", f"{eh % 12:02d}:{m[4] or '00'}"
+    return (start, end) if end < start else None
+
+
 def resolve_range(said: str, context: str = "") -> tuple[str, str] | None:
-    """"from 3 to 4pm" / "between 2 and 4" -> (start, end)."""
+    """"from 3 to 4pm" / "between 2 and 4" -> (start, end). The end is before
+    the start only when the words say so (`overnight`)."""
+    if night := overnight(said):
+        return night
     t = (said or "").lower()
     # RIGHTMOST first. "a month from today from 2 to 4pm" has two "from"s, and
     # taking the first made the range "today from 2" .. "4pm" -- unparseable, so
