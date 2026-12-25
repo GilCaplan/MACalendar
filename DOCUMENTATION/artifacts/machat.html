@@ -137,6 +137,7 @@ window.SYSTEM = {
     {
      "s": 5,
      "v": "chat",
+     "out": 1,
      "items": [
       [
        1,
@@ -144,7 +145,7 @@ window.SYSTEM = {
       ],
       [
        0,
-       "From 1 to 2, and again from 3."
+       "$0"
       ]
      ]
     }
@@ -509,7 +510,114 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "f73b2510",
+ "into": "Answer in",
+ "outs": [
+  {
+   "name": "English",
+   "rtl": 0,
+   "to": {
+    "0": "From *13:00* to *14:00*, and again from *15:00*."
+   }
+  },
+  {
+   "name": "Hebrew",
+   "rtl": 1,
+   "to": {
+    "0": "מ-*13:00* עד *14:00*, ושוב מ-*15:00*."
+   }
+  },
+  {
+   "name": "Spanish",
+   "rtl": 0,
+   "to": {
+    "0": "De *13:00* a *14:00*, y otra vez desde las *15:00*."
+   }
+  },
+  {
+   "name": "German",
+   "rtl": 0,
+   "to": {
+    "0": "Von *13:00* bis *14:00*, und wieder ab *15:00*."
+   }
+  },
+  {
+   "name": "French",
+   "rtl": 0,
+   "to": {
+    "0": "De *13:00* à *14:00*, puis à partir de *15:00*."
+   }
+  },
+  {
+   "name": "Russian",
+   "rtl": 0,
+   "to": {
+    "0": "С *13:00* до *14:00* и снова с *15:00*."
+   }
+  },
+  {
+   "name": "Arabic",
+   "rtl": 1,
+   "to": {
+    "0": "من *13:00* إلى *14:00*، ثم من *15:00*."
+   }
+  }
+ ],
+ "inside": [
+  {
+   "title": "The eleven windows it can look through",
+   "pick": [
+    [
+     "Events",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>What do I have on Tuesday?<\/p><\/div><div><b>It gets, from Calendar<\/b><p>each event with its day, start and end<\/p><\/div><\/div>"
+    ],
+    [
+     "Free time",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>When am I free on Friday?<\/p><\/div><div><b>It gets, from Calendar<\/b><p>each gap, and how long it is<\/p><\/div><\/div>"
+    ],
+    [
+     "Totals",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>How many hours of meetings this week?<\/p><\/div><div><b>It gets, from Calendar<\/b><p>hours by title, by day, in all<\/p><\/div><\/div>"
+    ],
+    [
+     "Find",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>When is my next dentist visit?<\/p><\/div><div><b>It gets, from Calendar<\/b><p>the next one, and the last<\/p><\/div><\/div>"
+    ],
+    [
+     "Clashes",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>Does anything overlap?<\/p><\/div><div><b>It gets, from Calendar<\/b><p>the pairs that do<\/p><\/div><\/div>"
+    ],
+    [
+     "Holidays",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>When does Shabbat start?<\/p><\/div><div><b>It gets, from Calendar<\/b><p>holidays, fasts, candle times<\/p><\/div><\/div>"
+    ],
+    [
+     "Repeating",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>What repeats every week?<\/p><\/div><div><b>It gets, from Calendar<\/b><p>how often, next time, until when<\/p><\/div><\/div>"
+    ],
+    [
+     "To-dos",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>What is overdue?<\/p><\/div><div><b>It gets, from Tasks<\/b><p>open ones, or finished ones with their day<\/p><\/div><\/div>"
+    ],
+    [
+     "Workouts",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>How often did I train this month?<\/p><\/div><div><b>It gets, from Workout<\/b><p>workouts with their sets<\/p><\/div><\/div>"
+    ],
+    [
+     "Tracked time",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>How long did I work on the garden?<\/p><\/div><div><b>It gets, from Timer<\/b><p>minutes for each timer<\/p><\/div><\/div>"
+    ],
+    [
+     "Assignments",
+     "<div class=\"kinds\"><div><b>You ask<\/b><p>What is due next week?<\/p><\/div><div><b>It gets, from Coursework<\/b><p>assignments, course and date<\/p><\/div><\/div>"
+    ]
+   ]
+  },
+  {
+   "title": "The conversation you do not see",
+   "html": "<pre><span data-on=\"read\"><u>you<\/u>      Free on Monday afternoon?<\/span><span data-on=\"read\"><u>code<\/u>     Monday = <b>2026-12-28<\/b><\/span><span data-on=\"choose\"><u>model<\/u>    <i>free_time(start=2026-12-28, end=2026-12-28, day_start=12:00, day_end=18:00)<\/i><\/span><span data-on=\"fetch\"><u>code<\/u>     <b>13:00–14:00<\/b>  60 minutes\n         <b>15:00–18:00<\/b>  180 minutes<\/span><span data-on=\"write\"><u>model<\/u>    <i>From 13:00 to 14:00, and again from 15:00.<\/i><\/span><span data-on=\"check\"><u>code<\/u>     13:00 ✓  14:00 ✓  15:00 ✓   all three were in the rows<\/span><span data-on=\"show\"><u>another language?<\/u>\n         From <b>[#1]<\/b> to <b>[#2]<\/b>, and again from <b>[#3]<\/b>   only the words between are translated<\/span><\/pre>"
+  }
+ ],
+ "commit": "f54e94da",
  "date": "25 December 2026"
 };
 </script>

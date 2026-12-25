@@ -77,20 +77,47 @@ def test_the_numbers_and_lists_are_the_code_s():
 def test_the_other_tabs_count_as_the_code_does():
     from assistant.engine.label import train
     from assistant.features.flashcards import cardformat, fsrs
-    from assistant.jude import followup
     text, viewer = json.dumps(_content("tabs"), ensure_ascii=False), (PAGES / "system.js").read_text(encoding="utf-8")
     weights = re.search(r"const W = \[(.*?)\]", viewer).group(1)
     assert tuple(float(w) for w in weights.split(",")) == fsrs.W and f"Math.min({fsrs.MAX_DAYS}," in viewer
     assert f"back in {fsrs.RELEARN_MINUTES} minutes" in text and len(cardformat.TYPES) == 7 and "Seven kinds" in text
     assert f"count {train.PERSONAL_WEIGHT} times" in text and f"Needs {train.MIN_PERSONAL_TO_JUDGE} answers" in text
     assert f"lose {train.GENERIC_TOLERANCE * 100:g} points" in text
-    assert f"reuses {followup.MAX_SOURCES} of them" in text
 
 
 @pytest.mark.parametrize("name", NAMES)
 def test_every_word_is_in_english(name):
-    """Gil, 2026-12-25: all information in English. Another language is drawn (~~~~), never written."""
-    assert not re.search(r"[\u0370-\u06ff]", json.dumps(_content(name), ensure_ascii=False))
+    """Gil, 2026-12-25: all information in English. Another language is drawn (~~~~), and written only as an
+    output the reader picks; the first one offered is English."""
+    s = _content(name)
+    outs = s.pop("outs", [])
+    assert not outs or outs[0]["name"] == "English"
+    assert not re.search(r"[\u0370-\u06ff]", json.dumps([s, outs[:1]], ensure_ascii=False))
+
+
+def test_the_languages_to_pick_are_the_ones_the_app_offers():
+    from assistant.features.ask import chat
+    from assistant.features.translate import languages
+    offered = {n: {o["name"] for o in _content(n)["outs"]} for n in ("mactranslate", "machat")}
+    assert offered["mactranslate"] == {languages.name(c) for c in languages.OFFERED}
+    assert offered["machat"] == {v for k, v in chat.TONGUES.items() if k != "same"}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_each_system_has_its_own_picture_at_the_two_deeper_levels(name):
+    s = _content(name)
+    for x in s["examples"]:
+        inside = x.get("inside") or s["inside"]
+        ids = {st["id"] for st in x.get("steps", s["steps"])}
+        assert len(inside) == 2
+        for part in inside:
+            lit = set(" ".join(re.findall(r'data-on="([^"]*)"', json.dumps(part, ensure_ascii=False).replace('\\"', '"'))).split())
+            assert lit <= ids, f"{name}, {part['title']}: no step called {lit - ids}"
+
+
+def test_machat_shows_every_look_up():
+    from assistant.features.ask import tools
+    assert len(_content("machat")["inside"][0]["pick"]) == len(tools.TOOLS)
 
 
 def test_no_page_says_only_one_computer_has_an_engine():

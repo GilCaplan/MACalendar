@@ -114,7 +114,7 @@ devices and the graphics card ·
 [MACTranslate](https://gilcaplan.github.io/macalendar/mactranslate.html) ·
 [MAChat](https://gilcaplan.github.io/macalendar/machat.html) ·
 [MACPhotos](https://gilcaplan.github.io/macalendar/macphotos.html) ·
-[flashcards, Ranker, MACJude and MACTeach](https://gilcaplan.github.io/macalendar/tabs.html).
+[flashcards, Ranker and MACTeach](https://gilcaplan.github.io/macalendar/tabs.html).
 Each page names the commit it was checked against. The engine's every
 part: [the explorer](https://gilcaplan.github.io/macalendar/).
 

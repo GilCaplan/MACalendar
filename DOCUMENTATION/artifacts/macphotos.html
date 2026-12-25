@@ -379,7 +379,34 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "f73b2510",
+ "inside": [
+  {
+   "title": "From every photo to the right ones",
+   "html": "<div class=\"fun\"><div style=\"width:100%\" data-on=\"ask\">6,000 photos you allowed<\/div><div style=\"width:68%\" data-on=\"fill validate search\">900 with Ada<\/div><div style=\"width:46%\" data-on=\"search\">120 of them last summer<\/div><div style=\"width:46%\" data-on=\"rank\">120, the most beach-like first<\/div><div style=\"width:30%\" data-on=\"show\">20 on the page<\/div><\/div><p class=\"q\" style=\"text-align:center;margin-top:10px;color:var(--muted);font-size:.8rem\">Example numbers<\/p>"
+  },
+  {
+   "title": "What each part becomes",
+   "pick": [
+    [
+     "The form",
+     "<pre><span data-on=\"ask\"><u>you<\/u>    The beach last summer with Ada<\/span><span data-on=\"fill\"><i>{ \"people\": [\"Ada\"],\n  \"date_from\": \"2026-06-01\", \"date_to\": \"2026-08-31\",\n  \"text\": \"beach\" }<\/i><\/span><span data-on=\"validate\"><u>kept only if you said it:<\/u> a name, a place, a date<\/span><\/pre>"
+    ],
+    [
+     "The search",
+     "<pre><span data-on=\"search\"><u>fixed pieces, your values as<\/u> <b>?<\/b><\/span><span data-on=\"search\">SELECT … FROM photos p\nWHERE taken_at &gt;= <b>?<\/b> AND taken_at &lt; <b>?<\/b>\n  AND a face in it belongs to <b>?<\/b><\/span><span data-on=\"search\"><u>the model never writes this<\/u><\/span><\/pre>"
+    ],
+    [
+     "The score",
+     "<pre><span data-on=\"rank\"><u>score<\/u> = 1\n      + 1    for each word found in its place or tags\n      + 0.1  for each person named in it\n      + 2 ×  how much it looks like the words (CLIP)<\/span><span data-on=\"show\"><u>and it says why<\/u>  who, when, where<\/span><\/pre>"
+    ],
+    [
+     "The eyes",
+     "<table><tr data-on=\"\"><th>Model<\/th><th>Turns a photo into<\/th><th>So you can<\/th><\/tr><tr data-on=\"rank\"><td>CLIP<\/td><td>512 numbers<\/td><td>search by what is in it<\/td><\/tr><tr data-on=\"search\"><td>YuNet, SFace<\/td><td>a box and 128 numbers per face<\/td><td>search by who<\/td><\/tr><tr data-on=\"rank\"><td>DINOv2<\/td><td>a few views, then point by point<\/td><td>circle a thing and find it again<\/td><\/tr><\/table>"
+    ]
+   ]
+  }
+ ],
+ "commit": "f54e94da",
  "date": "25 December 2026"
 };
 </script>
