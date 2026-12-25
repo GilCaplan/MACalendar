@@ -2166,6 +2166,8 @@ to twice), raises its row or runs on over the empty cells beside it instead of b
 A PDF's coloured words stay coloured, a form's label stays off the line or box to fill in,
 and a paragraph stays in its own column. A dark screenshot is read as a light one.
 A list's rows stay in their cards and on one side, a scanned form's labels are one size,
+a line the scan reader was unsure of is tried again smaller, a letter half out of its box is
+erased whole,
 and a column that goes on below a break stays a column. LibreOffice is told where the
 fonts that ship here are, so a preview and a page count are drawn in David, not in a
 stand-in. The finished file is read again (`leftovers.py`): words still in the source

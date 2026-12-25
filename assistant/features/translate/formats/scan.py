@@ -26,7 +26,7 @@ MOST = 5000          # pixels on the long side: a poster is not read at 300 dpi
 SURE = 60            # a line read with less confidence than this is left as it is
 WORD_SURE = 35
 KEEP_DAYS = 30       # a page read is kept on disk this long, then read again if asked
-READING = 4          # raise when how a page is read changes: pages kept on disk are read again
+READING = 5          # raise when how a page is read changes: pages kept on disk are read again
 
 # Where pages already read are kept, so a job that stopped (a restart, a crash)
 # does not read its scan again. Set by the job worker to a folder beside its
@@ -254,6 +254,29 @@ def _one_each(words: list) -> list:
     return sorted(out, key=lambda w: at[id(w)])
 
 
+def _alone(pil, box: tuple, langs, dpi: int, line: int) -> list:
+    """The words of one line read by itself, in the page's place. A few pixels of
+    margin or a smaller size turn a button's two words from 60% to 92%, so a line
+    read with doubt is tried with both, and in its first language alone."""
+    best: list = []
+    for room in (8, 20):
+        x0, y0 = max(0, int(box[0]) - room - 2), max(0, int(box[1]) - room)
+        crop = pil.crop((x0, y0, int(box[2]) + room + 2, int(box[3]) + room))
+        for zoom in (1.0, 0.6):
+            small = crop if zoom == 1 else crop.resize((int(crop.width * zoom), int(crop.height * zoom)))
+            for codes in dict.fromkeys((langs, langs[:1])):
+                got = ocr.read(small, codes, dpi, one_line=True)
+                if _trust(got) > _trust(best):
+                    for w in got if zoom != 1 else ():
+                        w.box, w.base = tuple(v / zoom for v in w.box), w.base / zoom
+                        w.letters = [(c, tuple(v / zoom for v in b)) for c, b in w.letters]
+                    _move(got, x0, y0, line)
+                    best = got
+                if _trust(best) > 85:
+                    return best
+    return best
+
+
 def _weak_lines(pil, words: list, langs, dpi: int) -> None:
     """A line read with doubt is read again on its own: with the whole page
     before it, the reader sometimes cuts a line wrongly."""
@@ -264,16 +287,12 @@ def _weak_lines(pil, words: list, langs, dpi: int) -> None:
         was = _trust(ws)
         if was > 78 or not any(_letters(w.text) > 1 for w in ws):
             continue
-        x0, y0 = int(min(w.box[0] for w in ws)) - 10, int(min(w.box[1] for w in ws)) - 8
-        x1, y1 = int(max(w.box[2] for w in ws)) + 10, int(max(w.box[3] for w in ws)) + 8
-        x0, y0 = max(0, x0), max(0, y0)
-        if y1 - y0 > 200:
+        box = [f(w.box[i] for w in ws) for f, i in ((min, 0), (min, 1), (max, 2), (max, 3))]
+        if box[3] - box[1] > 184:
             continue
-        crop = pil.crop((x0, y0, x1, y1))
-        got = max((ocr.read(crop, c, dpi, one_line=True) for c in dict.fromkeys((langs, langs[:1]))), key=_trust)
+        got = _alone(pil, box, langs, dpi, k)
         if _trust(got) > max(75, was + 8) and sum(_letters(w.text) for w in got) >= 0.6 * sum(
                 _letters(w.text) for w in ws):
-            _move(got, x0, y0, k)
             gone = {id(w) for w in ws}
             words[:] = [w for w in words if id(w) not in gone] + got
 
@@ -349,12 +368,9 @@ def _missed(pil, grey, words: list, langs, dpi: int) -> list:
     for x0, y0, x1, y1 in leftover(grey, words, (int(tall * 0.9), 3))[:400]:
         if not 0.6 * tall < y1 - y0 < 2 * tall or x1 - x0 < 1.5 * tall:
             continue
-        crop = pil.crop((max(0, x0 - 10), max(0, y0 - 8), x1 + 10, y1 + 8))
-        got = ocr.read(crop, langs, dpi, one_line=True)
+        got = _alone(pil, (x0, y0, x1, y1), langs, dpi, line)
         if _trust(got) < 80 or sum(_letters(w.text) for w in got) < 3:
             continue
-        dx, dy = max(0, x0 - 10), max(0, y0 - 8)
-        _move(got, dx, dy, line)
         out += got
         line += 1
     return out
@@ -981,6 +997,14 @@ def erase(scan: Scan, boxes: list[tuple], keep: list[tuple] = (), over: bytes | 
         grey = part.mean(axis=2)
         tone = np.bincount((grey / 12).astype(int).ravel()).argmax() * 12 + 6
         paper = np.median(part[np.abs(grey - tone) <= 14], axis=0)
+        # a letter the box cuts through goes whole: its other half stayed as a speck
+        far = int(0.7 * (y1 - y0))
+        a, z = max(0, x0 - far), min(W, x1 + far)
+        inked = ((np.abs(im[y0:y1, a:z].astype(int) - paper).max(axis=2) > 60) & ~standing[y0:y1, a:z]).any(axis=0)
+        left, right = inked[:x0 - a + 1][::-1], inked[x1 - a - 1:]
+        x0 -= int(np.argmin(left)) if not left.all() else 0
+        x1 += max(0, int(np.argmin(right)) - 1) if not right.all() else 0
+        part = im[y0:y1, x0:x1].astype(int)
         mask = cv2.dilate((np.abs(part - paper).max(axis=2) > 24).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         mask &= ~standing[y0:y1, x0:x1]
         im[y0:y1, x0:x1][mask] = paper
