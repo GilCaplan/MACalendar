@@ -288,3 +288,6 @@ class QueryScheduleIntent(BaseIntent):
     last: str | None = None  # the last day asked about, when `date` is the first of several
     part: str | None = None  # "morning", "afternoon", "evening" or "night" of that day
     title: str | None = None  # "when is my eye test": the event asked about by name, whatever its day
+    about: str | None = None  # what is asked (intent/one_thing.py): "when", "end", "where", "free", "gaps", "rest" …
+    at: str | None = None     # "am I free tomorrow at 3": the hour asked about
+    until: str | None = None  # and the end of it, for "from 3 to 5"
