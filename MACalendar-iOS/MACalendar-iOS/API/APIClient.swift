@@ -215,7 +215,7 @@ class APIClient: ObservableObject {
     /// deny-list would let a forgotten one write to a copy that never syncs.
     static let backupReadWrite = ["/events", "/todos", "/upload", "/tags", "/timers", "/timer_sessions", "/counters",
                                   "/counter_presses", "/courses", "/assignments", "/workout",
-                                  "/voice", "/offline", "/pending"]
+                                  "/voice", "/offline", "/pending", "/versions"]
     /// Read there, written only on the main server (each has a store of its own).
     static let backupReadOnly = ["/health", "/changes", "/sync", "/search", "/holidays", "/digest",
                                  "/observance", "/categories", "/event_defaults", "/features", "/tips",
@@ -1164,6 +1164,23 @@ class APIClient: ObservableObject {
             count         = (try? c.decode(Int.self, forKey: .count)) ?? 0
             instances     = (try? c.decode([CalendarEvent].self, forKey: .instances)) ?? []
         }
+    }
+
+    /// An event's or a to-do's earlier versions, newest first (`table`: events | todos).
+    func versions(_ table: String, id: Int) async throws -> [ItemVersion] {
+        try decode([String: [ItemVersion]].self, from: try await request("/versions/\(table)/\(id)"))["versions"] ?? []
+    }
+
+    /// What was changed in two places at once and nobody has settled yet.
+    func versionClashes() async throws -> [VersionClash] {
+        try decode([String: [VersionClash]].self, from: try await request("/versions/clashes"))["clashes"] ?? []
+    }
+
+    /// Back to before that change, or, with none, keep the item as it is now.
+    func settleVersion(_ table: String, id: Int, backTo version: Int?) async throws {
+        _ = try await request("/versions/\(table)/\(id)/" + (version == nil ? "keep" : "back"), method: "POST",
+                              body: version.map { ["version": $0] } ?? [:])
+        requestRefresh()
     }
 
     func eventSeries(id: Int) async throws -> EventSeries {

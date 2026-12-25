@@ -260,6 +260,15 @@ struct EventDetailView: View {
                         save()
                     })
                 }
+                if !isNew && event.id > 0 && event.shared != true {
+                    Section {
+                        NavigationLink {
+                            VersionsView(table: "events", id: event.id) { dismiss() }
+                        } label: {
+                            Label("Versions", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
+                }
                 GuestsSection(attendees: $attendees, title: title, date: date, startTime: startTime, endTime: endTime, location: location)
                 if !isNew {
                     Section {

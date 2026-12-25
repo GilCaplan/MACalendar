@@ -256,6 +256,8 @@ struct ContentView: View {
                 .buttonStyle(.plain)
             }
 
+            if !calendarFullScreen && !settings.phoneOnly { ClashBar() }
+
             // Voice commands parked because the Mac was away. Shown whether or
             // not we're online: while offline so you know it was kept, and after
             // reconnecting so you can see what it went on to do. Behind the same

@@ -323,15 +323,20 @@ def event_update(event_id: int):
 
     # Optional optimistic-concurrency check. A client that edited the event
     # while disconnected sends the `updated_at` it was working from; if the
-    # event has moved on since (someone changed it on the Mac meanwhile),
-    # refuse rather than silently overwriting their work, and hand back what
-    # the event looks like now so the client can say so.
-    base = str(data.pop("base_updated_at", "") or "")
+    # event has moved on since, only what the client changed is written, and
+    # the same thing changed on both is a clash the person settles
+    # (`db/versions.py`). A version too old to tell from is refused.
+    base, clash = str(data.pop("base_updated_at", "") or ""), False
     if base and str(event.get("updated_at") or "") not in ("", base):
-        return jsonify({"error": "Event changed on the Mac since you edited it",
-                        "code": 409, "current": sharing.present(event)}), 409
+        joined = db.join("events", rid, base, data)
+        if joined is None:
+            return jsonify({"error": "Event changed on the Mac since you edited it",
+                            "code": 409, "current": sharing.present(event)}), 409
+        data, clash = joined
 
     db.update_event(rid, **data)
+    if clash:
+        db.mark_clash("events", rid)
     if data.get("recurrence"):
         db.promote_to_series(rid)
     return jsonify({"id": event_id})
