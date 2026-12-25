@@ -8,6 +8,7 @@ nothing wrong goes back into the document silently.
 """
 from __future__ import annotations
 
+import logging
 import dataclasses
 import re
 from collections.abc import Callable
@@ -266,7 +267,11 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
     log.done("rebuild", fmt.upper() + (f", {smaller}" if smaller else ""))
     log.start("verify")
     notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
-    over = leftovers.note(leftovers.find(out, fmt, src, tgt, list(done.values())), src)
+    try:
+        over = leftovers.note(leftovers.find(out, fmt, src, tgt, list(done.values())), src)
+    except Exception as e:  # noqa: BLE001 - the file is finished: a look at it that fails must not lose it
+        logging.getLogger(__name__).warning("could not look for words left over: %s", type(e).__name__)
+        over = ""
     notes += [over] if over else []
     log.done("verify", plural(len(notes), "note") if notes else "all good")
     if smaller:

@@ -468,3 +468,8 @@ def test_words_left_in_the_source_language_are_said(monkeypatch):
     notes = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").notes
     assert notes == ["some words are still in English (a note): “ask”, “the”, “manager”"]
     assert leftovers.find(buf.getvalue(), "xlsx", "en", "he", ["שאל the manager ask cost"]) == []
+
+    def broken(*_):
+        raise ValueError("a part that is not XML")
+    monkeypatch.setattr(leftovers, "find", broken)                    # and the finished file is not lost to it
+    assert translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data
