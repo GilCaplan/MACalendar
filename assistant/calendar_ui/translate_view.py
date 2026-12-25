@@ -64,7 +64,7 @@ from assistant.calendar_ui.scrollbars import own_scrollbars
 from assistant.calendar_ui.translate_pages import ZOOMS, DraftPanel, PagePreview
 from assistant.calendar_ui.translate_trail import bar_text, problems, strip_html, time_left, trail_html
 from assistant.features.translate import languages
-from assistant.features.translate.jobs import LEGACY, allowed_outputs
+from assistant.features.translate.convert import LEGACY, allowed_outputs
 from assistant.features.translate.projects import placeable
 
 SAID_FOR = 9000                # how long a message stays before the usual line comes back, in ms

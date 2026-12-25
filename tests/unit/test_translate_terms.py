@@ -125,7 +125,8 @@ def test_another_meaning_translates_only_its_own_sentences_again(lists, tmp_path
 
 
 def test_only_an_abbreviation_in_the_list_takes_a_meaning(tmp_path):
-    from assistant.features.translate.jobs import JobError, JobStore
+    from assistant.features.translate.errors import JobError
+    from assistant.features.translate.store import JobStore
     store = JobStore(tmp_path / "translations.db")
     jid = store.create("a.txt", b"x", "txt")
     store.update(jid, status="done", terms=[{"short": 'קב"ט', "meaning": "קצין ביטחון"}])

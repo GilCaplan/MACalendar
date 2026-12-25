@@ -487,14 +487,14 @@ def test_pages_come_back_as_one_picture_one_under_the_other():
 
 
 def test_a_broken_picture_says_so():
+    from assistant.features.translate.errors import JobError
     from assistant.features.translate.formats import image
-    from assistant.features.translate.jobs import JobError
     with pytest.raises(JobError, match="cannot be opened"):
         image.to_pdf(b"\x89PNG\r\n\x1a\n" + b"\0" * 40)
 
 
 def test_what_each_kind_can_come_back_as():
-    from assistant.features.translate.jobs import allowed_outputs
+    from assistant.features.translate.convert import allowed_outputs
     assert set(allowed_outputs("png")) == {"same", "pdf", "txt", "png", "jpg"}
     assert "docx" not in allowed_outputs("heic")                   # a page is not a Word file
     for kind in ("pdf", "docx", "pptx", "xlsx", "txt", "doc"):

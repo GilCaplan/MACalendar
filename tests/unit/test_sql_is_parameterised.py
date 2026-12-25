@@ -22,6 +22,8 @@ NON_SQL_EXECUTE: dict[str, str] = {
 }
 
 ALLOWED_SQL_SITES: dict[str, str] = {
+    "assistant/features/translate/store.py::JobStore.__init__": (
+        "walks the module constants _ADDED (whole ALTER TABLE statements) and _COLUMNS_OF (two PRAGMAs)"),
     "assistant/photos/query.py::describe": (
         "_BY_IDS is the module constant _SELECT + WHERE p.id IN ({marks}); {marks} is '?' joined per id"),
     "assistant/photos/clip.py::bursts": (

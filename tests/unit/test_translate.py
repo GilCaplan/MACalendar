@@ -132,7 +132,7 @@ def test_a_job_id_is_never_a_path(client, tmp_path):
     open(canary, "w").write("keep me")
     for bad in ("..", ".", "../..", "%2e%2e"):
         assert client.delete(f"/translate/jobs/{bad}").status_code in (404, 405)
-    from assistant.features.translate.jobs import JobStore
+    from assistant.features.translate.store import JobStore
     store = JobStore(os.environ["MACALENDAR_TRANSLATE"])
     assert store.delete("..") is False and store.delete(".") is False
     assert os.path.exists(canary)
@@ -525,7 +525,7 @@ def test_a_joined_form_can_still_be_filled_in(tmp_path):
     import pikepdf
 
     from assistant.features.translate import projects
-    from assistant.features.translate.jobs import JobStore
+    from assistant.features.translate.store import JobStore
     pdf = pikepdf.open(io.BytesIO(_numbered(2)))
     box = pdf.make_indirect(pikepdf.Dictionary(
         Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Widget, FT=pikepdf.Name.Tx,
@@ -561,8 +561,8 @@ def test_a_failed_translation_can_be_tried_again_as_it_was(client):
     """The Try again button: a job that failed (the model went away mid-run)
     goes back in the queue with its own direction and look, and only a failed
     one can."""
-    from assistant.features.translate.jobs import JobStore
     from assistant.features.translate.routes import store_path
+    from assistant.features.translate.store import JobStore
     jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
     assert _wait(client, jid)["status"] == "done"
     assert client.post(f"/translate/jobs/{jid}/retry").status_code == 409     # not failed
@@ -693,3 +693,30 @@ def test_the_phone_page_zooms_inside_its_box():
     assert "func viewForZooming(in scrollView: UIScrollView)" in view
     assert "numberOfTapsRequired = 2" in view                      # double-tap in and back out
     assert "scroll.setZoomScale(1, animated: false)" in view       # next page starts whole
+
+
+def test_a_file_from_the_first_version_gets_the_columns_added_since(tmp_path):
+    """Opened by today's code, then once more: its translation is still there and can be corrected."""
+    import sqlite3
+
+    from assistant.features.translate.store import JobStore
+    path = tmp_path / "t.db"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE jobs (id TEXT PRIMARY KEY, created REAL, name TEXT, fmt TEXT, out_fmt TEXT, src TEXT, tgt TEXT,
+                status TEXT, done INTEGER DEFAULT 0, total INTEGER DEFAULT 0, error TEXT DEFAULT '', flagged TEXT DEFAULT '[]',
+                notes TEXT DEFAULT '[]', engine TEXT DEFAULT '', result_ext TEXT DEFAULT '', updated REAL);
+            CREATE TABLE segments (job TEXT, i INTEGER, source TEXT, target TEXT, problems TEXT DEFAULT '',
+                edited INTEGER DEFAULT 0, PRIMARY KEY (job, i));
+            INSERT INTO jobs (id, created, name, fmt, out_fmt, status) VALUES ('0123456789ab', 1, 'a.txt', 'txt', 'same', 'done');
+            INSERT INTO segments (job, i, source, target) VALUES ('0123456789ab', 0, 'one', 'uno');
+        """)
+    JobStore(path)
+    store = JobStore(path)
+    job = store.list()[0]
+    assert (job["parts"], job["meant"], job["edits"], job["kind"]) == ([], {}, 0, "file")
+    store.edit_segment(job["id"], 0, "un")
+    store.place_segment(job["id"], 0, "C")
+    after = store.get(job["id"])
+    assert (after["status"], after["edits"]) == ("queued", 2)
+    assert store.overrides(job["id"]) == {"one": "un"} and store.places(job["id"]) == {"one": "C"}
