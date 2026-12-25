@@ -566,3 +566,13 @@ def test_a_line_read_with_doubt_is_tried_smaller_and_lands_in_its_place(monkeypa
     got = scan._alone(Image.new("L", (400, 300), 255), (200, 100, 300, 120), ("heb", "eng"), 300, 7)
     assert [w.sure for w in got] == [92] and got[0].line == 7
     assert [round(v) for v in got[0].box] == [200, 100, 300, 120] and round(got[0].base) == 120
+
+
+def test_a_letter_half_out_of_its_box_is_erased_whole_and_what_stands_apart_stays():
+    im = np.full((200, 400, 3), 255, np.uint8)
+    for x in (100, 125, 160):                                        # three letters, the last to 180
+        im[80:84, x:x + 20] = im[80:110, x:x + 3] = 0
+    im[80:110, 200:206] = 0                                          # a mark beside it
+    page = scan.Scan(scan._jpeg(im), 1.0, 400, 200, [], [], 0, ("eng",))
+    out = np.array(Image.open(io.BytesIO(scan.erase(page, [(100, 90, 168, 120)]))).convert("L"))
+    assert out[78:112, 98:184].min() > 200 and out[85:105, 201:205].max() < 90

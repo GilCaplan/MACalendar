@@ -997,6 +997,14 @@ def erase(scan: Scan, boxes: list[tuple], keep: list[tuple] = (), over: bytes | 
         grey = part.mean(axis=2)
         tone = np.bincount((grey / 12).astype(int).ravel()).argmax() * 12 + 6
         paper = np.median(part[np.abs(grey - tone) <= 14], axis=0)
+        # a letter the box cuts through goes whole: its other half stayed as a speck
+        far = int(0.7 * (y1 - y0))
+        a, z = max(0, x0 - far), min(W, x1 + far)
+        inked = ((np.abs(im[y0:y1, a:z].astype(int) - paper).max(axis=2) > 60) & ~standing[y0:y1, a:z]).any(axis=0)
+        left, right = inked[:x0 - a + 1][::-1], inked[x1 - a - 1:]
+        x0 -= int(np.argmin(left)) if not left.all() else 0
+        x1 += max(0, int(np.argmin(right)) - 1) if not right.all() else 0
+        part = im[y0:y1, x0:x1].astype(int)
         mask = cv2.dilate((np.abs(part - paper).max(axis=2) > 24).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         mask &= ~standing[y0:y1, x0:x1]
         im[y0:y1, x0:x1][mask] = paper
