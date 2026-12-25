@@ -149,12 +149,12 @@
   const film = () => view === 'flow' && depth === 1 && !S.examples[play].scene;      // or a scene of its own from the start
   document.body.innerHTML = `<main><nav aria-label="Systems">${PAGES.map(([p, n]) => `<a href="${p}"${p === here ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
     <h1>${esc(S.name)}</h1><p class="dim">${esc(S.lede)}</p>
-    <div id="view" role="group" aria-label="What to look at">${[['flow', 'Workflow', 'tap', 'what happens, step by step'], ['parts', 'Architecture', 'stack', 'what it is made of']].map(([k, t, i, w]) => `<div class="tab"><button type="button" data-view="${k}">${icon(i)}<b>${t}</b></button><label class="level">(<select aria-label="${t}: how much detail">${['Simple', 'Closer', 'The code'].map((n, x) => `<option value="${x + 1}">${n}</option>`).join('')}</select>)</label><small>${w}</small></div>`).join('')}</div>
+    <div id="view" role="group" aria-label="What to look at">${[['flow', 'Workflow', 'tap', 'what happens, step by step'], ['parts', 'Architecture', 'stack', 'what it is made of']].map(([k, t, i, w]) => `<div class="tab"><button type="button" data-view="${k}">${icon(i)}<b>${t}</b></button><label class="level">(<select aria-label="${t}: how much detail">${['Simple', 'Closer', 'The code'].map((n, x) => `<option value="${x + 1}">${n}</option>`).join('')}${k === 'parts' && S.more ? `<option value="map">${esc(S.more[0])}</option>` : ''}</select>)</label><small>${w}</small></div>`).join('')}</div>
     <section id="panel"><div class="row" id="which">${S.examples.map((x, i) => `<button type="button" data-e="${i}">${esc(x.title)}</button>`).join('')}</div>
     <div style="position:relative" id="line"><ol id="track"></ol><span id="fill"></span><span id="dot"></span></div>
     <p id="say" aria-live="polite"></p><div id="inside"></div><div id="scene"></div><div id="outs" class="pick"></div>
     <div class="row" id="film"><button type="button" data-go="-1" aria-label="Back">◀</button><button type="button" id="play"></button><button type="button" data-go="1" aria-label="Next">▶</button></div>
-    <div id="deeper"></div><div id="deep"></div></section><ul id="kit"></ul>
+    <div id="deep"></div></section><ul id="kit"></ul>
     <footer><span style="color:var(--model)">●</span> ${esc(S.model)} &nbsp; ● plain code<br>True at commit <a href="${REPO}/commit/${esc(S.commit)}">${esc(S.commit)}</a>, ${esc(S.date)} · <a href="${REPO}/compare/${esc(S.commit)}...dev">changed since</a></footer></main>`;
 
   // An example may travel through steps of its own (the devices, the graphics card).
@@ -188,8 +188,7 @@
     // deeper down, two films of one system are one scene
     document.querySelectorAll('[data-e]').forEach((b, i) => { const x = S.examples[i]; b.hidden = i > 0 && (view === 'parts' ? !x.parts : depth > 1 && !x.live); b.textContent = !film() && x.deep || x.title; });
     $('which').classList.toggle('one', document.querySelectorAll('[data-e]:not([hidden])').length < 2);
-    document.querySelectorAll('#view select').forEach(x => { x.value = depth; });
-    $('deeper').innerHTML = (view === 'parts' && S.more ? `<a class="full" href="${local ? S.more[1] : S.more[2]}">${esc(S.more[0])} →</a>` : ''); };
+    document.querySelectorAll('#view select').forEach(x => { x.value = depth; }); };
   // a film without a scene or parts of its own shares the first one's
   const alone = () => { const x = S.examples[play]; if (!film() && !(view === 'parts' ? x.parts : x.live)) { play = 0; at = 0; } };
   const mark = () => history.replaceState(null, '', `#${DEPTHS[depth - 1]}-${view === 'parts' ? 'parts' : steps()[frames()[at].s].id}`);
@@ -213,7 +212,7 @@
     timer = on && film() ? setInterval(() => { at++; want = null; if (at >= frames().length - 1) run(false); draw(); }, 2900) : null;
   }
   const again = () => { at = 0; alone(); shown = null; kit(); inside(); levels(); run(!still); draw(); };
-  $('view').addEventListener('change', e => { depth = +e.target.value; kept.set('detail', DEPTHS[depth - 1]); again(); });      // the level, beside the tab's name
+  $('view').addEventListener('change', e => { if (e.target.value === 'map') { e.target.value = depth; location.href = local ? S.more[1] : S.more[2]; return; } depth = +e.target.value; kept.set('detail', DEPTHS[depth - 1]); again(); });      // the level, beside the tab's name
   document.addEventListener('click', e => {
     const b = e.target.closest('button') || (e.target.closest('#scene') && document.querySelector('[data-go="1"]'));      // a tap on the picture is Next
     if (!b || b.closest('#inside')) return;                      // a scene minds its own buttons

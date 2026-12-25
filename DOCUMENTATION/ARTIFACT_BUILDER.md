@@ -33,8 +33,8 @@ Beside it, one animated page for each system that uses a language model: `engine
 `macphotos.html`; and `tabs.html`, for the other tabs with an idea worth showing
 (Flashcards, Ranker, MACTeach; MACJude has its own repository, and Timer, Coursework and Workout are lists and
 counts, so they have none). A page holds only its content (`window.SYSTEM`); `system.js`,
-`levels.js` and `system.css` draw them all. **The explorer is the deepest look at the engine's architecture**, opened from
-that tab (Gil, 2026-12-25: a tab of its own beside the engine was redundant); the website opens on `engine.html`.
+`levels.js` and `system.css` draw them all. **The explorer is the deepest look at the engine's architecture**, the last choice, “Full map”, in
+that tab's dropdown (Gil, 2026-12-25: a tab of its own beside the engine was redundant); the website opens on `engine.html`.
 
 **The graphics card opens as “Build your setup”** (Gil, 2026-12-25): the reader adds computers and phones, turns
 Translate, Chat, Jude or a game on, and `place()` in `levels.js` puts each model where `assistant/gpu/protocol.py`
