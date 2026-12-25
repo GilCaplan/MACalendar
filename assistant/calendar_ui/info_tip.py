@@ -26,6 +26,11 @@ from PyQt6.QtWidgets import (
 _KINDS = (QCheckBox, QComboBox, QLineEdit, QAbstractSpinBox)
 
 
+#: a quieter line of text that reads on both themes: palette(placeholder-text)
+#: came out nearly black on the dark one (2026-12-25)
+MUTED = "color: #80858f;"
+
+
 def info_button(text: str, parent: QWidget | None = None) -> QToolButton:
     b = QToolButton(parent)
     b.setObjectName("info_tip")

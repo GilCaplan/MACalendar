@@ -19,6 +19,8 @@ from collections.abc import Callable
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout
 
+from assistant.calendar_ui.info_tip import MUTED
+
 DEFAULT_PORT = 8080
 
 
@@ -74,7 +76,7 @@ class RestartDialog(QDialog):
 
         self.port_note = QLabel("")
         self.port_note.setWordWrap(True)
-        self.port_note.setStyleSheet("color: palette(placeholder-text);")
+        self.port_note.setStyleSheet(MUTED)
         lay.addWidget(self.port_note)
 
         self.status = QLabel("")

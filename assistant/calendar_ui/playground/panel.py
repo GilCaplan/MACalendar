@@ -73,6 +73,7 @@ TAPS = {"counter.add": 1, "counter.subtract": -1}
 #: the hub's own words for a minus with nothing pressed today (timer/routes.py)
 NOTHING_TO_TAKE_OFF = ("Nothing pressed today to take off. To take off a press from an earlier day, "
                        "open Every press under More.")
+AGAIN_MS = 5000
 #: the tab is read again this long after the last tap of a run
 TAP_REST_MS = 600
 
@@ -117,6 +118,11 @@ class TabPanel(FeaturePanel):
         self._rest.setInterval(TAP_REST_MS)
         self._rest.timeout.connect(self._after_taps)
         self._answered.connect(self._on_answered)
+        #: a tab the server did not answer for is asked for again while it is on screen
+        self._again = QTimer(self)
+        self._again.setSingleShot(True)
+        self._again.setInterval(AGAIN_MS)
+        self._again.timeout.connect(lambda: self.isVisible() and not self._loading and self.reload())
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -155,7 +161,7 @@ class TabPanel(FeaturePanel):
         changes, so after a restart a retired built-in (Tasks, Timer) sat
         empty until something else was saved (Gil, 2026-12-02)."""
         super().showEvent(event)
-        if self._view is None and not self._loading:
+        if (self._view is None or not self._note.isHidden()) and not self._loading:
             self.reload()
 
     # ------------------------------------------------------------ contract
@@ -224,6 +230,8 @@ class TabPanel(FeaturePanel):
             self._rest.start()                 # read before the last tap: it would undo it on screen
             return
         self._say(error)
+        if error:
+            self._again.start()
         self._edit_btn.setVisible(self.on_edit is not None)
         if view is not None:
             self._view = view

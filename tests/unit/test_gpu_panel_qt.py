@@ -168,3 +168,11 @@ def test_ticking_a_card_does_not_switch_off_a_device_that_cannot_be_used(qapp):
     QTest.mouseClick(cb, Qt.MouseButton.LeftButton, pos=QPoint(8, cb.height() // 2))
     assert hub.sent[-1] == {"off": ["GPU-aaaa"]}
     p.close()
+
+
+def test_no_models_is_explained(qapp):
+    """With Ollama off the table was empty and said nothing."""
+    from assistant.calendar_ui.gpu_panel import GpuPanel
+    p = GpuPanel(api=lambda *_a: {})
+    p.show_state({"mode": "auto", "modes": [], "cards": [], "models": [], "server": {"up": False}})
+    assert "Ollama isn't running" in p.none.text() and not p.none.isHidden()

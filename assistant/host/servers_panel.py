@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui.info_tip import MUTED
 from assistant.calendar_ui.scrollbars import own_scrollbars
 
 Api = Callable[..., dict]
@@ -304,7 +305,7 @@ class ServersPanel(AsksWhenShown, QWidget):
                            "model. This computer is skipped while it is busy if a helper "
                            "comes after it. Boards always stay on this computer.")
         self.hint.setWordWrap(True)
-        self.hint.setStyleSheet("color: palette(placeholder-text);")
+        self.hint.setStyleSheet(MUTED)
         lay.addWidget(self.hint)
 
         row = QHBoxLayout()

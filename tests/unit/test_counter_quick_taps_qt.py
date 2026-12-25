@@ -80,6 +80,26 @@ def test_a_tap_the_server_did_not_take_comes_off_again(card, monkeypatch):
     assert _shown(p)[0] == "0" and "away" in p._note.text()
 
 
+def test_a_tab_the_server_did_not_answer_for_is_asked_for_again(card, monkeypatch):
+    """It sat empty, or old, until something was saved."""
+    p, _cid = card
+    view = p._client.view("timer")
+    p._again.setInterval(200)
+    answers = iter([None, view])
+
+    def answer(_name):
+        got = next(answers, view)
+        if got is None:
+            raise TabError("The assistant is away.")
+        return got
+    monkeypatch.setattr(p._client, "view", answer)
+    p.show()
+    p.reload()
+    _until(lambda: "away" in p._note.text())
+    _until(lambda: p._note.isHidden())
+    assert not p._again.isActive()
+
+
 def test_the_phone_reads_the_tab_once_the_taps_stop():
     store = ios_source("PlaygroundStore.swift")
     read = store[store.index("func refreshView("):store.index("private func rest(")]
