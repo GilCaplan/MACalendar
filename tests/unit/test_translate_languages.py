@@ -401,3 +401,13 @@ def test_a_wrapped_text_file_is_wrapped_in_chinese_too(mandarin):
     wrapped = "\n".join(["The committee meets on Sunday, and this is the first item"] * 4) + "\n"
     out = TextDoc(wrapped.encode()).rebuild(["委员会将在星期日举行会议" * 12], "zh", src="en").decode()
     assert max(map(len, out.splitlines())) <= 60
+
+
+def test_the_chinese_font_holds_the_signs_of_names():
+    """It is cut down to the common signs; the first cut lost these, which people are called by."""
+    from fontTools.ttLib import TTFont
+
+    from assistant.features.translate.style import HERE
+    signs = TTFont(f"{HERE}/NotoSansSC-Regular.ttf", lazy=True).getBestCmap()
+    lost = [c for c in "鄺鄔闞峯瑋煒燁瀅頴韡暐嫺媺" + "玥珺堃喆" + "镕赟祎" + "嘅咗啲嚟喺冇咁嗰哋佢" if ord(c) not in signs]
+    assert not lost

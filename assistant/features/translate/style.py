@@ -13,8 +13,9 @@
 Excel file names the font and the reader's computer supplies it; a PDF has to
 carry it, so each choice also lists the files to embed, best first. David,
 Frank Ruehl and Heebo ship here in their open versions, and Noto Sans SC stands in
-for Microsoft YaHei (SIL OFL 1.1, licences beside them; its regular file holds the
-signs of GB2312, Big5 and HKSCS, its bold those of GB2312 and everyday Big5).
+for Microsoft YaHei (SIL OFL 1.1, licences beside them; cut down to 10,291 Chinese
+signs: GB2312, everyday Big5, common Cantonese ones, China's list of 8,105 and 13 for names;
+a sign its bold lacks is drawn in the regular).
 
 Matching the size is done by EYE, not by number: at 12 pt Arial's letters are
 14% taller than David's or Times's, so copying the number across makes a page
