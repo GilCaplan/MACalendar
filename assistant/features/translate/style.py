@@ -13,8 +13,9 @@
 Excel file names the font and the reader's computer supplies it; a PDF has to
 carry it, so each choice also lists the files to embed, best first. David,
 Frank Ruehl and Heebo ship here in their open versions, and Noto Sans SC stands in
-for Microsoft YaHei (SIL OFL 1.1, licences beside them; cut down to 10,291 Chinese
-signs: GB2312, everyday Big5, common Cantonese ones, China's list of 8,105 and 13 for names;
+for Microsoft YaHei and JhengHei (SIL OFL 1.1, licences beside them; cut down to 10,338 Chinese
+signs: GB2312, everyday Big5, Hong Kong's school list, common Cantonese ones, China's list of 8,105
+and 13 for names; one shape each, the mainland's;
 a sign its bold lacks is drawn in the regular).
 
 Matching the size is done by EYE, not by number: at 12 pt Arial's letters are
@@ -72,6 +73,7 @@ FONTS = {
     "frank": ("Frank Ruehl", "FrankRuehl", _ours("FrankRuhlLibre-wght.ttf", "FrankRuhlLibre-wght.ttf")),
     "heebo": ("Heebo", "Heebo", _ours("Heebo-wght.ttf", "Heebo-wght.ttf")),
     "yahei": ("Microsoft YaHei", "Microsoft YaHei", _ours("NotoSansSC-Regular.ttf", "NotoSansSC-Bold.ttf")),
+    "jhenghei": ("Microsoft JhengHei", "Microsoft JhengHei", _ours("NotoSansSC-Regular.ttf", "NotoSansSC-Bold.ttf")),
     "times": ("Times New Roman", "Times New Roman", TIMES),
     "arial": ("Arial", "Arial", ARIAL),
     "calibri": ("Calibri", "Calibri", CALIBRI),

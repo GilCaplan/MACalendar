@@ -17,6 +17,7 @@ def settle(text: str, src: Language, tgt: Language) -> str:
              "m": "(?P<m>" + "|".join(map(re.escape, src.months)) + ")"}
     # where no spaces are, a date stands against the words around it
     own = r"\w" if src.script.spaced and tgt.script.spaced else r"\d" + src.script.letters * src.script.spaced
+    gap = " " if tgt.script.spaced else ""
     before, after = rf"(?<![{own}])", rf"(?![{own}])"
 
     def ours(m: re.Match) -> str:
@@ -28,11 +29,13 @@ def settle(text: str, src: Language, tgt: Language) -> str:
     for form in src.dates:
         text = re.sub(rf"{before}{form.format(**named)}{after}(?![-–—]\d)", ours, text)
     for theirs, name in tgt.money:
-        text = re.sub(rf"{before}{theirs} ?(\d[\d,.]*\d|\d){after}", rf"\1 {name}", text)
-        text = re.sub(rf"(\d) ?{theirs}{after}", rf"\1 {name}", text)
+        text = re.sub(rf"{before}(?:{theirs}) ?(\d[\d,.]*\d|\d){after}", rf"\1{gap}{name}", text)
+        text = re.sub(rf"(\d) ?(?:{theirs}){after}", rf"\1{gap}{name}", text)
     for theirs, name in tgt.units:
-        text = re.sub(rf"(?<![A-Za-z\d.,+=/])(\d[\d.,]*)\s?(?:{theirs}){after}(?!/)", rf"\1 {name}", text)
+        text = re.sub(rf"(?<![A-Za-z\d.,+=/])(\d[\d.,]*)\s?(?:{theirs}){after}(?!/)", rf"\1{gap}{name}", text)
     if src.thousands == "," != tgt.thousands:                # "17,500" is seventeen and a half to its reader; "1 101,740" is a decimal already
         text = re.sub(r"(?<![\d.,])(?<!\d\s)([1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d+))?(?![\d,]*\d)",
                       lambda m: m[1].replace(",", tgt.thousands) + (f",{m[2]}" if m[2] else ""), text)
+    for wrong, right in tgt.signs:
+        text = re.sub(wrong, right, text)
     return text
