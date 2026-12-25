@@ -2005,6 +2005,10 @@ to keep:
   Two dates joined ("5 to 9 March", "the 14th and 15th") are all the days between; several dates
   apart leave the choice to the model. A change is offered from the words alone only when they
   hold a day or an hour, never for a question ("Plan my week?").
+- **What a question is about is said again beside it** (`tools.ALSO`): candle lighting, holidays, finished to-dos,
+  workouts, assignments and tracked time, for the days it names; "what should I do first" gets the to-dos by due date.
+  A tab that is off is said to be off, not worked out from events. "And before 9:30?" and "the day after?" keep the
+  day of the question before (`question.going_on`).
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in
