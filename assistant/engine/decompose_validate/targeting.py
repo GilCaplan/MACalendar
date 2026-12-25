@@ -102,6 +102,10 @@ def relative_dates(transcript: str) -> list:
     return out
 
 
+_TO_A_DAY = re.compile(r"\b(?:to|until|till)\s+(?:(?:the|this|next|coming)\s+)*(?:(?:day after )?tomorrow|today|tonight|"
+                       rf"(?:{'|'.join(_WEEKDAY_WORDS)})s?|\d{{1,2}}(?:st|nd|rd|th))\b")
+
+
 def _rule_anaphor_guard(state, intent, tl, rel, action) -> None:
     """Row 10/47: "the one I just made" is an anaphor, never a title guess;
     a day named in the sentence pins the search to that day."""
@@ -111,6 +115,15 @@ def _rule_anaphor_guard(state, intent, tl, rel, action) -> None:
             state.add_fix("validate", "anaphor_guard", intent.match_title, "it",
                           note="refers to the last event")
             intent.match_title = "it"
+    elif action == "update_event" and (to := _TO_A_DAY.search(tl)):
+        # "move the car service to sunday": sunday is where it goes. Looked for
+        # on that day, it was never found (2026-12-25). "Move tuesday's yoga to
+        # thursday" names both, and was moved to the tuesday it is on.
+        there, here = relative_dates(to.group(0)), relative_dates(tl[:to.start()])
+        if there and getattr(intent, "new_date", None) in (None, "", *here):
+            intent.new_date = there[0]
+        if here and not getattr(intent, "match_date", None):
+            intent.match_date = here[0]
     elif rel and not getattr(intent, "match_date", None):
         state.add_fix("validate", "anaphor_guard", "", rel[0], note="day said in the sentence")
         intent.match_date = rel[0]

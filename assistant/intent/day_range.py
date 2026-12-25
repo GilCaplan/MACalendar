@@ -16,6 +16,17 @@ _END = (rf"(?:(?:{_DAY}),?\s+)?(?:({_MONTH})\s+)?(?:the\s+)?(?<![\d:/])(\d{{1,2}
 _TO = r"(\bto\b|\buntil\b|\btill\b|\bthrough\b|\band\b|-|\u2013)"
 _JOINED = re.compile(rf"\b(?:(between)\s+)?{_END}\s*{_TO}\s*{_END}\b")
 _WEEKDAYS = re.compile(rf"\b(from|between)\s+((?:(?:this|next)\s+)?(?:{_DAY}))\s*{_TO}\s*((?:(?:this|next)\s+)?(?:{_DAY}))\b")
+#: said bare, "to" and the like only: "sunday and tuesday" is two days, not a stretch of them
+_BARE = re.compile(rf"(?<!\bevery )(?<!\beach )(?<!\bother )\b((?:(?:this|next)\s+)?(?:{_DAY}))\s*(\bto\b|\buntil\b|\btill\b|\bthrough\b|-|\u2013)\s*((?:(?:this|next)\s+)?(?:{_DAY}))\b")
+_HOW_MANY = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_FOR = rf"\bfor\s+(?P<n>\d{{1,2}}|{'|'.join(_HOW_MANY)})\s+(?P<unit>day|week)s?"
+_DATE = (rf"(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{_MONTH})|(?:{_MONTH})\s+(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?"
+         r"|the\s+\d{1,2}(?:st|nd|rd|th)")
+# "for a week from today", "from tuesday": that day a week on, not a week long
+_FROM = (rf"\b(?:(?:starting|beginning)\s+(?:on\s+)?(?P<day>{_DATE}|(?:next\s+)?(?:{_DAY})|(?:day after )?tomorrow|today)"
+         rf"|from\s+(?P<date>{_DATE}))\b")
+#: "for 5 days starting january 11", either way round
+_LASTING = (re.compile(rf"{_FOR}\s+{_FROM}"), re.compile(rf"{_FROM}\s+{_FOR}\b"))
 #: a text that names one day
 A_DAY = re.compile(rf"\b(?:{_DAY}|today|tonight|tomorrow|\d{{1,2}}(?:st|nd|rd|th))\b")
 #: longer than this is a slip, not a stay
@@ -54,6 +65,8 @@ def pairs(low: str, asked: bool = False) -> list[Joined]:
     and Wednesday" counts only when `asked` about: to book, it is a choice of one."""
     found = [*joined(low), *(Joined(m[2], m[4], m[3], m[1] == "between", False, m.start(), m.end())
                              for m in _WEEKDAYS.finditer(low))]
+    if not found:
+        found = [Joined(m[1], m[3], m[2], False, False, m.start(), m.end()) for m in _BARE.finditer(low)]
     return [j for j in found if j.word != "and" or (asked and j.between)]
 
 
@@ -64,6 +77,13 @@ def ahead(text: str, today: dt.date, asked: bool = False) -> Days | None:
     from assistant.engine.decompose_validate.resolve import resolve_date
     low = text.lower()
     found = pairs(low, asked)
+    if not found and (m := next(filter(None, (p.search(low) for p in _LASTING)), None)):
+        n = (int(m["n"]) if m["n"].isdigit() else _HOW_MANY[m["n"]]) * (7 if m["unit"] == "week" else 1)
+        day = resolve_date(m["day"] or m["date"], today)
+        if not day or not 1 < n <= MOST:
+            return None
+        first = dt.date.fromisoformat(day)
+        return Days(first, first + dt.timedelta(days=n - 1), m.start(), m.end())
     if len(found) != 1:
         return None
     j = found[0]
@@ -97,5 +117,8 @@ def asked(text: str, today: dt.date) -> dict:
     if re.search(r"\b(?:this|the)\s+weekend\b", low):
         first, last = weekend(today)
         return {"scope": "today", "date": first.isoformat(), "last": last.isoformat() if last > first else None}
+    if re.search(r"\bnext\s+weekend\b", low):          # the one in the next calendar week, as "next friday" is
+        first = today + dt.timedelta(days=11 - today.weekday())
+        return {"scope": "today", "date": first.isoformat(), "last": (first + dt.timedelta(days=1)).isoformat()}
     m = re.search(r"\b(this|next)\s+(week|month)\b", low)
     return {"scope": m[0] if m[0] != "this week" else "week", "date": None} if m else {}

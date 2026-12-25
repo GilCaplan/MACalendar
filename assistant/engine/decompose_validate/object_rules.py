@@ -201,6 +201,29 @@ def _states_its_end(spoken: str) -> bool:
             or bool(_STATED_END.search(spoken)) or bool(resolve_duration(spoken)))
 
 
+def _rule_days_joined(state, item, intent, today) -> None:
+    """One thing over several days, whoever built it: "Lena is visiting from
+    January 18 to 21" went to the model, which has no field for a last day, and
+    was booked on the 18th alone (2026-12-25). The rules' own reading fills the
+    same fields (`rule_parser._fill_slots`)."""
+    if getattr(intent, "several_days", False) or getattr(intent, "recurrence", None):
+        return
+    from assistant.engine.decompose_validate import resolve as _resolve
+    from assistant.intent import day_range as _day_range
+    words = item.spoken() or state.text or ""
+    days = _day_range.ahead(words, today)
+    if not days:
+        return
+    rest = f"{words[:days.start]} {words[days.end:]}"
+    clock = _resolve.resolve(rest, today, rest).get("start_time")
+    was = str(intent.date)
+    intent.date, intent.recur_until, intent.recurrence = days.first.isoformat(), days.last.isoformat(), "daily"
+    if not clock:
+        intent.start_time, intent.end_time, intent.several_days = "00:00", "23:59", True
+    state.add_fix("validate", "days_joined", was, f"{intent.date} to {intent.recur_until}",
+                  note="every day the words name")
+
+
 def _rule_series_default_end(state, intent) -> None:
     """A SERIES WITH NO END GETS A DEFAULT ONE (DEVQA Q57, Gil 2026-09-26:
     *"there should be an end limit, a default"* — daily 2 weeks, weekly 8
@@ -422,6 +445,22 @@ _MUTATE_VERBS = frozenset({
     # the duration family — `rule_parser._EXTEND_VERBS`
     "extend", "lengthen", "shorten", "stretch", "prolong", "trim",
 })
+
+
+#: a command that OPENS by taking away or moving something already booked. "Move",
+#: "change" and the like only with where to: "move furniture at 5pm" is an event.
+_ABOUT_A_BOOKED_ONE = re.compile(
+    r"^\s*(?:(?:please|ok(?:ay)?|hey|(?:can|could|would|will)\s+you|i\s+(?:want|need)\s+to)[,\s]+)*"
+    r"(?:(?:delete|cancel|remove|erase|skip|reschedule|postpone|rename|retitle|shorten|extend|lengthen)\b"
+    r"|(?:move|change|push|shift|delay|bring)\s+\S.*\s(?:to|by|back|earlier|later|forward)\b)", re.I)
+
+
+def books_instead(text: str, action: str) -> bool:
+    """Would this reading BOOK an event for words that change or remove one?
+    "Delete the parnt evening" matched nothing, and the model's second reading
+    put an event of that name in the calendar (2026-12-25). "I couldn't find
+    it" is the answer then."""
+    return action == "create_event" and bool(_ABOUT_A_BOOKED_ONE.match(text or ""))
 
 
 def _verb_pattern(words) -> re.Pattern:

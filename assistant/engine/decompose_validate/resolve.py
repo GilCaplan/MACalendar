@@ -671,15 +671,16 @@ def resolve_recurrence(said: str) -> dict | None:
     # and a plain "every other" check would have called it weekly.
     rounded = bool(re.search(
         r"\b(every other|biweekly|fortnightly|twice a|thrice a|"
-        r"every \w+ (?:days|weeks|months)|every weekday|every weekend)\b", t))
+        r"every \w+ (?:days|weeks|months)|every weekday|every weekend"
+        r"|every (?:second|third) (?:week|" + "|".join(WEEKDAYS) + r")(?! of)s?)\b", t))
 
-    if re.search(r"\b(twice a day|every other day|\d+ times a day)\b", t):
+    if re.search(r"\b(twice a day|every (?:other|second|third) day|every \w+ days|\d+ times a day)\b", t):
         return {"cadence": "daily", "days": [], "rounded": True}
     if re.search(r"\bevery weekday\b", t):
         return {"cadence": "daily", "days": [], "rounded": True}
     if re.search(r"\bevery weekend\b", t):
         return {"cadence": "weekly", "days": ["saturday"], "rounded": True}
-    if re.search(r"\b(monthly|every month)\b", t):
+    if re.search(r"\b(monthly|every month|every \w+ months)\b", t):
         return {"cadence": "monthly", "days": [], "rounded": rounded}
     if re.search(r"\b(daily|nightly|everyday|every day|every morning|"
                  r"every evening|every night)\b", t):

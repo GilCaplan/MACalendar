@@ -17,6 +17,9 @@ TODAY = dt.date(2026, 12, 25)                       # a friday
     ("vacation january 24-28", "2027-01-24", "2027-01-28"), ("fair 5 to 9 march", "2027-03-05", "2027-03-09"),
     ("conference from monday to wednesday", "2026-12-28", "2026-12-30"), ("a tour december 30 through january 2", "2026-12-30", "2027-01-02"),
     ("a visit from tuesday until thursday", "2026-12-29", "2026-12-30"),       # "until" leaves its day out
+    ("conference in haifa sunday to tuesday", "2026-12-27", "2026-12-29"), ("camping next sunday through wednesday", "2027-01-03", "2027-01-06"),
+    ("reserve duty for 5 days starting january 11", "2027-01-11", "2027-01-15"), ("vacation starting the 11th for a week", "2027-01-11", "2027-01-17"),
+    ("i'm away january 24 until the 28th", "2027-01-24", "2027-01-27"), ("gym sunday and tuesday at 6pm", None, None),
     ("work from 9 to 5 on monday", None, None), ("dinner january 3 and january 5", None, None),
     ("reserve duty from 3/1 to 10/1", None, None), ("call from 3pm to 4pm march 5", None, None), ("gym january 5", None, None),
     ("client call between 2 and 4 march 5th", None, None), ("fair 5 to 9 march 2027", "2027-03-05", "2027-03-09")])
@@ -65,6 +68,21 @@ def test_a_question_about_several_days_is_answered_for_all_of_them(say, said):
         say(f"add {what} on {day} at 5pm")
     reply = say(said)
     assert "dentist on Monday at 5 PM" in reply and "gym on Wednesday at 5 PM" in reply and "choir" not in reply
+
+
+def test_what_the_model_built_covers_every_day_too(registry_with_real_actions, fresh_calendar):
+    """The model has no field for a last day: a visit was booked on the first alone."""
+    import types
+
+    from assistant.actions.calendar.intent import CalendarIntent
+    from assistant.engine.decompose_validate.object_rules import _rule_days_joined
+    state = types.SimpleNamespace(text="", add_fix=lambda *a, **k: None)
+    for said, hours in (("Lena is visiting from January 18 to 21", ("00:00", "23:59", True)),
+                        ("workshop January 18 to 21 from 9 to 4", ("09:00", "16:00", False))):
+        intent = CalendarIntent(title="x", date="2027-01-18", start_time="09:00", end_time="16:00")
+        _rule_days_joined(state, types.SimpleNamespace(spoken=lambda s=said: s), intent, TODAY)
+        assert (intent.date, intent.recur_until, intent.recurrence) == ("2027-01-18", "2027-01-21", "daily")
+        assert (intent.start_time, intent.end_time, intent.several_days) == hours
 
 
 def test_between_two_days_is_a_choice_when_booking():

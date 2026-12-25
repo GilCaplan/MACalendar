@@ -287,3 +287,4 @@ class QueryScheduleIntent(BaseIntent):
     date: str | None = None  # YYYY-MM-DD
     last: str | None = None  # the last day asked about, when `date` is the first of several
     part: str | None = None  # "morning", "afternoon", "evening" or "night" of that day
+    title: str | None = None  # "when is my eye test": the event asked about by name, whatever its day

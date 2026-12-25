@@ -407,10 +407,10 @@ def test_the_mutate_verbs_cover_every_verb_the_router_treats_as_a_mutation():
 
 
 def test_the_remaining_drift_is_deliberate_and_listed():
-    """Nine router mutation verbs are still NOT exempted, and that is a choice.
+    """Ten router mutation verbs are still NOT exempted, and that is a choice.
 
     The asymmetry decides it: a false veto silently does nothing (the bug above),
-    a false exemption lets a QUESTION mutate a real record. These nine are
+    a false exemption lets a QUESTION mutate a real record. These ten are
     ambiguous between the two readings — "can you CHECK my calendar" is a
     question, "check off the gym" is an instruction — so they stay out until
     something measures them. Listed here so the gap is recorded rather than
@@ -423,7 +423,7 @@ def test_the_remaining_drift_is_deliberate_and_listed():
                 if a.startswith(("update_", "delete_", "complete_"))}
     uncovered = sorted(v for v in mutating if not _MUTATE_VERB.search(v))
     assert uncovered == ["advance", "annotate", "check", "done", "erase",
-                         "note", "rid", "scrap", "set"], uncovered
+                         "note", "rid", "scrap", "set", "skip"], uncovered
 
 
 def test_shorten_to_a_LENGTH_sets_how_long_it_lasts():
