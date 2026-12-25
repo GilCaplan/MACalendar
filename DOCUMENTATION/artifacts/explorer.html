@@ -1110,7 +1110,10 @@
   .sdemo .pgauge i { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink); }
   .sdemo .glabels { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
   .sdemo .outcome { margin-top: 10px; font-size: 12px; }
-  #views .readmode { margin-left: auto; display: inline-flex; gap: 0; }
+  #views .readmode { display: none; gap: 0; }
+  body.options #views .readmode { display: inline-flex; }
+  body:not(.options) #devctl { display: none; }
+  #views .more { margin-left: auto; border-color: transparent; background: none; color: var(--muted); }
   #views .readmode button { border-radius: 0; }
   #views .readmode button:first-child { border-radius: 999px 0 0 999px; }
   #views .readmode button:last-child { border-radius: 0 999px 999px 0; margin-left: -1px; }
@@ -1118,7 +1121,7 @@
 </style>
 
 <header>
-  <nav aria-label="Systems" style="display:flex;flex-wrap:wrap;gap:8px;font-size:14px;margin-bottom:18px"><span aria-current="page" style="border:1px solid var(--line);border-radius:99px;padding:11px 16px;text-decoration:none;white-space:nowrap;color:var(--amber);border-color:var(--amber);background:var(--amber-soft)">The map</span><a href="engine.html#simple-parts" style="border:1px solid var(--line);border-radius:99px;padding:11px 16px;text-decoration:none;white-space:nowrap;color:var(--ink)">Calendar engine</a><a href="mactranslate.html#simple-parts" style="border:1px solid var(--line);border-radius:99px;padding:11px 16px;text-decoration:none;white-space:nowrap;color:var(--ink)">MACTranslate</a><a href="machat.html#simple-parts" style="border:1px solid var(--line);border-radius:99px;padding:11px 16px;text-decoration:none;white-space:nowrap;color:var(--ink)">MAChat</a><a href="macphotos.html#simple-parts" style="border:1px solid var(--line);border-radius:99px;padding:11px 16px;text-decoration:none;white-space:nowrap;color:var(--ink)">MACPhotos</a><a href="tabs.html#simple-parts" style="border:1px solid var(--line);border-radius:99px;padding:11px 16px;text-decoration:none;white-space:nowrap;color:var(--ink)">Other tabs</a></nav>
+  <nav aria-label="Systems" style="display:flex;flex-wrap:wrap;gap:2px;font-size:14px;margin:0 0 14px -10px"><span aria-current="page" style="padding:9px 10px;text-decoration:none;white-space:nowrap;text-decoration:underline;text-decoration-color:var(--amber);text-decoration-thickness:2px;text-underline-offset:8px">The map</span><a href="engine.html#simple-parts" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">Calendar engine</a><a href="mactranslate.html#simple-parts" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">MACTranslate</a><a href="machat.html#simple-parts" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">MAChat</a><a href="macphotos.html#simple-parts" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">MACPhotos</a><a href="tabs.html#simple-parts" style="padding:9px 10px;text-decoration:none;white-space:nowrap;color:var(--muted)">Other tabs</a></nav>
   <nav id="views" aria-label="Switch view"></nav>
   <h1>MACalendar Software System</h1>
   <p class="lede">Every command flows through <strong>six stages</strong>. Click any box to see what happens inside.
@@ -3609,7 +3612,10 @@ series_id   NULL
       b.addEventListener("click", () => setReadMode(k));
       rm.appendChild(b);
     });
-    viewsEl.appendChild(rm);
+    const more = document.createElement("button");
+    more.type = "button"; more.className = "more"; more.textContent = "Options"; more.setAttribute("aria-expanded", "false");
+    more.addEventListener("click", () => more.setAttribute("aria-expanded", String(document.body.classList.toggle("options"))));
+    viewsEl.append(more, rm);
   }
   function markRail() {
     viewsEl.querySelectorAll("button[data-view]").forEach(b =>
