@@ -336,6 +336,30 @@ def _chart_words(data: bytes, part: str) -> set[str]:
     return set(re.findall(r"<(?:a:t|c:v)>([^<]*)</", xml))
 
 
+def test_a_box_in_a_group_off_the_side_and_a_box_past_the_bottom_stay_on_the_slide():
+    """A box in a group was not known to run off the slide, and text shrunk to a box that
+    hangs below the slide still ran off the bottom."""
+    from pptx.enum.text import PP_ALIGN
+
+    from assistant.features.translate.formats.pptx import PptxDoc
+    prs = pptx.Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    group = slide.shapes.add_group_shape()
+    group.shapes.add_textbox(Inches(1), Inches(1), Inches(2), Inches(1)).text_frame.text = "The code of the second class"
+    group.shapes.add_textbox(Inches(3), Inches(1), Inches(2), Inches(1)).text_frame.text = "The code of the third class"
+    group.left, group.width = prs.slide_width - Inches(5), Inches(8)      # drawn twice as wide: the second runs off
+    for top in (Inches(5), Inches(1)):
+        slide.shapes.add_textbox(Inches(1), top, Inches(4), Inches(4)).text_frame.text = "Yes"
+    buf = io.BytesIO()
+    prs.save(buf)
+    doc = PptxDoc(buf.getvalue())
+    out = pptx.Presentation(io.BytesIO(doc.rebuild([t if t != "Yes" else "כן, בהחלט, תמיד" for t in doc.segments], "he")))
+    shapes = out.slides[0].shapes
+    inside, outside = (s.text_frame.paragraphs[0].alignment for s in shapes[0].shapes)
+    assert inside == PP_ALIGN.RIGHT and outside != PP_ALIGN.RIGHT
+    assert shapes[1].top + shapes[1].height == prs.slide_height and shapes[2].height == Inches(4)
+
+
 def test_a_charts_category_labels_and_series_names_are_translated():
     """The title was translated and "Spring", "Summer", "Morning visits" stayed
     English under it: they are cached values, not paragraphs."""
@@ -429,6 +453,7 @@ def test_a_cell_that_just_fitted_is_given_room_and_a_wrapped_one_its_lines():
     """The original was measured in the translation's font, so a heading that filled its cell counted
     as cut off already; and lines were counted by length, as if words could be broken."""
     from openpyxl.styles import Alignment, Font
+
     from assistant.features.translate.formats import xlsx
     from assistant.features.translate.style import Style
     wb = openpyxl.Workbook()
