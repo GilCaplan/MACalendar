@@ -9,10 +9,9 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
-_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
-           "november", "december")
-
+from assistant.common.wordlists import MONTHS as _MONTHS
+from assistant.common.wordlists import WEEKDAYS as _WEEKDAYS
+from assistant.intent import day_range
 
 #: Hebrew day words as the English ones below, the longer first
 _HEBREW_DAYS = tuple((words, f" {english} ") for words, english in (
@@ -36,10 +35,6 @@ _TH = r"(?:st|nd|rd|th)"
 _DATED = (re.compile(rf"\b(?:the\s+)?(\d{{1,2}}){_TH}?\s+(?:of\s+)?({_MONTH})\b"),
           re.compile(rf"\b({_MONTH})\s+(?:the\s+)?(\d{{1,2}}){_TH}?\b(?!:\d)"),
           re.compile(rf"\bthe\s+(\d{{1,2}}){_TH}\b"))
-#: two dates joined: "March 5 to March 9", "5 to 9 March", "the 14th and 15th", "Monday 10 March and Wednesday 12 March"
-_END = (rf"(?:(?:{'|'.join(_WEEKDAYS)}),?\s+)?(?:({_MONTH})\s+)?(?:the\s+)?(?<![\d:])(\d{{1,2}})({_TH})?"
-        rf"(?!\s*[ap]\.?m\b)(?!\d|:\d)(?:\s+(?:of\s+)?({_MONTH}))?")
-_JOINED = re.compile(rf"\b(?:(between)\s+)?{_END}\s*(\bto\b|\buntil\b|\btill\b|\bthrough\b|\band\b|-|\u2013)\s*{_END}\b")
 _ISO = re.compile(r"\b\d{4}-\d\d-\d\d\b")
 #: a date after one of these is one end of the days asked about, not the day itself
 _ONE_SIDE = re.compile(r"\b(?:after|since|until|till|before|from|to|through)\s+(?:the\s+)?$")
@@ -59,22 +54,17 @@ def _nearest(today: _dt.date, day: int, months: list[tuple[int, int]]) -> _dt.da
 def _joined(q: str, today: _dt.date):
     """The days from one date to another, both said; False when "and" joins two
     that are not next to each other, or either cannot be; None when none are joined."""
-    for m in _JOINED.finditer(q):
-        between, m1, d1, th, m1b, join, m2, d2, _, m2b = m.groups()
-        first, second = m1 or m1b, m2 or m2b
-        if not (first or second or th):
-            continue                                     # "5 to 9" alone is hours
-        said = [f"{d} {month}" if month else f"the {d}th" for d, month in ((d1, first or second), (d2, second or first))]
-        if not (a := _dated(said[0], today)) or not (b := _dated(said[1], a[0])):       # the second is the one nearest the first
+    for j in day_range.joined(q):
+        if not (a := _dated(j.first, today)) or not (b := _dated(j.second, a[0])):       # the second is the one nearest the first
             return False
         a, b = a[0], b[0]
-        if b < a and (join != "and" or between):         # and after it: "the 1st to the 28th", "1 January to 1 December"
+        if b < a and (j.word != "and" or j.between):         # and after it: "the 1st to the 28th", "1 January to 1 December"
             try:
-                b = b.replace(year=b.year + 1) if first or second else (b.replace(day=1) + _dt.timedelta(days=32)).replace(day=b.day)
+                b = b.replace(year=b.year + 1) if j.month else (b.replace(day=1) + _dt.timedelta(days=32)).replace(day=b.day)
             except ValueError:                           # no such day in that month
                 return False
         near = (b - a).days == 1
-        return (a, b) if b >= a and (join != "and" or between or near) else False
+        return (a, b) if b >= a and (j.word != "and" or j.between or near) else False
     return None
 
 
@@ -168,8 +158,7 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     if "weekend after next" in q:
         return None                                      # which one is not agreed on: the model's days are kept
     if re.search(r"\bweekend\b", q):
-        friday = today + ((4 - today.weekday()) % 7) * one
-        return (friday if today.weekday() != 5 else today, friday + one if today.weekday() != 5 else today)
+        return day_range.weekend(today)
     if m := re.search(r"\b(this|next|last) month\b", q):
         first = today.replace(day=1)
         for _ in range({"this": 0, "next": 1, "last": 1}[m[1]]):

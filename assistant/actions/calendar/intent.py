@@ -41,6 +41,9 @@ class CalendarIntent(BaseIntent):
     #: The series' end is the DEFAULT for its cadence, not something the
     #: speaker said (DEVQA Q57) — the reply says so. Set by decompose_validate.
     series_end_defaulted: bool = False
+    #: One thing over several days (a trip), kept as an all-day event on each
+    #: of them, Shabbat too: it does not stop there.
+    several_days: bool = False
     attendees: list[str] = []             # names or email addresses
     location: str | None = None
     description: str | None = None
@@ -275,11 +278,12 @@ class DeleteEventIntent(BaseIntent):
 
 class QueryScheduleIntent(BaseIntent):
     """Intent for querying and reading out the user's schedule."""
-    scope: str = "today"        # "today" | "tomorrow" | "week"
+    scope: str = "today"        # "today" | "tomorrow" | "week" | "next week" | "this month" | "next month"
     query_type: str = "full"    # "full" | "first" | "next" | "count"
     # A specific day, when one was named. scope could only say today, tomorrow
     # or week, so "what do I have on friday" had nowhere to put "friday" and
     # fell back to the default — answering confidently about the wrong day.
     # When this is set it wins over scope.
     date: str | None = None  # YYYY-MM-DD
+    last: str | None = None  # the last day asked about, when `date` is the first of several
     part: str | None = None  # "morning", "afternoon", "evening" or "night" of that day

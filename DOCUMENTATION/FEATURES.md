@@ -97,6 +97,18 @@ for now."; an English command with a Hebrew name in it works as before.
 `_another_one` in `actions/calendar/action.py`, `db/events.py`, `resolve.week_on_if_gone`.
 Tests: `tests/unit/test_days_said.py`, `test_passed_clock_means_tomorrow.py`.
 
+## Something over several days, and questions about several days
+
+**What:** "camping from january 21 to january 25" is an all-day event on each of those days, Shabbat
+too; "until" leaves its day out. With an hour said, it is that hour each day. "between monday and
+wednesday" is a choice of one day when booking, and all of them in a question. "What do I have from
+monday to wednesday", "next week" and "next month" are answered for all those days, each event with
+its day; "next tuesday" is that Tuesday; "what's next" looks two months ahead, not only at today.
+A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
+**Where:** `assistant/intent/day_range.py` (the one reader, used by the rule parser, FastRule's build,
+segmentation's time finder and the chat's `question.py`); `CalendarIntent.several_days`,
+`QueryScheduleIntent.last`; `QueryScheduleAction`. Tests: `tests/unit/test_day_range.py`.
+
 ## The installer: one file per OS
 
 **What.** One command on macOS or Linux (`install-macalendar.sh` detects

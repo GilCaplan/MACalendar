@@ -19,6 +19,14 @@ WED = dt.date(2026, 9, 9)
     ("every monday before december 1", "2026-11-30"),
     ("every other week before november 15", "2026-11-14"),
     ("every day before friday", "2026-09-10"),
+    # How long it runs, from today or from its first day (it took the default of 8 weeks).
+    ("every tuesday at 5pm for a month", "2026-10-08"),
+    ("every monday for 3 weeks", "2026-09-29"),
+    ("every day for the next 10 days", "2026-09-18"),
+    ("every sunday starting september 20 for two weeks", "2026-10-03"),
+    ("every month for a year", "2027-09-08"),
+    ("every monday for 2 hours", None),
+    ("every year for two weeks", None),
     # When in the cycle, not where the series stops: the day comes round as
     # often as the series does.
     ("every friday before shabbat", None),

@@ -86,6 +86,8 @@ class CreateEventAction(BaseAction):
 
         context_memory.update_event(event_id, intent.title, intent.date)
 
+        if intent.several_days:
+            return f"Created event '{intent.title}', all day from {_fmt_date(intent.date)} to {_fmt_date(intent.recur_until)}."
         if intent.recurrence:
             reply = (f"Created recurring {intent.recurrence} event '{intent.title}' "
                      f"starting on {_fmt_date(intent.date)}")
@@ -348,19 +350,32 @@ class QueryScheduleAction(BaseAction):
         elif intent.scope == "tomorrow":
             target_date = today + dt.timedelta(days=1)
             day_label = "tomorrow"
-        elif intent.scope == "week":
-            day_label = "this week"
         else:
             target_date = today
             day_label = "today"
 
-        if intent.scope == "week" and named is None:
-            events = db.get_events_for_week(_week_start(today, _config))
-        else:
-            events = db.get_events_for_day(target_date)
+        last = None                                      # the last of several days
+        if named and intent.last:
+            last = dt.date.fromisoformat(intent.last)
+            day_label = f"from {named:%A, %-d %B} to {last:%A, %-d %B}"
+        elif named is None and intent.scope in ("week", "next week"):
+            target_date = _week_start(today, _config) + dt.timedelta(days=7 * (intent.scope == "next week"))
+            last, day_label = target_date + dt.timedelta(days=6), "next week" if intent.scope == "next week" else "this week"
+        elif named is None and intent.scope in ("this month", "next month"):
+            target_date, day_label = today.replace(day=1), intent.scope
+            if intent.scope == "next month":
+                target_date = (target_date + dt.timedelta(days=32)).replace(day=1)
+            last = (target_date + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+        elif named is None and intent.query_type == "next":
+            last, day_label = today + dt.timedelta(days=60), "in the next two months"
+        events = db.get_events_between(target_date, last or target_date)
 
-        events = sorted(events, key=lambda e: e.get("start_time", ""))
-        if intent.part in _PARTS and not (intent.scope == "week" and named is None):
+        def when(ev: dict) -> str:
+            hours = "all day" if (ev["start_time"], ev["end_time"]) == ("00:00", "23:59") else f"at {_fmt_time(ev['start_time'])}"
+            return f"on {dt.date.fromisoformat(ev['date']):{'%A' if (last - target_date).days < 7 else '%A, %-d %B'}} {hours}" if last and ev["date"] != today.isoformat() else hours
+
+        events = sorted(events, key=lambda e: (e["date"], e.get("start_time", "")))
+        if intent.part in _PARTS and not last:
             lo, hi = _PARTS[intent.part]
             events = [e for e in events if e["start_time"] < hi and (e.get("end_time") or e["start_time"]) > lo]
             day_label = {"today": f"this {intent.part}", "tomorrow": f"tomorrow {intent.part}"}.get(
@@ -377,26 +392,26 @@ class QueryScheduleAction(BaseAction):
 
         if intent.query_type == "first":
             ev = events[0]
-            return f"Your first event {day_label} is {ev['title']} at {_fmt_time(ev.get('start_time', ''))}."
+            return f"Your first event {day_label} is {ev['title']} {when(ev)}."
 
         if intent.query_type == "next":
-            now_time = _clock.now().strftime("%H:%M")
-            upcoming = [e for e in events if e.get("start_time", "") >= now_time]
+            now = _clock.now().strftime("%Y-%m-%d %H:%M")
+            upcoming = [e for e in events if f"{e['date']} {e['start_time']}" >= now]
             if not upcoming:
-                return f"No more events for {day_label}."
+                return f"No more events {day_label}."
             ev = upcoming[0]
-            return f"Your next event is {ev['title']} at {_fmt_time(ev.get('start_time', ''))}."
+            return f"Your next event is {ev['title']} {when(ev)}."
 
         # "full" — read the whole schedule
         if n == 1:
             ev = events[0]
             return (
                 f"You have one event {day_label}: "
-                f"{ev['title']} at {_fmt_time(ev.get('start_time', ''))}."
+                f"{ev['title']} {when(ev)}."
             )
 
         parts = [
-            f"{ev['title']} at {_fmt_time(ev.get('start_time', ''))}"
+            f"{ev['title']} {when(ev)}"
             for ev in events
         ]
         # Oxford-style list
