@@ -964,7 +964,8 @@ enum EventClock {
         return String(format: "%02d:00", min(h + 1, 23))
     }
 
-    /// Why this cannot be saved, or nil. The end must come after the start.
+    /// Why this cannot be saved, or nil. The end must come after the start,
+    /// or be the morning after an evening ("21:00" to "01:00").
     static func problem(date: String, start: String, end: String) -> String? {
         if dayFormat.date(from: date) == nil {
             return "The date isn't a date: use the calendar, or type it as YYYY-MM-DD."
@@ -974,6 +975,6 @@ enum EventClock {
         guard let s = clockFormat.date(from: start), let e = clockFormat.date(from: end) else {
             return "Times are hours and minutes, like 09:30."
         }
-        return e > s ? nil : "An event has to end after it starts."
+        return e > s || (start >= "17:00" && end <= "12:00") ? nil : "An event has to end after it starts."
     }
 }

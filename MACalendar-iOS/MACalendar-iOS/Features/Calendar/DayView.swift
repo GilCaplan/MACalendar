@@ -303,20 +303,6 @@ struct DayView: View {
         }
     }
 
-    private func position(_ ev: CalendarEvent) -> (CGFloat, CGFloat)? {
-        guard let start = minutesFromMidnight(ev.startTime),
-              let end   = minutesFromMidnight(ev.endTime), end > start else { return nil }
-        let top    = CGFloat(start) / 60 * hourHeight
-        let height = max(CGFloat(end - start) / 60 * hourHeight, 24)
-        return (top, height)
-    }
-
-    private func minutesFromMidnight(_ t: String) -> Int? {
-        let parts = t.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return parts[0] * 60 + parts[1]
-    }
-
     private func hourLabel(_ h: Int) -> String {
         CalendarPrefs.hourLabel(h, clock24: settings.clock24)
     }
