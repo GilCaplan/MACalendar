@@ -21,6 +21,20 @@ panels are also governed by CLAUDE.md's "a stage's panel is part of the stage"
 rule, and its widgets replay recordings made by `scripts/gen_explorer_demos.py`
 and `scripts/gen_ingest_demo.py` — regenerate them, never edit the data by hand.
 
+## Where they are published
+
+**https://gilcaplan.github.io/macalendar/** (repo `GilCaplan/GilCaplan.github.io`,
+folder `public/macalendar/`; a push to its `main` deploys it). The page there is a
+copy of `explorer.html` with the site's own wrapper and palette. **Edit here, then
+copy there**: a fix made only on the site is lost at the next copy.
+
+Each system that uses a language model (the calendar and to-do engine,
+MACTranslate, MAChat, Photo Finder) gets its page in that same section, in three
+levels: the simple picture, each step opened up, then modules, data and limits. A
+part that is designed but not built is marked "planned". The first level is the
+drawing the README shows, `DOCUMENTATION/img/llm-*.svg`. When a system's fixes are
+finished, re-read its code and correct its drawing and page in the same change.
+
 ## Who is reading
 
 **Someone who has never seen this project and has no idea what it is.** Not the

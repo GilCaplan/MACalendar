@@ -108,6 +108,8 @@ cannot, and code checks the result.**
 <tr><td width="50%" valign="top"><b>The model</b><br>Turns your request into a filter.</td><td width="50%" valign="top"><b>The code</b><br>Validates it, searches and ranks. Without the model, rules fill the filter.<br><a href="assistant/photos/DECISION.md">The design and its limits</a></td></tr>
 </table>
 
+Go deeper on the website:
+[gilcaplan.github.io/macalendar](https://gilcaplan.github.io/macalendar/).
 Which model runs where, and on which graphics card:
 [MODELS.md](DOCUMENTATION/MODELS.md), [GPU.md](DOCUMENTATION/GPU.md).
 
@@ -124,6 +126,8 @@ transcripts to that provider; off by default).
 
 ### Explainer pages
 
+The interactive explorer is live at
+**[gilcaplan.github.io/macalendar](https://gilcaplan.github.io/macalendar/)**.
 Four illustrated pages live in
 [DOCUMENTATION/artifacts/](DOCUMENTATION/artifacts/); open them in a browser:
 `architecture.html` (the big picture), `explorer.html` (click into each stage,
