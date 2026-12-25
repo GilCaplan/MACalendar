@@ -576,3 +576,16 @@ def test_a_letter_half_out_of_its_box_is_erased_whole_and_what_stands_apart_stay
     page = scan.Scan(scan._jpeg(im), 1.0, 400, 200, [], [], 0, ("eng",))
     out = np.array(Image.open(io.BytesIO(scan.erase(page, [(100, 90, 168, 120)]))).convert("L"))
     assert out[78:112, 98:184].min() > 200 and out[85:105, 201:205].max() < 90
+
+
+@pytest.mark.parametrize("above, below, said", [(4, 4, "$60,000"), (0, 0, "560,000"), (4, 0, "560,000"), (12, 12, "560,000")])
+def test_a_dollar_sign_read_as_a_five_is_put_right_by_its_bar(above, below, said):
+    """"$60,000" came out "560,000". Only a stroke a little above AND below the digits is the sign's own bar."""
+    import numpy as np
+    grey = np.full((80, 200), 250, dtype="uint8")
+    letters = [(c, (20 + 12 * i, 20, 30 + 12 * i, 50)) for i, c in enumerate("560,000")]
+    grey[20:50, 20:30] = 30
+    grey[20 - above:50 + below, 24:26] = 30
+    word = ocr.Word("560,000", (20, 20, 104, 50), 90, 0, 50, letters)
+    scan._dollars(grey, [word])
+    assert word.text == said
