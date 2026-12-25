@@ -1295,7 +1295,8 @@ class PdfDoc:
                 x0, _, x1, _ = visible(page)
                 self.edges[i] = (x0, x1)
                 self.leads[i] = leading_spaces(chars)
-                for font, h in _seen_height(chars).items():
+                # (a scan's letters each carry their word's box, and its size was read from their height)
+                for font, h in _seen_height(chars if i not in self.scans else []).items():
                     self.heights.setdefault(font, []).append(h)
                 lines = drawn[i]
                 self.unders[i] = underline(lines, self.rules[i])

@@ -178,9 +178,7 @@ def _read(im, langs, scale) -> tuple[list, list[tuple]]:
     two columns into one sentence, and a box to tick came out as "L]"."""
     import numpy as np
     from PIL import Image
-    grey = np.array(Image.fromarray(im).convert("L"))
-    if np.median(grey) < 110:                       # a dark screen, turned light: the dark between two light
-        grey = 255 - grey                           # letters was taken for drawn lines, kept, and underlined the words
+    grey = _light(im)
     lines, ticks, bars = _rules(grey, scale)
     clean = _lit(grey, bars)
     paper = int(np.percentile(grey[::8, ::8], 70))
@@ -206,6 +204,15 @@ def _read(im, langs, scale) -> tuple[list, list[tuple]]:
     words = _one_each(words)
     words += _missed(pil, clean, words, langs, dpi)
     return words, lines + ticks + bars
+
+
+def _light(im):
+    """The page in greys, a dark screen turned light: the dark between its light
+    letters was taken for drawn lines, which were kept, and underlined the words."""
+    import numpy as np
+    from PIL import Image
+    grey = np.array(Image.fromarray(im).convert("L"))
+    return 255 - grey if np.median(grey) < 110 else grey
 
 
 def ink_map(grey):
@@ -659,8 +666,11 @@ def _bars(grey) -> list[tuple]:
 
 
 def _edged(dark) -> bool:
-    """Dark all along its four sides: a bar, and not a logo's heavy letters."""
-    return min(dark[2:5].mean(), dark[-5:-2].mean(), dark[:, 2:5].mean(), dark[:, -5:-2].mean()) > 0.75
+    """Dark along the middle of its four sides (a button's corners are round): a
+    bar, and not a logo's heavy letters."""
+    h, w = dark.shape
+    mid, wide = dark[int(0.35 * h):int(0.65 * h) + 1], dark[:, min(h // 2, w // 3):w - min(h // 2, w // 3)]
+    return min(wide[2:5].mean(), wide[-5:-2].mean(), mid[:, 2:5].mean(), mid[:, -5:-2].mean()) > 0.75
 
 
 def _lit(grey, bars: list[tuple]):
@@ -984,9 +994,7 @@ def ink(scan: Scan, box: tuple, picture) -> tuple:
 def pictures(scan: Scan, least: tuple[float, float] = (18, 8)) -> list[tuple]:
     """What is drawn on the page beside its words and lines: logos, stamps,
     signatures. In points, those at least `least` (points across, down)."""
-    import numpy as np
-    from PIL import Image
-    grey = np.array(Image.fromarray(picture(scan)).convert("L"))
+    grey = _light(picture(scan))
     for r in scan.rules:                            # gone from the picture, not hidden behind a word's box
         x0, y0, x1, y1 = (int(v) for v in to_pixels(scan, r))
         if min(x1 - x0, y1 - y0) < 6 * scan.scale:
