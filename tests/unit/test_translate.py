@@ -652,7 +652,7 @@ def test_a_sentence_is_moved_on_the_page_and_stays_moved(client):
     assert r["placeable"] and [s["place"] for s in r["segments"]] == ["", ""]
     assert client.patch(f"/translate/jobs/{jid}/segments/0", json={"place": "middle"}).status_code == 400
     r = client.patch(f"/translate/jobs/{jid}/segments/0", json={"place": "centre"})
-    assert r.status_code == 200 and r.json["job"]["status"] == "queued"
+    assert r.status_code == 200 and r.json["job"]["status"] in ("queued", "running", "done")    # the worker may have it already
     assert _wait(client, jid)["status"] == "done"
     segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
     assert [s["place"] for s in segs] == ["C", ""]                 # kept through the rebuild
