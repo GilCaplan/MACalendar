@@ -170,6 +170,13 @@ def test_the_keeper_brings_the_command_model_back_only_into_free_room(kept):
     assert loaded == ["cmd"] and gone == []                       # nothing pushed out for it
 
 
+def test_a_device_whose_commands_go_to_a_hub_does_not_hold_the_model_ready(kept):
+    """The Mac loaded the 5.6 GB command model again every half hour for commands
+    the PC was answering (2026-12-25)."""
+    _gone, loaded = kept
+    assert keeper.step("u", seen=world(), now=1000, keep_ready=False) == [] and loaded == []
+
+
 # ---------------------------------------------------------------- a command with no card
 def test_a_command_no_card_can_take_is_saved_and_says_why():
     from assistant import engine
