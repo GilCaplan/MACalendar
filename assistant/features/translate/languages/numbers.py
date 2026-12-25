@@ -13,13 +13,15 @@ def roman(m: re.Match) -> str:
     return str(sum(-a if a < b else a for a, b in zip(n, [*n[1:], 0])))
 
 
-def plain(text: str, *, spaced: bool = False, am: str = "", pm: str = "", scale: tuple[tuple[str, int], ...] = (),
+def plain(text: str, *, spaced: bool = False, dotted: bool = False, am: str = "", pm: str = "", scale: tuple[tuple[str, int], ...] = (),
           also: tuple = ()) -> str:
-    """`spaced`: thousands stand apart (1 400). `am`, `pm`: what follows an hour of twelve.
+    """`spaced`: thousands stand apart (1 400); `dotted`: a dot does (1.400). `am`, `pm`: what follows an hour of twelve.
     `scale`: words that multiply ("тыс."). `also`: its other ways, (regex, what it is)."""
     text = re.sub(r"\d", lambda m: str(int(m[0])), text).replace("٬", ",").replace("٫", ".")
     if spaced:
         text = re.sub(r"(?<!\d)\d{1,3}(?:\s\d{3})+(?!\d)", lambda m: re.sub(r"\D", "", m[0]), text)
+    if dotted:
+        text = re.sub(r"(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?!\d|\.\d)", lambda m: m[0].replace(".", ""), text)
     for way, what in also:
         text = re.sub(way, what, text)
     if pm:

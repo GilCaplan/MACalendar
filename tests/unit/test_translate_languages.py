@@ -23,6 +23,9 @@ SAID = {
     "he": "הוועדה תתכנס ביום ראשון וזהו הסעיף הראשון של התוכנית.",
     "fr": "Le comité se réunit dimanche et c'est le premier point du plan pour les élèves.",
     "ru": "Комитет собирается в воскресенье, и это первый пункт плана на этот год.",
+    "pt": "A comissão se reúne no domingo e este é o primeiro ponto do plano para as crianças.",
+    "es": "La comisión se reúne el domingo y este es el primer punto del plan para los niños.",
+    "tr": "Komite pazar günü toplanıyor ve bu, yıllık planın ilk maddesi olarak görüşülecek.",
     "ar": "تجتمع اللجنة يوم الأحد وهذا هو البند الأول من الخطة على جدول الأعمال.",
 }
 ALL = tuple(languages.registry())
@@ -61,7 +64,8 @@ def test_nothing_outside_the_package_names_a_language():
     for f in [*root.glob("*.py"), *(root / "formats").glob("*.py"), view]:
         for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                assert node.value not in languages.registry(), f"{f.name}:{node.lineno} names {node.value!r}"
+                # ("pt" is also a point: a chart's, and the unit)
+                assert node.value == "pt" or node.value not in languages.registry(), f"{f.name}:{node.lineno} names {node.value!r}"
 
 
 # ------------------------------------------------------------ telling them apart
@@ -295,6 +299,9 @@ def test_a_price_keeps_its_sign_and_a_page_its_number():
     ("ru", "en", "Около 400 тыс. случаев", "About 400,000 cases", "About 40,000 cases"),
     ("ar", "en", "في عام ٢٠٠٥ الساعة ١٠:٠٨ مساءً", "In 2005 at 10:08 PM", "In 2006 at 10:08 PM"),
     ("en", "ar", "During the 1960s, 10,000 people", "خلال الستينيات، 10 آلاف شخص", "خلال السبعينيات، 10 آلاف شخص"),
+    ("en", "pt", "It cost 17,500.75 at 2:30 p.m.", "Custou 17.500,75 às 14h30.", "Custou 17.600,75 às 14h30."),
+    ("en", "es", "10 billion people in the 19th century", "10 mil millones de personas en el siglo XIX", "10 millones de personas en el siglo XIX"),
+    ("en", "tr", "9,000 people at 2:30 p.m.", "Saat 14.30'da 9.000 kişi", "Saat 14.30'da 9.500 kişi"),
 ])
 def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, right, wrong):
     assert "numbers" not in checks.problems(said, right, tgt, src)
@@ -307,6 +314,10 @@ def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, ri
     ("fr", "soit 1 101,740 milliers", "soit 1 101,740 milliers"),
     ("fr", "« Declaration dated 4th July 1776 »", "« Declaration dated 4th July 1776 »"),      # a title kept whole
     ("he", "המילים Declaration dated 4th July 1776", "המילים Declaration dated 4th July 1776"),
+    ("pt", "Assinado em June 1, 2024, a 20 miles", "Assinado em 1º de junho de 2024, a 20 milhas"),
+    ("pt", "cerca de 17,500.75 euros", "cerca de 17.500,75 euros"),
+    ("es", "en June 2024, unos 17,500 a 20 feet", "en junio de 2024, unos 17\u00a0500 a 20 pies"),
+    ("tr", "Tarih: 3 June 2024, 17,500 kişi, 65 mph", "Tarih: 3 Haziran 2024, 17.500 kişi, 65 mil/sa"),
     ("ru", "Дата: June 3, 2024", "Дата: 3 июня 2024"),
     ("ru", "отчёт, June 2024", "отчёт, июнь 2024"),
     ("ru", "около 17,500 miles и 20 km (0.5 NIS)", "около 17\u00a0500 миль и 20 км (0.5 шек.)"),
@@ -347,15 +358,12 @@ def test_words_are_told_apart_without_spaces(mandarin):
 
 
 def test_a_date_is_read_and_written_the_languages_own_way(mandarin):
-    from dataclasses import replace
-
     from assistant.features.translate.languages.dates import settle
     en, he = languages.get("en"), languages.get("he")
     assert settle("会议于3 June 2024举行，费用500 NIS。", en, mandarin) == "会议于2024年6月3日举行，费用500 新谢克尔。"
     assert settle("on 2024年12月3日, and in 2024年6月", mandarin, en) == "on 3 December 2024, and in June 2024"
-    es = replace(en, code="es", dates=("{d} de {m}(?: de {y})?",), months=tuple(
-        "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()))
-    assert settle("ביום 3 de junio de 2024", es, he) == "ביום 3 ביוני 2024"
+    assert settle("ביום 3 de junio de 2024", languages.get("es"), he) == "ביום 3 ביוני 2024"
+    assert settle("on 1º de junho de 2024, or julho de 2025", languages.get("pt"), en) == "on 1 June 2024, or July 2025"
 
 
 def test_chinese_is_drawn_in_a_pdf_at_the_size_of_the_original(mandarin):
@@ -411,3 +419,14 @@ def test_the_chinese_font_holds_the_signs_of_names():
     signs = TTFont(f"{HERE}/NotoSansSC-Regular.ttf", lazy=True).getBestCmap()
     lost = [c for c in "鄺鄔闞峯瑋煒燁瀅頴韡暐嫺媺" + "玥珺堃喆" + "镕赟祎" + "嘅咗啲嚟喺冇咁嗰哋佢" if ord(c) not in signs]
     assert not lost
+
+
+def test_a_decimal_comma_from_a_language_that_has_one_is_not_thousands():
+    """"3,500 kg" is three and a half in French: into Russian it became "3 500", a thousand times more."""
+    from assistant.features.translate.languages.dates import settle
+    assert settle("весит 3,500 кг", languages.get("fr"), languages.get("ru")) == "весит 3,500 кг"
+
+
+def test_a_language_nobody_measured_is_known_but_not_offered():
+    for code in ("pt", "es", "tr"):
+        assert languages.get(code).scan[1] and code not in languages.offered()
