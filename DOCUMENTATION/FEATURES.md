@@ -84,6 +84,11 @@ Tests: `tests/unit/test_amounts_of_time.py`.
 
 ## Days as people say them
 
+**One thing asked, one thing answered** (`intent/one_thing.py`, `actions/calendar/questions.py`): "when does piano end", "where is
+piano", "how long is piano", "when was my last haircut", "do I have piano this week", "how many times do I have yoga this month".
+"Am I free tomorrow at 3" is a yes or a no, with what comes next; "when am I free tomorrow" gives the free stretches;
+"what's left today" leaves out what is over.
+
 **What:** "am I free on tuesday afternoon" is answered about those hours of that day; "january 6 in
 the evening" is the 6th, not six o'clock; "friday night at 10" is 22:00; a day misspelled by one
 letter ("tommorow", "teusday") is that day, unless the word is one of its own; "the first of every

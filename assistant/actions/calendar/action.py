@@ -333,12 +333,6 @@ class QueryScheduleAction(BaseAction):
         db = get_db()
 
         today = _clock.today()
-        if intent.title:
-            ev = _find_event(db, intent.title, intent.date)
-            if ev is None:
-                return f"I couldn't find an event called '{intent.title}'."
-            hours = "all day" if (ev["start_time"], ev["end_time"]) == ("00:00", "23:59") else f"at {_fmt_time(ev['start_time'])}"
-            return f"{ev['title']} {'was' if ev['date'] < today.isoformat() else 'is'} on {_fmt_date(ev['date'])}, {hours}."
         # A named day wins over scope: scope can only say today/tomorrow/week,
         # so "friday" used to arrive as the default and answer for today.
         named = None
@@ -374,7 +368,16 @@ class QueryScheduleAction(BaseAction):
             last = (target_date + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
         elif named is None and intent.query_type == "next":
             last, day_label = today + dt.timedelta(days=60), "in the next two months"
+        from assistant.actions.calendar import questions
+        if intent.title:
+            return questions.about_one(db, intent, target_date, last or target_date, day_label)
         events = db.get_events_between(target_date, last or target_date)
+        if not last and intent.at:
+            return questions.at_an_hour(events, intent, day_label)
+        if not last and intent.about == "gaps":
+            return questions.gaps(events, target_date, day_label)
+        if intent.about == "rest" and target_date == today and not last:
+            events, day_label = [e for e in events if e["end_time"] > _clock.now().strftime("%H:%M")], "for the rest of today"
 
         def when(ev: dict) -> str:
             hours = "all day" if (ev["start_time"], ev["end_time"]) == ("00:00", "23:59") else f"at {_fmt_time(ev['start_time'])}"

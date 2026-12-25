@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING
 
 from assistant.intent import amounts as _amounts
 from assistant.intent import day_range as _day_range
+from assistant.intent import one_thing as _one_thing
 from assistant.intent.list_split import lead_verb, split_items
 
 logger = logging.getLogger(__name__)
@@ -2236,10 +2237,11 @@ _ROUTE_OVERRIDES = [
     # frame is what routes these now, and the slot filling below titles the
     # to-do with what the list is OF.
     (_NEW_LIST_RE, "create_todo"),
-    (re.compile(r"^\s*(?:what|which|show|list|read)\b.*\b(?:tasks?|todos?|to-dos?)\b"), "query_todos"),
+    (re.compile(r"^\s*(?:what|which|show|list|read|do\s+i\s+have)\b.*\b(?:tasks?|todos?|to-dos?)\b"), "query_todos"),
     # F19: two very common spoken query shapes the router had no rule for
     (re.compile(r"^\s*do\s+i\s+have\b"), "query_schedule"),
     (re.compile(r"^\s*am\s+i\s+(?:free|busy|available)\b"), "query_schedule"),
+    (re.compile(r"^\s*(?:where(?:\s+is|\s*['\u2019]s)|how\s+long\s+(?:is|does|will)\s+(?!it\b)|who(?:\s+is|\s*['\u2019]s)\s+(?:coming|going|invited|at|in|joining|attending)\b)"), "query_schedule"),
 ]
 
 
@@ -2356,9 +2358,6 @@ def _delete_target_kind(span) -> tuple[str, bool] | None:
     return None
 
 
-#: "when is my eye test", "what time is choir rehearsal": the event of that name, not a day's list
-_WHEN_IS = re.compile(r"^(?:and\s+)?(?:when|what\s+(?:time|day|date))(?:\s+is|\s*['\u2019]s|\s+are)\s+"
-                      r"(?!(?:(?:the|my|our)\s+)?(?:next|first|last|earliest|it|that|this)\b)(?:the\s+|my\s+|our\s+)?(?P<name>[^?]+?)\s*(?:again|happening|scheduled)?\s*[.?!]*$", re.I)
 #: "make the budget review end at 1pm": the, my or a name's own words, never "make a meeting end at 1"
 _SETS_AN_EDGE = re.compile(r"\b(?:make|have|let)\s+(?:the|my|our)\s+(?P<target>\S.*?)\s+(?P<edge>end|finish|start|begin)\s+(?:at|by)\s+(?=\d|noon|midnight)", re.I)
 _SETS_THE_PLACE = re.compile(r"\b(?:set|change|update)\s+the\s+(?:location|place|address)\s+(?:of|for)\s+(?:the\s+|my\s+|our\s+)?(?P<target>\S.*?)\s+to\s+(?P<place>\S.*?)\s*[.!?]?$", re.I)
@@ -3719,8 +3718,11 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         if scope != "week" and temporal.get("date"):
             slots["date"] = temporal["date"]
         slots.update(_day_range.asked(span_lower, _clock.today()))
-        if (m := _WHEN_IS.search(span_lower)) and not set(re.findall(r"[a-z]+", m["name"])) <= _CALENDAR_SIGNALS | {"and", "or", "on", "at", "in", "today", "tomorrow", "tonight"}:
-            slots["title"] = m["name"]
+        slots.update(_one_thing.asked(span_lower, _CALENDAR_SIGNALS))
+        if temporal.get("start_time") and not temporal.get("_from_daypart") and not slots.get("title"):
+            from assistant.engine.decompose_validate.resolve import resolve_clock, resolve_range
+            start, end = resolve_range(span_lower) or (resolve_clock(span_lower), None)     # a bare "at 3" is the afternoon
+            slots["at"], slots["until"] = start or temporal["start_time"], end
         # "am I free tuesday AFTERNOON" asks about those hours, not the day
         part = re.findall(r"\b(?:morning|afternoon|evening|night)\b", span_lower.replace("tonight", "night"))
         if len(part) == 1 and scope != "week" and not re.search(r"\bat\s+\d|\d\s*(?::|[ap]\.?m\b)", span_lower):
