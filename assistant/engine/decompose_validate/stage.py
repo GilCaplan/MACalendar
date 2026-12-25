@@ -87,6 +87,21 @@ def _resolve_onto_intent(state: EngineState, item, intent, today,
     if not (said or spoken).strip() and only_item:
         said = state.text or ""
         spoken = said
+    elif only_item and not said:
+        # The fast track's item carries its TITLE as its words. "Morning run
+        # tomorrow at 10" was read again from "morning run" alone, and the
+        # morning's window (09:00-12:00) replaced the hour said (2026-12-26).
+        from assistant.engine.segmentation.fastseg.fastseg import find_time_refs
+        said = " ".join(r.text for r in find_time_refs(state.text or "") if r.kind in ("clock", "range"))
+        # A part of the day the title does not hold belongs to the time: "call
+        # mom tonight" was booked at 9 in the morning, the default for no hour.
+        # Not one that says where a series ends, and not two of them.
+        head = re.split(r"\b(?:until|till|through)\b", state.text or "", flags=re.I)[0]
+        parts = {m.group(0).lower() for m in _resolve.part_of_day_words(head)}
+        if len(parts) == 1 and (part := parts.pop()) not in spoken.lower():
+            said += f" {part}"
+        if said and (long := _resolve.resolve_duration(state.text or "")):
+            said += f" for {long} minutes"
 
     # STRIP THE INJECTED FLOOR, once, here. FastSeg materialises the date floor as
     # the literal word "today" in `item.time` (fastseg.py's floor block) so its

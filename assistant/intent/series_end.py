@@ -90,6 +90,17 @@ def _runs_for(text: str, today: dt.date) -> End | None:
     return End(m.start(), m.end(), True, after - dt.timedelta(days=1))
 
 
+def _this_one(text: str, today: dt.date) -> End | None:
+    """"every day THIS WEEK" ends on its Saturday, "every monday this month" on
+    its last day; both ran on for the default length (2026-12-26)."""
+    m = re.search(r"\bthis (week|month)\b", text, re.IGNORECASE)
+    if not m or _cadence(text) not in (("daily",) if m[1].lower() == "week" else ("daily", "weekly")):
+        return None
+    last = (today + dt.timedelta(days=(5 - today.weekday()) % 7) if m[1].lower() == "week"
+            else today.replace(day=calendar.monthrange(today.year, today.month)[1]))
+    return End(m.start(), m.end(), True, last)
+
+
 def _cadence(text: str) -> str:
     from assistant.intent import recurrence
     return recurrence.detect(re.sub(r"\beach\b", "every", text, flags=re.I)).cadence or ""
@@ -123,4 +134,4 @@ def find(text: str, today: dt.date) -> End | None:
                     or _comes_round(text[m.end():], today) <= _CYCLE.get(cadence, ONCE)):
                 continue
         return End(m.start(), m.end(), bool(m.group("keeps")))
-    return _runs_for(text or "", today)
+    return _runs_for(text or "", today) or _this_one(text or "", today)

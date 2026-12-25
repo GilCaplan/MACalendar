@@ -165,7 +165,9 @@ _TIME_PATTERNS: list[tuple[str, str]] = [
     (rf"\bthis\s+coming\s+(?:{_WEEKDAY})\b", "date"),
     (rf"\bon\s+(?:the\s+)?(?:{_WEEKDAY})\b", "date"),
     (rf"\b(?:{_WEEKDAY})\b", "date"),
-    (rf"\b(?:{_MONTH})\s+\d{{1,2}}(?:st|nd|rd|th)?\b", "date"),
+    # "5 january 15:20": the day before the month, and never the hour after it
+    (rf"(?<!at )\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{_MONTH})\b", "date"),
+    (rf"\b(?:{_MONTH})\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?!:\d|\s?[ap]m\b)", "date"),
     (r"\bthe\s+\d{1,2}(?:st|nd|rd|th)\b", "date"),
     (r"\bin\s+(?:a|an|one|two|three|four|five|\d+)\s+(?:day|week|month)s?\b", "date"),
     # "two weeks from now", "a week from today". Generalised from the original

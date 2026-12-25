@@ -511,6 +511,37 @@ def _mutates(text: str) -> bool:
     return bool(pattern.search(text))
 
 
+_CHANGED = (r"(?:cancel|delet|remov|eras|clear|drop|mov|chang|reschedul|postpon|shift|push|renam"
+            r"|finish|complet|mark|tick)[a-z]*\b")
+#: The verb is there and nobody told us to do it: denied, weighed, or asked about.
+_NOT_TOLD = re.compile(
+    r"(?<!why )\b(?:don['’]?t|do\s+not|didn['’]?t|did\s+not|won['’]?t|shouldn['’]?t|haven['’]?t|never|not\s+going\s+to)\s+"
+    rf"(?:(?:i|we|you|want|wanna|need|have|think|should|actually|please|really|ever|even|yet|to)\s+)*{_CHANGED}"
+    rf"|\b(?:should|shall)\s+(?:i|we)\s+(?:just\s+)?{_CHANGED}"
+    rf"|\b(?:i|we)\s+(?:might|may)\s+(?:have\s+to\s+|need\s+to\s+)?{_CHANGED}"
+    rf"|\b(?:thinking\s+(?:of|about)|if\s+(?:i|we))\s+{_CHANGED}"
+    r"|^\s*(?:(?:so|hey|ok|okay|wait)[,\s]+)*(?:(?:did|has|was|were)\s+[^\s,.;]+|who|why(?!\s+don)|have\s+(?:i|you|we|they)|when\s+(?:did|was|were|has))\b"
+    rf"(?:\s+[^\s,.;]+){{0,6}}?\s+{_CHANGED}"
+    r"|^\s*(?:is|are)\s+(?:[^\s,.;]+\s+){1,6}?(?:cancell?|delet|remov|mov|postpon|reschedul)ed\b", re.I)
+
+
+def _rule_only_when_told(state, item, action: str, only: bool) -> bool:
+    """A change needs to be TOLD. "Don't cancel yoga", "did I cancel yoga" and
+    "I might cancel yoga" each deleted it: the verb was read and the words
+    around it were not (2026-12-26). A second clause that does say what to do
+    ("don't cancel yoga, move it to 5") is still done."""
+    text = (state.text if only else item.text) or ""
+    m = _NOT_TOLD.search(text)
+    if not m:
+        return False
+    rest = re.split(r"[,.;?!]|\b(?:but|just|instead|and|so)\b", text[m.end():], maxsplit=1)
+    if len(rest) > 1 and _mutates(rest[1]):
+        return False
+    state.add_fix("validate", "only_when_told", action, "", note="the words do not ask for the change")
+    item.intent, item.blocked = None, "you didn't ask me to change it"
+    return True
+
+
 def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
     """A question must never MOVE or DELETE anything.
 
@@ -536,6 +567,8 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
         if item.intent is None or not action:
             continue
         if not action.startswith(("update_", "delete_", "complete_")):
+            continue
+        if _rule_only_when_told(state, item, action, len(pairs) == 1):
             continue
         text = (item.text or "").strip()
         asks = bool(text.endswith("?")) or bool(_QUESTION_START.match(text))

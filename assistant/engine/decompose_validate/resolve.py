@@ -56,7 +56,7 @@ _EVENING = re.compile(r"\b(tonight|this evening|evening|dinner|supper|drinks|maa
 #: "at 8 a.m." full stop. Found on the real-usage board, 2026-09-22 ("for 5
 #: p.m." lost its clock); the same `\b` sat on every meridiem pattern here.
 #: Shacharit is the morning prayer; mincha and maariv are afternoon and evening.
-_MORNING = re.compile(r"\b(morning|breakfast|sunrise|dawn|shacharit|shachris|am|a\.m\.)(?!\w)", re.I)
+_MORNING = re.compile(r"\b(morning|breakfast|sunrise|dawn|shacharit|shachris|wak(?:e|ing)|am|a\.m\.)(?!\w)", re.I)
 #: "8 o'clock" reads AM on both tracks and the corpus gold agrees, so the
 #: PM default deliberately does not reach it.
 _OCLOCK = re.compile(r"\bo'?clock\b", re.I)
@@ -124,6 +124,34 @@ def _roll_to_day(anchor: dt.date, day: int, month: int | None = None) -> dt.date
     return None
 
 
+_NTH = {w: n for n, words in enumerate(("first 1st", "second 2nd", "third 3rd", "fourth 4th", "last"))
+        for w in words.split()}
+_NTH_WEEKDAY = re.compile(
+    rf"\b(?:the\s+)?({'|'.join(_NTH)})\s+({'|'.join(WEEKDAYS)})\s+(?:of|in)\s+"
+    rf"(?:(?:the|this|(next))\s+month|((?:every|each)\s+month)|({'|'.join(sorted(_MONTHS, key=len, reverse=True))}))\b", re.I)
+
+
+def nth_weekday(said: str, anchor: dt.date) -> tuple[dt.date, int, int] | None:
+    """The soonest "first monday of the month" / "last friday of january" still
+    to come, and where it was said. The first Monday of a December already past
+    was booked a YEAR on, on a Tuesday (2026-12-26)."""
+    m = _NTH_WEEKDAY.search(said or "")
+    if not m:
+        return None
+    month = _MONTHS.get((m.group(5) or "").lower())
+    nth = _NTH[m.group(1).lower()]
+    first = anchor.replace(day=1)
+    if m.group(3):
+        first = (first + dt.timedelta(days=32)).replace(day=1)
+    for _ in range(13):
+        days = [d for i in range(31) if (d := first + dt.timedelta(days=i)).month == first.month
+                and d.weekday() == _WD[m.group(2).lower()]]
+        if month in (None, first.month) and days[-1 if nth == 4 else nth] >= anchor:
+            return days[-1 if nth == 4 else nth], m.start(), m.start(4) if m.group(4) else m.end()
+        first = (first + dt.timedelta(days=32)).replace(day=1)
+    return None
+
+
 def resolve_date(said: str, anchor: dt.date) -> str | None:
     """One item's time words -> an ISO date, or None if they name no day.
 
@@ -145,14 +173,20 @@ def resolve_date(said: str, anchor: dt.date) -> str | None:
     if named is not None:
         return named.date.isoformat()
 
+    if nth := nth_weekday(t, anchor):
+        return nth[0].isoformat()
+
     # "the 20th of November" / "November the 20th" / "November 20" / "13 January",
     # each tried in turn until one names a real month (2026-12-03: "13 January
     # 2027" matched nothing, and a month-day pattern that hit a non-month word
     # used to end the search). A YEAR said right after the day is honoured:
     # "January 13, 2028" was rolled to the soonest January 13 instead.
+    # A number between a day and a clock is neither's month-day: "5 january
+    # 15:20" is the 5th, and was booked on the 15th (2026-12-26).
     for pat in (r"\bthe\s+(\d{1,2})(?:st|nd|rd|th)?\s+of\s+([a-z]+)",
+                r"(?<!at )(?<!to )\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)(?=\s+\d)",
                 r"\b([a-z]+)\s+the\s+(\d{1,2})(?:st|nd|rd|th)?\b",
-                r"\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b",
+                r"\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!:\d|\s?[ap]m\b)",
                 r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]+)\b"):
         for m in re.finditer(pat, t):
             a, b = m.group(1), m.group(2)
@@ -286,6 +320,9 @@ PART_OF_DAY = {"tonight": ("19:00", "22:00"),
                "late afternoon": ("17:00", "19:00"),
                "around lunchtime": ("12:00", "13:00"),
                "lunchtime": ("12:00", "13:00"),
+               # the front door reads both as 8 o'clock; one answer on both ways in
+               "first thing in the morning": ("08:00", "09:00"),
+               "early morning": ("08:00", "09:00"),
                "morning": ("09:00", "12:00"),
                "afternoon": ("12:00", "17:00"),
                "evening": ("19:00", "22:00"),
@@ -378,11 +415,11 @@ def _bare_hour(h: int, minute: int, said: str) -> str | None:
     # MEAL word ("dinner reservation … at 6:45 in the morning" is 06:45).
     words = {w.group(1).lower() for w in re.finditer(
         r"\b(this evening|tonight|evening|night|pm|maariv|arvit|morning|sunrise|dawn|shacharit|shachris|am|a\.m\."
-        r"|breakfast|dinner|supper|drinks)(?!\w)", said or "", re.I)}
+        r"|breakfast|wake|waking|dinner|supper|drinks)(?!\w)", said or "", re.I)}
     strong_m = bool(words & {"morning", "sunrise", "dawn", "shacharit", "shachris", "am", "a.m."})
     # "friday night at 10" is 22:00 (it was 10:00, 2026-12-25); at 1 or 2 it is left as said
     strong_e = bool(words & {"this evening", "tonight", "evening", "pm", "maariv", "arvit"} or ("night" in words and h >= 5))
-    weak_m, weak_e = "breakfast" in words, bool(words & {"dinner", "supper", "drinks"})
+    weak_m, weak_e = bool(words & {"breakfast", "wake", "waking"}), bool(words & {"dinner", "supper", "drinks"})
     if strong_m and not strong_e and 5 <= h <= 11:
         return f"{h:02d}:{minute:02d}"
     if strong_e and not strong_m and h < 12:
@@ -425,6 +462,20 @@ _EXPLICIT_CLOCK = re.compile(
     re.I)
 
 
+def part_of_day_words(said: str):
+    """Every "tonight" / "morning" / "late afternoon" in the words, in order."""
+    return re.finditer(r"\b(?:%s)\b" % "|".join(sorted(PART_OF_DAY, key=len, reverse=True)), said, re.I)
+
+
+_MONTH_BEFORE = re.compile(rf"\b(?:{'|'.join(_MONTHS)})\s+$")
+
+
+def _with_at(said: str) -> str:
+    """"6 in the evening" -> "at 6 in the evening": an hour, not the evening's window."""
+    return re.sub(r"(?<!at )(?<!to )(?<!past )(?<![\d:./-])(\d{1,2})(?=\s+(?:in the (?:morning|afternoon|evening)|at night)\b)",
+                  lambda m: m[0] if _MONTH_BEFORE.search(said[:m.start()]) else f"at {m[1]}", said)
+
+
 def window_for(said: str) -> tuple[str, str] | None:
     """The coarse window a phrase names, or None.
 
@@ -435,7 +486,7 @@ def window_for(said: str) -> tuple[str, str] | None:
     Longest phrase first -- "late afternoon" contains "afternoon", and letting
     dict order decide put 12:00 where 17:00 belongs, five hours out.
     """
-    t = (said or "").lower()
+    t = _with_at((said or "").lower())
     if _EXPLICIT_CLOCK.search(t):
         return None
     # WORD BOUNDARIES, not `in`. A bare substring test found "night" inside
@@ -452,7 +503,7 @@ def window_for(said: str) -> tuple[str, str] | None:
 
 def resolve_clock(said: str, context: str = "") -> str | None:
     """One item's time words -> "HH:MM", or None if they name no clock time."""
-    t = (said or "").lower()
+    t = _with_at((said or "").lower())
     ctx = f"{t} {context or ''}"
 
     for word, (h, mi) in _WORD_CLOCK.items():
@@ -647,6 +698,13 @@ def resolve_range(said: str, context: str = "") -> tuple[str, str] | None:
         eh = int(end[:2])
         if eh < 12:
             end = f"{eh + 12:02d}{end[2:]}"
+    if end <= start and start >= "12" and not re.search(r"\d\s*[ap]\.?\s?m\b", m.group(1)):
+        # "WORK FROM 8 TO 4": one bare hour is the evening, but a pair says a
+        # day's work. 20:00 to 16:00 was refused, and the event lost its hours
+        # (2026-12-26). Said of a night, it is the end that is the morning's.
+        if re.search(r"\b(?:over)?night\b", f"{t} {context}", re.I) and "12" < end:
+            return start, f"{int(end[:2]) - 12:02d}{end[2:]}"
+        start = f"{int(start[:2]) - 12:02d}{start[2:]}"
     return (start, end) if end > start else None
 
 
@@ -912,8 +970,8 @@ def resolve(said: str, anchor: dt.date, context: str = "",
             out["date"] = at.date().isoformat()
         out["start_time"] = f"{at:%H:%M}" if ahead else resolve_clock(said, context)
         win = window_for(said)
-        if win:
-            out["end_time"] = win[1]       # a window carries its own end
+        if win and not resolve_duration(f"{action} {said}"):
+            out["end_time"] = win[1]       # a window carries its own end, unless a length was said
 
     # HEAD, not `said`. resolve_recurrence over the whole string read the
     # BOUND's weekday as one of the series' days: "weekly until next wednesday"
@@ -942,8 +1000,8 @@ def resolve(said: str, anchor: dt.date, context: str = "",
     # read from `action` and NEVER from `context`. Context is the whole
     # transcript, and taking a duration from it would let one item claim its
     # neighbour's length: the exact per-item rule this module exists to enforce.
-    if action and out["start_time"] and not out["end_time"]:
-        mins = resolve_duration(action)
+    if out["start_time"] and not out["end_time"]:
+        mins = resolve_duration(f"{action} {said}")
         if mins:
             from assistant.common.timeutil import to_hhmm, to_minutes, wrap_day
             out["end_time"] = to_hhmm(wrap_day(to_minutes(out["start_time"]) + mins))

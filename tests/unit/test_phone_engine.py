@@ -49,6 +49,10 @@ def one(actions):
 
 
 @pytest.mark.parametrize("said, kind, title, date, start", [
+    ("call mom tonight", "event", "call mom", "2026-10-02", "19:00"),               # it was 9 in the morning
+    ("run every morning at 6", "event", "run", "2026-10-02", "06:00"),
+    ("book club on the first monday of the month at 8pm", "event", "book club", "2026-10-05", "20:00"),
+    ("dinner with Dana on saturday the 10th at 7", "event", "dinner with Dana", "2026-10-10", "19:00"),
     ("dentist tomorrow at 3", "event", "dentist", "2026-10-03", "15:00"),          # bare hour 1-8 is PM
     ("gym at 7 in the morning", "event", "gym", "2026-10-02", "07:00"),
     ("lunch with Dana on monday", "event", "lunch with Dana", "2026-10-05", "09:00"),   # Q47: a person on a day

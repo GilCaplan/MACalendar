@@ -102,7 +102,7 @@ def relative_dates(transcript: str) -> list:
     return out
 
 
-_TO_A_DAY = re.compile(r"\b(?:to|until|till)\s+(?:(?:the|this|next|coming)\s+)*(?:(?:day after )?tomorrow|today|tonight|"
+_TO_A_DAY = re.compile(r"\b(?:(?<!\d )to\s+(?:noon|\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)\s+(?:on\s+)?(?=[a-z])|(?:to|until|till)\s+)(?:(?:the|this|next|coming)\s+)*(?:(?:day after )?tomorrow|today|tonight|"
                        rf"(?:{'|'.join(_WEEKDAY_WORDS)})s?|\d{{1,2}}(?:st|nd|rd|th))\b")
 
 
@@ -139,6 +139,7 @@ def _rule_move_time_fill(state, intent, transcript) -> None:
     whatever the model filed (same doctrine as relative_date_pin)."""
     if any(getattr(intent, f, None) for f in ("shift_minutes", "stretch_minutes", "length_minutes")):
         return                              # "to 45 minutes" is a length, not a clock
+    from assistant.engine.decompose_validate import resolve as _R
     tl = transcript.lower().replace(".", ":")
     _T = r"(\d{1,2}(?::\d{2})?)\s*(am|pm|a:m|p:m)?"
 
@@ -156,10 +157,20 @@ def _rule_move_time_fill(state, intent, transcript) -> None:
 
     m = re.search(rf"\bfrom\s+{_T}\s+to\s+{_T}\b", tl)
     if m:
-        src_pm = (m.group(2) or "").startswith("p") or None
-        src = _resolve(m.group(1), m.group(2), None)
-        dst = _resolve(m.group(3), m.group(4),
-                       prefer_pm=int(str(src)[:2]) >= 12 if src_pm is None else src_pm)
+        if re.search(rf"\b(?:to|on|for)\s+(?:next\s+|this\s+)?(?:{'|'.join(_R.WEEKDAYS)}|tomorrow|today)\b", tl[:m.start()]) \
+                and (hours := _R.resolve_range(m.group(0), tl)):
+            # "move the dentist to monday from 2 to 4": the day it goes to is
+            # said, so these are its new hours, not where it was
+            intent.new_start_time, intent.new_end_time = hours
+            return
+        said_pm = (m.group(2) or "").startswith("p") or None
+        # a bare hour by the convention every reader has: "from 2 to 4" was
+        # looked for at 02:00 and moved to 04:00 (2026-12-26)
+        by_habit = _R.resolve_clock("at " + m.group(1), tl) if not m.group(2) else None
+        src = by_habit or _resolve(m.group(1), m.group(2), None)
+        dst = _resolve(m.group(3), m.group(4), prefer_pm=int(src[:2]) >= 12 if said_pm is None else said_pm)
+        if getattr(intent, "new_end_time", None):
+            intent.new_end_time = None              # it keeps its length
         changed = []
         if getattr(intent, "match_start_time", None) != src:
             intent.match_start_time = src
@@ -190,6 +201,8 @@ def _rule_move_time_fill(state, intent, transcript) -> None:
         ms = intent.match_start_time
         prefer_pm = int(ms[:2]) >= 12
     dst = _resolve(m.group(1), m.group(2), prefer_pm)
+    if ms is None and not m.group(2):       # "move the dentist to 4" is 16:00, as everywhere (it was 04:00)
+        dst = _R.resolve_clock("at " + m.group(1), tl) or dst
     from assistant.intent.rule_parser import _extend_verbs
     if set(tl.split()) & _extend_verbs():
         # "extend the class to 5pm" is where it ENDS; it moved the start (2026-12-25)
@@ -223,7 +236,11 @@ def _rule_create_from_remove_guard(state, item, intent) -> None:
     # subscription"` — a wrong DELETE, the harm class weighted 4 — while the
     # front door had read every one as the to-do it is. The echo this guard
     # exists for ("remove 'table' from furniture") has no frame in front.
-    if _CREATE_FRAME.match(getattr(item, "text", "") or ""):
+    # The front door's item is its title alone, so the frame is looked for in the
+    # sentence too: "remind me to cancel yoga" deleted yoga (2026-12-26).
+    if _CREATE_FRAME.match(getattr(item, "text", "") or "") or re.search(
+            rf"\b(?:remind\s+me|reminder|note\s+to\s+self|remember)\b[^.;?!]*?\b(?:to|about)\s+{re.escape(title.strip())}",
+            state.text or "", re.I):
         return
     from assistant.actions.todo.intent import DeleteTodoIntent
     target = m.group(2).strip()

@@ -41,6 +41,7 @@ def _at(db, title):
     ("move the eye test a day earlier", "eye test", ("2027-01-10", "10:00", "11:00")),
     ("change the eye test to 90 minutes", "eye test", ("2027-01-11", "10:00", "11:30")),
     ("change the eye test to 9", "eye test", ("2027-01-11", "09:00", "10:00")),
+    ("move the eye test to 3 on sunday", "eye test", ("2026-12-27", "15:00", "16:00")),
     ("make the eye test end at 1pm", "eye test", ("2027-01-11", "10:00", "13:00"))])
 def test_a_change_lands_where_it_was_said(say, fresh_calendar, said, title, now):
     say(said)
@@ -123,3 +124,120 @@ def test_a_repeat_it_cannot_keep_is_rounded_and_said(say, fresh_calendar, said, 
 def test_the_second_tuesday_of_a_month_is_one_day(say, fresh_calendar):
     say("gym on the second tuesday of january at 5pm")
     assert _at(fresh_calendar, "gym") == [("2027-01-12", "17:00", "18:00")]
+
+
+@pytest.mark.parametrize("words, day", [
+    ("first monday of the month", "2027-01-04"),              # december's is past: it went a year on
+    ("the last thursday of the month", "2026-12-31"),
+    ("the third sunday of next month", "2027-01-17"),
+    ("the first monday of every month", "2027-01-04"),
+    ("the 2nd tuesday of march", "2027-03-09"),
+    ("the first monday of the project", None),
+])
+def test_a_weekday_counted_in_its_month(words, day):
+    from assistant.engine.decompose_validate.resolve import nth_weekday
+    got = nth_weekday(words, NOW.date())
+    assert (got and got[0].isoformat()) == day
+
+
+def test_a_part_of_the_day_that_opens_a_name_stays_in_it(say, fresh_calendar):
+    say("afternoon tea on monday")                            # booked as "tea"
+    assert [e["title"] for e in fresh_calendar.search_events("tea")] == ["afternoon tea"]
+
+
+@pytest.mark.parametrize("words, clock, window", [
+    ("6 in the evening", "18:00", None),                     # it was the evening's hours, 19:00 to 22:00
+    ("6:30 in the evening", "18:30", None),
+    ("january 6 in the evening", "19:00", ("19:00", "22:00")),
+    ("first thing in the morning", "08:00", ("08:00", "09:00")),
+])
+def test_an_hour_beside_a_part_of_the_day(words, clock, window):
+    from assistant.engine.decompose_validate import resolve
+    assert (resolve.resolve_clock(words), resolve.window_for(words)) == (clock, window)
+
+
+def test_every_morning_keeps_its_hour(say, fresh_calendar):
+    say("run every morning at 6")
+    assert {x[1] for x in _at(fresh_calendar, "run")} == {"06:00"}
+
+
+@pytest.mark.parametrize("words, title, start, end", [
+    # the title's part of the day replaced the hour that was said
+    ("morning run tomorrow at 10", "run", "10:00", "11:00"),
+    ("night class on tuesday at 7pm", "class", "19:00", "20:00"),
+    # a noun that is also a command verb was no name, so nothing was booked
+    ("night shift tomorrow 8pm to 6am", "shift", "20:00", "06:00"),
+    ("day shift on monday from 8 to 4", "shift", "08:00", "16:00"),
+    ("night shift on monday from 8 to 4", "shift", "20:00", "04:00"),
+    ("add work monday 8-4", "work", "08:00", "16:00"),
+    ("school on monday from 8 to 3", "school", "08:00", "15:00"),
+    # no hour, but a part of the day: it was 9 in the morning
+    ("call mom tomorrow evening", "mom", "19:00", "22:00"),
+    ("remind me to call mom tonight", "mom", "19:00", "22:00"),
+    ("swim on monday at 6 in the morning", "swim", "06:00", "07:00"),
+    # the night is the name's, not the time
+    ("game night on monday at 8pm", "game night", "20:00", "21:00"),
+])
+def test_the_hours_said_are_the_hours_booked(say, fresh_calendar, words, title, start, end):
+    say(words)
+    assert [x[1:] for x in _at(fresh_calendar, title)] == [(start, end)]
+
+
+@pytest.mark.parametrize("words, start, end", [
+    ("move the dentist to 4", "16:00", "16:45"),                 # it went to 04:00
+    ("move the dentist from 2 to 4", "16:00", "16:45"),
+    ("move the dentist to 10", "10:00", "10:45"),
+    ("move the dentist to monday from 3 to 5", "15:00", "17:00"),
+])
+def test_a_bare_hour_in_a_move_is_read_like_any_other(say, fresh_calendar, words, start, end):
+    say("dentist tomorrow from 2pm to 2:45pm")
+    say(words)
+    assert [x[1:] for x in _at(fresh_calendar, "dentist")] == [(start, end)]
+
+
+def test_a_name_that_opens_with_a_part_of_the_day_is_kept_whole():
+    from assistant.actions.calendar.intent import CalendarIntent
+    from assistant.engine.llmjudge.llm_fallback import _guard_inventions
+    from assistant.engine.state import EngineState, Item
+    made = CalendarIntent(title="Tea Afternoon", date="2027-01-01", start_time="15:00", end_time="16:00")
+    state = EngineState(raw_text="afternoon tea friday at 3pm", text="afternoon tea friday at 3pm")
+    item = Item(id="1", text="tea", time="afternoon friday at 3pm", kind="event")
+    assert _guard_inventions([("create_event", made)], item, state)[0][1].title == "afternoon tea"
+    made = CalendarIntent(title="New Event", date="2027-01-01", start_time="15:00", end_time="16:00")
+    assert _guard_inventions([("create_event", made)], item, state) == []
+
+
+@pytest.mark.parametrize("words", [
+    "don't cancel piano", "do not delete the piano", "i don't want to cancel piano", "did i cancel piano", "is piano cancelled",
+    "should i cancel piano", "i might cancel piano", "who cancelled piano", "why was piano deleted", "remind me to cancel piano",
+    "is piano moved to 4"])
+def test_nothing_goes_unless_told(say, fresh_calendar, words):
+    before = _at(fresh_calendar, "piano")                       # each of these deleted it
+    say(words)
+    assert _at(fresh_calendar, "piano") == before
+
+
+@pytest.mark.parametrize("words", [
+    "cancel piano", "can you cancel piano", "why don't you cancel piano", "piano is cancelled"])
+def test_a_told_delete_is_still_done(say, fresh_calendar, words):
+    say(words)
+    assert _at(fresh_calendar, "piano") == []
+
+
+@pytest.mark.parametrize("words, start, day", [
+    ("piano moved to 7", "19:00", "2026-12-29"), ("piano has been moved to thursday", "18:00", "2026-12-31"),
+    ("the piano is at 5 not 6", "17:00", "2026-12-29")])
+def test_news_of_a_change_is_the_change(say, fresh_calendar, words, start, day):
+    say(words)
+    assert [x[:2] for x in _at(fresh_calendar, "piano")] == [(day, start)]
+
+
+@pytest.mark.parametrize("words, title, first, last, start", [
+    ("pick up the kids at 4 every day this week", "kids", "2026-12-25", "2026-12-25", "16:00"),    # saturday is kept off
+    ("gym every monday this month at 7am", "gym", "2026-12-28", "2026-12-28", "07:00"),
+    ("wake me up at 6:30 on sunday", "wake", "2026-12-27", "2026-12-27", "06:30"),
+    ("appointment with noa 5 january 15:20", "appointment", "2027-01-05", "2027-01-05", "15:20")])         # it was the 15th
+def test_days_and_hours_as_said(say, fresh_calendar, words, title, first, last, start):
+    say(words)
+    got = _at(fresh_calendar, title)
+    assert (got[0][0], got[-1][0], got[0][1]) == (first, last, start)
