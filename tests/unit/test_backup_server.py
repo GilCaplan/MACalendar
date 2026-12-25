@@ -56,7 +56,7 @@ def test_the_read_write_routes_write_the_replicated_file(tmp_path, monkeypatch):
     db = CalendarDB(str(tmp_path / "cal.db"))
     conn = cl.connect(db.path)
     replicated = set(cl.tables(conn))
-    by_prefix = {"/events": "events", "/todos": "todos", "/tags": "todo_tags", "/timers": "timers",
+    by_prefix = {"/versions": "versions", "/events": "events", "/todos": "todos", "/tags": "todo_tags", "/timers": "timers",
                  "/timer_sessions": "timer_sessions", "/counters": "counters",
                  "/counter_presses": "counter_presses", "/courses": "courses",
                  "/assignments": "assignments", "/workout": "workout_sessions",

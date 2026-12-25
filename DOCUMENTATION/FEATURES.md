@@ -1525,8 +1525,8 @@ Two computers that change different things in one item both keep their change. I
 change the same thing, the later one shows and a button on the calendar says it was
 changed in two places, until you keep it or go back.
 
-**Where:** PC and Mac, on events. To-dos are kept too and served by the same routes; the
-phone's screen is next.
+**Where:** PC, Mac and phone, on events; a clash shows for to-dos too, as a bar over every tab on
+the phone. An edit made offline on the phone is joined the same way instead of being refused.
 
 **How:** triggers in `assistant/db/versions.py`, written on the hub only; a replica sends the
 fields it changed and what they were (`changelog.install`, `replica.push`), and

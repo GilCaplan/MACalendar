@@ -83,6 +83,28 @@ class VersionsMixin:
         with self._conn() as conn:
             conn.execute("UPDATE versions SET clash = 0 WHERE clash = 1 AND tbl = ? AND rid = ?", (table, rid))
 
+    def join(self, table: str, rid: int, base: str, fields: dict) -> tuple[dict, bool] | None:
+        """`fields` were meant for the item as it was at `base` (its `updated_at` then): the ones
+        that differ from then, and whether somebody has changed one of them since. None when
+        that version is no longer kept."""
+        with self._conn() as conn:
+            r = conn.execute("SELECT was FROM versions WHERE tbl = ? AND rid = ? AND json_extract(was, '$.updated_at') = ?",
+                             (table, rid, base)).fetchone()
+            now = cl.row(conn, table, "id", rid)
+        if r is None or now is None:
+            return None
+        was = json.loads(r["was"])
+
+        def plain(k, v):
+            return json.loads(v or "[]") if k == "tags" and not isinstance(v, list) else v or ""
+        meant = {k: v for k, v in fields.items() if k not in was or plain(k, v) != plain(k, was[k])}
+        return meant, any(plain(k, now[k]) not in (plain(k, was[k]), plain(k, v)) for k, v in meant.items() if k in was)
+
+    def mark_clash(self, table: str, rid: int) -> None:
+        with self._conn() as conn:
+            conn.execute("UPDATE versions SET clash = 1 WHERE id = (SELECT MAX(id) FROM versions WHERE tbl = ? AND rid = ?)",
+                         (table, rid))
+
     def go_back(self, table: str, rid: int, version_id: int) -> bool:
         """Make the item what it was before that change; False when it has no such version.
         A deleted one comes back under its own number."""

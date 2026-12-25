@@ -175,6 +175,7 @@
 		8643E753D60D8BEB33C1C552 /* PlaygroundChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B94C6A188ED9FC9D3CF22FB /* PlaygroundChat.swift */; };
 		864E95BD8F4FC35C7EEDDE78 /* PlaygroundChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6F2E87A2289AF00862B9D0D /* PlaygroundChats.swift */; };
 		5B927D769CC491F1C6DA97E2 /* PlayTableBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A112FECE16F3DDA4CEE28351 /* PlayTableBlocks.swift */; };
+		77BF163BA584826EED012BC3 /* VersionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96D973065877FB9E089F3FBF /* VersionsView.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -352,6 +353,7 @@
 		0B94C6A188ED9FC9D3CF22FB /* PlaygroundChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundChat.swift; sourceTree = "<group>"; };
 		C6F2E87A2289AF00862B9D0D /* PlaygroundChats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundChats.swift; sourceTree = "<group>"; };
 		A112FECE16F3DDA4CEE28351 /* PlayTableBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayTableBlocks.swift; sourceTree = "<group>"; };
+		96D973065877FB9E089F3FBF /* VersionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionsView.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -629,6 +631,7 @@
 				A7F1C0F9E4E1A3F186778CF2 /* SeriesScopeSheet.swift */,
 				4EF2555F381257AD6FA8BF81 /* PlansView.swift */,
 				AB4D89ABAABBED2FE4E3429F /* FeedChips.swift */,
+				96D973065877FB9E089F3FBF /* VersionsView.swift */,
 			);
 			path = Calendar;
 			sourceTree = "<group>";
@@ -1024,6 +1027,7 @@
 				8643E753D60D8BEB33C1C552 /* PlaygroundChat.swift in Sources */,
 				864E95BD8F4FC35C7EEDDE78 /* PlaygroundChats.swift in Sources */,
 				5B927D769CC491F1C6DA97E2 /* PlayTableBlocks.swift in Sources */,
+				77BF163BA584826EED012BC3 /* VersionsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
