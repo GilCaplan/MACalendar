@@ -2234,9 +2234,10 @@ tab, the window or the app closed, and a restart picks it up by itself
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
 words, old encodings, the scan reader's file) or read `GET /translate/options`. Adding one is one file
-there, offered once it says the day it was measured. Portuguese, Spanish, Turkish,
-Mandarin (simplified signs) and Cantonese (traditional signs, as Hong Kong writes) have their files and wait for
-that measurement; the last two also for their scan reader's files. An answer in simplified signs where
+there, offered once it says the day it was measured. Portuguese (as Brazil writes) and Turkish are offered
+since 2026-12-25: on the same 240 FLORES-200 sentences each way, Portuguese scores like French and Turkish like
+Russian or better. Spanish, Mandarin (simplified signs) and Cantonese (traditional signs, as Hong Kong writes) have
+their files and are not offered yet; the last two also lack their scan reader's files. An answer in simplified signs where
 traditional ones were asked, or the other way round, fails the script check. Which ones a person translates
 between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
 the phone), two or more of `languages.offered()`, the ones measured on FLORES-200 with
