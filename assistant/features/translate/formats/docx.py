@@ -37,7 +37,7 @@ import zipfile
 from lxml import etree
 
 from assistant.features.translate import languages
-from assistant.features.translate.formats import charts
+from assistant.features.translate.formats import Document, charts
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import WORDY, flatten, look_key, place, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
@@ -129,7 +129,8 @@ def _field(els: list) -> tuple[int, int]:
     return shown, 0
 
 
-class DocxDoc:
+class DocxDoc(Document):
+    flows = True
     """`segments` (marked strings) in; `rebuild(translations, tgt)` -> bytes."""
 
     def __init__(self, data: bytes):

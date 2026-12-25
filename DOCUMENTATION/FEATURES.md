@@ -2185,7 +2185,9 @@ between is picked in the app (**Languages**: a menu on the PC, a row in the choi
 the phone), two or more of `languages.OFFERED`, the ones measured on FLORES-200 with
 the tab's own model (`experiments/bakeoff.py`); kept on the main computer, so every
 screen follows. config.yaml's list is the default until something is picked.
-One step is a model; the rest are deterministic. Detect the format
+One step is a model; the rest are deterministic. `translate_document` is the list of them, a line each;
+they share a `Translation` and its `Passage`s, and what differs by file type is asked of the
+format's `Document`, what differs by engine of the `Translator`. Detect the format
 from the bytes and the language from the alphabet → extract every paragraph as
 one segment with its formatting marked inline → translate one segment per call,
 its neighbours as context (local ollama LLM, gemma4 by the board and a blind

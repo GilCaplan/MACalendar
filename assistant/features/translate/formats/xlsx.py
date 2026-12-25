@@ -21,7 +21,7 @@ import zipfile
 from lxml import etree
 
 from assistant.features.translate import languages, markup
-from assistant.features.translate.formats import charts
+from assistant.features.translate.formats import Document, charts
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import WORDY, flatten, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, ORIGINAL_FONT, Style
@@ -39,7 +39,7 @@ def x(tag: str) -> str:
     return f"{{{X}}}{tag}"
 
 
-class XlsxDoc:
+class XlsxDoc(Document):
     def __init__(self, data: bytes):
         self.zin = zipfile.ZipFile(io.BytesIO(data))
         self.parts: dict[str, object] = {}
