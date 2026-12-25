@@ -687,6 +687,12 @@ class APIClient: ObservableObject {
                 LocalStore.shared.removePending(change.id)
             }
         }
+        if synced > 0 {
+            // A read already on its way answers with the server as it was before
+            // these went up, and drew the event just sent off the calendar.
+            CalendarNavigator.shared.reload()
+            requestRefresh()
+        }
         return synced > 0
     }
 

@@ -147,8 +147,8 @@ struct WeekView: View {
                                 }
                                 // The week's events arrive after it is drawn: a landing
                                 // made on an empty week is made again once they do.
-                                .onChange(of: weekCounts) { _ in
-                                    if !landedOnEvents { land(days, visible: daysInView(outer.size)) }
+                                .onChange(of: weekCounts) { counts in     // its own value: `weekCounts` here is still the old week's
+                                    if !landedOnEvents { land(days, visible: daysInView(outer.size), counts: counts) }
                                 }
                                 .onChange(of: settings.weekScrollStart) { _ in land(days, visible: daysInView(outer.size)) }
                             }
@@ -184,9 +184,9 @@ struct WeekView: View {
     /// Opening the week, or moving to another one: land where Settings ▸
     /// Appearance ▸ "Week opens on" says (CalendarPrefs.weekLanding). A tap
     /// on a day inside the same week still brings that day into view.
-    private func land(_ days: ScrollViewProxy, visible: CGFloat) {
+    private func land(_ days: ScrollViewProxy, visible: CGFloat, counts: [Int]? = nil) {
         guard visible < 7 else { return }                 // all seven fit: nothing to scroll
-        let counts = weekCounts
+        let counts = counts ?? weekCounts
         let today = weekDays.firstIndex { Calendar.current.isDateInToday($0) }
         let i = CalendarPrefs.weekLanding(mode: settings.weekScrollStart, counts: counts,
                                           today: today, visible: Int(visible))
