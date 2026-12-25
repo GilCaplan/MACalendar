@@ -2194,7 +2194,9 @@ its neighbours as context (local ollama LLM, gemma4 by the board and a blind
 review; seeded, background priority so voice commands go first; a batch of
 numbered segments came back shifted by one) →
 check each segment (marks, numbers, script, length; a number written the other
-language's way, "22 h 08" for 10:08 p.m., is not a lost one: `Language.numbers`; a failure is retried once
+language's way, "22 h 08" for 10:08 p.m., is not a lost one: `Language.numbers`; a
+date, sum, unit or "17,500" left in the other language is rewritten first, by the target
+language's own months, money, units and thousands: `languages/dates.py`; a failure is retried once
 with the problem named, then repaired or kept and REPORTED) → write each one
 back where it came from. Into Hebrew, Word paragraphs get `w:bidi` and their
 runs the complex-script twins of their look (`bCs`, `iCs`, `szCs`: Word draws
