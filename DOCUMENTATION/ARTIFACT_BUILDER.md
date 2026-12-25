@@ -32,22 +32,23 @@ Beside it, one animated page for each system that uses a language model: `engine
 (with the devices and the graphics card), `mactranslate.html`, `machat.html` and
 `macphotos.html`; and `tabs.html`, for the other tabs with an idea worth showing
 (Flashcards, Ranker, MACTeach; MACJude has its own repository, and Timer, Coursework and Workout are lists and
-counts, so they have none). A page holds only its content (`window.SYSTEM`); `system.js` and
-`system.css` draw them all.
+counts, so they have none). A page holds only its content (`window.SYSTEM`); `system.js`,
+`levels.js` and `system.css` draw them all. **The explorer is the map and stays the main
+page** (Gil, 2026-12-25); these are its close-ups, linked both ways.
 
 Rules for these pages: a reader should understand by watching, so **a picture before a
-sentence and few words** (a step's line is one short sentence); **one switch, three levels
-at most** (What it does, How it works, In the code) for the whole page, remembered between pages; every
+sentence and few words** (a step's line is one short sentence, the rest is a tooltip); **two views, the flow and the
+architecture, each at three levels at most** (Simple, Closer, In the code), remembered between pages; every
 page says what it runs on, its models, its files and its languages, **read from the code**;
 something to touch on each; every word in English (another language is drawn, `~~~~`, and written only as an output the reader picks);
-**What it does looks alike on every page, the other two do not**: each system has its own picture there (`inside`), shown in place of the film, never a shared template; motion shows what changed and stops by itself. What is approved
+**Simple looks alike on every page; Closer does not**: each system has its own scene (`live`, in `levels.js`), shown in place of the film, never the film with more text under it; **In the code is the code**: the real functions in the order they run, their lines copied by `system_pages.py --code` and never typed, with the values they return; motion shows what changed and stops by itself. What is approved
 but not built is marked "Planned".
 
 **Every page names the commit it was checked against.** To keep them true:
 
 1. `python scripts/system_pages.py` lists, per page and step, what has changed in the
    files it describes since that commit.
-2. Read that code, correct the page (and the README drawing, `DOCUMENTATION/img/llm-*.svg`),
+2. Read that code, run `python scripts/system_pages.py --code`, correct the page (and the README drawing, `DOCUMENTATION/img/llm-*.svg`),
    remove a "Planned" that is built, and set `commit` and `date` (`checked-at` in the explorer).
 3. `python scripts/system_pages.py --site <site checkout>/public/macalendar`, then push the site.
 

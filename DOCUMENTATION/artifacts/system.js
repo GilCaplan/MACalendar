@@ -17,6 +17,20 @@
     star: 'M12 3l3 6 6 1-4 5 1 6-6-3-6 3 1-6-4-5 6-1z', image: 'M3 5h18v14H3zM3 16l6-6 5 5 3-3 4 4' };
   const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
+  // What a thing is, when you point at it, reach it by keyboard or tap it.
+  const tip = (t, f = '') => ` data-tip="${esc(t)}"${f ? ` data-file="${esc(f)}"` : ''}`;
+  function tips() {
+    const t = document.createElement('div'); t.id = 'tip'; t.setAttribute('role', 'tooltip'); document.body.append(t);
+    const show = e => {
+      const x = e.target.closest && e.target.closest('[data-tip]'); t.classList.toggle('on', !!x); if (!x) return;
+      t.innerHTML = `${esc(x.dataset.tip)}${x.dataset.file ? `<code>${esc(x.dataset.file)}</code>` : ''}`;
+      const r = x.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+      t.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`; t.style.top = `${r.top - h - 10 > 0 ? r.top - h - 10 : r.bottom + 10}px`;
+    };
+    for (const k of ['pointerover', 'focusin', 'click']) document.addEventListener(k, show);
+    const hide = () => t.classList.remove('on'); addEventListener('scroll', hide, { passive: true }); addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+  }
+
   // ---------------------------------------------------------------- scenes
   const PLACE = { beach: ['#7DD3FC', '<rect y="58" width="100" height="22" fill="#0EA5E9"/><rect y="78" width="100" height="32" fill="#FDE68A"/><circle cx="76" cy="26" r="11" fill="#FEF08A"/>'],
     city: ['#94A3B8', '<path d="M6 110V50h20v60M32 110V28h22v82M60 110V60h16v50M80 110V40h14v70" fill="#334155"/>'], forest: ['#BBF7D0', '<path d="M0 110l24-66 24 66M36 110l22-78 24 78M66 110l18-54 18 54" fill="#15803D"/>'], cake: ['#FBCFE8', '<path d="M20 100V64h60v36z" fill="#BE185D"/><path d="M20 72h60" stroke="#fff" stroke-width="7"/><path d="M50 60V42" stroke="#F59E0B" stroke-width="5"/>'] };
@@ -101,8 +115,8 @@
   const COLS = [['1', 'Cheaper'], ['2', 'Longer battery'], ['3', 'Lighter']];
   const ROWS = [['Phone A', 300, 23, 190], ['Phone B', 450, 22, 210], ['Phone C', 700, 26, 235], ['Phone D', 250, 11, 205], ['Phone E', 520, 21, 170]];
   let by = [];
+  const beat = (k, r) => { const o = ROWS.filter(x => x !== r), up = k === '2'; return 100 * o.reduce((n, x) => n + (x[k] === r[k] ? 0.5 : (up ? x[k] < r[k] : x[k] > r[k]) ? 1 : 0), 0) / o.length; };
   function sortRows() {
-    const beat = (k, r) => { const o = ROWS.filter(x => x !== r), up = k === '2'; return 100 * o.reduce((n, x) => n + (x[k] === r[k] ? 0.5 : (up ? x[k] < r[k] : x[k] > r[k]) ? 1 : 0), 0) / o.length; };
     const score = r => by.length ? by.reduce((n, k) => n + beat(k, r), 0) / by.length : 0;
     ROWS.map((r, i) => i).sort((a, b) => score(ROWS[b]) - score(ROWS[a]) || a - b).forEach((i, at) => {
       const el = document.querySelector(`.rowx[data-i="${i}"]`);
@@ -126,75 +140,79 @@
   }
 
   // ---------------------------------------------------------------- the page
-  const PAGES = [['engine.html', 'Calendar engine'], ['mactranslate.html', 'MACTranslate'], ['machat.html', 'MAChat'], ['macphotos.html', 'MACPhotos'], ['tabs.html', 'Other tabs']];
+  const PAGES = [[location.protocol === 'file:' ? 'explorer.html' : './', 'The map'], ['engine.html', 'Calendar engine'], ['mactranslate.html', 'MACTranslate'], ['machat.html', 'MAChat'], ['macphotos.html', 'MACPhotos'], ['tabs.html', 'Other tabs']];
   const here = location.pathname.split('/').pop(), local = location.protocol === 'file:';
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const LEVELS = ['simple', 'more', 'technical'];
+  const DEPTHS = ['simple', 'more', 'technical'], LEVELS = window.LEVELS;
   const kept = { get: () => { try { return localStorage.getItem('system.detail'); } catch { return null; } }, set: v => { try { localStorage.setItem('system.detail', v); } catch { /* a private window */ } } };
-  let depth = 1 + Math.max(0, LEVELS.indexOf(kept.get())), play = 0, at = 0, timer = null, shown = null;
+  let depth = 1 + Math.max(0, DEPTHS.indexOf(kept.get())), play = 0, at = 0, timer = null, shown = null, view = 'flow';
+  const film = () => view === 'flow' && depth === 1;
   document.body.innerHTML = `<main><nav aria-label="Systems">${PAGES.map(([p, n]) => `<a href="${p}"${p === here ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
     <h1>${esc(S.name)}</h1><p class="dim">${esc(S.lede)}</p>
-    <div id="level" role="group" aria-label="How much detail">${['What it does', 'How it works', 'In the code'].map((l, i) => `<button type="button" data-l="${i + 1}">${l}</button>`).join('')}</div>
-    <div style="position:relative"><ol id="track"></ol><span id="fill"></span><span id="dot"></span></div>
+    <div class="switches"><div id="view" class="seg" role="group" aria-label="What to look at">${[['flow', 'The flow'], ['parts', 'The architecture']].map(([k, t]) => `<button type="button" data-view="${k}">${t}</button>`).join('')}</div><div id="level" class="seg" role="group" aria-label="How much detail">${['Simple', 'Closer', 'In the code'].map((l, i) => `<button type="button" data-l="${i + 1}">${l}</button>`).join('')}</div></div>
+    ${S.examples.length > 1 ? `<div class="row" id="which">${S.examples.map((x, i) => `<button type="button" data-e="${i}">${esc(x.title)}</button>`).join('')}</div>` : ''}
+    <div style="position:relative" id="line"><ol id="track"></ol><span id="fill"></span><span id="dot"></span></div>
     <p id="say" aria-live="polite"></p><div id="inside"></div><div id="scene"></div><div id="outs" class="pick"></div>
-    <div class="row"><button type="button" data-go="-1" aria-label="Back">◀</button><button type="button" id="play"></button><button type="button" data-go="1" aria-label="Next">▶</button>${S.examples.length > 1 ? S.examples.map((x, i) => `<button type="button" data-e="${i}">${esc(x.title)}</button>`).join('') : ''}</div>
-    <div id="deep"></div><ul id="kit"></ul><div id="around"></div>
+    <div class="row" id="film"><button type="button" data-go="-1" aria-label="Back">◀</button><button type="button" id="play"></button><button type="button" data-go="1" aria-label="Next">▶</button></div>
+    <div id="deep"></div><ul id="kit"></ul>
     <footer><span style="color:var(--model)">●</span> ${esc(S.model)} &nbsp; ● plain code<br>True at commit <a href="${REPO}/commit/${esc(S.commit)}">${esc(S.commit)}</a>, ${esc(S.date)} · <a href="${REPO}/compare/${esc(S.commit)}...dev">changed since</a>${S.more ? `<br><a href="${local ? S.more[1] : S.more[2]}">${esc(S.more[0])}</a>` : ''}</footer></main>`;
 
   // An example may travel through steps of its own (the devices, the graphics card).
   const steps = () => S.examples[play].steps || S.steps, frames = () => S.examples[play].frames;
   const chip = (t, st, c = '') => `<span class="chip ${c}" ${st}>${t}</span>`, chips = (a, f) => a && a.length ? `<div class="chips">${each(a, f)}</div>` : '';
-  const file = ([f, w], st) => chip(`<code>${esc(f.replace('MACalendar-iOS/MACalendar-iOS/', 'iPhone: '))}</code> ${esc(w)}`, st), plan = (t, st) => chip('Planned: ' + esc(t), st, 'p');
   function track() {
-    $('track').innerHTML = steps().map((s, i) => `<li><button type="button" class="node ${s.model ? 'model' : ''}" data-s="${i}"><i>${icon(s.icon)}</i>${esc(s.name)}</button></li>`).join('');
-    $('track').dataset.of = play; tab = 0; kit(); inside();
+    $('track').innerHTML = steps().map((s, i) => `<li><button type="button" class="node ${s.model ? 'model' : ''}" data-s="${i}"${tip(`${s.in} → ${s.out}`)}><i>${icon(s.icon)}</i>${esc(s.name)}</button></li>`).join('');
+    $('track').dataset.of = play; kit(); inside();
   }
-  function detail(s) {
-    if (depth === 1) return '';
-    if (depth === 2) return `<div class="chips">${each(s.does, (t, st) => chip(esc(t), st))}${chip('✕ ' + esc(s.fail), 'style="--i:3"', 'f')}</div>${chips(s.planned, plan)}`;
-    return `<p class="dim" style="text-align:center">${esc(s.name)}, in the code</p>${chips(s.files, file)}${chips(s.limits, (t, st) => chip(esc(t), st))}`;
-  }
-  // Each system's own picture of itself, one for How it works and one for In the code, in place of the film. It is the page's own HTML.
-  let tab = 0;
+  // The two deeper levels are scenes of their own (levels.js): the film gives way to them.
   function inside() {
-    const all = S.examples[play].inside || S.inside, p = depth > 1 && all && all[depth - 2];
-    $('inside').innerHTML = p ? `<h2>${esc(p.title)}</h2>${p.pick ? `<div class="pick">${p.pick.map(([n], i) => `<button type="button" data-t="${i}" aria-pressed="${i === tab}">${esc(n)}</button>`).join('')}</div>` : ''}<div class="scroll">${p.pick ? p.pick[tab][1] : p.html}</div>` : '';
-    light();
+    const names = S.examples[play].live || S.live;
+    const tools = { repo: REPO, icon, esc, rich, tip, still, after, days, span, beat, ROWS, COLS, file: id => { const s = steps().find(x => x.id === id); return depth > 1 && s && s.files[0] ? s.files[0][0] : ''; } };
+    if (view === 'parts') LEVELS.parts($('inside'), S.examples[play].parts || S.parts, depth, tools);
+    else if (depth === 1) { LEVELS.stop(); $('inside').innerHTML = ''; } else if (depth === 3) LEVELS.walk($('inside'), S.examples[play].walks || S.walks, names[1], S.commit, tools);
+    else LEVELS.show($('inside'), names[0], tools);
+    // what can go wrong, or where the code is: there when asked for
+    $('deep').innerHTML = depth === 1 || view === 'parts' ? '' : `<details><summary>${depth === 2 ? 'When something goes wrong' : 'Every file, step by step'}</summary><dl>${steps().map(s => `<dt>${esc(s.name)}</dt><dd>${depth === 2 ? esc(s.fail) : s.files.map(([f, w]) => `<a href="${REPO}/tree/dev/${esc(f)}">${esc(f.replace('MACalendar-iOS/MACalendar-iOS/', 'iPhone: '))}</a> ${esc(w)}`).join('<br>') + (s.limits.length ? `<br><span class="dim">${s.limits.map(esc).join(' · ')}</span>` : '')}</dd>`).join('')}</dl></details>${depth === 2 ? soon() : ''}`;
   }
-  // the part of it that the step is about
-  const light = () => { const id = steps()[frames()[at].s].id; document.querySelectorAll('[data-on]').forEach(x => x.classList.toggle('lit', x.dataset.on.split(' ').includes(id))); };
+  const soon = () => { const p = [...steps().flatMap(s => s.planned || []), ...(S.planned || [])]; return p.length ? `<details><summary>Planned, not built yet</summary>${chips(p, (t, st) => chip(esc(t), st, 'p'))}</details>` : ''; };
   const speak = () => { $('outs').innerHTML = S.outs ? `<span class="dim">${esc(S.into)}</span>${S.outs.map((o, i) => `<button type="button" data-o="${i}" aria-pressed="${i === out}">${esc(o.name)}</button>`).join('')}` : ''; };
-  // What it runs on, its models, its files, its languages.
+  // What it runs on, its models, its files, its languages. Tap one for the rest.
+  let open = -1;
   function kit() {
-    const list = a => a && a.length ? `<ul>${a.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
-    $('kit').innerHTML = (S.examples[play].kit || S.kit).map(k => `<li>${icon(k.icon)}<b>${esc(k.name)}</b><p>${esc(k.short)}</p>${depth > 1 ? list(k.more) : ''}${depth > 2 ? list(k.tech) : ''}</li>`).join('');
-    $('around').innerHTML = depth > 1 ? chips(S.planned, plan) + (depth > 2 ? chips(S.around, file) : '') : '';
+    $('kit').innerHTML = (S.examples[play].kit || S.kit).map((k, i) => `<li><button type="button" data-kit="${i}" aria-expanded="${i === open}">${icon(k.icon)}<b>${esc(k.name)}</b><span>${esc(k.short)}</span></button>${i === open ? `<ul>${[...k.more, ...(depth > 1 ? k.tech : [])].map((t, n) => `<li style="--i:${n}">${esc(t)}</li>`).join('')}</ul>` : ''}</li>`).join('');
   }
-  const levels = () => { document.body.dataset.depth = depth; document.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.l === depth))); };
-  const mark = () => history.replaceState(null, '', `#${LEVELS[depth - 1]}-${steps()[frames()[at].s].id}`);
+  const levels = () => {
+    document.body.dataset.depth = depth; document.body.dataset.film = film() ? 'on' : 'off';
+    document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+    // deeper down, two films of one system are one scene
+    document.querySelectorAll('[data-e]').forEach((b, i) => { const x = S.examples[i]; b.hidden = i > 0 && (view === 'parts' ? !x.parts : depth > 1 && !x.live); b.textContent = !film() && x.deep || x.title; });
+    const w = $('which'); if (w) w.hidden = w.querySelectorAll('button:not([hidden])').length < 2;
+    document.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.l === depth))); };
+  // a film without a scene or parts of its own shares the first one's
+  const alone = () => { const x = S.examples[play]; if (!film() && !(view === 'parts' ? x.parts : x.live)) { play = 0; at = 0; } };
+  const mark = () => history.replaceState(null, '', `#${DEPTHS[depth - 1]}-${view === 'parts' ? 'parts' : steps()[frames()[at].s].id}`);
   function draw() {
     if ($('track').dataset.of !== String(play)) track();
     const f = frames()[at], s = steps()[f.s], photos = f.v === 'photos';
     document.querySelectorAll('[data-s]').forEach((b, i) => { b.setAttribute('aria-pressed', String(i === f.s)); b.classList.toggle('past', i < f.s); b.classList.toggle('oops', i === f.s && !!f.bad); });
     document.querySelectorAll('[data-e]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.e === play)));
     $('fill').style.width = `${f.s * 16.67}%`; $('dot').style.left = `${8.33 + f.s * 16.67}%`; $('dot').style.opacity = 1;
-    $('say').textContent = put(depth > 1 && !f.bad ? s.say : f.say || s.say);      // "your turn" belongs to the film
+    mark(); if (!film()) return;                                // the film is put away
+    $('say').textContent = put(f.say || s.say);
     if (!(photos && shown === 'photos') && !(f.v === 'table' && shown === 'table' && !f.yours === !document.querySelector('[data-c]') && (by = [...f.by]))) $('scene').innerHTML = DRAW[f.v](f);      // the wall stays, so its photos can travel
     shown = f.v;
     if (f.v === 'table') requestAnimationFrame(sortRows);
     if (photos) requestAnimationFrame(() => sortPhotos(f));
-    $('deep').innerHTML = detail(s);
     $('play').textContent = timer ? 'Pause' : 'Play'; $('play').setAttribute('aria-pressed', String(!!timer));
-    mark(); light();
   }
   function run(on) {
     clearInterval(timer); if (on && at === frames().length - 1) at = 0;
     // it stops on the last one, which is often yours to touch
-    timer = on ? setInterval(() => { at++; want = null; if (at >= frames().length - 1) run(false); draw(); }, 2900) : null;
+    timer = on && film() ? setInterval(() => { at++; want = null; if (at >= frames().length - 1) run(false); draw(); }, 2900) : null;
   }
   document.addEventListener('click', e => {
     const b = e.target.closest('button') || (e.target.closest('#scene') && document.querySelector('[data-go="1"]'));      // a tap on the picture is Next
-    if (!b) return;
+    if (!b || b.closest('#inside')) return;                      // a scene minds its own buttons
     const paused = () => { run(false); $('play').textContent = 'Play'; $('play').setAttribute('aria-pressed', 'false'); };
     const d = b.dataset, was = b.id === 'play' && !timer;
     if (d.k) {                                                   // your own photo filter
@@ -208,7 +226,7 @@
       $('scene').innerHTML = DRAW.devices({ now, yours: 1 }); $('say').textContent = now.say;
       document.querySelector(`[data-y="${d.y}"][data-v="${d.v}"]`).focus(); return;
     }
-    if (d.t) { tab = +d.t; inside(); document.querySelector(`[data-t="${tab}"]`).focus(); return; }
+    if (d.kit) { open = open === +d.kit ? -1 : +d.kit; kit(); document.querySelector(`[data-kit="${d.kit}"]`).focus(); return; }
     if (d.o) { paused(); out = +d.o; at = frames().findIndex(f => f.out); shown = null; speak(); draw(); document.querySelector(`[data-o="${out}"]`).focus(); return; }
     if (d.r) {                                                   // your own grade
       paused(); const g = +d.r, w = wait(g), n = w === '10 min' ? 0 : days(after(study, g)[0]), [s, dd] = after(study, g);
@@ -226,7 +244,10 @@
       set(old); parts[0].getBoundingClientRect(); set(now);
       document.querySelector(`[data-g="${d.g}"]`).focus(); return;
     }
-    if (d.l) { depth = +d.l; kept.set(LEVELS[depth - 1]); tab = 0; kit(); inside(); levels(); draw(); return; }
+    if (d.l || d.view) {
+      if (d.l) { depth = +d.l; kept.set(DEPTHS[depth - 1]); } else view = d.view;
+      run(false); alone(); shown = null; kit(); inside(); levels(); draw(); return;
+    }
     if (d.do) {                                                  // the engine moves it, because you pressed
       paused(); const ev = document.querySelector(`[data-ev="${d.do}"]`); ev.style.left = 'calc(33.3% + 7px)'; b.textContent = 'Done ✓'; b.disabled = true;
       $('say').textContent = 'You pressed. The calendar engine moved it.'; return;
@@ -238,10 +259,12 @@
     else if (d.go) at = (at + +d.go + frames().length) % frames().length;
     draw();
   });
-  addEventListener('keydown', e => { const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (go) document.querySelector(`[data-go="${go}"]`).click(); });
+  addEventListener('keydown', e => { const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (go && film()) document.querySelector(`[data-go="${go}"]`).click(); });
   addEventListener('resize', () => shown === 'photos' && sortPhotos(frames()[at]));
   const [l, id] = location.hash.slice(1).split('-'), of = S.examples.findIndex(x => (x.steps || S.steps).some(s => s.id === id));
-  if (LEVELS.includes(l)) depth = 1 + LEVELS.indexOf(l);
+  if (DEPTHS.includes(l)) depth = 1 + DEPTHS.indexOf(l);
   if (of >= 0) { play = of; at = Math.max(0, frames().findIndex(f => steps()[f.s].id === id)); }
-  kit(); inside(); speak(); levels(); run(!still && of < 0); draw();
+  if (location.hash.endsWith('-parts')) view = 'parts';
+  alone();
+  tips(); kit(); inside(); speak(); levels(); run(!still && of < 0); draw();
 })();
