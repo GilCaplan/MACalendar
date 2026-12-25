@@ -134,11 +134,11 @@
   let depth = 1 + Math.max(0, LEVELS.indexOf(kept.get())), play = 0, at = 0, timer = null, shown = null;
   document.body.innerHTML = `<main><nav aria-label="Systems">${PAGES.map(([p, n]) => `<a href="${p}"${p === here ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
     <h1>${esc(S.name)}</h1><p class="dim">${esc(S.lede)}</p>
-    <div id="level" role="group" aria-label="How much detail">${['Simple', 'More', 'Technical'].map((l, i) => `<button type="button" data-l="${i + 1}">${l}</button>`).join('')}</div>
+    <div id="level" role="group" aria-label="How much detail">${['What it does', 'How it works', 'In the code'].map((l, i) => `<button type="button" data-l="${i + 1}">${l}</button>`).join('')}</div>
     <div style="position:relative"><ol id="track"></ol><span id="fill"></span><span id="dot"></span></div>
-    <p id="say" aria-live="polite"></p><div id="scene"></div><div id="outs" class="pick"></div>
+    <p id="say" aria-live="polite"></p><div id="inside"></div><div id="scene"></div><div id="outs" class="pick"></div>
     <div class="row"><button type="button" data-go="-1" aria-label="Back">◀</button><button type="button" id="play"></button><button type="button" data-go="1" aria-label="Next">▶</button>${S.examples.length > 1 ? S.examples.map((x, i) => `<button type="button" data-e="${i}">${esc(x.title)}</button>`).join('') : ''}</div>
-    <div id="inside"></div><div id="deep"></div><ul id="kit"></ul><div id="around"></div>
+    <div id="deep"></div><ul id="kit"></ul><div id="around"></div>
     <footer><span style="color:var(--model)">●</span> ${esc(S.model)} &nbsp; ● plain code<br>True at commit <a href="${REPO}/commit/${esc(S.commit)}">${esc(S.commit)}</a>, ${esc(S.date)} · <a href="${REPO}/compare/${esc(S.commit)}...dev">changed since</a>${S.more ? `<br><a href="${local ? S.more[1] : S.more[2]}">${esc(S.more[0])}</a>` : ''}</footer></main>`;
 
   // An example may travel through steps of its own (the devices, the graphics card).
@@ -154,14 +154,14 @@
     if (depth === 2) return `<div class="chips">${each(s.does, (t, st) => chip(esc(t), st))}${chip('✕ ' + esc(s.fail), 'style="--i:3"', 'f')}</div>${chips(s.planned, plan)}`;
     return `<p class="dim" style="text-align:center">${esc(s.name)}, in the code</p>${chips(s.files, file)}${chips(s.limits, (t, st) => chip(esc(t), st))}`;
   }
-  // Each system's own picture of itself, one for More and one for Technical. It is the page's own HTML.
+  // Each system's own picture of itself, one for How it works and one for In the code, in place of the film. It is the page's own HTML.
   let tab = 0;
   function inside() {
     const all = S.examples[play].inside || S.inside, p = depth > 1 && all && all[depth - 2];
     $('inside').innerHTML = p ? `<h2>${esc(p.title)}</h2>${p.pick ? `<div class="pick">${p.pick.map(([n], i) => `<button type="button" data-t="${i}" aria-pressed="${i === tab}">${esc(n)}</button>`).join('')}</div>` : ''}<div class="scroll">${p.pick ? p.pick[tab][1] : p.html}</div>` : '';
     light();
   }
-  // what the step on the picture above is, in the picture below
+  // the part of it that the step is about
   const light = () => { const id = steps()[frames()[at].s].id; document.querySelectorAll('[data-on]').forEach(x => x.classList.toggle('lit', x.dataset.on.split(' ').includes(id))); };
   const speak = () => { $('outs').innerHTML = S.outs ? `<span class="dim">${esc(S.into)}</span>${S.outs.map((o, i) => `<button type="button" data-o="${i}" aria-pressed="${i === out}">${esc(o.name)}</button>`).join('')}` : ''; };
   // What it runs on, its models, its files, its languages.
@@ -170,7 +170,7 @@
     $('kit').innerHTML = (S.examples[play].kit || S.kit).map(k => `<li>${icon(k.icon)}<b>${esc(k.name)}</b><p>${esc(k.short)}</p>${depth > 1 ? list(k.more) : ''}${depth > 2 ? list(k.tech) : ''}</li>`).join('');
     $('around').innerHTML = depth > 1 ? chips(S.planned, plan) + (depth > 2 ? chips(S.around, file) : '') : '';
   }
-  const levels = () => document.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.l === depth)));
+  const levels = () => { document.body.dataset.depth = depth; document.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.l === depth))); };
   const mark = () => history.replaceState(null, '', `#${LEVELS[depth - 1]}-${steps()[frames()[at].s].id}`);
   function draw() {
     if ($('track').dataset.of !== String(play)) track();
@@ -178,7 +178,7 @@
     document.querySelectorAll('[data-s]').forEach((b, i) => { b.setAttribute('aria-pressed', String(i === f.s)); b.classList.toggle('past', i < f.s); b.classList.toggle('oops', i === f.s && !!f.bad); });
     document.querySelectorAll('[data-e]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.e === play)));
     $('fill').style.width = `${f.s * 16.67}%`; $('dot').style.left = `${8.33 + f.s * 16.67}%`; $('dot').style.opacity = 1;
-    $('say').textContent = put(f.say || s.say);
+    $('say').textContent = put(depth > 1 && !f.bad ? s.say : f.say || s.say);      // "your turn" belongs to the film
     if (!(photos && shown === 'photos') && !(f.v === 'table' && shown === 'table' && !f.yours === !document.querySelector('[data-c]') && (by = [...f.by]))) $('scene').innerHTML = DRAW[f.v](f);      // the wall stays, so its photos can travel
     shown = f.v;
     if (f.v === 'table') requestAnimationFrame(sortRows);
@@ -226,7 +226,7 @@
       set(old); parts[0].getBoundingClientRect(); set(now);
       document.querySelector(`[data-g="${d.g}"]`).focus(); return;
     }
-    if (d.l) { depth = +d.l; kept.set(LEVELS[depth - 1]); tab = 0; kit(); inside(); levels(); $('deep').innerHTML = detail(steps()[frames()[at].s]); mark(); return; }     // the scene plays on
+    if (d.l) { depth = +d.l; kept.set(LEVELS[depth - 1]); tab = 0; kit(); inside(); levels(); draw(); return; }
     if (d.do) {                                                  // the engine moves it, because you pressed
       paused(); const ev = document.querySelector(`[data-ev="${d.do}"]`); ev.style.left = 'calc(33.3% + 7px)'; b.textContent = 'Done ✓'; b.disabled = true;
       $('say').textContent = 'You pressed. The calendar engine moved it.'; return;

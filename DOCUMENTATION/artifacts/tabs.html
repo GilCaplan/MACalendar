@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Other tabs: how it works</title>
-<meta name="description" content="Four more tabs, and the idea behind each.">
+<meta name="description" content="Three more tabs, and the idea behind each.">
 <link rel="stylesheet" href="system.css">
 </head>
 <body>
-<noscript>Four more tabs, and the idea behind each. This page needs JavaScript.</noscript>
+<noscript>Three more tabs, and the idea behind each. This page needs JavaScript.</noscript>
 <!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
 <script>
 window.SYSTEM = {
  "name": "Other tabs",
- "model": "Llama 3.1 8B, in MACJude only",
- "lede": "Four more tabs, and the idea behind each.",
+ "model": "a language model: none here",
+ "lede": "Three more tabs, and the idea behind each.",
  "around": [
   [
    "assistant/features/registry.py",
@@ -23,10 +23,6 @@ window.SYSTEM = {
   [
    "assistant/playground/builtin/",
    "tabs drawn from a description"
-  ],
-  [
-   "assistant/integrations/CONVENTION.md",
-   "hosting another program"
   ]
  ],
  "planned": [],
@@ -578,277 +574,6 @@ window.SYSTEM = {
     {
      "title": "A recipe, and what is done with it",
      "html": "<pre><span data-on=\"keep\">{ <b>\"filters\"<\/b>:  [ price &lt;= 800 ],<\/span><span data-on=\"beat\">  <b>\"criteria\"<\/b>: [ price    better: lower   weight: 1\n                battery  better: higher  weight: 1 ] }<\/span><span data-on=\"beat\"><u>each column<\/u>  100 × rows it beats / (rows − 1), a tie counts half<\/span><span data-on=\"score\"><u>score<\/u>        the average of those, by weight<\/span><\/pre>"
-    }
-   ]
-  },
-  {
-   "title": "MACJude",
-   "kit": [
-    {
-     "name": "Runs on",
-     "icon": "pc",
-     "short": "The main computer",
-     "more": [
-      "Asked from the iPhone or the Mac"
-     ],
-     "tech": [
-      "A program of its own, only hosted here"
-     ]
-    },
-    {
-     "name": "Models",
-     "icon": "chip",
-     "short": "Llama 3.1 8B",
-     "more": [
-      "Or Apple’s, on the iPhone itself"
-     ],
-     "tech": [
-      "Another model finds the passages",
-      "The same copy your commands use",
-      "Cloud models are switched off"
-     ]
-    },
-    {
-     "name": "Looks in",
-     "icon": "data",
-     "short": "Sefaria’s library",
-     "more": [
-      "About 289,000 passages"
-     ],
-     "tech": [
-      "Kept on the computer"
-     ]
-    },
-    {
-     "name": "Languages",
-     "icon": "globe",
-     "short": "English answers",
-     "more": [
-      "Sources in Hebrew or Aramaic too"
-     ],
-     "tech": [
-      "Each source links to Sefaria"
-     ]
-    }
-   ],
-   "steps": [
-    {
-     "id": "ask",
-     "name": "Ask",
-     "icon": "chat",
-     "say": "A question about Jewish texts",
-     "in": "A question",
-     "out": "The same, passed on",
-     "does": [
-      "Handed to Jude as it is"
-     ],
-     "fail": "Not running: says why",
-     "files": [
-      [
-       "assistant/jude/routes.py",
-       "passes it on"
-      ],
-      [
-       "assistant/jude/integration.py",
-       "starts it"
-      ]
-     ],
-     "limits": [
-      "Its code is never edited here"
-     ],
-     "model": false,
-     "planned": []
-    },
-    {
-     "id": "turn",
-     "name": "Wait",
-     "icon": "tap",
-     "say": "Your commands go first",
-     "in": "Its model calls",
-     "out": "One at a time",
-     "does": [
-      "The same rules for the graphics card"
-     ],
-     "fail": "Card is full: refused, with the reason",
-     "files": [
-      [
-       "assistant/integrations/ollama_gate.py",
-       "the gate"
-      ]
-     ],
-     "limits": [
-      "Background priority"
-     ],
-     "model": false,
-     "planned": []
-    },
-    {
-     "id": "route",
-     "name": "Understand",
-     "icon": "form",
-     "say": "What kind of question?",
-     "in": "The question",
-     "out": "Where to look",
-     "does": [
-      "Picks books and topics"
-     ],
-     "fail": "Unsure: looks wider",
-     "files": [
-      [
-       "assistant/jude/ARCHITECTURE.md",
-       "how it is hosted"
-      ]
-     ],
-     "limits": [
-      "Done inside Jude"
-     ],
-     "model": true,
-     "planned": []
-    },
-    {
-     "id": "look",
-     "name": "Look up",
-     "icon": "find",
-     "say": "Passages that speak of it",
-     "in": "Where to look",
-     "out": "Up to 30 passages",
-     "does": [
-      "By meaning, not only words"
-     ],
-     "fail": "Nothing found: it says so",
-     "files": [
-      [
-       "assistant/integrations/shim/",
-       "keeps its search behind the gate"
-      ]
-     ],
-     "limits": [
-      "Done inside Jude"
-     ],
-     "model": false,
-     "planned": []
-    },
-    {
-     "id": "write",
-     "name": "Write",
-     "icon": "pen",
-     "say": "An answer from those passages",
-     "in": "Passages",
-     "out": "A cited answer",
-     "does": [
-      "Every source numbered"
-     ],
-     "fail": "Not in the sources: it should say so",
-     "files": [
-      [
-       "assistant/jude/followup.py",
-       "follow-up questions"
-      ]
-     ],
-     "limits": [
-      "A follow-up reuses 12 of them"
-     ],
-     "model": true,
-     "planned": []
-    },
-    {
-     "id": "cite",
-     "name": "Sources",
-     "icon": "flag",
-     "say": "Open each one and read it",
-     "in": "The answer",
-     "out": "Links to Sefaria",
-     "does": [
-      "English, with the original"
-     ],
-     "fail": "Away from home: earlier chats stay readable",
-     "files": [
-      [
-       "MACalendar-iOS/MACalendar-iOS/Features/Jude/JudeSourceCard.swift",
-       "a source"
-      ],
-      [
-       "assistant/jude/history.py",
-       "your chats"
-      ]
-     ],
-     "limits": [
-      "Check it yourself"
-     ],
-     "model": false,
-     "planned": []
-    }
-   ],
-   "frames": [
-    {
-     "s": 0,
-     "v": "chat",
-     "items": [
-      [
-       1,
-       "Why do we light *candles* on Friday?"
-      ]
-     ]
-    },
-    {
-     "s": 1,
-     "v": "card",
-     "card": {
-      "held": [
-       "Commands"
-      ],
-      "game": false,
-      "waits": []
-     },
-     "say": "It shares the command model, and waits its turn"
-    },
-    {
-     "s": 2,
-     "v": "form",
-     "fields": {
-      "about": "Shabbat candles",
-      "look in": "Talmud, halacha"
-     }
-    },
-    {
-     "s": 3,
-     "v": "cards",
-     "items": [
-      "*[1]* Shabbat 23b",
-      "*[2]* Shabbat 25b"
-     ]
-    },
-    {
-     "s": 4,
-     "v": "chat",
-     "items": [
-      [
-       1,
-       "Why do we light candles on Friday?"
-      ],
-      [
-       0,
-       "For peace in the home *[1]*. It is a duty *[2]*."
-      ]
-     ]
-    },
-    {
-     "s": 5,
-     "v": "cards",
-     "items": [
-      "*[1]* Shabbat 23b ↗",
-      "*[2]* Shabbat 25b ↗"
-     ]
-    }
-   ],
-   "inside": [
-    {
-     "title": "A guest program, kept behind a door",
-     "html": "<svg viewBox=\"0 0 860 170\" role=\"img\" aria-label=\"The iPhone and the Mac ask MACalendar, which passes the question to Jude. Jude reaches the model only through a gate where your commands go first.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><g data-on=\"ask cite\"><rect class=\"b\" x=\"5\" y=\"10\" width=\"120\" height=\"44\" rx=\"10\"/><text x=\"65\" y=\"37\" text-anchor=\"middle\">iPhone<\/text><\/g><g data-on=\"ask cite\"><rect class=\"b\" x=\"5\" y=\"90\" width=\"120\" height=\"44\" rx=\"10\"/><text x=\"65\" y=\"117\" text-anchor=\"middle\">Mac<\/text><\/g><path class=\"l \" d=\"M127 32L171 58\" marker-end=\"url(#a)\"/><path class=\"l \" d=\"M127 112L171 86\" marker-end=\"url(#a)\"/><g data-on=\"ask\"><rect class=\"b\" x=\"175\" y=\"50\" width=\"150\" height=\"44\" rx=\"10\"/><text x=\"250\" y=\"77\" text-anchor=\"middle\">MACalendar<\/text><\/g><path class=\"l \" d=\"M327 72h42\" marker-end=\"url(#a)\"/><g data-on=\"route look write\"><rect class=\"b\" x=\"373\" y=\"40\" width=\"140\" height=\"64\" rx=\"10\"/><text x=\"443\" y=\"70\" text-anchor=\"middle\">Jude<\/text><text class=\"q\" x=\"443\" y=\"87\" text-anchor=\"middle\">its own program<\/text><\/g><path class=\"l \" d=\"M515 72h42\" marker-end=\"url(#a)\"/><g data-on=\"turn\"><rect class=\"b\" x=\"561\" y=\"50\" width=\"120\" height=\"44\" rx=\"10\"/><text x=\"621\" y=\"77\" text-anchor=\"middle\">The gate<\/text><\/g><path class=\"l \" d=\"M683 72h38\" marker-end=\"url(#a)\"/><g data-on=\"route write\"><rect class=\"b m\" x=\"725\" y=\"50\" width=\"130\" height=\"44\" rx=\"10\"/><text x=\"790\" y=\"77\" text-anchor=\"middle\">Llama 3.1 8B<\/text><\/g><text class=\"q\" x=\"621\" y=\"122\" text-anchor=\"middle\">your commands go first<\/text><text class=\"q\" x=\"443\" y=\"132\" text-anchor=\"middle\">289,000 passages<\/text><\/svg>"
-    },
-    {
-     "title": "How it is wired",
-     "html": "<table><tr data-on=\"\"><th>Part<\/th><th>Where<\/th><th>Its job<\/th><\/tr><tr data-on=\"ask\"><td>MACalendar<\/td><td>port 8080, /jude/…<\/td><td>passes questions and answers, reads neither<\/td><\/tr><tr data-on=\"route look write\"><td>Jude<\/td><td>port 8000<\/td><td>finds, writes and cites<\/td><\/tr><tr data-on=\"turn\"><td>The gate<\/td><td>port 11435<\/td><td>one model call at a time, background priority<\/td><\/tr><tr data-on=\"write\"><td>Ollama<\/td><td>port 11434<\/td><td>the model, shared with everything else<\/td><\/tr><\/table>"
     }
    ]
   },

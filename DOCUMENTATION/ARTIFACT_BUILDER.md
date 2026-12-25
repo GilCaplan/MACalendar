@@ -31,16 +31,16 @@ copy there**: a fix made only on the site is lost at the next copy.
 Beside it, one animated page for each system that uses a language model: `engine.html`
 (with the devices and the graphics card), `mactranslate.html`, `machat.html` and
 `macphotos.html`; and `tabs.html`, for the other tabs with an idea worth showing
-(Flashcards, Ranker, MACJude, MACTeach; Timer, Coursework and Workout are lists and
+(Flashcards, Ranker, MACTeach; MACJude has its own repository, and Timer, Coursework and Workout are lists and
 counts, so they have none). A page holds only its content (`window.SYSTEM`); `system.js` and
 `system.css` draw them all.
 
 Rules for these pages: a reader should understand by watching, so **a picture before a
 sentence and few words** (a step's line is one short sentence); **one switch, three levels
-at most** (Simple, More, Technical) for the whole page, remembered between pages; every
+at most** (What it does, How it works, In the code) for the whole page, remembered between pages; every
 page says what it runs on, its models, its files and its languages, **read from the code**;
 something to touch on each; every word in English (another language is drawn, `~~~~`, and written only as an output the reader picks);
-**Simple looks alike on every page, More and Technical do not**: each system has its own picture there (`inside`), never a shared template; motion shows what changed and stops by itself. What is approved
+**What it does looks alike on every page, the other two do not**: each system has its own picture there (`inside`), shown in place of the film, never a shared template; motion shows what changed and stops by itself. What is approved
 but not built is marked "Planned".
 
 **Every page names the commit it was checked against.** To keep them true:

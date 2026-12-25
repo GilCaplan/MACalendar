@@ -77,14 +77,12 @@ def test_the_numbers_and_lists_are_the_code_s():
 def test_the_other_tabs_count_as_the_code_does():
     from assistant.engine.label import train
     from assistant.features.flashcards import cardformat, fsrs
-    from assistant.jude import followup
     text, viewer = json.dumps(_content("tabs"), ensure_ascii=False), (PAGES / "system.js").read_text(encoding="utf-8")
     weights = re.search(r"const W = \[(.*?)\]", viewer).group(1)
     assert tuple(float(w) for w in weights.split(",")) == fsrs.W and f"Math.min({fsrs.MAX_DAYS}," in viewer
     assert f"back in {fsrs.RELEARN_MINUTES} minutes" in text and len(cardformat.TYPES) == 7 and "Seven kinds" in text
     assert f"count {train.PERSONAL_WEIGHT} times" in text and f"Needs {train.MIN_PERSONAL_TO_JUDGE} answers" in text
     assert f"lose {train.GENERIC_TOLERANCE * 100:g} points" in text
-    assert f"reuses {followup.MAX_SOURCES} of them" in text
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -106,7 +104,7 @@ def test_the_languages_to_pick_are_the_ones_the_app_offers():
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_each_system_has_its_own_picture_at_more_and_technical(name):
+def test_each_system_has_its_own_picture_at_the_two_deeper_levels(name):
     s = _content(name)
     for x in s["examples"]:
         inside = x.get("inside") or s["inside"]
