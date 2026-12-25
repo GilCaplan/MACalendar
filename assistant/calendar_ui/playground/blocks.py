@@ -3338,7 +3338,7 @@ class Cards(BlockView):
         self.lay.addLayout(grid)
         if self._live:
             self._tick = QTimer(self)
-            self._tick.setInterval(1000)
+            self._tick.setInterval(TICK_MS)
             self._tick.timeout.connect(self._update_live)
             self._tick.start()
 
@@ -4939,6 +4939,11 @@ def _gone(w) -> bool:
     return w is None or sip.isdeleted(w)
 
 
+#: how often a running clock looks at the time. Once a second, on beats of their own, a
+#: card and its totals showed two different seconds nearly all the time
+TICK_MS = 250
+
+
 def ticked(seconds, ticking, as_of, now: float | None = None) -> int:
     """Seconds read at `as_of`, plus a second per second for each of the
     `ticking` sessions still running: what a total says NOW (critique #6:
@@ -5057,7 +5062,7 @@ class SessionTotals(BlockView):
         ticking = int(self.data.get("ticking") or 0) or int((self.data.get("today") or {}).get("ticking") or 0)
         if getattr(self, "_tick", None) is None:
             self._tick = QTimer(self)
-            self._tick.setInterval(1000)
+            self._tick.setInterval(TICK_MS)
             self._tick.timeout.connect(self._tock)
         self._tick.start() if ticking and as_of else self._tick.stop()
         timers = self.data.get("timer_list") or []
