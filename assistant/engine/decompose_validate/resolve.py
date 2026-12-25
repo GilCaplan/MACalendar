@@ -366,10 +366,11 @@ def _bare_hour(h: int, minute: int, said: str) -> str | None:
     # Two strengths: a DAY word ("this morning", "tonight", am/pm) outranks a
     # MEAL word ("dinner reservation … at 6:45 in the morning" is 06:45).
     words = {w.group(1).lower() for w in re.finditer(
-        r"\b(this evening|tonight|evening|pm|maariv|arvit|morning|sunrise|dawn|shacharit|shachris|am|a\.m\."
+        r"\b(this evening|tonight|evening|night|pm|maariv|arvit|morning|sunrise|dawn|shacharit|shachris|am|a\.m\."
         r"|breakfast|dinner|supper|drinks)(?!\w)", said or "", re.I)}
     strong_m = bool(words & {"morning", "sunrise", "dawn", "shacharit", "shachris", "am", "a.m."})
-    strong_e = bool(words & {"this evening", "tonight", "evening", "pm", "maariv", "arvit"})
+    # "friday night at 10" is 22:00 (it was 10:00, 2026-12-25); at 1 or 2 it is left as said
+    strong_e = bool(words & {"this evening", "tonight", "evening", "pm", "maariv", "arvit"} or ("night" in words and h >= 5))
     weak_m, weak_e = "breakfast" in words, bool(words & {"dinner", "supper", "drinks"})
     if strong_m and not strong_e and 5 <= h <= 11:
         return f"{h:02d}:{minute:02d}"
@@ -760,21 +761,9 @@ def resolve_duration(said: str) -> int | None:
     adding that to a clock time would produce a nonsense end. A span of days
     needs a start/end DATE pair, which X3 does not have.
     """
-    t = (said or "").lower()
-    m = re.search(r"\bfor\s+(?:(\d+)|(half\s+an?|an?|[a-z]+(?:[\s-][a-z]+)?))\s+"
-                  r"(minute|min|hour)s?\b", t)
-    if not m:
-        return None
-    word = (m.group(2) or "").strip()
-    if word.startswith("half"):
-        n = 0.5
-    elif m.group(1):
-        n = int(m.group(1))
-    else:
-        n = _NUMBER.get(word) or _NUMBER.get(word.split()[-1])
-    if n is None:
-        return None
-    return int(n * (60 if m.group(3).startswith("hour") else 1))
+    from assistant.intent.amounts import length
+    got = length(said)
+    return got[0] if got else None
 
 
 #: Nouns that make a number a LENGTH OF TIME rather than a count of things.
@@ -880,7 +869,13 @@ def resolve(said: str, anchor: dt.date, context: str = "",
     if rng:
         out["start_time"], out["end_time"] = rng
     else:
-        out["start_time"] = resolve_clock(said, context)
+        from assistant.intent.amounts import from_now
+        ahead = None if out["date"] else from_now(head)
+        if ahead:                              # "in 20 minutes": counted from the moment it was said
+            from assistant import clock
+            at = clock.now() + dt.timedelta(minutes=ahead[0])
+            out["date"] = at.date().isoformat()
+        out["start_time"] = f"{at:%H:%M}" if ahead else resolve_clock(said, context)
         win = window_for(said)
         if win:
             out["end_time"] = win[1]       # a window carries its own end

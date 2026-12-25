@@ -27,9 +27,12 @@ class Script:
     plain: str = ""                    # letters about as tall as `probe`, to measure a page by
     height: float = 0.459              # how tall `probe` stands in the usual font for it, in ems
     broken: str = ""                   # a regex no real word matches (a word the model made up)
+    spaced: bool = True                # do spaces stand between its words
+    fallback: str = "arial"            # the font (`style.FONTS`) that draws it in a PDF when the chosen one cannot
 
     def count(self, text: str) -> int:
-        return len(_class(self.letters).findall(text))
+        """How much of the text is in it, in letters; one Chinese sign says as much as three."""
+        return len(_class(self.letters).findall(text)) * (1 if self.spaced else 3)
 
     def has(self, text: str) -> bool:
         return bool(_class(self.letters).search(text))
@@ -59,6 +62,7 @@ class Language:
     misread: tuple[tuple[str, str], ...] = ()      # what a scan's reader gets wrong in it: (regex, what it says)
     months: tuple[str, ...] = ()       # January to December, as a date in it names them
     date: Callable[[str, str, str], str] | None = None       # (day or "", month, year or "") -> the date written out
+    dates: tuple[str, ...] = ("{d} {m}(?:,? {y})?", "{m} {d}(?:,? {y})?", "{m},? {y}")      # and how one is read in it, regexes
     ordinal: str = ""                  # what a day's number may wear in a date in it, a regex ("st|nd|rd|th")
     money: tuple[tuple[str, str], ...] = ()      # (its currency's foreign name, its own name for it)
     length: float = 1.0                # how long its text runs, English being 1
