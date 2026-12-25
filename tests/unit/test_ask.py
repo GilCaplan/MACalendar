@@ -1632,3 +1632,42 @@ def test_a_slash_answer_starting_with_a_hebrew_title_still_reads_left_to_right(d
     finally:
         for i in made:
             db.delete_event(i)
+
+
+@pytest.mark.parametrize("q, a, b", [
+    ("what's on the day before the 12th of March?", 8, 8), ("the day before yesterday?", -2, -2), ("the day after tomorrow", 2, 2),
+    ("what did I finish this week?", -1, 0), ("did I book anything this week?", 0, 5),
+    ("any holiday in the next month?", 0, 29), ("what is on in the next week?", 0, 6), ("over the last month", -30, 0)])
+def test_days_told_by_the_one_beside_them_and_days_gone_by(q, a, b):
+    assert tools.days_in(q, TODAY) == (TODAY + dt.timedelta(days=a), TODAY + dt.timedelta(days=b))
+
+
+@pytest.mark.parametrize("q, before, want", [
+    ("and before 9:30?", ["what's on tomorrow?"], "and before 9:30? (2031-03-04)"),
+    ("the day after?", ["what's on friday?", "thanks"], "the day after? (2031-03-08)"),
+    ("and in the evening?", ["what's on this week?"], "and in the evening? (2031-03-03 to 2031-03-08)"),
+    ("and what about friday evening?", ["what's on tomorrow?"], None), ("and what's on my list?", ["what's on tomorrow?"], None),
+    ("and before 9:30?", ["hello"], None), ("who is Dana?", ["what's on tomorrow?"], None)])
+def test_a_follow_up_keeps_the_day_it_goes_on_from(q, before, want):
+    assert question.going_on(q, before, TODAY) == (want or q)
+
+
+def test_before_and_after_an_hour_are_worked_out_here(db):
+    made = db.create_event_from_dict({"title": "Standup", "date": "2031-06-17", "start_time": "09:00", "end_time": "09:30"})
+    said = lambda q: tools.at_the_time(db, f"{q} (2031-06-17)", TODAY)[0]                      # noqa: E731
+    try:
+        assert said("and before 9:30?").endswith("before 09:30 on Tuesday 2031-06-17 there is Standup 09:00-09:30.")
+        assert said("and after 9:30?").endswith("there is nothing.")
+    finally:
+        db.delete_event(made)
+
+
+@pytest.mark.parametrize("q, tab, said", [
+    ("what time is candle lighting on friday?", "calendar", "Shabbat starts"), ("which to-dos did I finish lately?", "tasks", "To-dos finished"),
+    ("how often did I train in the past 14 days?", "workout", "Workouts done, Mon 17 Feb to Mon 3 Mar"),
+    ("which homework is due first?", "coursework", "Open assignments"), ("how much time did I track this week?", "timer", "Time tracked")])
+def test_what_a_question_is_about_is_said_beside_it_or_said_to_be_off(db, q, tab, said):
+    assert said in "\n".join(tools.asked_also(db, ALL, q, TODAY, []))
+    off = tools.asked_also(db, {**ALL, tab: False}, q, TODAY, [])
+    assert len(off) == 1 and "switched off in MAChatbot's settings" in off[0]
+    assert tools.asked_also(db, ALL, "what's on tomorrow?", TODAY, []) == []
