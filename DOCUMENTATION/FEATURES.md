@@ -70,6 +70,32 @@ FastRule defer rather than commit a default day. `pretag` re-tags Jewish
 calendar words as NOUN and the user's own vocabulary as PROPN after spaCy's
 tagger. Measured with `python -m scripts.named_days_bench`.
 
+## Amounts of time in a command
+
+**What:** "in 20 minutes" and "an hour from now" are counted from the moment it was said;
+"for half an hour", ", 75 minutes" and "block two hours for" set how long it lasts; "an hour
+later", "back by 15 minutes", "30 minutes longer" and "make it two hours long" change an event
+from its own times; "extend the class to 5pm" moves its end. A change that would leave no length,
+run past midnight or touch an all-day event leaves it as it is and says why. "Move it forward an
+hour" is not read: it means later to some and earlier to others.
+**Where:** `assistant/intent/amounts.py` (the one reader), used by the rule parser, segmentation's
+time finder and `resolve.resolve_duration`; `UpdateEventAction` does the arithmetic.
+Tests: `tests/unit/test_amounts_of_time.py`.
+
+## Days as people say them
+
+**What:** "am I free on tuesday afternoon" is answered about those hours of that day; "january 6 in
+the evening" is the 6th, not six o'clock; "friday night at 10" is 22:00; a day misspelled by one
+letter ("tommorow", "teusday") is that day, unless the word is one of its own; "the first of every
+month" is the 1st. When two coming events share a name and nothing tells them apart, the nearest is
+taken and the reply names the other. A yearly birthday, anniversary or yahrzeit stays on its date
+even on Shabbat. A command with no English in it is answered "I only understand commands in English
+for now."; an English command with a Hebrew name in it works as before.
+**Where:** `ingest/repair.py` (`repair_day_words`, `another_language`), the rule parser's
+`_values_from_the_resolver`, `resolve._bare_hour`, `fastseg.find_time_refs`, `QueryScheduleAction`,
+`_another_one` in `actions/calendar/action.py`, `db/events.py`.
+Tests: `tests/unit/test_days_said.py`.
+
 ## The installer: one file per OS
 
 **What.** One command on macOS or Linux (`install-macalendar.sh` detects
@@ -2185,20 +2211,24 @@ tab, the window or the app closed, and a restart picks it up by itself
 (`Feature.start_background`). Pasted texts have a lane of their own.
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
-words, old encodings) or read `GET /translate/options`. Adding one is one file
-there plus its code in `translate.languages`. Which ones a person translates
+words, old encodings, the scan reader's file) or read `GET /translate/options`. Adding one is one file
+there, offered once it says the day it was measured. Which ones a person translates
 between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
-the phone), two or more of `languages.OFFERED`, the ones measured on FLORES-200 with
+the phone), two or more of `languages.offered()`, the ones measured on FLORES-200 with
 the tab's own model (`experiments/bakeoff.py`); kept on the main computer, so every
 screen follows. config.yaml's list is the default until something is picked.
-One step is a model; the rest are deterministic. Detect the format
+One step is a model; the rest are deterministic. `translate_document` is the list of them, a line each;
+they share a `Translation` and its `Passage`s, and what differs by file type is asked of the
+format's `Document`, what differs by engine of the `Translator`. Detect the format
 from the bytes and the language from the alphabet → extract every paragraph as
 one segment with its formatting marked inline → translate one segment per call,
 its neighbours as context (local ollama LLM, gemma4 by the board and a blind
 review; seeded, background priority so voice commands go first; a batch of
 numbered segments came back shifted by one) →
 check each segment (marks, numbers, script, length; a number written the other
-language's way, "22 h 08" for 10:08 p.m., is not a lost one: `Language.numbers`; a failure is retried once
+language's way, "22 h 08" for 10:08 p.m., is not a lost one: `Language.numbers`; a
+date, sum, unit or "17,500" left in the other language is rewritten first, by the target
+language's own months, money, units and thousands: `languages/dates.py`; a failure is retried once
 with the problem named, then repaired or kept and REPORTED) → write each one
 back where it came from. Into Hebrew, Word paragraphs get `w:bidi` and their
 runs the complex-script twins of their look (`bCs`, `iCs`, `szCs`: Word draws
@@ -2211,7 +2241,10 @@ identical and free. No AGPL code (PyMuPDF was avoided on purpose: the repo is
 PolyForm Noncommercial). Translated PDFs read right but copy as visual order
 (a hidden logical text layer is a later step). What is already in the target
 language is left as it is, and dates or sums the model left in the other one
-are rewritten by code (`languages/dates.py`).
+are rewritten by code (`languages/dates.py`). A script written without spaces
+(`Script.spaced`) is split into words and broken into lines by `languages.apart`, each language says how a
+date is read and written in it (`Language.dates`, `date`), and a PDF falls back to the font its script names
+(`Script.fallback`): Noto Sans SC ships here for Chinese, which has no language file yet.
 **Scans and signatures (2026-12-11):** a page that is a picture is read on this
 computer by Tesseract (`ocr.py`; its language files are downloaded once, checked
 against a pinned hash, into `~/.assistant_tools/ocr`, override
@@ -3584,7 +3617,10 @@ quoted constants are build-enforced against the code.
 guard `tests/unit/test_artifact_claims.py`;
 brief `DOCUMENTATION/ARTIFACT_BUILDER.md`.
 **How:** Any drifting number (endpoint counts, thresholds) turns the build
-red naming the page.
+red naming the page. Beside them, one animated page per system that uses a language
+model (`engine`, `mactranslate`, `machat`, `macphotos`) and one for four other tabs (`tabs`: how much detail is the reader's
+choice); each names the commit it was checked at, and `scripts/system_pages.py` lists
+what has changed since.
 
 ### Weekly review
 **What:** A Wednesday 10:00 report over real usage — flag rate, honest

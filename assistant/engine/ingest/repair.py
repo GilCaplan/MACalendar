@@ -137,13 +137,56 @@ _WORD_REPAIRS = {
 _WORD_REPAIR_RE = re.compile(r"\b(" + "|".join(_WORD_REPAIRS) + r")\b", re.I)
 
 
+_DAY_WORDS = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "tomorrow", "january",
+              "february", "august", "september", "october", "november", "december")
+#: two letters out, and common
+_DAYS_FAR_OUT = {"wensday": "wednesday", "wendsday": "wednesday", "wenesday": "wednesday", "wendesday": "wednesday",
+                 "thirsday": "thursday", "thursay": "thursday", "teusday": "tuesday", "tusday": "tuesday",
+                 "tommorrow": "tomorrow", "tommorow": "tomorrow", "tomorow": "tomorrow", "tmrw": "tomorrow",
+                 "tomoro": "tomorrow", "febuary": "february"}
+_ORDINALS = {"first": "1st", "second": "2nd", "third": "3rd", "fourth": "4th", "fifth": "5th", "tenth": "10th",
+             "fifteenth": "15th", "twentieth": "20th"}
+_BEFORE_A_DAY = frozenset("on next this every by until till from last coming before after in of".split())
+
+
+def _one_letter_out(word: str, right: str) -> bool:
+    """One letter missing, added, changed, or swapped with its neighbour."""
+    if abs(len(word) - len(right)) > 1 or word[0] != right[0]:
+        return False
+    i = next((k for k, (a, b) in enumerate(zip(word, right)) if a != b), min(len(word), len(right)))
+    a, b = word[i:], right[i:]
+    return a[1:] == b or a == b[1:] or a[1:] == b[1:] or (a[:2] == b[:2][::-1] and a[2:] == b[2:])
+
+
+def repair_day_words(text: str) -> str:
+    """"dentist on THRSDAY" was booked today, with the word in its name
+    (2026-12-25). Never a dictionary word, never a plural, and one that does not
+    end in "day" (a name: "lunch with Sundar") only right after "on", "next", …"""
+    from assistant.stt.vocab import _english
+    known, last = _english(), [""]
+
+    def fix(m) -> str:
+        said, word, before = m[0], m[0].lower(), last[0]
+        last[0] = word
+        right = _DAYS_FAR_OUT.get(word)
+        if not right and len(word) > 4 and known and word not in known and word not in _DAY_WORDS and word.rstrip("s") not in _DAY_WORDS:
+            near = [d for d in _DAY_WORDS if _one_letter_out(word, d)]
+            if len(near) == 1 and (word.endswith("day") or before in _BEFORE_A_DAY):
+                right = near[0]
+        return said if not right else right.capitalize() if said[0].isupper() else right
+    return re.sub(r"[A-Za-z]+(?!['\u2019\w])", fix, text)
+
+
 def repair_command_frames(text: str) -> str:
     """Put a misheard command frame back. Generic, deterministic, no vocabulary."""
     out = text or ""
     for pattern, replacement in _FRAME_REPAIRS:
         out = pattern.sub(replacement, out)
     out = _WORD_REPAIR_RE.sub(lambda m: _WORD_REPAIRS[m.group(1).lower()], out)
-    return out
+    # "the FIRST of every month" as the number every date reader knows
+    out = re.sub(r"\b(first|second|third|fourth|fifth|tenth|fifteenth|twentieth)(?=\s+(?:day\s+)?of\s+(?:every|each|the|next)\s+month\b)",
+                 lambda m: _ORDINALS[m[1].lower()], out, flags=re.I)
+    return repair_day_words(out)
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:
@@ -205,6 +248,16 @@ _FILLER = frozenset({
     "a", "an", "the", "um", "uh", "er", "hmm", "ok", "okay", "yes", "yeah",
     "no", "nope", "yep", "so", "and", "but", "well", "just", "please",
 })
+
+
+#: Said for a command with no English in it (Gil, 2026-12-25); an English
+#: command with a Hebrew name in it is read as always.
+ENGLISH_ONLY = "I only understand commands in English for now."
+
+
+def another_language(text: str) -> bool:
+    """Two words or more in other letters, and none in ours."""
+    return not re.search(r"[A-Za-z]", text or "") and len(re.findall(r"[^\W\d_]{2,}", text or "")) > 1
 
 
 def is_trivial_transcript(text: str) -> bool:

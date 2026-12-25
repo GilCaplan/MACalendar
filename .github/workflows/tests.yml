@@ -79,7 +79,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         # config.yaml is gitignored; the suite needs one to exist.
@@ -193,7 +194,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         # config.yaml is gitignored; the suite needs one to exist.
@@ -255,7 +257,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         # config.yaml is gitignored; the suite needs one to exist.
@@ -329,7 +332,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         run: cp config.example.yaml config.yaml
@@ -399,7 +403,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         run: cp config.example.yaml config.yaml

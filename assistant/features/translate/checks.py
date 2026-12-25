@@ -55,8 +55,8 @@ def _in_language(source: str, target: str, lang: str, src: str) -> bool:
     if is_target_script(target, lang, src):
         return True
     own = languages.get(lang).script
-    kept = set(re.findall(r"[^\s,;:()]+", source))
-    words = re.findall(r"[^\s,;:()]+", target)
+    kept = set(re.findall(r"[^\s,;:()]+", languages.apart(source)))
+    words = re.findall(r"[^\s,;:()]+", languages.apart(target))
     if not own.has(target):
         lettered = [w for w in words if re.search(r"[^\W\d_]", w)]
         return all(w in kept for w in words) and all(
@@ -123,8 +123,8 @@ def runaway(source: str, target: str) -> bool:
     of the same one to eight words in a row, where the source has no such run."""
     loop = re.compile(r"(?<!\S)(\S+(?:\s+\S+){0,7}?)(?:\s+\1){4,}(?!\S)")
     def words(t):
-        return any(re.search(r"\w", m.group(1)) for m in loop.finditer(t))
-    return words(markup.plain(target)) and not words(markup.plain(source))
+        return any(re.search(r"\w", m.group(1)) for m in loop.finditer(languages.apart(markup.plain(t))))
+    return words(target) and not words(source)
 
 
 def problems(source: str, target: str, tgt_lang: str, src_lang: str | None = None) -> list[str]:
@@ -142,12 +142,13 @@ def problems(source: str, target: str, tgt_lang: str, src_lang: str | None = Non
         out.append("repeats")
     if broken and re.search(broken, tgt_plain) and not re.search(broken, src_plain):
         out.append("spelling")
-    if _stray_words(src_plain, tgt_plain, tgt_lang):
+    src_words, tgt_words = languages.apart(src_plain), languages.apart(tgt_plain)
+    if _stray_words(src_words, tgt_words, tgt_lang):
         out.append("foreign")
-    elif left_untranslated(tgt_plain, tgt_lang):
+    elif left_untranslated(tgt_words, tgt_lang):
         out.append("untranslated")
     if _lost(_numbers(src_plain), _numbers(tgt_plain)) and _lost(      # as they stand, then each language's own way
-            _numbers(languages.get(src_lang).numbers(src_plain)), _numbers(languages.get(tgt_lang).numbers(tgt_plain))):
+            _numbers(languages.get(src_lang).numbers(src_words)), _numbers(languages.get(tgt_lang).numbers(tgt_words))):
         out.append("numbers")
     n = len(src_plain.strip())
     if n >= 20:

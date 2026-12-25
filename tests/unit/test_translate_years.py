@@ -4,6 +4,7 @@ import pytest
 from assistant.features.translate import checks
 from assistant.features.translate.chain import translate_document
 from assistant.features.translate.languages.hebrew_years import to_digits
+from assistant.features.translate.translators import Translator
 
 
 @pytest.mark.parametrize("text, want", [
@@ -39,7 +40,7 @@ def test_a_wrong_year_fails_the_number_check():
 
 
 def test_the_model_is_sent_the_digits_and_retried_over_a_wrong_year():
-    class Model:
+    class Model(Translator):
         name, asked = "m", []
 
         def translate(self, batch, src, tgt, notes=None):

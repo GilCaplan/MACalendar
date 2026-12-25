@@ -5,6 +5,7 @@ import pytest
 from assistant.features.translate import checks
 from assistant.features.translate.chain import translate_document
 from assistant.features.translate.formats.pdf import Char, _respace, _text, group_lines, turn_brackets
+from assistant.features.translate.translators import Translator
 
 
 def row(text, x=0.0, y=700.0, size=10.0, letter=5.0, gap=3.0, font="F"):
@@ -99,7 +100,7 @@ def test_a_model_stuck_on_one_word_is_caught_and_the_original_kept():
     assert "repeats" in checks.problems("See paragraphs 12 and 15 of it", "(12) and (15) " + "(1) " * 20, "en")
     assert "repeats" not in checks.problems("no, no, no, no, no, no", "לא, לא, לא, לא, לא, לא", "he")
 
-    class Stuck:
+    class Stuck(Translator):
         name = "stuck"
 
         def translate(self, batch, src, tgt, notes=None):

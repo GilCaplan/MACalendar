@@ -281,11 +281,10 @@ def test_an_update_that_changes_nothing_is_refused(fastrule):
     The date guard had been doing this guard's job by accident. An update with
     every `new_*` slot empty is not an update, whatever the date did.
     """
-    for text in ("reschedule haircut to this weekend",
-                 "shorten standup by 30 minutes"):
-        res = fastrule.run(text)
-        assert not res.committed, f"{text!r} committed with nothing to change"
-        assert res.reason == "no-change", f"{text!r} -> {res.reason}"
+    res = fastrule.run("reschedule haircut to this weekend")
+    assert not res.committed and res.reason == "no-change", res.reason
+    # an amount IS a change: the action works out the new end (`intent.amounts`)
+    assert fastrule.run("shorten standup by 30 minutes").committed
 
     from assistant.engine.fastrule.fastrule import REFUSAL, reason_class
     assert reason_class("no-change") == REFUSAL

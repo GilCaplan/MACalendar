@@ -58,16 +58,17 @@ def find(data: bytes, fmt: str, src: str, tgt: str, translations: list[str]) -> 
     if src == tgt or fmt not in ("docx", "pptx", "xlsx", "pdf"):
         return []
     ours, script = [markup.plain(t) for t in translations], languages.get(src).script
-    known = {w.casefold() for t in ours for w in WORD.findall(t)}
+    known = {w.casefold() for t in ours for w in WORD.findall(languages.apart(t) if script.spaced else t)}
     known |= {w[::-1] for w in known}                        # a PDF gives Hebrew back as it is drawn
+    whole = " ".join(ours)                                   # with no spaces, a word is as long as its line
     out = []
     for where, text in (_pdf if fmt == "pdf" else _office)(data):
         if script.id == languages.get(tgt).script.id:
             if fmt != "pdf" and len(WORD.findall(text)) > 3 and languages.surely(text, src, (src, tgt)) and text.strip() not in ours:
                 out.append((where, text.strip()))
             continue
-        found = FOREIGN.findall(text) if script.id == "latin" else [w for w in WORD.findall(text) if len(w) > 1 and script.has(w)]
-        out += [(where, w) for w in found if w.casefold() not in known]
+        found = FOREIGN.findall(languages.apart(text)) if script.id == "latin" else [w for w in WORD.findall(text) if len(w) > 1 and script.has(w)]
+        out += [(where, w) for w in found if w.casefold() not in known and (script.spaced or w not in whole)]
     return out
 
 
