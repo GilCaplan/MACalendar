@@ -936,12 +936,25 @@ def test_a_character_answers_plainly_and_adds_its_line_after(st, db):
     assert len(sent) == 1 and chad in sent[0]["messages"][-1]["content"]
 
 
+def test_a_lookup_written_as_the_last_answer_is_run_and_never_shown(st, db):
+    """"when did I last train?" walked back a day at a time, and the fourth
+    look-up came out as the answer: {"name": "workouts", ...} (2026-12-25)."""
+    call_ = '{"name": "events", "arguments": {"from": "2031-03-04", "to": "2031-03-04"}}'
+    call, sent = _model(*[{"content": call_}] * 4, {"content": "On Friday."})
+    _cid, a = _ask(st, db, "when did I last swim?", call)
+    assert a["text"].startswith("On Friday.") and len(sent) == 5
+    call, sent = _model(*[{"content": call_}] * 5)
+    _cid, a = _ask(st, db, "when did I last swim?", call)
+    assert "{" not in a["text"] and a["text"] and len(sent) == 5
+
+
 def test_a_line_in_character_holds_no_fact():
     from assistant.features.ask.personas import aside
     names = ["Dentist", "Gym"]
     assert aside("Bro, pure gains!", names) == "Bro, pure gains!"
     for said in ("The dentist is a win!", "Three sets, king!", "Crush Friday!", "Up at 7!", "SHOW nothing", "", " ".join(["go"] * 40)):
         assert aside(said, names) == ""
+    assert aside("Two down, king! Three to go!", names, "You finished two to-dos.") == "Two down, king!"
     assert aside("Gymnastics of the soul, darling. Tomorrow you rest.", names) == "Gymnastics of the soul, darling."
 
 

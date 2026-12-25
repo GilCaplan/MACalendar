@@ -131,7 +131,7 @@ def _in_character(s: dict, asked: str, cfg, model: str, call):
                                          {"role": "user", "content": f"They asked: {asked}\nThe answer: {text}"}],
                                  80, None, _model.context(cfg, model))
         try:
-            return aside(str(call(cfg, payload).get("content") or ""), names)
+            return aside(str(call(cfg, payload).get("content") or ""), names, text)
         except Exception:  # noqa: BLE001 - the answer is whole without it
             log.info("no line in character", exc_info=True)
             return ""
@@ -417,8 +417,8 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
     num_predict = _settings.LENGTHS[s["length"]][1]
     room = ctx - num_predict - _model.tokens(json.dumps(offered))
     text, checked, say = "", set(), "Thinking about your question"
-    for round_no in range(MAX_ROUNDS):
-        last = round_no == MAX_ROUNDS - 1
+    for round_no in range(MAX_ROUNDS + 1):         # the one more only for a look-up written as the last answer
+        last = round_no >= MAX_ROUNDS - 1
         messages, cut = _model.within(messages, room)
         if cut:
             doing.more("Left out the oldest messages, so everything else fits.")
@@ -426,7 +426,10 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
                          _model.payload(model, messages, num_predict, None if last else offered, ctx), say)
         calls = [] if last else (msg.get("tool_calls") or [])
         text = str(msg.get("content") or "").strip()
-        if not calls and (wrote := _checks.written_call(text)) is not None and not last:
+        if not calls and (wrote := _checks.written_call(text)) is not None:
+            if round_no == MAX_ROUNDS:
+                text = ""                          # never shown to them: what was found is said instead
+                break
             if wrote["function"]["name"] not in _tools.TOOLS and wrote["function"]["name"] != "propose":
                 offered = []                       # it made a tool up: it answers with none
                 continue

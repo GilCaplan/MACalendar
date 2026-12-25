@@ -63,11 +63,13 @@ def aside_prompt(name: str) -> str:
             "they sound sad or worried, drop the act and be kind. Write only the line.")
 
 
-def aside(said: str, names) -> str:
-    """The sentences of a line in character that hold no fact; "" when none is left."""
+def aside(said: str, names, answer: str = "") -> str:
+    """The sentences of a line in character that hold no fact the `answer`
+    does not ("two" after "You finished two"); "" when none is left."""
+    known = set(re.findall(r"\w+", answer.lower()))
     line = next((x.strip() for x in said.splitlines() if x.strip()), "").strip('"\u201c\u201d ')
     low = [n.casefold() for n in names if len(n) > 2]
     kept = [x for x in re.split(r"(?<=[.!?])\s+", line)
-            if x and not _A_FACT.search(x) and not any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", x.casefold()) for n in low)]
+            if x and all(m[0].lower() in known for m in _A_FACT.finditer(x)) and not any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", x.casefold()) for n in low)]
     line = " ".join(kept)
     return line if len(line.split()) <= ASIDE_WORDS else ""
