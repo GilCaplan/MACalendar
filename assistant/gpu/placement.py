@@ -536,7 +536,6 @@ def lanes(r: Route, cards: list[dict] | None = None) -> list[str]:
 APP_JOBS = {
     "app:whisper": ("Speech to text (Whisper)", 1024),
     "app:photos": ("Photos: faces, search and objects", 1024),
-    "app:nmt": ("Translation engine (NMT)", 2048),
 }
 
 

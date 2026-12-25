@@ -84,7 +84,7 @@ drops that without a word, so each caller keeps inside the context itself:
 - **Ask's settings:** the model, or automatic (the largest with room).
 - **config.yaml ▸ gpu:** `contexts`, `keep_loaded`, `server`.
 
-The app's own small parts (Whisper, photos, NMT) are not language models: they go
+The app's own small parts (Whisper, photos) are not language models: they go
 to the screen's card, else the processor, unless you choose (`APP_JOBS`).
 
 ## One model server per computer

@@ -26,5 +26,5 @@ LLM arms go through `model_protocol.route_post` at background priority, seeded.
 
 **Found on the first smoke run:** a JSON-schema reply loses Hebrew text, because
 Hebrew writes abbreviations with a double quote (ד"ר, יו"ר) and the model's `"`
-closes the JSON string. The model answers in numbered lines instead, parsed in
-code; the product pipeline must do the same.
+closes the JSON string. The board's model answers in numbered lines instead,
+parsed in code (`parse_numbered`); the app asks one passage per call, so it needs neither.

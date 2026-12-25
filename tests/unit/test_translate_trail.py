@@ -169,8 +169,6 @@ def test_a_model_stuck_repeating_itself_costs_one_item_not_the_document(monkeypa
     eng = translators.Ollama("m")
     assert eng.translate(["a stuck one"], "en", "he") == [""] and len(seen) == 1
     assert eng.ask("what is it?") == ""
-    eng.per_item = False
-    assert eng.translate(["one", "two"], "en", "he") == ["", ""]
 
 
 def test_a_retry_of_a_loop_asks_with_a_penalty_on_repeats(monkeypatch):

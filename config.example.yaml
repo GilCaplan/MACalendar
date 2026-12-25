@@ -170,10 +170,7 @@ photos:
 translate:
   # The Translate tab (assistant/features/translate/). Everything runs locally.
   model: "gemma4:12b"      # the LLM that translates (keeps bold/links in place)
-  nmt_dir: null            # optional CTranslate2 model dir for plain segments (fast)
-  nmt_device: cuda
-  nmt_gpu: 1
-  batch: 12                # segments per model call
+  batch: 12                # passages between two reports of how far it is
   max_upload_mb: 50
   soffice: soffice         # LibreOffice: old formats in, PDF out
   languages: [en, he]      # offered, in order; also known: ar, fr, ru (quality not measured)

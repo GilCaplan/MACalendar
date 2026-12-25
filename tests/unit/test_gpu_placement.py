@@ -437,7 +437,7 @@ def test_devices_are_numbered_in_pci_order_not_by_card_name(tmp_path):
 
 
 # -- the rest of the app follows the page too (Gil, 2026-12-19: "the gpu in
-#    settings should apply everywhere"): Whisper, photos, NMT, LLMSeg
+#    settings should apply everywhere"): Whisper, photos, LLMSeg
 
 def _dev(job="app:whisper", configured="cuda", index=1, *, mode="auto", models=None, off=(),
          cards_=(BIG, SMALL, IGPU), screen=None, ram=64000):
@@ -484,10 +484,10 @@ def test_a_switched_off_card_is_never_given_to_the_apps_own_gpu_users():
 
 
 def test_manual_mode_puts_an_apps_gpu_user_where_it_was_chosen():
-    assert _dev(mode="manual", models={"app:nmt": "GPU-bbbb"}, job="app:nmt")[:2] == ("cuda", 1)
-    assert _dev(mode="manual", models={"app:nmt": "cpu"}, job="app:nmt")[:2] == ("cpu", 0)
+    assert _dev(mode="manual", models={"app:photos": "GPU-bbbb"}, job="app:photos")[:2] == ("cuda", 1)
+    assert _dev(mode="manual", models={"app:photos": "cpu"}, job="app:photos")[:2] == ("cpu", 0)
     # a non-NVIDIA device is not CUDA: it falls back to automatic
-    got = _dev(mode="manual", models={"app:nmt": IGPU["id"]}, job="app:nmt", screen=BIG["id"])
+    got = _dev(mode="manual", models={"app:photos": IGPU["id"]}, job="app:photos", screen=BIG["id"])
     assert got[:2] == ("cuda", 0)
 
 
