@@ -81,28 +81,52 @@ def at_an_hour(events: list[dict], intent, label: str) -> str:
     from assistant.actions.calendar.action import _fmt_time
     from assistant.common.timeutil import to_hhmm, to_minutes
     at, until = intent.at, intent.until
-    when = f"{label} from {_fmt_time(at)} to {_fmt_time(until)}" if until else f"{label} at {_fmt_time(at)}"
+    when = f"{label} after {_fmt_time(at)}" if until == "23:59" else f"{label} before {_fmt_time(until)}" if until and at == "00:00" else \
+        f"{label} from {_fmt_time(at)} to {_fmt_time(until)}" if until else f"{label} at {_fmt_time(at)}"
     there = [e for e in events if e["start_time"] < (until or to_hhmm(min(to_minutes(at) + 1, 1439))) and _until(e) > at]
     if there:
         what = ", ".join(f"{e['title']}, {_hours(e)}" for e in there)
         return {"free": f"No, {when} you have {what}.", "busy": f"Yes, {when} you have {what}."}.get(
-            intent.about or "", f"You have {what}, {label}.")
+            intent.about or "", f"You have {what}, {when if until else label}.")
     soon = next((e for e in events if at < e["start_time"] <= to_hhmm(min(to_minutes(at) + 120, 1439))), None) if not until else None
     after = f", until {soon['title']} at {_fmt_time(soon['start_time'])}" if soon else ""
     return {"free": f"Yes, you're free {when}{after}.", "busy": f"No, you're free {when}{after}."}.get(
         intent.about or "", f"Nothing {when}{after.replace(', until', '. Next is')}.")
 
 
-def gaps(events: list[dict], day: dt.date, label: str) -> str:
-    """The free stretches of one day, 8 AM to 10 PM, half an hour or longer."""
+def _free_in(events: list[dict], day: dt.date, least: int) -> list[str]:
     from assistant.actions.calendar.action import _fmt_time
     from assistant.common.timeutil import to_minutes
     at, close, free = "08:00", "22:00", []
     if day == _clock.today():
         at = max(at, _clock.now().strftime("%H:%M"))
-    for start, end in [*((e["start_time"], _until(e)) for e in events), (close, close)]:
+    for start, end in [*((e["start_time"], _until(e)) for e in sorted(events, key=lambda e: e["start_time"])), (close, close)]:
         start = min(start, close)
-        if to_minutes(start) - to_minutes(at) >= 30 and start > at:
+        if start > at and to_minutes(start) - to_minutes(at) >= least:
             free.append(f"{_fmt_time(at)} to {_fmt_time(start)}")
         at = max(at, end)
-    return f"You're free {label} from {' and '.join([', '.join(free[:-1]), free[-1]] if len(free) > 1 else free)}." if free else f"No free half hour {label} between 8 AM and 10 PM."
+    return [" and ".join([", ".join(free[:-1]), free[-1]] if len(free) > 1 else free)] if free else []
+
+
+def gaps(events: list[dict], first: dt.date, last: dt.date, label: str, least: int) -> str:
+    """The free stretches of each day still to come, 8 AM to 10 PM, `least` minutes or longer."""
+    first = max(first, _clock.today()) if last >= _clock.today() else first
+    days = [first + dt.timedelta(days=n) for n in range(min((last - first).days, 6) + 1)]
+    free = {d: got[0] for d in days if (got := _free_in([e for e in events if e["date"] == d.isoformat()], d, least))}
+    if not free:
+        long = "half hour" if least == 30 else "hour" if least == 60 else f"{least // 60} hours" if least % 60 == 0 else f"{least} minutes"
+        return f"No free {long} {label} between 8 AM and 10 PM."
+    if len(days) == 1:
+        return f"You're free {label} from {free[first]}."
+    return "You're free " + "; ".join(f"{'today' if d == _clock.today() else f'{d:%A}'} {said}" for d, said in free.items()) + "."
+
+
+def edge_of_day(events: list[dict], about: str, label: str) -> str:
+    """"when do I finish on monday": the last thing that day, or the first."""
+    from assistant.actions.calendar.action import _fmt_time
+    timed = [e for e in events if not _all_day(e)]
+    if not timed:
+        return f"Your schedule is clear {label}. Nothing planned."
+    one = min(timed, key=lambda e: e["start_time"]) if about == "starts" else max(timed, key=_until)
+    return (f"Your first event {label} is {one['title']} at {_fmt_time(one['start_time'])}." if about == "starts"
+            else f"Your last event {label} is {one['title']}, until {_fmt_time(one['end_time'])}.")

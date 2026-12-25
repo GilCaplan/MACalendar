@@ -402,8 +402,10 @@ class QueryScheduleAction(BaseAction):
         events = db.get_events_between(target_date, last or target_date)
         if not last and intent.at:
             return questions.at_an_hour(events, intent, day_label)
-        if not last and intent.about == "gaps":
-            return questions.gaps(events, target_date, day_label)
+        if intent.about == "gaps":
+            return questions.gaps(events, target_date, last or target_date, day_label, intent.minutes or (60 if last else 30))
+        if not last and intent.about in ("starts", "ends"):
+            return questions.edge_of_day(events, intent.about, day_label)
         if intent.about == "rest" and target_date == today and not last:
             events, day_label = [e for e in events if e["end_time"] > _clock.now().strftime("%H:%M")], "for the rest of today"
 

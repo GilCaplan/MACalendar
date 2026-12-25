@@ -29,6 +29,15 @@ _SHAPES = tuple((re.compile(p, re.I), about) for p, about in (
 
 _FREE = re.compile(r"^\s*(?:am\s+i|are\s+we)\s+(free|available|busy|booked)\b", re.I)
 _GAPS = re.compile(r"^\s*(?:when|what\s+time)\s+(?:am\s+i|are\s+we)\s+(?:free|available)\b", re.I)
+_LONG = r"(?:half\s+an\s+hour|(?:an?|one|two|three|four|\d+)(?:\s+and\s+a\s+half)?[\s-]+(?:hours?|minutes?|mins?))"
+_A_GAP = rf"(?:(?:an?|any|some|enough|my\s+(?:first|next))\s+)?(?:free\s+|open\s+|spare\s+)?(?:time|slots?|hour|moment|gaps?)\b|{_LONG}"
+#: asked for free time in other words: "do I have time for a run tomorrow", "find me an hour on monday"
+_TIME_FOR = re.compile(
+    rf"^(?:(?:when|where)\s+(?:do|will)\s+i\s+have\s+(?:{_A_GAP})|(?:when|where)\s+(?:can|could|should)\s+i\s+(?:fit|squeeze)\b"
+    rf"|(?:do\s+i\s+have|have\s+i\s+got|is\s+there|are\s+there|find(?:\s+me)?)\s+(?:{_A_GAP})(?:\s+(?:free|open|for|to|on|this|next|today|tomorrow|in|between)\b|\s*[?.!]*$)"
+    rf"|(?:what(?:'s|\s+is)|when(?:'s|\s+is))\s+my\s+(?:first|next)\s+(?:free|open)\s)", re.I)
+_DAY_EDGE = re.compile(r"^(?:when|what\s+time)\s+(?:do|will)\s+(?:i|we)\s+(start|begin|finish|end)(?=\s+(?:on|today|tomorrow|this|next)\b|[\s?.!]*$)", re.I)
+_SIDE = re.compile(r"\b(after|before)\s+(?:about\s+)?(\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b\.?)?|noon|midday|lunch(?:time)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I)
 _REST = re.compile(r"\b(?:left|remaining|the\s+rest\s+of|still\s+to\s+come)\b.*\b(?:today|tonight|day)\b", re.I)
 #: a word that names no one thing on a calendar
 _ANY = frozenset("""anything something nothing everything plans plan stuff things thing time free much many a an any lot
@@ -48,13 +57,17 @@ def asked(text: str, generic: frozenset | set = frozenset()) -> dict:
     low = re.sub(r"^\s*(?:hey|ok|okay|so|please|can\s+you\s+tell\s+me|tell\s+me)[\s,]+", "", (text or "").lower()).strip()
     if m := _FREE.search(low):
         return {"about": "busy" if m[1] in ("busy", "booked") else "free"}
-    if _GAPS.search(low):
-        return {"about": "gaps"}
+    if _GAPS.search(low) or _TIME_FOR.search(low):
+        from assistant.intent.amounts import minutes
+        long = re.search(_LONG, low)
+        return {"about": "gaps", "minutes": minutes(long[0].replace("-", " ")) if long else None}
+    if m := _DAY_EDGE.search(low):
+        return {"about": "starts" if m[1].lower() in ("start", "begin") else "ends"}
     if _REST.search(low):
         return {"about": "rest"}
     for shape, about in _SHAPES:
         if m := shape.search(low):
-            name = _without_its_day(m["name"])
+            name = _without_its_day(_SIDE.sub(" ", m["name"]))
             if _NO_NAME.search(name) or set(re.findall(r"[a-z]+", name)) <= _ANY | set(generic):
                 return {}
             return {"about": about, "title": name}
@@ -67,3 +80,12 @@ def _without_its_day(name: str) -> str:
         name = name[:ref.start] + name[ref.end:]
     name = re.sub(r"\b(?:this|next)\s+(?:week|weekend|month|year)\b", " ", name)
     return _TAIL.sub("", re.sub(r"\s+", " ", name).strip(" ,.")).removeprefix("'s ")
+
+
+def side(text: str) -> dict:
+    """"anything after 5 today", "what do I have before noon": the hours on that side."""
+    if not (m := _SIDE.search(text or "")):
+        return {}
+    from assistant.engine.decompose_validate.resolve import resolve_clock
+    at = "12:00" if m[2][0] in "nNmM" else "13:00" if m[2][0] in "lL" else resolve_clock(f"at {m[2]}")
+    return {} if not at else {"about": None, **({"at": at, "until": "23:59"} if m[1].lower() == "after" else {"at": "00:00", "until": at})}

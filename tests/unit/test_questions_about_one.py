@@ -42,7 +42,16 @@ def ask(fresh_calendar, registry_with_real_actions, monkeypatch):
     ("am I busy tomorrow at 9pm", "Yes, tomorrow at 9 PM you have Packing, 8:30 PM to 9:30 PM."),
     ("when am I free tomorrow", "You're free tomorrow from 8 AM to 8:30 PM and 9:30 PM to 10 PM."),
     ("what's left today", "Your schedule is clear for the rest of today. Nothing planned."),
-    ("do I have anything on sunday", "You have one event Sunday, 27 December: Piano lesson at 4 PM.")])
+    ("do I have anything on sunday", "You have one event Sunday, 27 December: Piano lesson at 4 PM."),
+    ("when am I free this week", "You're free today 7 PM to 10 PM; Saturday 8 AM to 8:30 PM."),
+    ("find me an hour for reading tomorrow", "You're free tomorrow from 8 AM to 8:30 PM."),
+    ("do I have time for a run tomorrow", "You're free tomorrow from 8 AM to 8:30 PM and 9:30 PM to 10 PM."),
+    ("when can I fit in a two hour study session on sunday", "You're free Sunday, 27 December from 8 AM to 4 PM and 4:45 PM to 10 PM."),
+    ("when do I finish on sunday", "Your last event Sunday, 27 December is Piano lesson, until 4:45 PM."),
+    ("anything on my calendar after 5 today", "Nothing today after 5 PM."),
+    ("do I have a meeting before 10 on sunday", "Nothing Sunday, 27 December before 10 AM."),
+    ("what's on tomorrow and sunday", "You have 2 events from Saturday, 26 December to Sunday, 27 December: Packing on Saturday at 8:30 PM and Piano lesson on Sunday at 4 PM."),
+    ("who am I meeting tomorrow", "You have one event tomorrow: Packing at 8:30 PM.")])
 def test_what_was_asked_is_answered(ask, words, answer):
     assert ask(words) == answer
 
