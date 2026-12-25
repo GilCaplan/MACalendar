@@ -3,147 +3,236 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MACPhotos: Photo Finder: how it works</title>
-<meta name="description" content="Find a photo by saying what is in it, who, when or where. It reads only the folders you choose, and nothing leaves your computer.">
+<title>MACPhotos: how it works</title>
+<meta name="description" content="Say it. See it. Nothing leaves your devices.">
 <link rel="stylesheet" href="system.css">
 </head>
 <body>
-<noscript>Find a photo by saying what is in it, who, when or where. It reads only the folders you choose, and nothing leaves your computer. This page needs JavaScript.</noscript>
+<noscript>Say it. See it. Nothing leaves your devices. This page needs JavaScript.</noscript>
 <!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
 <script>
 window.SYSTEM = {
- "name": "MACPhotos: Photo Finder",
+ "name": "MACPhotos",
  "model": "Llama 3.1 8B",
- "lede": "Find a photo by saying what is in it, who, when or where. It reads only the folders you choose, and nothing leaves your computer.",
- "checked": "",
- "idea": [
-  "A request like “the beach last summer with Ada” is really four small filters: what, when, who. The model fills in that form, and code does the searching.",
-  "The model reads your sentence, never your photos. Small vision models on the same computer have already described each photo as numbers.",
-  "Every photo it shows says why it matched."
- ],
- "rules": [
-  "Nothing is read before you allow a folder, not even a file name.",
-  "The model fills in a fixed form. It never writes a query.",
-  "People are only the ones you named. An unknown name is asked about, never guessed.",
-  "A missing date or place stays unknown.",
-  "Originals are never copied and never sent anywhere."
- ],
+ "lede": "Say it. See it. Nothing leaves your devices.",
  "around": [
   [
    "assistant/photos/consent.py",
-   "The only door to your files. It is asked before every photo."
+   "the only door to your files"
   ],
   [
    "assistant/photos/autorun.py",
-   "Reads new photos by itself, in the background."
+   "reads new photos"
   ],
   [
    "assistant/photos/indexer.py",
-   "Date, place and a small picture of each photo. It can stop and go on."
+   "date, place, thumbnail"
   ],
   [
    "assistant/photos/faces.py",
-   "Finds faces and describes each as numbers."
+   "finds faces"
   ],
   [
    "assistant/photos/people.py",
-   "Groups faces and asks “Who is this?”"
+   "“Who is this?”"
   ],
   [
    "assistant/photos/face_search.py",
-   "Search with a picture of a person."
-  ],
-  [
-   "assistant/photos/objects.py",
-   "Search with a circled thing: a car, a poster."
+   "search by face"
   ],
   [
    "assistant/photos/gazetteer.py",
-   "The nearest town, from a list on the computer."
+   "nearest town"
   ]
  ],
- "data": [
-  "The index, with small pictures, in your own folder and readable only by you.",
-  "You can delete the whole index, forget a person, remove a folder or pause it, at any time."
- ],
  "planned": [
-  "Google Drive as another place to look, after you sign in."
+  "Google Drive, after you sign in"
+ ],
+ "examples": [
+  {
+   "title": "Someone you named",
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "The *beach* last *summer* with *Ada*"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "who": "Ada",
+      "when": "Jun to Aug",
+      "what": "beach"
+     }
+    },
+    {
+     "s": 2,
+     "v": "checks",
+     "items": [
+      [
+       "*Ada* is someone you named",
+       1
+      ],
+      [
+       "Real dates",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "photos",
+     "want": {
+      "who": "Ada",
+      "when": "summer"
+     }
+    },
+    {
+     "s": 4,
+     "v": "photos",
+     "want": {
+      "who": "Ada",
+      "when": "summer",
+      "what": "beach"
+     },
+     "rank": 1
+    },
+    {
+     "s": 5,
+     "v": "photos",
+     "want": {
+      "who": "Ada",
+      "when": "summer",
+      "what": "beach"
+     },
+     "rank": 1,
+     "say": "Your turn: change the filter"
+    }
+   ]
+  },
+  {
+   "title": "A name it does not know",
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "*Sam*'s birthday cake"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "who": "Sam",
+      "what": "birthday cake"
+     }
+    },
+    {
+     "s": 2,
+     "v": "checks",
+     "bad": true,
+     "items": [
+      [
+       "Nobody is called *Sam*",
+       0
+      ]
+     ],
+     "say": "It asks. It never guesses."
+    },
+    {
+     "s": 2,
+     "v": "chat",
+     "items": [
+      [
+       0,
+       "Who is Sam?"
+      ]
+     ],
+     "say": "It asks. It never guesses."
+    }
+   ]
+  }
  ],
  "steps": [
   {
    "id": "ask",
-   "name": "You ask",
-   "short": "In words, or with a picture",
-   "idea": "Type what you remember. You can also use a picture of a face, or circle a thing in a photo.",
-   "in": "A sentence, or a picture.",
+   "name": "Ask",
+   "icon": "chat",
+   "say": "Words, a face, or a circled thing",
+   "in": "What you remember",
+   "out": "A search",
    "does": [
-    "Starts the search and shows each step as it runs.",
-    "A picture of a face or a circled thing skips the language model and goes straight to comparing."
+    "Pictures skip the model"
    ],
-   "out": "A search that is running.",
-   "wrong": "The search picture is read once and never saved.",
+   "fail": "Search picture never saved",
    "files": [
     [
      "assistant/photos/routes.py",
-     "The addresses the screens call."
+     "for the screens"
     ],
     [
      "assistant/photos/jobs.py",
-     "A search that tells you what it is doing."
+     "live steps"
     ]
    ],
    "limits": [
-    "Your typed searches are kept in your own History."
+    "Kept in your History"
    ],
    "model": false,
    "planned": []
   },
   {
    "id": "fill",
-   "name": "Fill in a form",
-   "short": "Who, when, where, what",
-   "idea": "The model reads your sentence and fills in a form with fixed boxes.",
-   "in": "Your sentence, today's date and the names you gave.",
+   "name": "Fill in",
+   "icon": "form",
+   "say": "The model fills in a small form",
+   "in": "Your sentence",
+   "out": "Who, when, where, what",
    "does": [
-    "Turns “last summer” into two dates.",
-    "Puts known names in the people box.",
-    "Leaves the rest as words, like “beach”."
+    "“Last summer” → two dates"
    ],
-   "out": "The filled-in form.",
-   "wrong": "If the model is not available, simple rules fill in the form instead.",
+   "fail": "Model off: rules fill it",
    "files": [
     [
      "assistant/photos/query.py",
-     "The form, the model's question and the rules."
+     "form and rules"
     ]
    ],
    "limits": [
-    "Your request is treated as data. It cannot give the model new instructions."
+    "It never sees a photo"
    ],
    "model": true,
    "planned": []
   },
   {
    "id": "validate",
-   "name": "Check the form",
-   "short": "Real dates, known people",
-   "idea": "Code checks every box before it is used.",
-   "in": "The filled-in form.",
+   "name": "Verify",
+   "icon": "check",
+   "say": "Real dates? Known people?",
+   "in": "The form",
+   "out": "A safe form",
    "does": [
-    "The dates are real.",
-    "Each name is someone you named.",
-    "A first name works if only one person has it."
+    "Only names you gave"
    ],
-   "out": "A form that is safe to search with.",
-   "wrong": "A name it does not know is asked about.",
+   "fail": "Unknown name: it asks",
    "files": [
     [
      "assistant/photos/query.py",
-     "The checks, and matching names to people."
+     "checks"
     ]
    ],
    "limits": [
-    "Nothing the model wrote is used without this check."
+    "Nothing used unchecked"
    ],
    "model": false,
    "planned": []
@@ -151,118 +240,146 @@ window.SYSTEM = {
   {
    "id": "search",
    "name": "Search",
-   "short": "A fixed query",
-   "idea": "Code looks through the index for photos that fit who, when and where.",
-   "in": "The checked form.",
+   "icon": "find",
+   "say": "Who and when: the rest fades",
+   "in": "The form",
+   "out": "Photos that fit",
    "does": [
-    "Builds the query from fixed parts.",
-    "Keeps only folders you still allow."
+    "A fixed query",
+    "Only folders you allowed"
    ],
-   "out": "Every photo that fits.",
-   "wrong": "A photo without a date is left out of a search with dates, never guessed into it.",
+   "fail": "No date: left out, not guessed",
    "files": [
     [
      "assistant/photos/query.py",
-     "Builds the query."
+     "the query"
     ],
     [
      "assistant/photos/store.py",
-     "The index."
+     "the index"
     ]
    ],
    "limits": [
-    "Your words never become part of the query itself."
+    "Your words never enter the query"
    ],
    "model": false,
    "planned": []
   },
   {
    "id": "rank",
-   "name": "Put the best first",
-   "short": "By likeness to your words",
-   "idea": "The words left over, like “beach”, are compared with what each photo looks like.",
-   "in": "The photos that fit, and the words left over.",
+   "name": "Rank",
+   "icon": "star",
+   "say": "Looks most like “beach”",
+   "in": "Photos and words",
+   "out": "Best first",
    "does": [
-    "CLIP turns your words into numbers and compares them with each photo's.",
-    "For a circled thing, the best candidates are checked again point by point, to tell this car from any car."
+    "CLIP compares words and pictures",
+    "Circled things: point by point"
    ],
-   "out": "The photos, best first.",
-   "wrong": "Without the picture model, the order uses dates and places only.",
+   "fail": "No CLIP: by date and place",
    "files": [
     [
      "assistant/photos/clip.py",
-     "Words against pictures."
+     "words and pictures"
     ],
     [
      "assistant/photos/objects.py",
-     "Is it the very same thing?"
+     "the very same thing"
     ],
     [
      "assistant/photos/vector_index.py",
-     "Finds close matches quickly."
+     "close matches"
     ]
    ],
    "limits": [
-    "These are vision models, not language models.",
-    "For a circled thing, the top 60 are checked point by point."
+    "Vision models, not language",
+    "The top 60 looked at twice"
    ],
    "model": false,
    "planned": []
   },
   {
    "id": "show",
-   "name": "Show the photos",
-   "short": "Each with its reason",
-   "idea": "You see the best matches, and why each one is there.",
-   "in": "The ordered photos.",
+   "name": "Show",
+   "icon": "image",
+   "say": "And why each one matched",
+   "in": "Best first",
+   "out": "A page of photos",
    "does": [
-    "Shows a page of small pictures.",
-    "Opens the full photo from its own folder when you ask."
+    "Opens from its own folder"
    ],
-   "out": "A page of photos: who, when, where.",
-   "wrong": "If a photo has moved since, it says so.",
+   "fail": "File moved: it says so",
    "files": [
     [
      "assistant/photos/routes.py",
-     "Sends the small pictures."
+     "thumbnails"
     ],
     [
      "assistant/playground/routes.py",
-     "The tab itself."
+     "the tab"
     ]
    ],
    "limits": [
-    "Shows 20 photos to start with, and you can change that."
+    "20 shown, yours to change",
+    "Originals never copied"
    ],
    "model": false,
    "planned": []
   }
  ],
- "examples": [
+ "kit": [
   {
-   "title": "“The beach last summer with Ada”",
-   "at": [
-    "the beach last summer with Ada",
-    "who: Ada\nfrom: 1 June   to: 31 August\nwords: beach",
-    "Dates ✓\nAda is someone you named ✓",
-    "Photos of Ada from June to August.",
-    "The ones that look most like “a photo of beach” come first.",
-    "A photo of Ada, 14 July.\nMatched: Ada, July, looks like beach."
+   "name": "Runs on",
+   "icon": "pc",
+   "short": "The main computer",
+   "more": [
+    "Searched from the iPhone, Mac or PC",
+    "The iPhone sends small copies"
+   ],
+   "tech": [
+    "Originals stay where they are"
    ]
   },
   {
-   "title": "A name it does not know",
-   "at": [
-    "Sam's birthday cake",
-    "who: Sam\nwords: birthday cake",
-    "Nobody is called Sam ✗\nIt asks you who Sam is instead of guessing.",
-    "Goes on once you have answered, or without a person.",
-    "By likeness to “birthday cake”.",
-    "Cakes, each with its date if it has one."
+   "name": "Models",
+   "icon": "chip",
+   "short": "Llama 3.1 8B",
+   "more": [
+    "CLIP: what is in a photo",
+    "YuNet and SFace: faces",
+    "DINOv2: the very same thing"
+   ],
+   "tech": [
+    "ONNX, on the computer",
+    "The language model never sees a photo"
+   ]
+  },
+  {
+   "name": "Files",
+   "icon": "image",
+   "short": "Photos you allow",
+   "more": [
+    "JPG, PNG, HEIC, WebP, TIFF, GIF, BMP",
+    "Folders, or iPhone photos"
+   ],
+   "tech": [
+    "No video",
+    "1280-pixel copies from the iPhone"
+   ]
+  },
+  {
+   "name": "Languages",
+   "icon": "globe",
+   "short": "English words",
+   "more": [
+    "Names as you wrote them"
+   ],
+   "tech": [
+    "CLIP learned from English captions"
    ]
   }
  ],
- "commit": "cc5bfcd5",
+ "commit": "e24cb2c7",
  "date": "25 December 2026"
 };
 </script>

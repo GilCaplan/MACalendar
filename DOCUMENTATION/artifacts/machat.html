@@ -4,281 +4,512 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MAChat: how it works</title>
-<meta name="description" content="Ask about your own calendar, to-dos and tabs in plain words. It looks things up, answers, and never changes anything by itself.">
+<meta name="description" content="Ask your week. It looks, it answers, it never touches.">
 <link rel="stylesheet" href="system.css">
 </head>
 <body>
-<noscript>Ask about your own calendar, to-dos and tabs in plain words. It looks things up, answers, and never changes anything by itself. This page needs JavaScript.</noscript>
+<noscript>Ask your week. It looks, it answers, it never touches. This page needs JavaScript.</noscript>
 <!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
 <script>
 window.SYSTEM = {
  "name": "MAChat",
  "model": "Qwen 3, 27B or 14B",
- "lede": "Ask about your own calendar, to-dos and tabs in plain words. It looks things up, answers, and never changes anything by itself.",
- "checked": "In the code this tab is called Ask.",
- "idea": [
-  "A small model is good at talking and bad at remembering facts. So code finds the facts, the model puts them into words, and code checks the words against the facts.",
-  "The model can only look through a fixed set of windows. It cannot open your files or write to them.",
-  "If you ask for a change, it offers a button. Nothing happens until you press it, and then the calendar engine does the work."
- ],
- "rules": [
-  "Read only: the model picks from fixed look-ups and never writes a query.",
-  "Sums, clashes and free time are worked out by code.",
-  "The list under an answer is read from the calendar, never retold by the model.",
-  "A change waits for your “Do it”.",
-  "Only the tabs you allow are looked at."
- ],
+ "lede": "Ask your week. It looks, it answers, it never touches.",
  "around": [
   [
    "assistant/features/ask/view.py",
-   "The one door the desktop and phone screens go through."
+   "one door for the screens"
   ],
   [
    "assistant/features/ask/store.py",
-   "The chats, folders and settings."
+   "your chats"
   ],
   [
    "assistant/features/ask/progress.py",
-   "What an answer is doing right now, step by step."
-  ],
-  [
-   "assistant/features/ask/personas.py",
-   "The voices it can answer in."
+   "what it is doing"
   ],
   [
    "assistant/features/ask/lookups.py",
-   "The same look-ups, run by hand by you."
+   "look-ups by hand"
   ],
   [
    "assistant/features/ask/commands.py",
-   "What starts with a slash. /action goes to the calendar engine."
+   "slash commands"
   ]
  ],
- "data": [
-  "Your chats, in the tab's own file in your folder.",
-  "Facts you told it in a long chat, one line each, kept by code so a summary cannot lose them."
- ],
  "planned": [
-  "The main file does seven jobs today. The checks, the settings, the notes and the translation move to files of their own.",
-  "A question about several days, like “March 5 to 9”, looks at all of them. Today it can stop at the first day.",
-  "“Do it” appears only when you asked for a change.",
-  "Better answers about finished to-dos, holidays, workouts and follow-up questions, which are the weak ones in tests.",
-  "A question in another language is put into English once, if tests show that is better.",
-  "A test of whether a character's voice costs correct facts. If it does, the facts are written first and the voice added after."
+  "one file per job",
+  "better on finished to-dos, holidays, workouts, follow-ups",
+  "does a voice cost facts? test it"
+ ],
+ "examples": [
+  {
+   "title": "A question",
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Free on *Monday* *afternoon*?"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "look-up": "free time",
+      "day": "Monday",
+      "part": "afternoon"
+     }
+    },
+    {
+     "s": 2,
+     "v": "week",
+     "events": [
+      [
+       "Lunch",
+       0,
+       12,
+       1,
+       "dimmed"
+      ],
+      [
+       "Dentist",
+       0,
+       14,
+       1,
+       ""
+      ],
+      [
+       "Gym",
+       2,
+       16,
+       2,
+       "dimmed"
+      ],
+      [
+       "free",
+       0,
+       13,
+       1,
+       "gap"
+      ],
+      [
+       "free",
+       0,
+       15,
+       3,
+       "gap"
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Free on Monday afternoon?"
+      ],
+      [
+       0,
+       "…"
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "items": [
+      [
+       "*1 to 2* is free",
+       1
+      ],
+      [
+       "*from 3* is free",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 5,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Free on Monday afternoon?"
+      ],
+      [
+       0,
+       "From 1 to 2, and again from 3."
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "A change",
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "*Move* the dentist to *Tuesday*"
+      ]
+     ],
+     "say": "A change, not a question"
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "look-up": "find",
+      "words": "dentist"
+     }
+    },
+    {
+     "s": 2,
+     "v": "week",
+     "events": [
+      [
+       "Lunch",
+       0,
+       12,
+       1,
+       "dimmed"
+      ],
+      [
+       "Dentist",
+       0,
+       14,
+       1,
+       ""
+      ],
+      [
+       "Gym",
+       2,
+       16,
+       2,
+       "dimmed"
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Move the dentist to Tuesday"
+      ],
+      [
+       0,
+       "…"
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "bad": true,
+     "say": "It said “moved”. Nothing moved. Ask again.",
+     "items": [
+      [
+       "“I *moved* it”",
+       0
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "items": [
+      [
+       "“I *can* move it”",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 5,
+     "v": "week",
+     "say": "Your turn: press it",
+     "events": [
+      [
+       "Lunch",
+       0,
+       12,
+       1,
+       "dimmed"
+      ],
+      [
+       "Dentist",
+       0,
+       14,
+       1,
+       ""
+      ],
+      [
+       "Gym",
+       2,
+       16,
+       2,
+       "dimmed"
+      ]
+     ],
+     "offer": "Dentist"
+    }
+   ]
+  }
  ],
  "steps": [
   {
    "id": "read",
-   "name": "Read the question",
-   "short": "Which days, and what about",
-   "idea": "Before the model sees anything, code picks out the days you named and has the next few days ready.",
-   "in": "Your question, and the chat so far.",
+   "name": "Read",
+   "icon": "chat",
+   "say": "Which days? What about?",
+   "in": "Your question",
+   "out": "The days it names",
    "does": [
-    "Finds the days: “tomorrow”, “the week after next”.",
-    "Notices whether you are asking for a change or only asking.",
-    "Reads the coming events and open to-dos.",
-    "In a Hebrew chat, gives the question in English too."
+    "Days read by code",
+    "A question or a change?",
+    "A glance at your week"
    ],
-   "out": "The question with its days, and a short look at your week.",
-   "wrong": "If it cannot tell which days you mean, the model chooses them.",
+   "fail": "Unclear day: the model picks",
    "files": [
     [
      "assistant/features/ask/question.py",
-     "Days, and what a question names."
+     "days"
     ],
     [
      "assistant/features/ask/tools.py",
-     "The short look at your week."
+     "the glance"
     ],
     [
      "assistant/features/ask/tongue.py",
-     "Other languages."
+     "other languages"
     ]
    ],
    "limits": [
-    "This reads questions only. The dates of a command are always read by the calendar engine."
+    "Commands are the engine's to read"
    ],
    "model": false,
-   "planned": []
+   "planned": [
+    "several days at once: March 5 to 9",
+    "questions put into English once"
+   ]
   },
   {
    "id": "choose",
-   "name": "Choose look-ups",
-   "short": "From a fixed, read-only list",
-   "idea": "The model decides where to look: events, to-dos, free time, workouts, tracked time and so on.",
-   "in": "The question, the short look, and the list of look-ups.",
+   "name": "Choose",
+   "icon": "find",
+   "say": "The model picks a window to look through",
+   "in": "Question and list",
+   "out": "One look-up",
    "does": [
-    "Picks a look-up and fills in its form.",
-    "May look again after seeing what came back.",
-    "If you picked the data yourself, this step is skipped."
+    "Fixed list, read only",
+    "May look again"
    ],
-   "out": "The name of a look-up and its details, such as two dates.",
-   "wrong": "A look-up that does not exist, or a form filled in wrong, is refused, and the model is told why.",
+   "fail": "Unknown look-up: refused",
    "files": [
     [
      "assistant/features/ask/chat.py",
-     "The conversation loop."
+     "the loop"
     ],
     [
      "assistant/features/ask/tools.py",
-     "Every look-up and what it may take."
+     "the list"
     ]
    ],
    "limits": [
-    "At most 4 rounds, and the last one must be an answer."
+    "4 rounds at most",
+    "Only tabs you allow"
    ],
    "model": true,
    "planned": []
   },
   {
    "id": "fetch",
-   "name": "Fetch the facts",
-   "short": "Sums and clashes by code",
-   "idea": "Code runs the look-up on your real calendar and brings back only what an answer needs.",
-   "in": "The chosen look-up.",
+   "name": "Fetch",
+   "icon": "data",
+   "say": "Code looks, and does the sums",
+   "in": "A look-up",
+   "out": "A few rows",
    "does": [
-    "Checks the details, and keeps the days you named.",
-    "Runs one fixed query.",
-    "Works out totals, clashes and free time itself."
+    "One fixed query",
+    "Totals, clashes, free time"
    ],
-   "out": "A short list of rows.",
-   "wrong": "Nothing found is said as nothing found.",
+   "fail": "Nothing there: it says so",
    "files": [
     [
      "assistant/features/ask/tools.py",
-     "The look-ups."
+     "look-ups"
     ]
    ],
    "limits": [
-    "The number of rows is limited.",
-    "The rows are used for this answer only, so old ones never pile up."
+    "Rows are capped",
+    "Used once, then dropped"
    ],
    "model": false,
    "planned": []
   },
   {
    "id": "write",
-   "name": "Write the answer",
-   "short": "In the voice you picked",
-   "idea": "The model turns the rows into a sentence or two, as the character you chose.",
-   "in": "The question, the rows, and what you told it before.",
+   "name": "Write",
+   "icon": "pen",
+   "say": "The model finds the words",
+   "in": "The rows",
+   "out": "A draft",
    "does": [
-    "Answers in the voice you picked.",
-    "Says which list belongs under the answer.",
-    "Offers a change if you asked for one."
+    "In the voice you picked",
+    "Remembers what you told it"
    ],
-   "out": "A draft answer.",
-   "wrong": "An empty answer is asked for once more.",
+   "fail": "Empty: asked again",
    "files": [
     [
      "assistant/features/ask/chat.py",
-     "Asks the model."
+     "asks"
     ],
     [
      "assistant/features/ask/personas.py",
-     "The voices."
+     "voices"
     ],
     [
      "assistant/features/ask/facts.py",
-     "What you told it."
+     "what you told it"
     ]
    ],
    "limits": [
-    "A long chat is shortened into facts and a summary when it fills 60% of the model's memory. You can still read all of it."
+    "Long chats fold at 60%"
    ],
    "model": true,
    "planned": []
   },
   {
    "id": "check",
-   "name": "Check it",
-   "short": "Against the facts",
-   "idea": "Code reads the draft and looks for things the model was never told.",
-   "in": "The draft, and everything the model was given.",
+   "name": "Check",
+   "icon": "check",
+   "say": "Is any of it made up?",
+   "in": "The draft",
+   "out": "The answer",
    "does": [
-    "A time that is in nothing it was given.",
-    "“I have moved it”, when nothing was moved.",
-    "A change you asked for that it forgot to offer."
+    "Times it was never told",
+    "“Moved it”, when it did not",
+    "A change it forgot to offer"
    ],
-   "out": "The answer, or a request to fix it.",
-   "wrong": "The model is told what is wrong and asked again. In another language, a doubtful translation is not shown and you get the English.",
+   "fail": "Sent back with the reason",
    "files": [
     [
      "assistant/features/ask/chat.py",
-     "The checks."
+     "checks"
     ],
     [
      "assistant/features/ask/tongue.py",
-     "Names and times are locked while the words around them are translated."
+     "locks names and times"
     ]
    ],
    "limits": [
-    "Names, days and times are never given to the model to translate."
+    "Names are never translated"
    ],
    "model": false,
    "planned": [
-    "The check no longer counts the model's own mistake as something it was told."
+    "its own mistake no longer counts as told"
    ]
   },
   {
    "id": "show",
-   "name": "Show it",
-   "short": "A change waits for “Do it”",
-   "idea": "You see the answer, the list it came from, and a button for any change.",
-   "in": "The checked answer.",
+   "name": "Show",
+   "icon": "tap",
+   "say": "A change waits for you",
+   "in": "The answer",
+   "out": "Answer, list, button",
    "does": [
-    "Draws the list fresh from your calendar.",
-    "Shows what it looked at.",
-    "“Do it” sends the command to the calendar engine, like one you typed."
+    "List read fresh",
+    "“Do it” goes to the engine"
    ],
-   "out": "The answer on every device.",
-   "wrong": "If your phone drops off, the answer is waiting when it comes back.",
+   "fail": "Phone dropped off: it waits",
    "files": [
     [
      "assistant/features/ask/cards.py",
-     "The list under the answer."
+     "the list"
     ],
     [
      "assistant/features/ask/view.py",
-     "The buttons."
+     "buttons"
     ],
     [
      "assistant/engine/",
-     "Does the change, after you press."
+     "makes the change"
     ]
    ],
    "limits": [
-    "Chat never writes to your calendar."
+    "Chat never writes"
    ],
    "model": false,
-   "planned": []
+   "planned": [
+    "“Do it” only when you asked for a change"
+   ]
   }
  ],
- "examples": [
+ "kit": [
   {
-   "title": "A question",
-   "at": [
-    "“When am I free on Monday afternoon?”\n\nDay: Monday. Part of the day: afternoon.",
-    "free_time(Monday, afternoon)",
-    "12:00–14:00 free\n14:00–15:00 Dentist\n15:00–18:00 free",
-    "You're free from 12 to 2, and again from 3 onwards.",
-    "12 ✓   2 ✓   3 ✓",
-    "The answer, with Monday's events under it."
+   "name": "Runs on",
+   "icon": "pc",
+   "short": "The main computer",
+   "more": [
+    "Used from the iPhone, Mac or PC",
+    "Changes go to the engine"
+   ],
+   "tech": [
+    "Read only: it has no way to write"
    ]
   },
   {
-   "title": "A change",
-   "at": [
-    "“Can you move the dentist to Tuesday?”\n\nThis asks for a change.",
-    "find(“dentist”)",
-    "Dentist, Monday 14:00–15:00",
-    "I can move your dentist from Monday to Tuesday at 2.\n\nOffers: move the dentist to Tuesday",
-    "It says it can, not that it has ✓",
-    "A “Do it” button. Until you press it, the dentist stays on Monday."
+   "name": "Models",
+   "icon": "chip",
+   "short": "Qwen 3",
+   "more": [
+    "27B if it fits, else 14B",
+    "Hebrew answers: Gemma 4 12B"
+   ],
+   "tech": [
+    "Neither installed: Llama 3.1 8B",
+    "Loads when asked, leaves after 10 minutes"
+   ]
+  },
+  {
+   "name": "Looks at",
+   "icon": "data",
+   "short": "Calendar and to-dos",
+   "more": [
+    "Workouts, timer, coursework",
+    "Only tabs you allow"
+   ],
+   "tech": [
+    "11 look-ups, all read only",
+    "Titles, times and notes, a few rows"
+   ]
+  },
+  {
+   "name": "Languages",
+   "icon": "globe",
+   "short": "Asks and answers in 7",
+   "more": [
+    "English, Hebrew, Spanish, German",
+    "French, Russian, Arabic"
+   ],
+   "tech": [
+    "Answered in English, then translated",
+    "Names, days and times locked first"
    ]
   }
  ],
- "commit": "cc5bfcd5",
+ "commit": "e24cb2c7",
  "date": "25 December 2026"
 };
 </script>

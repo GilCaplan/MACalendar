@@ -1,4 +1,4 @@
-"""The published system pages (MACTranslate, MAChat, MACPhotos) describe this code."""
+"""The published system pages (engine, MACTranslate, MAChat, MACPhotos) describe this code."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ import pytest
 
 from scripts.system_pages import PAGES, ROOT, page, to_site
 
-NAMES = ("mactranslate", "machat", "macphotos")
+NAMES = sorted(p.stem for p in PAGES.glob("*.html") if "window.SYSTEM" in p.read_text(encoding="utf-8"))
 
 
 def _content(name: str) -> dict:
@@ -16,25 +16,67 @@ def _content(name: str) -> dict:
     return json.loads(re.search(r"window\.SYSTEM = (\{.*?\n\});", text, re.S).group(1))
 
 
+def _kit(name: str, part: str) -> str:
+    k = next(k for k in _content(name)["kit"] if k["name"] == part)
+    return " ".join([k["short"], *k["more"], *k["tech"]])
+
+
+def test_the_four_systems_with_a_model_have_a_page():
+    assert {"engine", "mactranslate", "machat", "macphotos"} <= set(NAMES)
+
+
 @pytest.mark.parametrize("name", NAMES)
-def test_every_file_it_names_is_there_and_every_example_has_every_step(name):
+def test_every_file_it_names_is_there_and_every_picture_can_be_drawn(name):
     s = _content(name)
     for step, files in page(PAGES / f"{name}.html")["steps"].items():
         for f in files:
             assert (ROOT / f).exists(), f"{name}, {step}: {f} is gone. Correct the page and its commit."
-    assert all(len(x["at"]) == len(s["steps"]) for x in s["examples"])
-    assert re.fullmatch(r"[0-9a-f]{8,}", s["commit"])
+    viewer = (PAGES / "system.js").read_text(encoding="utf-8")
+    drawn = set(re.findall(r"^    (\w+): (?:f|\(\)) =>", viewer, re.M))
+    for x in s["examples"]:
+        steps = x.get("steps", s["steps"])
+        assert {f["v"] for f in x["frames"]} <= drawn
+        assert all(0 <= f["s"] < len(steps) == 6 for f in x["frames"])
+    icons = {k["icon"] for k in s["kit"]} | {st["icon"] for x in s["examples"] for st in [*s["steps"], *x.get("steps", [])]}
+    assert all(re.search(rf"\b{i}: 'M", viewer) for i in icons), icons
+    assert len(s["kit"]) == 4 and re.fullmatch(r"[0-9a-f]{8,}", s["commit"])
 
 
-def test_the_numbers_are_the_code_s():
-    from assistant.config import PhotosConfig
-    from assistant.features.ask import chat
-    from assistant.photos import objects
+@pytest.mark.parametrize("name", NAMES)
+def test_every_page_can_be_reached_from_every_other(name):
+    assert f"'{name}.html'" in (PAGES / "system.js").read_text(encoding="utf-8")
+
+
+def test_the_numbers_and_lists_are_the_code_s():
+    from assistant.config import GpuConfig, OllamaConfig, PhotosConfig
+    from assistant.engine.llmjudge import llmjudge
+    from assistant.features.ask import chat, tools
+    from assistant.features.translate import languages
+    from assistant.gpu import guard, keeper
+    from assistant.photos import imaging, objects
     text = {n: json.dumps(_content(n), ensure_ascii=False) for n in NAMES}
-    assert f"At most {chat.MAX_ROUNDS} rounds" in text["machat"]
-    assert f"fills {chat.FOLD_AT:.0%} of" in text["machat"]
-    assert f"the top {objects.VERIFY_TOP} are checked" in text["macphotos"]
-    assert f"Shows {PhotosConfig().k} photos" in text["macphotos"]
+    assert f"{chat.MAX_ROUNDS} rounds at most" in text["machat"]
+    assert f"fold at {chat.FOLD_AT:.0%}" in text["machat"]
+    assert f"{len(tools.TOOLS)} look-ups" in text["machat"]
+    asked = [v for k, v in chat.TONGUES.items() if k != "same"]
+    assert f"in {len(asked)}" in _kit("machat", "Languages") and all(t in _kit("machat", "Languages") for t in asked)
+    assert all(languages.name(c) in _kit("mactranslate", "Languages") for c in languages.OFFERED)
+    assert f"top {objects.VERIFY_TOP} looked at twice" in text["macphotos"]
+    assert f"{PhotosConfig().k} shown" in text["macphotos"]
+    kinds = _kit("macphotos", "Files").lower()
+    assert all(e.strip(".") in kinds for e in imaging.EXTENSIONS if e not in (".jpeg", ".heif", ".tif"))
+    limits = guard.Limits()
+    assert f"{limits.margin_mib / 1024:g} GB kept free" in text["engine"]
+    assert f"{limits.desktop_mib / 1024:g} GB more for the screen, {limits.game_mib_free / 1024:g} more in a game" in text["engine"]
+    assert f"every {keeper.EVERY_S:g} seconds" in text["engine"]
+    assert f"{GpuConfig().keep_loaded.rstrip('m')} minutes, yours to change" in text["engine"]
+    assert f"{llmjudge.MAX_REENTRIES} retries at most" in text["engine"]
+    assert OllamaConfig().model == "llama3.1:8b" and "Llama 3.1 8B" in text["engine"]
+
+
+def test_no_page_says_only_one_computer_has_an_engine():
+    s = (PAGES / "explorer.html").read_text(encoding="utf-8")
+    assert not re.search(r"no parser|contains a parser|thin client", s, re.I)
 
 
 def test_the_copy_for_the_website_is_a_whole_page_in_its_colours(tmp_path):
@@ -42,4 +84,4 @@ def test_the_copy_for_the_website_is_a_whole_page_in_its_colours(tmp_path):
     s = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert s.startswith("<!DOCTYPE html>") and s.count("<body>") == 1 and "--bg:#0B1220" in s
     assert "prefers-color-scheme: dark" not in s[:s.index("<body>")]
-    assert (tmp_path / "machat.html").exists() and 'href="machat.html"' in s
+    assert all((tmp_path / f"{n}.html").exists() for n in NAMES) and 'href="machat.html"' in s

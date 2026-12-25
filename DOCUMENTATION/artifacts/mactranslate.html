@@ -4,309 +4,506 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MACTranslate: how it works</title>
-<meta name="description" content="A document goes in, and the same document comes out in another language, looking the way it did. It all happens on your own computer.">
+<meta name="description" content="Same document. Another language.">
 <link rel="stylesheet" href="system.css">
 </head>
 <body>
-<noscript>A document goes in, and the same document comes out in another language, looking the way it did. It all happens on your own computer. This page needs JavaScript.</noscript>
+<noscript>Same document. Another language. This page needs JavaScript.</noscript>
 <!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
 <script>
 window.SYSTEM = {
  "name": "MACTranslate",
  "model": "Gemma 4 12B",
- "lede": "A document goes in, and the same document comes out in another language, looking the way it did. It all happens on your own computer.",
- "checked": "",
- "idea": [
-  "Translating the words is one step of six. The rest is taking them out of the file without losing where they were, checking what came back, and putting them where they belong.",
-  "The model translates one passage at a time and never handles the file itself, so it cannot lose a page, a table or a picture.",
-  "Nothing wrong goes back into the document silently: every passage it was unsure of is listed for you."
- ],
- "rules": [
-  "One passage per call, so an answer can never land on the wrong passage.",
-  "Numbers, names and marks are checked by code, never by the model.",
-  "A passage that fails is tried again once, then repaired or kept in the original, and always reported.",
-  "Only the files in the languages folder know anything about a language.",
-  "A stopped document goes on from where it was: every finished passage is kept."
- ],
+ "lede": "Same document. Another language.",
  "around": [
   [
    "assistant/features/translate/jobs.py",
-   "A saved queue: one document at a time in the background, so a long one never delays a voice command."
+   "one document at a time"
   ],
   [
    "assistant/features/translate/projects.py",
-   "Several documents translated together, in the order you put them."
+   "several together"
   ],
   [
    "assistant/features/translate/routes.py",
-   "The addresses the desktop and phone screens call."
-  ],
-  [
-   "assistant/features/translate/trail.py",
-   "The live list of steps, and each sentence's own history."
+   "for the screens"
   ],
   [
    "assistant/gpu/protocol.py",
-   "Decides which graphics card the model runs on."
+   "picks the graphics card"
   ]
  ],
- "data": [
-  "The jobs and their files: the uploaded document, the result and the page previews, in your own folder on the main computer.",
-  "Finished passages, so the same sentence is never translated twice.",
-  "Lists of abbreviations, built on the computer from public dictionaries and never part of the project's repository."
- ],
  "planned": [
-  "The main function becomes a short list of named steps, and each language and file type supplies its own version of a step.",
-  "Three translation routes nobody uses are removed.",
-  "French, Russian and Arabic get their own dates, units, currency and clock times, once a test shows it helps.",
-  "Each of the scan reader's seven clean-up steps is switched off in turn. One that helps nothing is deleted.",
-  "Fixes for uneven PDF rows, first-language words left on screenshots, and specks on scans.",
-  "The file that holds the queue is divided, so storage and upgrades stand alone.",
-  "Portuguese, Spanish and Turkish, then Mandarin and Cantonese, each as one language file."
+  "Portuguese, Spanish, Turkish",
+  "Mandarin, Cantonese",
+  "queue file divided"
+ ],
+ "examples": [
+  {
+   "title": "All goes well",
+   "frames": [
+    {
+     "s": 0,
+     "v": "doc",
+     "lines": [
+      "Weekly plan",
+      "-",
+      "Meet at 10:30 in room 4",
+      "-",
+      "-"
+     ]
+    },
+    {
+     "s": 1,
+     "v": "cards",
+     "items": [
+      "Weekly plan",
+      "Meet at *10:30* in room *4*"
+     ]
+    },
+    {
+     "s": 2,
+     "v": "flip",
+     "items": [
+      [
+       "Weekly plan",
+       "תוכנית שבועית"
+      ],
+      [
+       "Meet at *10:30* in room *4*",
+       "נפגשים ב-*10:30* בחדר *4*"
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "checks",
+     "items": [
+      [
+       "*10:30*",
+       1
+      ],
+      [
+       "*4*",
+       1
+      ],
+      [
+       "Marks",
+       1
+      ],
+      [
+       "Alphabet",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "doc",
+     "rtl": 1,
+     "lines": [
+      "תוכנית שבועית",
+      "-",
+      "נפגשים ב-10:30 בחדר 4",
+      "-",
+      "-"
+     ]
+    },
+    {
+     "s": 5,
+     "v": "big",
+     "icon": "check",
+     "text": "Nothing left to check"
+    }
+   ]
+  },
+  {
+   "title": "A number goes missing",
+   "frames": [
+    {
+     "s": 0,
+     "v": "doc",
+     "lines": [
+      "Weekly plan",
+      "-",
+      "Meet at 10:30 in room 4",
+      "-",
+      "-"
+     ]
+    },
+    {
+     "s": 1,
+     "v": "cards",
+     "items": [
+      "Weekly plan",
+      "Meet at *10:30* in room *4*"
+     ]
+    },
+    {
+     "s": 2,
+     "v": "flip",
+     "items": [
+      [
+       "Weekly plan",
+       "תוכנית שבועית"
+      ],
+      [
+       "Meet at *10:30* in room *4*",
+       "נפגשים ב-*10* בחדר *4*"
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "checks",
+     "bad": true,
+     "say": "10:30 is missing. Send it back.",
+     "items": [
+      [
+       "Room *4*",
+       1
+      ],
+      [
+       "*10:30* → 10",
+       0
+      ]
+     ]
+    },
+    {
+     "s": 2,
+     "v": "flip",
+     "say": "Told what was wrong, it tries once more",
+     "items": [
+      [
+       "נפגשים ב-*10* בחדר *4*",
+       "נפגשים ב-*10:30* בחדר *4*"
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "checks",
+     "items": [
+      [
+       "*10:30*",
+       1
+      ],
+      [
+       "*4*",
+       1
+      ],
+      [
+       "Marks",
+       1
+      ],
+      [
+       "Alphabet",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "doc",
+     "rtl": 1,
+     "lines": [
+      "תוכנית שבועית",
+      "-",
+      "נפגשים ב-10:30 בחדר 4",
+      "-",
+      "-"
+     ]
+    },
+    {
+     "s": 5,
+     "v": "doc",
+     "rtl": 1,
+     "say": "This line needed a second try",
+     "lines": [
+      "תוכנית שבועית",
+      "-",
+      "!נפגשים ב-10:30 בחדר 4",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  }
  ],
  "steps": [
   {
    "id": "open",
-   "name": "Open the file",
-   "short": "PDF, Word, Excel, slides, pictures",
-   "idea": "It looks at what the file really is, whatever it is called, and picks the reader for that kind.",
-   "in": "Any file you drop in, or a picture from the phone.",
+   "name": "Open",
+   "icon": "file",
+   "say": "What is this file, really?",
+   "in": "Any file",
+   "out": "Its kind and language",
    "does": [
-    "Reads the kind from the file's own bytes, not its name.",
-    "Recognises the language it is written in.",
-    "Turns a picture into a one-page PDF, so it takes the same road as a scan."
+    "PDF, Word, Excel, slides, photos",
+    "Reads the bytes, not the name"
    ],
-   "out": "The right reader, and the two languages.",
-   "wrong": "A file it cannot open is refused with a plain reason. The others in the same upload go on.",
+   "fail": "Unknown file: refused, others go on",
    "files": [
     [
      "assistant/features/translate/detect.py",
-     "Which format, and which language."
+     "kind and language"
     ],
     [
      "assistant/features/translate/formats/__init__.py",
-     "One reader for each format."
+     "one reader each"
     ],
     [
      "assistant/features/translate/formats/image.py",
-     "Pictures in, pictures out."
+     "photos"
     ]
    ],
    "limits": [
-    "No model is used to recognise the language."
+    "No model here"
    ],
    "model": false,
    "planned": []
   },
   {
    "id": "extract",
-   "name": "Take out the text",
-   "short": "Each paragraph becomes a passage",
-   "idea": "It lifts the words out and leaves a note of exactly where each one was, and how it looked.",
-   "in": "The opened document.",
+   "name": "Take out",
+   "icon": "cut",
+   "say": "Words out. Their places remembered.",
+   "in": "The file",
+   "out": "Passages",
    "does": [
-    "Cuts the text into passages: a paragraph, a cell, a label.",
-    "Bold words and links become small marks that travel with the sentence.",
-    "Pictures, page numbers and fields become marks the model must hand back.",
-    "A scanned page is set straight and read by Tesseract."
+    "Bold and links become marks",
+    "Pictures stay put",
+    "Scans read by Tesseract"
    ],
-   "out": "A list of passages, with marks for everything that is not words.",
-   "wrong": "A word the scan reader is unsure of is left as it is on the page.",
+   "fail": "Unsure of a word: left as it was",
    "files": [
     [
      "assistant/features/translate/formats/pdf.py",
-     "PDF pages: reads, removes and redraws."
+     "PDF"
     ],
     [
      "assistant/features/translate/formats/scan.py",
-     "Scanned pages."
+     "scans"
     ],
     [
      "assistant/features/translate/ocr.py",
-     "Tesseract, on the computer."
+     "Tesseract"
     ],
     [
      "assistant/features/translate/formats/docx.py",
-     "Word."
+     "Word"
     ],
     [
      "assistant/features/translate/formats/xlsx.py",
-     "Excel: text only, never numbers or formulas."
+     "Excel"
     ],
     [
      "assistant/features/translate/formats/pptx.py",
-     "Slides, notes and charts."
+     "slides"
     ],
     [
      "assistant/features/translate/markup.py",
-     "The marks inside a passage."
+     "marks"
     ]
    ],
    "limits": [
-    "Sheet names stay as they are, because formulas use them.",
-    "Signatures are never translated. A model that can see says which drawings are signatures."
+    "Formulas never touched",
+    "Signatures never translated"
    ],
    "model": false,
    "planned": [
-    "The PDF file is divided into three: read, remove and draw."
+    "PDF file split into read, remove, draw",
+    "each scan clean-up step tested"
    ]
   },
   {
    "id": "translate",
    "name": "Translate",
-   "short": "One passage per call",
-   "idea": "The model turns one passage into the other language. This is the only step that is not ordinary code.",
-   "in": "One passage, the two languages, and what the document's abbreviations mean.",
+   "icon": "globe",
+   "say": "The only step that is a model",
+   "in": "One passage",
+   "out": "The same, translated",
    "does": [
-    "Settles each abbreviation once for the whole document.",
-    "Asks for one passage at a time.",
-    "On a second try, says what was wrong the first time."
+    "One passage per call",
+    "Abbreviations settled first"
    ],
-   "out": "The passage in the other language, with its marks.",
-   "wrong": "If the model is busy the job waits for it. If the model is stuck, the job stops and can go on later.",
+   "fail": "Model busy: it waits",
    "files": [
     [
      "assistant/features/translate/translators.py",
-     "Asks the model, and keeps every answer."
+     "asks the model"
     ],
     [
      "assistant/features/translate/terms/settle.py",
-     "What an abbreviation means in this document."
+     "abbreviations"
     ],
     [
      "assistant/features/translate/languages/base.py",
-     "What a language must say about itself."
+     "what a language is"
     ]
    ],
    "limits": [
-    "It waits behind voice commands: the calendar always goes first.",
-    "Your own meaning for an abbreviation wins."
+    "Voice commands go first",
+    "Finished passages are kept"
    ],
    "model": true,
-   "planned": []
+   "planned": [
+    "each language is one file"
+   ]
   },
   {
    "id": "check",
-   "name": "Check it",
-   "short": "Numbers, names, marks, leftovers",
-   "idea": "Code compares the translation with the original before anything is used.",
-   "in": "The original passage and its translation.",
+   "name": "Check",
+   "icon": "check",
+   "say": "Code marks the work",
+   "in": "Both versions",
+   "out": "Pass, or what is wrong",
    "does": [
-    "Every number is still there, also when the other language writes it differently.",
-    "The marks came back whole.",
-    "It is in the right alphabet, and is not a copy of the original or a runaway answer."
+    "Numbers",
+    "Marks",
+    "Alphabet",
+    "Not a copy"
    ],
-   "out": "Passed, or the name of what is wrong.",
-   "wrong": "One more try with the problem named. After that it is repaired where that is safe, or the original is kept.",
+   "fail": "One more try, then repaired or left",
    "files": [
     [
      "assistant/features/translate/checks.py",
-     "The checks."
+     "the checks"
     ],
     [
      "assistant/features/translate/chain.py",
-     "Tries again, repairs or keeps."
+     "tries again"
     ],
     [
      "assistant/features/translate/languages/numbers.py",
-     "How each language writes numbers."
+     "1,250.00 = 1 250,00"
     ]
    ],
    "limits": [
-    "No model marks its own work here."
+    "No model marks itself"
    ],
    "model": false,
-   "planned": []
+   "planned": [
+    "main function: a short list of steps"
+   ]
   },
   {
    "id": "rebuild",
-   "name": "Rebuild the file",
-   "short": "Same layout, fonts and direction",
-   "idea": "Every passage goes back to the place it came from, in a font that suits the new language.",
-   "in": "The checked passages and the original file.",
+   "name": "Rebuild",
+   "icon": "stack",
+   "say": "Back in place, turned right to left",
+   "in": "Passages and file",
+   "out": "The new document",
    "does": [
-    "PDF: the old words are removed and the new ones drawn in the same box.",
-    "Word, Excel and slides: only the text changes, the rest is copied untouched.",
-    "Turns the layout around for Hebrew and Arabic.",
-    "Makes text a little smaller when the translation is longer."
+    "Same boxes, fitting font",
+    "Hebrew and Arabic turn around"
    ],
-   "out": "The finished document, in the format you chose.",
-   "wrong": "If a passage does not fit even when it is made smaller, that is reported.",
+   "fail": "Too long: made smaller, then reported",
    "files": [
     [
      "assistant/features/translate/formats/pdf.py",
-     "Draws the page again."
+     "draws the page"
     ],
     [
      "assistant/features/translate/formats/look.py",
-     "Your font and size, everywhere at once."
+     "fonts and sizes"
     ],
     [
      "assistant/features/translate/style.py",
-     "Your choices for a document."
+     "your choices"
     ]
    ],
    "limits": [
-    "A picture, line or colour that is not text is never touched."
+    "Pictures and lines untouched"
    ],
    "model": false,
-   "planned": []
+   "planned": [
+    "uneven rows, leftover words, specks"
+   ]
   },
   {
    "id": "report",
    "name": "Report",
-   "short": "What it was unsure of",
-   "idea": "It reads the finished file once more, as a stranger would, and tells you what to look at.",
-   "in": "The finished document.",
+   "icon": "flag",
+   "say": "What to look at",
+   "in": "The new document",
+   "out": "A short list",
    "does": [
-    "Looks for words still in the first language.",
-    "Lists the passages that failed a check.",
-    "Lets you correct a sentence, and rebuilds the file with it."
+    "Finds words left behind",
+    "Fix a line, it rebuilds"
    ],
-   "out": "The document, and a short list of places to check.",
-   "wrong": "If this last look fails, you still get the document.",
+   "fail": "Check fails: you still get the file",
    "files": [
     [
      "assistant/features/translate/leftovers.py",
-     "Finds words left behind."
+     "words left behind"
     ],
     [
      "assistant/features/translate/trail.py",
-     "The history of each sentence."
+     "each line's history"
     ]
    ],
    "limits": [
-    "A name kept on purpose is not counted as left behind."
+    "Kept names do not count"
    ],
    "model": false,
    "planned": []
   }
  ],
- "examples": [
+ "kit": [
   {
-   "title": "A sentence with a time",
-   "at": [
-    "plan.docx\n\nA Word file, in English. Translate into Hebrew.",
-    "See you at <1>10:30<\/1> in room 4.\n\nThe bold time carries a mark.",
-    "נתראה ב-<1>10:30<\/1> בחדר 4.",
-    "10:30 ✓   4 ✓   marks ✓   Hebrew letters ✓",
-    "The same paragraph, from right to left, with the time still bold.",
-    "Nothing to check in this sentence."
+   "name": "Runs on",
+   "icon": "pc",
+   "short": "The main computer",
+   "more": [
+    "Used from the iPhone, Mac or PC",
+    "The phone only sends and shows"
+   ],
+   "tech": [
+    "Waits politely behind your commands"
    ]
   },
   {
-   "title": "A number goes missing",
-   "at": [
-    "prices.pdf\n\nA PDF, in French. Translate into English.",
-    "Le total est de 1 250,00 €.",
-    "First try: The total is €1,250.\nSecond try, told “numbers”: The total is €1,250.00.",
-    "First try: 1 250,00 does not match 1,250 ✗\nSecond try: 1 250,00 = 1,250.00 ✓",
-    "The line is drawn in the same place, in the same size.",
-    "This sentence needed a second try. Its history says so."
+   "name": "Models",
+   "icon": "chip",
+   "short": "Gemma 4 12B",
+   "more": [
+    "Scans: Tesseract, on the processor"
+   ],
+   "tech": [
+    "Ollama, one passage a call",
+    "Also says if a drawing is a signature"
+   ]
+  },
+  {
+   "name": "Files",
+   "icon": "file",
+   "short": "PDF, Office, photos",
+   "more": [
+    "Word, Excel, PowerPoint, OpenDocument",
+    "Text and scans",
+    "PNG, JPG, HEIC, WebP, TIFF"
+   ],
+   "tech": [
+    "Out: the same kind, or PDF, Word, text, PNG, JPG",
+    "Older kinds go through LibreOffice"
+   ]
+  },
+  {
+   "name": "Languages",
+   "icon": "globe",
+   "short": "Hebrew and English",
+   "more": [
+    "Also French, Russian, Arabic",
+    "Any pair of them"
+   ],
+   "tech": [
+    "One file per language: letters, dates, numbers, fonts",
+    "Planned: five more"
    ]
   }
  ],
- "commit": "cc5bfcd5",
+ "commit": "e24cb2c7",
  "date": "25 December 2026"
 };
 </script>

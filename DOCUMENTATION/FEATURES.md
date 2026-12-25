@@ -3580,7 +3580,10 @@ quoted constants are build-enforced against the code.
 guard `tests/unit/test_artifact_claims.py`;
 brief `DOCUMENTATION/ARTIFACT_BUILDER.md`.
 **How:** Any drifting number (endpoint counts, thresholds) turns the build
-red naming the page.
+red naming the page. Beside them, one animated page per system that uses a language
+model (`engine`, `mactranslate`, `machat`, `macphotos`: how much detail is the reader's
+choice); each names the commit it was checked at, and `scripts/system_pages.py` lists
+what has changed since.
 
 ### Weekly review
 **What:** A Wednesday 10:00 report over real usage — flag rate, honest

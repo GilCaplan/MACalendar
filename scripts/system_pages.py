@@ -31,7 +31,8 @@ def page(path: pathlib.Path) -> dict | None:
     m = re.search(r"window\.SYSTEM = (\{.*?\n\});", text, re.S)
     if m:
         s = json.loads(m.group(1))
-        steps = {x["name"]: [f for f, _ in x["files"]] for x in s["steps"]}
+        every = s["steps"] + [x for e in s["examples"] for x in e.get("steps", [])]
+        steps = {x["name"]: [f for f, _ in x["files"]] for x in every}
         return {"commit": s["commit"], "steps": {**steps, "Around the steps": [f for f, _ in s["around"]]}}
     m = re.search(r'<meta name="checked-at" content="([0-9a-f]+)', text)
     return {"commit": m.group(1), "steps": {"The engine": ENGINE}} if m else None
@@ -65,7 +66,7 @@ def to_site(folder: pathlib.Path) -> None:
         + "\n</head>\n<body>" + re.sub(r"^\s*<body>", "", s[head:])
     s = s.replace("<title>The Engine — Explorer</title>", "<title>MACalendar Software System — Explorer</title>")
     (folder / "index.html").write_text(s, encoding="utf-8")
-    for name in ("system.css", "system.js", "mactranslate.html", "machat.html", "macphotos.html"):
+    for name in ("system.css", "system.js", *(p.name for p in sorted(PAGES.glob("*.html")) if "window.SYSTEM" in p.read_text(encoding="utf-8"))):
         (folder / name).write_bytes((PAGES / name).read_bytes())
     print(f"copied to {folder}")
 
