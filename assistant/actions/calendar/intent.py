@@ -256,6 +256,7 @@ class UpdateEventIntent(BaseIntent):
     stretch_minutes: int | None = None    # 30 minutes longer, or -30 shorter
     length_minutes: int | None = None     # an hour long
     whole_series: bool = False            # "move ALL yoga": every one from today on (Q98)
+    within: tuple[str, str] | None = None  # "move yoga THIS WEEK to 8pm": its days, first and last
 
     @model_validator(mode="after")
     def require_title_or_time(self) -> "UpdateEventIntent":
@@ -270,6 +271,7 @@ class DeleteEventIntent(BaseIntent):
     match_date: str | None = None     # narrow by date if provided
     match_start_time: str | None = None  # narrow by time if provided
     whole_series: bool = False        # "cancel ALL yoga classes": every one from today on (Q98)
+    within: tuple[str, str] | None = None  # "cancel yoga NEXT WEEK": its days, first and last
 
     @model_validator(mode="after")
     def require_title_or_time(self) -> "DeleteEventIntent":

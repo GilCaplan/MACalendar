@@ -156,6 +156,8 @@ class UpdateEventAction(BaseAction):
         from assistant.db import get_db
         db = get_db()
 
+        if intent.within:
+            return _named_in(db, intent)
         event = _find_event(db, intent.match_title or "", intent.match_date, intent.match_start_time)
         if intent.whole_series and event:
             event = _its_series(db, event)
@@ -258,6 +260,8 @@ class DeleteEventAction(BaseAction):
         from assistant.db import get_db
         db = get_db()
 
+        if intent.within:
+            return _named_in(db, intent)
         event = _find_event(db, intent.match_title or "", intent.match_date, intent.match_start_time)
         if intent.whole_series and event:
             event = _its_series(db, event)
@@ -503,6 +507,19 @@ def _its_series(db, event: dict) -> dict:
     name, today = event["title"].strip().lower(), _clock.today().isoformat()
     return next((e for e in db.events_nearest(today) if e.get("series_id") and e["date"] >= today
                  and e["title"].strip().lower() == name), event)
+
+
+def _named_in(db, intent) -> str:
+    """"Cancel yoga this week" says no day, so nothing is changed: the ones in those days
+    are named and the day is asked for (DEVQA Q22). It deleted next week's (2026-12-26)."""
+    first, last = (_dt_module.date.fromisoformat(d) for d in intent.within)
+    days = [(first + _dt_module.timedelta(days=n)).isoformat() for n in range((last - first).days + 1)]
+    found = [e for d in days if (e := _find_event(db, intent.match_title, d, intent.match_start_time)) and e["date"] == d]
+    found = [e for e in found if e["title"] == found[0]["title"]]
+    if not found:
+        return f"I found no '{intent.match_title}' between {_fmt_date(days[0])} and {_fmt_date(days[-1])}, so I changed nothing."
+    dates = " and ".join(filter(None, (", ".join(f"{_fmt_date(e['date'])}" for e in found[:-1]), _fmt_date(found[-1]["date"]))))
+    return f"'{found[0]['title']}' is on {dates}. Say which day and I'll do it."
 
 
 def _how_many(n: int) -> str:

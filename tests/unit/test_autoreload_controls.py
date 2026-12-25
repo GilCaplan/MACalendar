@@ -62,7 +62,14 @@ def test_a_mac_without_the_agent_gets_one_at_the_defaults(state, monkeypatch):
     monkeypatch.setattr(autoreload, "available", lambda: True)
     monkeypatch.setattr(autoreload, "_run", lambda *a, **k: ran.append(a) or
                         type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})())
+    monkeypatch.setattr(autoreload, "_loaded", lambda: False)
     assert autoreload.ensure_installed() is True and ran == [("install",)]
+    # launchd knows the job by its label alone: a second server must not replace the real one
+    monkeypatch.setattr(autoreload, "_loaded", lambda: True)
+    assert autoreload.ensure_installed() is False
+    monkeypatch.setattr(autoreload, "_loaded", lambda: False)
+    monkeypatch.setenv("HOME", str(state))
+    assert autoreload.ensure_installed() is False and len(ran) == 1
     monkeypatch.setattr(autoreload, "available", lambda: False)
     assert autoreload.ensure_installed() is False         # the PC: nothing to install
 

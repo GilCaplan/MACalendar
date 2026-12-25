@@ -256,8 +256,9 @@ def every_phrase_honoured(item, said, transcript, anchor, fixes, flags):
     surface — the speaker named something real and nothing carries it.
     """
     m = _NO_RULING.search(f"{item.get('time') or ''} {item.get('text') or ''}".lower())
-    # a question about next week or next month is answered for all of it
-    if m and not (m[0] in ("next week", "next month") and _QUESTION.match(item.get("text") or "")):
+    # a question about next week or next month is answered for all of it, and a cancel in it asks which day
+    if m and not (m[0] in ("next week", "next month") and (_QUESTION.match(item.get("text") or "")
+                                                           or re.match(r"\s*(?:cancel|delete|remove|drop|skip)\b", item.get("text") or "", re.I))):
         flags.append(Flag("every_phrase_honoured",
                           f"{m.group(0)!r} has no agreed value, so nothing "
                           f"carries it"))

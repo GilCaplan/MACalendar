@@ -583,7 +583,20 @@ _PART_OF_IT = re.compile(
 def _rule_the_whole_series(state, item, action: str, intent, only: bool) -> None:
     """"Cancel all yoga classes" took one off the calendar and left the rest (2026-12-26, Q98)."""
     text = (state.text if only else item.text) or ""
-    if action in ("update_event", "delete_event") and _WHOLE_SERIES.search(text) \
+    if action not in ("update_event", "delete_event"):
+        return
+    from assistant import clock
+    from assistant.intent.day_range import part
+    if intent.match_title and (days := part(text, clock.today(), action == "update_event")):
+        first, last, words = days
+        name = re.sub(r"^(?:all|every)\s+(?:(?:of|the|my)\s+)*", "", re.sub(re.escape(words), "", intent.match_title, flags=re.I).strip(), flags=re.I)
+        intent.within, intent.match_date = (first.isoformat(), last.isoformat()), None
+        intent.match_title = re.sub(r"\s+(?:this|next)\s+(?:week|weekend|month)$", "", name, flags=re.I) or intent.match_title
+        if getattr(intent, "new_date", None) and not re.search(r"\bto\s+(?:the\s+)?\S*(?:day|\d(?:st|nd|rd|th))\b", text, re.I):
+            intent.new_date = None                      # the day read out of "next week"
+        state.add_fix("validate", "the_whole_series", "", str(intent.match_title), note=f"looked for in {words}")
+        return
+    if _WHOLE_SERIES.search(text) \
             and not intent.match_date and (getattr(intent, "new_date", None) or not _PART_OF_IT.search(text)):
         intent.whole_series = True
         state.add_fix("validate", "the_whole_series", "", str(intent.match_title or ""), note="every one from today on")
