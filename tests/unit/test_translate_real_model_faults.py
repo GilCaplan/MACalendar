@@ -15,7 +15,9 @@ from assistant.features.translate.translators import Cached, Ollama, Pseudo, Tra
 fpdf = pytest.importorskip("fpdf")
 pdfium = pytest.importorskip("pypdfium2")
 
-from assistant.features.translate.formats.pdf import PdfDoc, _font_path  # noqa: E402
+from assistant.features.translate.formats.pdf import PdfDoc  # noqa: E402
+from assistant.features.translate.formats.pdf_read import lying_digits, read_chars, read_digits, read_rules  # noqa: E402
+from assistant.features.translate.style import _font_path  # noqa: E402
 
 needs_fonts = pytest.mark.skipif(not _font_path("sans", ""), reason="no font with Hebrew")
 
@@ -192,7 +194,6 @@ def test_a_flipped_paragraph_keeps_the_margin_it_kept_on_the_other_side():
     original's right margin on the left instead."""
     import pypdfium2 as pdfium
 
-    from assistant.features.translate.formats.pdf import read_chars
 
     class English(Translator):
         name = "english"
@@ -218,7 +219,6 @@ def test_a_word_longer_than_its_label_is_set_smaller_not_cut_in_two():
     signature, came out "Superviso" over "r in Chief"."""
     import pypdfium2 as pdfium
 
-    from assistant.features.translate.formats.pdf import read_chars
 
     class Title(Translator):
         name = "title"
@@ -270,7 +270,6 @@ def test_an_underline_follows_its_word():
             return ["<1>אין</1> לחתום כאן"]
     src = _pdf(draw)
     out = translate_document(src, He(), src="en", tgt="he").data
-    from assistant.features.translate.formats.pdf import read_rules
     thin = [r for r in read_rules(pdfium.PdfDocument(out)[0]) if r[3] - r[1] < 1.6]
     assert len(thin) == 1 and thin[0][2] - thin[0][0] > 300    # old underline gone, page rule kept
     doc = PdfDoc(out)
@@ -379,7 +378,6 @@ class _Long(Translator):
 
 
 def _sizes(data: bytes) -> list[float]:
-    from assistant.features.translate.formats.pdf import read_chars
     return [c.size for c in read_chars(pdfium.PdfDocument(data)[0]) if c and c.c.strip()]
 
 
@@ -403,7 +401,6 @@ def test_longer_paragraphs_push_down_and_keep_one_size():
 @needs_fonts
 def test_the_size_is_matched_by_eye_and_the_fonts_are_the_chosen_ones():
     """Arial's letters are 14% taller than David's: the same number looks small."""
-    from assistant.features.translate.formats.pdf import read_chars
     from assistant.features.translate.style import Style
     src = _pdf(lambda p: p.text(30, 50, "Some ordinary words seen on a line"))     # Liberation Sans = Arial
     res = translate_document(src, Pseudo(), src="en", tgt="he", style=Style.chosen())
@@ -428,7 +425,6 @@ def test_a_pdf_whose_stored_digits_lie_is_read_from_the_page():
     """A government PDF showed "Section 24" and stored "Section 21"."""
     from dataclasses import replace
 
-    from assistant.features.translate.formats.pdf import lying_digits, read_chars, read_digits
     page = pdfium.PdfDocument(_pdf(lambda p: p.text(30, 50, "Sections 24 and 13 of 1411")))[0]
     cs = read_chars(page)
     assert lying_digits([cs]) == set()
@@ -483,17 +479,18 @@ def test_a_narrow_cell_under_a_wide_title_is_one_paragraph():
 def test_text_that_grows_stops_at_what_stands_under_it_and_beside_it():
     """Labels in a row kept their place but not their height: two lines of one
     were printed over the next (198 such places in 16 real PDFs, 32 after)."""
+    from assistant.features.translate.formats.pdf_draw import Drawing
     from assistant.features.translate.style import Style
     src = _table("Plan", ["Port", "Harbour", "Airport"], ["1 May", "2 May", "3 May"], step=24)
     placed = []
-    put = PdfDoc._put
+    put = Drawing._put
 
-    def watch(self, over, plan, mb):
+    def watch(self, plan, mb):
         placed.append((plan["x0"], plan["top"], plan["x0"] + plan["width"],
-                       plan["top"] - self._tall(over, plan, plan["size"], plan["tight"])))
-        put(self, over, plan, mb)
+                       plan["top"] - self._tall(plan, plan["size"], plan["tight"])))
+        put(self, plan, mb)
     with pytest.MonkeyPatch.context() as m:
-        m.setattr(PdfDoc, "_put", watch)
+        m.setattr(Drawing, "_put", watch)
         doc = PdfDoc(src)
         doc.rebuild([s + " and all of the land around it on every side" if s.isalpha() and s != "Plan" else s for s in doc.segments],
                     "en", Style.chosen(), "en")
@@ -592,7 +589,6 @@ def _letter(p):
 
 def _drawn_lines(out: bytes) -> list[tuple[float, float, float, str]]:
     """(left, right, baseline, text) of each drawn line, top first."""
-    from assistant.features.translate.formats.pdf import read_chars
     rows: dict[int, list] = {}
     for c in read_chars(pdfium.PdfDocument(out)[0]):
         if c and c.c.strip():
@@ -618,7 +614,6 @@ def test_a_title_centred_on_the_page_stays_centred_and_a_paragraph_keeps_the_mar
 
 @needs_fonts
 def test_a_sentence_moved_by_the_user_stands_where_it_was_put():
-    from assistant.features.translate.formats.pdf import PdfDoc
     data = _pdf(_letter, h=300)
     segs = PdfDoc(data).segments
     title = next(s for s in segs if "לתושבים" in s)

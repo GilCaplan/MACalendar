@@ -138,7 +138,8 @@ def test_every_pair_runs_the_right_way_in_powerpoint(src, tgt):
 def test_every_language_is_drawn_in_a_pdf(tgt):
     fpdf = pytest.importorskip("fpdf")
     pdfium = pytest.importorskip("pypdfium2")
-    from assistant.features.translate.formats.pdf import PdfDoc, _font_path
+    from assistant.features.translate.formats.pdf import PdfDoc
+    from assistant.features.translate.style import _font_path
     lang = languages.get(tgt)
     if not _font_path(lang.fonts[0], "", lang.script.probe):
         pytest.skip(f"no font with {lang.name} letters here")
@@ -367,7 +368,8 @@ def test_chinese_is_drawn_in_a_pdf_at_the_size_of_the_original():
     """No font but the one shipped here holds it, and a paragraph with no spaces was one long
     word: 14 pt came out at 10. The file must also be searchable: no break signs left in it."""
     fpdf, pdfium = pytest.importorskip("fpdf"), pytest.importorskip("pypdfium2")
-    from assistant.features.translate.formats.pdf import PdfDoc, _font_path
+    from assistant.features.translate.formats.pdf import PdfDoc
+    from assistant.features.translate.style import _font_path
     from assistant.features.translate.translators import Translator
 
     class Says(Translator):

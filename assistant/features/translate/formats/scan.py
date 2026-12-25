@@ -856,7 +856,7 @@ def _typed(ws: list) -> bool:
 
 
 def chars(scan: Scan, make) -> list:
-    """The page's letters as `formats/pdf.py` reads them from any page: `make`
+    """The page's letters as `formats/pdf_read.py` reads them from any page: `make`
     is its Char."""
     out = []
     lines: dict[int, list] = {}

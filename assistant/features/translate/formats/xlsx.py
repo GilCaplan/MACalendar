@@ -319,7 +319,7 @@ def _lines(text: str, width: float, long) -> int:
 
 def _long(text: str, font: str, size: float, bold: bool) -> float:
     """How wide a line of text is, in units of a column's width, with a cell's margins."""
-    from assistant.features.translate.formats.pdf import _font_path
+    from assistant.features.translate.style import _font_path
     path = _font_path(font, "B" if bold else "",
                       next((c for c in text if WORDY.match(c)), ""))
     return _face(path).getlength(text) / 100 * size / UNIT + 1.2 if path else len(text) * size / 11
