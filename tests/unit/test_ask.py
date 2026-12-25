@@ -131,6 +131,19 @@ def test_the_glance_shows_nothing_of_a_tab_switched_off(db):
     assert "Pottery" not in got and "ferns" not in got and "calendar (events" in got
 
 
+def test_the_glance_holds_what_the_coming_days_and_open_to_dos_leave_out(db):
+    """Asked what they finished, with four finished, a model said "nothing" and
+    never looked: every kind of row is in front of it, of the tabs on only."""
+    db.update_todo(db.create_todo("Post the parcel"), completed=1, completed_at=f"{TODAY}T09:00:00+00:00")
+    db.update_todo(db.create_todo("Old errand"), completed=1, completed_at="2030-01-01T09:00:00+00:00")
+    db.create_assignment(db.create_course("101", "Botany", "#fff", []), "Leaf essay", TODAY.isoformat())
+    got = tools.glance(db, {t: True for t in tools.TABS}, TODAY)
+    assert "- Post the parcel, finished" in got and "Old errand" not in got
+    assert "- Leaf essay (Botany), due Monday" in got and "Shabbat starts" in got and "Workouts done" in got
+    off = tools.glance(db, {"calendar": True, "tasks": True}, TODAY)
+    assert "Leaf essay" not in off and "Workouts done" not in off
+
+
 def test_a_change_handed_to_a_read_is_pointed_at_propose(db):
     assert "call propose" in tools.run(db, "todos", {"command": "add buy milk"}, ALL, TODAY)["error"]
 
@@ -712,6 +725,17 @@ def test_the_days_a_question_names(q, a, b):
 def test_a_date_said_in_words_is_that_day(q, want):
     got = tools.days_in(q, TODAY)
     assert got == (None if want is None else (dt.date.fromisoformat(want),) * 2)
+
+
+@pytest.mark.parametrize("q, n", [
+    ("what's on in 10 days?", 10), ("anything in two weeks?", 14), ("what do I have a week from today?", 7),
+    ("3 days from now?", 3), ("in a week, what's planned?", 7),
+    # the same words as a span or one side of one name no single day
+    ("what did I do 3 days ago?", None), ("what's due within two weeks?", None), ("is there anything for 2 weeks straight?", None),
+    ("a week from tuesday?", None), ("remind me in 2 hours", None), ("what's on in two weeks' time, that whole week?", None)])
+def test_a_day_so_far_on_is_counted_by_the_engines_reader(q, n):
+    got = tools.days_in(q, TODAY)
+    assert got == (None if n is None else (TODAY + dt.timedelta(days=n),) * 2)
 
 
 @pytest.mark.parametrize("q, want", [
@@ -1474,29 +1498,6 @@ def test_a_look_up_of_a_tab_that_is_off_and_typed_ones(st, db):
 
 
 # ---------------------------------------------------------------- accuracy, from Gil's own chats (2026-12-22)
-def test_a_free_time_over_something_booked_is_caught_and_the_worked_out_ones_given(db):
-    """Asked when they were free this week, a model said "Monday from 09:40-13:40"
-    over Work 09:30-18:00; both times were in the data, so the times check passed."""
-    week = "when am I free this week?"
-    bad, fix = tools.free_wrong(db, ALL, "You are free on Monday from 09:40-11:40, and all of Friday.", week, TODAY)
-    assert bad == ["09:40-11:40"] and "Pottery 10:00-11:00" in fix and "Monday 2031-03-03" in fix
-    # right ones pass: before and after it, a range of hours that is no clock, and a time something IS on
-    for ok in ("On Monday you are free from 08:00 to 10:00 and from 11:00 to 22:00.",
-               "Monday: Pottery 10:00-11:00. You are free after that.", "Free for 3 to 4 hours on Tuesday.",
-               "Tomorrow you're free from 9:30 am to 10 pm."):
-        assert tools.free_wrong(db, ALL, ok, week, TODAY) == ([], ""), ok
-    # the day carried from the sentence before
-    assert tools.free_wrong(db, ALL, "Tuesday has the Dentist. You are free 08:30-09:15 that morning.", week, TODAY)[0] == ["08:30-09:15"]
-
-
-def test_the_model_answers_again_from_the_worked_out_free_times(st, db):
-    call, sent = _model({"content": "You are free today from 09:30 to 12:00."},
-                        {"content": "You are free today until 10:00 and from 11:00 on."})
-    _cid, a = _ask_at(st, db, "when am I free today?", call)
-    assert len(sent) == 2 and "worked out from the calendar" in sent[1]["messages"][-1]["content"]
-    assert a["text"].startswith("You are free today until 10:00")
-
-
 def test_due_soon_is_late_or_the_next_seven_days_and_undated_ones_are_said_so(db):
     """Asked what was due soon, it looked at today only, found nothing, and called
     three to-dos with no date "due soon" (Gil's chats, 2026-12-22)."""

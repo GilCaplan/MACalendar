@@ -1962,8 +1962,13 @@ to keep:
   tags and words. What that finds is listed under it and follows every change. The question then carries those rows
   and the model gets no tools, so all it does is answer.
 - **It is shown the data.** Every question carries the coming eight days (events
-  and free gaps) and the open to-dos, read by code, and beside the question the
-  days it names; the tools reach the rest.
+  and free gaps), the open to-dos, holidays and Shabbat times for five weeks, what was
+  finished or trained in the last 30 days, open assignments and this week's tracked time
+  (of the tabs on), read by code, and beside the question the
+  days it names; the tools reach the rest. A day so far on ("in two weeks", "3 days
+  from now", "a week from today") is counted by the engine's own date reader; the
+  rest stays Ask's, since that reader makes a coming day of everything (a question
+  about last Monday, the 11th just gone, or "3 days ago" would read as days ahead).
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in

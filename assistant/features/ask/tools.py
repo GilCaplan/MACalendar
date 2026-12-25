@@ -772,78 +772,6 @@ def _sums(added: list[dict]) -> str:
     return "; ".join(f"{a['title']} {a['total']}" + (f" ({a['times']} times)" if a["times"] > 1 else "") for a in added[:8])
 
 
-#: a sentence that says when someone is free, and a span of clock times in it
-_FREE_WORD = re.compile(r"\b(?:free|available|nothing (?:is )?(?:on|booked))\b", re.I)
-_CLOCK_AT = r"\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\.?)?"
-_RANGE = re.compile(rf"({_CLOCK_AT})\s*(?:-|\u2013|\u2014|to|until|till)\s*({_CLOCK_AT})", re.I)
-_WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-
-
-def _hhmm(said: str) -> str:
-    """"9:30", "4 pm", "16:00" as HH:MM; "" when it is no clock time ("3 to 4 hours")."""
-    m = re.fullmatch(r"(\d{1,2})(?::(\d\d))?\s*([ap])?\.?m?\.?", said.strip().lower())
-    if not m or not (m[2] or m[3]):
-        return ""
-    h = int(m[1]) % 12 + 12 * (m[3] == "p") if m[3] else int(m[1])
-    return f"{h:02d}:{m[2] or '00'}" if h <= 24 else ""
-
-
-def _over_booked(a: str, b: str, on: list, busy: dict, bad: list, hit: list) -> tuple[list, list]:
-    """A free a-b on these days is wrong when it overlaps something booked on every one of them."""
-    clash = [(d, x) for d in on for x in busy.get(d.isoformat(), []) if x[0] < b and a < x[1]]
-    if clash and {d for d, _x in clash} == set(on):
-        bad.append(f"{a}-{b}")
-        hit += [f"{d:%A} {x[2]} {x[0]}-{x[1]}" for d, x in clash[:2]]
-    return bad, hit
-
-
-def free_wrong(db, tabs: dict, text: str, question: str, today) -> tuple[list[str], str]:
-    """Free times an answer gives that overlap something booked that day, and
-    the free times worked out, to answer again from. Asked when they were free
-    this week, a model said "Monday from 09:40-13:40" over Work 09:30-18:00:
-    both times were in the data, so the check for times never given passed
-    (Gil's chats, 2026-12-22)."""
-    if not tabs.get("calendar", True) or not _FREE_WORD.search(text):
-        return [], ""
-    span = days_in(question, today) or (today, today + _dt.timedelta(days=GLANCE_DAYS - 1))
-    if (span[1] - span[0]).days > 31:
-        return [], ""
-    days = [span[0] + _dt.timedelta(days=i) for i in range((span[1] - span[0]).days + 1)]
-    busy: dict[str, list[tuple[str, str, str]]] = {}
-    for e in db.get_events_between(span[0], span[1]):
-        if not all_day(e):
-            busy.setdefault(e["date"], []).append((e["start_time"], e["end_time"] if e["end_time"] > e["start_time"] else "24:00", e["title"]))
-    for e in _nights(db, span[0], span[1]):
-        busy.setdefault(e["date"], []).append((e["start"], e["end"], e["title"]))
-    on = [days[0]] if len(days) == 1 else []
-    bad, hit = [], []
-    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", text):
-        low = sentence.lower()
-        # where each day is named in it, so a range belongs to the day said just before it
-        at = sorted((low.find(w), d) for d in days for w in (_WEEKDAY_NAMES[d.weekday()], f"{d.day} {d:%B}".lower(), d.isoformat())
-                    if w in low)
-        named = [d for _i, d in at]
-        if not named and (told := days_in(sentence, today)) and span[0] <= told[0] <= span[1]:
-            named = [d for d in days if told[0] <= d <= told[1]]
-        first = _FREE_WORD.search(sentence)
-        if first and (named or on):
-            for m in _RANGE.finditer(sentence, first.start()):
-                a, b = _hhmm(m[1]), _hhmm(m[2])
-                if not a or not b or b <= a:
-                    continue
-                before = [d for i, d in at if i < m.start()]
-                these = [before[-1]] if before else ([at[0][1]] if at else named or on)
-                bad, hit = _over_booked(a, b, these, busy, bad, hit)
-        on = named or on
-    if not bad:
-        return [], ""
-    gaps = _gaps(db, {"from": days[0].isoformat(), "to": days[-1].isoformat()}, today)["rows"]
-    worked = "; ".join(f"{g['day']} {g['date']}: {said(g)}" for g in gaps) or "no free time"
-    return list(dict.fromkeys(bad)), (
-        f"Your answer says they are free {', '.join(dict.fromkeys(bad))}, but then they have {'; '.join(dict.fromkeys(hit))}. "
-        f"The free times, worked out from the calendar: {worked}. Write the whole answer again using only these.")
-
-
 def _from_the_shift(gaps: list[dict], rows: list[dict]) -> list[dict]:
     """After a night shift the free time starts when it ends. Cut at 08:00, both
     models said to sleep "from 07:00 to 08:00" (2026-12-21)."""
@@ -984,6 +912,42 @@ def at_the_time(db, question: str, today) -> list[str]:
         if now else "nothing is booked") + "."]
 
 
+#: rows of each kind in `_also`
+GLANCE_ALSO = 20
+
+
+def _also(db, on: set, today) -> list[str]:
+    """What else each tab holds, a line a row. The glance listed only the coming
+    events and the open to-dos, and the model took what it left out for not
+    there: "you didn't finish anything" with four finished, no look-up made.
+    Telling it to look first changed nothing (712 chats, 2026-12-25), so the
+    rows are put in front of it here too."""
+    day = lambda n: (today + _dt.timedelta(days=n)).isoformat()                       # noqa: E731
+    dated = lambda r, k="date": f"{_weekday(r[k])} {r[k]}" if r.get(k) else "no date"  # noqa: E731
+    out: list[str] = []
+
+    def add(tab: str, about: str, tool, args: dict, line, keep=lambda r: True) -> None:
+        if tab not in on:
+            return
+        rows = [r for r in tool(db, args, today)["rows"] if keep(r)]
+        out.extend([f"{about} ({len(rows)}):"] + ([f"- {line(r)}" for r in rows[:GLANCE_ALSO]] or ["- none"]))
+        if len(rows) > GLANCE_ALSO:
+            out.append(f"- and {len(rows) - GLANCE_ALSO} more")
+
+    add("calendar", "Holidays, fasts, and when Shabbat starts and ends, the next 5 weeks", day_info, {"from": day(0), "to": day(34)},
+        lambda r: f"{dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""))
+    done = [_todo_row(db, t, today) for t in db.get_todos(include_completed=True) if t.get("completed")] if "tasks" in on else []
+    done = sorted((r for r in done if r["finished"] >= day(-30)), key=lambda r: r["finished"], reverse=True)
+    add("tasks", "To-dos finished in the last 30 days, newest first", lambda *_a: {"rows": done}, {},
+        lambda r: f"{r['title']}, finished {dated(r, 'finished')}")
+    add("coursework", "Open assignments, soonest first", assignments, {}, lambda r: f"{r['title']} ({r['course']}), due {dated(r, 'due')}")
+    add("workout", "Workouts done in the last 30 days, newest first", workouts, {},
+        lambda r: f"{dated(r)}: {r['title']}, {r['sets']} sets" + (f", {r['minutes']} minutes" if r.get("minutes") else ""))
+    add("timer", "Time tracked this week, since Sunday", timer_totals, {"from": day(-((today.weekday() + 1) % 7)), "to": day(0)},
+        lambda r: f"{r['timer']}: {r['minutes']} minutes", keep=lambda r: r["minutes"])
+    return out
+
+
 def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") -> str:
     """The coming days and the open to-dos, read by CODE for every question.
 
@@ -1034,6 +998,7 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
         soon = [f"{r['title']} ({r['when']})" for r in got["rows"] if today.isoformat() <= str(r.get("due") or "")[:10] <= week_on]
         lines.append("Due in the next 7 days, today included: " + ("; ".join(soon) if soon else "none")
                      + ". One with no due date is never due soon.")
+    lines += _also(db, on, today)
     off = [t for t in TABS if t not in on]
     if off:
         seen.append("Not read, switched off in MAChatbot's settings: " + ", ".join(off))

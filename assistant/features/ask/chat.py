@@ -1028,9 +1028,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         if not calls:
             wrong = _CLAIMED if not proposals and _CLAIM.search(text) else ""
             strange = [] if wrong else _unread(text, messages)
-            free, fix = ([], "") if wrong or strange or "free" in checked else \
-                _tools.free_wrong(db, s["tabs"], text, asked, now.date())
-            kind = "claim" if wrong else "times" if strange else "free" if free else ""
+            kind = "claim" if wrong else "times" if strange else ""
             if wrong and ("claim" in checked or last):
                 text += "\n\n" + NOT_OFFERED
             if last or not kind or kind in checked:
@@ -1042,10 +1040,8 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
             say = "Checking its own answer"
             if strange:
                 doing.more(f"It said {', '.join(strange)}, which is in nothing it was given, so it is asked to check.")
-            if free:
-                doing.more(f"It said free {', '.join(free)}, over something booked then, so it is given the free times worked out.")
             messages += [{"role": "assistant", "content": text},
-                         {"role": "system", "content": wrong or (_UNREAD.format(", ".join(strange)) if strange else fix)}]
+                         {"role": "system", "content": wrong or _UNREAD.format(", ".join(strange))}]
             continue
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         for c in calls[:6]:
