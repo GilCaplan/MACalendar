@@ -1182,7 +1182,7 @@ def _revert_spec(kind: str, row: dict | None) -> dict | None:
     if kind == "event":
         keys = ("title", "date", "start_time", "end_time", "attendees",
                 "location", "description", "color", "recurrence",
-                "recurrence_end", "category")
+                "recurrence_end", "recur_days", "category")
         body = {k: row[k] for k in keys if row.get(k) not in (None, "")}
         if not all(body.get(k) for k in ("title", "date", "start_time", "end_time")):
             return None
