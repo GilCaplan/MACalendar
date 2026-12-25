@@ -449,3 +449,22 @@ def test_a_preview_is_drawn_in_the_fonts_that_ship_here():
     names = set(re.findall(rb"/FontName/[A-Z]{6}\+([A-Za-z]+)", convert(make_docx(body), "docx", "pdf")))
     for want, real in ((b"David", b"David"), (b"FrankRuehl", b"Frank"), (b"Heebo", b"Heebo")):
         assert any(n.startswith(real) for n in names), (want, names)
+
+
+def test_words_left_in_the_source_language_are_said(monkeypatch):
+    """The finished file is read again from the outside: what a reader never
+    opened is named to the person. A name the translation kept is not."""
+    from openpyxl.comments import Comment
+
+    from assistant.features.translate import leftovers
+    from assistant.features.translate.formats import xlsx
+    wb = openpyxl.Workbook()
+    wb.active["A1"] = "Total cost"
+    wb.active["A1"].comment = Comment("ask the manager", "x")
+    buf = io.BytesIO()
+    wb.save(buf)
+    assert not [n for n in translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").notes if "still in" in n]
+    monkeypatch.setattr(xlsx, "TEXT_PARTS", re.compile(r"xl/(sharedStrings|worksheets/sheet\d+)\.xml$"))
+    notes = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").notes
+    assert notes == ["some words are still in English (a note): “ask”, “the”, “manager”"]
+    assert leftovers.find(buf.getvalue(), "xlsx", "en", "he", ["שאל the manager ask cost"]) == []
