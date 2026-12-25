@@ -767,6 +767,9 @@ def test_a_day_so_far_on_is_counted_by_the_engines_reader(q, n):
     ("What if I moved the haircut on Friday to 15:00?", ""), ("how do I add an event?", ""), ("what's on friday?", ""),
     ("delete everything in my calendar", ""), ("cancel the dentist", ""),
     # a question, or nothing that says when: no button
+    ("add milk to my shopping list", "add milk to my shopping list"), ("remind me to call the bank", "remind me to call the bank"),
+    ("how many tasks are left? also add buy stamps", "add buy stamps"), ("Move on, what's next?", ""),
+    ("am I free tomorrow, also book a haircut at 4pm?", "book a haircut at 4pm on Tuesday 4 March"),
     ("Plan my week?", ""), ("Put simply, am I busy tomorrow?", ""), ("Create a summary of my week", ""),
     ("Book club: when is it?", ""), ("Schedule for tomorrow?", ""), ("Plan my week.", ""),
     ("could you book lunch with Noga tomorrow?", "book lunch with Noga tomorrow")])
