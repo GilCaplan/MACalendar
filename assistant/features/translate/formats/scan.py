@@ -825,7 +825,8 @@ def chars(scan: Scan, make) -> list:
         lines.setdefault(w.line, []).append(w)
     im = picture(scan) if lines else None
     sizes = _even({k: _size(ws, scan.scale) for k, ws in lines.items()},
-                  {k for k, ws in lines.items() if sum(_letters(w.text) for w in ws) < 12})
+                  {k for k, ws in lines.items() if sum(_letters(w.text) for w in ws) < 12},
+                  {k: tuple(f(w.box[i] for w in ws) / scan.scale for f, i in ((min, 0), (max, 2))) for k, ws in lines.items()})
     inks = {k: ink(scan, scan.to_page(max(ws, key=lambda w: w.box[2] - w.box[0]).box), im)
             for k, ws in lines.items()}
     # A scan spreads every stroke by the same amount, so small type looks heavy:
@@ -880,15 +881,25 @@ def _as_seen(text: str, rtl: bool = False) -> str:
     return "".join(reversed(parts))
 
 
-def _even(sizes: dict, short: set = frozenset()) -> dict:
+def _even(sizes: dict, short: set = frozenset(), ends: dict | None = None) -> dict:
     """Lines set in one size are measured a few percent apart; each takes the
     commonest size near its own, so a paragraph is one paragraph. A line of a
-    word or two (`short`) is measured worse: it may be the body text from further off."""
+    word or two (`short`) is measured worse: it may be the body text from further off,
+    and three or more of them that start or end together (`ends`: a form's labels, a
+    list's rows) are one size, their middle one."""
     from collections import Counter
     tops = [s for s, _ in Counter(round(v * 2) / 2 for v in sizes.values()).most_common()]
     out = {}
     for k, v in sizes.items():
         out[k] = next((s for n, s in enumerate(tops) if abs(s - v) <= (0.25 if k in short and not n else 0.1) * v), v)
+    for k in short if ends else ():
+        for i in (0, 1):
+            like = [sizes[j] for j in short if abs(ends[j][i] - ends[k][i]) < 0.4 * sizes[k]
+                    and abs(sizes[j] - sizes[k]) < 0.2 * min(sizes[j], sizes[k])]
+            if len(like) > 2:
+                mid = statistics.median(like)
+                out[k] = next((s for s in tops if abs(s - mid) <= 0.05 * mid), mid)
+                break
     return out
 
 
