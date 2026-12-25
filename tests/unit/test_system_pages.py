@@ -99,7 +99,7 @@ def test_the_languages_to_pick_are_the_ones_the_app_offers():
     from assistant.features.ask import chat
     from assistant.features.translate import languages
     offered = {n: {o["name"] for o in _content(n)["outs"]} for n in ("mactranslate", "machat")}
-    assert offered["mactranslate"] == {languages.name(c) for c in languages.OFFERED}
+    assert offered["mactranslate"] == {languages.name(c) for c in languages.offered()}
     assert offered["machat"] == {v for k, v in chat.TONGUES.items() if k != "same"}
 
 
