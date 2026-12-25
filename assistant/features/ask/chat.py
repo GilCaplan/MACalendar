@@ -395,6 +395,9 @@ def _shortened(text: str, room: int) -> tuple[str, bool]:
     return text[:len(text) * room // size].rsplit("\n", 1)[0] + "\n(the rest did not fit: say so)", True
 
 
+_ANY_HOUR = "An hour that is not in a list of events is free, also before 08:00 and after 22:00."
+
+
 def system_prompt(s: dict, now: _dt.datetime, glance: str = "") -> str:
     lines = [
         "You are MAChatbot, the assistant inside the person's calendar app.",
@@ -415,7 +418,7 @@ def system_prompt(s: dict, now: _dt.datetime, glance: str = "") -> str:
         # asked in German it wrote Zahnarzt for their "Dentist" (2026-12-22): a name is theirs, not a word
         _OWN_NAMES,
         _GUARD,
-        "An hour that is not in a list of events is free, also before 08:00 and after 22:00.",
+        _ANY_HOUR,
         _cards.SAYS,
     ]
     if s.get("traits"):
@@ -660,8 +663,11 @@ def _times(text: str) -> dict[str, str]:
 
 
 def _unread(text: str, messages: list[dict]) -> list[str]:
-    """Times an answer gives that are in nothing the model was given."""
-    given = " ".join(str(m.get("content") or "") for m in messages)
+    """Times an answer gives that are in nothing the model was given: not the
+    data, not their words. What the model said itself, the complaint about it and
+    the app's own hours are not that (a wrong time said twice passed, 2026-12-25)."""
+    given = " ".join(str(m.get("content") or "").replace(_ANY_HOUR, "") for m in messages
+                     if m["role"] != "assistant" and not str(m.get("content") or "").startswith(_UNREAD[:16]))
     known = _times(given)
     # "could I meet at 4?" and an answer of 16:00 agree
     bare = {int(n) for m in messages if m["role"] == "user" for n in re.findall(r"\b(\d{1,2})\b", m["content"])}

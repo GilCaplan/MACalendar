@@ -1999,10 +1999,14 @@ to keep:
   about last Monday, the 11th just gone, or "3 days ago" would read as days ahead).
   It reads "the week after next" and "the week before last" too, and a message that asks for
   a change and something else gets both answered.
+  Two dates joined ("5 to 9 March", "the 14th and 15th") are all the days between; several dates
+  apart leave the choice to the model. A change is offered from the words alone only when they
+  hold a day or an hour, never for a question ("Plan my week?").
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in
-  nothing the model was given is sent back once to be checked.
+  nothing the model was given is sent back once to be checked. What it said itself
+  does not count as given, so a wrong time said twice is marked as worked out, not read.
 - **Its memory stays small.** Rows a tool returned are dropped after the answer;
   a long chat's older turns are folded into notes, and stay on screen.
 

@@ -925,7 +925,7 @@ window.SYSTEM = {
      "n": 2,
      "out": "round 1 of 4",
      "say": "Then it must answer with what it has",
-     "line": 1011,
+     "line": 1017,
      "code": [
       "for round_no in range(MAX_ROUNDS):",
       "    last = round_no == MAX_ROUNDS - 1"
@@ -939,7 +939,7 @@ window.SYSTEM = {
      "n": 3,
      "out": "tool_calls: free_time(start=\"2026-12-28\")",
      "say": "The model asks to look something up",
-     "line": 1016,
+     "line": 1022,
      "code": [
       "msg = _ask_model(store, tid, cfg, model, doing, call,",
       "                 _payload(model, messages, num_predict, None if last else offered, ctx), say)",
@@ -982,10 +982,10 @@ window.SYSTEM = {
      "n": 2,
      "out": "every time it was shown",
      "say": "What could it have read?",
-     "line": 664,
+     "line": 669,
      "code": [
-      "given = \" \".join(str(m.get(\"content\") or \"\") for m in messages)",
-      "known = _times(given)"
+      "given = \" \".join(str(m.get(\"content\") or \"\").replace(_ANY_HOUR, \"\") for m in messages",
+      "                 if m[\"role\"] != \"assistant\" and not str(m.get(\"content\") or \"\").startswith(_UNREAD[:16]))"
      ]
     },
     {
@@ -996,7 +996,7 @@ window.SYSTEM = {
      "n": 2,
      "out": "[]  so you see the answer",
      "say": "A time from nowhere is sent back",
-     "line": 1030,
+     "line": 1036,
      "code": [
       "strange = [] if wrong else _unread(text, messages)",
       "kind = \"claim\" if wrong else \"times\" if strange else \"\""
