@@ -167,7 +167,7 @@ class EventsMixin:
             user_days=False)
         # A birthday is on its date whatever day that is: it skipped the years it
         # fell on Shabbat (Gil, 2026-12-25).
-        anchored_on_holy = anchored_on_holy or intent.several_days or (recurrence == "yearly" and bool(_A_DATE_TO_KEEP.search(intent.title)))
+        anchored_on_holy = anchored_on_holy or getattr(intent, "several_days", False) or (recurrence == "yearly" and bool(_A_DATE_TO_KEEP.search(intent.title)))
         count = 0
         max_instances = 500  # hard safety cap
 

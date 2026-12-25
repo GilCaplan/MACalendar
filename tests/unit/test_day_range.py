@@ -18,7 +18,8 @@ TODAY = dt.date(2026, 12, 25)                       # a friday
     ("conference from monday to wednesday", "2026-12-28", "2026-12-30"), ("a tour december 30 through january 2", "2026-12-30", "2027-01-02"),
     ("a visit from tuesday until thursday", "2026-12-29", "2026-12-30"),       # "until" leaves its day out
     ("work from 9 to 5 on monday", None, None), ("dinner january 3 and january 5", None, None),
-    ("reserve duty from 3/1 to 10/1", None, None), ("call from 3pm to 4pm march 5", None, None), ("gym january 5", None, None)])
+    ("reserve duty from 3/1 to 10/1", None, None), ("call from 3pm to 4pm march 5", None, None), ("gym january 5", None, None),
+    ("client call between 2 and 4 march 5th", None, None), ("fair 5 to 9 march 2027", "2027-03-05", "2027-03-09")])
 def test_the_days_a_command_covers(said, first, last):
     got = day_range.ahead(said, TODAY)
     assert (got and str(got.first), got and str(got.last)) == (first, last)

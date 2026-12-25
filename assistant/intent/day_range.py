@@ -12,7 +12,7 @@ from assistant.common.wordlists import MONTHS, WEEKDAYS
 
 _MONTH, _DAY = "|".join(MONTHS), "|".join(WEEKDAYS)
 _END = (rf"(?:(?:{_DAY}),?\s+)?(?:({_MONTH})\s+)?(?:the\s+)?(?<![\d:/])(\d{{1,2}})(st|nd|rd|th)?"
-        rf"(?!\s*[ap]\.?m\b)(?!\d|[:/]\d)(?:\s+(?:of\s+)?({_MONTH}))?")
+        rf"(?!\s*[ap]\.?m\b)(?!\d|[:/]\d)(?:\s+(?:of\s+)?({_MONTH})(?!\s+\d{{1,2}}(?!\d)))?")
 _TO = r"(\bto\b|\buntil\b|\btill\b|\bthrough\b|\band\b|-|\u2013)"
 _JOINED = re.compile(rf"\b(?:(between)\s+)?{_END}\s*{_TO}\s*{_END}\b")
 _WEEKDAYS = re.compile(rf"\b(from|between)\s+((?:(?:this|next)\s+)?(?:{_DAY}))\s*{_TO}\s*((?:(?:this|next)\s+)?(?:{_DAY}))\b")

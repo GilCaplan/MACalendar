@@ -1281,8 +1281,8 @@ def _series_bound(span_text: str, today: datetime.date) -> tuple[str, int, int] 
     """
     from assistant.intent import series_end
     end = series_end.find(span_text, today)
-    if not end:
-        return None
+    if not end or end.last:
+        return (end.last.isoformat(), end.start, end.after) if end else None
     phrase = span_text[end.after:]
     # "until the END OF <period>" names the final day, not a boundary past it.
     got = _bound_date(phrase, today, end.keeps_day or bool(_BOUND_END_OF.search(phrase)))

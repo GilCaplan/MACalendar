@@ -805,8 +805,8 @@ def resolve_until(said: str, anchor: dt.date) -> str | None:
     from assistant.intent import series_end
     low = (said or "").lower()
     end = series_end.find(low, anchor)
-    if not end:
-        return None
+    if not end or end.last:
+        return end.last.isoformat() if end else None
     phrase = low[end.after:].strip()
     bound = resolve_date(phrase, anchor)
     # A RANGE as the bound: "until next month / week / year" is the day before
