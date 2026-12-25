@@ -437,3 +437,39 @@ def test_word_reads_a_contents_list_a_tab_and_a_link_field():
     said = "".join(re.findall(r"<w:t[ >][^<]*", out))
     assert not re.search("chapter|plan|today|See", said) and "4" in said
     assert out.count("<w:tab/>") == 1 and out.count("fldCharType") == 6 and "HYPERLINK" in out and "TOC" in out
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("fc-match"), reason="LibreOffice not installed")
+def test_a_preview_is_drawn_in_the_fonts_that_ship_here():
+    """David and Frank Ruehl are on few computers: the preview fell back to another font."""
+    from assistant.features.translate.jobs import convert
+    from tests.unit.test_translate_core import make_docx, r
+    body = "".join("<w:p>" + r("שלום לכולם", f'<w:rFonts w:cs="{f}"/><w:rtl/>') + "</w:p>"
+                   for f in ("David", "FrankRuehl", "Heebo"))
+    names = set(re.findall(rb"/FontName/[A-Z]{6}\+([A-Za-z]+)", convert(make_docx(body), "docx", "pdf")))
+    for want, real in ((b"David", b"David"), (b"FrankRuehl", b"Frank"), (b"Heebo", b"Heebo")):
+        assert any(n.startswith(real) for n in names), (want, names)
+
+
+def test_words_left_in_the_source_language_are_said(monkeypatch):
+    """The finished file is read again from the outside: what a reader never
+    opened is named to the person. A name the translation kept is not."""
+    from openpyxl.comments import Comment
+
+    from assistant.features.translate import leftovers
+    from assistant.features.translate.formats import xlsx
+    wb = openpyxl.Workbook()
+    wb.active["A1"] = "Total cost"
+    wb.active["A1"].comment = Comment("ask the manager", "x")
+    buf = io.BytesIO()
+    wb.save(buf)
+    assert not [n for n in translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").notes if "still in" in n]
+    monkeypatch.setattr(xlsx, "TEXT_PARTS", re.compile(r"xl/(sharedStrings|worksheets/sheet\d+)\.xml$"))
+    notes = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").notes
+    assert notes == ["some words are still in English (a note): “ask”, “the”, “manager”"]
+    assert leftovers.find(buf.getvalue(), "xlsx", "en", "he", ["שאל the manager ask cost"]) == []
+
+    def broken(*_):
+        raise ValueError("a part that is not XML")
+    monkeypatch.setattr(leftovers, "find", broken)                    # and the finished file is not lost to it
+    assert translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data

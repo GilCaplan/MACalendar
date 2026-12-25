@@ -546,3 +546,10 @@ def test_a_dark_screen_is_read_as_a_light_one():
     im[10:14, 10:30] = 240
     assert scan._light(im)[0, 0] > 200 and scan._light(im)[12, 20] < 40
     assert (scan._light(255 - im) == scan._light(im)).all()
+
+
+def test_a_forms_labels_are_one_size():
+    sizes = {1: 10.0, 2: 12.0, 3: 12.0, 4: 11.0, 5: 18.0}
+    ends = {k: (70, 100 + 9 * k) for k in sizes}
+    got = scan._even(sizes, {1, 2, 3, 4, 5}, ends)
+    assert len({got[k] for k in (1, 2, 3, 4)}) == 1 and got[5] == 18.0

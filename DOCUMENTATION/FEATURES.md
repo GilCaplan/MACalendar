@@ -2133,6 +2133,12 @@ footer, and a cell's prompt and list of choices, and a longer text widens its co
 to twice), raises its row or runs on over the empty cells beside it instead of being cut.
 A PDF's coloured words stay coloured, a form's label stays off the line or box to fill in,
 and a paragraph stays in its own column. A dark screenshot is read as a light one.
+A list's rows stay in their cards and on one side, a scanned form's labels are one size,
+and a column that goes on below a break stays a column. LibreOffice is told where the
+fonts that ship here are, so a preview and a page count are drawn in David, not in a
+stand-in. The finished file is read again (`leftovers.py`): words still in the source
+language are named to the person with where they stand; names and addresses are not
+(measured on 272 files: 95 of 98 with leftovers were named, none of 174 without).
 Pictures (2026-12-17): a PNG, JPEG, HEIC (an iPhone photo), WebP, TIFF, BMP or GIF
 goes in like a document (`formats/image.py`): it is laid on a page of its own, a
 small one enlarged up to three times so the scan reader sees its letters, read as

@@ -33,7 +33,7 @@ import uuid
 
 from assistant.exceptions import GpuUnavailableError
 from assistant.features.translate import languages, markup
-from assistant.features.translate.style import Style
+from assistant.features.translate.style import HERE, Style
 
 logger = logging.getLogger(__name__)
 
@@ -395,11 +395,26 @@ def convert(data: bytes, from_ext: str, to_ext: str, soffice: str = "soffice") -
         src.write_bytes(data)
         r = subprocess.run([soffice, "--headless", f"-env:UserInstallation=file://{tmp}/profile",
                             "--convert-to", to_ext, "--outdir", tmp, str(src)],
-                           capture_output=True, timeout=300)
+                           capture_output=True, timeout=300, env={**os.environ, **_fonts(tmp)})
         out = pathlib.Path(tmp) / f"in.{to_ext}"
         if r.returncode or not out.exists():
             raise JobError(f"LibreOffice could not turn this {from_ext} into {to_ext}.")
         return out.read_bytes()
+
+
+def _fonts(tmp: str) -> dict[str, str]:
+    """Where this LibreOffice alone finds the fonts that ship here. A computer without
+    David drew it in some other font, wider or narrower: the preview, a PDF made
+    from Word, and the count of pages a translation is fitted to were all off."""
+    system = os.environ.get("FONTCONFIG_FILE", "/etc/fonts/fonts.conf")
+    if not pathlib.Path(system).exists():                # a Mac or Windows finds fonts its own way
+        return {}
+    ours = "".join(f'<alias binding="same"><family>{a}</family><accept><family>{b}</family></accept></alias>'
+                   for a, b in (("David", "David Libre"), ("FrankRuehl", "Frank Ruhl Libre")))
+    conf = pathlib.Path(tmp) / "fonts.conf"
+    conf.write_text(f'<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>'
+                    f'<dir>{HERE}</dir>{ours}<include>{system}</include></fontconfig>')
+    return {"FONTCONFIG_FILE": str(conf)}
 
 
 def preview_pdf(store: JobStore, jid: str, side: str, soffice: str = "soffice") -> pathlib.Path:

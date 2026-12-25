@@ -9,11 +9,12 @@ nothing wrong goes back into the document silently.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from assistant.features.translate import checks, languages, markup, signatures
+from assistant.features.translate import checks, languages, leftovers, markup, signatures
 from assistant.features.translate.detect import detect_format
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
 from assistant.features.translate.formats import open_document
@@ -264,13 +265,15 @@ def translate_document(data: bytes, translator, src: str | None = None, tgt: str
                                    lambda k: _fresh(doc, data, fmt).rebuild(
                                        [done[s] for s in segs], tgt, dataclasses.replace(style, size=k), src))
     log.done("rebuild", fmt.upper() + (f", {smaller}" if smaller else ""))
-    if hasattr(doc, "verify"):
-        log.start("verify")
-        notes = doc.verify(out, tgt)
-        log.done("verify", plural(len(notes), "note") if notes else "all good")
-    else:
-        notes = []
-        log.skip("verify", f"no check for {fmt.upper()}")
+    log.start("verify")
+    notes = doc.verify(out, tgt) if hasattr(doc, "verify") else []
+    try:
+        over = leftovers.note(leftovers.find(out, fmt, src, tgt, list(done.values())), src)
+    except Exception as e:  # noqa: BLE001 - the file is finished: a look at it that fails must not lose it
+        logging.getLogger(__name__).warning("could not look for words left over: %s", type(e).__name__)
+        over = ""
+    notes += [over] if over else []
+    log.done("verify", plural(len(notes), "note") if notes else "all good")
     if smaller:
         notes.append(smaller)
     if both:

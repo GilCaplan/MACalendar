@@ -268,10 +268,11 @@ def test_section_numbers_hang_and_keep_their_depth_when_text_changes_sides():
         pdf.set_xy(xt, 60 + 20 * i)
         pdf.cell(280, 14, text)
     out = translate_document(bytes(pdf.output()), Pseudo(), src="en", tgt="he").data
-    lines: dict[int, list] = {}
+    lines: dict[float, list] = {}
     for c, box in chars(out):
         if c.strip():
-            lines.setdefault(round((box[1] + box[3]) / 2 / 4), []).append((c, box))
+            mid = (box[1] + box[3]) / 2
+            lines.setdefault(next((k for k in lines if abs(k - mid) < 4), mid), []).append((c, box))
     got = []
     for ln in sorted(lines.values(), key=lambda cs: -cs[0][1][1]):
         digits = [b for c, b in ln if c.isdigit()]
@@ -323,3 +324,32 @@ def test_a_label_before_a_line_to_fill_in_stays_off_the_line():
         pdf.line(100, 62, 360, 62)
     ink = [b for c, b in chars(_drawn(page)) if HEBREW.match(c)]
     assert ink and max(b[2] for b in ink) < 104
+
+
+def test_a_line_that_stays_one_line_pushes_nothing_down():
+    """A list's last rows drifted out of their cards, a point or two a row."""
+    def page(pdf):
+        for i in range(9):
+            pdf.text(40, 40 + 24 * i, "Second quarter")
+    tops = sorted({round(b[3]) for c, b in chars(_drawn(page)) if HEBREW.match(c)}, reverse=True)
+    assert abs((tops[0] - tops[-1]) - 8 * 24) < 5
+
+
+def test_a_column_goes_on_below_a_break():
+    """Four lines side by side, far under the rest, were read across as one paragraph."""
+    from assistant.features.translate.formats import pdf as reader
+
+    def page(pdf):
+        for i in list(range(6)) + list(range(15, 19)):
+            pdf.text(40, 30 + 12 * i, "the left column goes on here")
+            pdf.text(205, 30 + 12 * i, "and the right one beside it")
+        for i in range(6, 15):
+            pdf.text(40, 36 + 12 * i, "the left column alone")
+    pdf = fpdf.FPDF(unit="pt", format=(W, H))
+    pdf.set_auto_page_break(False)
+    pdf.add_page()
+    pdf.add_font("S", "", _font_path("sans", ""))
+    pdf.set_font("S", "", 11)
+    page(pdf)
+    got = reader.group_lines([c for c in reader.read_chars(pdfium.PdfDocument(bytes(pdf.output()))[0]) if c])
+    assert not [ln for ln in got if ln.box[0] < 100 and ln.box[2] > 220]
