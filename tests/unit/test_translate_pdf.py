@@ -309,6 +309,14 @@ def test_a_coloured_word_keeps_its_colour():
     assert red > 30 and black > red
 
 
+def test_a_flag_emoji_is_not_read_as_a_colour():
+    """A flag is spelled with the same invisible signs that carry a word's colour."""
+    from assistant.features.translate.formats.pdf import PdfDoc
+    doc = PdfDoc(make_pdf())
+    flag = "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"
+    assert doc.rebuild([f"שלום {flag}"] * len(doc.segments), "he", src="en").startswith(b"%PDF")
+
+
 def test_a_label_before_a_line_to_fill_in_stays_off_the_line():
     def page(pdf):
         pdf.text(40, 60, "Full name")

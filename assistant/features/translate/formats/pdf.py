@@ -1737,6 +1737,7 @@ class PdfDoc:
         font = bk.family if chosen == ORIGINAL_FONT or bk.family == "mono" else chosen
         self._fonts(over, font, loaded)
         mark = None
+        marked = TINTED.sub("", marked)          # the document's own (inside a flag emoji) are not our colours
         if bk.marker:
             m = _text(bk.marker)
             mark = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
