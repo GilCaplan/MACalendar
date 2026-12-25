@@ -165,9 +165,11 @@ class EventsMixin:
         anchored_on_holy = _skip_for_observance(
             current, intent.start_time, intent.title, intent.description or "",
             user_days=False)
+        # A phone keeps a trip as a daily series with no hour, and it does not stop for Shabbat.
         # A birthday is on its date whatever day that is: it skipped the years it
         # fell on Shabbat (Gil, 2026-12-25).
-        anchored_on_holy = anchored_on_holy or getattr(intent, "several_days", False) or (recurrence == "yearly" and bool(_A_DATE_TO_KEEP.search(intent.title)))
+        anchored_on_holy = anchored_on_holy or getattr(intent, "several_days", False) or (
+            recurrence == "daily" and not intent.start_time) or (recurrence == "yearly" and bool(_A_DATE_TO_KEEP.search(intent.title)))
         count = 0
         max_instances = 500  # hard safety cap
 

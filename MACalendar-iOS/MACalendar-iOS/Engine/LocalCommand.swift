@@ -142,7 +142,9 @@ enum LocalCommand {
                 }
                 _ = try await api.createEvent(f)
                 var line = "Added \(a.title) " + when(a)
-                if let r = a.recurrence { line += ", \(r)" + (a.recurrenceEnd.map { " until \(pretty($0))" } ?? "") }
+                if a.recurrence == "daily", a.allDay, let last = a.recurrenceEnd {
+                    line = "Added \(a.title), all day from \(pretty(a.date ?? "")) to \(pretty(last))"
+                } else if let r = a.recurrence { line += ", \(r)" + (a.recurrenceEnd.map { " until \(pretty($0))" } ?? "") }
                 for n in a.notes where n.hasPrefix("rounded:") { line += " (\(n.dropFirst(9).trimmingCharacters(in: .whitespaces)))" }
                 if a.linkedTodo {
                     // Q50: a call to a role is an event AND a to-do on the day
@@ -241,6 +243,14 @@ enum LocalCommand {
         let events = LocalStore.shared.allEvents()
             .filter { $0.date >= from && $0.date <= to }
             .sorted { ($0.date, $0.startTime) < ($1.date, $1.startTime) }
+        if a.nextOnly {
+            let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+            let moment = from + String(format: " %02d:%02d", c.hour!, c.minute!)
+            guard let e = events.first(where: { !$0.startTime.isEmpty && "\($0.date) \($0.startTime)" >= moment }) else {
+                return "Nothing in the next two months."
+            }
+            return "Your next event is \(e.title), \(pretty(e.date)) at \(e.startTime)."
+        }
         let todos = LocalStore.shared.allTodos(list: nil, includeCompleted: false)
             .filter { !$0.dueDate.isEmpty && $0.dueDate >= from && $0.dueDate <= to }
         let span = from == to ? pretty(from) : "\(pretty(from)) to \(pretty(to))"

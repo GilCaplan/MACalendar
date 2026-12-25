@@ -74,6 +74,41 @@ def test_a_series_gets_its_cadence_and_the_default_end(engine):
     assert b["recurrence_end"] == "2026-10-02"                                     # "until" excludes its day
 
 
+@pytest.mark.parametrize("said, title, first, last", [
+    ("camping from january 21 to january 25", "camping", "2027-01-21", "2027-01-25"),
+    ("trip to eilat from monday to wednesday", "trip to eilat", "2026-10-05", "2026-10-07"),
+    ("conference from the 12th until the 15th of october", "conference", "2026-10-12", "2026-10-14"),  # its day is left out
+])
+def test_one_thing_over_several_days_is_on_each_of_them(engine, said, title, first, last):
+    a = one(engine(said))
+    assert (a["kind"], a["title"], a["date"], a["recurrence_end"]) == ("event", title, first, last)
+    assert a["recurrence"] == "daily" and a["all_day"] and a.get("start") is None
+
+
+@pytest.mark.parametrize("said, first, last", [
+    ("what do i have from monday to wednesday", "2026-10-05", "2026-10-07"),
+    ("am i free between monday and wednesday?", "2026-10-05", "2026-10-07"),
+    ("what do i have next week", "2026-10-04", "2026-10-10"),
+    ("what's on this weekend", "2026-10-02", "2026-10-03"),
+    ("what do i have next month", "2026-11-01", "2026-11-30"),
+    ("what do i have on tuesday next week", "2026-10-06", None),
+    ("what do i have next tuesday", "2026-10-06", None),
+])
+def test_a_question_covers_the_days_it_names(engine, said, first, last):
+    a = one(engine(said))
+    assert (a["op"], a["date"], a.get("range_end")) == ("query", first, last)
+
+
+def test_what_comes_next_looks_past_today(engine):
+    a = one(engine("what's my next event"))
+    assert a["next_only"] and a["range_end"] == "2026-12-01"
+
+
+def test_a_series_said_to_run_for_a_while_stops_then(engine):
+    assert one(engine("gym every monday at 6pm for the next 6 weeks"))["recurrence_end"] == "2026-11-12"
+    assert one(engine("book piano every tuesday at 5pm for a month"))["recurrence_end"] == "2026-11-01"
+
+
 def test_a_call_to_a_role_is_an_event_and_a_todo(engine):
     a = one(engine("call the plumber tomorrow"))
     assert a["kind"] == "event" and a["start"] == "09:00" and a["linked_todo"]       # Q50
