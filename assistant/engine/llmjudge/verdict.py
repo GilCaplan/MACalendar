@@ -251,6 +251,14 @@ def unspoken_word(title: str, raw_text: str) -> str | None:
     return None
 
 
+def _is_the_length_said(intent, raw: str) -> bool:
+    """"study for 3 hours" gives the end once a start is known."""
+    from assistant.common.timeutil import to_minutes
+    from assistant.engine.decompose_validate.resolve import resolve_duration
+    start, end = getattr(intent, "start_time", None), getattr(intent, "end_time", None)
+    return bool(start and end) and (to_minutes(end) - to_minutes(start)) % 1440 == (resolve_duration(raw) or -1)
+
+
 def _subject_findings(state, produced) -> list:
     """Identity and value claims the words do not support.
 
@@ -265,6 +273,8 @@ def _subject_findings(state, produced) -> list:
     out = []
     for p in produced:
         for c in render.unsupported_by_slots(p.action, p.intent, p.slots):
+            if c.label == "end_time" and _is_the_length_said(p.intent, raw):
+                continue
             out.append(CheckFinding(
                 type=F.UNSUPPORTED_FIELD, item_id=p.oid,
                 detail=f"{c.label} = {c.rendered} — nothing in the words said it",

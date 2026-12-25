@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from dataclasses import replace
 
 from assistant.engine.decompose_validate.resolve import week_on_if_gone
 from assistant.engine.decompose_validate.targeting import _CREATE_VERB
@@ -224,6 +225,32 @@ def _rule_days_joined(state, item, intent, today) -> None:
         item.slots.update({f: getattr(intent, f) for f in ("date", "start_time", "end_time", "recurrence", "recur_until")})
     state.add_fix("validate", "days_joined", was, f"{intent.date} to {intent.recur_until}",
                   note="every day the words name")
+
+
+def _rule_each_day_listed(state, item, intent, today, now) -> None:
+    """"Gym on monday and wednesday at 7am" is two of them; one was booked, on the
+    last day named, and nothing said about the other (2026-12-26). Only for a
+    command that asks for one thing: with more, which one the days are for is
+    segmentation's to say."""
+    from assistant.intent import day_range as _day_range
+    field = "date" if hasattr(intent, "date") else "due_date"
+    if len(state.items) != 1 or getattr(intent, "recurrence", None):
+        return
+    from assistant.engine.decompose_validate.resolve import resolve_date
+    start = getattr(intent, "start_time", None)
+    days = sorted({week_on_if_gone(d, day, start, now) or day for d in _day_range.listed(state.text or "")
+                   if (day := resolve_date(d, today))})
+    if len(days) < 2:
+        return
+    state.add_fix("validate", "each_day_listed", str(getattr(intent, field)), ", ".join(days), note="every day the words list")
+    setattr(intent, field, days[0])
+    if title := getattr(intent, "title", None):
+        intent.title = _day_range.without_last_day(title) or title
+    elif titles := getattr(intent, "titles", None):         # "pay rent and the 15th"
+        intent.titles = [_day_range.without_last_day(t) or t for t in titles]
+    for n, day in enumerate(days[1:], 2):
+        state.items.append(replace(item, id=f"{item.id}-{n}", slots=dict(item.slots or {}), labels=dict(item.labels),
+                                   intent=intent.model_copy(update={field: day})))
 
 
 _SAYS_AN_END = re.compile(r"\b(?:until|till|til|through|thru|to|for|end(?:s|ing)?|by|next|up)\b|\d\s*(?:times|weeks|days|months)", re.I)

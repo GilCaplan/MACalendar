@@ -182,6 +182,47 @@ def _one_letter_out(word: str, right: str) -> bool:
     return a[1:] == b or a == b[1:] or a[1:] == b[1:] or (a[:2] == b[:2][::-1] and a[2:] == b[2:])
 
 
+_SHORT_DAYS = {d[:n]: d for d in ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday") for n in (3, 4, 5)
+               if d[:n] not in ("wedn", "wedne", "satu", "satur", "frid", "mond", "sund", "tuesd")}
+_DAY_NAME = "|".join(sorted({*_SHORT_DAYS, *_SHORT_DAYS.values()}, key=len, reverse=True))
+#: two or more in a row: a single "sun" or "sat" is a word of its own
+_DAYS_IN_A_ROW = re.compile(rf"\b(?:{_DAY_NAME})(?:(?:\s*[,/&]\s*|\s+)(?:and\s+)?(?:{_DAY_NAME}))+\b(?!\s*,?\s*or\b)", re.I)
+
+
+_HOURS = re.compile(r"(?<![\d:/$€£₪.-])\b(?P<a>\d{1,2})(?P<am>:\d\d)?\s*(?P<ax>[ap]\.?m\b\.?)?\s*(?P<to>to|until|till|-|–)\s*"
+                    r"(?P<b>\d{1,2})(?P<bm>:\d\d)?\s*(?P<bx>[ap]\.?m\b\.?)?(?![\d:/%-])", re.I)
+_BEFORE_HOURS = re.compile(r"\b(?:from|between|to|until|till|by|after|before|or|and|page|pages|chapter|chapters)\s+$", re.I)
+_MOVES = re.compile(r"\b(?:move|change|reschedule|push|shift|switch|bump|update|extend|shorten)\b", re.I)
+
+
+def _say_from(text: str) -> str:
+    """"meeting 9 to 10:30 on tuesday" is "from 9 to 10:30": without the word, the
+    second hour was read as the start (10:30 to 22:30, 2026-12-26). One pair of hours
+    in a command that moves nothing: "move my 3pm to 5pm" says where to, and
+    "10 to 5pm" is ten minutes before five."""
+    if _MOVES.search(text) or len(found := list(_HOURS.finditer(text))) != 1:
+        return text
+    m = found[0]
+    a, b = int(m["a"]), int(m["b"])
+    if not (m["am"] or m["bm"] or m["ax"] or m["bx"]) or not (0 < a < 24 and 0 < b < 24) or _BEFORE_HOURS.search(text[:m.start()]):
+        return text
+    if a in (5, 10, 20) and not (m["am"] or m["ax"] or m["bm"]) and b < a:
+        return text
+    head = re.sub(r"\b(?:at|for)\s+$", "", text[:m.start()], flags=re.I)
+    return f"{head}from {text[m.start():m.start('to')].strip()} to {text[m.start('b'):]}"
+
+
+def _spell_days_out(text: str) -> str:
+    """"gym mon wed fri" and "monday wednesday and friday": the list every reader knows."""
+    def fix(m) -> str:
+        said = re.findall(_DAY_NAME, m[0], re.I)
+        if len(said) == 2 and not {d.lower() for d in said} & set(_SHORT_DAYS):     # "taco tuesday thursday at 7"
+            return m[0]
+        days = [_SHORT_DAYS.get(d.lower(), d) for d in said]
+        return ", ".join(days[:-1]) + " and " + days[-1]
+    return _DAYS_IN_A_ROW.sub(fix, text)
+
+
 def repair_day_words(text: str) -> str:
     """"dentist on THRSDAY" was booked today, with the word in its name
     (2026-12-25). Never a dictionary word, never a plural, and one that does not
@@ -210,7 +251,7 @@ def repair_command_frames(text: str) -> str:
     # "the FIRST of every month" as the number every date reader knows
     out = re.sub(r"\b(first|second|third|fourth|fifth|tenth|fifteenth|twentieth)(?=\s+(?:day\s+)?of\s+(?:every|each|the|next)\s+month\b)",
                  lambda m: _ORDINALS[m[1].lower()], out, flags=re.I)
-    return repair_day_words(out)
+    return _say_from(_spell_days_out(repair_day_words(out)))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:
