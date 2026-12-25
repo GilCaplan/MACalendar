@@ -985,7 +985,11 @@ def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
         if not re.search(rf"\b(?:{a.words})\b", question, re.I):
             continue
         if tabs.get(a.tab, DEFAULT_TABS[a.tab]):
-            out += _also_said(db, a, days_in(question, today), today)
+            span = days_in(question, today)
+            out += _also_said(db, a, span, today)
+            if a.tab == "tasks" and span:                # on a Sunday, what was finished on Friday is not "nothing"
+                week = {"from": str(span[0] - _dt.timedelta(days=7)), "to": str(span[0] - _dt.timedelta(days=1))}
+                out += ["In the week before that, so not in those days: " + ("; ".join(map(a.line, finished(db, week, today)["rows"])) or "none")]
             seen.append(f"{a.about}: read again for this question")
         else:
             out.append(f"If they mean {TABS[a.tab]}: that is switched off in MAChatbot's settings, so you have none of it. Say that, "
