@@ -107,12 +107,8 @@ its day; "next tuesday" is that Tuesday; "what's next" looks two months ahead, n
 A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
 **Where:** `assistant/intent/day_range.py` (the one reader, used by the rule parser, FastRule's build,
 segmentation's time finder and the chat's `question.py`); `CalendarIntent.several_days`,
-<<<<<<< HEAD
 `QueryScheduleIntent.last`; `QueryScheduleAction`. The phone with no computer reads the same shapes itself
 (`DateParse.several` and `asked` in `LocalEngine.swift`). Tests: `tests/unit/test_day_range.py`, `test_phone_engine.py`.
-=======
-`QueryScheduleIntent.last`; `QueryScheduleAction`. Tests: `tests/unit/test_day_range.py`.
->>>>>>> origin/dev
 
 ## The installer: one file per OS
 
