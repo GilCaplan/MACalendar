@@ -1865,6 +1865,8 @@ design — `has_mac_panel = False`, reported in the manifest.
 **How:** Declared once to the feature registry like every tab; answers land in
 the label-feedback store the personal model is fitted on, and a refit still
 passes the promotion gate.
+What the rules and the model say of a title is remembered while the model and the categories
+stay the same (`_say`), since the game reads its queue after every answer.
 
 ### Ask — a conversation about your own days
 **What:** A chat tab on the Mac app and the phone. Ask what is on, when you are
