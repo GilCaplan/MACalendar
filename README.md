@@ -108,15 +108,15 @@ cannot, and code checks the result.**
 <tr><td width="50%" valign="top"><b>The model</b><br>Turns your request into a filter.</td><td width="50%" valign="top"><b>The code</b><br>Validates it, searches and ranks. Without the model, rules fill the filter.<br><a href="assistant/photos/DECISION.md">The design and its limits</a></td></tr>
 </table>
 
-**See them move**, with as much detail as you want (simple, more, technical):
+**See them move**: how each one works and what it is made of, as simple or as close to the code as you want:
 [the calendar engine](https://gilcaplan.github.io/macalendar/engine.html), with your
 devices and the graphics card ·
 [MACTranslate](https://gilcaplan.github.io/macalendar/mactranslate.html) ·
 [MAChat](https://gilcaplan.github.io/macalendar/machat.html) ·
 [MACPhotos](https://gilcaplan.github.io/macalendar/macphotos.html) ·
 [flashcards, Ranker and MACTeach](https://gilcaplan.github.io/macalendar/tabs.html).
-Each page names the commit it was checked against. The engine's every
-part: [the explorer](https://gilcaplan.github.io/macalendar/).
+Each page names the commit it was checked against. The map of the whole
+system, part by part: [the explorer](https://gilcaplan.github.io/macalendar/).
 
 Which model runs where, and on which graphics card:
 [MODELS.md](DOCUMENTATION/MODELS.md), [GPU.md](DOCUMENTATION/GPU.md).

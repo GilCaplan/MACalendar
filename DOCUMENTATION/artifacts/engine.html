@@ -16,7 +16,7 @@ window.SYSTEM = {
  "model": "Llama 3.1 8B",
  "lede": "Say it. It is in your calendar.",
  "more": [
-  "Every part of the engine, in full",
+  "Full map",
   "explorer.html",
   "index.html"
  ],
@@ -39,8 +39,7 @@ window.SYSTEM = {
   ]
  ],
  "planned": [
-  "events named after a time: “parent evening”",
-  "nine kinds of misread commands"
+  "more kinds of misread commands"
  ],
  "kit": [
   {
@@ -53,7 +52,7 @@ window.SYSTEM = {
    ],
    "tech": [
     "Phone: a second engine, in Swift",
-    "Linux, Windows or a Mac can be the main one"
+    "Any computer can be the main one"
    ]
   },
   {
@@ -61,11 +60,11 @@ window.SYSTEM = {
    "icon": "chip",
    "short": "Llama 3.1 8B",
    "more": [
-    "iPhone: Apple’s small model",
+    "On a phone: Apple’s small model",
     "Speech: Whisper"
    ],
    "tech": [
-    "Ollama; the Mac has its own copy",
+    "Ollama; each computer can have its own copy",
     "spaCy finds names and places",
     "Small classifiers pick the label"
    ]
@@ -92,13 +91,13 @@ window.SYSTEM = {
    ],
    "tech": [
     "Whisper is set to English",
-    "Planned: say so when asked in another language"
+    "Asked in another language, it says so"
    ]
   }
  ],
  "examples": [
   {
-   "title": "Easy",
+   "title": "A command",
    "frames": [
     {
      "s": 0,
@@ -109,132 +108,9 @@ window.SYSTEM = {
        "lunch with *Ada* tomorrow at 1"
       ]
      ]
-    },
-    {
-     "s": 1,
-     "v": "form",
-     "say": "Clear enough. No model needed.",
-     "fields": {
-      "what": "Lunch with Ada",
-      "day": "tomorrow",
-      "at": "13:00"
-     }
-    },
-    {
-     "s": 5,
-     "v": "week",
-     "events": [
-      [
-       "Lunch with Ada",
-       1,
-       13,
-       1,
-       ""
-      ]
-     ]
-    },
-    {
-     "s": 4,
-     "v": "checks",
-     "say": "Saved first, checked right behind",
-     "items": [
-      [
-       "*Lunch*: you said it",
-       1
-      ],
-      [
-       "*tomorrow at 1*: you said it",
-       1
-      ]
-     ]
     }
-   ]
-  },
-  {
-   "title": "Hard",
-   "frames": [
-    {
-     "s": 0,
-     "v": "cards",
-     "items": [
-      "dentist *Monday at 3* and something for Ada’s birthday"
-     ]
-    },
-    {
-     "s": 1,
-     "v": "big",
-     "icon": "cut",
-     "text": "Two things in one",
-     "say": "Not one clear ask: take the longer road"
-    },
-    {
-     "s": 2,
-     "v": "cards",
-     "items": [
-      "*Monday at 3* dentist",
-      "something for Ada’s birthday"
-     ]
-    },
-    {
-     "s": 3,
-     "v": "checks",
-     "say": "The rules build one. The model reads the other.",
-     "items": [
-      [
-       "Dentist: *rules*",
-       1
-      ],
-      [
-       "Something for Ada: *model*",
-       1
-      ]
-     ]
-    },
-    {
-     "s": 4,
-     "v": "checks",
-     "bad": true,
-     "say": "“Party”? You never said that. Reworded, tried again.",
-     "items": [
-      [
-       "Dentist, Monday 15:00",
-       1
-      ],
-      [
-       "*Party* for Ada",
-       0
-      ]
-     ]
-    },
-    {
-     "s": 4,
-     "v": "checks",
-     "items": [
-      [
-       "Dentist, Monday 15:00",
-       1
-      ],
-      [
-       "Gift for Ada’s birthday",
-       1
-      ]
-     ]
-    },
-    {
-     "s": 5,
-     "v": "week",
-     "events": [
-      [
-       "Dentist",
-       0,
-       15,
-       1,
-       ""
-      ]
-     ],
-     "say": "One event, one to-do"
-    }
-   ]
+   ],
+   "scene": "prompts"
   },
   {
    "title": "Your devices",
@@ -247,7 +123,7 @@ window.SYSTEM = {
      "in": "Your voice",
      "out": "Words",
      "does": [
-      "iPhone, Mac or PC"
+      "Any phone or computer you paired"
      ],
      "fail": "Nothing heard: nothing done",
      "files": [
@@ -257,7 +133,7 @@ window.SYSTEM = {
       ],
       [
        "assistant/client_route.py",
-       "Mac: which engine"
+       "which engine"
       ]
      ],
      "limits": [
@@ -270,7 +146,7 @@ window.SYSTEM = {
      "id": "first",
      "name": "First answer",
      "icon": "phone",
-     "say": "The iPhone reads it itself, at once",
+     "say": "The phone reads it itself, at once",
      "in": "Words",
      "out": "Its own copy, changed",
      "does": [
@@ -345,7 +221,7 @@ window.SYSTEM = {
       ],
       [
        "assistant/sync/replica.py",
-       "the Mac’s copy"
+       "a computer’s own copy"
       ]
      ],
      "limits": [
@@ -362,7 +238,7 @@ window.SYSTEM = {
      "in": "No main computer",
      "out": "Your own engine",
      "does": [
-      "The Mac: its own engine and model",
+      "A computer: its own engine and model",
       "The phone: new things only"
      ],
      "fail": "Changes made by phone wait",
@@ -382,7 +258,7 @@ window.SYSTEM = {
      "id": "help",
      "name": "Helpers",
      "icon": "chip",
-     "say": "Another computer can lend its model",
+     "say": "Any computer you allow can lend its model",
      "in": "A busy main computer",
      "out": "The same model, elsewhere",
      "does": [
@@ -508,14 +384,87 @@ window.SYSTEM = {
      }
     }
    ],
-   "inside": [
+   "live": [
+    "lanes",
+    "verdicts"
+   ],
+   "walks": [
     {
-     "title": "Who does what, from top to bottom",
-     "html": "<svg viewBox=\"0 0 860 300\" role=\"img\" aria-label=\"The iPhone answers at once on its own copy and sends the words. The main computer reads them again and sends its result to every device.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><g data-on=\"speak first\"><rect class=\"b\" x=\"40\" y=\"5\" width=\"150\" height=\"44\" rx=\"10\"/><text x=\"115\" y=\"32\" text-anchor=\"middle\">iPhone<\/text><\/g><g data-on=\"recheck\"><rect class=\"b\" x=\"355\" y=\"5\" width=\"150\" height=\"44\" rx=\"10\"/><text x=\"430\" y=\"32\" text-anchor=\"middle\">Main computer<\/text><\/g><g data-on=\"same away\"><rect class=\"b\" x=\"670\" y=\"5\" width=\"150\" height=\"44\" rx=\"10\"/><text x=\"745\" y=\"32\" text-anchor=\"middle\">Mac<\/text><\/g><path class=\"l\" d=\"M115 50V290M430 50V290M745 50V290\" style=\"opacity:.5\"/><g data-on=\"first\"><rect class=\"b\" x=\"30\" y=\"70\" width=\"170\" height=\"38\" rx=\"10\"/><text x=\"115\" y=\"94\" text-anchor=\"middle\">answers you<\/text><\/g><path class=\"l \" d=\"M205 120H425\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"315\" y=\"112\" text-anchor=\"middle\">your words, and its own reading<\/text><g data-on=\"recheck\"><rect class=\"b m\" x=\"345\" y=\"130\" width=\"170\" height=\"38\" rx=\"10\"/><text x=\"430\" y=\"154\" text-anchor=\"middle\">reads them again<\/text><\/g><path class=\"l \" d=\"M425 200H120\" marker-end=\"url(#a)\"/><path class=\"l \" d=\"M435 200H740\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"272\" y=\"192\" text-anchor=\"middle\">the result that stays<\/text><text class=\"q\" x=\"590\" y=\"192\" text-anchor=\"middle\">the same result<\/text><g data-on=\"same\"><rect class=\"b\" x=\"30\" y=\"215\" width=\"170\" height=\"38\" rx=\"10\"/><text x=\"115\" y=\"239\" text-anchor=\"middle\">tells you if new<\/text><\/g><g data-on=\"same\"><rect class=\"b\" x=\"660\" y=\"215\" width=\"170\" height=\"38\" rx=\"10\"/><text x=\"745\" y=\"239\" text-anchor=\"middle\">shows it<\/text><\/g><\/svg>"
-    },
-    {
-     "title": "What the two readings can come to",
-     "html": "<table><tr data-on=\"\"><th>Verdict<\/th><th>It means<\/th><th>The iPhone then<\/th><\/tr><tr data-on=\"recheck same\"><td>same<\/td><td>Both read it alike<\/td><td>swaps its copy for the real one<\/td><\/tr><tr data-on=\"same\"><td>changed<\/td><td>The main computer read it differently<\/td><td>shows the new one and tells you<\/td><\/tr><tr data-on=\"recheck\"><td>pending<\/td><td>The main computer’s model was busy<\/td><td>keeps its own until it has run<\/td><\/tr><tr data-on=\"away\"><td>deferred<\/td><td>The iPhone could not read it<\/td><td>waits for the main computer<\/td><\/tr><\/table>"
+     "n": "Two readings, one verdict",
+     "steps": [
+      {
+       "d": 0,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "attach()",
+       "at": "phone = phone_items(reading)",
+       "n": 2,
+       "out": "what the phone booked",
+       "say": "It came with your words",
+       "line": 149,
+       "code": [
+        "phone = phone_items(reading)",
+        "booked = [p for p in phone if p[\"kind\"] in MAY_COMMIT]"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "compare()",
+       "at": "for p in booked:",
+       "n": 3,
+       "out": "a pair, or none",
+       "say": "Same kind, matching title",
+       "line": 121,
+       "code": [
+        "for p in booked:",
+        "    hit = next((m for m in left if m[\"kind\"] == p[\"kind\"]",
+        "                and titles_match(p[\"title\"], m[\"title\"])), None)"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "compare()",
+       "at": "for f in (\"date\", \"start\", \"recurrence\"):",
+       "n": 3,
+       "out": "fields = [\"date\"]",
+       "say": "Then day, hour and repeat",
+       "line": 128,
+       "code": [
+        "for f in (\"date\", \"start\", \"recurrence\"):",
+        "    if p[f] != hit[f]:",
+        "        fields.append(f)"
+       ]
+      },
+      {
+       "d": 0,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "attach()",
+       "at": "diff = compare(phone, mac)",
+       "n": 3,
+       "out": "\"changed\"",
+       "say": "One difference is enough",
+       "line": 163,
+       "code": [
+        "diff = compare(phone, mac)",
+        "same = not diff[\"fields\"] and not diff[\"phone_only\"] and not diff[\"mac_only\"]",
+        "verdict = \"same\" if same else \"changed\""
+       ]
+      },
+      {
+       "d": 0,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "attach()",
+       "at": "resp[\"offline\"] = block",
+       "n": 1,
+       "out": "the phone swaps its copy",
+       "say": "Sent back with the answer",
+       "line": 171,
+       "code": [
+        "resp[\"offline\"] = block"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -583,7 +532,7 @@ window.SYSTEM = {
      "out": "A card",
      "does": [
       "Already there: stays",
-      "One card, else split over all"
+      "One card, or shared if you have more"
      ],
      "fail": "No room: make some",
      "files": [
@@ -597,7 +546,7 @@ window.SYSTEM = {
       ]
      ],
      "limits": [
-      "1 GB kept free on every card",
+      "1 GB kept free",
       "1.5 GB more for the screen, 2 more in a game"
      ],
      "model": false,
@@ -667,7 +616,7 @@ window.SYSTEM = {
      "out": "A free card",
      "does": [
       "The command model stays",
-      "A game comes first"
+      "Your other programs come first"
      ],
      "fail": "Nothing to tidy: nothing moves",
      "files": [
@@ -713,7 +662,7 @@ window.SYSTEM = {
       "game": false,
       "waits": []
      },
-     "say": "17 of 24 GB in use. 9 more will not fit."
+     "say": "17 of 20 GB in use. 9 more will not fit."
     },
     {
      "s": 3,
@@ -754,25 +703,108 @@ window.SYSTEM = {
      "say": "Your turn: fill the card"
     }
    ],
-   "inside": [
+   "live": [
+    "ladder",
+    "sum"
+   ],
+   "walks": [
     {
-     "title": "Where a model goes: the first that works",
-     "html": "<svg viewBox=\"0 0 860 150\" role=\"img\" aria-label=\"Already loaded; else one card; else split over all cards; else after others leave; else it waits.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><g data-on=\"call\"><rect class=\"b\" x=\"5\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"80\" y=\"75\" text-anchor=\"middle\">Already there<\/text><text class=\"q\" x=\"80\" y=\"92\" text-anchor=\"middle\">nothing to load<\/text><\/g><path class=\"l \" d=\"M157 77h16\" marker-end=\"url(#a)\"/><g data-on=\"place\"><rect class=\"b\" x=\"177\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"252\" y=\"75\" text-anchor=\"middle\">One card<\/text><text class=\"q\" x=\"252\" y=\"92\" text-anchor=\"middle\">one with no game<\/text><\/g><path class=\"l \" d=\"M329 77h16\" marker-end=\"url(#a)\"/><g data-on=\"place\"><rect class=\"b\" x=\"349\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"424\" y=\"75\" text-anchor=\"middle\">Split<\/text><text class=\"q\" x=\"424\" y=\"92\" text-anchor=\"middle\">over all the cards<\/text><\/g><path class=\"l \" d=\"M501 77h16\" marker-end=\"url(#a)\"/><g data-on=\"make\"><rect class=\"b\" x=\"521\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"596\" y=\"75\" text-anchor=\"middle\">Make room<\/text><text class=\"q\" x=\"596\" y=\"92\" text-anchor=\"middle\">longest idle goes<\/text><\/g><path class=\"l \" d=\"M673 77h16\" marker-end=\"url(#a)\"/><g data-on=\"make\"><rect class=\"b\" x=\"693\" y=\"50\" width=\"150\" height=\"54\" rx=\"10\"/><text x=\"768\" y=\"75\" text-anchor=\"middle\">Wait<\/text><text class=\"q\" x=\"768\" y=\"92\" text-anchor=\"middle\">and say why<\/text><\/g><text class=\"q\" x=\"430\" y=\"30\" text-anchor=\"middle\">never on the processor<\/text><text class=\"q\" x=\"430\" y=\"135\" text-anchor=\"middle\">another computer’s model is tried before anything waits<\/text><\/svg>"
-    },
-    {
-     "title": "What it counts",
-     "pick": [
-      [
-       "The sum",
-       "<pre><span data-on=\"count\"><u>needs<\/u>   = file × 1.1  +  memory for the text  +  0.5 GB to work in<\/span><span data-on=\"place\"><u>fits<\/u>    when  free − needs ≥ what the card keeps free<\/span><span data-on=\"place\"><u>keeps<\/u>   1 GB  +1.5 with the screen  +2 with a game<\/span><span data-on=\"tidy\"><u>leaves<\/u>  after 10 quiet minutes, or when a game needs the card<\/span><\/pre>"
-      ],
-      [
-       "The models",
-       "<table><tr data-on=\"\"><th>Model<\/th><th>Needs<\/th><th>For<\/th><\/tr><tr data-on=\"count\"><td>Llama 3.1 8B<\/td><td>5.7 GB<\/td><td>commands, photo searches, MACJude<\/td><\/tr><tr data-on=\"count\"><td>Gemma 4 12B<\/td><td>8.8 GB<\/td><td>MACTranslate, Hebrew answers<\/td><\/tr><tr data-on=\"count\"><td>Qwen 3 14B<\/td><td>11.1 GB<\/td><td>MAChat<\/td><\/tr><tr data-on=\"count\"><td>Qwen 3.6 27B<\/td><td>19.7 GB<\/td><td>MAChat, with more room<\/td><\/tr><\/table>"
-      ]
+     "n": "Finding a card",
+     "steps": [
+      {
+       "d": 0,
+       "f": "assistant/gpu/placement.py",
+       "fn": "route()",
+       "at": "r = decide(model, base_url)",
+       "n": 2,
+       "out": "",
+       "say": "Every call to a model starts here",
+       "line": 340,
+       "code": [
+        "r = decide(model, base_url)",
+        "if r.where == \"none\":"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/gpu/protocol.py",
+       "fn": "need_mib()",
+       "at": "file = size_bytes / 2**20",
+       "n": 5,
+       "out": "a 5,000 MiB file, 1,000 to remember: 7,012 MiB",
+       "say": "How much, before where",
+       "line": 128,
+       "code": [
+        "file = size_bytes / 2**20",
+        "kv = kv_mib(info, ctx) if info else None",
+        "if kv is None:",
+        "    kv = file * UNKNOWN_KV_PART",
+        "return int(file * (1 + WORK_PART) + kv + WORK_MIB)"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/gpu/protocol.py",
+       "fn": "_fit()",
+       "at": "singles = [c for c in w.cards",
+       "n": 3,
+       "out": "the cards with room",
+       "say": "Enough free, and still its reserve",
+       "line": 208,
+       "code": [
+        "singles = [c for c in w.cards if not c.get(\"integrated\") and not c.get(\"base\") and c[\"id\"] not in w.off",
+        "           and c.get(\"usable\", True) and choice in (\"auto\", c[\"id\"])",
+        "           and free[c[\"id\"]] - need >= w.floor.get(c[\"id\"], 0)]"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/gpu/protocol.py",
+       "fn": "_fit()",
+       "at": "c = min(singles, key=order)",
+       "n": 2,
+       "out": "Plan(\"GPU-0\", \"fits on …\")",
+       "say": "The roomiest of them",
+       "line": 212,
+       "code": [
+        "c = min(singles, key=order)",
+        "return Plan(c[\"id\"], f\"fits on {c['name']} (needs {gb(need)}, {gb(free[c['id']])} free)\")"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/gpu/protocol.py",
+       "fn": "plan()",
+       "at": "others = sorted(held, key=lambda h:",
+       "n": 5,
+       "out": "one leaves, then it fits",
+       "say": "No room? The longest unused goes first",
+       "line": 260,
+       "code": [
+        "others = sorted(held, key=lambda h: (h.model == w.command, h.last))",
+        "for n in range(len(others) + 1):",
+        "    if n:",
+        "        free = _freed(w, free, others[n - 1])",
+        "        held = [h for h in held if h is not others[n - 1]]"
+       ]
+      },
+      {
+       "d": 0,
+       "f": "assistant/gpu/placement.py",
+       "fn": "route()",
+       "at": "let_go(r.plan.evict, base_url)",
+       "n": 1,
+       "out": "decide again, on real numbers",
+       "say": "Freed first, then looked at again",
+       "line": 354,
+       "code": [
+        "let_go(r.plan.evict, base_url)"
+       ]
+      }
      ]
     }
-   ]
+   ],
+   "scene": "setup"
   }
  ],
  "steps": [
@@ -785,7 +817,8 @@ window.SYSTEM = {
    "out": "The same, cleaned",
    "does": [
     "Fillers and stutters go",
-    "Your names spelled right"
+    "Your names spelled right",
+    "“Thrsday” is Thursday"
    ],
    "fail": "Unsure of a word: it asks you",
    "files": [
@@ -834,9 +867,7 @@ window.SYSTEM = {
     "Same words, same answer"
    ],
    "model": false,
-   "planned": [
-    "“delete the parent evening” finds the right one"
-   ]
+   "planned": []
   },
   {
    "id": "split",
@@ -847,6 +878,7 @@ window.SYSTEM = {
    "out": "Single asks",
    "does": [
     "Dates and repeats worked out",
+    "“In 20 minutes”, “for half an hour”",
     "Order kept: “then”"
    ],
    "fail": "Doubt is noted, not hidden",
@@ -860,6 +892,10 @@ window.SYSTEM = {
      "dates"
     ],
     [
+     "assistant/intent/amounts.py",
+     "amounts of time"
+    ],
+    [
      "assistant/engine/decompose_validate/chain.py",
      "order"
     ]
@@ -869,7 +905,7 @@ window.SYSTEM = {
    ],
    "model": false,
    "planned": [
-    "lengths, “in 20 minutes”, several days"
+    "events over several days"
    ]
   },
   {
@@ -960,26 +996,641 @@ window.SYSTEM = {
     ]
    ],
    "limits": [
-    "A series skips Shabbat and holidays"
+    "A series skips Shabbat and holidays",
+    "“The evening class” must match both words, not just “evening”"
    ],
    "model": false,
    "planned": []
   }
  ],
- "inside": [
+ "live": [
+  "roads",
+  "trace"
+ ],
+ "parts": {
+  "rows": [
+   {
+    "name": "Your devices",
+    "boxes": [
+     {
+      "id": "phone",
+      "n": "Phone, with its own engine",
+      "i": "phone",
+      "lo": 1,
+      "hi": 3,
+      "t": "Reads simple commands by itself, then has them checked",
+      "f": "MACalendar-iOS/MACalendar-iOS/Engine/LocalEngine.swift"
+     },
+     {
+      "id": "mac",
+      "n": "Another computer, with its own engine",
+      "i": "laptop",
+      "lo": 1,
+      "hi": 3,
+      "t": "Asks the main computer. Uses its own engine when that is away",
+      "f": "assistant/client_route.py"
+     },
+     {
+      "id": "hud",
+      "n": "Thinking card",
+      "i": "star",
+      "lo": 2,
+      "hi": 3,
+      "t": "Floats over everything and shows each step",
+      "f": "assistant/thinking_hud.py"
+     }
+    ]
+   },
+   {
+    "name": "Main computer",
+    "boxes": [
+     {
+      "id": "api",
+      "n": "Front door",
+      "i": "flag",
+      "lo": 1,
+      "hi": 3,
+      "t": "One HTTP server. Every screen talks to it, port 8080",
+      "f": "assistant/api/server.py"
+     },
+     {
+      "id": "sync",
+      "n": "Sync",
+      "i": "globe",
+      "lo": 2,
+      "hi": 3,
+      "t": "Hands every device what changed, and takes what it changed",
+      "f": "assistant/sync/hub.py"
+     },
+     {
+      "id": "rec",
+      "n": "Second look",
+      "i": "check",
+      "lo": 3,
+      "hi": 3,
+      "t": "Compares the phone’s reading with its own",
+      "f": "assistant/offline/reconcile.py"
+     }
+    ]
+   },
+   {
+    "name": "The engine",
+    "boxes": [
+     {
+      "id": "engine",
+      "n": "The engine",
+      "i": "tap",
+      "lo": 1,
+      "hi": 1,
+      "t": "Turns words into events and to-dos",
+      "f": "assistant/engine/"
+     },
+     {
+      "id": "ingest",
+      "n": "Repair",
+      "i": "pen",
+      "lo": 2,
+      "hi": 3,
+      "t": "Repairs misheard words",
+      "f": "assistant/engine/ingest/"
+     },
+     {
+      "id": "seg",
+      "n": "Split",
+      "i": "cut",
+      "lo": 2,
+      "hi": 3,
+      "t": "One piece for each ask",
+      "f": "assistant/engine/segmentation/"
+     },
+     {
+      "id": "dv",
+      "n": "Dates",
+      "i": "form",
+      "lo": 2,
+      "hi": 3,
+      "t": "Settles when, and blocks what may not be",
+      "f": "assistant/engine/decompose_validate/"
+     },
+     {
+      "id": "rule",
+      "n": "Rules",
+      "i": "tap",
+      "lo": 2,
+      "hi": 3,
+      "t": "Builds what is clear, in about 50 ms",
+      "f": "assistant/engine/fastrule/"
+     },
+     {
+      "id": "judge",
+      "n": "Check",
+      "i": "check",
+      "lo": 2,
+      "hi": 3,
+      "t": "Holds each field against your words",
+      "f": "assistant/engine/llmjudge/"
+     },
+     {
+      "id": "label",
+      "n": "Colour and tags",
+      "i": "star",
+      "lo": 2,
+      "hi": 3,
+      "t": "Two small classifiers, not language models",
+      "f": "assistant/engine/label/"
+     }
+    ]
+   },
+   {
+    "name": "Models",
+    "boxes": [
+     {
+      "id": "ear",
+      "n": "Whisper",
+      "i": "chat",
+      "lo": 1,
+      "hi": 3,
+      "t": "Speech to text, on this computer",
+      "f": "assistant/stt/",
+      "m": 1
+     },
+     {
+      "id": "gate",
+      "n": "Model queue",
+      "i": "stack",
+      "lo": 2,
+      "hi": 3,
+      "t": "One call at a time, and your commands go first",
+      "f": "assistant/model_protocol.py"
+     },
+     {
+      "id": "llm",
+      "n": "Llama 3.1 8B",
+      "i": "chip",
+      "lo": 1,
+      "hi": 3,
+      "t": "Reads only what the rules cannot. Runs in Ollama, port 11434",
+      "f": "assistant/engine/llm.py",
+      "m": 1
+     },
+     {
+      "id": "gpu",
+      "n": "Graphics card rules",
+      "i": "chip",
+      "lo": 3,
+      "hi": 3,
+      "t": "Which card, how much room, who leaves",
+      "f": "assistant/gpu/protocol.py"
+     },
+     {
+      "id": "lend",
+      "n": "Helpers",
+      "i": "laptop",
+      "lo": 3,
+      "hi": 3,
+      "t": "Any computer you allow can lend its model",
+      "f": "assistant/model_hosts/router.py"
+     }
+    ]
+   },
+   {
+    "name": "Kept at home",
+    "boxes": [
+     {
+      "id": "db",
+      "n": "Calendar",
+      "i": "data",
+      "lo": 1,
+      "hi": 3,
+      "t": "Events, to-dos, and the words you taught it: calendar.db",
+      "f": "assistant/db/"
+     },
+     {
+      "id": "bus",
+      "n": "Step log",
+      "i": "file",
+      "lo": 2,
+      "hi": 3,
+      "t": "Each command’s steps: trace_bus.jsonl",
+      "f": "assistant/trace_bus.py"
+     }
+    ]
+   }
+  ],
+  "wires": [
+   [
+    "phone",
+    "api",
+    "your words",
+    1,
+    3
+   ],
+   [
+    "mac",
+    "api",
+    "your words",
+    1,
+    3
+   ],
+   [
+    "api",
+    "ear",
+    "sound",
+    1,
+    3
+   ],
+   [
+    "api",
+    "engine",
+    "text",
+    1,
+    1
+   ],
+   [
+    "engine",
+    "llm",
+    "the hard ones",
+    1,
+    1
+   ],
+   [
+    "engine",
+    "db",
+    "writes",
+    1,
+    1
+   ],
+   [
+    "api",
+    "ingest",
+    "text",
+    2,
+    3
+   ],
+   [
+    "ingest",
+    "seg",
+    "",
+    2,
+    3
+   ],
+   [
+    "seg",
+    "dv",
+    "",
+    2,
+    3
+   ],
+   [
+    "dv",
+    "rule",
+    "",
+    2,
+    3
+   ],
+   [
+    "rule",
+    "judge",
+    "",
+    2,
+    3
+   ],
+   [
+    "judge",
+    "label",
+    "",
+    2,
+    3
+   ],
+   [
+    "judge",
+    "gate",
+    "the hard ones",
+    2,
+    3
+   ],
+   [
+    "gate",
+    "llm",
+    "",
+    2,
+    3
+   ],
+   [
+    "label",
+    "db",
+    "writes",
+    2,
+    3
+   ],
+   [
+    "db",
+    "sync",
+    "changes",
+    2,
+    3
+   ],
+   [
+    "sync",
+    "phone",
+    "",
+    2,
+    3
+   ],
+   [
+    "sync",
+    "mac",
+    "",
+    2,
+    3
+   ],
+   [
+    "bus",
+    "hud",
+    "",
+    2,
+    3
+   ],
+   [
+    "api",
+    "rec",
+    "",
+    3,
+    3
+   ],
+   [
+    "gate",
+    "gpu",
+    "",
+    3,
+    3
+   ],
+   [
+    "gate",
+    "lend",
+    "",
+    3,
+    3
+   ]
+  ],
+  "trips": [
+   {
+    "n": "a spoken command",
+    "what": "lunch at 1",
+    "lo": 1,
+    "hi": 1,
+    "path": [
+     "phone",
+     "api",
+     "ear",
+     "api",
+     "engine",
+     "db"
+    ]
+   },
+   {
+    "n": "a hard one",
+    "what": "gym, then milk",
+    "lo": 1,
+    "hi": 1,
+    "path": [
+     "mac",
+     "api",
+     "engine",
+     "llm",
+     "engine",
+     "db"
+    ]
+   },
+   {
+    "n": "a spoken command",
+    "what": "lunch at 1",
+    "lo": 2,
+    "path": [
+     "phone",
+     "api",
+     "ear",
+     "api",
+     "ingest",
+     "seg",
+     "dv",
+     "rule",
+     "judge",
+     "label",
+     "db",
+     "sync",
+     "phone"
+    ]
+   },
+   {
+    "n": "a hard one",
+    "what": "gym, then milk",
+    "lo": 2,
+    "path": [
+     "mac",
+     "api",
+     "ingest",
+     "seg",
+     "dv",
+     "rule",
+     "judge",
+     "gate",
+     "llm",
+     "gate",
+     "judge",
+     "label",
+     "db",
+     "sync",
+     "mac"
+    ]
+   }
+  ]
+ },
+ "walks": [
   {
-   "title": "Two roads to your calendar",
-   "html": "<svg viewBox=\"0 0 860 242\" role=\"img\" aria-label=\"A clear command goes straight from the rules to your calendar. Anything else is split, read, checked, and sent back if a check fails.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><g data-on=\"repair\"><rect class=\"b\" x=\"5\" y=\"85\" width=\"100\" height=\"44\" rx=\"10\"/><text x=\"55\" y=\"112\" text-anchor=\"middle\">Repair<\/text><\/g><path class=\"l \" d=\"M107 107h26\" marker-end=\"url(#a)\"/><g data-on=\"clear\"><rect class=\"b\" x=\"137\" y=\"85\" width=\"130\" height=\"44\" rx=\"10\"/><text x=\"202\" y=\"112\" text-anchor=\"middle\">One clear ask?<\/text><\/g><path class=\"l t\" d=\"M202 83V40H752V81\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"480\" y=\"31\" text-anchor=\"middle\">yes: the fast road, no model<\/text><path class=\"l \" d=\"M202 131V167H233\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"196\" y=\"152\" text-anchor=\"end\">no<\/text><g data-on=\"split\"><rect class=\"b\" x=\"237\" y=\"145\" width=\"100\" height=\"44\" rx=\"10\"/><text x=\"287\" y=\"172\" text-anchor=\"middle\">Split<\/text><\/g><path class=\"l \" d=\"M339 167h30\" marker-end=\"url(#a)\"/><g data-on=\"read\"><rect class=\"b m\" x=\"373\" y=\"145\" width=\"170\" height=\"44\" rx=\"10\"/><text x=\"458\" y=\"172\" text-anchor=\"middle\">Read the hard ones<\/text><\/g><path class=\"l \" d=\"M545 167h30\" marker-end=\"url(#a)\"/><g data-on=\"check\"><rect class=\"b\" x=\"579\" y=\"145\" width=\"100\" height=\"44\" rx=\"10\"/><text x=\"629\" y=\"172\" text-anchor=\"middle\">Check<\/text><\/g><path class=\"l \" d=\"M681 167H752V133\" marker-end=\"url(#a)\"/><g data-on=\"save\"><rect class=\"b\" x=\"702\" y=\"85\" width=\"100\" height=\"44\" rx=\"10\"/><text x=\"752\" y=\"112\" text-anchor=\"middle\">Save<\/text><\/g><path class=\"l x\" d=\"M629 191V215H287V193\" marker-end=\"url(#a)\"/><text class=\"q\" x=\"458\" y=\"232\" text-anchor=\"middle\">you never said that: reworded, 3 retries at most<\/text><\/svg>"
+   "n": "One clear ask",
+   "steps": [
+    {
+     "d": 0,
+     "f": "assistant/api/server.py",
+     "fn": "voice_text()",
+     "at": "@app.post(\"/voice/text\")",
+     "n": 5,
+     "out": "\"book the dentist on Monday at 4pm\"",
+     "say": "Every device posts here",
+     "line": 991,
+     "code": [
+      "@app.post(\"/voice/text\")",
+      "def voice_text():",
+      "    \"\"\"Accept a JSON transcript and execute directly (skips STT).\"\"\"",
+      "    body = request.get_json(silent=True) or {}",
+      "    transcript = body.get(\"transcript\", \"\").strip()"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine._locked()",
+     "at": "fast = cfg.engine.fast_track and",
+     "n": 3,
+     "out": "fast = True",
+     "say": "Rules get the first try",
+     "line": 428,
+     "code": [
+      "    fast = cfg.engine.fast_track and _fast_track.fast_propose(state, cfg)",
+      "if fast:",
+      "    _decompose_validate.run_objects(state, cfg)"
+     ]
+    },
+    {
+     "d": 2,
+     "f": "assistant/engine/fastrule/fast_track.py",
+     "fn": "fast_propose()",
+     "at": "res = FastRule(RULE_THRESHOLD)",
+     "n": 4,
+     "out": "committed, confidence 1.00",
+     "say": "Sure enough? Then no model",
+     "line": 82,
+     "code": [
+      "res = FastRule(RULE_THRESHOLD).run(state.text, state.current_view)",
+      "state.rule_confidence = res.confidence",
+      "",
+      "if res.committed:"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "_commit()",
+     "at": "result = action_cls().execute(item.intent, cfg)",
+     "n": 1,
+     "out": "\"Created event dentist, 4 PM to 5 PM\"",
+     "say": "The one place that writes",
+     "line": 801,
+     "code": [
+      "result = action_cls().execute(item.intent, cfg)"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine._locked()",
+     "at": "_start_background_verify(state, cfg)",
+     "n": 1,
+     "out": "you have your answer; checking goes on",
+     "say": "Checked behind your back",
+     "line": 461,
+     "code": [
+      "_start_background_verify(state, cfg)"
+     ]
+    }
+   ]
   },
   {
-   "title": "One real command, handed from step to step",
-   "html": "<pre><span data-on=\"repair\"><u>heard<\/u>    book the gym at 6 and remind me to buy milk<\/span><span data-on=\"clear\"><u>rules<\/u>    two asks joined by “and”: <b>not one clear ask<\/b><\/span><span data-on=\"split\"><u>split<\/u>    event  book the gym · <b>today at 6<\/b>\n         to-do  remind me to buy milk · <b>today<\/b><\/span><span data-on=\"split\"><u>dates<\/u>    <b>2026-09-09<\/b>  18:00\n         <b>2026-09-09<\/b><\/span><span data-on=\"read\"><u>built<\/u>    create event  title=gym  date=2026-09-09  start_time=18:00\n         create todo   title=buy milk  due_date=2026-09-09\n         <i>the rules built both: the model was not asked<\/i><\/span><span data-on=\"check\"><u>check<\/u>    every field traced back to the words<\/span><span data-on=\"save\"><u>saved<\/u>    gym, Wednesday 6 PM to 7 PM\n         buy milk, tagged Groceries<\/span><\/pre>"
+   "n": "Two asks",
+   "steps": [
+    {
+     "d": 0,
+     "f": "assistant/api/server.py",
+     "fn": "voice_text()",
+     "at": "@app.post(\"/voice/text\")",
+     "n": 5,
+     "out": "\"book the gym at 6 and remind me to buy milk\"",
+     "say": "The same door",
+     "line": 991,
+     "code": [
+      "@app.post(\"/voice/text\")",
+      "def voice_text():",
+      "    \"\"\"Accept a JSON transcript and execute directly (skips STT).\"\"\"",
+      "    body = request.get_json(silent=True) or {}",
+      "    transcript = body.get(\"transcript\", \"\").strip()"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/fastrule/fast_track.py",
+     "fn": "fast_propose()",
+     "at": "res = FastRule(RULE_THRESHOLD)",
+     "n": 4,
+     "out": "deferred, confidence 0.63",
+     "say": "Two asks: the rules step back",
+     "line": 82,
+     "code": [
+      "res = FastRule(RULE_THRESHOLD).run(state.text, state.current_view)",
+      "state.rule_confidence = res.confidence",
+      "",
+      "if res.committed:"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine.__init__()",
+     "at": "self.stages: list[Stage] = [",
+     "n": 5,
+     "out": "three stages, in this order",
+     "say": "Split, settle the dates, build",
+     "line": 120,
+     "code": [
+      "self.stages: list[Stage] = [",
+      "    Stage(\"segment\", _segment),",
+      "    Stage(\"decompose_validate\", _decompose_validate),",
+      "    Stage(\"fastrule\", _fastrule),",
+      "]"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine.parse()",
+     "at": "state.items = []",
+     "n": 3,
+     "out": "items = [event gym, to-do buy milk]",
+     "say": "Each stage reads and adds to one state",
+     "line": 152,
+     "code": [
+      "state.items = []",
+      "for stage in self.stages:",
+      "    stage.run(state, cfg)"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine.judge()",
+     "at": "rewritten = _crosscheck.rewrite_for_retry(state, cfg)",
+     "n": 3,
+     "out": "None: nothing to reword",
+     "say": "Something you never said? Reword, go again",
+     "line": 196,
+     "code": [
+      "rewritten = _crosscheck.rewrite_for_retry(state, cfg)",
+      "if rewritten is None:",
+      "    break"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine._locked()",
+     "at": "self.judge(state, cfg)",
+     "n": 2,
+     "out": "gym, 6 PM to 7 PM; buy milk",
+     "say": "Checked, then written",
+     "line": 494,
+     "code": [
+      "self.judge(state, cfg)",
+      "_commit(state, cfg)      # labels inside"
+     ]
+    }
+   ]
   }
  ],
- "commit": "f54e94da",
+ "commit": "5e979194",
  "date": "25 December 2026"
 };
 </script>
+<script src="levels.js"></script>
 <script src="system.js"></script>
 </body>
 </html>

@@ -350,12 +350,11 @@ window.SYSTEM = {
    ],
    "limits": [
     "Voice commands go first",
-    "Finished passages are kept"
+    "Finished passages are kept",
+    "A language is one file, offered once measured"
    ],
    "model": true,
-   "planned": [
-    "each language is one file"
-   ]
+   "planned": []
   },
   {
    "id": "check",
@@ -383,10 +382,15 @@ window.SYSTEM = {
     [
      "assistant/features/translate/languages/numbers.py",
      "1,250.00 = 1 250,00"
+    ],
+    [
+     "assistant/features/translate/languages/dates.py",
+     "dates, units, sums left over"
     ]
    ],
    "limits": [
-    "No model marks itself"
+    "No model marks itself",
+    "“3 June” left in English? Code writes it"
    ],
    "model": false,
    "planned": []
@@ -460,7 +464,7 @@ window.SYSTEM = {
    "icon": "pc",
    "short": "The main computer",
    "more": [
-    "Used from the iPhone, Mac or PC",
+    "Used from any phone or computer you paired",
     "The phone only sends and shows"
    ],
    "tech": [
@@ -496,9 +500,9 @@ window.SYSTEM = {
   {
    "name": "Languages",
    "icon": "globe",
-   "short": "Hebrew and English",
+   "short": "English, Hebrew and 3 more",
    "more": [
-    "Also French, Russian, Arabic",
+    "Arabic, French, Russian",
     "Any pair of them"
    ],
    "tech": [
@@ -535,6 +539,16 @@ window.SYSTEM = {
    }
   },
   {
+   "name": "Arabic",
+   "rtl": 1,
+   "to": {
+    "0": "الخطة الأسبوعية",
+    "1": "اللقاء في *10:30* في الغرفة *4*",
+    "b": "اللقاء في *10* في الغرفة *4*",
+    "s": "A page in English"
+   }
+  },
+  {
    "name": "French",
    "rtl": 0,
    "to": {
@@ -553,66 +567,529 @@ window.SYSTEM = {
     "b": "Встреча в *10* в кабинете *4*",
     "s": "A page in English"
    }
-  },
-  {
-   "name": "Arabic",
-   "rtl": 1,
-   "to": {
-    "0": "الخطة الأسبوعية",
-    "1": "اللقاء في *10:30* في الغرفة *4*",
-    "b": "اللقاء في *10* في الغرفة *4*",
-    "s": "A page in English"
+  }
+ ],
+ "live": [
+  "page",
+  "marks"
+ ],
+ "parts": {
+  "rows": [
+   {
+    "name": "Your devices",
+    "boxes": [
+     {
+      "id": "phone",
+      "n": "Phone",
+      "i": "phone",
+      "lo": 1,
+      "hi": 3,
+      "t": "Sends a file or a photo, gets it back",
+      "f": "MACalendar-iOS/MACalendar-iOS/Features/Translate/TranslateView.swift"
+     },
+     {
+      "id": "mac",
+      "n": "Window on a computer",
+      "i": "laptop",
+      "lo": 1,
+      "hi": 3,
+      "t": "The calendar window, one tab for each system",
+      "f": "assistant/calendar_ui/"
+     }
+    ]
+   },
+   {
+    "name": "Main computer",
+    "boxes": [
+     {
+      "id": "api",
+      "n": "Front door",
+      "i": "flag",
+      "lo": 1,
+      "hi": 3,
+      "t": "One HTTP server. Every screen talks to it, port 8080",
+      "f": "assistant/api/server.py"
+     },
+     {
+      "id": "jobs",
+      "n": "Job list",
+      "i": "stack",
+      "lo": 2,
+      "hi": 3,
+      "t": "One file at a time, in the background. Survives a restart",
+      "f": "assistant/features/translate/jobs.py"
+     },
+     {
+      "id": "proj",
+      "n": "Projects",
+      "i": "file",
+      "lo": 3,
+      "hi": 3,
+      "t": "Several documents as one translation",
+      "f": "assistant/features/translate/projects.py"
+     }
+    ]
+   },
+   {
+    "name": "The translator",
+    "boxes": [
+     {
+      "id": "tr",
+      "n": "The translator",
+      "i": "globe",
+      "lo": 1,
+      "hi": 1,
+      "t": "Takes words out, translates, checks, rebuilds",
+      "f": "assistant/features/translate/"
+     },
+     {
+      "id": "chain",
+      "n": "Chain",
+      "i": "form",
+      "lo": 2,
+      "hi": 3,
+      "t": "Runs the steps in order",
+      "f": "assistant/features/translate/chain.py"
+     },
+     {
+      "id": "detect",
+      "n": "What is it?",
+      "i": "find",
+      "lo": 3,
+      "hi": 3,
+      "t": "Kind of file and its language",
+      "f": "assistant/features/translate/detect.py"
+     },
+     {
+      "id": "fmt",
+      "n": "File readers",
+      "i": "file",
+      "lo": 2,
+      "hi": 3,
+      "t": "One for each: PDF, Word, Excel, PowerPoint, text, photos",
+      "f": "assistant/features/translate/formats/"
+     },
+     {
+      "id": "lang",
+      "n": "Languages",
+      "i": "globe",
+      "lo": 2,
+      "hi": 3,
+      "t": "One file for each language",
+      "f": "assistant/features/translate/languages/"
+     },
+     {
+      "id": "terms",
+      "n": "Abbreviations",
+      "i": "pen",
+      "lo": 3,
+      "hi": 3,
+      "t": "Settled by lists, before the model",
+      "f": "assistant/features/translate/terms/"
+     },
+     {
+      "id": "chk",
+      "n": "Checks",
+      "i": "check",
+      "lo": 2,
+      "hi": 3,
+      "t": "Numbers, marks, alphabet",
+      "f": "assistant/features/translate/checks.py"
+     }
+    ]
+   },
+   {
+    "name": "Models",
+    "boxes": [
+     {
+      "id": "ocr",
+      "n": "Tesseract",
+      "i": "image",
+      "lo": 2,
+      "hi": 3,
+      "t": "Reads the words in a scan",
+      "f": "assistant/features/translate/ocr.py",
+      "m": 1
+     },
+     {
+      "id": "ask",
+      "n": "Asks the model",
+      "i": "chat",
+      "lo": 3,
+      "hi": 3,
+      "t": "One passage per call",
+      "f": "assistant/features/translate/translators.py"
+     },
+     {
+      "id": "gate",
+      "n": "Model queue",
+      "i": "stack",
+      "lo": 2,
+      "hi": 3,
+      "t": "One call at a time, and your commands go first",
+      "f": "assistant/model_protocol.py"
+     },
+     {
+      "id": "llm",
+      "n": "Gemma 4 12B",
+      "i": "chip",
+      "lo": 1,
+      "hi": 3,
+      "t": "The only part that translates. Runs in Ollama",
+      "f": "assistant/features/translate/translators.py",
+      "m": 1
+     }
+    ]
+   },
+   {
+    "name": "Kept at home",
+    "boxes": [
+     {
+      "id": "store",
+      "n": "Your translations",
+      "i": "data",
+      "lo": 1,
+      "hi": 3,
+      "t": "Originals and results: translations.db",
+      "f": "assistant/features/translate/routes.py"
+     },
+     {
+      "id": "cache",
+      "n": "Done passages",
+      "i": "data",
+      "lo": 3,
+      "hi": 3,
+      "t": "Not translated twice: translate_cache.db",
+      "f": "assistant/features/translate/translators.py"
+     }
+    ]
    }
+  ],
+  "wires": [
+   [
+    "phone",
+    "api",
+    "a file",
+    1,
+    3
+   ],
+   [
+    "mac",
+    "api",
+    "a file",
+    1,
+    3
+   ],
+   [
+    "api",
+    "tr",
+    "",
+    1,
+    1
+   ],
+   [
+    "tr",
+    "llm",
+    "passages",
+    1,
+    1
+   ],
+   [
+    "tr",
+    "store",
+    "results",
+    1,
+    1
+   ],
+   [
+    "api",
+    "jobs",
+    "",
+    2,
+    3
+   ],
+   [
+    "jobs",
+    "chain",
+    "next file",
+    2,
+    3
+   ],
+   [
+    "jobs",
+    "store",
+    "results",
+    2,
+    3
+   ],
+   [
+    "jobs",
+    "proj",
+    "",
+    3,
+    3
+   ],
+   [
+    "chain",
+    "detect",
+    "",
+    3,
+    3
+   ],
+   [
+    "chain",
+    "fmt",
+    "words out, words in",
+    2,
+    3
+   ],
+   [
+    "chain",
+    "lang",
+    "",
+    2,
+    3
+   ],
+   [
+    "chain",
+    "terms",
+    "",
+    3,
+    3
+   ],
+   [
+    "chain",
+    "chk",
+    "",
+    2,
+    3
+   ],
+   [
+    "fmt",
+    "ocr",
+    "scans",
+    2,
+    3
+   ],
+   [
+    "chain",
+    "gate",
+    "passages",
+    2,
+    2
+   ],
+   [
+    "chain",
+    "ask",
+    "passages",
+    3,
+    3
+   ],
+   [
+    "ask",
+    "gate",
+    "",
+    3,
+    3
+   ],
+   [
+    "gate",
+    "llm",
+    "",
+    2,
+    3
+   ],
+   [
+    "ask",
+    "cache",
+    "",
+    3,
+    3
+   ]
+  ],
+  "trips": [
+   {
+    "n": "a PDF",
+    "what": "plan.pdf",
+    "lo": 1,
+    "hi": 1,
+    "path": [
+     "phone",
+     "api",
+     "tr",
+     "llm",
+     "tr",
+     "store"
+    ]
+   },
+   {
+    "n": "a PDF",
+    "what": "plan.pdf",
+    "lo": 2,
+    "path": [
+     "phone",
+     "api",
+     "jobs",
+     "chain",
+     "fmt",
+     "chain",
+     "ask",
+     "gate",
+     "llm",
+     "gate",
+     "ask",
+     "chain",
+     "chk",
+     "chain",
+     "fmt",
+     "chain",
+     "jobs",
+     "store"
+    ]
+   },
+   {
+    "n": "a scan",
+    "what": "scan.jpg",
+    "lo": 2,
+    "path": [
+     "mac",
+     "api",
+     "jobs",
+     "chain",
+     "fmt",
+     "ocr",
+     "fmt",
+     "chain",
+     "ask",
+     "gate",
+     "llm",
+     "gate",
+     "ask",
+     "chain",
+     "chk",
+     "chain",
+     "jobs",
+     "store"
+    ]
+   }
+  ]
+ },
+ "walks": [
+  {
+   "n": "A document",
+   "steps": [
+    {
+     "d": 0,
+     "f": "assistant/features/translate/chain.py",
+     "fn": "translate_document()",
+     "at": "job = Translation(data, translator",
+     "n": 14,
+     "out": "the whole chain, as a list",
+     "say": "Read it like a recipe",
+     "line": 35,
+     "code": [
+      "job = Translation(data, translator, src, tgt, **options)",
+      "job.read()               # the file type: its passages",
+      "job.recognise()",
+      "job.keep()               # the user's own, and what is already translated",
+      "job.prepare()            # the source language: its years, list letters",
+      "job.explain()            # abbreviations",
+      "job.translate()          # the only step that is a model",
+      "job.check()",
+      "job.retry()              # once, told what was wrong",
+      "job.repair()             # made safe, and reported",
+      "job.rebuild()            # the file type: everything back in its place",
+      "job.verify()             # the finished file, read again",
+      "job.remember()",
+      "return job.result()"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/features/translate/chain.py",
+     "fn": "Translation._ask()",
+     "at": "got = self.translator.translate([p.core",
+     "n": 2,
+     "out": "Meet at <1>10<\/1> in room 4 <x2/>",
+     "say": "The only line that asks the model",
+     "line": 235,
+     "code": [
+      "got = self.translator.translate([p.core for p, _ in send], self.src, self.tgt,",
+      "                                [n for _, n in send] if notes else None) if send else []"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/features/translate/chain.py",
+     "fn": "Translation._ask()",
+     "at": "answer = dates.settle(raw",
+     "n": 1,
+     "out": "nothing left to rewrite here",
+     "say": "A date or unit left as it was? Code writes it",
+     "line": 240,
+     "code": [
+      "answer = dates.settle(raw, languages.get(self.src), languages.get(self.tgt))"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/features/translate/checks.py",
+     "fn": "problems()",
+     "at": "if not markup.marks_intact(source, target):",
+     "n": 6,
+     "out": "[]  so far",
+     "say": "Marks, alphabet, stuck in a loop",
+     "line": 145,
+     "code": [
+      "if not markup.marks_intact(source, target):",
+      "    out.append(\"marks\")",
+      "if not _in_language(src_plain, tgt_plain, tgt_lang, src_lang):",
+      "    out.append(\"script\")",
+      "if runaway(source, target):",
+      "    out.append(\"repeats\")"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/features/translate/checks.py",
+     "fn": "problems()",
+     "at": "if _lost(_numbers(src_plain), _numbers(tgt_plain))",
+     "n": 3,
+     "out": "[\"numbers\"]",
+     "say": "10:30 became 10",
+     "line": 158,
+     "code": [
+      "if _lost(_numbers(src_plain), _numbers(tgt_plain)) and _lost(      # as they stand, then each language's own way",
+      "        _numbers(languages.get(src_lang).numbers(src_words)), _numbers(languages.get(tgt_lang).numbers(tgt_words))):",
+      "    out.append(\"numbers\")"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/features/translate/chain.py",
+     "fn": "Translation.retry()",
+     "at": "still = checks.problems(p.asked, text",
+     "n": 6,
+     "out": "Meet at <1>10:30<\/1> in room 4 <x2/>",
+     "say": "Once more, and only a better one is kept",
+     "line": 266,
+     "code": [
+      "still = checks.problems(p.asked, text, self.tgt, self.src) if text else [\"empty\"]",
+      "p.trail.update(retry=markup.plain(text), retry_problems=still)",
+      "if text and len(still) < len(p.problems):",
+      "    p.text, p.problems = text, still",
+      "    p.trail[\"used\"] = \"retry\"",
+      "    better += 1"
+     ]
+    }
+   ]
   }
  ],
- "inside": [
-  {
-   "title": "What it touches in each kind of file",
-   "pick": [
-    [
-     "PDF",
-     "<div class=\"kinds\"><div><b>Translated<\/b><p>Every block of words, in its own box<\/p><p>Shrunk until it fits, never below 60%<\/p><\/div><div><b>Left exactly as it was<\/b><p>Pictures, lines, colours, backgrounds<\/p><\/div><\/div>"
-    ],
-    [
-     "Word",
-     "<div class=\"kinds\"><div><b>Translated<\/b><p>Every paragraph, bold and links included<\/p><\/div><div><b>Left exactly as it was<\/b><p>Pictures, page numbers, footnote marks<\/p><p>Everything else in the file<\/p><\/div><\/div>"
-    ],
-    [
-     "Excel",
-     "<div class=\"kinds\"><div><b>Translated<\/b><p>Cells with words<\/p><\/div><div><b>Left exactly as it was<\/b><p>Numbers, dates and formulas<\/p><p>Sheet names, since formulas use them<\/p><\/div><\/div>"
-    ],
-    [
-     "PowerPoint",
-     "<div class=\"kinds\"><div><b>Translated<\/b><p>Slides, speaker notes, charts<\/p><\/div><div><b>Left exactly as it was<\/b><p>Where each box sits<\/p><p>Slide templates<\/p><\/div><\/div>"
-    ],
-    [
-     "Photo or scan",
-     "<div class=\"kinds\"><div><b>Translated<\/b><p>Lines it reads with confidence<\/p><\/div><div><b>Left exactly as it was<\/b><p>Stamps, logos, signatures, handwriting<\/p><p>Lines it is not sure of<\/p><\/div><\/div>"
-    ]
-   ]
-  },
-  {
-   "title": "Under the hood",
-   "pick": [
-    [
-     "Marks",
-     "<pre><span data-on=\"extract\"><u>a line, as the model sees it<\/u>\nMeet at <b>&lt;1&gt;<\/b>10:30<b>&lt;/1&gt;<\/b> in room 4 <b>&lt;x2/&gt;<\/b><\/span><span data-on=\"translate\"><b>&lt;1&gt;…&lt;/1&gt;<\/b>  words with a look of their own: bold, a link<\/span><span data-on=\"translate\"><b>&lt;x2/&gt;<\/b>     not words: a picture, a footnote. Must come back once<\/span><span data-on=\"check\"><u>lost or doubled?<\/u>  the line is sent back<\/span><\/pre>"
-    ],
-    [
-     "Checks",
-     "<table><tr data-on=\"\"><th>It asks<\/th><th>Example it catches<\/th><\/tr><tr data-on=\"check\"><td>Every number there?<\/td><td>10:30 became 10<\/td><\/tr><tr data-on=\"check\"><td>Every mark back, once?<\/td><td>the bold is gone<\/td><\/tr><tr data-on=\"check\"><td>The right alphabet?<\/td><td>half the line is still the original<\/td><\/tr><tr data-on=\"check\"><td>A word left behind?<\/td><td>one word nobody translated<\/td><\/tr><tr data-on=\"check\"><td>Saying it over and over?<\/td><td>the same phrase ten times<\/td><\/tr><tr data-on=\"check\"><td>A sensible length?<\/td><td>three words for a paragraph<\/td><\/tr><\/table>"
-    ],
-    [
-     "Languages",
-     "<table><tr data-on=\"\"><th>Language<\/th><th>Reads<\/th><th>Letters<\/th><th>Length, English = 1<\/th><\/tr><tr data-on=\"translate\"><td>English<\/td><td>left to right<\/td><td>Latin<\/td><td>1<\/td><\/tr><tr data-on=\"translate\"><td>Hebrew<\/td><td>right to left<\/td><td>Hebrew<\/td><td>0.8<\/td><\/tr><tr data-on=\"translate\"><td>French<\/td><td>left to right<\/td><td>Latin<\/td><td>1.15<\/td><\/tr><tr data-on=\"translate\"><td>Russian<\/td><td>left to right<\/td><td>Cyrillic<\/td><td>1.1<\/td><\/tr><tr data-on=\"translate\"><td>Arabic<\/td><td>right to left<\/td><td>Arabic<\/td><td>0.9<\/td><\/tr><\/table>"
-    ]
-   ]
-  }
- ],
- "commit": "f54e94da",
+ "commit": "5e979194",
  "date": "25 December 2026"
 };
 </script>
+<script src="levels.js"></script>
 <script src="system.js"></script>
 </body>
 </html>
