@@ -310,6 +310,7 @@ struct TranslateView: View {
     private func refresh() async {
         do {
             jobs = try await api.translateJobs()
+        } catch where APIClient.isCancellation(error) {
         } catch {
             message = error.localizedDescription
         }
@@ -643,6 +644,8 @@ struct TranslateJobView: View {
         do {
             let data = try await api.translatePage(job.id, page: page, side: side)
             image = UIImage(data: data)
+        } catch where APIClient.isCancellation(error) {
+            // another read of the page took over: no message, and not the last page either
         } catch {
             if page > 0 {                       // past the last page: step back and stop there
                 atLastPage = true
