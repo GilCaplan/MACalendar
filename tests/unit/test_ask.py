@@ -131,6 +131,19 @@ def test_the_glance_shows_nothing_of_a_tab_switched_off(db):
     assert "Pottery" not in got and "ferns" not in got and "calendar (events" in got
 
 
+def test_the_glance_holds_what_the_coming_days_and_open_to_dos_leave_out(db):
+    """Asked what they finished, with four finished, a model said "nothing" and
+    never looked: every kind of row is in front of it, of the tabs on only."""
+    db.update_todo(db.create_todo("Post the parcel"), completed=1, completed_at=f"{TODAY}T09:00:00+00:00")
+    db.update_todo(db.create_todo("Old errand"), completed=1, completed_at="2030-01-01T09:00:00+00:00")
+    db.create_assignment(db.create_course("101", "Botany", "#fff", []), "Leaf essay", TODAY.isoformat())
+    got = tools.glance(db, {t: True for t in tools.TABS}, TODAY)
+    assert "- Post the parcel, finished" in got and "Old errand" not in got
+    assert "- Leaf essay (Botany), due Monday" in got and "Shabbat starts" in got and "Workouts done" in got
+    off = tools.glance(db, {"calendar": True, "tasks": True}, TODAY)
+    assert "Leaf essay" not in off and "Workouts done" not in off
+
+
 def test_a_change_handed_to_a_read_is_pointed_at_propose(db):
     assert "call propose" in tools.run(db, "todos", {"command": "add buy milk"}, ALL, TODAY)["error"]
 

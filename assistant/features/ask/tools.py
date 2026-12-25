@@ -912,6 +912,42 @@ def at_the_time(db, question: str, today) -> list[str]:
         if now else "nothing is booked") + "."]
 
 
+#: rows of each kind in `_also`
+GLANCE_ALSO = 20
+
+
+def _also(db, on: set, today) -> list[str]:
+    """What else each tab holds, a line a row. The glance listed only the coming
+    events and the open to-dos, and the model took what it left out for not
+    there: "you didn't finish anything" with four finished, no look-up made.
+    Telling it to look first changed nothing (712 chats, 2026-12-25), so the
+    rows are put in front of it here too."""
+    day = lambda n: (today + _dt.timedelta(days=n)).isoformat()                       # noqa: E731
+    dated = lambda r, k="date": f"{_weekday(r[k])} {r[k]}" if r.get(k) else "no date"  # noqa: E731
+    out: list[str] = []
+
+    def add(tab: str, about: str, tool, args: dict, line, keep=lambda r: True) -> None:
+        if tab not in on:
+            return
+        rows = [r for r in tool(db, args, today)["rows"] if keep(r)]
+        out.extend([f"{about} ({len(rows)}):"] + ([f"- {line(r)}" for r in rows[:GLANCE_ALSO]] or ["- none"]))
+        if len(rows) > GLANCE_ALSO:
+            out.append(f"- and {len(rows) - GLANCE_ALSO} more")
+
+    add("calendar", "Holidays, fasts, and when Shabbat starts and ends, the next 5 weeks", day_info, {"from": day(0), "to": day(34)},
+        lambda r: f"{dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""))
+    done = [_todo_row(db, t, today) for t in db.get_todos(include_completed=True) if t.get("completed")] if "tasks" in on else []
+    done = sorted((r for r in done if r["finished"] >= day(-30)), key=lambda r: r["finished"], reverse=True)
+    add("tasks", "To-dos finished in the last 30 days, newest first", lambda *_a: {"rows": done}, {},
+        lambda r: f"{r['title']}, finished {dated(r, 'finished')}")
+    add("coursework", "Open assignments, soonest first", assignments, {}, lambda r: f"{r['title']} ({r['course']}), due {dated(r, 'due')}")
+    add("workout", "Workouts done in the last 30 days, newest first", workouts, {},
+        lambda r: f"{dated(r)}: {r['title']}, {r['sets']} sets" + (f", {r['minutes']} minutes" if r.get("minutes") else ""))
+    add("timer", "Time tracked this week, since Sunday", timer_totals, {"from": day(-((today.weekday() + 1) % 7)), "to": day(0)},
+        lambda r: f"{r['timer']}: {r['minutes']} minutes", keep=lambda r: r["minutes"])
+    return out
+
+
 def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") -> str:
     """The coming days and the open to-dos, read by CODE for every question.
 
@@ -962,6 +998,7 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
         soon = [f"{r['title']} ({r['when']})" for r in got["rows"] if today.isoformat() <= str(r.get("due") or "")[:10] <= week_on]
         lines.append("Due in the next 7 days, today included: " + ("; ".join(soon) if soon else "none")
                      + ". One with no due date is never due soon.")
+    lines += _also(db, on, today)
     off = [t for t in TABS if t not in on]
     if off:
         seen.append("Not read, switched off in MAChatbot's settings: " + ", ".join(off))
