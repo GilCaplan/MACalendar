@@ -10,7 +10,6 @@ CI has no Xcode, so this reads the Swift; the build itself runs on the Mac.
 from __future__ import annotations
 
 import pathlib
-import re
 
 IOS = pathlib.Path(__file__).resolve().parents[2] / "MACalendar-iOS" / "MACalendar-iOS"
 EDITOR = (IOS / "Features" / "Calendar" / "EventDetailView.swift").read_text(encoding="utf-8")
