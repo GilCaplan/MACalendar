@@ -20,8 +20,11 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from collections.abc import Callable
+from typing import NamedTuple
 
 from assistant.db.timers import local_day
+from assistant.features.ask.checks import times
 from assistant.features.ask.question import _PLAIN, PARTS, days_in, part_of_day
 
 #: the most rows one tool call returns: enough to answer, never a dump
@@ -141,12 +144,40 @@ FEW = 12
 NOTE, NOTE_SHORT = 400, 80
 
 
-def note(text, most: int = NOTE) -> str:
+def note(text, most: int = NOTE, between: str = " / ") -> str:
     """A note as plain words, cut at a word: synced notes come as HTML."""
     import html
     out = re.sub(r"<[^<>]{1,300}>", " ", re.sub(r"(?i)<br\s*/?>|</p>", "\n", str(text or "")))
-    out = " / ".join(line for x in html.unescape(out).splitlines() if (line := " ".join(x.split())))
+    out = between.join(line for x in html.unescape(out).splitlines() if (line := " ".join(x.split())))
     return out if len(out) <= most else out[:most].rsplit(" ", 1)[0] + "\u2026"
+
+
+def _mins(hhmm: str) -> int:
+    h, m = hhmm.split(":")[:2]
+    return int(h) * 60 + int(m)
+
+
+def _dated(r: dict, key: str = "date") -> str:
+    return f"{_weekday(r[key])} {r[key]}" if r.get(key) else "no date"
+
+
+def _and(r: dict, *keys: str) -> str:
+    return "".join(f"; {k.replace('_', ' ')} {', '.join(v) if isinstance(v, list) else v}" for k in keys if (v := r.get(k)))
+
+
+# one wording for a row, in the glance and in data picked by hand (`whole`: with every field it has)
+def workout_line(r: dict, whole: bool = False) -> str:
+    return (f"{_dated(r)}: {r['title']}, {r['sets']} sets" + (f", {r['minutes']} minutes" if r.get("minutes") else "")
+            + (_and(r, "skipped", "exercises", "notes") if whole else ""))
+
+
+def timer_line(r: dict, whole: bool = False) -> str:
+    return f"{r['timer']}: {r['minutes']} minutes" + (_and(r, "sessions", "rate", "earned", "notes") if whole else "")
+
+
+def assignment_line(r: dict, whole: bool = False) -> str:
+    return (f"{r['title']} ({r['course']}), due {_dated(r, 'due')}"
+            + (f", {'done' if r.get('done') else 'open'}{_and(r, 'course_number', 'partners', 'event')}" if whole else ""))
 
 
 def _attached(t: dict) -> list[dict]:
@@ -289,11 +320,8 @@ def _gaps(db, args: dict, today) -> dict:
         busy.setdefault(e["date"], []).append((e["start"], e["end"]))
     rows, day = [], start
 
-    def mins(t: str) -> int:
-        h, m = t.split(":")
-        return int(h) * 60 + int(m)
     def gap(a: str, b: str) -> dict:
-        return {"date": day.isoformat(), "day": f"{day:%A}", "from": a, "to": b, "minutes": mins(b) - mins(a)}
+        return {"date": day.isoformat(), "day": f"{day:%A}", "from": a, "to": b, "minutes": _mins(b) - _mins(a)}
     # the hours are where free time is COUNTED, not something on: a free time
     # that runs into one with nothing beyond it is open there. Given as
     # "08:00 to 09:30" it read as something ending at 08:00 (2026-12-22).
@@ -302,12 +330,12 @@ def _gaps(db, args: dict, today) -> dict:
         at, first = lo, len(rows)
         booked = busy.get(day.isoformat(), [])
         for s, f in sorted(booked):
-            if s > at and mins(min(s, hi)) - mins(at) >= least:
+            if s > at and _mins(min(s, hi)) - _mins(at) >= least:
                 rows.append(gap(at, min(s, hi)))
             at = max(at, f)
             if at >= hi:
                 break
-        if at < hi and mins(hi) - mins(at) >= least:
+        if at < hi and _mins(hi) - _mins(at) >= least:
             rows.append(gap(at, hi))
         if own and len(rows) > first:
             if rows[first]["from"] == lo and not any(s < lo for s, _f in booked):
@@ -451,8 +479,7 @@ def assignments(db, args: dict, today) -> dict:
 # ---------------------------------------------------------------- what a model gets wrong by itself
 def _hours(e: dict) -> float:
     """How long an entry is; one that ends after midnight counts to its end."""
-    a, b = (int(t[:2]) * 60 + int(t[3:5]) for t in (e["start"], e["end"]))
-    return ((b - a) % (24 * 60)) / 60
+    return ((_mins(e["end"]) - _mins(e["start"])) % (24 * 60)) / 60
 
 
 def _long(h: float) -> str:
@@ -710,15 +737,8 @@ def _common_words() -> set[str]:
     no Latin word is read as a name at all."""
     global _COMMON
     if _COMMON is None:
-        from assistant.stt.vocab import _DICT_PATHS
-        _COMMON = set()
-        for path in _DICT_PATHS:
-            try:
-                with open(path, encoding="utf-8", errors="ignore") as f:
-                    _COMMON = {w.strip() for w in f if w.strip().islower()}
-                break
-            except OSError:
-                continue
+        from assistant.stt.vocab import word_list
+        _COMMON = {w for w in word_list() if w.islower()}
     return _COMMON
 
 
@@ -779,7 +799,7 @@ def _from_the_shift(gaps: list[dict], rows: list[dict]) -> list[dict]:
     end = max((r["end"] for r in early), default="")
     if not gaps or gaps[0]["from"] != DAY[0] or not end < DAY[0] or not any(r.get("since_before") and r["end"] == end for r in early):
         return gaps
-    more = 60 * int(DAY[0][:2]) + int(DAY[0][3:]) - 60 * int(end[:2]) - int(end[3:])
+    more = _mins(DAY[0]) - _mins(end)
     return [{**gaps[0], "from": end, "minutes": gaps[0]["minutes"] + more}, *gaps[1:]]
 
 
@@ -861,26 +881,7 @@ def days_said(a, b) -> str:
     return one(a) if a == b else f"{one(a)} to {one(b)}"
 
 
-#: a time said in a question: "14:00", "at 2pm", "to 3:30 pm"
-_CLOCK = re.compile(r"\b(\d{1,2})(?::(\d\d))?\s*(am|pm|a\.m\.|p\.m\.)|\b(\d{1,2}):(\d\d)\b", re.I)
 _MOVE = re.compile(r"\b(?:move|moved|moving|shift|push|put)\b", re.I)
-
-
-def _clock(question: str) -> str:
-    """The first time of day a question says, as HH:MM; "" when it says none."""
-    for m in _CLOCK.finditer(question):
-        if m[4]:
-            h, mins = int(m[4]), int(m[5])
-        else:
-            h, mins = int(m[1]) % 12 + (12 if m[3].lower().startswith("p") else 0), int(m[2] or 0)
-        if h < 24 and mins < 60:
-            return f"{h:02d}:{mins:02d}"
-    return ""
-
-
-def _mins(hhmm: str) -> int:
-    h, m = hhmm.split(":")[:2]
-    return int(h) * 60 + int(m)
 
 
 def at_the_time(db, question: str, today) -> list[str]:
@@ -888,7 +889,8 @@ def at_the_time(db, question: str, today) -> list[str]:
     out here; and for "move X to 15:00", what X would overlap there. A small
     model said a 14:00 slot was free with Yoga at 14:00, and moved a haircut onto
     a meeting "without a clash" (T35 lab, 2026-12-22)."""
-    span, at = days_in(question, today), _clock(question)
+    span = days_in(question, today)
+    at = next((t for t in times(question) if t < "24" and t[3:] < "60"), "")
     if not span or span[0] != span[1] or not at:
         return []
     day = span[0]
@@ -923,7 +925,6 @@ def _also(db, on: set, today) -> list[str]:
     Telling it to look first changed nothing (712 chats, 2026-12-25), so the
     rows are put in front of it here too."""
     day = lambda n: (today + _dt.timedelta(days=n)).isoformat()                       # noqa: E731
-    dated = lambda r, k="date": f"{_weekday(r[k])} {r[k]}" if r.get(k) else "no date"  # noqa: E731
     out: list[str] = []
 
     def add(tab: str, about: str, tool, args: dict, line, keep=lambda r: True) -> None:
@@ -935,16 +936,15 @@ def _also(db, on: set, today) -> list[str]:
             out.append(f"- and {len(rows) - GLANCE_ALSO} more")
 
     add("calendar", "Holidays, fasts, and when Shabbat starts and ends, the next 5 weeks", day_info, {"from": day(0), "to": day(34)},
-        lambda r: f"{dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""))
+        lambda r: f"{_dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""))
     done = [_todo_row(db, t, today) for t in db.get_todos(include_completed=True) if t.get("completed")] if "tasks" in on else []
     done = sorted((r for r in done if r["finished"] >= day(-30)), key=lambda r: r["finished"], reverse=True)
     add("tasks", "To-dos finished in the last 30 days, newest first", lambda *_a: {"rows": done}, {},
-        lambda r: f"{r['title']}, finished {dated(r, 'finished')}")
-    add("coursework", "Open assignments, soonest first", assignments, {}, lambda r: f"{r['title']} ({r['course']}), due {dated(r, 'due')}")
-    add("workout", "Workouts done in the last 30 days, newest first", workouts, {},
-        lambda r: f"{dated(r)}: {r['title']}, {r['sets']} sets" + (f", {r['minutes']} minutes" if r.get("minutes") else ""))
+        lambda r: f"{r['title']}, finished {_dated(r, 'finished')}")
+    add("coursework", "Open assignments, soonest first", assignments, {}, assignment_line)
+    add("workout", "Workouts done in the last 30 days, newest first", workouts, {}, workout_line)
     add("timer", "Time tracked this week, since Sunday", timer_totals, {"from": day(-((today.weekday() + 1) % 7)), "to": day(0)},
-        lambda r: f"{r['timer']}: {r['minutes']} minutes", keep=lambda r: r["minutes"])
+        timer_line, keep=lambda r: r["minutes"])
     return out
 
 
@@ -1035,32 +1035,55 @@ def _param(kind: str, about: str, options: list[str] | None = None) -> dict:
 _SPAN = {"from": _param("string", "first day, YYYY-MM-DD (default today)"),
          "to": _param("string", "last day, YYYY-MM-DD (default a week on)")}
 
-#: name -> (tab, function, description, parameters)
+
+class LookUp(NamedTuple):
+    """Everything about one look-up, in one place."""
+    tab: str
+    read: Callable
+    about: str          # for the model
+    takes: dict
+    label: str          # its form
+    step: str           # while it runs
+    guide: str          # for a person
+    card: str = ""      # the kind of list its rows are, under an answer
+
+
 TOOLS = {
-    "events": ("calendar", events, "Events between two days; with words and no days, the coming year's that mention them.",
-               {**_SPAN, "query": _param("string", "words to look for in title, place or notes")}),
-    "free_time": ("calendar", free_time, "Free gaps between events, per day, each with its length in minutes.",
-                  {**_SPAN, "min_minutes": _param("integer", "shortest gap worth listing (default 30)"),
-                   "day_start": _param("string", "HH:MM (default 08:00)"),
-                   "day_end": _param("string", "HH:MM (default 22:00)")}),
-    "todos": ("tasks", todos, "To-dos, open ones unless asked; optionally one list or matching words.",
-              {"query": _param("string", "words in the title"), "list": _param("string", "a list's name"),
-               "due": _param("string", "only those: overdue, today, week (the next 7 days) or soon (overdue or the next 7 days)",
-                             ["overdue", "today", "week", "soon"]),
-               "include_done": _param("boolean", "also finished ones, with the day each was finished")}),
-    "event_totals": ("calendar", event_totals, "Hours booked between two days, added up: by title, by day and in all. "
-                     "Use this for how many, how much or how long; never add up yourself.",
-                     {**_SPAN, "query": _param("string", "only events with these words")}),
-    "find": ("calendar", find, "When something is next and when it last was, a year either way.",
-             {"query": _param("string", "words to look for")}),
-    "clashes": ("calendar", clashes, "Events that overlap between two days.", dict(_SPAN)),
-    "day_info": ("calendar", day_info, "Holidays, fasts, and when Shabbat starts and ends, between two days.", dict(_SPAN)),
-    "series": ("calendar", series, "What repeats: how often, the next time, and until when.",
-               {"query": _param("string", "words in the title")}),
-    "workouts": ("workout", workouts, "Workouts done between two days (default the last 30), with their sets.", dict(_SPAN)),
-    "timer_totals": ("timer", timer_totals, "Minutes tracked per timer between two days.", dict(_SPAN)),
-    "assignments": ("coursework", assignments, "Assignments with their course and due date.",
-                    {"include_done": _param("boolean", "also finished ones")}),
+    "events": LookUp("calendar", events, "Events between two days; with words and no days, the coming year's that mention them.",
+        {**_SPAN, "query": _param("string", "words to look for in title, place or notes")},
+        "Events", "Looking up events", "Your events between two days, or those that mention a word", "events"),
+    "free_time": LookUp("calendar", free_time, "Free gaps between events, per day, each with its length in minutes.",
+        {**_SPAN, "min_minutes": _param("integer", "shortest gap worth listing (default 30)"),
+        "day_start": _param("string", "HH:MM (default 08:00)"),
+        "day_end": _param("string", "HH:MM (default 22:00)")},
+        "Free time", "Looking for free time", "The gaps between them", "free"),
+    "todos": LookUp("tasks", todos, "To-dos, open ones unless asked; optionally one list or matching words.",
+        {"query": _param("string", "words in the title"), "list": _param("string", "a list's name"),
+        "due": _param("string", "only those: overdue, today, week (the next 7 days) or soon (overdue or the next 7 days)",
+        ["overdue", "today", "week", "soon"]),
+        "include_done": _param("boolean", "also finished ones, with the day each was finished")},
+        "To-dos", "Looking up to-dos", "Your to-dos, their lists and due dates", "todos"),
+    "event_totals": LookUp("calendar", event_totals, "Hours booked between two days, added up: by title, by day and in all. "
+        "Use this for how many, how much or how long; never add up yourself.",
+        {**_SPAN, "query": _param("string", "only events with these words")},
+        "Event totals", "Adding up hours", "Hours added up, by event and by day", "events"),
+    "find": LookUp("calendar", find, "When something is next and when it last was, a year either way.",
+        {"query": _param("string", "words to look for")},
+        "Find", "Looking a year back and ahead", "When something is next, and when it last was", "events"),
+    "clashes": LookUp("calendar", clashes, "Events that overlap between two days.", dict(_SPAN),
+        "Clashes", "Looking for clashes", "Events at the same time", "events"),
+    "day_info": LookUp("calendar", day_info, "Holidays, fasts, and when Shabbat starts and ends, between two days.", dict(_SPAN),
+        "Holidays and Shabbat", "Checking holidays and Shabbat times", "Holidays, fasts, and when Shabbat starts and ends"),
+    "series": LookUp("calendar", series, "What repeats: how often, the next time, and until when.",
+        {"query": _param("string", "words in the title")},
+        "What repeats", "Looking at what repeats", "What repeats, and until when"),
+    "workouts": LookUp("workout", workouts, "Workouts done between two days (default the last 30), with their sets.", dict(_SPAN),
+        "Workouts", "Looking up workouts", "Workouts done, and their sets"),
+    "timer_totals": LookUp("timer", timer_totals, "Minutes tracked per timer between two days.", dict(_SPAN),
+        "Timer totals", "Adding up time tracked", "Time tracked on your timers"),
+    "assignments": LookUp("coursework", assignments, "Assignments with their course and due date.",
+        {"include_done": _param("boolean", "also finished ones")},
+        "Assignments", "Looking up assignments", "Assignments and when they are due"),
 }
 
 PROPOSE = {"type": "function", "function": {
@@ -1075,11 +1098,11 @@ PROPOSE = {"type": "function", "function": {
 def offered(tabs: dict) -> list[dict]:
     """The tool list for the model: only the tabs switched on, and propose."""
     out = []
-    for name, (tab, _fn, about, params) in TOOLS.items():
-        if tabs.get(tab, DEFAULT_TABS.get(tab)):
+    for name, t in TOOLS.items():
+        if tabs.get(t.tab, DEFAULT_TABS.get(t.tab)):
             out.append({"type": "function", "function": {
-                "name": name, "description": about,
-                "parameters": {"type": "object", "properties": params}}})
+                "name": name, "description": t.about,
+                "parameters": {"type": "object", "properties": t.takes}}})
     return out + [PROPOSE]
 
 
@@ -1087,16 +1110,16 @@ def run(db, name: str, args, tabs: dict, today) -> dict:
     """One call, as the model asked it. A tool not offered, a bad argument or
     a failed read comes back as `{"error": ...}` for the model to read."""
     tool = TOOLS.get(name)
-    if tool is None or not tabs.get(tool[0], DEFAULT_TABS.get(tool[0])):
+    if tool is None or not tabs.get(tool.tab, DEFAULT_TABS.get(tool.tab)):
         return {"error": f"there is no tool called {name}"}
     if not isinstance(args, dict):
         return {"error": "arguments must be an object"}
-    strange = sorted(set(map(str, args)) - set(tool[3]))
+    strange = sorted(set(map(str, args)) - set(tool.takes))
     if strange:
         # seen live: a change handed to `todos` as {"command": ...}, and its rows read as success
-        return {"error": f"{name} only reads, and takes {', '.join(tool[3])}. To offer a change, call propose."}
+        return {"error": f"{name} only reads, and takes {', '.join(tool.takes)}. To offer a change, call propose."}
     try:
-        return tool[1](db, args, today)
+        return tool.read(db, args, today)
     except ToolError as e:
         return {"error": str(e)}
 
@@ -1175,20 +1198,13 @@ def picked(db, p: dict) -> dict:
         sections["tasks"] = [{"id": t["id"], "title": named(t["title"]), "due": t.get("due_date") or "", "done": bool(t.get("completed"))} for t in todo]
     if "timer" in p["tabs"]:
         add("timer", f"Time tracked, {days}", [
-            f"{r['timer']}: {r['minutes']} minutes" + "".join(f", {k} {', '.join(v) if isinstance(v, list) else v}"
-                                                            for k, v in r.items() if k in ("sessions", "rate", "earned", "notes"))
-            for r in timer_totals(db, {"from": p["from"], "to": p["to"]}, start)["rows"]
+            timer_line(r, whole=True) for r in timer_totals(db, {"from": p["from"], "to": p["to"]}, start)["rows"]
             if r["minutes"] and p["words"].lower() in r["timer"].lower()])
     if "workout" in p["tabs"]:
-        add("workout", f"Workouts, {days}", [f"{r['day']} {r['date']} {r['title']}, {r['sets']} sets" + "".join(
-            f"; {k} {'; '.join(v) if isinstance(v, list) else v}" for k, v in r.items() if k in ("minutes", "skipped", "exercises", "notes"))
-            for r in workouts(
+        add("workout", f"Workouts, {days}", [workout_line(r, whole=True) for r in workouts(
             db, {"from": p["from"], "to": p["to"]}, start)["rows"] if p["words"].lower() in r["title"].lower()])
     if "coursework" in p["tabs"]:
         add("coursework", f"Assignments due {days}", [
-            f"{r['title']} ({r['course']}), due {r['due']}, {'done' if r.get('done') else 'open'}" + "".join(
-                f", {k.replace('_', ' ')} {', '.join(v) if isinstance(v, list) else v}" for k, v in r.items()
-                if k in ("course_number", "partners", "event"))
-            for r in assignments(db, {"include_done": True}, start)["rows"]
+            assignment_line(r, whole=True) for r in assignments(db, {"include_done": True}, start)["rows"]
             if p["from"] <= str(r["due"])[:10] <= p["to"] and p["words"].lower() in f"{r['title']} {r['course']}".lower()])
     return {"text": "\n".join(lines), "found": found, "rows": sections}

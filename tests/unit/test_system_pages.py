@@ -53,15 +53,15 @@ def test_every_page_can_be_reached_from_every_other(name):
 def test_the_numbers_and_lists_are_the_code_s():
     from assistant.config import GpuConfig, OllamaConfig, PhotosConfig
     from assistant.engine.llmjudge import llmjudge
-    from assistant.features.ask import chat, tools
+    from assistant.features.ask import chat, facts, settings, tools
     from assistant.features.translate import languages
     from assistant.gpu import guard, keeper
     from assistant.photos import imaging, objects
     text = {n: json.dumps(_content(n), ensure_ascii=False) for n in NAMES}
     assert f"{chat.MAX_ROUNDS} rounds at most" in text["machat"]
-    assert f"fold at {chat.FOLD_AT:.0%}" in text["machat"]
+    assert f"fold at {facts.FOLD_AT:.0%}" in text["machat"]
     assert f"{len(tools.TOOLS)} look-ups" in text["machat"]
-    asked = [v for k, v in chat.TONGUES.items() if k != "same"]
+    asked = [v for k, v in settings.TONGUES.items() if k != "same"]
     assert f"in {len(asked)}" in _kit("machat", "Languages") and all(t in _kit("machat", "Languages") for t in asked)
     assert all(languages.name(c) in _kit("mactranslate", "Languages") for c in languages.offered())
     assert f"top {objects.VERIFY_TOP} looked at twice" in text["macphotos"]
@@ -99,11 +99,11 @@ def test_every_word_is_in_english(name):
 
 
 def test_the_languages_to_pick_are_the_ones_the_app_offers():
-    from assistant.features.ask import chat
+    from assistant.features.ask import settings
     from assistant.features.translate import languages
     offered = {n: {o["name"] for o in _content(n)["outs"]} for n in ("mactranslate", "machat")}
     assert offered["mactranslate"] == {languages.name(c) for c in languages.offered()}
-    assert offered["machat"] == {v for k, v in chat.TONGUES.items() if k != "same"}
+    assert offered["machat"] == {v for k, v in settings.TONGUES.items() if k != "same"}
 
 
 VIEWER = (PAGES / "levels.js").read_text(encoding="utf-8")

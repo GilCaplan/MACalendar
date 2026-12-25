@@ -39,7 +39,7 @@ from lxml import etree
 from assistant.features.translate import languages
 from assistant.features.translate.formats import Document, charts
 from assistant.features.translate.formats import look as looks
-from assistant.features.translate.formats.runs import WORDY, flatten, look_key, place, unflatten, write_zip
+from assistant.features.translate.formats.runs import WORDY, flatten, place, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -296,34 +296,3 @@ def _direct_run(rpr, tgt: str, src: str) -> None:
         if slot != "cs":
             said.attrib.pop(w("bidi"), None)
         said.set(w(LANG[slot]), lang.tag)
-
-
-def char_looks(data: bytes) -> list[list[tuple[str, bytes]]]:
-    """Per paragraph with text: each character with its look (rPr, minus the
-    direction marks this module adds). The identity test's invariant: a
-    round trip must give every character back the look it had."""
-    z = zipfile.ZipFile(io.BytesIO(data))
-    out = []
-    for name in sorted(n for n in z.namelist() if TEXT_PARTS.match(n)):
-        root = etree.fromstring(z.read(name))
-        for p in root.iter(w("p")):
-            row = []
-            for r in p.iter(w("r")):
-                rpr = r.find(w("rPr"))
-                rpr = copy.deepcopy(rpr) if rpr is not None else None
-                if rpr is not None:
-                    for n in ("rtl", "bCs", "iCs", "szCs", "lang"):
-                        el = rpr.find(w(n))
-                        if el is not None:
-                            rpr.remove(el)
-                    f = rpr.find(w("rFonts"))
-                    if f is not None:
-                        f.attrib.pop(w("cs"), None)
-                    if not len(rpr) and not rpr.attrib:
-                        rpr = None
-                k = look_key(rpr)
-                for t in r.findall(w("t")):
-                    row.extend((c, k) for c in (t.text or ""))
-            if row:
-                out.append(row)
-    return out

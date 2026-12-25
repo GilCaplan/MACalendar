@@ -84,6 +84,17 @@ _DICT_PATHS = ("/usr/share/dict/words",
                "/usr/dict/words")
 
 
+def word_list() -> list[str]:
+    """The system's English words as written there; [] when it has no list."""
+    for path in _DICT_PATHS:
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as f:
+                return [w.strip() for w in f if w.strip()]
+        except OSError:
+            continue
+    return []
+
+
 def _english() -> set[str]:
     """System dictionary — a fuzzy match must never rewrite a real English word.
 
@@ -97,15 +108,8 @@ def _english() -> set[str]:
     """
     global _ENGLISH
     if _ENGLISH is None:
-        for path in _DICT_PATHS:
-            try:
-                with open(path, encoding="utf-8", errors="ignore") as f:
-                    _ENGLISH = {w.strip().lower() for w in f if w.strip()}
-                break
-            except OSError:
-                continue
+        _ENGLISH = {w.lower() for w in word_list()}
         if not _ENGLISH:
-            _ENGLISH = set()
             logger.warning(
                 "No system word list (tried %s). The guard that stops a "
                 "phonetic match rewriting a real English word is OFF — install "

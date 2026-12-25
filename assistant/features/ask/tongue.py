@@ -1,26 +1,24 @@
-"""Ask in Hebrew: the question is given in English too, and the answer is put
-into Hebrew around what must not change.
+"""An answer in another language: written in English, then put into Hebrew, or
+any other language, around what must not change.
 
 Left to write Hebrew itself, or to translate a whole answer, a local model
 moved Friday to Thursday, mixed in other alphabets and missed a clash it finds
 when asked in English (2026-12-21). So names, days and times are taken out by
 code, each leaves a mark, only the words between them are translated, and the
 marks must come back whole and in the same order. Anything else is not shown:
-the English answer is. Other languages are answered well directly."""
+the English answer is."""
 from __future__ import annotations
 
 import re
+
+from assistant.features.ask import model as _model
+from assistant.features.ask import settings as _settings
+from assistant.features.ask.question import HEBREW_MONTHS as _MONTHS
 
 HEBREW = re.compile(r"[\u0590-\u05ff]")
 _DAYS = {"monday": "\u05e9\u05e0\u05d9", "tuesday": "\u05e9\u05dc\u05d9\u05e9\u05d9", "wednesday": "\u05e8\u05d1\u05d9\u05e2\u05d9",
          "thursday": "\u05d7\u05de\u05d9\u05e9\u05d9", "friday": "\u05e9\u05d9\u05e9\u05d9", "saturday": "\u05e9\u05d1\u05ea",
          "sunday": "\u05e8\u05d0\u05e9\u05d5\u05df"}
-_MONTHS = dict(zip(("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
-                    "december"),
-                   "\u05d9\u05e0\u05d5\u05d0\u05e8 \u05e4\u05d1\u05e8\u05d5\u05d0\u05e8 \u05de\u05e8\u05e5 \u05d0\u05e4\u05e8\u05d9\u05dc "
-                   "\u05de\u05d0\u05d9 \u05d9\u05d5\u05e0\u05d9 \u05d9\u05d5\u05dc\u05d9 \u05d0\u05d5\u05d2\u05d5\u05e1\u05d8 "
-                   "\u05e1\u05e4\u05d8\u05de\u05d1\u05e8 \u05d0\u05d5\u05e7\u05d8\u05d5\u05d1\u05e8 \u05e0\u05d5\u05d1\u05de\u05d1\u05e8 "
-                   "\u05d3\u05e6\u05de\u05d1\u05e8".split()))
 _D, _M = "|".join(_DAYS), "|".join(_MONTHS)
 _DAY = re.compile(rf"\b(?:(?P<d>{_D}),?\s+)?(?:(?P<n>\d{{1,2}})\s+(?P<m>{_M})|(?P<m2>{_M})\s+(?P<n2>\d{{1,2}}))(?:,?\s+(?P<y>20\d\d))?\b"
                   rf"|\b(?P<only>{_D})\b", re.I)
@@ -35,8 +33,6 @@ RTL = {"hebrew", "arabic"}
 _FOREIGN = {k: re.compile(rf"[^\W\d_{v}]") for k, v in SCRIPTS.items()}
 _OWN = {k: re.compile(rf"[{v}]") for k, v in SCRIPTS.items()}
 
-ASK_ENGLISH = ("Translate this question about a person's own calendar and to-dos from Hebrew to English. Keep it a question, "
-               "add nothing, answer nothing. Write only the English question.")
 ASK_HEBREW = ("Translate to everyday Hebrew, as a friend would write it to one person. Marks like [#1] stand for a name, a day or "
               "a time: copy every mark exactly, once each, in the same order, and never explain them. Every other word must be in "
               "Hebrew letters. Write only the translation.")
@@ -199,3 +195,114 @@ def unlock(said: str, marked: str, kept: list[str], script: str = "hebrew") -> t
         return "", "it said more than the answer"
     back = _MARK.sub(lambda m: kept[int(m[1]) - 1], said)
     return ("\u200f" + back.replace("\n", "\n\u200f") if script in RTL else back), ""
+
+
+# ================================================================ an answer, translated
+#: tries at a translation before the English is kept; a second try is told what was wrong
+INTO_TRIES = 2
+RETRY_TEMPERATURE = 0.6
+
+
+#: "... in Hebrew" said in another language: written by the model itself it came out half Thai (2026-12-22)
+_IN_HEBREW = re.compile(r"\b(?:in|into) hebrew\b|\u05d1\u05e2\u05d1\u05e8\u05d9\u05ea", re.I)
+
+
+def target(s: dict, asked: str) -> tuple[str, str] | None:
+    """The language the English answer is put into, as (words for the
+    translator, its alphabet), or None when it stays English. "Answers in":
+    English, Hebrew, or the question's own language (Gil, 2026-12-21: "keep
+    events and that kind of stuff as is and only translate around it")."""
+    tongue = s.get("tongue", "same")
+    if tongue == "english":
+        return None
+    if tongue in _settings.SCRIPT_OF:
+        return _settings.TONGUES[tongue], _settings.SCRIPT_OF[tongue]
+    if tongue == "hebrew" or HEBREW.search(asked) or _IN_HEBREW.search(asked):
+        return "Hebrew", "hebrew"
+    if is_english(asked):
+        return None
+    # asked in German it wrote Zahnarzt for their Dentist, told not to or not (2026-12-22); and given
+    # the question to say the language, it translated the question (T27 bench): named, when it can be
+    named = language_of(asked)
+    if named:
+        return named, script_of(asked)
+    return f'the language this sentence is written in (it is only an example, never translate it): "{" ".join(asked.split())[:200]}"', \
+        script_of(asked)
+
+
+#: Who puts the English answer into each language: the best on the T27 bench
+#: first (300 answers per language, every name, time and number kept), then the
+#: next. The answering model writes the English whatever it is; the language's
+#: own best translates it (Gil, 2026-12-22: "whatever model is best per
+#: translation configuration"). A language not here, or none of its list
+#: installed with room on a card, is translated by the answering model.
+#: Measured 2026-12-22 (the same answers per language, seeded; ok = every name,
+#: time and number in place): Hebrew gemma4 287/300 vs qwen3:14b 258/300, and
+#: on the first 100 95 vs 85. Spanish 93 vs 98, German 97 vs 99, French 97 vs
+#: 100, Russian 96 vs 96: there the answering model (qwen3) stays.
+INTO_BEST: dict[str, tuple[str, ...]] = {"hebrew": ("gemma4:12b", "qwen3:14b")}
+
+
+def into_model(cfg, language: str, model: str, have=None, blocked=None) -> str:
+    """The model that translates into `language` ("Hebrew", "German"...): its
+    best installed one with room on a card, else `model`, the one answering."""
+    best = INTO_BEST.get(language.lower(), ())
+    if not best or (model in best[:1]):
+        return model
+    have = _model.installed(cfg) if have is None else have
+    blocked = blocked or (lambda m: _model.no_room(cfg, m))
+    for m in best:
+        if m == model:
+            return model
+        if m in have and not blocked(m):
+            return m
+    return model
+
+
+def into(cfg, s: dict, asked: str, model: str, call, have=None, blocked=None):
+    """How the English answer is put into the language wanted, or None when it stays English."""
+    goal = target(s, asked)
+    if goal is None:
+        return None
+    by = into_model(cfg, goal[0], model, have, blocked) if s.get("model", "auto") == "auto" else model
+    return lambda text, names: translated(cfg, by, call, text, names, *goal)
+
+
+def translated(cfg, model: str, call, text: str, names, language: str, script: str) -> str:
+    """The answer in `language` around its names, times and numbers (`tongue`;
+    for Hebrew its days too), in one call, tried once more afresh told what was
+    wrong; "" when it never comes out right, and then the English stays."""
+    he = script == "hebrew" and language == "Hebrew"
+    marked, kept = lock(text, names, days=he)
+    if he:
+        system = ASK_HEBREW if kept else ASK_HEBREW_PLAIN
+    else:
+        system = ask_into(language) if kept else ask_into_plain(language)
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": marked}]
+    for n in range(INTO_TRIES):
+        payload = _model.payload(model, messages, max(200, _model.tokens(marked) * 3), None, _model.context(cfg, model))
+        # the first as written; again at 0 it wrote the same Thai letters word for word (2026-12-22)
+        payload["options"]["temperature"] = 0 if n == 0 else RETRY_TEMPERATURE
+        said = str(call(cfg, payload).get("content") or "")
+        got, wrong = unlock(said, marked, kept, script)
+        if got and " ".join(got.split()).strip("\u200f") == " ".join(text.split()):
+            return ""                              # "translated" into English: nothing to swap in
+        if got:
+            return got
+        # afresh, told what went wrong: shown its own wrong answer it copied it word for word (2026-12-22)
+        messages = [messages[0], {"role": "user", "content": marked + "\n\n(" + AGAIN.get(wrong, wrong) + ")"}]
+    return ""
+
+
+def names_in(found: list, card) -> list[str]:
+    """Every name the answer may say, from what the look-ups and the list
+    returned, never guessed from the text: these are never translated."""
+    out: list[str] = []
+    for _name, _args, result in found:
+        for r in result.get("rows") or []:
+            out += [str(r.get(k)) for k in ("title", "timer", "what", "first", "second", "list", "calendar", "tag") if r.get(k)]
+            out += [str(x) for x in (r.get("tags") or []) if x]
+    for g in (card or {}).get("groups") or []:
+        out += [str(x) for x in g.get("tags") or [] if x]
+        out += [str(r.get("title")) for r in g.get("rows") or [] if r.get("title")]
+    return list(dict.fromkeys(out))

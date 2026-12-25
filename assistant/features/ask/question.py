@@ -24,11 +24,12 @@ _HEBREW_DAYS = tuple((words, f" {english} ") for words, english in (
     (r"\u05d9\u05d5\u05dd \u05d7\u05de\u05d9\u05e9\u05d9", "thursday"), (r"\u05d9\u05d5\u05dd \u05e9\u05d9\u05e9\u05d9", "friday"),
     (r"(?:\u05d9\u05d5\u05dd |\u05d1)\u05e9\u05d1\u05ea", "saturday")))
 #: Hebrew month names as the English ones, "ב" (in) taken off: "30 בדצמבר" is "30 december"
-_HEBREW_MONTHS = tuple((rf"(?<![\u05d0-\u05ea])\u05d1?{words}(?![\u05d0-\u05ea])", f" {english} ") for words, english in zip((
+HEBREW_MONTHS = dict(zip(_MONTHS, (
     "\u05d9\u05e0\u05d5\u05d0\u05e8", "\u05e4\u05d1\u05e8\u05d5\u05d0\u05e8", "\u05de\u05e8\u05e5", "\u05d0\u05e4\u05e8\u05d9\u05dc",
     "\u05de\u05d0\u05d9", "\u05d9\u05d5\u05e0\u05d9", "\u05d9\u05d5\u05dc\u05d9", "\u05d0\u05d5\u05d2\u05d5\u05e1\u05d8",
     "\u05e1\u05e4\u05d8\u05de\u05d1\u05e8", "\u05d0\u05d5\u05e7\u05d8\u05d5\u05d1\u05e8", "\u05e0\u05d5\u05d1\u05de\u05d1\u05e8",
-    "\u05d3\u05e6\u05de\u05d1\u05e8"), _MONTHS))
+    "\u05d3\u05e6\u05de\u05d1\u05e8")))
+_HEBREW_MONTHS = tuple((rf"(?<![\u05d0-\u05ea])\u05d1?{word}(?![\u05d0-\u05ea])", f" {english} ") for english, word in HEBREW_MONTHS.items())
 _MONTH = "|".join(_MONTHS)
 _TH = r"(?:st|nd|rd|th)"
 #: a date said in words: "30 december", "the 30th of december", "december 30th", "the 30th"

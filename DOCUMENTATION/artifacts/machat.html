@@ -38,7 +38,6 @@ window.SYSTEM = {
   ]
  ],
  "planned": [
-  "one file per job",
   "better on finished to-dos, holidays, workouts, follow-ups",
   "does a voice cost facts? test it"
  ],
@@ -301,7 +300,6 @@ window.SYSTEM = {
    ],
    "model": false,
    "planned": [
-    "several days at once: March 5 to 9",
     "questions put into English once"
    ]
   },
@@ -406,7 +404,7 @@ window.SYSTEM = {
    "fail": "Sent back with the reason",
    "files": [
     [
-     "assistant/features/ask/chat.py",
+     "assistant/features/ask/checks.py",
      "checks"
     ],
     [
@@ -418,9 +416,7 @@ window.SYSTEM = {
     "Names are never translated"
    ],
    "model": false,
-   "planned": [
-    "its own mistake no longer counts as told"
-   ]
+   "planned": []
   },
   {
    "id": "show",
@@ -452,9 +448,7 @@ window.SYSTEM = {
     "Chat never writes"
    ],
    "model": false,
-   "planned": [
-    "“Do it” only when you asked for a change"
-   ]
+   "planned": []
   }
  ],
  "kit": [
@@ -701,7 +695,7 @@ window.SYSTEM = {
       "lo": 1,
       "hi": 3,
       "t": "27B if there is room, else 14B. Runs in Ollama",
-      "f": "assistant/features/ask/chat.py",
+      "f": "assistant/features/ask/model.py",
       "m": 1
      },
      {
@@ -925,7 +919,7 @@ window.SYSTEM = {
      "n": 2,
      "out": "round 1 of 4",
      "say": "Then it must answer with what it has",
-     "line": 1017,
+     "line": 389,
      "code": [
       "for round_no in range(MAX_ROUNDS):",
       "    last = round_no == MAX_ROUNDS - 1"
@@ -939,10 +933,10 @@ window.SYSTEM = {
      "n": 3,
      "out": "tool_calls: free_time(start=\"2026-12-28\")",
      "say": "The model asks to look something up",
-     "line": 1022,
+     "line": 394,
      "code": [
       "msg = _ask_model(store, tid, cfg, model, doing, call,",
-      "                 _payload(model, messages, num_predict, None if last else offered, ctx), say)",
+      "                 _model.payload(model, messages, num_predict, None if last else offered, ctx), say)",
       "calls = [] if last else (msg.get(\"tool_calls\") or [])"
      ]
     },
@@ -954,10 +948,10 @@ window.SYSTEM = {
      "n": 3,
      "out": "a tool it may use",
      "say": "Not on the list, or a tab you closed: refused",
-     "line": 1089,
+     "line": 1112,
      "code": [
       "tool = TOOLS.get(name)",
-      "if tool is None or not tabs.get(tool[0], DEFAULT_TABS.get(tool[0])):",
+      "if tool is None or not tabs.get(tool.tab, DEFAULT_TABS.get(tool.tab)):",
       "    return {\"error\": f\"there is no tool called {name}\"}"
      ]
     },
@@ -965,40 +959,40 @@ window.SYSTEM = {
      "d": 1,
      "f": "assistant/features/ask/tools.py",
      "fn": "run()",
-     "at": "return tool[1](db, args, today)",
+     "at": "return tool.read(db, args, today)",
      "n": 1,
      "out": "13:00–14:00, 15:00–18:00",
      "say": "Plain code reads your calendar",
-     "line": 1099,
+     "line": 1122,
      "code": [
-      "return tool[1](db, args, today)"
+      "return tool.read(db, args, today)"
      ]
     },
     {
      "d": 1,
-     "f": "assistant/features/ask/chat.py",
-     "fn": "_unread()",
+     "f": "assistant/features/ask/checks.py",
+     "fn": "unread()",
      "at": "given = \" \".join(str(m.get(\"content\")",
      "n": 2,
      "out": "every time it was shown",
      "say": "What could it have read?",
-     "line": 669,
+     "line": 47,
      "code": [
-      "given = \" \".join(str(m.get(\"content\") or \"\").replace(_ANY_HOUR, \"\") for m in messages",
-      "                 if m[\"role\"] != \"assistant\" and not str(m.get(\"content\") or \"\").startswith(_UNREAD[:16]))"
+      "given = \" \".join(str(m.get(\"content\") or \"\").replace(ANY_HOUR, \"\") for m in messages",
+      "                 if m[\"role\"] != \"assistant\" and not str(m.get(\"content\") or \"\").startswith(UNREAD[:16]))"
      ]
     },
     {
      "d": 0,
      "f": "assistant/features/ask/chat.py",
      "fn": "_write()",
-     "at": "strange = [] if wrong else _unread(text, messages)",
+     "at": "strange = [] if wrong else _checks.unread(text, messages)",
      "n": 2,
      "out": "[]  so you see the answer",
      "say": "A time from nowhere is sent back",
-     "line": 1036,
+     "line": 408,
      "code": [
-      "strange = [] if wrong else _unread(text, messages)",
+      "strange = [] if wrong else _checks.unread(text, messages)",
       "kind = \"claim\" if wrong else \"times\" if strange else \"\""
      ]
     }

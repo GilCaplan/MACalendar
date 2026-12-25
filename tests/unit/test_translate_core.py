@@ -4,6 +4,7 @@ handler's round trip, right-to-left, and the repair path.
 Every document here is built in the test from invented text; no real file."""
 from __future__ import annotations
 
+import copy
 import io
 import shutil
 import subprocess
@@ -15,11 +16,43 @@ from lxml import etree
 from assistant.features.translate import checks, markup
 from assistant.features.translate.chain import translate_document
 from assistant.features.translate.detect import detect_format
-from assistant.features.translate.formats.docx import W, char_looks
+from assistant.features.translate.formats.docx import TEXT_PARTS, W, w
+from assistant.features.translate.formats.runs import look_key
 from assistant.features.translate.languages import identify
 from assistant.features.translate.translators import Cached, Identity, Pseudo, Translator
 
 NS = f'xmlns:w="{W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+
+
+def char_looks(data: bytes) -> list[list[tuple[str, bytes]]]:
+    """Per paragraph with text: each character with its look (rPr, minus the
+    direction marks this module adds). The identity test's invariant: a
+    round trip must give every character back the look it had."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    out = []
+    for name in sorted(n for n in z.namelist() if TEXT_PARTS.match(n)):
+        root = etree.fromstring(z.read(name))
+        for p in root.iter(w("p")):
+            row = []
+            for r in p.iter(w("r")):
+                rpr = r.find(w("rPr"))
+                rpr = copy.deepcopy(rpr) if rpr is not None else None
+                if rpr is not None:
+                    for n in ("rtl", "bCs", "iCs", "szCs", "lang"):
+                        el = rpr.find(w(n))
+                        if el is not None:
+                            rpr.remove(el)
+                    f = rpr.find(w("rFonts"))
+                    if f is not None:
+                        f.attrib.pop(w("cs"), None)
+                    if not len(rpr) and not rpr.attrib:
+                        rpr = None
+                k = look_key(rpr)
+                for t in r.findall(w("t")):
+                    row.extend((c, k) for c in (t.text or ""))
+            if row:
+                out.append(row)
+    return out
 
 
 def make_docx(body: str, header: str | None = None) -> bytes:

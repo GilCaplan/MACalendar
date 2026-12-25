@@ -21,7 +21,7 @@ DEFAULTS = {"question": {"shape": "bubble", "colour": "accent"}, "answer": {"sha
             "steps": {"shape": "box", "colour": "blue"}}
 
 
-#: the answer's look before pick A; a saved copy of it is let go of once (chat._looks_moved)
+#: the answer's look before pick A; a saved copy of it is let go of once (settings._looks_moved)
 OLD_ANSWER = {"shape": "box", "colour": "grey"}
 VERSION = 2
 

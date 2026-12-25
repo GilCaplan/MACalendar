@@ -227,14 +227,14 @@ def soon(path: str) -> None:
     global _timer
 
     def run() -> None:
-        from assistant.features.ask import chat as _chat
+        from assistant.features.ask import settings as _settings
         from assistant.features.ask.store import Store
         if not os.path.exists(path):                    # never makes a store that is not there
             return
         try:
             with _sync_lock:
                 st = Store(path)
-                sync(st, _chat.settings(st))
+                sync(st, _settings.settings(st))
         except Exception:  # noqa: BLE001 - the files are a copy: the chat itself is safe
             log.exception("Ask could not write its chats as files")
 
