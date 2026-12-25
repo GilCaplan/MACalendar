@@ -2163,6 +2163,7 @@ The finished page (2026-12-25): Word's table of contents, link fields and lines 
 tab in them are translated; in Excel so are notes, text boxes, the printed header and
 footer, and a cell's prompt and list of choices, and a longer text widens its column (up
 to twice), raises its row or runs on over the empty cells beside it instead of being cut.
+A slide's text stays on the slide when its box hangs off the side, in a group too, or the bottom.
 A PDF's coloured words stay coloured, a form's label stays off the line or box to fill in,
 a paragraph stays in its own column, and a column's cells come out in like sizes. A dark screenshot is read as a light one.
 A list's rows stay in their cards and on one side, a scanned form's labels are one size,

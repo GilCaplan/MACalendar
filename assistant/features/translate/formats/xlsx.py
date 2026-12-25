@@ -24,7 +24,7 @@ from assistant.features.translate import languages, markup
 from assistant.features.translate.formats import Document, charts
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import WORDY, flatten, unflatten, write_zip
-from assistant.features.translate.style import ORIGINAL, ORIGINAL_FONT, Style
+from assistant.features.translate.style import FONTS, ORIGINAL, ORIGINAL_FONT, Style
 
 X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -145,10 +145,10 @@ class XlsxDoc(Document):
                 holder.append(c)
         self._rename_table_columns(translations)
         looks.excel(self.zin, self.parts, style, tgt)
-        self._make_room(tgt, style)
+        self._make_room(style.font(tgt))
         return write_zip(self.zin, {**self.parts, **self.charts.parts})
 
-    def _make_room(self, tgt: str, style: Style) -> None:
+    def _make_room(self, chosen: str) -> None:
         """A longer text is cut off where the next cell is filled. Text that ran on
         over empty cells goes on doing so, on the side it did; otherwise its column
         is made wider, up to twice, or its row higher; then the letters shrink."""
@@ -158,6 +158,9 @@ class XlsxDoc(Document):
         if styles is None or styles.find(x("cellXfs")) is None:
             return
         xfs, fonts = styles.find(x("cellXfs")), list(styles.find(x("fonts")))
+        known = {name.lower(): key for key, (_, name, _) in FONTS.items()}
+        theirs = [known.get("".join(n.get("val", "") for n in f.iter(x("name"))).lower(), "arial")
+                  for f in etree.fromstring(self.zin.read("xl/styles.xml")).find(x("fonts"))]       # before the change
         was = {id(h): markup.plain(f.marked) for h, f in self.items}
         shared = list(order.iter(x("si"))) if order is not None else []
         said = lambda h: "".join(t.text or "" for t in h.iter(x("t")))
@@ -204,24 +207,26 @@ class XlsxDoc(Document):
                 xf = xfs[int(cell.get("s", "0"))]
                 al, font = xf.find(x("alignment")), fonts[int(xf.get("fontId", "0"))]
                 al = al.attrib if al is not None else {}
+                font_was = theirs[int(xf.get("fontId", "0"))]
+                font_now = font_was if chosen == ORIGINAL_FONT else chosen
                 size = float(font.find(x("sz")).get("val")) if font.find(x("sz")) is not None else 11.0
                 long = functools.partial(_long, size=size, bold=font.find(x("b")) is not None)
                 here = joined.get((row, col), range(col, col + 1))
                 own, new, old = sum(width.get(c, 8.43) for c in here), said(holder), was[id(holder)]
                 if al.get("wrapText") == "1":
                     line = cell.getparent()
-                    lines = [sum(-(-long(part, font=style.font(tgt)) // max(1.0, own - 1.5)) or 1 for part in t.split("\n"))
-                             for t in (old, new)]
+                    lines = [_lines(t, own - 0.5, functools.partial(long, font=f))
+                             for t, f in ((old, font_was), (new, font_now))]
                     if line.get("ht") and lines[1] > lines[0] and len(here) == 1:
-                        line.set("ht", f"{min(409.0, max(float(line.get('ht')), lines[1] * size * 1.25 + 2)):g}")
+                        line.set("ht", f"{min(409.5, max(float(line.get('ht')), lines[1] * size * 1.25 + 2)):g}")
                         changed = True
                     continue
 
                 # the width it can run on over, to the reader's left and right
                 room = [_run_on(cells, width, row, here, 1 if right != flipped else -1) for right in (False, True)]
-                need, side = long(new, font=style.font(tgt)), al.get("horizontal")
+                need, side = long(new, font=font_now), al.get("horizontal")
                 ran = [side == "left" if side in ("left", "right") else not languages.reads_rtl(t) for t in (old, new)]
-                if need <= room[ran[1]] or long(old, font=style.font(tgt)) > 1.05 * room[ran[0]]:
+                if need <= room[ran[1]] or long(old, font=font_was) - 1.2 > 1.05 * room[ran[0]]:
                     continue                             # it fits, or was cut in the original too
                 changed = True
                 if need <= room[ran[0]] and side != "center":
@@ -298,10 +303,24 @@ def _run_on(cells, width: dict[int, float], row: int, here: range, step: int) ->
     return total
 
 
+def _lines(text: str, width: float, long) -> int:
+    """How many lines a cell that wraps breaks the text into, between its words."""
+    n = 0
+    for part in text.split("\n"):
+        line, n = "", n + 1
+        for word in part.split():
+            joined = f"{line} {word}".strip()
+            if line and long(joined) > width:
+                joined, n = word, n + 1
+            line = joined
+        n += int(long(line) // max(1.0, width)) if " " not in line else 0        # a word wider than its cell
+    return n
+
+
 def _long(text: str, font: str, size: float, bold: bool) -> float:
     """How wide a line of text is, in units of a column's width, with a cell's margins."""
     from assistant.features.translate.formats.pdf import _font_path
-    path = _font_path("arial" if font == ORIGINAL_FONT else font, "B" if bold else "",
+    path = _font_path(font, "B" if bold else "",
                       next((c for c in text if WORDY.match(c)), ""))
     return _face(path).getlength(text) / 100 * size / UNIT + 1.2 if path else len(text) * size / 11
 
