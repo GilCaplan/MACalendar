@@ -42,7 +42,7 @@ def test_save_refuses_an_end_before_the_start():
     save = EDITOR[EDITOR.index("private func save()"):]
     assert save.index("EventClock.problem(") < save.index("saving = true")
     assert '"An event has to end after it starts."' in EDITOR
-    assert re.search(r"return e > s \? nil :", EDITOR)
+    assert 'return e > s || (start >= "17:00" && end <= "12:00") ? nil :' in EDITOR      # an evening may end the morning after
 
 
 def test_a_new_event_today_starts_at_the_next_hour():
