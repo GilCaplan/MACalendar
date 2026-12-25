@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 
 from assistant.features.translate import languages, markup, signatures
 from assistant.features.translate.errors import TranslateError
+from assistant.features.translate.formats import Document
 from assistant.features.translate.formats import scan as scans
 from assistant.features.translate.formats.scan import MIRROR
 from assistant.features.translate.languages import RTL, item_letters, reads_rtl
@@ -1291,11 +1292,9 @@ def _opened(data: bytes):
                              "or damaged. Remove the password and try again.") from e
 
 
-class PdfDoc:
+class PdfDoc(Document):
     def __init__(self, data: bytes, among: tuple[str, ...] = (), reading=None):
         self.notes: list[str] = []
-        self.eye = None                                # shown a piece of a page, says if it is a signature
-        self.places: dict[int, str] = {}               # segment -> where the user put it: "L", "C", "R"
         self.scans: dict[int, scans.Scan] = {}         # pages that are a picture of text
         self.data = self._read_scans(data, among or languages.DEFAULT, reading)
         self.blocks: list[Block] = []

@@ -32,7 +32,7 @@ import zipfile
 from lxml import etree
 
 from assistant.features.translate import languages, markup
-from assistant.features.translate.formats import charts
+from assistant.features.translate.formats import Document, charts
 from assistant.features.translate.formats import look as looks
 from assistant.features.translate.formats.runs import flatten, place, unflatten, write_zip
 from assistant.features.translate.style import ORIGINAL, Style
@@ -64,7 +64,7 @@ def p_(tag: str) -> str:
     return f"{{{P}}}{tag}"
 
 
-class PptxDoc:
+class PptxDoc(Document):
     def __init__(self, data: bytes):
         self.zin = zipfile.ZipFile(io.BytesIO(data))
         self.parts: dict[str, object] = {}

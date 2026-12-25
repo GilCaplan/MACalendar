@@ -13,6 +13,7 @@ import textwrap
 
 from assistant.features.translate import markup
 from assistant.features.translate.detect import decode_text
+from assistant.features.translate.formats import Document
 from assistant.features.translate.style import ORIGINAL, Style
 
 #: a list item's mark: a bullet, "12." "a)" "iv." — not any short word before a
@@ -31,7 +32,7 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-class TextDoc:
+class TextDoc(Document):
     def __init__(self, data: bytes):
         self.bom = data.startswith(b"\xef\xbb\xbf")
         text = decode_text(data)
