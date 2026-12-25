@@ -105,6 +105,12 @@ _FRAME_REPAIRS = [
     # 13,000 commands before adding: fires on none of them.
     (re.compile(r"^\s*the\s+event\s+(now|right\s+now|today|tonight|tomorrow)\s+for\b", re.I),
      r"add an event \1 for"),
+    # "work monday 8 to 4", "meeting tomorrow 9-5": a range every reader knows by
+    # its "from". Without it the 4 became the start and the day was lost
+    # (2026-12-26). Only right after a day, and only when nothing counted follows.
+    (re.compile(r"(?<!from )\b((?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)\s+"
+                r"(\d{1,2}(?::\d\d)?)\s*(?:to|till|until|-|\u2013)\s*(\d{1,2}(?::\d\d)?)(\s*[ap]\.?m\b\.?)?"
+                r"(?=\s*(?:$|[,.;?!]|(?:at|in|with|for|and|on|every)\b))", re.I), r"\1 from \2 to \3\4"),
     # Two ways of saying "through". The "and" was read as a second ask, and
     # "yoga every sunday up to and including february 1" booked a series called
     # "including" that STARTED on february 1 (2026-12-24).

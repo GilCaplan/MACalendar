@@ -123,3 +123,43 @@ def test_a_repeat_it_cannot_keep_is_rounded_and_said(say, fresh_calendar, said, 
 def test_the_second_tuesday_of_a_month_is_one_day(say, fresh_calendar):
     say("gym on the second tuesday of january at 5pm")
     assert _at(fresh_calendar, "gym") == [("2027-01-12", "17:00", "18:00")]
+
+
+@pytest.mark.parametrize("words, title, start, end", [
+    # the title's part of the day replaced the hour that was said
+    ("morning run tomorrow at 10", "run", "10:00", "11:00"),
+    ("night class on tuesday at 7pm", "class", "19:00", "20:00"),
+    # a noun that is also a command verb was no name, so nothing was booked
+    ("night shift tomorrow 8pm to 6am", "shift", "20:00", "06:00"),
+    ("day shift on monday from 8 to 4", "shift", "08:00", "16:00"),
+    ("night shift on monday from 8 to 4", "shift", "20:00", "04:00"),
+    ("add work monday 8-4", "work", "08:00", "16:00"),
+    ("school on monday from 8 to 3", "school", "08:00", "15:00"),
+])
+def test_the_hours_said_are_the_hours_booked(say, fresh_calendar, words, title, start, end):
+    say(words)
+    assert [x[1:] for x in _at(fresh_calendar, title)] == [(start, end)]
+
+
+@pytest.mark.parametrize("words, start, end", [
+    ("move the dentist to 4", "16:00", "16:45"),                 # it went to 04:00
+    ("move the dentist from 2 to 4", "16:00", "16:45"),
+    ("move the dentist to 10", "10:00", "10:45"),
+    ("move the dentist to monday from 3 to 5", "15:00", "17:00"),
+])
+def test_a_bare_hour_in_a_move_is_read_like_any_other(say, fresh_calendar, words, start, end):
+    say("dentist tomorrow from 2pm to 2:45pm")
+    say(words)
+    assert [x[1:] for x in _at(fresh_calendar, "dentist")] == [(start, end)]
+
+
+def test_a_name_that_opens_with_a_part_of_the_day_is_kept_whole():
+    from assistant.actions.calendar.intent import CalendarIntent
+    from assistant.engine.llmjudge.llm_fallback import _guard_inventions
+    from assistant.engine.state import EngineState, Item
+    made = CalendarIntent(title="Tea Afternoon", date="2027-01-01", start_time="15:00", end_time="16:00")
+    state = EngineState(raw_text="afternoon tea friday at 3pm", text="afternoon tea friday at 3pm")
+    item = Item(id="1", text="tea", time="afternoon friday at 3pm", kind="event")
+    assert _guard_inventions([("create_event", made)], item, state)[0][1].title == "afternoon tea"
+    made = CalendarIntent(title="New Event", date="2027-01-01", start_time="15:00", end_time="16:00")
+    assert _guard_inventions([("create_event", made)], item, state) == []

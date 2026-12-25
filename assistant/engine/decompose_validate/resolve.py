@@ -647,6 +647,13 @@ def resolve_range(said: str, context: str = "") -> tuple[str, str] | None:
         eh = int(end[:2])
         if eh < 12:
             end = f"{eh + 12:02d}{end[2:]}"
+    if end <= start and start >= "12" and not re.search(r"\d\s*[ap]\.?\s?m\b", m.group(1)):
+        # "WORK FROM 8 TO 4": one bare hour is the evening, but a pair says a
+        # day's work. 20:00 to 16:00 was refused, and the event lost its hours
+        # (2026-12-26). Said of a night, it is the end that is the morning's.
+        if re.search(r"\b(?:over)?night\b", f"{t} {context}", re.I) and "12" < end:
+            return start, f"{int(end[:2]) - 12:02d}{end[2:]}"
+        start = f"{int(start[:2]) - 12:02d}{start[2:]}"
     return (start, end) if end > start else None
 
 

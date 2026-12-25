@@ -3009,6 +3009,9 @@ _PRONOUN_ONE_RE = re.compile(
     r"(?:last |first |next |previous |other |same |new |second )?ones?$", re.I)
 
 
+_WHEN_OF_A_NAME = frozenset("day night morning afternoon evening late early weekend".split())
+
+
 def names_something(title: str, bare_kind_is_a_name: bool = True) -> bool:
     """Is any word of this title a NAME rather than scaffolding?
 
@@ -3031,6 +3034,8 @@ def names_something(title: str, bare_kind_is_a_name: bool = True) -> bool:
     if (bare_kind_is_a_name and words and words[-1] in _BARE_KIND
             and all(w in _BARE_ARTICLE for w in words[:-1])):
         return True                                   # Q42: a bare kind commits
+    if len(words) > 1 and words[-2] in _WHEN_OF_A_NAME and any(words[-1] == verb for verb, _ in INTENT_MAP):
+        return True                                   # "night shift", "day shift": the verb is its noun
     return any(w not in _NOT_A_NAME_FUNCTION and w not in _NOT_A_NAME_TIME
                and w not in _NOT_A_NAME_PROGRAM and not w.isdigit()
                and not any(w == verb for verb, _ in INTENT_MAP)

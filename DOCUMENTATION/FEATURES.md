@@ -113,6 +113,8 @@ segmentation's time finder and the chat's `question.py`); `CalendarIntent.severa
 (`DateParse.several` and `asked` in `LocalEngine.swift`). Tests: `tests/unit/test_day_range.py`, `test_phone_engine.py`.
 A range past midnight ("night shift tomorrow 8pm to 6am", "movie 11pm to midnight") is one event ending the next
 morning, when both halves of the day are said; the calendar draws it to the end of its day (`resolve.overnight`).
+"From 8 to 4" is 08:00 to 16:00 (20:00 to 04:00 of a night shift), "monday 9-5" is read as "monday from 9 to 5", and
+"move X to 4" is 16:00, like any bare hour. "From 2 to 4" in a move is where it was and where it goes.
 
 ## Changing and asking about what is booked, as people say it
 
