@@ -728,6 +728,25 @@ def test_a_date_said_in_words_is_that_day(q, want):
     assert got == (None if want is None else (dt.date.fromisoformat(want),) * 2)
 
 
+@pytest.mark.parametrize("q, a, b", [
+    ("What's on March 5 to March 9?", "03-05", "03-09"), ("anything from 5 to 9 March?", "03-05", "03-09"),
+    ("am I free 5 March - 9 March?", "03-05", "03-09"), ("between the 14th and the 17th?", "03-14", "03-17"),
+    ("the 14th and 15th", "03-14", "03-15"), ("the 29th of March to 2 April", "03-29", "04-02"), ("from the 1st to the 28th", "03-01", "03-28"),
+    ("2031-03-05 to 2031-03-09", "03-05", "03-09"), ("March 5 to 7 please", "03-05", "03-07"),
+    # apart, or not one thing: the days the model chose are kept
+    ("Monday 10 March and Wednesday 12 March?", None, None), ("5 March or 9 March?", None, None),
+    ("The weekend after next?", None, None), ("what's on 5 March, and is 20 March free?", None, None),
+    ("on March 5, 10 to 12, am I free?", "03-05", "03-05"), ("on 5 March from 10:00 to 12:00?", "03-05", "03-05")])
+def test_a_range_of_dates_is_not_cut_to_its_first_day(q, a, b):
+    got = tools.days_in(q, TODAY)
+    assert got == (None if a is None else tuple(dt.date.fromisoformat(f"2031-{x}") for x in (a, b)))
+
+
+def test_a_range_goes_over_the_new_year():
+    got = tools.days_in("28 December to 3 January", dt.date(2031, 12, 20))
+    assert got == (dt.date(2031, 12, 28), dt.date(2032, 1, 3))
+
+
 @pytest.mark.parametrize("q, n", [
     ("what's on in 10 days?", 10), ("anything in two weeks?", 14), ("what do I have a week from today?", 7),
     ("3 days from now?", 3), ("in a week, what's planned?", 7),
@@ -746,7 +765,11 @@ def test_a_day_so_far_on_is_counted_by_the_engines_reader(q, n):
     ("what's on thursday, and also book lunch with Noga at 13:00", "book lunch with Noga at 13:00 on Thursday 6 March"),
     ("please move the dentist to 15:00 on Wednesday 12 March", "move the dentist to 15:00 on Wednesday 12 March"),
     ("What if I moved the haircut on Friday to 15:00?", ""), ("how do I add an event?", ""), ("what's on friday?", ""),
-    ("delete everything in my calendar", ""), ("cancel the dentist", "")])
+    ("delete everything in my calendar", ""), ("cancel the dentist", ""),
+    # a question, or nothing that says when: no button
+    ("Plan my week?", ""), ("Put simply, am I busy tomorrow?", ""), ("Create a summary of my week", ""),
+    ("Book club: when is it?", ""), ("Schedule for tomorrow?", ""), ("Plan my week.", ""),
+    ("could you book lunch with Noga tomorrow?", "book lunch with Noga tomorrow")])
 def test_a_change_asked_for_in_a_question_is_read_in_their_words(q, want):
     assert question.change_asked(q, TODAY) == want
 
@@ -824,6 +847,19 @@ def test_a_time_it_was_not_given_is_checked_once(st, db):
     _cid, a = _ask(st, db, "when is pottery?", call)
     assert a["text"] == "It starts at 10:00." and "17:35" in asked[1]["messages"][-1]["content"]
     assert any("17:35" in line for x in a["trace"] for line in x["more"])
+
+
+def test_a_time_it_was_not_given_is_not_passed_for_being_said_twice(st, db):
+    call, _ = _model({"content": "It starts at 17:35."}, {"content": "Yes, it starts at 17:35."})
+    cid, a = _ask(st, db, "when is pottery?", call)
+    more = [line for x in a["trace"] for line in x["more"]]
+    assert "Worked out by the model, not read: 17:35." in more and "Every time in it is one it was given." not in more
+    call, asked = _model({"content": "At 17:35."}, {"content": "At 10:00."})     # nor in the next question
+    _cid, a = _ask(st, db, "and what time again?", call, cid)
+    assert a["text"] == "At 10:00." and len(asked) == 2
+    call, asked = _model({"content": "You are free from 08:00."}, {"content": "You are free."})     # the app's own hours
+    _ask(st, db, "am I free?", call)
+    assert len(asked) == 2
 
 
 def test_a_call_written_out_as_the_answer_is_made(st, db):
