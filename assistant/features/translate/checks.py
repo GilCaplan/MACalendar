@@ -130,6 +130,24 @@ def runaway(source: str, target: str) -> bool:
     return words(target) and not words(source)
 
 
+#: what each check found, as the computer and the phone say it
+WORDS = {
+    "empty": "came back empty",
+    "marks": "bold, links or pictures out of place",
+    "script": "not in the target language",
+    "repeats": "repeated itself",
+    "spelling": "broken spelling",
+    "foreign": "left a word untranslated",
+    "untranslated": "left ordinary words in the original language",
+    "numbers": "a number changed or went missing",
+    "length": "far shorter or longer than the original",
+}
+
+
+def in_words(codes: list[str]) -> str:
+    return ", ".join(WORDS.get(c, c) for c in codes)
+
+
 def problems(source: str, target: str, tgt_lang: str, src_lang: str | None = None) -> list[str]:
     src_lang = src_lang or languages.partner(tgt_lang)
     broken = languages.get(tgt_lang).script.broken

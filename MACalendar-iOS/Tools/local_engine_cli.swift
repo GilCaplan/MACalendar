@@ -33,6 +33,7 @@ struct LocalEngineCLI {
                     d["list_name"] = LocalEngine.listName(for: words, among: lists)
                 }
                 d["shift_minutes"] = a.shiftMinutes; d["new_title"] = a.newTitle; d["range_end"] = a.rangeEnd
+                if a.nextOnly { d["next_only"] = true }
                 if let rows = req["rows"] as? [[String: Any]], a.target != nil || (a.op != .create && a.op != .query) {
                     let rs = rows.map { r in
                         LocalEngine.Row(id: r["id"] as? Int ?? 0,

@@ -565,8 +565,8 @@ struct TranslateJobView: View {
                     Text(s.target)
                         .frame(maxWidth: .infinity,
                                alignment: TranslateView.readsRTL(s.target) ? .trailing : .leading)
-                    if !s.problems.isEmpty {
-                        Text("repaired: \(s.problems.joined(separator: ", "))")
+                    if let found = s.check, !found.isEmpty {
+                        Text("Check: \(found)")
                             .font(.caption2).foregroundStyle(.orange)
                     }
                     if let p = s.place, let name = Self.placeNames[p] {

@@ -18,7 +18,7 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 | `GET /translate/jobs/<id>` | one job: status, progress, what was flagged |
 | `DELETE /translate/jobs/<id>` | remove a job and its files |
 | `GET /translate/jobs/<id>/result` | the translated file |
-| `GET /translate/jobs/<id>/segments` | each sentence and its translation, and its `trail`: how it got it (`trail.py`) |
+| `GET /translate/jobs/<id>/segments` | each sentence and its translation, `check`: what a check found, in words, and its `trail`: how it got it (`trail.py`) |
 | `PATCH /translate/jobs/<id>/terms` | `{short, meaning}`: what an abbreviation stands for here; its sentences are translated again |
 | `PATCH /translate/jobs/<id>/segments/<i>` | `{text}`: your own translation; `{place}`: `left`, `centre`, `right` or `auto`, where it stands on a page (a PDF, scan or picture); the file is re-rendered |
 | `GET /translate/jobs/<id>/page/<n>?side=source|result` | one page as PNG, `X-Pages` = page count |
@@ -36,7 +36,7 @@ import re
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from assistant.features.translate import languages, projects
+from assistant.features.translate import checks, languages, projects
 from assistant.features.translate.convert import OUT_FORMATS, allowed_outputs
 from assistant.features.translate.errors import JobError
 from assistant.features.translate.formats import image
@@ -390,7 +390,8 @@ def segments(jid):
     store = _store()
     if store.get(jid) is None:
         return _bad("No such translation.", 404)
-    return jsonify({"segments": store.segments(jid), "placeable": projects.placeable(store.get(jid))})
+    found = [{**s, "check": checks.in_words(s["problems"])} for s in store.segments(jid)]
+    return jsonify({"segments": found, "placeable": projects.placeable(store.get(jid))})
 
 
 @blueprint.patch("/translate/jobs/<jid>/terms")

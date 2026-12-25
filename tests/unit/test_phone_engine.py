@@ -74,6 +74,51 @@ def test_a_series_gets_its_cadence_and_the_default_end(engine):
     assert b["recurrence_end"] == "2026-10-02"                                     # "until" excludes its day
 
 
+@pytest.mark.parametrize("said, title, first, last", [
+    ("camping from january 21 to january 25", "camping", "2027-01-21", "2027-01-25"),
+    ("trip to eilat from monday to wednesday", "trip to eilat", "2026-10-05", "2026-10-07"),
+    ("vacation january 24-28", "vacation", "2027-01-24", "2027-01-28"),
+    ("fair 5 to 9 march", "fair", "2027-03-05", "2027-03-09"),
+    ("a tour december 30 through january 2", "tour", "2026-12-30", "2027-01-02"),
+    ("conference from the 12th until the 15th of october", "conference", "2026-10-12", "2026-10-14"),  # its day is left out
+])
+def test_one_thing_over_several_days_is_on_each_of_them(engine, said, title, first, last):
+    a = one(engine(said))
+    assert (a["kind"], a["title"], a["date"], a["recurrence_end"]) == ("event", title, first, last)
+    assert a["recurrence"] == "daily" and a["all_day"] and a.get("start") is None
+
+
+@pytest.mark.parametrize("said", [
+    "work from 9 to 5 on monday", "call from 3pm to 4pm march 5", "client call between 2 and 4 march 5th",
+    "dinner between monday and wednesday", "reserve duty from 3/1 to 10/1", "gym january 5 at 6pm"])
+def test_hours_and_a_choice_of_days_are_not_several_days(engine, said):
+    assert not one(engine(said)).get("recurrence")
+
+
+@pytest.mark.parametrize("said, first, last", [
+    ("what do i have from monday to wednesday", "2026-10-05", "2026-10-07"),
+    ("am i free between monday and wednesday?", "2026-10-05", "2026-10-07"),
+    ("what do i have next week", "2026-10-04", "2026-10-10"),
+    ("what's on this weekend", "2026-10-02", "2026-10-03"),
+    ("what do i have next month", "2026-11-01", "2026-11-30"),
+    ("what do i have on tuesday next week", "2026-10-06", None),
+    ("what do i have next tuesday", "2026-10-06", None),
+])
+def test_a_question_covers_the_days_it_names(engine, said, first, last):
+    a = one(engine(said))
+    assert (a["op"], a["date"], a.get("range_end")) == ("query", first, last)
+
+
+def test_what_comes_next_looks_past_today(engine):
+    a = one(engine("what's my next event"))
+    assert a["next_only"] and a["range_end"] == "2026-12-01"
+
+
+def test_a_series_said_to_run_for_a_while_stops_then(engine):
+    assert one(engine("gym every monday at 6pm for the next 6 weeks"))["recurrence_end"] == "2026-11-12"
+    assert one(engine("book piano every tuesday at 5pm for a month"))["recurrence_end"] == "2026-11-01"
+
+
 def test_a_call_to_a_role_is_an_event_and_a_todo(engine):
     a = one(engine("call the plumber tomorrow"))
     assert a["kind"] == "event" and a["start"] == "09:00" and a["linked_todo"]       # Q50

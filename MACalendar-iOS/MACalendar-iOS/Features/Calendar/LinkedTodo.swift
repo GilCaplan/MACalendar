@@ -64,7 +64,7 @@ struct LinkedTodoSection: View {
         }
         .disabled(busy || eventId <= 0)
         .task(id: eventId) { await load() }
-        .onReceive(api.$refreshTick) { _ in Task { await load() } }
+        .onChange(of: api.refreshTick) { _ in Task { await load() } }
         .sheet(isPresented: $picking) {
             TodoPickerSheet { picked in
                 run { try await api.linkTodo(todoId: picked.id, eventId: eventId) }
