@@ -118,3 +118,14 @@ def test_only_a_question_on_its_own_is_answered_without_asking_which_day(registr
     assert fast.run("what do I have next week").committed
     said = fast.run("check my calendar for next week and add budget review this weekend at 8 o'clock")
     assert (said.committed, said.reason) == (False, "range-date-target")
+
+
+def test_a_trip_made_on_the_phone_is_on_every_day_too(fresh_calendar):
+    """The phone sends a trip as a daily series with no hour; a daily thing with one still rests on Shabbat."""
+    from assistant.api.server import create_app
+    client = create_app().test_client()
+    for title, start in (("hiking", ""), ("run", "19:00")):
+        client.post("/events", json={"title": title, "date": "2027-01-21", "start_time": start, "end_time": start and "20:00",
+                                     "recurrence": "daily", "recurrence_end": "2027-01-24"})
+    assert [d for d, _, _ in _days(fresh_calendar, "hiking")] == ["01-21", "01-22", "01-23", "01-24"]
+    assert "01-23" not in [d for d, _, _ in _days(fresh_calendar, "run")]

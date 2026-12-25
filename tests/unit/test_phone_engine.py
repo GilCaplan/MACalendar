@@ -77,12 +77,22 @@ def test_a_series_gets_its_cadence_and_the_default_end(engine):
 @pytest.mark.parametrize("said, title, first, last", [
     ("camping from january 21 to january 25", "camping", "2027-01-21", "2027-01-25"),
     ("trip to eilat from monday to wednesday", "trip to eilat", "2026-10-05", "2026-10-07"),
+    ("vacation january 24-28", "vacation", "2027-01-24", "2027-01-28"),
+    ("fair 5 to 9 march", "fair", "2027-03-05", "2027-03-09"),
+    ("a tour december 30 through january 2", "tour", "2026-12-30", "2027-01-02"),
     ("conference from the 12th until the 15th of october", "conference", "2026-10-12", "2026-10-14"),  # its day is left out
 ])
 def test_one_thing_over_several_days_is_on_each_of_them(engine, said, title, first, last):
     a = one(engine(said))
     assert (a["kind"], a["title"], a["date"], a["recurrence_end"]) == ("event", title, first, last)
     assert a["recurrence"] == "daily" and a["all_day"] and a.get("start") is None
+
+
+@pytest.mark.parametrize("said", [
+    "work from 9 to 5 on monday", "call from 3pm to 4pm march 5", "client call between 2 and 4 march 5th",
+    "dinner between monday and wednesday", "reserve duty from 3/1 to 10/1", "gym january 5 at 6pm"])
+def test_hours_and_a_choice_of_days_are_not_several_days(engine, said):
+    assert not one(engine(said)).get("recurrence")
 
 
 @pytest.mark.parametrize("said, first, last", [
