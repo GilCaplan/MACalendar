@@ -2209,7 +2209,10 @@ identical and free. No AGPL code (PyMuPDF was avoided on purpose: the repo is
 PolyForm Noncommercial). Translated PDFs read right but copy as visual order
 (a hidden logical text layer is a later step). What is already in the target
 language is left as it is, and dates or sums the model left in the other one
-are rewritten by code (`languages/dates.py`).
+are rewritten by code (`languages/dates.py`). A script written without spaces
+(`Script.spaced`) is split into words and broken into lines by `languages.apart`, each language says how a
+date is read and written in it (`Language.dates`, `date`), and a PDF falls back to the font its script names
+(`Script.fallback`): Noto Sans SC ships here for Chinese, which has no language file yet.
 **Scans and signatures (2026-12-11):** a page that is a picture is read on this
 computer by Tesseract (`ocr.py`; its language files are downloaded once, checked
 against a pinned hash, into `~/.assistant_tools/ocr`, override

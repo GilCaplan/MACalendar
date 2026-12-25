@@ -108,7 +108,7 @@ def identify(text: str, among: Iterable[str] = DEFAULT) -> str | None:
 
 
 def _likeness(text: str, lang: Language) -> float:
-    words = re.findall(r"[^\W\d_]+", text.lower())
+    words = re.findall(r"[^\W\d_]+", apart(text.lower()))
     return sum(w in lang.common for w in words) + 2 * sum(c in lang.marks for c in text.lower())
 
 
@@ -128,6 +128,28 @@ def source_of(segments: Iterable[str], tgt: str) -> str:
     return identify(" ".join(segments), tuple(dict.fromkeys((*DEFAULT, tgt)))) or tgt
 
 
+_WIDE = "\u3000-\u303f\uff00-\uff65"       # the full-width signs of a script without spaces
+_OPENS, _SHUTS = "（〈《「『【〔", "、。，．：；！？）〉》」』】〕％…”’,.;:!?)%"      # nothing breaks after one, or before one
+
+
+def _unspaced() -> str:
+    return "".join(s.letters for s in alphabets() if not s.spaced)
+
+
+def apart(text: str, by: str = " ") -> str:
+    """`by` put in wherever a word may end in a script written without spaces, so that text can
+    be split on spaces, or broken into lines, whatever it is in. Any other text comes back as it is."""
+    own = _unspaced()
+    return re.sub(rf"(?<=[{own}{_WIDE}])(?<![{_OPENS}])(?=[^\s{_SHUTS}])|(?<=[^\s{_OPENS}“‘(])(?=[{own}{_OPENS}])",
+                  by, text) if own else text
+
+
+def together(text: str) -> str:
+    """The other way: lines joined with a space, without it where the script has none."""
+    own = _unspaced()
+    return re.sub(rf"(?<=[{own}{_WIDE}]) (?=[{own}{_WIDE}])", "", text) if own else text
+
+
 # Right-to-left letters of any alphabet, registered or not (digits apart).
 RTL = re.compile(r"[֐-ٟٮ-ۯۺ-ࣿיִ-﷿ﹰ-ﻼ]")
 LETTER = re.compile(r"[^\W\d_]")
@@ -145,7 +167,7 @@ def is_short_word(letters: str) -> bool:
     if len(letters) != 2:
         return False
     for lang in registry().values():
-        if lang.script.count(letters) == 2 and (lang.short is None or letters.lower() in lang.short):
+        if all(map(lang.script.has, letters)) and (lang.short is None or letters.lower() in lang.short):
             return True
     return False
 

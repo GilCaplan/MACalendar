@@ -20,6 +20,11 @@ ARABIC = Script(
     alphabet="ابتثجحخدذرزسشصضطظعغفقكلمنهوي", items="أبجدهوزحطي",
     probe="د", plain="درسصد", height=0.45)
 
+HAN = Script(
+    id="han", letters="\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003ffff", lower="一二三四五六七八九十甲乙丙丁", slot="ea", office="Hans",
+    alphabet="的一是不了人我在有他这中大来上国个到说们", items="甲乙丙丁戊己庚辛壬癸",
+    probe="中", plain="中大来上到说们", height=0.84, spaced=False, fallback="yahei")
+
 CYRILLIC = Script(
     id="cyrillic", letters=r"Ѐ-ԯ", lower="а-яё", alphabet="абвгдежзиклмнопрстуфхцчшщыэюя",
     items="абвгдежзик", probe="х", plain="хнкмавсеопти", height=0.459)

@@ -959,7 +959,7 @@ def block_segment(bk: Block) -> str:
                 cur_style = style
             buf.append(c.c)
     flush()
-    return re.sub(r"\s+", " ", "".join(out)).strip()
+    return languages.together(re.sub(r"\s+", " ", "".join(out)).strip())
 
 
 # ------------------------------------------------------------------ remove
@@ -1184,13 +1184,15 @@ def _font_path(font: str, style: str, letter: str = "") -> str | None:
                 return path
     if style:
         return _font_path(font, "", letter)    # no bold file: regular beats nothing
-    if font not in ("sans", "arial"):
-        return _font_path("arial", "", letter)
+    last = next((s.fallback for s in languages.alphabets() if letter and s.has(letter)), "arial")
+    if font not in ("sans", last):
+        return _font_path(last, "", letter)
     return None
 
 
 # Signs that take no width and no part in the reading order, before and after words in another colour.
 TINT, PLAIN = 0xE0020, chr(0xE007F)
+BREAK = "\u200b"          # where a line may end, in a script that has no spaces
 TINTED = re.compile("([\U000E0020-\U000E007F])")
 
 
@@ -1210,6 +1212,11 @@ def _sheet():
                 else:
                     self.usual = self.text_color
                     self.set_text_color(*next(c for c, k in self.inks.items() if k == ord(part) - TINT))
+
+        def _render_styled_text_line(self, text_line, *args, **kw):
+            for f in text_line.fragments:            # the line is broken: a file with these in it could not be searched
+                f.characters = [c for c in f.characters if c != BREAK]
+            return super()._render_styled_text_line(text_line, *args, **kw)
     sheet = Sheet(unit="pt")
     sheet.inks = {}                            # colour -> its sign's number, on this document
     return sheet
@@ -1460,6 +1467,7 @@ class PdfDoc(Document):
         self.tgt = tgt
         self._place_of = {id(b): self.places[i] for i, b in enumerate(self.blocks) if i in self.places}
         src = src or languages.source_of(self.segments, tgt)
+        self.fallbacks = "arial", languages.get(src).script.fallback      # for a sign the chosen font lacks, a name kept as it was
         self.turns = languages.get(src).rtl != languages.get(tgt).rtl
         import pikepdf
         pdf = pikepdf.open(io.BytesIO(self.data))
@@ -1627,7 +1635,7 @@ class PdfDoc(Document):
 
     # ------------------------------------------------------------ drawing
     def _fonts(self, over, family: str, loaded: set) -> None:
-        for font in dict.fromkeys((family, "arial")):     # arial: for a sign the chosen font lacks
+        for font in dict.fromkeys((family, *self.fallbacks)):
             for style in ("", "B", "I", "BI"):
                 if (font, style) in loaded:
                     continue
@@ -1639,7 +1647,7 @@ class PdfDoc(Document):
                 kw = {"variations": {"wght": 700 if "B" in style else 400}} if "-wght" in path else {}
                 over.add_font(f"T{font}", style, path, **kw)
                 loaded.add((font, style))
-        over.set_fallback_fonts(["Tarial"], exact_match=False)
+        over.set_fallback_fonts([f"T{f}" for f in dict.fromkeys(self.fallbacks)], exact_match=False)
 
     def _room(self, bk: Block, align: str) -> tuple[float, float]:
         """Where a block is drawn, left to right. Its box is only as wide as its
@@ -1745,6 +1753,7 @@ class PdfDoc(Document):
         if bk.marker:
             m = _text(bk.marker)
             mark = split_letter(m, tgt)[0].strip() or _glyph(m or "•")
+        plain, marked = markup.plain(marked), languages.apart(marked, BREAK)
         text, rich = _md(marked, bk.spans, bk.style, over.inks)
         lang = languages.get(tgt)
         align = bk.align                        # text that changes direction changes sides
@@ -1768,7 +1777,7 @@ class PdfDoc(Document):
                 text, rich = _md(f"{mark} {marked}", bk.spans, bk.style, over.inks)
             else:
                 x0, x1 = hung["x0"], hung["x1"]
-        plan = {"bk": bk, "plain": markup.plain(marked), "text": text, "rich": rich, "align": align,
+        plan = {"bk": bk, "plain": plain, "text": text, "rich": rich, "align": align,
                 "dir": ("rtl" if lang.rtl else "ltr") if own.has(text) else None, "font": font,
                 "x0": x0, "width": x1 - x0 + 2, "top": bk.box[3], "want": size, "size": size, "hung": hung,
                 # the original's line spacing, in lines of its own type; looser than
@@ -1776,7 +1785,7 @@ class PdfDoc(Document):
                 "lead": max(1.08, bk.pitch / bk.size) if len(bk.lines) > 1 else 1.2}
         # no word cut in two: a label's box narrower than its longest word set
         # "Superviso" over "r in Chief"; the type gets smaller first (to 70%)
-        words = markup.plain(marked).split()
+        words = languages.apart(plain).split()
         if words:
             over.set_font(f"T{font}", bk.style, size)
             longest = max(over.get_string_width(w) for w in words)
