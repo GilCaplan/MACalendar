@@ -222,5 +222,5 @@ def test_the_copy_for_the_website_is_a_whole_page_in_its_colours(tmp_path):
     s = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert s.startswith("<!DOCTYPE html>") and s.count("<body>") == 1 and "--bg:#0B1220" in s
     assert "prefers-color-scheme: dark" not in s[:s.index("<body>")]
-    assert all((tmp_path / f"{n}.html").exists() for n in NAMES) and 'href="machat.html#simple-parts"' in s
+    assert all((tmp_path / f"{n}.html").exists() for n in NAMES) and 'href="machat.html"' in s
     assert (tmp_path / "levels.js").exists()

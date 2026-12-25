@@ -140,7 +140,7 @@
   }
 
   // ---------------------------------------------------------------- the page
-  const PAGES = [[location.protocol === 'file:' ? 'explorer.html' : './', 'The map'], ['engine.html', 'Calendar engine'], ['mactranslate.html', 'MACTranslate'], ['machat.html', 'MAChat'], ['macphotos.html', 'MACPhotos'], ['tabs.html', 'Other tabs']];
+  const PAGES = [['engine.html', 'Calendar engine'], ['mactranslate.html', 'MACTranslate'], ['machat.html', 'MAChat'], ['macphotos.html', 'MACPhotos'], ['tabs.html', 'Other tabs']];
   const here = location.pathname.split('/').pop(), local = location.protocol === 'file:';
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const DEPTHS = ['simple', 'more', 'technical'], LEVELS = window.LEVELS;
@@ -155,7 +155,7 @@
     <p id="say" aria-live="polite"></p><div id="inside"></div><div id="scene"></div><div id="outs" class="pick"></div>
     <div class="row" id="film"><button type="button" data-go="-1" aria-label="Back">◀</button><button type="button" id="play"></button><button type="button" data-go="1" aria-label="Next">▶</button></div>
     <div id="deeper"></div><div id="deep"></div></section><ul id="kit"></ul>
-    <footer><span style="color:var(--model)">●</span> ${esc(S.model)} &nbsp; ● plain code<br>True at commit <a href="${REPO}/commit/${esc(S.commit)}">${esc(S.commit)}</a>, ${esc(S.date)} · <a href="${REPO}/compare/${esc(S.commit)}...dev">changed since</a>${S.more ? `<br><a href="${local ? S.more[1] : S.more[2]}">${esc(S.more[0])}</a>` : ''}</footer></main>`;
+    <footer><span style="color:var(--model)">●</span> ${esc(S.model)} &nbsp; ● plain code<br>True at commit <a href="${REPO}/commit/${esc(S.commit)}">${esc(S.commit)}</a>, ${esc(S.date)} · <a href="${REPO}/compare/${esc(S.commit)}...dev">changed since</a></footer></main>`;
 
   // An example may travel through steps of its own (the devices, the graphics card).
   const steps = () => S.examples[play].steps || S.steps, frames = () => S.examples[play].frames;
@@ -188,7 +188,7 @@
     // deeper down, two films of one system are one scene
     document.querySelectorAll('[data-e]').forEach((b, i) => { const x = S.examples[i]; b.hidden = i > 0 && (view === 'parts' ? !x.parts : depth > 1 && !x.live); b.textContent = !film() && x.deep || x.title; });
     $('which').classList.toggle('one', document.querySelectorAll('[data-e]:not([hidden])').length < 2);
-    $('deeper').innerHTML = (depth > 1 ? `<button type="button" class="back" data-l="${depth - 1}">← Simpler</button>` : '') + (depth < 3 ? `<button type="button" class="go" data-l="${depth + 1}">${depth === 1 ? 'Look closer' : 'See the code'} →</button>` : ''); };
+    $('deeper').innerHTML = (depth > 1 ? `<button type="button" class="back" data-l="${depth - 1}">← Simpler</button>` : '') + (depth < 3 ? `<button type="button" class="go" data-l="${depth + 1}">${depth === 1 ? 'Look closer' : 'See the code'} →</button>` : '') + (view === 'parts' && S.more ? `<a class="full" href="${local ? S.more[1] : S.more[2]}">${esc(S.more[0])} →</a>` : ''); };
   // a film without a scene or parts of its own shares the first one's
   const alone = () => { const x = S.examples[play]; if (!film() && !(view === 'parts' ? x.parts : x.live)) { play = 0; at = 0; } };
   const mark = () => history.replaceState(null, '', `#${DEPTHS[depth - 1]}-${view === 'parts' ? 'parts' : steps()[frames()[at].s].id}`);
