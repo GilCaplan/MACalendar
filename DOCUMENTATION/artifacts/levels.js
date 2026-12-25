@@ -160,16 +160,16 @@ window.LEVELS = (() => {
         }
       });
     },
-    lanes: () => road({ title: 'Three engines, one calendar. Who is on?', cols: 5, rows: 2,
-      boxes: { phone: [0, 0, 'iPhone', 'phone', '', 'Its own engine. Apple’s small model helps'], queue: [2, 1, 'Waiting list', 'stack', '', 'Kept on the iPhone until the main computer is back'], main: [2, 0, 'Main computer', 'pc', 'm', 'The whole engine, with Llama 3.1 8B. Its reading stays'], mac: [4, 0, 'Mac', 'laptop', '', 'Its own engine too, for when the main computer is away'] },
+    lanes: () => road({ title: 'Many engines, one calendar. Who is on?', cols: 5, rows: 2,
+      boxes: { phone: [0, 0, 'Phone', 'phone', '', 'Its own engine. Apple’s small model helps'], queue: [2, 1, 'Waiting list', 'stack', '', 'Kept on the phone until the main computer is back'], main: [2, 0, 'Main computer', 'pc', 'm', 'The whole engine, with Llama 3.1 8B. Its reading stays'], mac: [4, 0, 'Another computer', 'laptop', '', 'Its own engine too, for when the main computer is away'] },
       lines: ['phone>main', 'phone>queue', 'queue>main', 'main>mac'], via: { 'phone>queue': [[0, 1]] },
       runs: [
-        { name: 'Say it to the iPhone', path: [['phone', 'lunch, 13:00', 'The iPhone answers at once'], ['main', 'your words', 'The main computer reads them again'], ['phone', 'lunch, 13:00 ✓', 'Its result replaces the iPhone’s. Different? You are told', 'ok']] },
-        { name: 'Main computer off', path: [['phone', 'lunch, 13:00', 'The iPhone still answers, alone'], ['queue', 'your words', 'They wait'], ['main', 'back on', 'Read again, as if just said'], ['mac', 'lunch, 13:00 ✓', 'And every device agrees', 'ok']] },
-        { name: 'Say it to the Mac', path: [['mac', 'lunch at 1', 'The Mac passes it on: one brain'], ['main', 'reads and books', 'Done once, in one place'], ['phone', 'lunch, 13:00 ✓', 'The iPhone gets it too', 'ok']] }] }),
+        { name: 'Say it to the phone', path: [['phone', 'lunch, 13:00', 'The phone answers at once'], ['main', 'your words', 'The main computer reads them again'], ['phone', 'lunch, 13:00 ✓', 'Its result replaces the phone’s. Different? You are told', 'ok']] },
+        { name: 'Main computer off', path: [['phone', 'lunch, 13:00', 'The phone still answers, alone'], ['queue', 'your words', 'They wait'], ['main', 'back on', 'Read again, as if just said'], ['mac', 'lunch, 13:00 ✓', 'And every device agrees', 'ok']] },
+        { name: 'Say it to another computer', path: [['mac', 'lunch at 1', 'It passes your words on: one brain'], ['main', 'reads and books', 'Done once, in one place'], ['phone', 'lunch, 13:00 ✓', 'The phone gets it too', 'ok']] }] }),
     verdicts: () => {
-      const V = [['same', 'Lunch with Ada · 13:00', 'Lunch with Ada · 13:00', 'The iPhone swaps its copy for the real one'], ['changed', 'Lunch · 13:00', 'Lunch with Ada · 13:00', '“Your Mac read this differently”'], ['pending', 'Lunch with Ada · 13:00', '', 'Its model is busy. The iPhone keeps its own and asks later'], ['deferred', '', 'Lunch with Ada · 13:00', 'The iPhone could not read it. It waited']];
-      frame('The main computer’s verdict. Send each one.', `<div class="two"><div class="state" id="ph"><b>iPhone</b><div></div></div><div class="state" id="mn"><b>Main computer</b><div></div></div></div>`, buttons(V.map(v => v[0]), 0));
+      const V = [['same', 'Lunch with Ada · 13:00', 'Lunch with Ada · 13:00', 'The phone swaps its copy for the real one'], ['changed', 'Lunch · 13:00', 'Lunch with Ada · 13:00', 'You are told it was read differently'], ['pending', 'Lunch with Ada · 13:00', '', 'Its model is busy. The phone keeps its own and asks later'], ['deferred', '', 'Lunch with Ada · 13:00', 'The phone could not read it. It waited']];
+      frame('The main computer’s verdict. Send each one.', `<div class="two"><div class="state" id="ph"><b>Phone</b><div></div></div><div class="state" id="mn"><b>Main computer</b><div></div></div></div>`, buttons(V.map(v => v[0]), 0));
       choose(async i => {
         const [k, mine, its, say] = V[i], ph = $('#ph>div'), mn = $('#mn>div'), row = (t, c = '') => `<p class="card new ${c}">${t}</p>`;
         ph.innerHTML = mine ? row(`${mine}<br><small class="dim">its own copy</small>`, 'draft') : row('not sure', 'no'); mn.innerHTML = ''; cap('assistant/offline/'); await sleep(900);
@@ -180,17 +180,17 @@ window.LEVELS = (() => {
       });
     },
     ladder: () => road({ title: 'A model needs a place. How full is the computer?', cols: 6, rows: 1,
-      boxes: { there: [0, 0, 'Already there?', 'check', '', 'Nothing to load: it answers'], one: [1, 0, 'One card?', 'chip', '', 'One without a game, then the roomiest'], split: [2, 0, 'Both cards?', 'cut', '', 'Split only when no single card holds it'], room: [3, 0, 'Make room', 'tap', '', 'The longest unused leaves. The command model last'], lend: [4, 0, 'Another computer?', 'laptop', '', 'One that lends its model'], wait: [5, 0, 'Wait', 'flag', '', 'And it says why. Never the processor'] },
+      boxes: { there: [0, 0, 'Already there?', 'check', '', 'Nothing to load: it answers'], one: [1, 0, 'One card?', 'chip', '', 'The one with the most room'], split: [2, 0, 'Shared?', 'cut', '', 'With more than one card, and only when no single one holds it'], room: [3, 0, 'Make room', 'tap', '', 'The longest unused leaves. The command model last'], lend: [4, 0, 'Another computer?', 'laptop', '', 'Any you allow to lend its model'], wait: [5, 0, 'Wait', 'flag', '', 'And it says why. Never the processor'] },
       lines: ['there>one', 'one>split', 'split>room', 'room>lend', 'lend>wait'],
-      runs: [['Just used', 1], ['Plenty of room', 2], ['A big model', 3], ['Full of old models', 4], ['Full, but lent one', 5], ['A game is on', 6]].map(([name, n]) => ({ name, path: ['there', 'one', 'split', 'room', 'lend', 'wait'].slice(0, n).map((k, i) => i === n - 1 ? [k, n === 6 ? 'waiting…' : 'here ✓', ['It answers right away', 'It fits on one card', 'Shared between the cards', 'An old one left, this one moved in', 'It runs over there', 'Clear commands still work: rules need no model'][i], n === 6 ? 'bad' : 'ok'] : [k, 'no', ['Not loaded', 'No card holds it alone', 'Not even together', 'Nothing may leave', 'Nobody lends one'][i]]) })) }),
+      runs: [['Just used', 1], ['Plenty of room', 2], ['A big model', 3], ['Full of old models', 4], ['Full, but lent one', 5], ['Another program is on', 6]].map(([name, n]) => ({ name, path: ['there', 'one', 'split', 'room', 'lend', 'wait'].slice(0, n).map((k, i) => i === n - 1 ? [k, n === 6 ? 'waiting…' : 'here ✓', ['It answers right away', 'It fits on one card', 'Shared, if you have more than one card', 'An old one left, this one moved in', 'It runs over there', 'Clear commands still work: rules need no model'][i], n === 6 ? 'bad' : 'ok'] : [k, 'no', ['Not loaded', 'No card holds it alone', 'Not even together', 'Nothing may leave', 'Nobody lends one'][i]]) })) }),
     sum: () => {
       const M = [['Llama 3.1 8B', 5.7], ['Gemma 4 12B', 8.8], ['Qwen 3 14B', 11.1], ['Qwen 3.6 27B', 19.7]];
-      frame('Will it fit? The sum the code does.', `<div class="gb"></div><p class="eq"></p>${slider('m', 'Model', 0, 3, 1)}${slider('c', 'Card', 8, 24, 16, 4)}<div class="pick"><label class="tog"><input type="checkbox" data-k="s">screen on it</label><label class="tog"><input type="checkbox" data-k="g">game on it</label></div>`);
+      frame('Will it fit? The sum the code does.', `<div class="gb"></div><p class="eq"></p>${slider('m', 'Model', 0, 3, 1)}${slider('c', 'Card', 8, 48, 12, 4)}<div class="pick"><label class="tog"><input type="checkbox" data-k="s">screen on it</label><label class="tog"><input type="checkbox" data-k="g">another program on it</label></div>`);
       $('.gb').innerHTML = '<div class="k"></div><div class="f"></div><div class="g"></div><div class="r"></div>';
       live(({ m, c, s, g }) => {
         const [name, need] = M[m], keep = 1 + (s ? 1.5 : 0) + (g ? 2 : 0), used = g ? 6 : 0, free = c - used, ok = free - need >= keep, w = (q, n, t) => { const e = $(q); e.style.width = `${Math.max(0, n) / c * 100}%`; e.innerHTML = t; };
-        said('m', name); said('c', `${c} GB`); w('.k', Math.min(need, free), `${name.split(' ')[0]}<br>${need} GB`); w('.g', used, used ? 'Game' : ''); w('.r', Math.min(keep, Math.max(0, free - need)), ''); $('.gb').classList.toggle('over', !ok);
-        $('.eq').innerHTML = `${free} free − ${need} needed ${ok ? '≥' : '<'} ${keep} kept <b class="${ok ? 'yes' : 'nope'}">${ok ? 'fits ✓' : 'does not fit ✕'}</b>`; cap(ok ? 'needs = file × 1.1 + memory for the text + 0.5 GB' : 'So the next one is tried: both cards, or make room');
+        said('m', name); said('c', `${c} GB`); w('.k', Math.min(need, free), `${name.split(' ')[0]}<br>${need} GB`); w('.g', used, used ? 'Other' : ''); w('.r', Math.min(keep, Math.max(0, free - need)), ''); $('.gb').classList.toggle('over', !ok);
+        $('.eq').innerHTML = `${free} free − ${need} needed ${ok ? '≥' : '<'} ${keep} kept <b class="${ok ? 'yes' : 'nope'}">${ok ? 'fits ✓' : 'does not fit ✕'}</b>`; cap(ok ? 'needs = file × 1.1 + memory for the text + 0.5 GB' : 'So the next one is tried: another card, or make room');
       });
     },
     // ================================================================ MACTranslate

@@ -47,31 +47,31 @@
     week: f => `<div><div class="week">${['Mon', 'Tue', 'Wed'].map((d, i) => `<span style="left:${i * 33.3}%">${d}</span><i></i>`).join('')}${each(f.events, ([t, day, from, len, kind]) => `<div class="ev ${kind || ''}" data-ev="${esc(t)}" style="left:calc(${day * 33.3}% + 7px);top:${34 + (from - 12) * 28}px;height:${len * 28 - 5}px">${esc(t)}</div>`)}</div>${f.offer ? `<div class="row"><button type="button" class="do" data-do="${esc(f.offer)}">Do it</button></div>` : ''}</div>`,
     big: f => `<div class="big">${icon(f.icon)}<p>${esc(f.text)}</p></div>`,
     devices: f => `<div><div class="devs">${each(DEVICES, ([k, i, n, m]) => { const [state, text] = f.now[k]; return `<div class="dev ${state}">${icon(i)}<b>${n}</b><span>its own engine</span><span class="m">${m}</span><em>${esc(text)}</em></div>`; })}</div>${f.yours ? `<div class="pick">${switches()}</div>` : ''}</div>`,
-    card: f => { if (f.card) card = structuredClone(f.card); return `<div>${bar()}${f.yours ? `<div class="pick">${GPU.map(([k, t]) => `<button type="button" data-g="${k}">${k === 'game' && card.game ? 'Stop the game' : t}</button>`).join('')}</div>` : ''}</div>`; },
+    card: f => { if (f.card) card = structuredClone(f.card); return `<div>${bar()}${f.yours ? `<div class="pick">${GPU.map(([k, t]) => `<button type="button" data-g="${k}">${k === 'game' && card.game ? 'Close the program' : t}</button>`).join('')}</div>` : ''}</div>`; },
     grade: f => { if (f.card) study = { ...f.card }; return `<div class="stack" style="max-width:480px"><div class="card" style="text-align:center">Capital of France?<br><b>Paris</b></div>${bars()}${f.yours ? `<div class="pick">${['Again', 'Hard', 'Good', 'Easy'].map((t, i) => `<button type="button" data-r="${i + 1}">${t}<br><small class="dim">${wait(i + 1)}</small></button>`).join('')}</div>` : ''}</div>`; },
     table: f => { if (f.by) by = [...f.by]; return `<div><div class="wall rows">${ROWS.map((r, i) => `<div class="rowx" data-i="${i}"><b>${r[0]}</b><span>€${r[1]}</span><span>${r[2]} h</span><span>${r[3]} g</span><strong></strong></div>`).join('')}</div>${f.yours ? `<div class="pick">${COLS.map(([k, t]) => `<button type="button" data-c="${k}">${t}</button>`).join('')}</div>` : ''}</div>`; },
     photos: () => `<div class="photos"><div class="wall">${SHOTS.map(([who, m, what], i) => `<div class="ph" data-i="${i}"><svg viewBox="0 0 100 110" preserveAspectRatio="xMidYMid slice"><rect width="100" height="110" fill="${PLACE[what][0]}"/>${PLACE[what][1]}${who ? `<circle cx="38" cy="62" r="9" fill="${who === 'Ada' ? '#7C3AED' : '#C2410C'}"/><path d="M22 100c0-32 32-32 32 0z" fill="${who === 'Ada' ? '#7C3AED' : '#C2410C'}"/>` : ''}</svg><small>${who ? who + ' · ' : ''}${m}</small></div>`).join('')}</div><div class="pick"></div></div>`,
   };
   // Which engine answers: as assistant/client_route.py and the phone's VoiceButton decide it.
-  const DEVICES = [['phone', 'phone', 'iPhone', 'Apple’s small model'], ['main', 'pc', 'Main computer', 'Llama 3.1 8B'], ['mac', 'laptop', 'Mac', 'its own Llama 3.1 8B']];
+  const DEVICES = [['phone', 'phone', 'Phone', 'Apple’s small model'], ['main', 'pc', 'Main computer', 'Llama 3.1 8B'], ['mac', 'laptop', 'Another computer', 'its own model, if you like']];
   const you = { at: 'phone', main: 'on' };
-  const switches = () => [['at', 'phone', 'Talk to the iPhone'], ['at', 'mac', 'Talk to the Mac'], ['main', 'on', 'Main computer on'], ['main', 'off', 'Main computer off']]
+  const switches = () => [['at', 'phone', 'Talk to the phone'], ['at', 'mac', 'Talk to another computer'], ['main', 'on', 'Main computer on'], ['main', 'off', 'Main computer off']]
     .map(([k, v, t]) => `<button type="button" data-y="${k}" data-v="${v}" aria-pressed="${you[k] === v}">${t}</button>`).join('');
   const ANSWERS = {
-    'phone on': { say: 'The iPhone answers. The main computer checks.', phone: ['go', 'Answers at once'], main: ['go', 'Reads it again. Its reading stays'], mac: ['', 'Gets the result'] },
-    'phone off': { say: 'The iPhone manages alone for now.', phone: ['go', 'Books new things. Changes wait'], main: ['off', 'Reads it again when it is back'], mac: ['', 'Gets the result later'] },
-    'mac on': { say: 'The Mac passes it on: one brain.', phone: ['', 'Gets the result'], main: ['go', 'Reads it and does it'], mac: ['', 'Its own engine rests'] },
-    'mac off': { say: 'The Mac’s own engine takes over.', phone: ['', 'Gets the result later'], main: ['off', 'Catches up when it is back'], mac: ['go', 'Reads it and does it, on its own copy'] },
+    'phone on': { say: 'The phone answers. The main computer checks.', phone: ['go', 'Answers at once'], main: ['go', 'Reads it again. Its reading stays'], mac: ['', 'Gets the result'] },
+    'phone off': { say: 'The phone manages alone for now.', phone: ['go', 'Books new things. Changes wait'], main: ['off', 'Reads it again when it is back'], mac: ['', 'Gets the result later'] },
+    'mac on': { say: 'It passes your words on: one brain.', phone: ['', 'Gets the result'], main: ['go', 'Reads it and does it'], mac: ['', 'Its own engine rests'] },
+    'mac off': { say: 'That computer’s own engine takes over.', phone: ['', 'Gets the result later'], main: ['off', 'Catches up when it is back'], mac: ['go', 'Reads it and does it, on its own copy'] },
   };
   // One example card, in GB. The order is assistant/gpu/protocol.py's: what is loaded stays, else let go of the
   // longest unused, the command model last. A card with a game keeps more free.
-  const GPU = [['Commands', 'Give a command'], ['Chat', 'Ask MAChat'], ['Translate', 'Translate a file'], ['game', 'Start a game'], ['later', '10 minutes pass']];
-  const NEEDS = { Commands: 6, Chat: 11, Translate: 9 }, CARD = 24, GAME = 10;
+  const GPU = [['Commands', 'Give a command'], ['Chat', 'Ask MAChat'], ['Translate', 'Translate a file'], ['game', 'Start another program'], ['later', '10 minutes pass']];
+  const NEEDS = { Commands: 6, Chat: 11, Translate: 9 }, CARD = 20, GAME = 10;
   let card = { held: ['Commands'], game: false, waits: [] };                  // held: the longest unused first
   const keep = () => card.game ? 4.5 : 2.5, room = held => CARD - (card.game ? GAME : 0) - keep() - held.reduce((n, m) => n + NEEDS[m], 0);
   const bar = () => {
     const w = n => `style="width:${n / CARD * 100}%"`, on = m => card.held.includes(m);
-    return `<div class="gb" role="img" aria-label="A ${CARD} GB card. On it: ${card.held.join(', ') || 'no model'}${card.game ? ', a game' : ''}.">${Object.keys(NEEDS).map(m => `<div class="k" ${w(on(m) ? NEEDS[m] : 0)}>${on(m) ? `${m}<br>${NEEDS[m]} GB` : ''}</div>`).join('')}<div class="f">free</div><div class="g" ${w(card.game ? GAME : 0)}>${card.game ? 'Game' : ''}</div><div class="r" ${w(keep())}>kept<br>free</div></div><p class="dim" style="text-align:center;margin-top:8px">${card.waits.length ? `Waiting: ${card.waits.join(', ')}` : `An example card, ${CARD} GB`}</p>`;
+    return `<div class="gb" role="img" aria-label="A ${CARD} GB card. On it: ${card.held.join(', ') || 'no model'}${card.game ? ', another program' : ''}.">${Object.keys(NEEDS).map(m => `<div class="k" ${w(on(m) ? NEEDS[m] : 0)}>${on(m) ? `${m}<br>${NEEDS[m]} GB` : ''}</div>`).join('')}<div class="f">free</div><div class="g" ${w(card.game ? GAME : 0)}>${card.game ? 'Other' : ''}</div><div class="r" ${w(keep())}>kept<br>free</div></div><p class="dim" style="text-align:center;margin-top:8px">${card.waits.length ? `Waiting: ${card.waits.join(', ')}` : `An example card, ${CARD} GB`}</p>`;
   };
   function load(m) {
     if (card.held.includes(m)) { card.held = [...card.held.filter(x => x !== m), m]; return `${m}: already there.`; }
@@ -92,8 +92,8 @@
     if (k in NEEDS) return load(k);
     if (k === 'later') { const n = card.held.length; card.held = card.held.filter(m => m === 'Commands'); return n > card.held.length ? 'Models nobody used have left.' : 'Nothing to let go.'; }
     card.game = !card.game;
-    let say = card.game ? 'Room for the game. Nothing moves.' : 'The game is over.';
-    if (card.game && room(card.held) < 0) { card.held = []; say = 'The game comes first: models leave.'; }
+    let say = card.game ? 'Room for it. Nothing moves.' : 'It is closed.';
+    if (card.game && room(card.held) < 0) { card.held = []; say = 'Your program comes first: models leave.'; }
     if (!card.held.includes('Commands') && room(card.held) >= NEEDS.Commands) { card.held.unshift('Commands'); say += ' Commands is back.'; }
     if (!card.game) for (const m of [...card.waits]) say += ` ${load(m)}`;
     return say;
@@ -172,7 +172,7 @@
     else if (depth === 1) { LEVELS.stop(); $('inside').innerHTML = ''; } else if (depth === 3) LEVELS.walk($('inside'), S.examples[play].walks || S.walks, names[1], S.commit, tools);
     else LEVELS.show($('inside'), names[0], tools);
     // what can go wrong, or where the code is: there when asked for
-    $('deep').innerHTML = depth === 1 || view === 'parts' ? '' : `<details><summary>${depth === 2 ? 'When something goes wrong' : 'Every file, step by step'}</summary><dl>${steps().map(s => `<dt>${esc(s.name)}</dt><dd>${depth === 2 ? esc(s.fail) : s.files.map(([f, w]) => `<a href="${REPO}/tree/dev/${esc(f)}">${esc(f.replace('MACalendar-iOS/MACalendar-iOS/', 'iPhone: '))}</a> ${esc(w)}`).join('<br>') + (s.limits.length ? `<br><span class="dim">${s.limits.map(esc).join(' · ')}</span>` : '')}</dd>`).join('')}</dl></details>${depth === 2 ? soon() : ''}`;
+    $('deep').innerHTML = depth === 1 || view === 'parts' ? '' : `<details><summary>${depth === 2 ? 'When something goes wrong' : 'Every file, step by step'}</summary><dl>${steps().map(s => `<dt>${esc(s.name)}</dt><dd>${depth === 2 ? esc(s.fail) : s.files.map(([f, w]) => `<a href="${REPO}/tree/dev/${esc(f)}">${esc(f.replace('MACalendar-iOS/MACalendar-iOS/', 'Phone: '))}</a> ${esc(w)}`).join('<br>') + (s.limits.length ? `<br><span class="dim">${s.limits.map(esc).join(' · ')}</span>` : '')}</dd>`).join('')}</dl></details>${depth === 2 ? soon() : ''}`;
   }
   const soon = () => { const p = [...steps().flatMap(s => s.planned || []), ...(S.planned || [])]; return p.length ? `<details><summary>Planned, not built yet</summary>${chips(p, (t, st) => chip(esc(t), st, 'p'))}</details>` : ''; };
   const speak = () => { $('outs').innerHTML = S.outs ? `<span class="dim">${esc(S.into)}</span>${S.outs.map((o, i) => `<button type="button" data-o="${i}" aria-pressed="${i === out}">${esc(o.name)}</button>`).join('')}` : ''; };
