@@ -420,3 +420,20 @@ def test_putting_one_back_is_not_a_second_series(pottery, fresh_calendar):
     assert len(_at(fresh_calendar, "pottery")) == len(before) + 1
     pottery("delete the pottery series")
     assert len(_at(fresh_calendar, "pottery")) == 1             # the one put back stands alone
+
+
+def test_a_change_with_a_week_and_no_day_asks_which(pottery):
+    before = pottery("what do I have today")[1]                 # 2026-12-29 and on; today is friday the 25th
+    said, rows = pottery("cancel pottery this week")
+    assert rows == before and "found no 'pottery'" in said      # it deleted next week's
+    said, rows = pottery("delete pottery this month")
+    assert rows == before and "Dec 29" in said and "Say which day" in said
+
+
+@pytest.mark.parametrize("words, moves", [
+    ("move yoga to next week", True), ("push yoga next week", True), ("reschedule the exam this month", True),
+    ("cancel yoga on tuesday next week", False), ("the paper can wait till next week", False),
+    ("cancel the demo and book a retro next week instead", False)])
+def test_a_week_it_goes_to_is_not_one_it_is_looked_for_in(words, moves):
+    from assistant.intent.day_range import part
+    assert part(words, dt.date(2026, 12, 25), moves) is None

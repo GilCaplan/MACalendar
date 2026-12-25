@@ -155,3 +155,31 @@ def asked(text: str, today: dt.date) -> dict:
         return {"scope": "today", "date": first.isoformat(), "last": (first + dt.timedelta(days=1)).isoformat()}
     m = re.search(r"\b(this|next)\s+(week|month)\b", low)
     return {"scope": m[0] if m[0] != "this week" else "week", "date": None} if m else {}
+
+
+_PART = re.compile(r"\b(?:(?:on|in|for|from|during)\s+)?(?:the\s+)?(?P<which>this|next)\s+(?P<unit>week|weekend|month)(?:['\u2019]s)?\b", re.I)
+
+
+def part(text: str, today: dt.date, moves: bool) -> tuple[dt.date, dt.date, str] | None:
+    """(first day, last day, the words) of the days a cancel or a move is looking IN:
+    "cancel yoga next week", "move yoga this week to 8pm". None when a day is named,
+    and when it is where the thing goes ("move yoga to next week", "push it next week")."""
+    m = _PART.search(text)
+    if not m or A_DAY.search((text[:m.end()] if moves else text).lower()) or re.search(r"\b(?:to|till?|until|by|before|after|through)\s*$", text[:m.start()], re.I):
+        return None
+    if not re.match(r"\s+(?:to|by|an?|half|\d+|two|three|earlier|later|back|forward|longer|shorter)\b" if moves
+                    else r"[\s,.!?]*(?:please|ok|okay|thanks)?[\s.!?]*$", text[m.end():], re.I):
+        return None
+    which, unit = m["which"].lower(), m["unit"].lower()
+    if unit == "month":
+        first = today.replace(day=1) if which == "this" else (today.replace(day=1) + dt.timedelta(days=32)).replace(day=1)
+        last = (first + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+    elif unit == "weekend":
+        got = asked(f"{which} weekend", today)
+        first, last = dt.date.fromisoformat(got["date"]), dt.date.fromisoformat(got["last"] or got["date"])
+    else:
+        from assistant.actions.calendar.action import _week_start
+        from assistant.config import load_config
+        first = _week_start(today, load_config()) + dt.timedelta(days=7 * (which == "next"))
+        last = first + dt.timedelta(days=6)
+    return max(first, today), last, m[0]

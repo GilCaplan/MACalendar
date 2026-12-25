@@ -103,10 +103,22 @@ def status() -> dict:
     }
 
 
+def _own_home() -> bool:
+    """HOME is this login's own. launchd knows the job by its label alone, so a server
+    started with a scratch HOME replaced the real job with a copy (2026-12-26)."""
+    import pwd
+    return pathlib.Path.home().resolve() == pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+
+
+def _loaded() -> bool:
+    """launchd already holds the job, wherever its plist is."""
+    return subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{LABEL}"], capture_output=True, timeout=20).returncode == 0
+
+
 def ensure_installed() -> bool:
     """Install the agent at the defaults on a Mac that can build and has none.
     True when it did."""
-    if not available() or _plist().exists():
+    if not available() or _plist().exists() or not _own_home() or _loaded():
         return False
     r = _run("install", timeout=120)
     if r.returncode != 0:
