@@ -435,19 +435,30 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     """
     import re
 
-    # Empty title: use date/time context directly (no title-based scoring)
-    if not match_title:
+    # Empty title: only the day and the clock say which. With no day it is
+    # today's or the next one coming, never an old one, and two different
+    # events at that hour are not an answer (2026-12-25: "delete the parent
+    # evening", read as 16:00, deleted the piano lesson).
+    def _by_when() -> dict | None:
         rows = db.find_events_at(match_date or "", match_start_time or "")
-        return rows[0] if rows else None
+        if match_date:
+            return rows[0] if rows else None
+        rows = sorted((r for r in rows if r["date"] >= _clock.today().isoformat()),
+                      key=lambda r: r["date"])
+        on_the_day = [r for r in rows if r["date"] == rows[0]["date"]]
+        return rows[0] if len({r["title"] for r in on_the_day}) == 1 else None
+
+    if not match_title:
+        return _by_when()
 
     # Anaphor resolution
     if match_title.lower() in _ANAPHORS:
         # If a date/time is given alongside an anaphor ("the event on Thursday at 6"),
         # prefer searching by explicit filters over memory.
         if match_date or match_start_time:
-            rows = db.find_events_at(match_date or "", match_start_time or "")
-            if rows:
-                return rows[0]
+            found = _by_when()
+            if found:
+                return found
             # Filter given but nothing matches — fall through to global search below
         elif context_memory.last_event_id is not None:
             return db.get_event(context_memory.last_event_id)
@@ -498,8 +509,7 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
         if not re.fullmatch(r"\d{1,4}(?::\d{2})?(?:am|pm)?", w)
     }
     if not meaningful_words and (match_date or match_start_time):
-        rows = db.find_events_at(match_date or "", match_start_time or "")
-        return rows[0] if rows else None
+        return _by_when()
 
     # Score on the *distinctive* words only: "meeting" alone must not pick some
     # random meeting — that is how "fix the event I just made" ended up editing
@@ -509,6 +519,10 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     def _score(row_dict: dict) -> int:
         title_words = set(re.findall(r'\w+', row_dict["title"].lower()))
         overlap = len(score_words.intersection(title_words))
+        # Generic words name something only together: "the evening class" is not
+        # 'Parent evening' (2026-12-25).
+        if not meaningful_words and overlap < len(score_words):
+            return 0
 
         # Substring boost: normalise dashes/underscores before comparing
         clean_needle = re.sub(r'[-_]', '', match_title.lower())
@@ -516,8 +530,9 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
         if clean_title in clean_needle or clean_needle in clean_title:
             overlap += 10
 
-        # Start time match boost
-        if match_start_time and row_dict.get("start_time") == match_start_time:
+        # Start time match boost: it settles WHICH of the named ones, and never
+        # stands in for the name.
+        if overlap and match_start_time and row_dict.get("start_time") == match_start_time:
             overlap += 30
 
         return overlap

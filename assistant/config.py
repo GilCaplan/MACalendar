@@ -746,7 +746,7 @@ class TranslateConfig(BaseModel):
     max_upload_mb: int = 50
     soffice: str = "soffice"         # LibreOffice, for legacy formats and to-PDF
     # How a translated file looks unless the tab says otherwise (translate/style.py)
-    # The languages offered, by code, in order: files in translate/languages/.
+    # The languages it starts with, by code, in order: files in translate/languages/.
     # With more than two, the tab asks which one to translate INTO.
     languages: list[str] = ["en", "he"]
     fonts: dict[str, str] = {}       # code -> font id; a language left out gets its own default

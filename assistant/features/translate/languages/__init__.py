@@ -1,15 +1,17 @@
 """The languages the translator knows, and the questions the rest of it asks.
 
 TO ADD A LANGUAGE: add one file here holding a `LANGUAGE = Language(...)` (copy
-`french.py`; a new alphabet also gets a `Script` in `scripts.py`), then put its
-code in `translate.languages` in config.yaml. Nothing else names a language:
-the chain, the checks, every file format, the routes and both screens read it
-from here, and `tests/unit/test_translate_languages.py` runs every pair of
-registered languages through every format. What a file cannot promise is that
-the MODEL is good at the language: measure that before offering it.
+`french.py`; a new alphabet also gets a `Script` in `scripts.py`). Nothing else
+names a language: the chain, the checks, every file format, the scan reader's
+files, the routes and both screens read it from here, and
+`tests/unit/test_translate_languages.py` runs every pair of registered languages
+through every format. What a file cannot promise is that the MODEL is good at
+the language: measure that (`experiments/bakeoff.py`, on FLORES-200), then write
+the day in its file, `offered="2026-12-22"`.
 
-Registered is not offered. Every file here is registered; `active()` is the
-list the user set, in order, English and Hebrew by default.
+Three lists: `registry()`, every file here; `offered()`, the measured ones,
+which a person may pick; `active()`, the ones translated between now, in order,
+English and Hebrew by default.
 """
 from __future__ import annotations
 
@@ -22,18 +24,12 @@ from functools import lru_cache
 from assistant.features.translate.languages.base import Language, Script
 
 DEFAULT = ("en", "he")
-#: the ones a person may pick in the app: measured on FLORES-200 with the tab's own model first
-#: (the board, `experiments/bakeoff.py`); English and Hebrew 2026-12-10, the rest 2026-12-22
-OFFERED = ("en", "he", "fr", "ru", "ar")
-_NOT_LANGUAGES = {"base", "scripts"}
 
 
 @lru_cache(maxsize=1)
 def registry() -> dict[str, Language]:
     out = {}
     for m in pkgutil.iter_modules(__path__):
-        if m.name in _NOT_LANGUAGES:
-            continue
         lang = getattr(importlib.import_module(f"{__name__}.{m.name}"), "LANGUAGE", None)
         if isinstance(lang, Language):
             if lang.code in out:
@@ -49,6 +45,11 @@ def get(code: str) -> Language:
         raise ValueError(f"Unknown language {code!r}; known: {', '.join(registry())}.") from None
 
 
+def offered() -> tuple[str, ...]:
+    """The languages a person may pick, the first measured first."""
+    return tuple(c for c, lang in sorted(registry().items(), key=lambda x: (x[1].offered, x[1].name)) if lang.offered)
+
+
 def name(code: str | None) -> str:
     return registry()[code].name if code in registry() else (code or "")
 
@@ -60,7 +61,7 @@ def alphabets() -> list[Script]:
 def active(cfg=None, chosen=None) -> tuple[str, ...]:
     """The codes the user translates between, in order: what they picked in
     the app (`chosen`, kept in the tab's store), else config.yaml's list."""
-    picked = tuple(dict.fromkeys(c for c in chosen or () if c in OFFERED and get(c)))
+    picked = tuple(dict.fromkeys(c for c in chosen or () if c in offered()))
     if len(picked) > 1:
         return picked
     if cfg is None:
@@ -172,6 +173,6 @@ def options(cfg, chosen=None) -> dict:
         "signatures": [{"id": "keep", "label": "Keep as they are"}, {"id": "remove", "label": "Remove"}],
         "names": [{"id": "keep", "label": "As written"}, {"id": "target", "label": "In its letters"}],
         # the languages that may be picked, and the ones that are (Gil, 2026-12-22: "why only english and hebrew")
-        "offered": [{"code": c, "name": get(c).name} for c in OFFERED if get(c)],
+        "offered": [{"code": c, "name": get(c).name} for c in offered()],
         "chosen": list(codes),
     }

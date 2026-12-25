@@ -181,7 +181,7 @@ def test_what_is_offered_follows_the_settings():
 def test_a_language_is_added_by_its_definition_alone(monkeypatch):
     """Spanish, from nothing but a Language: no other code is told."""
     from assistant.features.translate.languages.scripts import LATIN
-    es = Language(code="es", name="Spanish", script=LATIN, tag="es-ES", fonts=("times",),
+    es = Language(code="es", name="Spanish", script=LATIN, tag="es-ES", fonts=("times",), offered="2027-01-01",
                   common=frozenset("el la los las de que y en un una es por con para".split()), marks="ñ¿¡")
     known = {**languages.registry(), "es": es}
     monkeypatch.setattr(languages, "registry", lambda: known)
@@ -189,7 +189,8 @@ def test_a_language_is_added_by_its_definition_alone(monkeypatch):
     assert languages.identify(text, ("en", "fr", "es")) == "es"
     res = translate_document(text.encode(), Pseudo(), tgt="he", among=("en", "he", "es"))
     assert (res.src, res.tgt) == ("es", "he") and re.search("[א-ת]", res.data.decode())
-    assert languages.options(settings("en", "es"))["directions"][1]["label"] == "English → Spanish"
+    got = languages.options(settings("en", "he"), chosen=("en", "es"))
+    assert got["directions"][1]["label"] == "English → Spanish" and got["offered"][-1] == {"code": "es", "name": "Spanish"}
 
 
 def test_a_scan_is_read_with_the_languages_whose_file_is_here(tmp_path, monkeypatch):
@@ -204,7 +205,8 @@ def test_a_scan_is_read_with_the_languages_whose_file_is_here(tmp_path, monkeypa
     for c in ("heb", "eng"):
         (tmp_path / f"{c}.traineddata").write_bytes(b"x")
     assert scan.codes(("he", "en", "fr")) == ("heb", "eng")
-    assert {languages.get(c).ocr for c in languages.OFFERED} <= set(ocr.FILES)
+    assert {languages.get(c).ocr for c in languages.offered()} <= set(ocr.FILES)
+    assert all(edition in ("fast", "best") and len(sha) == 64 for edition, sha in (languages.get(c).scan for c in languages.offered()))
 
 
 def test_a_picture_keeps_its_own_look_not_the_usual_document_fonts():

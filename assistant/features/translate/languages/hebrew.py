@@ -8,7 +8,9 @@ from assistant.features.translate.languages.scripts import HEBREW
 _FOLD = str.maketrans("ךםןףץ״”“׳’", 'כמנפצ"""\'\'')
 
 LANGUAGE = Language(
-    code="he", name="Hebrew", ocr="heb", script=HEBREW, tag="he-IL",
+    code="he", name="Hebrew", script=HEBREW, tag="he-IL",
+    # the larger reading file: on simulated scans 0.96 of the words against 0.90
+    offered="2026-12-10", ocr="heb", scan=("best", "dbaa827aea6bc21215638447f17783a1004987c2d0bf5573d111fee397abdae5"),
     fonts=("david", "frank", "heebo", "arial", "times"),
     encodings=("cp1255",),                 # the code page older Israeli files use
     # the two strokes of a year's gershayim are read as two yods: תשעייט is תשע"ט

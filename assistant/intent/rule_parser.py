@@ -1833,6 +1833,7 @@ def _extract_temporal(span_text: str, today: datetime.date,
         span, start_v, end_v = daypart_candidates[0]
         if start_v:
             result["start_time"] = _normalize_time(start_v)
+            result["_from_daypart"] = True
             if end_v and not result["end_time"]:
                 result["end_time"] = _normalize_time(end_v)
             result["spans"].append(span)
@@ -3318,8 +3319,63 @@ def _clean_title(text: str) -> str:
 _ROUTING_VERBS = frozenset(v for v, _d in INTENT_MAP)
 
 
+_DAYPART_WORDS = frozenset("morning afternoon evening night noon midday".split())
+#: Where a name stops, either side of its daypart.
+_NAME_EDGE = frozenset(
+    "the a an my our your his her their this that next last every each on at in to from for "
+    "until till by of off with as and or before after around about is was be today tomorrow "
+    "tonight yesterday monday tuesday wednesday thursday friday saturday sunday please".split())
+
+
+#: Beside a daypart these still name no one event: "the evening event",
+#: "everything this evening". "evening CLASS" and "night SHIFT" do.
+_NAMES_NO_EVENT = (_DAYPART_WORDS | _NOT_A_NAME_FUNCTION | _NOT_A_NAME_TIME | _NOT_A_NAME_PROGRAM
+                   | {"meeting", "meetings", "everything", "anything", "stuff", "plans", "one", "ones"})
+
+
+def _name_with_a_time_word(text: str) -> tuple[str, int, int] | None:
+    """The TARGET whose own name holds a part of the day or a clock, and where:
+    "delete the PARENT EVENING", "cancel my tuesday EVENING CLASS", "delete the
+    4pm LESSON". None when the time word only says when ("in the evening",
+    "tomorrow morning"), or when nothing beside it names a thing ("the evening
+    event").
+
+    Without it the word was read as the time and the name was dropped, so
+    "delete the parent evening" deleted whatever started at 16:00 (2026-12-25).
+    """
+    toks = [(m.group(0).lower(), m.start(), m.end())
+            for m in re.finditer(r"\d{1,2}(?::\d{2})?\s?[ap]m\b|[\w'’-]+", text, re.I)]
+
+    def edge(w: str) -> bool:
+        return w in _NAME_EDGE or w[0].isdigit() or w.endswith(("'s", "’s"))
+
+    for i, (word, _a, _b) in enumerate(toks):
+        clock = bool(re.fullmatch(r"\d.*[ap]m", word))
+        if not i or not (clock or word in _DAYPART_WORDS):
+            continue
+        before = toks[i - 1][0]
+        if before == "this" or (i > 1 and before == "the" and toks[i - 2][0] in ("in", "during")):
+            continue
+        lo = hi = i
+        while not clock and lo > 1 and not edge(toks[lo - 1][0]):   # toks[0] is the verb
+            lo -= 1
+        while hi + 1 < len(toks) and not edge(toks[hi + 1][0]):
+            hi += 1
+        lo += clock                                     # a clock is when, never the name
+        if any(t[0] not in _NAMES_NO_EVENT for t in toks[lo:hi + 1]):
+            return text[toks[lo][1]:toks[hi][2]], toks[lo][1], toks[hi][2]
+    return None
+
+
 def _fill_slots(span, action_name: str, temporal: dict) -> dict:
     """Fill action-specific slots from the span and temporal extraction."""
+    named = (_name_with_a_time_word(span.text)
+             if action_name in ("delete_event", "update_event") else None)
+    if named:
+        # What is left once the name is out is what says WHEN.
+        _, a, b = named
+        when = _extract_temporal(span.text[:a] + " " * (b - a) + span.text[b:], _clock.today())
+        temporal = {**temporal, "_from_daypart": False, **when}
     temporal_spans = temporal.get("spans", [])
     slots: dict = {}
 
@@ -3419,7 +3475,9 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # veto still judges whatever is captured.
         m10 = re.search(r"\b(?:reschedule|move|push|shift|postpone)\s+(.+?)\s+"
                         r"(?:to|until|for)\b", span.text, re.IGNORECASE)
-        phrase_target = None
+        phrase_target = named[0] if named else None
+        if named:
+            slots["match_title"] = title = named[0]
         if m10:
             cand = _clean_title(m10.group(1))
             if cand and cand.lower() not in _CALENDAR_SIGNALS:
@@ -3508,13 +3566,15 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             # yields nothing, and "with Tal" or a two-word name derails it
             # ("… to robotics sync" came back as just "robotics"). When the
             # sentence says "rename X to/as Y" outright, read it literally.
-            if not new_title_from_rename:
-                m = _RENAME_RE.search(span.text)
+            m = _RENAME_RE.search(span.text)
+            # "to SCHOOL NIGHT": the chunk route loses the night.
+            renamed_to = _name_with_a_time_word("to " + m.group(2)) if m else None
+            if renamed_to or not new_title_from_rename:
                 if m:
                     old_name, new_name = m.group(1).strip(), m.group(2).strip()
                     # "rename the meeting to 3pm" is a reschedule, not a rename.
                     _probe = _extract_temporal(new_name, _clock.today())
-                    if new_name and not _probe.get("start_time"):
+                    if new_name and (renamed_to or not _probe.get("start_time")):
                         new_title_from_rename = _clean_title(new_name)
                         if old_name:
                             slots["match_title"] = _extend_title_with_whom(span.text, _clean_title(old_name))
@@ -3538,10 +3598,12 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
                 if title and not phrase_target:
                     slots["match_title"] = _extend_title_with_whom(span.text, title)
 
-            if temporal.get("start_time"):
-                slots["new_start_time"] = temporal["start_time"]
-            if temporal.get("end_time"):
-                slots["new_end_time"] = temporal["end_time"]
+            # "rename it to school NIGHT" changes the name, not the hour.
+            if not (new_title_from_rename and temporal.get("_from_daypart")):
+                if temporal.get("start_time"):
+                    slots["new_start_time"] = temporal["start_time"]
+                if temporal.get("end_time"):
+                    slots["new_end_time"] = temporal["end_time"]
             if temporal.get("date"):
                 slots["new_date"] = temporal["date"]
 
@@ -3555,7 +3617,7 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # Keep such a title once the name is recovered, and only then: with no
         # name to pin it down, empty slots (answered with "I couldn't find …")
         # beat deleting somebody else's meeting.
-        titled, names_a_person = _title_with_person(span.text, title)
+        titled, names_a_person = _title_with_person(span.text, named[0] if named else title)
         if titled and (names_a_person or titled.lower() not in _CALENDAR_SIGNALS):
             slots["match_title"] = titled
         # F10: "delete WEDDING REHEARSAL from my calendar" — the phrase
@@ -3570,7 +3632,9 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
                     slots["match_title"] = cand
         if temporal.get("date"):
             slots["match_date"] = temporal["date"]
-        if temporal.get("start_time"):
+        # "the class in the evening" gives a WINDOW, whose first minute is no
+        # event's name: on its own it would delete whatever starts then.
+        if temporal.get("start_time") and (slots.get("match_title") or not temporal.get("_from_daypart")):
             slots["match_start_time"] = temporal["start_time"]
 
     elif action_name == "query_schedule":

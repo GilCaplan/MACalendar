@@ -207,9 +207,9 @@ def _languages(codes) -> list[str]:
     if not isinstance(codes, list) or not all(isinstance(c, str) for c in codes):
         raise JobError("languages is a list of language codes.")
     picked = list(dict.fromkeys(c.strip().lower() for c in codes))
-    wrong = [c for c in picked if c not in languages.OFFERED or not languages.get(c)]
+    wrong = [c for c in picked if c not in languages.offered()]
     if wrong:
-        raise JobError("These can be picked: " + ", ".join(f"{languages.name(c)} ({c})" for c in languages.OFFERED) + ".")
+        raise JobError("These can be picked: " + ", ".join(f"{languages.name(c)} ({c})" for c in languages.offered()) + ".")
     if len(picked) < 2:
         raise JobError("Pick at least two languages to translate between.")
     return picked
