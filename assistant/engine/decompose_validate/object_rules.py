@@ -569,12 +569,33 @@ def _rule_only_when_told(state, item, action: str, only: bool) -> bool:
     return True
 
 
+_ALL = r"(?:all|every|each)\s+(?!day\b|hands\b|week\b|month\b)"
+#: The words ask for every one of a series. Any day, week or limit in them means a part
+#: of it, which is left to the one that was named: deleting is not guessed at.
+_WHOLE_SERIES = re.compile(
+    r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*(?:cancel|delete|remove|erase|drop|move|change|shift|push|bring|rename|reschedule|make|start|end)\s+"
+    rf"(?:{_ALL}\S|(?:(?:the|my)\s+)?(?:whole|entire)\s+\S|(?:(?:the|my)\s+)?\S.*?\s+series\b)|\bfrom\s+now\s+on\b", re.I)
+_PART_OF_IT = re.compile(
+    r"\b(?:today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|weekends?|weekdays?|weeks?|months?|years?|until|till|through|before|after|since|between|except|but"
+    r"|january|february|march|april|may|june|july|august|september|october|november|december|\d+(?:st|nd|rd|th))\b", re.I)
+
+
+def _rule_the_whole_series(state, item, action: str, intent, only: bool) -> None:
+    """"Cancel all yoga classes" took one off the calendar and left the rest (2026-12-26, Q98)."""
+    text = (state.text if only else item.text) or ""
+    if action in ("update_event", "delete_event") and _WHOLE_SERIES.search(text) \
+            and not intent.match_date and (getattr(intent, "new_date", None) or not _PART_OF_IT.search(text)):
+        intent.whole_series = True
+        state.add_fix("validate", "the_whole_series", "", str(intent.match_title or ""), note="every one from today on")
+
+
 _PLEASE = r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*"
 #: Asked for plainly, and more than one change to one record can do. Each was tried
 #: on whatever fitted best: "swap piano and yoga" renamed the piano lesson (2026-12-26).
 _CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
     (r"(?:swap|switch)\s+(?:around\s+)?\S.*?\s(?:and|with)\s+\S", "I can't swap two events. Say when each one should be"),
     (r"(?:undo|revert|take)\s+(?:that|it|this|the\s+last\b.*)(?:\s+back)?\s*[.!?]*$", "I can't undo by voice. Use Revert on that command"),
+    (r"stop\s+repeating\s+\S", "Say \"delete the … series\" and I'll take off every one from today on"),
     (r"(?:delete|cancel|clear|remove|erase|wipe)\s+(?:everything\b|all\s+(?:(?:of|the|my)\s+)*(?:events?|meetings?|appointments?|plans)\b(?!\s+(?:with|about|for|called)\b)|my\s+(?:(?:whole|entire)\s+)?(?:schedule|calendar|day|week|morning|afternoon|evening)\b(?!\s+(?:event|entry|item|meeting|appointment|call|class)\b))"
      r"(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)", "I delete one event at a time. Say which one")))
 
@@ -619,6 +640,7 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
             continue
         if _rule_only_when_told(state, item, action, len(pairs) == 1):
             continue
+        _rule_the_whole_series(state, item, action, intent, len(pairs) == 1)
         # the front door's item is its title alone: "mark DO the laundry as done" is no question
         text = ((state.text if len(pairs) == 1 else item.text) or "").strip()
         asks = bool(text.endswith("?")) or bool(_QUESTION_START.match(text))

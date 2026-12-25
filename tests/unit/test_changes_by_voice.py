@@ -383,3 +383,40 @@ def test_every_day_but_some(say, fresh_calendar):
     from assistant.engine.ingest.repair import _days_but
     for words in ("gym on monday except when it rains", "every day at 7", "cancel everything except friday"):
         assert _days_but(words) == words
+
+
+@pytest.fixture
+def pottery(say, fresh_calendar):
+    say("pottery every tuesday at 6pm")                         # 8 weeks of it, the first on 2026-12-29
+    return lambda words: (say(words), _at(fresh_calendar, "pottery"))
+
+
+@pytest.mark.parametrize("words", ["cancel all pottery classes", "delete the pottery series", "cancel every pottery"])
+def test_told_all_of_it_the_whole_series_goes(pottery, words):
+    said, left = pottery(words)                                 # it took one and left seven
+    assert left == [] and "from today on" in said
+
+
+@pytest.mark.parametrize("words", ["move all pottery to 8pm", "from now on pottery is at 8pm", "push all pottery two hours later"])
+def test_told_all_of_it_the_whole_series_moves(pottery, words):
+    _, rows = pottery(words)
+    assert len(rows) > 5 and {(a, b) for _, a, b in rows} == {("20:00", "21:00")}
+
+
+def test_one_of_a_series_and_a_day_a_series_cannot_move_to(pottery):
+    before = pottery("what do I have today")[1]
+    said, rows = pottery("move all pottery to wednesday")
+    assert rows == before and "can't move a whole series" in said
+    assert pottery("cancel all pottery on tuesday")[1] == before[1:]        # a day named is that day alone
+    said, rows = pottery("cancel pottery")
+    assert rows == before[2:] and "the rest of the series stays" in said
+
+
+def test_putting_one_back_is_not_a_second_series(pottery, fresh_calendar):
+    from assistant.engine import _revert_spec
+    from assistant.intent.context import context_memory
+    before = pottery("cancel pottery")[1]
+    fresh_calendar.create_event_from_dict(_revert_spec("event", context_memory.touched[2])["body"])
+    assert len(_at(fresh_calendar, "pottery")) == len(before) + 1
+    pottery("delete the pottery series")
+    assert len(_at(fresh_calendar, "pottery")) == 1             # the one put back stands alone

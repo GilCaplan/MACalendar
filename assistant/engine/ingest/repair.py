@@ -298,6 +298,8 @@ def repair_command_frames(text: str) -> str:
     # "the FIRST of every month" as the number every date reader knows
     out = re.sub(r"\b(first|second|third|fourth|fifth|tenth|fifteenth|twentieth)(?=\s+(?:day\s+)?of\s+(?:every|each|the|next)\s+month\b)",
                  lambda m: _ORDINALS[m[1].lower()], out, flags=re.I)
+    out = re.sub(r"^\s*from\s+now\s+on,?\s+(\S.*?)\s+(?:is|starts|will\s+be)\s+at\s+(\S+(?:\s*[ap]\.?m\.?)?)[.!]?\s*$",
+                 r"move \1 to \2 from now on", out, flags=re.I)
     return _told_done(_say_from(_spell_days_out(_days_but(repair_day_words(out)))))
 
 

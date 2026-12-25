@@ -123,7 +123,7 @@ morning, when both halves of the day are said; the calendar draws it to the end 
 A part of the day with no hour is its hours: "call mom tonight" is 19:00 to 22:00, or starts at 19:00 for the length said.
 "Movie night" and "game night" are names. "The first monday of the month" is the next one still to come; a monthly
 repeat keeps its date in the month, not its weekday.
-"Every day except friday" repeats on the other days. "Every day this week" ends on Saturday. "Wake me up at 6:30" is the morning. "5 january 15:20" is the 5th.
+"Every day except friday" repeats on the other days. "Cancel all yoga classes", "delete the yoga series", "move all yoga to 8pm" and "from now on yoga is at 8pm" change every one from today on, and "cancel yoga" says the rest of the series stays. "Every day this week" ends on Saturday. "Wake me up at 6:30" is the morning. "5 january 15:20" is the 5th.
 "Gym on monday and wednesday at 7" books both, and so does "gym mon wed fri"; "gym on monday and yoga on wednesday" is two
 things, a day each. "Meeting 9 to 10:30 on tuesday" is those hours without the word "from", and hours said for one thing stay
 with it. When no time was said, the reply says which it used.

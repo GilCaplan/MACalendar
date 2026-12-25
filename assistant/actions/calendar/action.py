@@ -157,6 +157,8 @@ class UpdateEventAction(BaseAction):
         db = get_db()
 
         event = _find_event(db, intent.match_title or "", intent.match_date, intent.match_start_time)
+        if intent.whole_series and event:
+            event = _its_series(db, event)
         if event is None:
             if intent.match_title and intent.match_title.lower() in _ANAPHORS:
                 return "I can't do that. I don't remember the last event."
@@ -215,6 +217,13 @@ class UpdateEventAction(BaseAction):
         if not updates:
             return f"No changes specified for '{event['title']}'."
 
+        if intent.whole_series and event.get("series_id"):
+            if updates.pop("date", event["date"]) != event["date"]:
+                return f"I can't move a whole series to another day, so '{event['title']}' is as it was. Its days are in the event's own editor."
+            context_memory.note_touched("event", event)
+            n = db.update_series_range(event["series_id"], _clock.today().isoformat(), _FOR_GOOD, **updates)
+            return f"Changed '{updates.get('title', event['title'])}': {_how_many(n)}."
+
         context_memory.note_touched("event", event)
         db.update_event(event["id"], **updates)
         context_memory.update_event(event["id"], updates.get("title", event["title"]), updates.get("date", event["date"]))
@@ -250,6 +259,8 @@ class DeleteEventAction(BaseAction):
         db = get_db()
 
         event = _find_event(db, intent.match_title or "", intent.match_date, intent.match_start_time)
+        if intent.whole_series and event:
+            event = _its_series(db, event)
         if event is None:
             if intent.match_title and intent.match_title.lower() in _ANAPHORS:
                 return "I can't do that. I don't remember the last event."
@@ -263,10 +274,23 @@ class DeleteEventAction(BaseAction):
             info = " " + " ".join(parts) if parts else ""
             raise TargetNotFound(f"I couldn't find an event{info}.")
 
-        context_memory.note_touched("event", event)
+        if intent.whole_series and event.get("series_id"):
+            today = _clock.today().isoformat()
+            first = min((e for e in db.get_series_events(event["series_id"]) if e["date"] >= today),
+                        key=lambda e: e["date"], default=event)
+            context_memory.note_touched("event", first)          # put back, it is the series again
+            n = db.delete_series_range(event["series_id"], today, _FOR_GOOD)
+            context_memory.clear_event()
+            return f"Deleted '{event['title']}': {_how_many(n)}."
+
+        # put back, it is this one alone: its repeat would build a second series
+        context_memory.note_touched("event", {**event, "recurrence": "", "recurrence_end": ""})
+        other = _another_one(db, event, intent)      # asked first: a series without its first event gets a new id
         db.delete_event(event["id"])
         context_memory.clear_event()
-        return f"Deleted '{event['title']}' from your calendar." + _another_one(db, event, intent)
+        if event.get("series_id") and not (other or intent.match_date or intent.match_start_time):
+            other = f" That was the one on {_fmt_date(event['date'])}; the rest of the series stays."
+        return f"Deleted '{event['title']}' from your calendar." + other
 
 
 # ---------------------------------------------------------------------------
@@ -466,6 +490,23 @@ _GENERIC_TITLE_WORDS = frozenset({
     "july", "august", "september", "october", "november", "december",
     "week", "weekend", "noon", "midnight",
 })
+
+
+#: past the end of any series
+_FOR_GOOD = "9999-12-31"
+
+
+def _its_series(db, event: dict) -> dict:
+    """The one of that name that repeats, when the nearest one stands alone."""
+    if event.get("series_id"):
+        return event
+    name, today = event["title"].strip().lower(), _clock.today().isoformat()
+    return next((e for e in db.events_nearest(today) if e.get("series_id") and e["date"] >= today
+                 and e["title"].strip().lower() == name), event)
+
+
+def _how_many(n: int) -> str:
+    return "the only one from today on" if n == 1 else f"all {n} from today on"
 
 
 def _another_one(db, event: dict, intent) -> str:

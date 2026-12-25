@@ -230,6 +230,7 @@ the NAMED rules — for edits `anaphor_guard`, `move_time_fill`; for creates
 them `question_creates_nothing`, `question_mutates_nothing`,
 `only_when_told` ("don't cancel X", "did I cancel X" change nothing),
 `each_day_listed` ("gym on monday and wednesday" is one on each day),
+`the_whole_series` ("cancel all yoga classes": every one from today on, never when a day or a limit is named),
 `more_than_one_change` ("swap X and Y", "undo that", "clear my schedule" are answered, not tried),
 `cadence_round_and_announce` (the `_rule_` prefix is dropped here; `now_means_now`
 keeps its name but since 2026-10-01 covers every word that names a time —
