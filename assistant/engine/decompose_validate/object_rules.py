@@ -220,17 +220,28 @@ def _rule_days_joined(state, item, intent, today) -> None:
     intent.date, intent.recur_until, intent.recurrence = days.first.isoformat(), days.last.isoformat(), "daily"
     if not clock:
         intent.start_time, intent.end_time, intent.several_days = "00:00", "23:59", True
+    if item.slots is not None:       # the words' own values, which the judge compares with
+        item.slots.update({f: getattr(intent, f) for f in ("date", "start_time", "end_time", "recurrence", "recur_until")})
     state.add_fix("validate", "days_joined", was, f"{intent.date} to {intent.recur_until}",
                   note="every day the words name")
 
 
-def _rule_series_default_end(state, intent) -> None:
+_SAYS_AN_END = re.compile(r"\b(?:until|till|til|through|thru|to|for|end(?:s|ing)?|by|next|up)\b|\d\s*(?:times|weeks|days|months)", re.I)
+
+
+def _rule_series_default_end(state, intent, item=None) -> None:
     """A SERIES WITH NO END GETS A DEFAULT ONE (DEVQA Q57, Gil 2026-09-26:
     *"there should be an end limit, a default"* — daily 2 weeks, weekly 8
     weeks, monthly 12 months, yearly 10 years, each a setting). A stated end
     ("until …", "through …") always wins; this fills only an empty one, on
     what the ENGINE builds — a series made by hand in the app is untouched."""
     cadence = getattr(intent, "recurrence", None)
+    slots = getattr(item, "slots", None) or {}
+    if (cadence and getattr(intent, "recur_until", None) and slots.get("built_by") == "model"
+            and not slots.get("recur_until") and not _SAYS_AN_END.search(item.spoken())):
+        # "gym every other tuesday at 6pm": the model put its end five days on (2026-12-25)
+        state.add_fix("validate", "invented_end", intent.recur_until, "", note="no end was said")
+        intent.recur_until = None
     if not cadence or getattr(intent, "recur_until", None) or not getattr(intent, "date", None):
         return
     from assistant.event_defaults import series_count, series_default_until
@@ -455,12 +466,18 @@ _ABOUT_A_BOOKED_ONE = re.compile(
     r"|(?:move|change|push|shift|delay|bring)\s+\S.*\s(?:to|by|back|earlier|later|forward)\b)", re.I)
 
 
+#: those of them that are no errand: "cancel the gym membership" is, "delete the parent evening" is not
+_NO_ERRAND = re.compile(r"\W*(?:\w+\W+){0,3}?(?:delete|erase|skip|reschedule|postpone|rename|retitle)\b", re.I)
+
+
 def books_instead(text: str, action: str) -> bool:
-    """Would this reading BOOK an event for words that change or remove one?
+    """Would this reading MAKE something for words that change or remove it?
     "Delete the parnt evening" matched nothing, and the model's second reading
-    put an event of that name in the calendar (2026-12-25). "I couldn't find
+    put an event, or a to-do, of that name in (2026-12-25). "I couldn't find
     it" is the answer then."""
-    return action == "create_event" and bool(_ABOUT_A_BOOKED_ONE.match(text or ""))
+    if not _ABOUT_A_BOOKED_ONE.match(text or ""):
+        return False
+    return action == "create_event" or (action == "create_todo" and bool(_NO_ERRAND.match(text)))
 
 
 def _verb_pattern(words) -> re.Pattern:

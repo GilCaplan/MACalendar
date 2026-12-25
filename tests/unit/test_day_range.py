@@ -80,8 +80,9 @@ def test_what_the_model_built_covers_every_day_too(registry_with_real_actions, f
     for said, hours in (("Lena is visiting from January 18 to 21", ("00:00", "23:59", True)),
                         ("workshop January 18 to 21 from 9 to 4", ("09:00", "16:00", False))):
         intent = CalendarIntent(title="x", date="2027-01-18", start_time="09:00", end_time="16:00")
-        _rule_days_joined(state, types.SimpleNamespace(spoken=lambda s=said: s), intent, TODAY)
+        _rule_days_joined(state, item := types.SimpleNamespace(spoken=lambda s=said: s, slots={}), intent, TODAY)
         assert (intent.date, intent.recur_until, intent.recurrence) == ("2027-01-18", "2027-01-21", "daily")
+        assert item.slots["recur_until"] == "2027-01-21"          # or the reply says nobody said it
         assert (intent.start_time, intent.end_time, intent.several_days) == hours
 
 

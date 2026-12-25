@@ -331,12 +331,12 @@ def rescue(state: EngineState, cfg, pending: list) -> None:
         # whose missing target is reported as one, or nothing at all.
         from assistant.engine.decompose_validate.object_rules import books_instead
         if got and any(books_instead(item.spoken(), n) for n, _ in got):
-            got = [(n, iv) for n, iv in got if n != "create_event"]
+            got = [(n, iv) for n, iv in got if not n.startswith("create")]
             if not got:
                 from assistant.engine import llm as _llm
                 from assistant.engine.fastrule import build as _build
                 res = _build.build(item, parser=_llm.get_rule_parser())
-                got = [(res.action, res.intent)] if isinstance(res, _build.Built) and res.action != "create_event" else []
+                got = [(res.action, res.intent)] if isinstance(res, _build.Built) and not res.action.startswith("create") else []
             state.add_fix("llmjudge", "booked_instead", "create_event", got[0][0] if got else "",
                           note="the words change or remove an event; none is booked for them")
 

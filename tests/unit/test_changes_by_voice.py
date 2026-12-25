@@ -72,11 +72,23 @@ def test_skipping_one_of_them_takes_it_out(say, fresh_calendar):
 def test_a_missing_one_is_said_to_be_missing_never_booked(say, fresh_calendar, monkeypatch, said):
     """The model's second opinion read "delete the parnt evening" as a new event."""
     from assistant.actions.calendar.intent import CalendarIntent
+    from assistant.actions.todo.intent import CreateTodoIntent
     from assistant.engine import llm
-    new = CalendarIntent(title="Parnt evening", date="2026-12-27", start_time="17:00", end_time="18:00")
-    monkeypatch.setattr(llm, "get_parser", lambda cfg: types.SimpleNamespace(parse=lambda *_a, **_k: [("create_event", new)], last_llm_ms=1))
-    assert "couldn't find" in say(said)
-    assert not fresh_calendar.search_events("evening")
+    event = ("create_event", CalendarIntent(title="Parnt evening", date="2026-12-27", start_time="17:00", end_time="18:00"))
+    for new in (event, ("create_todo", CreateTodoIntent(titles=["delete parent evening"])))[:2 if said[0] == "d" else 1]:
+        monkeypatch.setattr(llm, "get_parser", lambda cfg, new=new: types.SimpleNamespace(parse=lambda *_a, **_k: [new], last_llm_ms=1))
+        assert "couldn't find" in say(said)
+    assert not fresh_calendar.search_events("evening") and not fresh_calendar.search_todos("evening")
+
+
+def test_an_end_the_model_made_up_is_not_the_end_of_a_series():
+    from assistant.actions.calendar.intent import CalendarIntent
+    from assistant.engine.decompose_validate.object_rules import _rule_series_default_end
+    state = types.SimpleNamespace(add_fix=lambda *a, **k: None)
+    for said, kept in (("gym every other tuesday at 6pm", False), ("gym every tuesday until my trip", True)):
+        intent = CalendarIntent(title="gym", date="2026-12-29", start_time="18:00", recurrence="weekly", recur_until="2027-01-03")
+        _rule_series_default_end(state, intent, types.SimpleNamespace(slots={"built_by": "model"}, spoken=lambda s=said: s))
+        assert (intent.recur_until == "2027-01-03") is kept
 
 
 @pytest.mark.parametrize("said, reply", [

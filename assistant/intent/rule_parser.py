@@ -2732,7 +2732,7 @@ def _todo_tags_from_text(text: str) -> list[str]:
 #: the dentist" and is the object in "return the book", and position is the only
 #: thing that tells them apart.
 _FRAME_LEAD = re.compile(
-    r"^(?:\s*(?:please|kindly|can you|could you|would you|i want to|"
+    r"^(?:\s*(?:please|kindly|(?:should|shall|can|could) (?:i|we)|can you|could you|would you|i want to|"
     r"i'd like to|let's|lets|go ahead and|um|uh|ok|okay|alright|right)\b[,\s]*)*"
     rf"(?:\s*(?:{_SPEAKER_FRAME}))?"
     # THE REMINDER FRAMES, widened 2026-09-20. "remind me to" and "remind me"

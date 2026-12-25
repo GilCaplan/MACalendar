@@ -255,7 +255,7 @@ def run_objects(state: EngineState, cfg) -> EngineState:
             if item.intent is None:
                 continue
             _obj._rule_days_joined(state, item, intent, today)
-            _obj._rule_series_default_end(state, intent)
+            _obj._rule_series_default_end(state, intent, item)
             _obj._rule_max_duration_cap(
                 state, intent, cfg,
                 (getattr(item, "source", "") or "").strip()
