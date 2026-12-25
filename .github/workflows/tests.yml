@@ -29,6 +29,13 @@ on:
     branches: [main, dev]
   workflow_dispatch:
 
+# Only the newest commit of a branch is checked. Ten merges in one evening left
+# twenty runs of commits already passed by, all waiting for the same few Mac
+# machines, so no device could update (2026-12-25).
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ONE CHECK PER DEVICE (2026-12-19). The suite used to be one Linux job in
   # four shards, so "main is green" was the only gate and it said nothing
