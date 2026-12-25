@@ -21,6 +21,10 @@ window.SYSTEM = {
    "one document at a time"
   ],
   [
+   "assistant/features/translate/store.py",
+   "your translations"
+  ],
+  [
    "assistant/features/translate/projects.py",
    "several together"
   ],
@@ -33,10 +37,7 @@ window.SYSTEM = {
    "picks the graphics card"
   ]
  ],
- "planned": [
-  "Mandarin, Cantonese",
-  "queue file divided"
- ],
+ "planned": [],
  "examples": [
   {
    "title": "All goes well",
@@ -260,6 +261,10 @@ window.SYSTEM = {
     [
      "assistant/features/translate/formats/image.py",
      "photos"
+    ],
+    [
+     "assistant/features/translate/convert.py",
+     "older kinds, pictures"
     ]
    ],
    "limits": [
@@ -316,10 +321,7 @@ window.SYSTEM = {
     "Signatures never translated"
    ],
    "model": false,
-   "planned": [
-    "PDF file split into read, remove, draw",
-    "each scan clean-up step tested"
-   ]
+   "planned": []
   },
   {
    "id": "translate",
@@ -408,6 +410,10 @@ window.SYSTEM = {
    "fail": "Too long: made smaller, then reported",
    "files": [
     [
+     "assistant/features/translate/formats/pdf_remove.py",
+     "takes the old words off"
+    ],
+    [
      "assistant/features/translate/formats/pdf_draw.py",
      "draws the page"
     ],
@@ -424,9 +430,7 @@ window.SYSTEM = {
     "Pictures and lines untouched"
    ],
    "model": false,
-   "planned": [
-    "uneven rows, leftover words, specks"
-   ]
+   "planned": []
   },
   {
    "id": "report",
@@ -506,7 +510,7 @@ window.SYSTEM = {
    ],
    "tech": [
     "One file per language: letters, dates, numbers, fonts",
-    "Planned: two more"
+    "Mandarin, Cantonese: built, not offered yet"
    ]
   }
  ],
@@ -780,7 +784,7 @@ window.SYSTEM = {
       "lo": 1,
       "hi": 3,
       "t": "Originals and results: translations.db",
-      "f": "assistant/features/translate/routes.py"
+      "f": "assistant/features/translate/store.py"
      },
      {
       "id": "cache",
@@ -1114,7 +1118,7 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "df716208",
+ "commit": "995a45f2",
  "date": "25 December 2026"
 };
 </script>
