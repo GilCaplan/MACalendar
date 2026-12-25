@@ -48,7 +48,10 @@ struct WeekView: View {
     /// reach in here through the Month/Week/Day pager (the week stayed on
     /// three days in landscape, seen in the simulator).
     private func daysInView(_ size: CGSize) -> CGFloat {
-        settings.weekFitsAll || size.width > size.height ? 7 : 3.2
+        // Sideways by the SCREEN too: the keyboard of a form over the week makes an
+        // upright view wider than tall, and all seven days sent it back to Sunday.
+        let screen = UIScreen.main.bounds
+        return settings.weekFitsAll || (size.width > size.height && screen.width > screen.height) ? 7 : 3.2
     }
     /// How far the day columns are scrolled — the header strip follows it.
     @State private var scrollX: CGFloat = 0

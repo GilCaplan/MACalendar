@@ -193,9 +193,6 @@ struct ContentView: View {
             // A wait that runs long shows the user's loading screen (Easter
             // egg) — in a window of its own, so it shows over sheets too.
             .onAppear { EggWaitWindow.shared.install() }
-            // Typing for the calendar happens in a sheet over it; making room for
-            // the keyboard behind that sheet threw Week back to Sunday.
-            .ignoresSafeArea(selectedFeature == "calendar" ? .keyboard : [], edges: .bottom)
     }
 
     @ObservedObject private var calendarFocus = CalendarFocus.shared
