@@ -23,7 +23,7 @@ def test_a_misspelled_command_word_is_repaired(said, fixed):
     assert repair_command_frames(said).lower() == fixed.lower()
 
 
-@pytest.mark.parametrize("said", ["the update is done", "schedule the dentist", "cancel the gym"])
+@pytest.mark.parametrize("said", ["the update is ready", "schedule the dentist", "cancel the gym"])
 def test_real_words_are_never_touched(said):
     assert repair_command_frames(said) == said
 

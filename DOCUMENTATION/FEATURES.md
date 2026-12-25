@@ -130,7 +130,13 @@ with it. When no time was said, the reply says which it used.
 
 **Nothing is changed or deleted unless told.** "Don't cancel yoga", "I might cancel yoga" and "why was yoga deleted" leave it
 alone and say so; "did I cancel yoga" says when it is; "remind me to cancel yoga" is a to-do. News counts as telling: "yoga is
-cancelled", "yoga moved to 7", "the meeting is at 11, not 10".
+cancelled", "yoga moved to 7", "the meeting is at 11, not 10". What one change cannot do is said, not tried on the nearest
+event: swapping two events, "undo that", "clear my schedule for tomorrow". "Start piano half an hour earlier" and "finish piano
+15 minutes early" move that edge; "finish the slides before monday" is a new to-do.
+
+**To-dos, told or changed.** "Water the plants is done", "I watered the plants", "I already bought groceries" tick the to-do of that
+name; "uncheck X" and "mark X as not done" untick it. "Make X high priority" and "rename X to Y" keep the whole name. "What are my
+overdue tasks" reads those; "what's on my shopping list" reads what is tagged Groceries when no list has that name.
 
 ## Changing and asking about what is booked, as people say it
 

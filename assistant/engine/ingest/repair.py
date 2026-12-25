@@ -40,7 +40,7 @@ _BUILTIN_STOP_PATTERNS = [
     # 53 transcripts end in "done", all after one of these four words and
     # every one of them a completion; real speech ends in "done" 0 times in
     # 4,199, because it is peeled at recording time as well.
-    r"(?<!\bas\s)(?<!\bis\s)(?<!\bit's\s)(?<!\bthat's\s)\bdone\b",
+    r"(?<!\bas\s)(?<!\bnot\s)(?<!\bis\s)(?<!\bit's\s)(?<!\bthat's\s)\bdone\b",
     r"\bstop\b",
     r"\bsubmit\b",
     r"\bconfirm\b",
@@ -173,6 +173,31 @@ _ORDINALS = {"first": "1st", "second": "2nd", "third": "3rd", "fourth": "4th", "
 _BEFORE_A_DAY = frozenset("on next this every by until till from last coming before after in of".split())
 
 
+_PAST = {"bought": "buy", "took": "take", "sent": "send", "paid": "pay", "wrote": "write", "fed": "feed", "swept": "sweep",
+         "did": "do", "brought": "bring", "found": "find", "washed": "wash", "tidied": "tidy", "emptied": "empty", "mailed": "mail"}
+#: telling a fact about a day, or planning, is not ticking something off
+_NOT_A_TICK = frozenset("book schedule go meet start make get cancel move add ask tell remind take-off visit".split())
+_I_DID = re.compile(r"^\s*(?:i|we)(?:\s*['\u2019]ve|\s+have)?\s+(?:(?:just|already|finally)\s+)?(?P<did>[a-z]+)\s+(?P<what>[^,.;?!]+?)\s*(?:already|today|now)?[\s.!]*$", re.I)
+_IS_DONE = re.compile(rf"^\s*(?!{_ASKS})(?!(?:that|this|there|everything|all|when|once|dinner|lunch)\b)(?P<what>\S+(?:\s+\S+){{0,6}}?)\s+(?:is|are)\s+(?:already\s+|all\s+|now\s+)?(?:done|finished|completed?)[\s.!]*$", re.I)
+
+
+def _told_done(text: str) -> str:
+    """"I watered the plants", "the report is done": the to-do of that name is ticked.
+    Each added one called that (2026-12-26)."""
+    if m := _IS_DONE.match(text):
+        return "mark " + re.sub(r"^(?:the|my)\s+", "", m["what"], flags=re.I) + " as done"
+    if not (m := _I_DID.match(text)) or re.search(r"\b(?:and|but|because|so|to|yesterday|[a-z]+day|tomorrow|tonight|next|at\s+\d)\b", m["what"], re.I):
+        return text
+    from assistant.intent.list_split import ACTION_VERBS
+    did, first = m["did"].lower(), m["what"].split()[0].lower()
+    if did in ("finished", "completed") or (did == "did" and first in ACTION_VERBS | {"do", "walk", "wash", "chase", "top", "back"}):
+        return f"mark {re.sub(r'^(?:the|my) ', '', m['what'])} as done"
+    stem = did[:-2] if did.endswith("ed") else ""
+    verb = _PAST.get(did) or next((v for v in (stem, did[:-1], stem[:-1] if stem[-1:] == stem[-2:-1] else "", stem[:-1] + "y" if stem[-1:] == "i" else "")
+                                   if stem and v in ACTION_VERBS), None)
+    return f"mark {verb} {m['what']} as done" if verb and verb not in _NOT_A_TICK else text
+
+
 def _one_letter_out(word: str, right: str) -> bool:
     """One letter missing, added, changed, or swapped with its neighbour."""
     if abs(len(word) - len(right)) > 1 or word[0] != right[0]:
@@ -251,7 +276,7 @@ def repair_command_frames(text: str) -> str:
     # "the FIRST of every month" as the number every date reader knows
     out = re.sub(r"\b(first|second|third|fourth|fifth|tenth|fifteenth|twentieth)(?=\s+(?:day\s+)?of\s+(?:every|each|the|next)\s+month\b)",
                  lambda m: _ORDINALS[m[1].lower()], out, flags=re.I)
-    return _say_from(_spell_days_out(repair_day_words(out)))
+    return _told_done(_say_from(_spell_days_out(repair_day_words(out))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:

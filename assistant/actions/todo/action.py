@@ -447,7 +447,7 @@ class UpdateTodoAction(BaseAction):
         if "notes" in updates:
             changed_parts.append("notes updated")
 
-        display = updates.get("title", todo["title"])
+        display = todo["title"]
         summary = ", ".join(changed_parts) if changed_parts else "updated"
         return f"'{display}' — {summary}."
 
@@ -641,6 +641,15 @@ class QueryTodoAction(BaseAction):
 
         pending = [t for t in todos if not t["completed"]]
 
+        if intent.tag:
+            from assistant.actions.todo.tagging import resolve_tags
+            if not (tags := resolve_tags([intent.tag])):
+                return f"You have no list or tag called '{intent.tag}'."
+            pending = [t for t in pending if tags[0] in (t.get("tags") or [])]
+            return f"{tags[0]}: {', '.join(t['title'] for t in pending)}." if pending else f"Nothing is on your {tags[0]} list."
+        if intent.overdue:
+            pending = [t for t in pending if t.get("due_date") and t["due_date"] < _clock.today().isoformat()]
+
         def _describe(t: dict) -> str:
             title = t["title"]
             parts: list[str] = []
@@ -671,6 +680,9 @@ class QueryTodoAction(BaseAction):
                     pass
 
             return f"{title} ({', '.join(parts)})" if parts else title
+
+        if intent.overdue:
+            return f"Overdue: {', '.join(map(_describe, pending))}." if pending else "Nothing is overdue."
 
         # For today/all queries also read out calendar events
         calendar_parts: list[str] = []
