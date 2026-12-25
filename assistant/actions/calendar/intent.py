@@ -282,3 +282,4 @@ class QueryScheduleIntent(BaseIntent):
     # fell back to the default — answering confidently about the wrong day.
     # When this is set it wins over scope.
     date: str | None = None  # YYYY-MM-DD
+    part: str | None = None  # "morning", "afternoon", "evening" or "night" of that day

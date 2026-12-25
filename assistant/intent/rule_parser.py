@@ -1914,6 +1914,11 @@ _DAYS_FROM_NOW = re.compile(
 _END_OF_MONTH = re.compile(r"\bend\s+of\s+(?:the|this|next)\s+month\b", re.I)
 
 
+#: a named day with a part of it: "tuesday afternoon", "january 6 in the morning"; never "tonight" alone
+_DAY_AND_PART = re.compile(r"(.*\w)\s+(?:in\s+the\s+|at\s+)?(?:morning|afternoon|evening|night)\b", re.I)
+_THIS_PART = re.compile(r"(?:on\s+|for\s+|by\s+|from\s+)?(?:this|the|in|in the|at|last|every)", re.I)
+
+
 def _values_from_the_resolver(result: dict, span_text: str, today) -> None:
     """ONE READER FOR THE HALF OF THE DAY (DEVQA Q53, Gil 2026-09-25).
 
@@ -1965,6 +1970,15 @@ def _values_from_the_resolver(result: dict, span_text: str, today) -> None:
     if (result.get("start_time") and not any(r.kind in ("clock", "range") for r in every)
             and _DAYS_FROM_NOW.search(span_text) and not _PART_OF_DAY_WORD.search(span_text)):
         result["start_time"] = result["end_time"] = None
+    # "TUESDAY AFTERNOON" is one span to the recogniser, and this reader kept
+    # neither: "am I free on tuesday afternoon" was answered for today (2026-12-25).
+    if (not result.get("date") or "day after tomorrow" in span_text.lower()) and not result.get("_date_from_range"):
+        days = [m[1] for r in every if r.kind == "date" and not _THIS_PART.fullmatch(r.text)
+                and (m := _DAY_AND_PART.fullmatch(r.text) or re.match(
+                    rf"({re.escape(r.text)}){_DAY_AND_PART.pattern[6:]}", span_text[r.start:], re.I))
+                and not _THIS_PART.fullmatch(m[1])]
+        if len(days) == 1:
+            result["date"] = _R.resolve_date(days[0], today)
     ranges = [r for r in every if r.kind == "range"]
     if len(ranges) == 1 and not any(r.kind == "clock" for r in every):
         try:
@@ -3638,6 +3652,10 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # resolves it, so the two agree about what Friday means.
         if scope != "week" and temporal.get("date"):
             slots["date"] = temporal["date"]
+        # "am I free tuesday AFTERNOON" asks about those hours, not the day
+        part = re.findall(r"\b(?:morning|afternoon|evening|night)\b", span_lower.replace("tonight", "night"))
+        if len(part) == 1 and scope != "week" and not re.search(r"\bat\s+\d|\d\s*(?::|[ap]\.?m\b)", span_lower):
+            slots["part"] = part[0]
         # Query type
         if any(w in span_lower for w in ("first", "earliest")):
             slots["query_type"] = "first"

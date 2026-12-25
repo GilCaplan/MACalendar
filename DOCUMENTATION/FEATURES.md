@@ -82,6 +82,20 @@ hour" is not read: it means later to some and earlier to others.
 time finder and `resolve.resolve_duration`; `UpdateEventAction` does the arithmetic.
 Tests: `tests/unit/test_amounts_of_time.py`.
 
+## Days as people say them
+
+**What:** "am I free on tuesday afternoon" is answered about those hours of that day; "january 6 in
+the evening" is the 6th, not six o'clock; "friday night at 10" is 22:00; a day misspelled by one
+letter ("tommorow", "teusday") is that day, unless the word is one of its own; "the first of every
+month" is the 1st. When two coming events share a name and nothing tells them apart, the nearest is
+taken and the reply names the other. A yearly birthday, anniversary or yahrzeit stays on its date
+even on Shabbat. A command with no English in it is answered "I only understand commands in English
+for now."; an English command with a Hebrew name in it works as before.
+**Where:** `ingest/repair.py` (`repair_day_words`, `another_language`), the rule parser's
+`_values_from_the_resolver`, `resolve._bare_hour`, `fastseg.find_time_refs`, `QueryScheduleAction`,
+`_another_one` in `actions/calendar/action.py`, `db/events.py`.
+Tests: `tests/unit/test_days_said.py`.
+
 ## The installer: one file per OS
 
 **What.** One command on macOS or Linux (`install-macalendar.sh` detects

@@ -297,6 +297,9 @@ class TimeRef:
         return f"TimeRef({self.text!r}@{self.start}:{self.end},{self.kind})"
 
 
+_ENDS_IN_A_MONTH = re.compile(rf"\b(?:{_MONTH})\s+$", re.I)
+
+
 def find_time_refs(text: str) -> list[TimeRef]:
     """Every time expression in the command, left to right, non-overlapping.
 
@@ -317,6 +320,8 @@ def find_time_refs(text: str) -> list[TimeRef]:
         for m in rx.finditer(text):
             if rx.pattern == _NOW_PATTERN and _now_word.vetoed(text, m.start()):
                 continue            # "X is due friday now": "as of now" (now_word)
+            if kind == "clock" and m[0][0].isdigit() and _ENDS_IN_A_MONTH.search(text[:m.start()]):
+                continue            # "january 6 in the evening" is the 6th, not six o'clock
             candidates.append((m.start(), m.end(), kind))
     # A DAY NAMED INSTEAD OF DATED is a date too — "on 12 Adar", "erev
     # Pesach", "on Dana's birthday" (assistant/named_days.py). None of the

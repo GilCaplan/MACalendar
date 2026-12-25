@@ -285,6 +285,13 @@ class Engine(Component):
 
         trace = trace or Trace(source=source)
 
+        if _transcript.another_language(text):
+            from assistant.trace import DONE
+            trace.step(DONE, "Not in English", _transcript.ENGLISH_ONLY)
+            return {"message": _transcript.ENGLISH_ONLY, "actions": [], "refresh": "", "parse": "ignored",
+                    "corrections": [], "trace": trace.to_list(), "memory_id": None,
+                    "brain": _brain_version()}
+
         if ignorable:
             from assistant.trace import DONE
             logger.info("Nothing to act on in %r — exiting at ingest", (text or "")[:40])
