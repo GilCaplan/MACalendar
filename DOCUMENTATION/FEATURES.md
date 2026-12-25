@@ -2465,8 +2465,8 @@ panel, macOS app, external devices.
 
 **What:** the Mac toolbar has a search box: type words to find events (title/
 location/description) and tasks (title/notes), pick a result to jump to its
-date or the Tasks tab; type a date ("2026-10-14", "14/10") to jump straight
-there. iOS gets a magnifying-glass sheet over the offline cache, so it works
+date or the Tasks tab; type a day on its own ("2026-10-14", "14/10", "11.1.2027", "january 11",
+"tomorrow", "monday") to jump straight there, the nearest one when no year is given. iOS gets a magnifying-glass sheet over the offline cache, so it works
 away from the Mac.
 **Where:** Mac `calendar_ui/window.py` (`_on_search`, `_parse_jump_date`);
 server `GET /search` (`db.search_events/search_todos`); iOS

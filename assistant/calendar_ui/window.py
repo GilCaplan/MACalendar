@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import logging
 import os
 import queue
+import re
 import threading
 
 from assistant import users
+from assistant.common.wordlists import MONTHS, WEEKDAYS
 from assistant.users import local_session as _local_session
 
 logger = logging.getLogger(__name__)
@@ -101,6 +104,13 @@ _MIC_OBJ_NAMES = {
 }
 
 
+#: a search that is a day and nothing else
+_A_DAY_ALONE = re.compile(
+    rf"(?:(?:this|next)\s+)?(?:{'|'.join(WEEKDAYS)})|today|tomorrow|yesterday"
+    rf"|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{'|'.join(MONTHS)})(?:,?\s+\d{{4}})?"
+    rf"|(?:{'|'.join(MONTHS)})\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?")
+
+
 class ElidingLabel(QLabel):
     """QLabel that elides its text with '…' when the toolbar doesn't have
     room for it, instead of silently clipping mid-character — the plain
@@ -159,7 +169,9 @@ class _ElasticSearchBox(QLineEdit):
     """
 
     def sizeHint(self):  # noqa: N802 — overriding QLineEdit's API
-        return QSize(180, 30)
+        # in a small window the title needs the room more: it was cut to
+        # "Dec…" beside a search box at its full width (2026-12-25)
+        return QSize(180 if self.window().width() >= 1000 else 90, 30)
 
     def minimumSizeHint(self):  # noqa: N802
         return QSize(90, 30)
@@ -1083,22 +1095,35 @@ class CalendarWindow(QMainWindow):
 
     @staticmethod
     def _parse_jump_date(q: str) -> datetime.date | None:
-        """'2026-10-14', '14/10' or '14/10/2026' → that date; else None."""
-        try:
-            return datetime.date.fromisoformat(q)
-        except ValueError:
-            logger.debug("could not parse the date", exc_info=True)
-        parts = q.split("/")
-        if len(parts) in (2, 3) and all(p.isdigit() for p in parts):
-            try:
-                day, month = int(parts[0]), int(parts[1])
-                year = int(parts[2]) if len(parts) == 3 else datetime.date.today().year
-                if year < 100:
-                    year += 2000
-                return datetime.date(year, month, day)
-            except ValueError:
+        """The day a search IS ("2026-10-14", "14/10", "11.1.2027", "january
+        11", "tomorrow", "next monday"), else None: a day beside other words is
+        a search. With no year it is the nearest such day, so "11/1" typed in
+        December is next month's, not last January's."""
+        today, q = datetime.date.today(), q.strip().lower()
+        near = range(today.year - 1, today.year + 5)       # far enough for a 29 February
+        nums = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})([/.])(\d{1,2})(?:\5(\d{4}|\d\d))?", q)
+        if nums is None:
+            if _A_DAY_ALONE.fullmatch(q) is None:
                 return None
-        return None
+            if q == "yesterday":
+                return today - datetime.timedelta(days=1)
+            from assistant.engine.decompose_validate.resolve import resolve_date
+            got = resolve_date(q, today)
+            day = datetime.date.fromisoformat(got) if got else None
+            if day is None or re.search(r"\d{4}|day|tomorrow", q):
+                return day
+            years, month, dom = near, day.month, day.day
+        elif nums[1]:
+            years, month, dom = (int(nums[1]),), int(nums[2]), int(nums[3])
+        else:
+            dom, month = int(nums[4]), int(nums[6])
+            years = ((int(nums[7]) + (2000 if len(nums[7]) == 2 else 0),) if nums[7]
+                     else near)
+        days = []
+        for y in years:
+            with contextlib.suppress(ValueError):          # no such day that year
+                days.append(datetime.date(y, month, dom))
+        return min(days, key=lambda d: abs(d - today), default=None)
 
     def _on_search(self) -> None:
         q = self._search_box.text().strip()
@@ -1966,6 +1991,8 @@ class CalendarWindow(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if hasattr(self, "_search_box"):
+            self._search_box.updateGeometry()
         self.refresh_rail()
         if hasattr(self, "_review_bar"):
             self._position_review_bar()
