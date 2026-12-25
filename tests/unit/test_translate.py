@@ -720,3 +720,17 @@ def test_a_file_from_the_first_version_gets_the_columns_added_since(tmp_path):
     after = store.get(job["id"])
     assert (after["status"], after["edits"]) == ("queued", 2)
     assert store.overrides(job["id"]) == {"one": "un"} and store.places(job["id"]) == {"one": "C"}
+
+
+def test_what_a_check_found_is_served_in_words(client, monkeypatch):
+    """The phone printed the check's own name ("numbers"). Every check there is has its words."""
+    import inspect
+    import re
+
+    from assistant.features.translate import checks
+    codes = set(re.findall(r'(?:out\.append\(|return \[)"(\w+)"', inspect.getsource(checks.problems)))
+    assert codes and codes == set(checks.WORDS)
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
+    _wait(client, jid)
+    segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
+    assert segs and all(s["check"] == checks.in_words(s["problems"]) for s in segs)
