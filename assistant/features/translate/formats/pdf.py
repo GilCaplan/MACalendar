@@ -368,6 +368,7 @@ def _gutters(rows: list[list]) -> list[set]:
             continue
         tried.append(x)
         run: list[int] = []
+        both: list[int] = []                           # every row open here with words on both sides
         alone = [0, 0]                                 # lines of the left column only, and of the right one
         for i in range(len(rows) + 1):
             open_here = i < len(rows) and any(a <= x <= b for a, b in gaps[i])
@@ -380,10 +381,14 @@ def _gutters(rows: list[list]) -> list[set]:
                 continue                               # only one of the columns has a line here
             words = [k for k in run if min(sum(c.c.isalpha() for c in ink[k] if c.x < x),
                                            sum(c.c.isalpha() for c in ink[k] if c.x >= x)) >= 8]
+            both += words
             if len(words) >= 5 and len(words) >= len(run) / 2 or min(alone) >= 5:
                 for k in run:
                     cuts[k].add(x)
             run, alone = [i] if open_here else [], [0, 0]
+        if any(x in c for c in cuts):                  # a column goes on below a break: four lines are enough there
+            for k in both:
+                cuts[k].add(x)
     return cuts
 
 
