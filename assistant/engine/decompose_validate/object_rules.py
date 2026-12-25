@@ -574,7 +574,7 @@ _ALL = r"(?:all|every|each)\s+(?!day\b|hands\b|week\b|month\b)"
 #: of it, which is left to the one that was named: deleting is not guessed at.
 _WHOLE_SERIES = re.compile(
     r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*(?:cancel|delete|remove|erase|drop|move|change|shift|push|bring|rename|reschedule|make|start|end)\s+"
-    rf"(?:{_ALL}\S|(?:(?:the|my)\s+)?(?:whole|entire)\s+\S|(?:(?:the|my)\s+)?\S.*?\s+series\b)|\bfrom\s+now\s+on\b", re.I)
+    rf"(?:{_ALL}\S|(?:(?:the|my)\s+)?(?:whole|entire)\s+\S|(?:(?:the|my)\s+)?\S.*?\s+series\b)|^\s*from\s+now\s+on\b|\bfrom\s+now\s+on\s*[.!]?\s*$", re.I)
 _PART_OF_IT = re.compile(
     r"\b(?:today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|weekends?|weekdays?|weeks?|months?|years?|until|till|through|before|after|since|between|except|but"
     r"|january|february|march|april|may|june|july|august|september|october|november|december|\d+(?:st|nd|rd|th))\b", re.I)
