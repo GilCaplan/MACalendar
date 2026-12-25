@@ -18,7 +18,7 @@ and runs in `jobs.Worker`, never in a request (CLAUDE.md).
 | `GET /translate/jobs/<id>` | one job: status, progress, what was flagged |
 | `DELETE /translate/jobs/<id>` | remove a job and its files |
 | `GET /translate/jobs/<id>/result` | the translated file |
-| `GET /translate/jobs/<id>/segments` | each sentence and its translation, and its `trail`: how it got it (`trail.py`) |
+| `GET /translate/jobs/<id>/segments` | each sentence and its translation, `check`: what a check found, in words, and its `trail`: how it got it (`trail.py`) |
 | `PATCH /translate/jobs/<id>/terms` | `{short, meaning}`: what an abbreviation stands for here; its sentences are translated again |
 | `PATCH /translate/jobs/<id>/segments/<i>` | `{text}`: your own translation; `{place}`: `left`, `centre`, `right` or `auto`, where it stands on a page (a PDF, scan or picture); the file is re-rendered |
 | `GET /translate/jobs/<id>/page/<n>?side=source|result` | one page as PNG, `X-Pages` = page count |
@@ -36,9 +36,12 @@ import re
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from assistant.features.translate import languages, projects
+from assistant.features.translate import checks, languages, projects
+from assistant.features.translate.convert import OUT_FORMATS, allowed_outputs
+from assistant.features.translate.errors import JobError
 from assistant.features.translate.formats import image
-from assistant.features.translate.jobs import OUT_FORMATS, JobError, JobStore, Worker, allowed_outputs
+from assistant.features.translate.jobs import Worker
+from assistant.features.translate.store import JobStore
 from assistant.features.translate.style import Style
 
 blueprint = Blueprint("translate", __name__)
@@ -207,9 +210,9 @@ def _languages(codes) -> list[str]:
     if not isinstance(codes, list) or not all(isinstance(c, str) for c in codes):
         raise JobError("languages is a list of language codes.")
     picked = list(dict.fromkeys(c.strip().lower() for c in codes))
-    wrong = [c for c in picked if c not in languages.OFFERED or not languages.get(c)]
+    wrong = [c for c in picked if c not in languages.offered()]
     if wrong:
-        raise JobError("These can be picked: " + ", ".join(f"{languages.name(c)} ({c})" for c in languages.OFFERED) + ".")
+        raise JobError("These can be picked: " + ", ".join(f"{languages.name(c)} ({c})" for c in languages.offered()) + ".")
     if len(picked) < 2:
         raise JobError("Pick at least two languages to translate between.")
     return picked
@@ -297,7 +300,7 @@ def add_part(jid):
 
 @blueprint.get("/translate/jobs/<jid>/parts/<int:part>/page/<int:n>")
 def part_page(jid, part, n):
-    from assistant.features.translate.jobs import render_page
+    from assistant.features.translate.convert import render_page
     store = _store()
     j = store.get(jid)
     p = next((p for p in projects.parts(j) if p["id"] == part), None) if j else None
@@ -387,7 +390,8 @@ def segments(jid):
     store = _store()
     if store.get(jid) is None:
         return _bad("No such translation.", 404)
-    return jsonify({"segments": store.segments(jid), "placeable": projects.placeable(store.get(jid))})
+    found = [{**s, "check": checks.in_words(s["problems"])} for s in store.segments(jid)]
+    return jsonify({"segments": found, "placeable": projects.placeable(store.get(jid))})
 
 
 @blueprint.patch("/translate/jobs/<jid>/terms")
@@ -437,7 +441,7 @@ def _width(usual: int) -> int:
 
 @blueprint.get("/translate/jobs/<jid>/page/<int:n>")
 def page(jid, n):
-    from assistant.features.translate.jobs import preview_pdf, render_page
+    from assistant.features.translate.convert import preview_pdf, render_page
     store = _store()
     if store.get(jid) is None:
         return _bad("No such translation.", 404)

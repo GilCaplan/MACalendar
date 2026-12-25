@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime
 
 import pytest
+from freezegun import freeze_time
 
 from assistant.intent.context import context_memory
 from assistant.intent.rule_parser import (
@@ -415,6 +416,7 @@ def _next_weekday(weekday: int) -> str:
     return (today + datetime.timedelta(days=days_ahead)).isoformat()
 
 
+@freeze_time("2026-09-07 10:00:00")
 def test_create_event_bare_weekday_with_time_resolves_future(parser):
     """'Schedule a meeting on wednesday at 3pm' → date = upcoming Wednesday, not last Wednesday.
 
@@ -432,6 +434,7 @@ def test_create_event_bare_weekday_with_time_resolves_future(parser):
     assert date == _next_weekday(2), f"Expected next Wednesday ({_next_weekday(2)}), got {date}"
 
 
+@freeze_time("2026-09-07 10:00:00")
 def test_update_event_bare_weekday_with_time_resolves_future(parser):
     """'Update the meeting on wednesday at 5:15pm' → match_date = upcoming Wednesday.
 
@@ -452,6 +455,7 @@ def test_update_event_bare_weekday_with_time_resolves_future(parser):
     assert date == _next_weekday(2), f"Expected next Wednesday ({_next_weekday(2)}), got {date}"
 
 
+@freeze_time("2026-09-09 10:00:00")
 def test_create_event_bare_friday_with_time_resolves_future(parser):
     """'Schedule gym on friday at 7am' → date = upcoming Friday."""
     result = parser.analyze("Schedule gym on friday at 7am", current_view="month")

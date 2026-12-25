@@ -333,19 +333,27 @@ def test_the_queue_asks_the_HARD_rows_first(monkeypatch, tmp_path):
     monkeypatch.setattr(cat, "classify", lambda t, *a, **k:
                         "Fitness" if "gym" in t else "Personal")
 
+    asked = []
+
     class _M:
+        embed_head = last_source = None
+
         def predict(self, text):
+            asked.append(text)
             if "zzz" in text:
                 return None                      # unsure
             if "gym" in text:
                 return ("Fitness", 0.9)          # AGREES with the rules
             return ("Study", 0.9)
-    from assistant.engine.label.model import LabelModel
-    monkeypatch.setattr(LabelModel, "load", classmethod(lambda cls, kind: _M()))
+    from assistant.engine.label import model
+    one = _M()
+    monkeypatch.setattr(model, "_cached", lambda kind: one)
 
     app = server.create_app()
     with app.test_client() as c:
         got = c.get("/labels/next?kind=event&n=10").get_json()
+        assert c.get("/labels/next?kind=event&n=10").get_json() == got
+    assert len(asked) == 3, "the same model was asked about the same titles again"
     texts = [i["text"] for i in got["items"]]
     # The rules answered it AND the model agrees — nothing to learn, so it is
     # never offered. A DISAGREEMENT would be offered even here, at rank 1.

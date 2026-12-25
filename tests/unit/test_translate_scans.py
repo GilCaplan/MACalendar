@@ -21,11 +21,15 @@ from PIL import Image, ImageDraw  # noqa: E402
 
 from assistant.features.translate import languages, ocr, signatures  # noqa: E402
 from assistant.features.translate.chain import translate_document  # noqa: E402
-from assistant.features.translate.formats import pdf, scan  # noqa: E402
-from assistant.features.translate.style import Style  # noqa: E402
+from assistant.features.translate.formats import pdf_read, scan  # noqa: E402
+from assistant.features.translate.formats.pdf import PdfDoc  # noqa: E402
+from assistant.features.translate.style import (
+    Style,  # noqa: E402
+    _font_path,  # noqa: E402
+)
 from assistant.features.translate.translators import Pseudo  # noqa: E402
 
-if not pdf._font_path("sans", ""):
+if not _font_path("sans", ""):
     pytest.skip("no Liberation fonts on this machine", allow_module_level=True)
 
 W, H = 400, 300
@@ -36,8 +40,8 @@ def _page(draw) -> bytes:
     d = fpdf.FPDF(unit="pt", format=(W, H))
     d.set_auto_page_break(False)
     d.add_page()
-    d.add_font("S", fname=pdf._font_path("sans", ""))
-    d.add_font("S", "B", fname=pdf._font_path("sans", "B"))
+    d.add_font("S", fname=_font_path("sans", ""))
+    d.add_font("S", "B", fname=_font_path("sans", "B"))
     d.set_font("S", size=12)
     draw(d)
     return bytes(d.output())
@@ -79,9 +83,9 @@ def reader(monkeypatch):
             return []
         doc = pdfium.PdfDocument(page["data"])
         k, out = image.width / W, []
-        chars = [c for c in pdf.read_chars(doc[0]) if c]
-        for n, ln in enumerate(pdf.group_lines(chars)):
-            for text, box in zip(pdf._text(ln).split(), pdf._word_boxes(ln)[::-1 if pdf._is_rtl(ln) else 1]):
+        chars = [c for c in pdf_read.read_chars(doc[0]) if c]
+        for n, ln in enumerate(pdf_read.group_lines(chars)):
+            for text, box in zip(pdf_read._text(ln).split(), pdf_read._word_boxes(ln)[::-1 if pdf_read._is_rtl(ln) else 1]):
                 px = (box[0] * k, (H - box[3]) * k, box[2] * k, (H - box[1]) * k)
                 step = (px[2] - px[0]) / len(text)
                 out.append(ocr.Word(text, px, page.get("sure", 95), n, (H - ln.chars[0].y) * k,
@@ -136,7 +140,7 @@ def test_a_scanners_hidden_text_does_not_count_as_text(reader):
 
 def test_what_is_read_with_doubt_is_left_as_it_is_and_said(reader):
     reader["data"], reader["sure"] = _page(_letter), 40
-    doc = pdf.PdfDoc(_as_picture(reader["data"]))
+    doc = PdfDoc(_as_picture(reader["data"]))
     assert doc.segments == [] and "too unclear to read" in doc.notes[0]
 
 
@@ -207,7 +211,7 @@ def test_text_already_in_the_target_language_is_not_touched():
     res = translate_document(data, Pseudo(), src="en", tgt="he")
 
     def spots(b):
-        return [(c.c, round(c.x), round(c.y), c.font) for c in pdf.read_chars(pdfium.PdfDocument(b)[0])
+        return [(c.c, round(c.x), round(c.y), c.font) for c in pdf_read.read_chars(pdfium.PdfDocument(b)[0])
                 if c and abs(c.y - (H - 160)) < 2 and c.c.strip()]
     assert spots(data) and spots(res.data) == spots(data)
 
@@ -275,7 +279,7 @@ def test_a_picture_behind_a_word_does_not_cut_it_in_two():
     def draw(d):
         d.image(_scribble(Image.new("RGB", (220, 80), "white")), 40, 190, w=74)
         d.text(40, 205, "Dana Example, Director")
-    assert pdf.PdfDoc(_page(draw)).segments == ["Dana Example, Director"]
+    assert PdfDoc(_page(draw)).segments == ["Dana Example, Director"]
 
 
 def test_a_reading_file_that_is_not_the_pinned_one_is_not_kept(tmp_path, monkeypatch):
@@ -306,12 +310,12 @@ def test_a_clear_number_is_not_overruled_by_the_order():
     assert scan._in_order([({n: 0.92}, _wide(t)) for n, t in read]) == [n for n, _ in read]
 
 
-def _line(text: str, x0: float, y: float, size: float = 10, width: float | None = None) -> pdf.Line:
+def _line(text: str, x0: float, y: float, size: float = 10, width: float | None = None) -> pdf_read.Line:
     """A line of type at (x0, y), Hebrew given as it is read."""
     rtl = languages.RTL.search(text)
     seen = scan._as_seen(text, bool(rtl)) if rtl else text
     step = (width or 0.5 * size * len(text)) / len(seen)
-    return pdf.Line([pdf.Char(c, (x0 + i * step, y - 0.2 * size, x0 + (i + 1) * step, y + 0.6 * size), x0 + i * step, y,
+    return pdf_read.Line([pdf_read.Char(c, (x0 + i * step, y - 0.2 * size, x0 + (i + 1) * step, y + 0.6 * size), x0 + i * step, y,
                               size, "f", False, False, (0, 0, 0)) for i, c in enumerate(seen)])
 
 
@@ -321,15 +325,15 @@ def test_a_numbered_item_over_a_shorter_line_is_not_a_centred_title():
     title = [_line("The papers that show the change of the details", 50, 200, width=300),
              _line("such as a birth certificate and a passport", 90, 186, width=220)]
     for lines, want in ((item, "L"), (title, "C")):
-        bk = pdf.Block(0, lines)
-        pdf._describe(bk)
+        bk = pdf_read.Block(0, lines)
+        pdf_read._describe(bk)
         assert bk.align == want
 
 
 def test_the_last_choice_of_a_row_does_not_run_into_the_sentence_under_it():
     row = [_line("Company", 50, 200), _line("Society", 150, 200), _line("Partnership", 250, 200, width=60)]
     under = _line("Enter the kind of company here in full words", 50, 188, width=230)
-    assert len(pdf.group_blocks([*row, under], 0)) == 4
+    assert len(pdf_read.group_blocks([*row, under], 0)) == 4
 
 
 def test_a_word_or_two_takes_the_size_of_the_page_and_a_heading_keeps_its_own():
@@ -406,10 +410,10 @@ def test_two_full_lines_of_a_scanned_paragraph_stay_one_paragraph():
     paragraph at an ordinary pitch looked a line apart and were split."""
     first = "the first full line of a paragraph that runs to the edge"
     second = "and the second one goes on with it to the same far edge"
-    assert len(pdf.group_blocks([_scan_line(first, 600), _scan_line(second, 576.5)], 0)) == 1
+    assert len(pdf_read.group_blocks([_scan_line(first, 600), _scan_line(second, 576.5)], 0)) == 1
     # the same gap in a typed file, or under a short heading, is a real gap
-    assert len(pdf.group_blocks([_scan_line(first, 600, font="f"), _scan_line(second, 576.5, font="f")], 0)) == 2
-    assert len(pdf.group_blocks([_scan_line("A heading", 600, width=80), _scan_line(second, 576.5)], 0)) == 2
+    assert len(pdf_read.group_blocks([_scan_line(first, 600, font="f"), _scan_line(second, 576.5, font="f")], 0)) == 2
+    assert len(pdf_read.group_blocks([_scan_line("A heading", 600, width=80), _scan_line(second, 576.5)], 0)) == 2
 
 
 # ---------------------------------------------------------------- a picture sent on its own
@@ -487,14 +491,14 @@ def test_pages_come_back_as_one_picture_one_under_the_other():
 
 
 def test_a_broken_picture_says_so():
+    from assistant.features.translate.errors import JobError
     from assistant.features.translate.formats import image
-    from assistant.features.translate.jobs import JobError
     with pytest.raises(JobError, match="cannot be opened"):
         image.to_pdf(b"\x89PNG\r\n\x1a\n" + b"\0" * 40)
 
 
 def test_what_each_kind_can_come_back_as():
-    from assistant.features.translate.jobs import allowed_outputs
+    from assistant.features.translate.convert import allowed_outputs
     assert set(allowed_outputs("png")) == {"same", "pdf", "txt", "png", "jpg"}
     assert "docx" not in allowed_outputs("heic")                   # a page is not a Word file
     for kind in ("pdf", "docx", "pptx", "xlsx", "txt", "doc"):
@@ -539,3 +543,53 @@ def test_a_photo_that_cannot_be_saved_as_itself_comes_back_as_png(reader, tmp_pa
     jobs.run_job(store, jid, Pseudo(), _Cfg)
     j = store.get(jid)
     assert j["status"] == "done" and j["result_ext"] == "png", j["error"]
+
+
+def test_a_dark_screen_is_read_as_a_light_one():
+    im = np.full((40, 40, 3), 20, np.uint8)
+    im[10:14, 10:30] = 240
+    assert scan._light(im)[0, 0] > 200 and scan._light(im)[12, 20] < 40
+    assert (scan._light(255 - im) == scan._light(im)).all()
+
+
+def test_a_forms_labels_are_one_size():
+    sizes = {1: 10.0, 2: 12.0, 3: 12.0, 4: 11.0, 5: 18.0}
+    ends = {k: (70, 100 + 9 * k) for k in sizes}
+    got = scan._even(sizes, {1, 2, 3, 4, 5}, ends)
+    assert len({got[k] for k in (1, 2, 3, 4)}) == 1 and got[5] == 18.0
+
+
+def test_a_line_read_with_doubt_is_tried_smaller_and_lands_in_its_place(monkeypatch):
+    """A button's two words read at 60% as they stand and at 92% a little smaller."""
+    def read(image, codes, dpi=300, one_line=False, only=""):
+        small = image.width < 100
+        k = image.width / 120
+        return [ocr.Word("משרד", (10 * k, 8 * k, 110 * k, 28 * k), 92 if small else 60, 0, 28 * k,
+                         [(c, (10 * k, 8 * k, 110 * k, 28 * k)) for c in "משרד"])]
+    monkeypatch.setattr(ocr, "read", read)
+    got = scan._alone(Image.new("L", (400, 300), 255), (200, 100, 300, 120), ("heb", "eng"), 300, 7)
+    assert [w.sure for w in got] == [92] and got[0].line == 7
+    assert [round(v) for v in got[0].box] == [200, 100, 300, 120] and round(got[0].base) == 120
+
+
+def test_a_letter_half_out_of_its_box_is_erased_whole_and_what_stands_apart_stays():
+    im = np.full((200, 400, 3), 255, np.uint8)
+    for x in (100, 125, 160):                                        # three letters, the last to 180
+        im[80:84, x:x + 20] = im[80:110, x:x + 3] = 0
+    im[80:110, 200:206] = 0                                          # a mark beside it
+    page = scan.Scan(scan._jpeg(im), 1.0, 400, 200, [], [], 0, ("eng",))
+    out = np.array(Image.open(io.BytesIO(scan.erase(page, [(100, 90, 168, 120)]))).convert("L"))
+    assert out[78:112, 98:184].min() > 200 and out[85:105, 201:205].max() < 90
+
+
+@pytest.mark.parametrize("above, below, said", [(4, 4, "$60,000"), (0, 0, "560,000"), (4, 0, "560,000"), (12, 12, "560,000")])
+def test_a_dollar_sign_read_as_a_five_is_put_right_by_its_bar(above, below, said):
+    """"$60,000" came out "560,000". Only a stroke a little above AND below the digits is the sign's own bar."""
+    import numpy as np
+    grey = np.full((80, 200), 250, dtype="uint8")
+    letters = [(c, (20 + 12 * i, 20, 30 + 12 * i, 50)) for i, c in enumerate("560,000")]
+    grey[20:50, 20:30] = 30
+    grey[20 - above:50 + below, 24:26] = 30
+    word = ocr.Word("560,000", (20, 20, 104, 50), 90, 0, 50, letters)
+    scan._dollars(grey, [word])
+    assert word.text == said

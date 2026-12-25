@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from assistant.calendar_ui.translate_trail import bar_text, strip_html, time_left, trail_html
 from assistant.features.translate.chain import translate_document
-from assistant.features.translate.jobs import JobStore
+from assistant.features.translate.store import JobStore
 from assistant.features.translate.trail import STEPS, Steps
 from assistant.features.translate.translators import Pseudo
 
@@ -169,8 +169,6 @@ def test_a_model_stuck_repeating_itself_costs_one_item_not_the_document(monkeypa
     eng = translators.Ollama("m")
     assert eng.translate(["a stuck one"], "en", "he") == [""] and len(seen) == 1
     assert eng.ask("what is it?") == ""
-    eng.per_item = False
-    assert eng.translate(["one", "two"], "en", "he") == ["", ""]
 
 
 def test_a_retry_of_a_loop_asks_with_a_penalty_on_repeats(monkeypatch):

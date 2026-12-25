@@ -8,7 +8,6 @@ it is what its tools returned. `tidy` is for the words themselves.
 from __future__ import annotations
 
 import datetime as _dt
-import html
 import re
 
 from assistant.features.ask import tools as _tools
@@ -79,13 +78,6 @@ def _repeats(e: dict) -> str:
     return f"Every {every}" + (" on " + " and ".join(days) if days else "") + (f", until {day_name(end)}" if end else "")
 
 
-def _note(text) -> str:
-    """Somebody's notes as plain words: a linked calendar writes them in HTML."""
-    out = re.sub(r"<[^<>]{1,300}>", " ", re.sub(r"(?i)<br\s*/?>|</p>", "\n", str(text or "")))
-    out = "\n".join(line for x in html.unescape(out).splitlines() if (line := " ".join(x.split())))
-    return out if len(out) <= NOTE else out[:NOTE].rsplit(" ", 1)[0] + "\u2026"
-
-
 def details(db, row: dict) -> list[str]:
     """All an entry says beside its title and hours, a line each: how long,
     where, who, its category, how it repeats, its reminder and its notes."""
@@ -96,7 +88,7 @@ def details(db, row: dict) -> list[str]:
     linked = "In a linked calendar" if (e.get("source") or "local") != "local" else ""
     return [x for x in ("" if _tools.all_day(row) else _tools.long_words(row), _tools.named(e.get("location")) if e.get("location") else "",
                         f"With {_tools.named(e['attendees'])}" if e.get("attendees") else "", str(e.get("category") or ""),
-                        _repeats(e), f"Reminder {remind} min before" if remind else "", linked, _note(e.get("description"))) if x]
+                        _repeats(e), f"Reminder {remind} min before" if remind else "", linked, _tools.note(e.get("description"), NOTE, "\n")) if x]
 
 
 def _todo_details(db, row: dict) -> list[str]:
@@ -105,7 +97,7 @@ def _todo_details(db, row: dict) -> list[str]:
     return [x for x in (f"In {_tools.named(t['list']).capitalize()}" if t.get("list") else "",
                         f"{pressing.capitalize()} priority" if pressing != "none" else "",
                         " ".join("#" + x for x in t.get("tags") or []), f"{t['quantity']} of them" if (t.get("quantity") or 1) > 1 else "",
-                        _note(t.get("notes"))) if x]
+                        _tools.note(t.get("notes"), NOTE, "\n")) if x]
 
 
 def _events(rows: list[dict], db=None) -> list[dict]:
@@ -157,10 +149,6 @@ def made(kind: str, rows: list[dict], span: str, today: _dt.date, db=None) -> di
             "groups": groups, "left": len(rows) - len(kept)}
 
 
-#: tool -> the kind of list its rows are
-_KIND = {"events": "events", "find": "events", "event_totals": "events", "clashes": "events", "free_time": "free", "todos": "todos"}
-
-
 def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]], today: _dt.date,
           question: str = "") -> dict | None:
     """The list for one answer. `asked` is its SHOW line; `found` is
@@ -169,8 +157,8 @@ def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]
     it names over everything else on those days."""
     if asked and asked["kind"] == "nothing":
         return None
-    look = [(n, a, got) for n, a, got in reversed(found) if n in _KIND]
-    kind = asked["kind"] if asked else _KIND[look[0][0]] if look else ""
+    look = [(n, a, got) for n, a, got in reversed(found) if n in _tools.TOOLS and _tools.TOOLS[n].card]
+    kind = asked["kind"] if asked else _tools.TOOLS[look[0][0]].card if look else ""
     if not kind:
         return None
     if kind == "todos":
@@ -191,7 +179,7 @@ def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]
             return made(kind, rows, _days(a, b), today, db)
     for name, _args, got in look:
         rows = got.get("rows") or got.get("other_days") or got.get("other_hours") or []
-        if _KIND[name] == kind and rows and rows[0].get("date"):
+        if _tools.TOOLS[name].card == kind and rows and rows[0].get("date"):
             days = [r["date"] for r in rows]
             return made(kind, rows, _days(min(days), max(days)), today, db)
     return None

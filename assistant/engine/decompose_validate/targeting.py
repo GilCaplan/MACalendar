@@ -124,6 +124,8 @@ def _rule_move_time_fill(state, intent, transcript) -> None:
     nothing. The words "from X" and "to Y" are deterministic: X is which
     event is meant, Y is where it goes, and an explicit reading beats
     whatever the model filed (same doctrine as relative_date_pin)."""
+    if any(getattr(intent, f, None) for f in ("shift_minutes", "stretch_minutes", "length_minutes")):
+        return                              # "to 45 minutes" is a length, not a clock
     tl = transcript.lower().replace(".", ":")
     _T = r"(\d{1,2}(?::\d{2})?)\s*(am|pm|a:m|p:m)?"
 
@@ -175,6 +177,15 @@ def _rule_move_time_fill(state, intent, transcript) -> None:
         ms = intent.match_start_time
         prefer_pm = int(ms[:2]) >= 12
     dst = _resolve(m.group(1), m.group(2), prefer_pm)
+    from assistant.intent.rule_parser import _extend_verbs
+    if set(tl.split()) & _extend_verbs():
+        # "extend the class to 5pm" is where it ENDS; it moved the start (2026-12-25)
+        if not getattr(intent, "new_end_time", None):
+            intent.new_end_time = dst
+            state.add_fix("validate", "move_time_fill", "", dst, note="“to X” is where it ends")
+        if getattr(intent, "new_start_time", None) in (dst, intent.new_end_time):
+            intent.new_start_time = None
+        return
     if getattr(intent, "new_start_time", None) != dst:
         old = getattr(intent, "new_start_time", None)
         intent.new_start_time = dst

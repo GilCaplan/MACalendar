@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MACPhotos: how it works</title>
+<meta name="description" content="Say it. See it. Nothing leaves your devices.">
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+<noscript>Say it. See it. Nothing leaves your devices. This page needs JavaScript.</noscript>
+<!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
+<script>
+window.SYSTEM = {
+ "name": "MACPhotos",
+ "model": "Llama 3.1 8B",
+ "lede": "Say it. See it. Nothing leaves your devices.",
+ "around": [
+  [
+   "assistant/photos/consent.py",
+   "the only door to your files"
+  ],
+  [
+   "assistant/photos/autorun.py",
+   "reads new photos"
+  ],
+  [
+   "assistant/photos/indexer.py",
+   "date, place, thumbnail"
+  ],
+  [
+   "assistant/photos/faces.py",
+   "finds faces"
+  ],
+  [
+   "assistant/photos/people.py",
+   "“Who is this?”"
+  ],
+  [
+   "assistant/photos/face_search.py",
+   "search by face"
+  ],
+  [
+   "assistant/photos/gazetteer.py",
+   "nearest town"
+  ]
+ ],
+ "planned": [
+  "Google Drive, after you sign in"
+ ],
+ "examples": [
+  {
+   "title": "Someone you named",
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "The *beach* last *summer* with *Ada*"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "who": "Ada",
+      "when": "Jun to Aug",
+      "what": "beach"
+     }
+    },
+    {
+     "s": 2,
+     "v": "checks",
+     "items": [
+      [
+       "*Ada* is someone you named",
+       1
+      ],
+      [
+       "Real dates",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "photos",
+     "want": {
+      "who": "Ada",
+      "when": "summer"
+     }
+    },
+    {
+     "s": 4,
+     "v": "photos",
+     "want": {
+      "who": "Ada",
+      "when": "summer",
+      "what": "beach"
+     },
+     "rank": 1
+    },
+    {
+     "s": 5,
+     "v": "photos",
+     "want": {
+      "who": "Ada",
+      "when": "summer",
+      "what": "beach"
+     },
+     "rank": 1,
+     "say": "Your turn: change the filter"
+    }
+   ]
+  },
+  {
+   "title": "A name it does not know",
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "*Sam*'s birthday cake"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "who": "Sam",
+      "what": "birthday cake"
+     }
+    },
+    {
+     "s": 2,
+     "v": "checks",
+     "bad": true,
+     "items": [
+      [
+       "Nobody is called *Sam*",
+       0
+      ]
+     ],
+     "say": "It asks. It never guesses."
+    },
+    {
+     "s": 2,
+     "v": "chat",
+     "items": [
+      [
+       0,
+       "Who is Sam?"
+      ]
+     ],
+     "say": "It asks. It never guesses."
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "id": "ask",
+   "name": "Ask",
+   "icon": "chat",
+   "say": "Words, a face, or a circled thing",
+   "in": "What you remember",
+   "out": "A search",
+   "does": [
+    "Pictures skip the model"
+   ],
+   "fail": "Search picture never saved",
+   "files": [
+    [
+     "assistant/photos/routes.py",
+     "for the screens"
+    ],
+    [
+     "assistant/photos/jobs.py",
+     "live steps"
+    ]
+   ],
+   "limits": [
+    "Kept in your History"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "fill",
+   "name": "Fill in",
+   "icon": "form",
+   "say": "The model fills in a small form",
+   "in": "Your sentence",
+   "out": "Who, when, where, what",
+   "does": [
+    "“Last summer” → two dates"
+   ],
+   "fail": "Model off: rules fill it",
+   "files": [
+    [
+     "assistant/photos/query.py",
+     "form and rules"
+    ]
+   ],
+   "limits": [
+    "It never sees a photo"
+   ],
+   "model": true,
+   "planned": []
+  },
+  {
+   "id": "validate",
+   "name": "Verify",
+   "icon": "check",
+   "say": "Real dates? Known people?",
+   "in": "The form",
+   "out": "A safe form",
+   "does": [
+    "Only names you gave"
+   ],
+   "fail": "Unknown name: it asks",
+   "files": [
+    [
+     "assistant/photos/query.py",
+     "checks"
+    ]
+   ],
+   "limits": [
+    "Nothing used unchecked"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "search",
+   "name": "Search",
+   "icon": "find",
+   "say": "Who and when: the rest fades",
+   "in": "The form",
+   "out": "Photos that fit",
+   "does": [
+    "A fixed query",
+    "Only folders you allowed"
+   ],
+   "fail": "No date: left out, not guessed",
+   "files": [
+    [
+     "assistant/photos/query.py",
+     "the query"
+    ],
+    [
+     "assistant/photos/store.py",
+     "the index"
+    ]
+   ],
+   "limits": [
+    "Your words never enter the query"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "rank",
+   "name": "Rank",
+   "icon": "star",
+   "say": "Looks most like “beach”",
+   "in": "Photos and words",
+   "out": "Best first",
+   "does": [
+    "CLIP compares words and pictures",
+    "Circled things: point by point"
+   ],
+   "fail": "No CLIP: by date and place",
+   "files": [
+    [
+     "assistant/photos/clip.py",
+     "words and pictures"
+    ],
+    [
+     "assistant/photos/objects.py",
+     "the very same thing"
+    ],
+    [
+     "assistant/photos/vector_index.py",
+     "close matches"
+    ]
+   ],
+   "limits": [
+    "Vision models, not language",
+    "The top 60 looked at twice"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "show",
+   "name": "Show",
+   "icon": "image",
+   "say": "And why each one matched",
+   "in": "Best first",
+   "out": "A page of photos",
+   "does": [
+    "Opens from its own folder"
+   ],
+   "fail": "File moved: it says so",
+   "files": [
+    [
+     "assistant/photos/routes.py",
+     "thumbnails"
+    ],
+    [
+     "assistant/playground/routes.py",
+     "the tab"
+    ]
+   ],
+   "limits": [
+    "20 shown, yours to change",
+    "Originals never copied"
+   ],
+   "model": false,
+   "planned": []
+  }
+ ],
+ "kit": [
+  {
+   "name": "Runs on",
+   "icon": "pc",
+   "short": "The main computer",
+   "more": [
+    "Searched from any phone or computer you paired",
+    "The iPhone sends small copies"
+   ],
+   "tech": [
+    "Originals stay where they are"
+   ]
+  },
+  {
+   "name": "Models",
+   "icon": "chip",
+   "short": "Llama 3.1 8B",
+   "more": [
+    "CLIP: what is in a photo",
+    "YuNet and SFace: faces",
+    "DINOv2: the very same thing"
+   ],
+   "tech": [
+    "ONNX, on the computer",
+    "The language model never sees a photo"
+   ]
+  },
+  {
+   "name": "Files",
+   "icon": "image",
+   "short": "Photos you allow",
+   "more": [
+    "JPG, PNG, HEIC, WebP, TIFF, GIF, BMP",
+    "Folders, or iPhone photos"
+   ],
+   "tech": [
+    "No video",
+    "1280-pixel copies from the iPhone"
+   ]
+  },
+  {
+   "name": "Languages",
+   "icon": "globe",
+   "short": "English words",
+   "more": [
+    "Names as you wrote them"
+   ],
+   "tech": [
+    "CLIP learned from English captions"
+   ]
+  }
+ ],
+ "live": [
+  "funnel",
+  "query"
+ ],
+ "parts": {
+  "rows": [
+   {
+    "name": "Your devices",
+    "boxes": [
+     {
+      "id": "phone",
+      "n": "Phone",
+      "i": "phone",
+      "lo": 1,
+      "hi": 3,
+      "t": "Sends small copies of the photos you picked",
+      "f": "MACalendar-iOS/MACalendar-iOS/Features/Playground/PhonePhotos.swift"
+     },
+     {
+      "id": "mac",
+      "n": "Window on a computer",
+      "i": "laptop",
+      "lo": 1,
+      "hi": 3,
+      "t": "The calendar window, one tab for each system",
+      "f": "assistant/calendar_ui/"
+     },
+     {
+      "id": "disk",
+      "n": "Your folders",
+      "i": "file",
+      "lo": 1,
+      "hi": 3,
+      "t": "The originals. They never move"
+     }
+    ]
+   },
+   {
+    "name": "Main computer",
+    "boxes": [
+     {
+      "id": "api",
+      "n": "Front door",
+      "i": "flag",
+      "lo": 1,
+      "hi": 3,
+      "t": "One HTTP server. Every screen talks to it, port 8080",
+      "f": "assistant/api/server.py"
+     },
+     {
+      "id": "ok",
+      "n": "Permission",
+      "i": "flag",
+      "lo": 2,
+      "hi": 3,
+      "t": "The only door to your files",
+      "f": "assistant/photos/consent.py"
+     },
+     {
+      "id": "auto",
+      "n": "Keeps up to date",
+      "i": "star",
+      "lo": 3,
+      "hi": 3,
+      "t": "Looks for new photos by itself",
+      "f": "assistant/photos/autorun.py"
+     }
+    ]
+   },
+   {
+    "name": "Learning your photos",
+    "boxes": [
+     {
+      "id": "ix",
+      "n": "The indexer",
+      "i": "stack",
+      "lo": 1,
+      "hi": 1,
+      "t": "Reads each photo once",
+      "f": "assistant/photos/indexer.py"
+     },
+     {
+      "id": "idx",
+      "n": "Reads a photo",
+      "i": "image",
+      "lo": 2,
+      "hi": 3,
+      "t": "Date, place, small picture",
+      "f": "assistant/photos/indexer.py"
+     },
+     {
+      "id": "ppl",
+      "n": "People",
+      "i": "tap",
+      "lo": 2,
+      "hi": 3,
+      "t": "Groups faces. You give the names",
+      "f": "assistant/photos/people.py"
+     },
+     {
+      "id": "gaz",
+      "n": "Places",
+      "i": "globe",
+      "lo": 3,
+      "hi": 3,
+      "t": "Nearest town, with no internet",
+      "f": "assistant/photos/gazetteer.py"
+     }
+    ]
+   },
+   {
+    "name": "Finding",
+    "boxes": [
+     {
+      "id": "find",
+      "n": "The search",
+      "i": "find",
+      "lo": 1,
+      "hi": 3,
+      "t": "Your words become a filter, the filter a search",
+      "f": "assistant/photos/query.py"
+     },
+     {
+      "id": "same",
+      "n": "Find this thing",
+      "i": "find",
+      "lo": 3,
+      "hi": 3,
+      "t": "Circle an object, find it again",
+      "f": "assistant/photos/objects.py"
+     }
+    ]
+   },
+   {
+    "name": "Models",
+    "boxes": [
+     {
+      "id": "llm",
+      "n": "Llama 3.1 8B",
+      "i": "chip",
+      "lo": 1,
+      "hi": 3,
+      "t": "Fills in the form. Never sees a photo",
+      "f": "assistant/photos/query.py",
+      "m": 1
+     },
+     {
+      "id": "clip",
+      "n": "CLIP",
+      "i": "image",
+      "lo": 2,
+      "hi": 3,
+      "t": "What is in a photo",
+      "f": "assistant/photos/clip.py",
+      "m": 1
+     },
+     {
+      "id": "face",
+      "n": "YuNet and SFace",
+      "i": "tap",
+      "lo": 2,
+      "hi": 3,
+      "t": "Finds faces, and tells them apart",
+      "f": "assistant/photos/faces.py",
+      "m": 1
+     },
+     {
+      "id": "dino",
+      "n": "DINOv2",
+      "i": "image",
+      "lo": 3,
+      "hi": 3,
+      "t": "Recognises the very same thing",
+      "f": "assistant/photos/objects.py",
+      "m": 1
+     }
+    ]
+   },
+   {
+    "name": "Kept at home",
+    "boxes": [
+     {
+      "id": "db",
+      "n": "The index",
+      "i": "data",
+      "lo": 1,
+      "hi": 3,
+      "t": "Dates, places, faces, small pictures: photos.db",
+      "f": "assistant/photos/store.py"
+     }
+    ]
+   }
+  ],
+  "wires": [
+   [
+    "phone",
+    "api",
+    "small copies",
+    1,
+    3
+   ],
+   [
+    "mac",
+    "api",
+    "your words",
+    1,
+    3
+   ],
+   [
+    "api",
+    "find",
+    "",
+    1,
+    3
+   ],
+   [
+    "api",
+    "ix",
+    "",
+    1,
+    1
+   ],
+   [
+    "disk",
+    "ix",
+    "allowed only",
+    1,
+    1
+   ],
+   [
+    "ix",
+    "db",
+    "",
+    1,
+    1
+   ],
+   [
+    "find",
+    "llm",
+    "your words",
+    1,
+    3
+   ],
+   [
+    "find",
+    "db",
+    "asks",
+    1,
+    3
+   ],
+   [
+    "disk",
+    "ok",
+    "",
+    2,
+    3
+   ],
+   [
+    "ok",
+    "idx",
+    "allowed only",
+    2,
+    3
+   ],
+   [
+    "idx",
+    "db",
+    "",
+    2,
+    3
+   ],
+   [
+    "idx",
+    "gaz",
+    "",
+    3,
+    3
+   ],
+   [
+    "ppl",
+    "face",
+    "",
+    2,
+    3
+   ],
+   [
+    "ppl",
+    "db",
+    "",
+    2,
+    3
+   ],
+   [
+    "api",
+    "clip",
+    "best first",
+    2,
+    3
+   ],
+   [
+    "api",
+    "auto",
+    "",
+    3,
+    3
+   ],
+   [
+    "auto",
+    "idx",
+    "",
+    3,
+    3
+   ],
+   [
+    "auto",
+    "ppl",
+    "",
+    3,
+    3
+   ],
+   [
+    "api",
+    "same",
+    "",
+    3,
+    3
+   ],
+   [
+    "same",
+    "dino",
+    "",
+    3,
+    3
+   ]
+  ],
+  "trips": [
+   {
+    "n": "a search",
+    "what": "beach, with Ada",
+    "lo": 1,
+    "hi": 1,
+    "path": [
+     "phone",
+     "api",
+     "find",
+     "llm",
+     "find",
+     "db",
+     "find",
+     "api",
+     "phone"
+    ]
+   },
+   {
+    "n": "a new photo",
+    "what": "new photo",
+    "lo": 1,
+    "hi": 1,
+    "path": [
+     "disk",
+     "ix",
+     "db"
+    ]
+   },
+   {
+    "n": "a search",
+    "what": "beach, with Ada",
+    "lo": 2,
+    "path": [
+     "phone",
+     "api",
+     "find",
+     "llm",
+     "find",
+     "db",
+     "find",
+     "api",
+     "clip",
+     "api",
+     "phone"
+    ]
+   },
+   {
+    "n": "a new photo",
+    "what": "new photo",
+    "lo": 2,
+    "path": [
+     "disk",
+     "ok",
+     "idx",
+     "db",
+     "ppl",
+     "face",
+     "ppl",
+     "db"
+    ]
+   }
+  ]
+ },
+ "walks": [
+  {
+   "n": "A search",
+   "steps": [
+    {
+     "d": 0,
+     "f": "assistant/photos/routes.py",
+     "fn": "search()",
+     "at": "raw, how = query.parse(body.get(\"request\")",
+     "n": 1,
+     "out": "",
+     "say": "Your sentence comes in",
+     "line": 265,
+     "code": [
+      "raw, how = query.parse(body.get(\"request\"), list(named.values()))"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/photos/query.py",
+     "fn": "parse()",
+     "at": "return grounded(_ask_model(request, people, today)",
+     "n": 2,
+     "out": "{people: [\"Ada\"], text: \"beach\"}",
+     "say": "The model fills in a form",
+     "line": 253,
+     "code": [
+      "return grounded(_ask_model(request, people, today), rules(request, people, today),",
+      "                request), \"model\""
+     ]
+    },
+    {
+     "d": 2,
+     "f": "assistant/photos/query.py",
+     "fn": "grounded()",
+     "at": "out[\"people\"] = [n for n in model.get(\"people\")",
+     "n": 2,
+     "out": "[\"Ada\"]",
+     "say": "A name you did not say is dropped",
+     "line": 283,
+     "code": [
+      "out[\"people\"] = [n for n in model.get(\"people\") or []",
+      "                 if isinstance(n, str) and (_said(n, request) or _said(n.split()[0] if n.split() else \"\", request))]"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/photos/query.py",
+     "fn": "compile_sql()",
+     "at": "for pid in person_ids:",
+     "n": 3,
+     "out": "… WHERE person_id = ?",
+     "say": "Fixed pieces, joined by code",
+     "line": 383,
+     "code": [
+      "for pid in person_ids:",
+      "    where.append(_W_PERSON)",
+      "    params.append(pid)"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/photos/query.py",
+     "fn": "search()",
+     "at": "score = 1.0 + len(hits)",
+     "n": 3,
+     "out": "1 + 0.1 for Ada + 0.6 for the looks = 1.7",
+     "say": "Words, people, looks",
+     "line": 474,
+     "code": [
+      "score = 1.0 + len(hits) + 0.1 * len(names.get(r[\"id\"], []))",
+      "if sims and r[\"id\"] in sims:",
+      "    score += 2.0 * float(sims[r[\"id\"]])"
+     ]
+    },
+    {
+     "d": 0,
+     "f": "assistant/photos/routes.py",
+     "fn": "search()",
+     "at": "ranked = clip.best(store, looks",
+     "n": 1,
+     "out": "20 photos, most beach-like first",
+     "say": "CLIP sorts what is left",
+     "line": 285,
+     "code": [
+      "ranked = clip.best(store, looks, allowed=query.narrowed(store, f, ids), k=_more(k))"
+     ]
+    }
+   ]
+  }
+ ],
+ "commit": "df716208",
+ "date": "25 December 2026"
+};
+</script>
+<script src="levels.js"></script>
+<script src="system.js"></script>
+</body>
+</html>

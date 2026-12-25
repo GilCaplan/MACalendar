@@ -15,7 +15,8 @@ import sqlite3
 
 import pytest
 
-from assistant.features.ask import chat, files, view
+from assistant.features.ask import files, view
+from assistant.features.ask import settings as ask_settings
 from assistant.features.ask.store import KEEP_DELETED_DAYS, Store
 
 
@@ -286,7 +287,7 @@ def test_chats_are_kept_as_files_in_their_folders(st, place):
     a = _chat(st, "Budget", "How much this month?", "About 300.")
     st.move([a], work)
     _chat(st, "Loose one", "hello")
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     got = _files(place)
     assert set(got) == {os.path.join("Work", "Budget.md"), "Loose one.md"}
     assert "**You:**" in got[os.path.join("Work", "Budget.md")] and "About 300." in got[os.path.join("Work", "Budget.md")]
@@ -297,19 +298,19 @@ def test_the_files_follow_a_rename_a_move_a_new_answer_and_a_delete(st, place):
     work, home = st.new_folder("Work"), st.new_folder("Home")
     a = _chat(st, "Budget", "How much?")
     st.move([a], work)
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     st.rename(a, "Money")
     st.move([a], home)
     st.add_turn(a, "assistant", "About 300.")
-    assert files.sync(st, chat.settings(st))["moved"] == 1
+    assert files.sync(st, ask_settings.settings(st))["moved"] == 1
     got = _files(place)
     assert list(got) == [os.path.join("Home", "Money.md")] and "About 300." in got[os.path.join("Home", "Money.md")]
     assert os.path.isdir(os.path.join(place, "Work"))            # an empty folder is still a folder
     st.delete_folder(work)
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     assert not os.path.exists(os.path.join(place, "Work"))       # and goes with it
     st.throw_away([a])
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     assert _files(place) == {}
 
 
@@ -318,9 +319,9 @@ def test_renaming_a_folder_moves_its_files(st, place):
     work = st.new_folder("Work")
     a = _chat(st, "Budget", "x")
     st.move([a], work)
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     st.rename_folder(work, "Office")
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     assert list(_files(place)) == [os.path.join("Office", "Budget.md")]
 
 
@@ -330,11 +331,11 @@ def test_a_file_it_did_not_write_is_never_touched(st, place):
     with open(os.path.join(place, "Budget.md"), "w") as fh:
         fh.write("mine")
     a = _chat(st, "Budget", "x")
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     assert open(os.path.join(place, "Budget.md")).read() == "mine"
     assert os.path.exists(os.path.join(place, "Budget (2).md"))
     st.throw_away([a])
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     assert set(_files(place)) == {"Budget.md"}
 
 
@@ -342,7 +343,7 @@ def test_two_chats_of_one_name_get_two_files(st, place):
     st.set_settings({"files_at": place})
     _chat(st, "Same", "a")
     _chat(st, "Same", "b")
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     assert set(_files(place)) == {"Same.md", "Same (2).md"}
 
 
@@ -350,7 +351,7 @@ def test_two_chats_of_one_name_get_two_files(st, place):
 def test_a_title_cannot_make_a_file_outside_its_folder(st, place, title):
     st.set_settings({"files_at": place})
     _chat(st, title, "x")
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     (name,) = _files(place)
     assert os.sep not in name and len(name) <= files.NAME_CHARS + 3
 
@@ -365,14 +366,14 @@ def test_a_good_place_and_the_switch_are_kept(st, place):
     got = _act(st, do="settings", files_at=place, files_on=False)
     assert got["settings"]["files_at"] == place and got["settings"]["files_on"] is False
     _chat(st, "x", "y")
-    assert files.sync(st, chat.settings(st)) == {}
+    assert files.sync(st, ask_settings.settings(st)) == {}
     assert not os.path.exists(place)
 
 
 def test_the_list_of_written_files_says_what_it_is(st, place):
     st.set_settings({"files_at": place})
     _chat(st, "x", "y")
-    files.sync(st, chat.settings(st))
+    files.sync(st, ask_settings.settings(st))
     man = json.load(open(os.path.join(place, files.MANIFEST)))
     assert "only the files listed" in man["about"] and len(man["chats"]) == 1
 

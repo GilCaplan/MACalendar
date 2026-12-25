@@ -132,7 +132,7 @@ def test_a_job_id_is_never_a_path(client, tmp_path):
     open(canary, "w").write("keep me")
     for bad in ("..", ".", "../..", "%2e%2e"):
         assert client.delete(f"/translate/jobs/{bad}").status_code in (404, 405)
-    from assistant.features.translate.jobs import JobStore
+    from assistant.features.translate.store import JobStore
     store = JobStore(os.environ["MACALENDAR_TRANSLATE"])
     assert store.delete("..") is False and store.delete(".") is False
     assert os.path.exists(canary)
@@ -280,7 +280,7 @@ def test_the_measured_languages_are_picked_in_the_app_two_or_more(client):
     """Gil, 2026-12-22: "why only english and hebrew". The list was config.yaml's
     alone; now any screen picks from the measured ones, and every screen follows."""
     o = client.get("/translate/options").json
-    assert [x["code"] for x in o["offered"]] == ["en", "he", "fr", "ru", "ar"] and o["chosen"] == ["en", "he"]
+    assert [x["code"] for x in o["offered"]] == ["en", "he", "ar", "fr", "ru"] and o["chosen"] == ["en", "he"]
     r = client.put("/translate/usual", json={"languages": ["ar", "en", "fr"]})
     assert r.status_code == 200 and set(r.json["defaults"]["fonts"]) == {"ar", "en", "fr"}
     o = client.get("/translate/options").json
@@ -397,7 +397,7 @@ def test_a_pasted_text_does_not_wait_for_a_long_document(client, monkeypatch):
 def _numbered(n: int, word: str = "Page") -> bytes:
     """A PDF whose page i says "<word> number i of the plan"."""
     fpdf = pytest.importorskip("fpdf")
-    from assistant.features.translate.formats.pdf import _font_path
+    from assistant.features.translate.style import _font_path
     pdf = fpdf.FPDF(unit="pt", format=(300, 200))
     pdf.add_font("S", "", _font_path("sans", ""))
     for i in range(1, n + 1):
@@ -525,7 +525,7 @@ def test_a_joined_form_can_still_be_filled_in(tmp_path):
     import pikepdf
 
     from assistant.features.translate import projects
-    from assistant.features.translate.jobs import JobStore
+    from assistant.features.translate.store import JobStore
     pdf = pikepdf.open(io.BytesIO(_numbered(2)))
     box = pdf.make_indirect(pikepdf.Dictionary(
         Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Widget, FT=pikepdf.Name.Tx,
@@ -561,8 +561,8 @@ def test_a_failed_translation_can_be_tried_again_as_it_was(client):
     """The Try again button: a job that failed (the model went away mid-run)
     goes back in the queue with its own direction and look, and only a failed
     one can."""
-    from assistant.features.translate.jobs import JobStore
     from assistant.features.translate.routes import store_path
+    from assistant.features.translate.store import JobStore
     jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
     assert _wait(client, jid)["status"] == "done"
     assert client.post(f"/translate/jobs/{jid}/retry").status_code == 409     # not failed
@@ -621,19 +621,19 @@ def test_a_hebrew_prefix_hyphen_does_not_follow_the_word_into_english():
     """"ה<1>-Agile</1>" came back "in the <1>-Agile</1> world", and a comma
     closing a span got the model's own after it: "<1>Roadmap, </1>, prioritizing"."""
     from assistant.features.translate.markup import tidy
-    assert tidy("מבוא לניהול מוצר בעולם ה<1>-Agile</1>", "Introduction to product management in the <1>-Agile</1> world") \
+    assert tidy("מבוא לניהול מוצר בעולם ה<1>-Agile</1>", "Introduction to product management in the <1>-Agile</1> world", "he") \
         == "Introduction to product management in the <1>Agile</1> world"
-    assert tidy("תכנון ו-MVP", "Planning and -MVP") == "Planning and MVP"
-    assert tidy("תכנון ו-MVP", "תכנון ו-MVP") == "תכנון ו-MVP"           # in Hebrew it stays
-    assert tidy("a well-known -flag", "well-known -flag") == "well-known -flag"   # no Hebrew prefix: untouched
-    assert tidy("בניית תוכנית ו<1>-Roadmap, </1>תיעדוף", "Building a plan and <1>-Roadmap, </1>, prioritizing") \
+    assert tidy("תכנון ו-MVP", "Planning and -MVP", "he") == "Planning and MVP"
+    assert tidy("תכנון ו-MVP", "תכנון ו-MVP", "he") == "תכנון ו-MVP"           # in Hebrew it stays
+    assert tidy("a well-known -flag", "well-known -flag", "en") == "well-known -flag"   # no Hebrew prefix: untouched
+    assert tidy("בניית תוכנית ו<1>-Roadmap, </1>תיעדוף", "Building a plan and <1>-Roadmap, </1>, prioritizing", "he") \
         == "Building a plan and <1>Roadmap, </1> prioritizing"
     assert tidy("a, <1>b, </1>, c", "a, <1>b, </1>, c") == "a, <1>b, </1>, c"   # the source doubles it: kept
 
 
 def _english_pdf() -> bytes:
     fpdf = pytest.importorskip("fpdf")
-    from assistant.features.translate.formats.pdf import _font_path
+    from assistant.features.translate.style import _font_path
     if not _font_path("sans", ""):
         pytest.skip("no Liberation fonts on this machine")
     d = fpdf.FPDF(unit="pt", format=(420, 300))
@@ -652,7 +652,7 @@ def test_a_sentence_is_moved_on_the_page_and_stays_moved(client):
     assert r["placeable"] and [s["place"] for s in r["segments"]] == ["", ""]
     assert client.patch(f"/translate/jobs/{jid}/segments/0", json={"place": "middle"}).status_code == 400
     r = client.patch(f"/translate/jobs/{jid}/segments/0", json={"place": "centre"})
-    assert r.status_code == 200 and r.json["job"]["status"] == "queued"
+    assert r.status_code == 200 and r.json["job"]["status"] in ("queued", "running", "done")    # the worker may have it already
     assert _wait(client, jid)["status"] == "done"
     segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
     assert [s["place"] for s in segs] == ["C", ""]                 # kept through the rebuild
@@ -693,3 +693,44 @@ def test_the_phone_page_zooms_inside_its_box():
     assert "func viewForZooming(in scrollView: UIScrollView)" in view
     assert "numberOfTapsRequired = 2" in view                      # double-tap in and back out
     assert "scroll.setZoomScale(1, animated: false)" in view       # next page starts whole
+
+
+def test_a_file_from_the_first_version_gets_the_columns_added_since(tmp_path):
+    """Opened by today's code, then once more: its translation is still there and can be corrected."""
+    import sqlite3
+
+    from assistant.features.translate.store import JobStore
+    path = tmp_path / "t.db"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE jobs (id TEXT PRIMARY KEY, created REAL, name TEXT, fmt TEXT, out_fmt TEXT, src TEXT, tgt TEXT,
+                status TEXT, done INTEGER DEFAULT 0, total INTEGER DEFAULT 0, error TEXT DEFAULT '', flagged TEXT DEFAULT '[]',
+                notes TEXT DEFAULT '[]', engine TEXT DEFAULT '', result_ext TEXT DEFAULT '', updated REAL);
+            CREATE TABLE segments (job TEXT, i INTEGER, source TEXT, target TEXT, problems TEXT DEFAULT '',
+                edited INTEGER DEFAULT 0, PRIMARY KEY (job, i));
+            INSERT INTO jobs (id, created, name, fmt, out_fmt, status) VALUES ('0123456789ab', 1, 'a.txt', 'txt', 'same', 'done');
+            INSERT INTO segments (job, i, source, target) VALUES ('0123456789ab', 0, 'one', 'uno');
+        """)
+    JobStore(path)
+    store = JobStore(path)
+    job = store.list()[0]
+    assert (job["parts"], job["meant"], job["edits"], job["kind"]) == ([], {}, 0, "file")
+    store.edit_segment(job["id"], 0, "un")
+    store.place_segment(job["id"], 0, "C")
+    after = store.get(job["id"])
+    assert (after["status"], after["edits"]) == ("queued", 2)
+    assert store.overrides(job["id"]) == {"one": "un"} and store.places(job["id"]) == {"one": "C"}
+
+
+def test_what_a_check_found_is_served_in_words(client, monkeypatch):
+    """The phone printed the check's own name ("numbers"). Every check there is has its words."""
+    import inspect
+    import re
+
+    from assistant.features.translate import checks
+    codes = set(re.findall(r'(?:out\.append\(|return \[)"(\w+)"', inspect.getsource(checks.problems)))
+    assert codes and codes == set(checks.WORDS)
+    jid = _upload(client, make_docx(SAMPLE), "plan.docx").json["id"]
+    _wait(client, jid)
+    segs = client.get(f"/translate/jobs/{jid}/segments").json["segments"]
+    assert segs and all(s["check"] == checks.in_words(s["problems"]) for s in segs)

@@ -248,6 +248,7 @@ class DayCell(QWidget):
         self._events: list[dict] = []
         self._todos: list[dict]  = []
         self._holidays: list[dict] = []
+        self._occasions: list = []
         self._ui_config       = None
 
         self.setMinimumHeight(88)
@@ -308,13 +309,10 @@ class DayCell(QWidget):
         self._events = events
         self._render_pills()
 
-    def load_todos(self, todos: list[dict]) -> None:
-        self._todos = todos
-        self._render_pills()
-
-    def load_holidays(self, holidays: list[dict]) -> None:
-        self._holidays = holidays
-        self._render_pills()
+    def load(self, events: list[dict], todos: list[dict], holidays: list[dict], occasions: list) -> None:
+        """Everything the day holds, drawn once: one call per kind built every chip four times over."""
+        self._todos, self._holidays, self._occasions = todos, holidays, occasions
+        self.load_events(events)
 
     def _render_pills(self) -> None:
         while self._event_layout.count():
@@ -337,7 +335,7 @@ class DayCell(QWidget):
         self.setMinimumHeight(72 if dense else 88)
 
         from assistant.calendar_ui.occasion_ui import OccasionBanner
-        items = [("occasion", b) for b in getattr(self, "_occasions", [])] \
+        items = [("occasion", b) for b in self._occasions] \
             + [("holiday", h) for h in self._holidays] \
             + [("event", e) for e in self._events] + [("todo", t) for t in self._todos]
         # AS MANY AS FIT, then "+N more". A fixed three overflowed a short
@@ -720,16 +718,17 @@ class MonthView(QWidget):
             date_str = cell.date.isoformat()
             cell._day_tint = tints.get(cell.date, "")
             cell.update()
-            cell.load_events(events_by_date.get(date_str, []))
-            cell.load_todos(todos_by_date.get(date_str, []))
-            cell._occasions = occasions.get(date_str, [])
-            cell.load_holidays(holidays_by_date.get(date_str, []))
+            cell.load(events_by_date.get(date_str, []), todos_by_date.get(date_str, []),
+                      holidays_by_date.get(date_str, []), occasions.get(date_str, []))
             if display_mode == "english":
                 cell.set_hebrew_date("")
             else:
                 cell.set_hebrew_date(hebrew_day_label(cell.date))
 
     def _rebuild_grid(self) -> None:
+        # a new day starts at the size the old ones had: at Qt's own 480 px it
+        # built a tall day's chips, then built them again when it was laid out
+        size = self._cells[0].size() if self._cells else None
         while self._grid.count():
             item = self._grid.takeAt(0)
             if item.widget():
@@ -756,6 +755,8 @@ class MonthView(QWidget):
                 self._grid.addWidget(wk, row, 0)
             for col, date in enumerate(week):
                 cell = DayCell(date, date.month == self._month)
+                if size is not None:
+                    cell.resize(size)
                 cell._ui_config = self._ui_config
                 if self._ui_config:
                     cell._num_label._font_size = self._ui_config.font_month + 1

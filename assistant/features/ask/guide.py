@@ -9,21 +9,6 @@ from __future__ import annotations
 from assistant.features.ask import commands as _commands
 from assistant.features.ask import tools as _tools
 
-#: tool -> what it is for, in a person's words
-LOOKS_UP = {
-    "events": "Your events between two days, or those that mention a word",
-    "free_time": "The gaps between them",
-    "event_totals": "Hours added up, by event and by day",
-    "find": "When something is next, and when it last was",
-    "clashes": "Events at the same time",
-    "series": "What repeats, and until when",
-    "day_info": "Holidays, fasts, and when Shabbat starts and ends",
-    "todos": "Your to-dos, their lists and due dates",
-    "timer_totals": "Time tracked on your timers",
-    "assignments": "Assignments and when they are due",
-    "workouts": "Workouts done, and their sets",
-}
-
 
 def _step(say: str, secs: float, *more: str) -> dict:
     return {"say": say, "state": "done", "secs": secs, "more": list(more), "note": "", "stuck": False}
@@ -59,8 +44,7 @@ def parts(tabs: dict) -> list[dict]:
         {"icon": "tools", "symbol": "wrench.and.screwdriver", "title": "What the model can look up",
          "text": "When what it was given is not enough, the model asks for one of these. They can only read, and only in what is "
                  "switched on under \u201cIt may read\u201d in the settings.",
-         "items": [{"name": "To-dos" if name == "todos" else name.replace("_", " ").capitalize(), "about": LOOKS_UP[name], "off": tab not in on}
-                   for name, (tab, *_rest) in _tools.TOOLS.items()]},
+         "items": [{"name": t.label, "about": t.guide, "off": t.tab not in on} for t in _tools.TOOLS.values()]},
         {"icon": "check_circle", "symbol": "checkmark.circle", "title": "Nothing changes until you say so",
          "text": "Asked to move or add something, it offers the change as a button. Pressing it does it, like a command you typed.",
          "button": "Do it: move the dentist to Friday at 10"},

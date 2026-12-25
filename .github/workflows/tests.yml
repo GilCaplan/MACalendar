@@ -29,6 +29,13 @@ on:
     branches: [main, dev]
   workflow_dispatch:
 
+# Only the newest commit of a branch is checked. Ten merges in one evening left
+# twenty runs of commits already passed by, all waiting for the same few Mac
+# machines, so no device could update (2026-12-25).
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ONE CHECK PER DEVICE (2026-12-19). The suite used to be one Linux job in
   # four shards, so "main is green" was the only gate and it said nothing
@@ -79,7 +86,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         # config.yaml is gitignored; the suite needs one to exist.
@@ -193,7 +201,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         # config.yaml is gitignored; the suite needs one to exist.
@@ -255,7 +264,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         # config.yaml is gitignored; the suite needs one to exist.
@@ -329,7 +339,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         run: cp config.example.yaml config.yaml
@@ -399,7 +410,8 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv sync --frozen --inexact --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m spacy download en_core_web_sm
+          # its download answers 503 now and then (four runs on 2026-12-25)
+          for wait in 10 30 60 0; do .venv/bin/python -m spacy download en_core_web_sm && break; [ $wait != 0 ] && sleep $wait || exit 1; done
 
       - name: Config
         run: cp config.example.yaml config.yaml

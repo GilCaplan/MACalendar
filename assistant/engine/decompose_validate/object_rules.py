@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
+from assistant.engine.decompose_validate.resolve import week_on_if_gone
 from assistant.engine.decompose_validate.targeting import _CREATE_VERB
 from assistant.engine.decompose_validate.text_helpers import unsupported_cadence
 
@@ -104,7 +105,7 @@ def _rule_passed_clock_means_tomorrow(state, item, intent, now) -> None:
     named a clock and no day at all, and that clock has already gone by at the
     moment of speaking, the floor rolls to tomorrow. The fast path applies the
     same rule at its own floor (`rule_parser`, the SPEC floor), so the two
-    tracks agree. A named day is never touched — that is `_rule_past_date_bump`."""
+    tracks agree. Of the named days only today's own weekday moves, by a week."""
     d, st = getattr(intent, "date", None), getattr(intent, "start_time", None)
     if not d or not st or d != now.date().isoformat():
         return
@@ -125,6 +126,11 @@ def _rule_passed_clock_means_tomorrow(state, item, intent, now) -> None:
     # never set one) falls back to its own time and text, as before.
     spoken = ((getattr(item, "source", "") or "").strip()
               or f"{item.time or ''} {item.text or ''}")
+    if gone := week_on_if_gone(spoken, d, st, now):
+        state.add_fix("validate", "passed_clock_next_week", d, gone,
+                      note=f"{st[:5]} had already passed at {now:%H:%M}")
+        intent.date = gone
+        return
     if _DAY_WORD_RE.search(spoken):
         return
     if _says_now(spoken):
@@ -273,6 +279,8 @@ def _rule_quiet_hours_flag(state, item, intent, cfg) -> None:
     silent change. Runs after `_rule_max_duration_cap` so it flags the FINAL
     end_time, not one a clip is about to replace.
     """
+    if (getattr(intent, "start_time", None), getattr(intent, "end_time", None)) == ("00:00", "23:59"):
+        return                        # all day: neither is an hour anybody chose
     eng = getattr(cfg, "engine", None)
     win_start = getattr(eng, "quiet_hours_start", None) or "23:00"
     win_end = getattr(eng, "quiet_hours_end", None) or "06:00"
@@ -354,7 +362,11 @@ def _rule_question_creates_nothing(state, cfg, pairs) -> None:
         if _rule_bare_hour_asks_first(state, cfg, item, pairs):
             continue
         text = (item.text or "").strip()
-        imperative_query = bool(_QUERY_OPENER.match(text)) and not _CREATE_VERB.search(text)
+        # "remind me at 5 to CHECK the oven" asks for a reminder, not to see one:
+        # the frame is gone from the item's own words by here (2026-12-25)
+        reminder = re.search(rf"\bremind me\b[^.?!;]*\bto {re.escape(text)}", state.text or "", re.I)
+        imperative_query = (bool(_QUERY_OPENER.match(text)) and not _CREATE_VERB.search(text)
+                            and not reminder)
         if not text.endswith("?") and not _QUESTION_START.match(text) \
                 and not imperative_query:
             continue

@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calendar engine: how it works</title>
+<meta name="description" content="Say it. It is in your calendar.">
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+<noscript>Say it. It is in your calendar. This page needs JavaScript.</noscript>
+<!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
+<script>
+window.SYSTEM = {
+ "name": "Calendar engine",
+ "model": "Llama 3.1 8B",
+ "lede": "Say it. It is in your calendar.",
+ "more": [
+  "Full map",
+  "explorer.html",
+  "index.html"
+ ],
+ "around": [
+  [
+   "assistant/api/server.py",
+   "the front door"
+  ],
+  [
+   "assistant/trace.py",
+   "what it did, step by step"
+  ],
+  [
+   "assistant/sync/hub.py",
+   "keeps the devices equal"
+  ],
+  [
+   "assistant/model_protocol.py",
+   "your commands before background work"
+  ]
+ ],
+ "planned": [
+  "more kinds of misread commands"
+ ],
+ "kit": [
+  {
+   "name": "Runs on",
+   "icon": "phone",
+   "short": "iPhone, Mac, PC",
+   "more": [
+    "Every device has its own engine",
+    "The main computer checks the others"
+   ],
+   "tech": [
+    "Phone: a second engine, in Swift",
+    "Any computer can be the main one"
+   ]
+  },
+  {
+   "name": "Models",
+   "icon": "chip",
+   "short": "Llama 3.1 8B",
+   "more": [
+    "On a phone: Apple’s small model",
+    "Speech: Whisper"
+   ],
+   "tech": [
+    "Ollama; each computer can have its own copy",
+    "spaCy finds names and places",
+    "Small classifiers pick the label"
+   ]
+  },
+  {
+   "name": "In and out",
+   "icon": "file",
+   "short": "Speech or typing",
+   "more": [
+    "Out: events and to-dos",
+    "Change, delete and ask too"
+   ],
+   "tech": [
+    "Also takes many at once, from a JSON file",
+    "Calendars in and out: iCal (.ics)"
+   ]
+  },
+  {
+   "name": "Languages",
+   "icon": "globe",
+   "short": "English",
+   "more": [
+    "Your own words and names, in Hebrew too"
+   ],
+   "tech": [
+    "Whisper is set to English",
+    "Asked in another language, it says so"
+   ]
+  }
+ ],
+ "examples": [
+  {
+   "title": "A command",
+   "frames": [
+    {
+     "s": 0,
+     "v": "flip",
+     "items": [
+      [
+       "um, lunch with *Aida* tomorrow at 1",
+       "lunch with *Ada* tomorrow at 1"
+      ]
+     ]
+    }
+   ],
+   "scene": "prompts",
+   "note": "Every phone and computer runs this by itself."
+  },
+  {
+   "title": "Build your own setup",
+   "steps": [
+    {
+     "id": "first",
+     "name": "First answer",
+     "icon": "phone",
+     "say": "The phone reads it itself, at once",
+     "in": "Words",
+     "out": "Its own copy, changed",
+     "does": [
+      "Rules first",
+      "Then Apple’s small model"
+     ],
+     "fail": "Cannot read it: the main computer does",
+     "files": [
+      [
+       "MACalendar-iOS/MACalendar-iOS/Engine/LocalEngine.swift",
+       "the rules"
+      ],
+      [
+       "MACalendar-iOS/MACalendar-iOS/Engine/LocalCommand.swift",
+       "does it"
+      ],
+      [
+       "assistant/offline/spec.py",
+       "what Apple’s model is told"
+      ],
+      [
+       "MACalendar-iOS/MACalendar-iOS/Views/VoiceButton.swift",
+       "phone"
+      ],
+      [
+       "assistant/client_route.py",
+       "which engine"
+      ]
+     ],
+     "limits": [
+      "Apple’s model needs iOS 26",
+      "Can be switched off",
+      "Each device has a signed identity"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "recheck",
+     "name": "Re-check",
+     "icon": "pc",
+     "say": "The main computer reads it again",
+     "in": "The same words",
+     "out": "The final reading",
+     "does": [
+      "Whole engine, bigger model",
+      "Its reading stays"
+     ],
+     "fail": "Not reachable: it waits in a queue",
+     "files": [
+      [
+       "assistant/offline/reconcile.py",
+       "compares the two"
+      ],
+      [
+       "assistant/engine/__init__.py",
+       "the engine"
+      ],
+      [
+       "assistant/sync/hub.py",
+       "sends changes"
+      ],
+      [
+       "assistant/sync/replica.py",
+       "a computer’s own copy"
+      ]
+     ],
+     "limits": [
+      "Never done twice",
+      "The main computer wins"
+     ],
+     "model": true,
+     "planned": []
+    },
+    {
+     "id": "away",
+     "name": "Main one off?",
+     "icon": "laptop",
+     "say": "Then each device manages alone",
+     "in": "No main computer",
+     "out": "Your own engine",
+     "does": [
+      "A computer: its own engine and model",
+      "The phone: new things only"
+     ],
+     "fail": "Changes made by phone wait",
+     "files": [
+      [
+       "assistant/client_route.py",
+       "only when it cannot connect"
+      ]
+     ],
+     "limits": [
+      "A phone can also run with no computer at all"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "place",
+     "name": "Find a place",
+     "icon": "find",
+     "say": "Does it fit beside the rest?",
+     "in": "Gigabytes",
+     "out": "A card",
+     "does": [
+      "Already there: stays",
+      "One card, or shared if you have more"
+     ],
+     "fail": "No room: make some",
+     "files": [
+      [
+       "assistant/gpu/protocol.py",
+       "plan"
+      ],
+      [
+       "assistant/gpu/cards.py",
+       "what is free"
+      ],
+      [
+       "assistant/gpu/placement.py",
+       "reads the computer"
+      ],
+      [
+       "assistant/gpu/routes.py",
+       "Settings"
+      ]
+     ],
+     "limits": [
+      "1 GB kept free",
+      "1.5 GB more for the screen, 2 more in a game",
+      "Never the processor",
+      "Context fixed per model: 8192 unless set"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "make",
+     "name": "Make room",
+     "icon": "cut",
+     "say": "The longest unused leaves",
+     "in": "A full card",
+     "out": "Room",
+     "does": [
+      "The command model leaves last",
+      "Helpers are tried before waiting"
+     ],
+     "fail": "Still no room: it waits its turn",
+     "files": [
+      [
+       "assistant/gpu/protocol.py",
+       "who leaves"
+      ],
+      [
+       "assistant/model_hosts/router.py",
+       "helpers"
+      ],
+      [
+       "assistant/gpu/keeper.py",
+       "looks every 5 seconds"
+      ],
+      [
+       "assistant/gpu/placement.py",
+       "in turn"
+      ],
+      [
+       "assistant/model_protocol.py",
+       "who goes first"
+      ]
+     ],
+     "limits": [
+      "Clear commands never wait: rules need no model",
+      "10 minutes, yours to change",
+      "One model server per computer"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "help",
+     "name": "Helpers",
+     "icon": "chip",
+     "say": "Any computer you allow can lend its model",
+     "in": "A busy main computer",
+     "out": "The same model, elsewhere",
+     "does": [
+      "Only the model is lent",
+      "The calendar stays home"
+     ],
+     "fail": "Different model version: not used",
+     "files": [
+      [
+       "assistant/model_hosts/router.py",
+       "who is asked, in your order"
+      ]
+     ],
+     "limits": [
+      "Exactly the same model file",
+      "Only with a token it gave"
+     ],
+     "model": true,
+     "planned": []
+    }
+   ],
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Dentist *Monday at 3*"
+      ]
+     ]
+    }
+   ],
+   "live": [
+    "ladder",
+    "verdicts"
+   ],
+   "walks": [
+    {
+     "n": "Two readings, one verdict",
+     "steps": [
+      {
+       "d": 0,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "attach()",
+       "at": "phone = phone_items(reading)",
+       "n": 2,
+       "out": "what the phone booked",
+       "say": "It came with your words",
+       "line": 149,
+       "code": [
+        "phone = phone_items(reading)",
+        "booked = [p for p in phone if p[\"kind\"] in MAY_COMMIT]"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "compare()",
+       "at": "for p in booked:",
+       "n": 3,
+       "out": "a pair, or none",
+       "say": "Same kind, matching title",
+       "line": 121,
+       "code": [
+        "for p in booked:",
+        "    hit = next((m for m in left if m[\"kind\"] == p[\"kind\"]",
+        "                and titles_match(p[\"title\"], m[\"title\"])), None)"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "compare()",
+       "at": "for f in (\"date\", \"start\", \"recurrence\"):",
+       "n": 3,
+       "out": "fields = [\"date\"]",
+       "say": "Then day, hour and repeat",
+       "line": 128,
+       "code": [
+        "for f in (\"date\", \"start\", \"recurrence\"):",
+        "    if p[f] != hit[f]:",
+        "        fields.append(f)"
+       ]
+      },
+      {
+       "d": 0,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "attach()",
+       "at": "diff = compare(phone, mac)",
+       "n": 3,
+       "out": "\"changed\"",
+       "say": "One difference is enough",
+       "line": 163,
+       "code": [
+        "diff = compare(phone, mac)",
+        "same = not diff[\"fields\"] and not diff[\"phone_only\"] and not diff[\"mac_only\"]",
+        "verdict = \"same\" if same else \"changed\""
+       ]
+      },
+      {
+       "d": 0,
+       "f": "assistant/offline/reconcile.py",
+       "fn": "attach()",
+       "at": "resp[\"offline\"] = block",
+       "n": 1,
+       "out": "the phone swaps its copy",
+       "say": "Sent back with the answer",
+       "line": 171,
+       "code": [
+        "resp[\"offline\"] = block"
+       ]
+      }
+     ]
+    },
+    {
+     "n": "Finding a card",
+     "steps": [
+      {
+       "d": 0,
+       "f": "assistant/gpu/placement.py",
+       "fn": "route()",
+       "at": "r = decide(model, base_url)",
+       "n": 2,
+       "out": "",
+       "say": "Every call to a model starts here",
+       "line": 340,
+       "code": [
+        "r = decide(model, base_url)",
+        "if r.where == \"none\":"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/gpu/protocol.py",
+       "fn": "need_mib()",
+       "at": "file = size_bytes / 2**20",
+       "n": 5,
+       "out": "a 5,000 MiB file, 1,000 to remember: 7,012 MiB",
+       "say": "How much, before where",
+       "line": 128,
+       "code": [
+        "file = size_bytes / 2**20",
+        "kv = kv_mib(info, ctx) if info else None",
+        "if kv is None:",
+        "    kv = file * UNKNOWN_KV_PART",
+        "return int(file * (1 + WORK_PART) + kv + WORK_MIB)"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/gpu/protocol.py",
+       "fn": "_fit()",
+       "at": "singles = [c for c in w.cards",
+       "n": 3,
+       "out": "the cards with room",
+       "say": "Enough free, and still its reserve",
+       "line": 208,
+       "code": [
+        "singles = [c for c in w.cards if not c.get(\"integrated\") and not c.get(\"base\") and c[\"id\"] not in w.off",
+        "           and c.get(\"usable\", True) and choice in (\"auto\", c[\"id\"])",
+        "           and free[c[\"id\"]] - need >= w.floor.get(c[\"id\"], 0)]"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/gpu/protocol.py",
+       "fn": "_fit()",
+       "at": "c = min(singles, key=order)",
+       "n": 2,
+       "out": "Plan(\"GPU-0\", \"fits on …\")",
+       "say": "The roomiest of them",
+       "line": 212,
+       "code": [
+        "c = min(singles, key=order)",
+        "return Plan(c[\"id\"], f\"fits on {c['name']} (needs {gb(need)}, {gb(free[c['id']])} free)\")"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/gpu/protocol.py",
+       "fn": "plan()",
+       "at": "others = sorted(held, key=lambda h:",
+       "n": 5,
+       "out": "one leaves, then it fits",
+       "say": "No room? The longest unused goes first",
+       "line": 260,
+       "code": [
+        "others = sorted(held, key=lambda h: (h.model == w.command, h.last))",
+        "for n in range(len(others) + 1):",
+        "    if n:",
+        "        free = _freed(w, free, others[n - 1])",
+        "        held = [h for h in held if h is not others[n - 1]]"
+       ]
+      },
+      {
+       "d": 0,
+       "f": "assistant/gpu/placement.py",
+       "fn": "route()",
+       "at": "let_go(r.plan.evict, base_url)",
+       "n": 1,
+       "out": "decide again, on real numbers",
+       "say": "Freed first, then looked at again",
+       "line": 354,
+       "code": [
+        "let_go(r.plan.evict, base_url)"
+       ]
+      }
+     ]
+    }
+   ],
+   "id": "setup",
+   "scene": "setup",
+   "aka": [
+    "speak",
+    "first",
+    "recheck",
+    "same",
+    "away",
+    "help",
+    "call",
+    "count",
+    "place",
+    "make",
+    "run",
+    "tidy"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "id": "repair",
+   "name": "Repair",
+   "icon": "pen",
+   "say": "Fix what was misheard",
+   "in": "Your words",
+   "out": "The same, cleaned",
+   "does": [
+    "Fillers and stutters go",
+    "Your names spelled right",
+    "“Thrsday” is Thursday"
+   ],
+   "fail": "Unsure of a word: it asks you",
+   "files": [
+    [
+     "assistant/engine/ingest/repair.py",
+     "repairs"
+    ],
+    [
+     "assistant/engine/ingest/coalesce.py",
+     "joins what waited"
+    ],
+    [
+     "assistant/stt/vocab.py",
+     "your words"
+    ]
+   ],
+   "limits": [
+    "Never rewrites a real English word"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "clear",
+   "name": "One clear ask?",
+   "icon": "tap",
+   "say": "Rules answer it at once",
+   "in": "One command",
+   "out": "Done, or the longer road",
+   "does": [
+    "No model",
+    "Most of the speed is here"
+   ],
+   "fail": "Not sure: goes on to Split",
+   "files": [
+    [
+     "assistant/engine/fastrule/fast_track.py",
+     "the fast road"
+    ],
+    [
+     "assistant/intent/rule_parser.py",
+     "the rules"
+    ]
+   ],
+   "limits": [
+    "Same words, same answer"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "split",
+   "name": "Split",
+   "icon": "cut",
+   "say": "One card per thing you asked",
+   "in": "A long command",
+   "out": "Single asks",
+   "does": [
+    "Dates and repeats worked out",
+    "“In 20 minutes”, “for half an hour”",
+    "Order kept: “then”"
+   ],
+   "fail": "Doubt is noted, not hidden",
+   "files": [
+    [
+     "assistant/engine/segmentation/fastseg/",
+     "splits"
+    ],
+    [
+     "assistant/engine/decompose_validate/resolve.py",
+     "dates"
+    ],
+    [
+     "assistant/intent/amounts.py",
+     "amounts of time"
+    ],
+    [
+     "assistant/engine/decompose_validate/chain.py",
+     "order"
+    ]
+   ],
+   "limits": [
+    "No model unless this finds nothing"
+   ],
+   "model": false,
+   "planned": [
+    "events over several days"
+   ]
+  },
+  {
+   "id": "read",
+   "name": "Read the hard ones",
+   "icon": "find",
+   "say": "The model, only where rules stop",
+   "in": "What the rules left",
+   "out": "An event or a to-do",
+   "does": [
+    "Starts from what the rules knew"
+   ],
+   "fail": "Model busy: the command is saved",
+   "files": [
+    [
+     "assistant/engine/llmjudge/rescue.py",
+     "asks the model"
+    ],
+    [
+     "assistant/engine/llm.py",
+     "fixed form"
+    ]
+   ],
+   "limits": [
+    "Fills a fixed form",
+    "Your words are the proof"
+   ],
+   "model": true,
+   "planned": []
+  },
+  {
+   "id": "check",
+   "name": "Check",
+   "icon": "check",
+   "say": "Did you really say that?",
+   "in": "What was built",
+   "out": "Pass, or try again",
+   "does": [
+    "Every field against your words",
+    "Fast ones checked just after"
+   ],
+   "fail": "Reworded and sent back to Split",
+   "files": [
+    [
+     "assistant/engine/llmjudge/llmjudge.py",
+     "the checks"
+    ],
+    [
+     "assistant/engine/llmjudge/rewrite.py",
+     "rewords"
+    ],
+    [
+     "assistant/engine/decompose_validate/observance_gate.py",
+     "Shabbat and holidays"
+    ]
+   ],
+   "limits": [
+    "3 retries at most",
+    "The check itself is code"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "save",
+   "name": "Save",
+   "icon": "data",
+   "say": "One place writes",
+   "in": "What passed",
+   "out": "Your calendar",
+   "does": [
+    "Colour and tags added",
+    "Undo with one tap"
+   ],
+   "fail": "Cannot find it: says so, never guesses",
+   "files": [
+    [
+     "assistant/engine/__init__.py",
+     "the only write"
+    ],
+    [
+     "assistant/engine/label/label.py",
+     "colour and tags"
+    ],
+    [
+     "assistant/actions/",
+     "what it can do"
+    ]
+   ],
+   "limits": [
+    "A series skips Shabbat and holidays",
+    "“The evening class” must match both words, not just “evening”"
+   ],
+   "model": false,
+   "planned": []
+  }
+ ],
+ "live": [
+  "roads",
+  "trace"
+ ],
+ "parts": {
+  "rows": [
+   {
+    "name": "Your devices",
+    "boxes": [
+     {
+      "id": "phone",
+      "n": "Phone, with its own engine",
+      "i": "phone",
+      "lo": 1,
+      "hi": 3,
+      "t": "Reads simple commands by itself, then has them checked",
+      "f": "MACalendar-iOS/MACalendar-iOS/Engine/LocalEngine.swift"
+     },
+     {
+      "id": "mac",
+      "n": "Another computer, with its own engine",
+      "i": "laptop",
+      "lo": 1,
+      "hi": 3,
+      "t": "Asks the main computer. Uses its own engine when that is away",
+      "f": "assistant/client_route.py"
+     },
+     {
+      "id": "hud",
+      "n": "Thinking card",
+      "i": "star",
+      "lo": 2,
+      "hi": 3,
+      "t": "Floats over everything and shows each step",
+      "f": "assistant/thinking_hud.py"
+     }
+    ]
+   },
+   {
+    "name": "Main computer",
+    "boxes": [
+     {
+      "id": "api",
+      "n": "Front door",
+      "i": "flag",
+      "lo": 1,
+      "hi": 3,
+      "t": "One HTTP server. Every screen talks to it, port 8080",
+      "f": "assistant/api/server.py"
+     },
+     {
+      "id": "sync",
+      "n": "Sync",
+      "i": "globe",
+      "lo": 2,
+      "hi": 3,
+      "t": "Hands every device what changed, and takes what it changed",
+      "f": "assistant/sync/hub.py"
+     },
+     {
+      "id": "rec",
+      "n": "Second look",
+      "i": "check",
+      "lo": 3,
+      "hi": 3,
+      "t": "Compares the phone’s reading with its own",
+      "f": "assistant/offline/reconcile.py"
+     }
+    ]
+   },
+   {
+    "name": "The engine",
+    "boxes": [
+     {
+      "id": "engine",
+      "n": "The engine",
+      "i": "tap",
+      "lo": 1,
+      "hi": 1,
+      "t": "Turns words into events and to-dos",
+      "f": "assistant/engine/"
+     },
+     {
+      "id": "ingest",
+      "n": "Repair",
+      "i": "pen",
+      "lo": 2,
+      "hi": 3,
+      "t": "Repairs misheard words",
+      "f": "assistant/engine/ingest/"
+     },
+     {
+      "id": "seg",
+      "n": "Split",
+      "i": "cut",
+      "lo": 2,
+      "hi": 3,
+      "t": "One piece for each ask",
+      "f": "assistant/engine/segmentation/"
+     },
+     {
+      "id": "dv",
+      "n": "Dates",
+      "i": "form",
+      "lo": 2,
+      "hi": 3,
+      "t": "Settles when, and blocks what may not be",
+      "f": "assistant/engine/decompose_validate/"
+     },
+     {
+      "id": "rule",
+      "n": "Rules",
+      "i": "tap",
+      "lo": 2,
+      "hi": 3,
+      "t": "Builds what is clear, in about 50 ms",
+      "f": "assistant/engine/fastrule/"
+     },
+     {
+      "id": "judge",
+      "n": "Check",
+      "i": "check",
+      "lo": 2,
+      "hi": 3,
+      "t": "Holds each field against your words",
+      "f": "assistant/engine/llmjudge/"
+     },
+     {
+      "id": "label",
+      "n": "Colour and tags",
+      "i": "star",
+      "lo": 2,
+      "hi": 3,
+      "t": "Two small classifiers, not language models",
+      "f": "assistant/engine/label/"
+     }
+    ]
+   },
+   {
+    "name": "Models",
+    "boxes": [
+     {
+      "id": "ear",
+      "n": "Whisper",
+      "i": "chat",
+      "lo": 1,
+      "hi": 3,
+      "t": "Speech to text, on this computer",
+      "f": "assistant/stt/",
+      "m": 1
+     },
+     {
+      "id": "gate",
+      "n": "Model queue",
+      "i": "stack",
+      "lo": 2,
+      "hi": 3,
+      "t": "One call at a time, and your commands go first",
+      "f": "assistant/model_protocol.py"
+     },
+     {
+      "id": "llm",
+      "n": "Llama 3.1 8B",
+      "i": "chip",
+      "lo": 1,
+      "hi": 3,
+      "t": "Reads only what the rules cannot. Runs in Ollama, port 11434",
+      "f": "assistant/engine/llm.py",
+      "m": 1
+     },
+     {
+      "id": "gpu",
+      "n": "Graphics card rules",
+      "i": "chip",
+      "lo": 3,
+      "hi": 3,
+      "t": "Which card, how much room, who leaves",
+      "f": "assistant/gpu/protocol.py"
+     },
+     {
+      "id": "lend",
+      "n": "Helpers",
+      "i": "laptop",
+      "lo": 3,
+      "hi": 3,
+      "t": "Any computer you allow can lend its model",
+      "f": "assistant/model_hosts/router.py"
+     }
+    ]
+   },
+   {
+    "name": "Kept at home",
+    "boxes": [
+     {
+      "id": "db",
+      "n": "Calendar",
+      "i": "data",
+      "lo": 1,
+      "hi": 3,
+      "t": "Events, to-dos, and the words you taught it: calendar.db",
+      "f": "assistant/db/"
+     },
+     {
+      "id": "bus",
+      "n": "Step log",
+      "i": "file",
+      "lo": 2,
+      "hi": 3,
+      "t": "Each command’s steps: trace_bus.jsonl",
+      "f": "assistant/trace_bus.py"
+     }
+    ]
+   }
+  ],
+  "wires": [
+   [
+    "phone",
+    "api",
+    "your words",
+    1,
+    3
+   ],
+   [
+    "mac",
+    "api",
+    "your words",
+    1,
+    3
+   ],
+   [
+    "api",
+    "ear",
+    "sound",
+    1,
+    3
+   ],
+   [
+    "api",
+    "engine",
+    "text",
+    1,
+    1
+   ],
+   [
+    "engine",
+    "llm",
+    "the hard ones",
+    1,
+    1
+   ],
+   [
+    "engine",
+    "db",
+    "writes",
+    1,
+    1
+   ],
+   [
+    "api",
+    "ingest",
+    "text",
+    2,
+    3
+   ],
+   [
+    "ingest",
+    "seg",
+    "",
+    2,
+    3
+   ],
+   [
+    "seg",
+    "dv",
+    "",
+    2,
+    3
+   ],
+   [
+    "dv",
+    "rule",
+    "",
+    2,
+    3
+   ],
+   [
+    "rule",
+    "judge",
+    "",
+    2,
+    3
+   ],
+   [
+    "judge",
+    "label",
+    "",
+    2,
+    3
+   ],
+   [
+    "judge",
+    "gate",
+    "the hard ones",
+    2,
+    3
+   ],
+   [
+    "gate",
+    "llm",
+    "",
+    2,
+    3
+   ],
+   [
+    "label",
+    "db",
+    "writes",
+    2,
+    3
+   ],
+   [
+    "db",
+    "sync",
+    "changes",
+    2,
+    3
+   ],
+   [
+    "sync",
+    "phone",
+    "",
+    2,
+    3
+   ],
+   [
+    "sync",
+    "mac",
+    "",
+    2,
+    3
+   ],
+   [
+    "bus",
+    "hud",
+    "",
+    2,
+    3
+   ],
+   [
+    "api",
+    "rec",
+    "",
+    3,
+    3
+   ],
+   [
+    "gate",
+    "gpu",
+    "",
+    3,
+    3
+   ],
+   [
+    "gate",
+    "lend",
+    "",
+    3,
+    3
+   ]
+  ],
+  "trips": [
+   {
+    "n": "a spoken command",
+    "what": "lunch at 1",
+    "lo": 1,
+    "hi": 1,
+    "path": [
+     "phone",
+     "api",
+     "ear",
+     "api",
+     "engine",
+     "db"
+    ]
+   },
+   {
+    "n": "a hard one",
+    "what": "gym, then milk",
+    "lo": 1,
+    "hi": 1,
+    "path": [
+     "mac",
+     "api",
+     "engine",
+     "llm",
+     "engine",
+     "db"
+    ]
+   },
+   {
+    "n": "a spoken command",
+    "what": "lunch at 1",
+    "lo": 2,
+    "path": [
+     "phone",
+     "api",
+     "ear",
+     "api",
+     "ingest",
+     "seg",
+     "dv",
+     "rule",
+     "judge",
+     "label",
+     "db",
+     "sync",
+     "phone"
+    ]
+   },
+   {
+    "n": "a hard one",
+    "what": "gym, then milk",
+    "lo": 2,
+    "path": [
+     "mac",
+     "api",
+     "ingest",
+     "seg",
+     "dv",
+     "rule",
+     "judge",
+     "gate",
+     "llm",
+     "gate",
+     "judge",
+     "label",
+     "db",
+     "sync",
+     "mac"
+    ]
+   }
+  ]
+ },
+ "walks": [
+  {
+   "n": "One clear ask",
+   "steps": [
+    {
+     "d": 0,
+     "f": "assistant/api/server.py",
+     "fn": "voice_text()",
+     "at": "@app.post(\"/voice/text\")",
+     "n": 5,
+     "out": "\"book the dentist on Monday at 4pm\"",
+     "say": "Every device posts here",
+     "line": 991,
+     "code": [
+      "@app.post(\"/voice/text\")",
+      "def voice_text():",
+      "    \"\"\"Accept a JSON transcript and execute directly (skips STT).\"\"\"",
+      "    body = request.get_json(silent=True) or {}",
+      "    transcript = body.get(\"transcript\", \"\").strip()"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine._locked()",
+     "at": "fast = cfg.engine.fast_track and",
+     "n": 3,
+     "out": "fast = True",
+     "say": "Rules get the first try",
+     "line": 428,
+     "code": [
+      "    fast = cfg.engine.fast_track and _fast_track.fast_propose(state, cfg)",
+      "if fast:",
+      "    _decompose_validate.run_objects(state, cfg)"
+     ]
+    },
+    {
+     "d": 2,
+     "f": "assistant/engine/fastrule/fast_track.py",
+     "fn": "fast_propose()",
+     "at": "res = FastRule(RULE_THRESHOLD)",
+     "n": 4,
+     "out": "committed, confidence 1.00",
+     "say": "Sure enough? Then no model",
+     "line": 82,
+     "code": [
+      "res = FastRule(RULE_THRESHOLD).run(state.text, state.current_view)",
+      "state.rule_confidence = res.confidence",
+      "",
+      "if res.committed:"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "_commit()",
+     "at": "result = action_cls().execute(item.intent, cfg)",
+     "n": 1,
+     "out": "\"Created event dentist, 4 PM to 5 PM\"",
+     "say": "The one place that writes",
+     "line": 801,
+     "code": [
+      "result = action_cls().execute(item.intent, cfg)"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine._locked()",
+     "at": "_start_background_verify(state, cfg)",
+     "n": 1,
+     "out": "you have your answer; checking goes on",
+     "say": "Checked behind your back",
+     "line": 461,
+     "code": [
+      "_start_background_verify(state, cfg)"
+     ]
+    }
+   ]
+  },
+  {
+   "n": "Two asks",
+   "steps": [
+    {
+     "d": 0,
+     "f": "assistant/api/server.py",
+     "fn": "voice_text()",
+     "at": "@app.post(\"/voice/text\")",
+     "n": 5,
+     "out": "\"book the gym at 6 and remind me to buy milk\"",
+     "say": "The same door",
+     "line": 991,
+     "code": [
+      "@app.post(\"/voice/text\")",
+      "def voice_text():",
+      "    \"\"\"Accept a JSON transcript and execute directly (skips STT).\"\"\"",
+      "    body = request.get_json(silent=True) or {}",
+      "    transcript = body.get(\"transcript\", \"\").strip()"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/fastrule/fast_track.py",
+     "fn": "fast_propose()",
+     "at": "res = FastRule(RULE_THRESHOLD)",
+     "n": 4,
+     "out": "deferred, confidence 0.63",
+     "say": "Two asks: the rules step back",
+     "line": 82,
+     "code": [
+      "res = FastRule(RULE_THRESHOLD).run(state.text, state.current_view)",
+      "state.rule_confidence = res.confidence",
+      "",
+      "if res.committed:"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine.__init__()",
+     "at": "self.stages: list[Stage] = [",
+     "n": 5,
+     "out": "three stages, in this order",
+     "say": "Split, settle the dates, build",
+     "line": 120,
+     "code": [
+      "self.stages: list[Stage] = [",
+      "    Stage(\"segment\", _segment),",
+      "    Stage(\"decompose_validate\", _decompose_validate),",
+      "    Stage(\"fastrule\", _fastrule),",
+      "]"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine.parse()",
+     "at": "state.items = []",
+     "n": 3,
+     "out": "items = [event gym, to-do buy milk]",
+     "say": "Each stage reads and adds to one state",
+     "line": 152,
+     "code": [
+      "state.items = []",
+      "for stage in self.stages:",
+      "    stage.run(state, cfg)"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine.judge()",
+     "at": "rewritten = _crosscheck.rewrite_for_retry(state, cfg)",
+     "n": 3,
+     "out": "None: nothing to reword",
+     "say": "Something you never said? Reword, go again",
+     "line": 196,
+     "code": [
+      "rewritten = _crosscheck.rewrite_for_retry(state, cfg)",
+      "if rewritten is None:",
+      "    break"
+     ]
+    },
+    {
+     "d": 1,
+     "f": "assistant/engine/__init__.py",
+     "fn": "Engine._locked()",
+     "at": "self.judge(state, cfg)",
+     "n": 2,
+     "out": "gym, 6 PM to 7 PM; buy milk",
+     "say": "Checked, then written",
+     "line": 494,
+     "code": [
+      "self.judge(state, cfg)",
+      "_commit(state, cfg)      # labels inside"
+     ]
+    }
+   ]
+  }
+ ],
+ "commit": "df716208",
+ "date": "25 December 2026"
+};
+</script>
+<script src="levels.js"></script>
+<script src="system.js"></script>
+</body>
+</html>

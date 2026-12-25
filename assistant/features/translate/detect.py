@@ -107,8 +107,9 @@ def decode_text(data: bytes, partial: bool = False) -> str | None:
             high = [c for c in text if ord(c) > 127 and c.isalpha()]
             own = sum(lang.script.has(c) for c in high) / len(high) if high else 0.0
             if own > 0.5 and (not HIGH_CONTROL.search(text)):
-                words = re.findall(r"[^\W\d_]+", text.lower())
-                score = own + sum(w in lang.common for w in words) / max(len(words), 1) \
+                words = re.findall(r"[^\W\d_]+", languages.apart(text.lower()))
+                marks = sum(c.lower() in lang.marks for c in high) / len(high)
+                score = own + 0.15 * marks + sum(w in lang.common for w in words) / max(len(words), 1) \
                     - sum(a.isascii() != b.isascii() for a, b in re.findall(r"([^\W\d_])([^\W\d_])", text)) \
                     / max(len(text), 1) - (0.2 if lang.script.id == "latin" else 0.0)
                 if best is None or score > best[0]:

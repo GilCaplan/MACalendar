@@ -70,6 +70,46 @@ FastRule defer rather than commit a default day. `pretag` re-tags Jewish
 calendar words as NOUN and the user's own vocabulary as PROPN after spaCy's
 tagger. Measured with `python -m scripts.named_days_bench`.
 
+## Amounts of time in a command
+
+**What:** "in 20 minutes" and "an hour from now" are counted from the moment it was said;
+"for half an hour", ", 75 minutes" and "block two hours for" set how long it lasts; "an hour
+later", "back by 15 minutes", "30 minutes longer" and "make it two hours long" change an event
+from its own times; "extend the class to 5pm" moves its end. A change that would leave no length,
+run past midnight or touch an all-day event leaves it as it is and says why. "Move it forward an
+hour" is not read: it means later to some and earlier to others.
+**Where:** `assistant/intent/amounts.py` (the one reader), used by the rule parser, segmentation's
+time finder and `resolve.resolve_duration`; `UpdateEventAction` does the arithmetic.
+Tests: `tests/unit/test_amounts_of_time.py`.
+
+## Days as people say them
+
+**What:** "am I free on tuesday afternoon" is answered about those hours of that day; "january 6 in
+the evening" is the 6th, not six o'clock; "friday night at 10" is 22:00; a day misspelled by one
+letter ("tommorow", "teusday") is that day, unless the word is one of its own; "the first of every
+month" is the 1st. "Friday at 3pm", said on a Friday evening, is next Friday; "this friday" stays today.
+When two coming events share a name and nothing tells them apart, the nearest is
+taken and the reply names the other. A yearly birthday, anniversary or yahrzeit stays on its date
+even on Shabbat. A command with no English in it is answered "I only understand commands in English
+for now."; an English command with a Hebrew name in it works as before.
+**Where:** `ingest/repair.py` (`repair_day_words`, `another_language`), the rule parser's
+`_values_from_the_resolver`, `resolve._bare_hour`, `fastseg.find_time_refs`, `QueryScheduleAction`,
+`_another_one` in `actions/calendar/action.py`, `db/events.py`, `resolve.week_on_if_gone`.
+Tests: `tests/unit/test_days_said.py`, `test_passed_clock_means_tomorrow.py`.
+
+## Something over several days, and questions about several days
+
+**What:** "camping from january 21 to january 25" is an all-day event on each of those days, Shabbat
+too; "until" leaves its day out. With an hour said, it is that hour each day. "between monday and
+wednesday" is a choice of one day when booking, and all of them in a question. "What do I have from
+monday to wednesday", "next week" and "next month" are answered for all those days, each event with
+its day; "next tuesday" is that Tuesday; "what's next" looks two months ahead, not only at today.
+A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
+**Where:** `assistant/intent/day_range.py` (the one reader, used by the rule parser, FastRule's build,
+segmentation's time finder and the chat's `question.py`); `CalendarIntent.several_days`,
+`QueryScheduleIntent.last`; `QueryScheduleAction`. The phone with no computer reads the same shapes itself
+(`DateParse.several` and `asked` in `LocalEngine.swift`). Tests: `tests/unit/test_day_range.py`, `test_phone_engine.py`.
+
 ## The installer: one file per OS
 
 **What.** One command on macOS or Linux (`install-macalendar.sh` detects
@@ -173,7 +213,7 @@ the same specs as me"; 2026-12-21: "shouldnt use any llm model on cpu".)
 `/sys/class/drm` files for AMD and Intel, Apple, the processor; `server` —
 the one model server, `ollama` its first kind; `protocol` — the rules;
 `placement` — the store, carrying a decision out; `keeper` — the rules between
-calls; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
+calls, which holds no command model ready on a device whose commands go to a hub; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
 (`_here`: the door every call on this machine goes through asks
 `placement.route`), `intent/parser.py` (warm-up loads where calls will go),
 `calendar_ui/gpu_panel.py`, `settings_dialog.py`, `config.py` `GpuConfig`.
@@ -194,8 +234,8 @@ borrowing computer's the same way; Jude's `macalendar` branch reads
 (reserves, games) are `gpu/guard.py`.
 
 **The whole app, not only ollama** (Gil, 2026-12-19: "the gpu in settings
-should apply everywhere"). Speech to text (Whisper), the photo models (faces,
-search, objects) and the translation engine's NMT run on CUDA libraries of their
+should apply everywhere"). Speech to text (Whisper) and the photo models (faces,
+search, objects) run on CUDA libraries of their
 own; each has a row on the page (`placement.APP_JOBS`, `device_for`).
 Automatic keeps one set to the processor there, and one
 set to a card goes to the card the screen is plugged into (when it can run it and
@@ -911,7 +951,8 @@ drag-reschedule PATCHes and records implicit feedback on voice-created rows.
 Agenda anchors on a `set_start_date` date (Today resets it, nav arrows step a
 week), clicking a row opens the same edit dialog as the other views, and day
 headers append the Hebrew date when `hebrew_calendar.display_mode` isn't
-`english` — same rule as the Week header cells.
+`english` — same rule as the Week header cells. Month builds each day's chips
+once per step and Agenda reads its 30 days in one query (2026-12-25).
 
 ### Linked to-dos and events
 **What:** A to-do and an event can be linked, and then they are the same
@@ -1098,7 +1139,7 @@ button discards a recording outright** — beside the mic while it is listening
 and in the review bar on both platforms. Replies
 optionally spoken (mute, voice picker, speaking rate, Test Audio preview).
 **Where:** STT `assistant/stt/` (engine-selectable: local Whisper CPU,
-Apple-GPU mlx-whisper, or opt-in Google cloud STT); Mac capture
+Apple-GPU mlx-whisper, which gives its 1.3 GB back after a minute's rest, or opt-in Google cloud STT); Mac capture
 `pipeline.py` (`cancel_recording()`) + toolbar/review-bar buttons in
 `calendar_ui/window.py`; iOS `Voice/VoiceRecorder.swift` (`cancel()`,
 on-device stop-word recognition), `Views/VoiceButton.swift` (`discard()`),
@@ -1865,6 +1906,8 @@ design — `has_mac_panel = False`, reported in the manifest.
 **How:** Declared once to the feature registry like every tab; answers land in
 the label-feedback store the personal model is fitted on, and a refit still
 passes the promotion gate.
+What the rules and the model say of a title is remembered while the model and the categories
+stay the same (`_say`), since the game reads its queue after every answer.
 
 ### Ask — a conversation about your own days
 **What:** A chat tab on the Mac app and the phone. Ask what is on, when you are
@@ -1947,7 +1990,9 @@ answers (default `~/Documents/MACalendar Chats`). One way: changing the files th
 changes nothing in the app, and it only ever moves or removes files it wrote.
 **What Ask can do** (the menu, `guide.py`) explains each part with the piece itself.
 **Magic words** play here too; one on its own is played, not asked.
-**Where:** `assistant/features/ask/` (`chat.py` the conversation, `tools.py`
+**Where:** `assistant/features/ask/` (`chat.py` one answer from
+start to end, `model.py` the calls to the model, `checks.py` what is checked in an answer, `facts.py`
+the notes a long conversation is folded into, `tongue.py` the translation, `settings.py`, `tools.py`
 what it may read, `question.py` the days and names a question says, `cards.py` the
 list under an answer, `progress.py` its steps, `personas.py` who it talks as,
 `store.py` the chats, `view.py` the screen's actions), the
@@ -1969,10 +2014,20 @@ to keep:
   from now", "a week from today") is counted by the engine's own date reader; the
   rest stays Ask's, since that reader makes a coming day of everything (a question
   about last Monday, the 11th just gone, or "3 days ago" would read as days ahead).
+  It reads "the week after next" and "the week before last" too, and a message that asks for
+  a change and something else gets both answered.
+  Two dates joined ("5 to 9 March", "the 14th and 15th") are all the days between; several dates
+  apart leave the choice to the model. A change is offered from the words alone only when they
+  hold a day or an hour, never for a question ("Plan my week?").
+- **What a question is about is said again beside it** (`tools.ALSO`): candle lighting, holidays, finished to-dos,
+  workouts, assignments and tracked time, for the days it names; "what should I do first" gets the to-dos by due date.
+  A tab that is off is said to be off, not worked out from events. "And before 9:30?" and "the day after?" keep the
+  day of the question before (`question.going_on`).
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in
-  nothing the model was given is sent back once to be checked.
+  nothing the model was given is sent back once to be checked. What it said itself
+  does not count as given, so a wrong time said twice is marked as worked out, not read.
 - **Its memory stays small.** Rows a tool returned are dropped after the answer;
   a long chat's older turns are folded into notes, and stay on screen.
 
@@ -2123,6 +2178,21 @@ Charts are translated whole (2026-12-13): besides their titles, a chart's catego
 labels and series names (the cached values it is drawn with) in PowerPoint and Word,
 and an Excel chart's own title; numbers stay, and the workbook behind a chart keeps
 its original cells.
+The finished page (2026-12-25): Word's table of contents, link fields and lines with a
+tab in them are translated; in Excel so are notes, text boxes, the printed header and
+footer, and a cell's prompt and list of choices, and a longer text widens its column (up
+to twice), raises its row or runs on over the empty cells beside it instead of being cut.
+A slide's text stays on the slide when its box hangs off the side, in a group too, or the bottom.
+A PDF's coloured words stay coloured, a form's label stays off the line or box to fill in,
+a paragraph stays in its own column, and a column's cells come out in like sizes. A dark screenshot is read as a light one.
+A list's rows stay in their cards and on one side, a scanned form's labels are one size,
+a line the scan reader was unsure of is tried again smaller, a letter half out of its box is
+erased whole,
+and a column that goes on below a break stays a column. LibreOffice is told where the
+fonts that ship here are, so a preview and a page count are drawn in David, not in a
+stand-in. The finished file is read again (`leftovers.py`): words still in the source
+language are named to the person with where they stand; names and addresses are not
+(measured on 272 files: 95 of 98 with leftovers were named, none of 174 without).
 Pictures (2026-12-17): a PNG, JPEG, HEIC (an iPhone photo), WebP, TIFF, BMP or GIF
 goes in like a document (`formats/image.py`): it is laid on a page of its own, a
 small one enlarged up to three times so the scan reader sees its letters, read as
@@ -2150,9 +2220,9 @@ its size, so nothing else on the screen moves. Projects, pages and abbreviations
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
-are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `scan`, `text`, `charts`,
-shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (job store + background worker; its own per-user
-`translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
+are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf` with `pdf_read`, `pdf_remove` and `pdf_draw`, `scan`, `text`, `charts`,
+shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (the background worker), `store.py` (jobs and their sentences; its own
+per-user `translations.db`, override `MACALENDAR_TRANSLATE`), `convert.py` (file kinds, page pictures), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
 `calendar_ui/translate_view.py`, `translate_pages.py` (zoom, page picker) and `translate_trail.py`
 (the steps strip, time left, a sentence's trail; the chain keeps them in `trail.py`); iOS `Features/Translate/`. Settings:
@@ -2163,19 +2233,27 @@ tab, the window or the app closed, and a restart picks it up by itself
 (`Feature.start_background`). Pasted texts have a lane of their own.
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
-words, old encodings) or read `GET /translate/options`. Adding one is one file
-there plus its code in `translate.languages`. Which ones a person translates
+words, old encodings, the scan reader's file) or read `GET /translate/options`. Adding one is one file
+there, offered once it says the day it was measured. Portuguese, Spanish, Turkish,
+Mandarin (simplified signs) and Cantonese (traditional signs, as Hong Kong writes) have their files and wait for
+that measurement; the last two also for their scan reader's files. An answer in simplified signs where
+traditional ones were asked, or the other way round, fails the script check. Which ones a person translates
 between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
-the phone), two or more of `languages.OFFERED`, the ones measured on FLORES-200 with
+the phone), two or more of `languages.offered()`, the ones measured on FLORES-200 with
 the tab's own model (`experiments/bakeoff.py`); kept on the main computer, so every
 screen follows. config.yaml's list is the default until something is picked.
-One step is a model; the rest are deterministic. Detect the format
+One step is a model; the rest are deterministic. `translate_document` is the list of them, a line each;
+they share a `Translation` and its `Passage`s, and what differs by file type is asked of the
+format's `Document`, what differs by engine of the `Translator`. Detect the format
 from the bytes and the language from the alphabet → extract every paragraph as
 one segment with its formatting marked inline → translate one segment per call,
 its neighbours as context (local ollama LLM, gemma4 by the board and a blind
 review; seeded, background priority so voice commands go first; a batch of
 numbered segments came back shifted by one) →
-check each segment (marks, numbers, script, length; a failure is retried once
+check each segment (marks, numbers, script, length; a number written the other
+language's way, "22 h 08" for 10:08 p.m., is not a lost one: `Language.numbers`; a
+date, sum, unit or "17,500" left in the other language is rewritten first, by the target
+language's own months, money, units and thousands: `languages/dates.py`; a failure is retried once
 with the problem named, then repaired or kept and REPORTED) → write each one
 back where it came from. Into Hebrew, Word paragraphs get `w:bidi` and their
 runs the complex-script twins of their look (`bCs`, `iCs`, `szCs`: Word draws
@@ -2188,7 +2266,11 @@ identical and free. No AGPL code (PyMuPDF was avoided on purpose: the repo is
 PolyForm Noncommercial). Translated PDFs read right but copy as visual order
 (a hidden logical text layer is a later step). What is already in the target
 language is left as it is, and dates or sums the model left in the other one
-are rewritten by code (`languages/dates.py`).
+are rewritten by code (`languages/dates.py`). A script written without spaces
+(`Script.spaced`) is split into words and broken into lines by `languages.apart`, each language says how a
+date is read and written in it (`Language.dates`, `date`), and a PDF falls back to the font its script names
+(`Script.fallback`): Noto Sans SC ships here for both kinds of Chinese (`languages/chinese.py` holds
+what they share: 二〇二四年, 1.75万 and 下午4点 read as plain numbers, and the full-width signs put back by code).
 **Scans and signatures (2026-12-11):** a page that is a picture is read on this
 computer by Tesseract (`ocr.py`; its language files are downloaded once, checked
 against a pinned hash, into `~/.assistant_tools/ocr`, override
@@ -3561,7 +3643,10 @@ quoted constants are build-enforced against the code.
 guard `tests/unit/test_artifact_claims.py`;
 brief `DOCUMENTATION/ARTIFACT_BUILDER.md`.
 **How:** Any drifting number (endpoint counts, thresholds) turns the build
-red naming the page.
+red naming the page. Beside them, one animated page per system that uses a language
+model (`engine`, `mactranslate`, `machat`, `macphotos`) and one for four other tabs (`tabs`), each showing the flow and the
+architecture at three levels, down to the functions that run; each names the commit it was checked at, and `scripts/system_pages.py` lists
+what has changed since.
 
 ### Weekly review
 **What:** A Wednesday 10:00 report over real usage — flag rate, honest

@@ -374,6 +374,10 @@ def test_a_gated_load_is_checked_afterwards(gate, monkeypatch):
     """`after` is what notices a model that landed on the processor."""
     seen = _card(monkeypatch)
     assert _post(gate + "/api/chat", {"model": "m", "messages": []})["ok"] is True
+    for _ in range(100):        # noted after the answer has gone out
+        if seen["after"]:
+            break
+        time.sleep(0.02)
     assert seen["after"] == [("m", "card-1", 1000)]
 
 

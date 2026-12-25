@@ -23,14 +23,18 @@ def _number(n: str) -> str:
 
 
 def _decade(n: str, others) -> bool:
-    """Hebrew says "the twenties" in two digits (שנות ה-20), English in four
-    (1920s): the same decade either way."""
+    """"The twenties" in two digits (שנות ה-20, les années 20, 20-е годы) or in
+    four (1920s): the same decade either way."""
     return len(n) in (2, 4) and n.isdigit() and n[-1] == "0" and any(
         o.isdigit() and {len(o), len(n)} == {2, 4} and o[-2:] == n[-2:] for o in others)
 
 
 def _numbers(text: str) -> Counter:
     return Counter(_number(n) for n in DIGITS.findall(text))
+
+
+def _lost(source: Counter, target: Counter) -> bool:
+    return any(not _decade(n, target) for n in source - target)
 
 
 def is_target_script(text: str, lang: str, src: str, share: float = 0.6) -> bool:
@@ -48,11 +52,14 @@ def _in_language(source: str, target: str, lang: str, src: str) -> bool:
     if languages.get(lang).script.id == languages.get(src).script.id:
         # one alphabet: only the words can tell, and only a clear answer counts
         return not languages.surely(target, src, (src, lang))
+    own = languages.get(lang).script
+    if not own.spaced and any(languages.surely(target, c, (c, lang)) for c, o in languages.registry().items()
+                              if o.script.id == own.id and c != lang):
+        return False                                    # simplified where traditional was asked, or the other way
     if is_target_script(target, lang, src):
         return True
-    own = languages.get(lang).script
-    kept = set(re.findall(r"[^\s,;:()]+", source))
-    words = re.findall(r"[^\s,;:()]+", target)
+    kept = set(re.findall(r"[^\s,;:()]+", languages.apart(source)))
+    words = re.findall(r"[^\s,;:()]+", languages.apart(target))
     if not own.has(target):
         lettered = [w for w in words if re.search(r"[^\W\d_]", w)]
         return all(w in kept for w in words) and all(
@@ -76,7 +83,6 @@ def _stray_words(source: str, target: str, lang: str) -> bool:
 
 
 SOFT = ("untranslated",)     # retried once, never reported
-_DICT = ("/usr/share/dict/words", "/usr/dict/words")
 _words: frozenset[str] | None = None
 LATIN_RUN = re.compile(r"(?<![\w.@/:+-])[A-Za-z][\w'’.&/-]*(?:\s+[A-Za-z][\w'’.&/-]*)*")
 
@@ -87,15 +93,8 @@ def _ordinary() -> frozenset[str]:
     and only a retry is lost by that; CI installs `wamerican`."""
     global _words
     if _words is None:
-        found: set[str] = set()
-        for path in _DICT:
-            try:
-                with open(path, encoding="utf-8", errors="ignore") as f:
-                    found = {w.strip() for w in f if w.strip().islower()}
-                break
-            except OSError:
-                continue
-        _words = frozenset(found)
+        from assistant.stt.vocab import word_list
+        _words = frozenset(w for w in word_list() if w.islower())
     return _words
 
 
@@ -127,8 +126,26 @@ def runaway(source: str, target: str) -> bool:
     of the same one to eight words in a row, where the source has no such run."""
     loop = re.compile(r"(?<!\S)(\S+(?:\s+\S+){0,7}?)(?:\s+\1){4,}(?!\S)")
     def words(t):
-        return any(re.search(r"\w", m.group(1)) for m in loop.finditer(t))
-    return words(markup.plain(target)) and not words(markup.plain(source))
+        return any(re.search(r"\w", m.group(1)) for m in loop.finditer(languages.apart(markup.plain(t))))
+    return words(target) and not words(source)
+
+
+#: what each check found, as the computer and the phone say it
+WORDS = {
+    "empty": "came back empty",
+    "marks": "bold, links or pictures out of place",
+    "script": "not in the target language",
+    "repeats": "repeated itself",
+    "spelling": "broken spelling",
+    "foreign": "left a word untranslated",
+    "untranslated": "left ordinary words in the original language",
+    "numbers": "a number changed or went missing",
+    "length": "far shorter or longer than the original",
+}
+
+
+def in_words(codes: list[str]) -> str:
+    return ", ".join(WORDS.get(c, c) for c in codes)
 
 
 def problems(source: str, target: str, tgt_lang: str, src_lang: str | None = None) -> list[str]:
@@ -146,13 +163,13 @@ def problems(source: str, target: str, tgt_lang: str, src_lang: str | None = Non
         out.append("repeats")
     if broken and re.search(broken, tgt_plain) and not re.search(broken, src_plain):
         out.append("spelling")
-    if _stray_words(src_plain, tgt_plain, tgt_lang):
+    src_words, tgt_words = languages.apart(src_plain), languages.apart(tgt_plain)
+    if _stray_words(src_words, tgt_words, tgt_lang):
         out.append("foreign")
-    elif left_untranslated(tgt_plain, tgt_lang):
+    elif left_untranslated(tgt_words, tgt_lang):
         out.append("untranslated")
-    here = _numbers(tgt_plain)
-    missing = [n for n in _numbers(src_plain) - here if not _decade(n, here)]
-    if missing:
+    if _lost(_numbers(src_plain), _numbers(tgt_plain)) and _lost(      # as they stand, then each language's own way
+            _numbers(languages.get(src_lang).numbers(src_words)), _numbers(languages.get(tgt_lang).numbers(tgt_words))):
         out.append("numbers")
     n = len(src_plain.strip())
     if n >= 20:

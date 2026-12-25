@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from assistant.features.translate import languages
+
 MARK_RE = re.compile(r"<(/?)(\d+)>|<x(\d+)/>")
 
 
@@ -107,7 +109,7 @@ def strip_to_atoms(marked: str) -> str:
 ANY_TAG = re.compile(r"<\s*(/?)\s*(x?)(\d+)\s*(/?)\s*>")
 
 
-def tidy(source: str, target: str) -> str:
+def tidy(source: str, target: str, src: str | None = None) -> str:
     """A model's answer with the marks it INVENTED removed and the spaces it
     swallowed at a mark's edge put back. A first real document had a visible
     "<1/>" in front of a sentence that held no mark at all, and
@@ -135,10 +137,12 @@ def tidy(source: str, target: str) -> str:
             out = re.sub(rf"(?<=\w)<{n}>(?=\w)", f" <{n}>", out)
         if (m.group(3).isspace() or m.group(2)[-1:].isspace()):
             out = re.sub(rf"(?<=\w)</{n}>(?=\w)", f"</{n}> ", out)
-    # "ה-Agile": the hyphen ties a Hebrew prefix letter to a foreign word. Left
-    # in front of the word in another language it read "in the -Agile world".
-    # Only a hyphen that starts a word goes: "ה-Agile" in Hebrew keeps it.
-    for word in set(PREFIXED.findall(source)):
+    # "ה-Agile": in a language that joins letters to a word (`Language.glued`) a hyphen
+    # ties them to a foreign one. Left in front of the word in another language it read
+    # "in the -Agile world". Only a hyphen that starts a word goes: "ה-Agile" in Hebrew keeps it.
+    lang = languages.get(src) if src else None
+    tied = rf"[{lang.script.lower}](?:</?\d+>)?-(?:</?\d+>)?([A-Za-z][\w.+#]*)" if lang and lang.glued else r"(?!)"
+    for word in set(re.findall(tied, source)):
         out = re.sub(rf"(?<![\w-])((?:<\d+>)?)-(?=(?:<\d+>)?{re.escape(word)})", r"\1", out)
     # a comma closing a span, and the model's own after it: "Roadmap, </1>, prioritizing"
     if not DOUBLED.search(source):
@@ -146,7 +150,5 @@ def tidy(source: str, target: str) -> str:
     return re.sub(r" {2,}", " ", out).strip() if "  " not in source else out.strip()
 
 
-#: a Hebrew letter, a hyphen, then a foreign word, marks allowed between: the word
-PREFIXED = re.compile(r"[\u05d0-\u05ea](?:</?\d+>)?-(?:</?\d+>)?([A-Za-z][\w.+#]*)")
 #: punctuation, a span's end, then punctuation again
 DOUBLED = re.compile(r"([,;:])(\s*</\d+>\s*)[,;:]")

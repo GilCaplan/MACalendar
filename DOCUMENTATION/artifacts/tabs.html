@@ -1,0 +1,1955 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Other tabs: how it works</title>
+<meta name="description" content="Three more tabs, and the idea behind each.">
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+<noscript>Three more tabs, and the idea behind each. This page needs JavaScript.</noscript>
+<!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
+<script>
+window.SYSTEM = {
+ "name": "Other tabs",
+ "model": "a language model: none here",
+ "lede": "Three more tabs, and the idea behind each.",
+ "around": [
+  [
+   "assistant/features/registry.py",
+   "every tab, listed once"
+  ],
+  [
+   "assistant/playground/builtin/",
+   "tabs drawn from a description"
+  ]
+ ],
+ "planned": [],
+ "examples": [
+  {
+   "title": "Flashcards",
+   "kit": [
+    {
+     "name": "Runs on",
+     "icon": "phone",
+     "short": "iPhone, Mac, PC",
+     "more": [
+      "The main computer keeps the cards",
+      "The iPhone studies offline too"
+     ],
+     "tech": [
+      "The same formula on both, held equal by a test"
+     ]
+    },
+    {
+     "name": "Models",
+     "icon": "chip",
+     "short": "None",
+     "more": [
+      "A memory formula: FSRS 4.5"
+     ],
+     "tech": [
+      "17 published weights",
+      "Aims for 9 in 10 remembered"
+     ]
+    },
+    {
+     "name": "Files",
+     "icon": "file",
+     "short": "YAML, JSON, ZIP",
+     "more": [
+      "Pictures come in the ZIP"
+     ],
+     "tech": [
+      "Or a file dropped in the inbox folder",
+      "Importing again keeps your progress"
+     ]
+    },
+    {
+     "name": "Languages",
+     "icon": "globe",
+     "short": "Any",
+     "more": [
+      "Hebrew and Arabic sets turn right to left"
+     ],
+     "tech": [
+      "Nothing reads the words but you"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "make",
+     "name": "Make",
+     "icon": "pen",
+     "say": "Write a card, or import a set",
+     "in": "A question",
+     "out": "A card",
+     "does": [
+      "Seven kinds of card"
+     ],
+     "fail": "Badly written file: says which line",
+     "files": [
+      [
+       "assistant/features/flashcards/cardformat.py",
+       "what a card is"
+      ],
+      [
+       "assistant/features/flashcards/FORMAT.md",
+       "the file"
+      ]
+     ],
+     "limits": [
+      "One check for every way in"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "store",
+     "name": "Keep",
+     "icon": "data",
+     "say": "Kept once, for every device",
+     "in": "A card",
+     "out": "A set, in a subject",
+     "does": [
+      "Never sent anywhere"
+     ],
+     "fail": "Main computer off: iPhone uses its copy",
+     "files": [
+      [
+       "assistant/features/flashcards/store.py",
+       "the cards"
+      ],
+      [
+       "assistant/features/flashcards/remote.py",
+       "the Mac’s way in"
+      ]
+     ],
+     "limits": [
+      "One history, not two"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "due",
+     "name": "Pick",
+     "icon": "find",
+     "say": "The ones you are about to forget",
+     "in": "All your cards",
+     "out": "Today’s",
+     "does": [
+      "Due first, then new",
+      "One set, some, or all mixed"
+     ],
+     "fail": "Nothing due: you are done",
+     "files": [
+      [
+       "assistant/features/flashcards/routes.py",
+       "what is due"
+      ]
+     ],
+     "limits": [
+      "Or every card, or an exam"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "answer",
+     "name": "Answer",
+     "icon": "chat",
+     "say": "How well did you know it?",
+     "in": "A card",
+     "out": "Again, hard, good or easy",
+     "does": [
+      "Only you grade"
+     ],
+     "fail": "Forgotten: back in 10 minutes",
+     "files": [
+      [
+       "assistant/features/flashcards/store.py",
+       "writes it down"
+      ]
+     ],
+     "limits": [
+      "Four grades"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "plan",
+     "name": "Work it out",
+     "icon": "form",
+     "say": "Known well: a longer wait",
+     "in": "Your grade",
+     "out": "The next day to see it",
+     "does": [
+      "How long it lasts",
+      "How hard it is for you"
+     ],
+     "fail": "Forgotten: the wait shrinks",
+     "files": [
+      [
+       "assistant/features/flashcards/fsrs.py",
+       "the formula"
+      ],
+      [
+       "MACalendar-iOS/MACalendar-iOS/Features/Flashcards/FSRS.swift",
+       "on the iPhone"
+      ]
+     ],
+     "limits": [
+      "Due when recall falls to 90%"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "again",
+     "name": "Come back",
+     "icon": "star",
+     "say": "Days become months",
+     "in": "The day comes",
+     "out": "The card again",
+     "does": [
+      "Hard cards more often"
+     ],
+     "fail": "Late: it counts the extra days",
+     "files": [
+      [
+       "assistant/features/flashcards/fsrs.py",
+       "next_state"
+      ]
+     ],
+     "limits": [
+      "Every review is kept"
+     ],
+     "model": false,
+     "planned": []
+    }
+   ],
+   "frames": [
+    {
+     "s": 0,
+     "v": "flip",
+     "items": [
+      [
+       "Capital of France?",
+       "Paris"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "big",
+     "icon": "data",
+     "text": "One copy, on the main computer"
+    },
+    {
+     "s": 2,
+     "v": "checks",
+     "items": [
+      [
+       "*Capital of France?* due today",
+       1
+      ],
+      [
+       "*Capital of Japan?* due today",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "chat",
+     "items": [
+      [
+       0,
+       "Capital of France?"
+      ],
+      [
+       1,
+       "Paris. *Good*."
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "grade",
+     "card": {
+      "s": 3.7145,
+      "d": 5.1618,
+      "past": [
+       [
+        "10 min",
+        0
+       ],
+       [
+        "4 days",
+        4
+       ]
+      ]
+     }
+    },
+    {
+     "s": 5,
+     "v": "grade",
+     "yours": 1,
+     "card": {
+      "s": null,
+      "d": null,
+      "past": []
+     },
+     "say": "Your turn: grade it, again and again"
+    }
+   ],
+   "live": [
+    "curve",
+    "formula"
+   ],
+   "parts": {
+    "rows": [
+     {
+      "name": "Your devices",
+      "boxes": [
+       {
+        "id": "phone",
+        "n": "Phone, studies alone",
+        "i": "phone",
+        "lo": 1,
+        "hi": 3,
+        "t": "Has its own copy and its own formula",
+        "f": "MACalendar-iOS/MACalendar-iOS/Features/Flashcards/FlashcardStore.swift"
+       },
+       {
+        "id": "fs",
+        "n": "Its formula",
+        "i": "form",
+        "lo": 2,
+        "hi": 3,
+        "t": "The same sums as the main computer",
+        "f": "MACalendar-iOS/MACalendar-iOS/Features/Flashcards/FSRS.swift"
+       },
+       {
+        "id": "mac",
+        "n": "Window on a computer",
+        "i": "laptop",
+        "lo": 1,
+        "hi": 3,
+        "t": "Uses the main computer’s cards",
+        "f": "assistant/features/flashcards/remote.py"
+       }
+      ]
+     },
+     {
+      "name": "Main computer",
+      "boxes": [
+       {
+        "id": "api",
+        "n": "Front door",
+        "i": "flag",
+        "lo": 1,
+        "hi": 3,
+        "t": "One HTTP server. Every screen talks to it, port 8080",
+        "f": "assistant/api/server.py"
+       },
+       {
+        "id": "rt",
+        "n": "Cards’ door",
+        "i": "flag",
+        "lo": 2,
+        "hi": 3,
+        "t": "Today’s cards, your answers",
+        "f": "assistant/features/flashcards/routes.py"
+       }
+      ]
+     },
+     {
+      "name": "The cards",
+      "boxes": [
+       {
+        "id": "st",
+        "n": "Card keeper",
+        "i": "stack",
+        "lo": 1,
+        "hi": 3,
+        "t": "One history for every device",
+        "f": "assistant/features/flashcards/store.py"
+       },
+       {
+        "id": "fm",
+        "n": "Card format",
+        "i": "file",
+        "lo": 2,
+        "hi": 3,
+        "t": "Seven kinds, one check",
+        "f": "assistant/features/flashcards/cardformat.py"
+       },
+       {
+        "id": "fsrs",
+        "n": "When to show it",
+        "i": "form",
+        "lo": 2,
+        "hi": 3,
+        "t": "The memory formula",
+        "f": "assistant/features/flashcards/fsrs.py"
+       }
+      ]
+     },
+     {
+      "name": "Kept at home",
+      "boxes": [
+       {
+        "id": "db",
+        "n": "Cards and answers",
+        "i": "data",
+        "lo": 1,
+        "hi": 3,
+        "t": "flashcards.db",
+        "f": "assistant/features/flashcards/store.py"
+       },
+       {
+        "id": "in",
+        "n": "Inbox folder",
+        "i": "file",
+        "lo": 3,
+        "hi": 3,
+        "t": "Drop a set file here",
+        "f": "assistant/features/flashcards/FORMAT.md"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     [
+      "phone",
+      "api",
+      "answers",
+      1,
+      3
+     ],
+     [
+      "mac",
+      "api",
+      "",
+      1,
+      3
+     ],
+     [
+      "phone",
+      "fs",
+      "",
+      2,
+      3
+     ],
+     [
+      "api",
+      "st",
+      "",
+      1,
+      1
+     ],
+     [
+      "api",
+      "rt",
+      "",
+      2,
+      3
+     ],
+     [
+      "rt",
+      "st",
+      "",
+      2,
+      3
+     ],
+     [
+      "st",
+      "fm",
+      "",
+      2,
+      3
+     ],
+     [
+      "st",
+      "fsrs",
+      "",
+      2,
+      3
+     ],
+     [
+      "st",
+      "db",
+      "",
+      1,
+      3
+     ],
+     [
+      "in",
+      "st",
+      "",
+      3,
+      3
+     ]
+    ],
+    "trips": [
+     {
+      "n": "an answer",
+      "what": "Good",
+      "lo": 1,
+      "hi": 1,
+      "path": [
+       "phone",
+       "api",
+       "st",
+       "db"
+      ]
+     },
+     {
+      "n": "an answer",
+      "what": "Good",
+      "lo": 2,
+      "path": [
+       "phone",
+       "fs",
+       "phone",
+       "api",
+       "rt",
+       "st",
+       "fsrs",
+       "st",
+       "db"
+      ]
+     }
+    ]
+   },
+   "walks": [
+    {
+     "n": "You press Good",
+     "steps": [
+      {
+       "d": 0,
+       "f": "assistant/features/flashcards/routes.py",
+       "fn": "review()",
+       "at": "return jsonify(_store().review(",
+       "n": 3,
+       "out": "card 12, grade 3",
+       "say": "One door for every device",
+       "line": 232,
+       "code": [
+        "return jsonify(_store().review(",
+        "    card_id, str(d.get(\"item\") or \"\"), grade, at=d.get(\"at\"),",
+        "    source=str(d.get(\"source\") or \"\"), client_token=str(d.get(\"client_token\") or \"\")))"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/features/flashcards/store.py",
+       "fn": "FlashcardStore.review()",
+       "at": "elapsed = (when - _parse(p[\"last\"]))",
+       "n": 3,
+       "out": "4.0 days",
+       "say": "How long since the last time",
+       "line": 672,
+       "code": [
+        "elapsed = (when - _parse(p[\"last\"])).total_seconds() / 86400 if p else 0.0",
+        "s, d = fsrs.next_state(p[\"stability\"] if p else None, p[\"difficulty\"] if p else None,",
+        "                       elapsed, grade)"
+       ]
+      },
+      {
+       "d": 2,
+       "f": "assistant/features/flashcards/fsrs.py",
+       "fn": "next_state()",
+       "at": "r = retrievability(elapsed_days, stability)",
+       "n": 3,
+       "out": "r = 0.89, difficulty 5.12",
+       "say": "How well you should still know it",
+       "line": 51,
+       "code": [
+        "r = retrievability(elapsed_days, stability)",
+        "d = difficulty - W[6] * (grade - 3)",
+        "d = _clamp_d(W[7] * _init_d(4) + (1 - W[7]) * d)"
+       ]
+      },
+      {
+       "d": 2,
+       "f": "assistant/features/flashcards/fsrs.py",
+       "fn": "next_state()",
+       "at": "s = stability * (1 + math.exp(W[8])",
+       "n": 2,
+       "out": "stability 14.8",
+       "say": "Known: it lasts longer now",
+       "line": 61,
+       "code": [
+        "s = stability * (1 + math.exp(W[8]) * (11 - difficulty) * stability ** -W[9]",
+        "                 * (math.exp(W[10] * (1 - r)) - 1) * hard * easy)"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/features/flashcards/store.py",
+       "fn": "FlashcardStore.review()",
+       "at": "due = when + (_dt.timedelta(minutes=fsrs.RELEARN_MINUTES)",
+       "n": 2,
+       "out": "in 15 days",
+       "say": "Forgotten: back in minutes",
+       "line": 675,
+       "code": [
+        "due = when + (_dt.timedelta(minutes=fsrs.RELEARN_MINUTES) if grade == 1",
+        "              else _dt.timedelta(days=fsrs.interval_days(s)))"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Ranker",
+   "kit": [
+    {
+     "name": "Runs on",
+     "icon": "phone",
+     "short": "iPhone, Mac, PC",
+     "more": [
+      "The iPhone ranks by itself"
+     ],
+     "tech": [
+      "Main computer only keeps the recipes in step"
+     ]
+    },
+    {
+     "name": "Models",
+     "icon": "chip",
+     "short": "None to rank",
+     "more": [
+      "Reads numbers off a picture"
+     ],
+     "tech": [
+      "Apple Vision on iPhone and Mac",
+      "Tesseract elsewhere"
+     ]
+    },
+    {
+     "name": "Files",
+     "icon": "file",
+     "short": "HTML, CSV, TSV, JSON",
+     "more": [
+      "And a picture, for the numbers"
+     ],
+     "tech": [
+      "The first table on a web page",
+      "3.62B and 1,234 read as numbers"
+     ]
+    },
+    {
+     "name": "Languages",
+     "icon": "globe",
+     "short": "Any",
+     "more": [
+      "Numbers do the work"
+     ],
+     "tech": [
+      "Columns keep their own names"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "name": "Table",
+     "icon": "file",
+     "say": "Any table you have",
+     "in": "A file",
+     "out": "Rows and columns",
+     "does": [
+      "Numbers understood: 3.62B"
+     ],
+     "fail": "No table in it: says so",
+     "files": [
+      [
+       "assistant/features/ranker/table.py",
+       "reads it"
+      ]
+     ],
+     "limits": [
+      "The first table on the page"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "numbers",
+     "name": "Picture",
+     "icon": "image",
+     "say": "Only the ones in your screenshot",
+     "in": "A picture",
+     "out": "A list of numbers",
+     "does": [
+      "You can correct the list"
+     ],
+     "fail": "Not in the table: listed for you",
+     "files": [
+      [
+       "assistant/features/ranker/ocr.py",
+       "reads numbers"
+      ]
+     ],
+     "limits": [
+      "Optional",
+      "Never leaves your devices"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "keep",
+     "name": "Keep",
+     "icon": "cut",
+     "say": "Must-haves first",
+     "in": "All rows",
+     "out": "Rows that qualify",
+     "does": [
+      "Conditions you set"
+     ],
+     "fail": "A column is missing: left out, and said",
+     "files": [
+      [
+       "assistant/features/ranker/rank.py",
+       "filters"
+      ]
+     ],
+     "limits": [
+      "A recipe is saved, and reused"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "beat",
+     "name": "Compare",
+     "icon": "form",
+     "say": "How many does each one beat?",
+     "in": "A column",
+     "out": "0 to 100",
+     "does": [
+      "Euros and grams become comparable"
+     ],
+     "fail": "Ties share a place",
+     "files": [
+      [
+       "assistant/features/ranker/rank.py",
+       "percentiles"
+      ]
+     ],
+     "limits": [
+      "One extreme cannot win alone"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "score",
+     "name": "Score",
+     "icon": "star",
+     "say": "Average, by what matters to you",
+     "in": "0 to 100, per column",
+     "out": "One score",
+     "does": [
+      "Your weights"
+     ],
+     "fail": "Nothing chosen: no score",
+     "files": [
+      [
+       "assistant/features/ranker/rank.py",
+       "weighted average"
+      ]
+     ],
+     "limits": [
+      "No model, no guess"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "sort",
+     "name": "Sort",
+     "icon": "flag",
+     "say": "Best on top, and why",
+     "in": "Scores",
+     "out": "A ranked table",
+     "does": [
+      "Every part of the score is shown"
+     ],
+     "fail": "Change your mind: it sorts again",
+     "files": [
+      [
+       "assistant/features/ranker/view.py",
+       "the table"
+      ],
+      [
+       "MACalendar-iOS/MACalendar-iOS/Features/Ranker/RankerEngine.swift",
+       "on the iPhone"
+      ]
+     ],
+     "limits": [
+      "Same result on every device"
+     ],
+     "model": false,
+     "planned": []
+    }
+   ],
+   "frames": [
+    {
+     "s": 0,
+     "v": "table",
+     "by": []
+    },
+    {
+     "s": 1,
+     "v": "cards",
+     "say": "A picture can narrow the list. Here: keep all five.",
+     "items": [
+      "Phones *A* *B* *C* *D* *E*"
+     ]
+    },
+    {
+     "s": 2,
+     "v": "checks",
+     "items": [
+      [
+       "Under *€800*",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "table",
+     "by": [
+      "1"
+     ],
+     "say": "Cheaper than how many? The cheapest gets 100."
+    },
+    {
+     "s": 4,
+     "v": "table",
+     "by": [
+      "1",
+      "2"
+     ],
+     "say": "Now price and battery, equally"
+    },
+    {
+     "s": 5,
+     "v": "table",
+     "yours": 1,
+     "by": [
+      "1",
+      "2",
+      "3"
+     ],
+     "say": "Your turn: what matters to you?"
+    }
+   ],
+   "live": [
+    "race",
+    "weights"
+   ],
+   "parts": {
+    "rows": [
+     {
+      "name": "Your devices",
+      "boxes": [
+       {
+        "id": "phone",
+        "n": "Phone, ranks alone",
+        "i": "phone",
+        "lo": 1,
+        "hi": 3,
+        "t": "The same sums, on the phone",
+        "f": "MACalendar-iOS/MACalendar-iOS/Features/Ranker/RankerEngine.swift"
+       },
+       {
+        "id": "mac",
+        "n": "Window on a computer",
+        "i": "laptop",
+        "lo": 1,
+        "hi": 3,
+        "t": "Drawn from a description",
+        "f": "assistant/playground/builtin/ranker.json"
+       }
+      ]
+     },
+     {
+      "name": "Main computer",
+      "boxes": [
+       {
+        "id": "api",
+        "n": "Front door",
+        "i": "flag",
+        "lo": 1,
+        "hi": 3,
+        "t": "One HTTP server. Every screen talks to it, port 8080",
+        "f": "assistant/api/server.py"
+       },
+       {
+        "id": "rt",
+        "n": "Ranker’s door",
+        "i": "flag",
+        "lo": 2,
+        "hi": 3,
+        "t": "A file in, a ranking out",
+        "f": "assistant/features/ranker/routes.py"
+       }
+      ]
+     },
+     {
+      "name": "The ranker",
+      "boxes": [
+       {
+        "id": "rk",
+        "n": "The ranker",
+        "i": "star",
+        "lo": 1,
+        "hi": 1,
+        "t": "Filter, compare, score, sort",
+        "f": "assistant/features/ranker/"
+       },
+       {
+        "id": "tb",
+        "n": "Table reader",
+        "i": "file",
+        "lo": 2,
+        "hi": 3,
+        "t": "HTML, CSV, TSV, JSON",
+        "f": "assistant/features/ranker/table.py"
+       },
+       {
+        "id": "ocr",
+        "n": "Picture reader",
+        "i": "image",
+        "lo": 2,
+        "hi": 3,
+        "t": "Only the numbers",
+        "f": "assistant/features/ranker/ocr.py"
+       },
+       {
+        "id": "rank",
+        "n": "Score",
+        "i": "star",
+        "lo": 2,
+        "hi": 3,
+        "t": "Beaten rows, averaged by weight",
+        "f": "assistant/features/ranker/rank.py"
+       },
+       {
+        "id": "vw",
+        "n": "What you see",
+        "i": "chat",
+        "lo": 3,
+        "hi": 3,
+        "t": "The result, with its reasons",
+        "f": "assistant/features/ranker/view.py"
+       }
+      ]
+     },
+     {
+      "name": "Kept at home",
+      "boxes": [
+       {
+        "id": "db",
+        "n": "Your recipes",
+        "i": "data",
+        "lo": 1,
+        "hi": 3,
+        "t": "ranker.json, one file",
+        "f": "assistant/features/ranker/store.py"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     [
+      "mac",
+      "api",
+      "a table",
+      1,
+      3
+     ],
+     [
+      "phone",
+      "api",
+      "recipes",
+      1,
+      3
+     ],
+     [
+      "api",
+      "rk",
+      "",
+      1,
+      1
+     ],
+     [
+      "rk",
+      "db",
+      "",
+      1,
+      1
+     ],
+     [
+      "api",
+      "rt",
+      "",
+      2,
+      3
+     ],
+     [
+      "rt",
+      "tb",
+      "",
+      2,
+      3
+     ],
+     [
+      "rt",
+      "ocr",
+      "",
+      2,
+      3
+     ],
+     [
+      "rt",
+      "rank",
+      "",
+      2,
+      3
+     ],
+     [
+      "rt",
+      "vw",
+      "",
+      3,
+      3
+     ],
+     [
+      "rt",
+      "db",
+      "",
+      2,
+      3
+     ]
+    ],
+    "trips": [
+     {
+      "n": "a table",
+      "what": "phones.csv",
+      "lo": 1,
+      "hi": 1,
+      "path": [
+       "mac",
+       "api",
+       "rk",
+       "db",
+       "rk",
+       "api",
+       "mac"
+      ]
+     },
+     {
+      "n": "a table",
+      "what": "phones.csv",
+      "lo": 2,
+      "path": [
+       "mac",
+       "api",
+       "rt",
+       "tb",
+       "rt",
+       "db",
+       "rt",
+       "rank",
+       "rt",
+       "api",
+       "mac"
+      ]
+     }
+    ]
+   },
+   "walks": [
+    {
+     "n": "A table",
+     "steps": [
+      {
+       "d": 0,
+       "f": "assistant/features/ranker/routes.py",
+       "fn": "rank_table()",
+       "at": "t = table.read(f.filename",
+       "n": 1,
+       "out": "5 rows, 4 columns",
+       "say": "Any table becomes rows",
+       "line": 151,
+       "code": [
+        "t = table.read(f.filename or \"table\", f.read())"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/features/ranker/rank.py",
+       "fn": "rank()",
+       "at": "rows = [r for r in rows if all(_passes(r, f)",
+       "n": 1,
+       "out": "5 rows left",
+       "say": "Conditions first",
+       "line": 161,
+       "code": [
+        "rows = [r for r in rows if all(_passes(r, f) for f in recipe.get(\"filters\", []))]"
+       ]
+      },
+      {
+       "d": 2,
+       "f": "assistant/features/ranker/rank.py",
+       "fn": "_percentiles()",
+       "at": "mid = (i + j) / 2 / (n - 1)",
+       "n": 3,
+       "out": "0.0  0.25  0.5  0.75  1.0",
+       "say": "The share of the others it beats",
+       "line": 89,
+       "code": [
+        "mid = (i + j) / 2 / (n - 1)",
+        "for k in range(i, j + 1):",
+        "    out[order[k]] = mid"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/features/ranker/rank.py",
+       "fn": "rank()",
+       "at": "r[\"_score\"] = round(sum(float(c.get(\"weight\", 1))",
+       "n": 2,
+       "out": "Phone A: 75.0",
+       "say": "Averaged by your weights",
+       "line": 174,
+       "code": [
+        "r[\"_score\"] = round(sum(float(c.get(\"weight\", 1)) * r[\"_parts\"][c[\"column\"]]",
+        "                        for c in criteria) / weight, 1) if criteria else 0.0"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/features/ranker/rank.py",
+       "fn": "rank()",
+       "at": "rows.sort(key=lambda r: -r[\"_score\"])",
+       "n": 3,
+       "out": "A, B, C, D, E",
+       "say": "Best on top",
+       "line": 176,
+       "code": [
+        "rows.sort(key=lambda r: -r[\"_score\"])",
+        "for i, r in enumerate(rows, 1):",
+        "    r[\"_rank\"] = i"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "MACTeach",
+   "kit": [
+    {
+     "name": "Runs on",
+     "icon": "phone",
+     "short": "iPhone",
+     "more": [
+      "Learning happens on the main computer"
+     ],
+     "tech": [
+      "iPhone keeps a small copy for offline"
+     ]
+    },
+    {
+     "name": "Models",
+     "icon": "chip",
+     "short": "Two small classifiers",
+     "more": [
+      "Not language models",
+      "One for colours, one for tags"
+     ],
+     "tech": [
+      "Logistic regression over word pieces",
+      "And meaning, from nomic-embed-text"
+     ]
+    },
+    {
+     "name": "In and out",
+     "icon": "tap",
+     "short": "Taps",
+     "more": [
+      "In: your own titles",
+      "Out: better colours and tags"
+     ],
+     "tech": [
+      "Your corrections never leave home"
+     ]
+    },
+    {
+     "name": "Languages",
+     "icon": "globe",
+     "short": "Your own words",
+     "more": [
+      "It learns how you write"
+     ],
+     "tech": [
+      "Starts from English examples"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "titles",
+     "name": "Titles",
+     "icon": "file",
+     "say": "Your events and to-dos",
+     "in": "Your calendar",
+     "out": "Titles",
+     "does": [
+      "Only the titles"
+     ],
+     "fail": "Already labelled: never asked twice",
+     "files": [
+      [
+       "assistant/features/teach/routes.py",
+       "the game"
+      ]
+     ],
+     "limits": [
+      "Your own words"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "hard",
+     "name": "Pick",
+     "icon": "find",
+     "say": "The ones it finds hardest",
+     "in": "Titles",
+     "out": "A short queue",
+     "does": [
+      "Rules and model disagree? Ask."
+     ],
+     "fail": "All easy: only quick confirmations",
+     "files": [
+      [
+       "assistant/features/teach/routes.py",
+       "label_queue"
+      ]
+     ],
+     "limits": [
+      "An easy one teaches nothing"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "tap",
+     "name": "You tap",
+     "icon": "tap",
+     "say": "One title, a few buttons",
+     "in": "A title",
+     "out": "Your answer",
+     "does": [
+      "Seconds each"
+     ],
+     "fail": "Skipped: not a yes",
+     "files": [
+      [
+       "assistant/engine/label/feedback.py",
+       "what may be learned from"
+      ]
+     ],
+     "limits": [
+      "Silence is never agreement"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "learn",
+     "name": "Learn",
+     "icon": "stack",
+     "say": "Your answers count 25 times",
+     "in": "Your answers",
+     "out": "A new classifier",
+     "does": [
+      "Added to the starting examples"
+     ],
+     "fail": "Too few answers: it cannot judge yet",
+     "files": [
+      [
+       "assistant/engine/label/train.py",
+       "fits it"
+      ],
+      [
+       "assistant/engine/label/model.py",
+       "the classifier"
+      ]
+     ],
+     "limits": [
+      "Needs 10 answers to judge"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "exam",
+     "name": "Exam",
+     "icon": "check",
+     "say": "Old against new. Better or no change.",
+     "in": "Two classifiers",
+     "out": "The better one",
+     "does": [
+      "On your newest answers",
+      "And on general ones"
+     ],
+     "fail": "Worse: the old one stays",
+     "files": [
+      [
+       "assistant/engine/label/train.py",
+       "the exam"
+      ]
+     ],
+     "limits": [
+      "May lose 2 points at most on general ones"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "use",
+     "name": "Use it",
+     "icon": "star",
+     "say": "The right colour, by itself",
+     "in": "A new title",
+     "out": "Colour and tags",
+     "does": [
+      "Rules answer first",
+      "It fills the blanks"
+     ],
+     "fail": "Unsure: a plain colour",
+     "files": [
+      [
+       "assistant/engine/label/label.py",
+       "labels"
+      ],
+      [
+       "assistant/engine/label/export.py",
+       "the iPhone’s copy"
+      ]
+     ],
+     "limits": [
+      "Off until you switch it on"
+     ],
+     "model": false,
+     "planned": []
+    }
+   ],
+   "frames": [
+    {
+     "s": 0,
+     "v": "cards",
+     "items": [
+      "Swim with Ben",
+      "Pay the electricity bill",
+      "Dinner at Ada’s"
+     ]
+    },
+    {
+     "s": 1,
+     "v": "checks",
+     "items": [
+      [
+       "*Dinner at Ada’s*: family or friends?",
+       1
+      ]
+     ],
+     "say": "The rules know the first two. Ask about the third."
+    },
+    {
+     "s": 2,
+     "v": "chat",
+     "items": [
+      [
+       0,
+       "Dinner at Ada’s?"
+      ],
+      [
+       1,
+       "*Friends*"
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "flip",
+     "items": [
+      [
+       "Dinner at Ada’s",
+       "Dinner at Ada’s: *Friends*"
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "items": [
+      [
+       "Better on *your* titles",
+       1
+      ],
+      [
+       "As good on *others*",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 5,
+     "v": "week",
+     "events": [
+      [
+       "Lunch at Ada’s",
+       1,
+       13,
+       2,
+       ""
+      ]
+     ],
+     "say": "It never saw this title, and got it right"
+    }
+   ],
+   "live": [
+    "school",
+    "gate"
+   ],
+   "parts": {
+    "rows": [
+     {
+      "name": "Your devices",
+      "boxes": [
+       {
+        "id": "phone",
+        "n": "Phone",
+        "i": "phone",
+        "lo": 1,
+        "hi": 3,
+        "t": "Where you tap. Keeps a small copy of what was learned",
+        "f": "MACalendar-iOS/MACalendar-iOS/LabelModel.swift"
+       }
+      ]
+     },
+     {
+      "name": "Main computer",
+      "boxes": [
+       {
+        "id": "api",
+        "n": "Front door",
+        "i": "flag",
+        "lo": 1,
+        "hi": 3,
+        "t": "One HTTP server. Every screen talks to it, port 8080",
+        "f": "assistant/api/server.py"
+       },
+       {
+        "id": "rt",
+        "n": "The game",
+        "i": "tap",
+        "lo": 2,
+        "hi": 3,
+        "t": "Picks titles worth asking about",
+        "f": "assistant/features/teach/routes.py"
+       }
+      ]
+     },
+     {
+      "name": "The school",
+      "boxes": [
+       {
+        "id": "sch",
+        "n": "The school",
+        "i": "stack",
+        "lo": 1,
+        "hi": 1,
+        "t": "Learns, takes an exam, swaps or stays",
+        "f": "assistant/engine/label/"
+       },
+       {
+        "id": "tn",
+        "n": "Lesson and exam",
+        "i": "check",
+        "lo": 2,
+        "hi": 3,
+        "t": "Fits a new one, compares it with the old",
+        "f": "assistant/engine/label/train.py"
+       },
+       {
+        "id": "em",
+        "n": "Meaning",
+        "i": "globe",
+        "lo": 3,
+        "hi": 3,
+        "t": "Turns a title into numbers, with nomic-embed-text",
+        "f": "assistant/engine/label/embed.py",
+        "m": 1
+       },
+       {
+        "id": "md",
+        "n": "The classifier",
+        "i": "star",
+        "lo": 2,
+        "hi": 3,
+        "t": "What the calendar uses",
+        "f": "assistant/engine/label/model.py",
+        "m": 1
+       },
+       {
+        "id": "ex",
+        "n": "Phone’s copy",
+        "i": "phone",
+        "lo": 3,
+        "hi": 3,
+        "t": "The same classifier, made small",
+        "f": "assistant/engine/label/export.py"
+       }
+      ]
+     },
+     {
+      "name": "Kept at home",
+      "boxes": [
+       {
+        "id": "fb",
+        "n": "Your answers",
+        "i": "data",
+        "lo": 1,
+        "hi": 3,
+        "t": "label_feedback.jsonl. They never leave home",
+        "f": "assistant/engine/label/feedback.py"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     [
+      "phone",
+      "api",
+      "your taps",
+      1,
+      3
+     ],
+     [
+      "api",
+      "sch",
+      "",
+      1,
+      1
+     ],
+     [
+      "sch",
+      "fb",
+      "",
+      1,
+      1
+     ],
+     [
+      "api",
+      "rt",
+      "",
+      2,
+      3
+     ],
+     [
+      "rt",
+      "fb",
+      "saves",
+      2,
+      3
+     ],
+     [
+      "rt",
+      "tn",
+      "",
+      2,
+      3
+     ],
+     [
+      "tn",
+      "fb",
+      "reads",
+      2,
+      3
+     ],
+     [
+      "tn",
+      "md",
+      "if better",
+      2,
+      3
+     ],
+     [
+      "tn",
+      "em",
+      "",
+      3,
+      3
+     ],
+     [
+      "rt",
+      "ex",
+      "",
+      3,
+      3
+     ],
+     [
+      "ex",
+      "md",
+      "",
+      3,
+      3
+     ]
+    ],
+    "trips": [
+     {
+      "n": "a tap",
+      "what": "friends",
+      "lo": 1,
+      "hi": 1,
+      "path": [
+       "phone",
+       "api",
+       "sch",
+       "fb"
+      ]
+     },
+     {
+      "n": "a tap",
+      "what": "friends",
+      "lo": 2,
+      "path": [
+       "phone",
+       "api",
+       "rt",
+       "fb",
+       "tn",
+       "md"
+      ]
+     }
+    ]
+   },
+   "walks": [
+    {
+     "n": "A tap",
+     "steps": [
+      {
+       "d": 0,
+       "f": "assistant/features/teach/routes.py",
+       "fn": "labels_record()",
+       "at": "_fb.record_category(text, b.get(\"current\"), label",
+       "n": 1,
+       "out": "\"Dinner at Ada’s\" → Friends",
+       "say": "You chose it, so it may be learned",
+       "line": 168,
+       "code": [
+        "_fb.record_category(text, b.get(\"current\"), label, origin=_fb.EXPLICIT)"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/engine/label/feedback.py",
+       "fn": "_append()",
+       "at": "with _feedback_path().open(\"a\") as fh:",
+       "n": 2,
+       "out": "one line in a file at home",
+       "say": "Added, never overwritten",
+       "line": 84,
+       "code": [
+        "with _feedback_path().open(\"a\") as fh:",
+        "    fh.write(json.dumps(row, sort_keys=True) + \"\\n\")"
+       ]
+      },
+      {
+       "d": 0,
+       "f": "assistant/features/teach/routes.py",
+       "fn": "labels_retrain()",
+       "at": "out = _train.train(kind, force=True",
+       "n": 1,
+       "out": "",
+       "say": "Time for school",
+       "line": 186,
+       "code": [
+        "out = _train.train(kind, force=True, verbose=False)"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/engine/label/train.py",
+       "fn": "train()",
+       "at": "weights = ([1.0] * len(base_tr))",
+       "n": 1,
+       "out": "your rows weigh 25",
+       "say": "Your answers speak louder",
+       "line": 357,
+       "code": [
+        "weights = ([1.0] * len(base_tr)) + ([float(PERSONAL_WEIGHT)] * len(p_train))"
+       ]
+      },
+      {
+       "d": 1,
+       "f": "assistant/engine/label/train.py",
+       "fn": "train()",
+       "at": "drop = prev[\"generic\"][\"macro_f1\"]",
+       "n": 4,
+       "out": "drop = 0.004, and 0.02 is allowed",
+       "say": "Did it forget plain English?",
+       "line": 386,
+       "code": [
+        "drop = prev[\"generic\"][\"macro_f1\"] - got[\"generic\"][\"macro_f1\"]",
+        "if drop > GENERIC_TOLERANCE:",
+        "    reason = (f\"generic macro F1 fell {drop:.3f} \"",
+        "              f\"(> {GENERIC_TOLERANCE}) — it is forgetting general English\")"
+       ]
+      },
+      {
+       "d": 0,
+       "f": "assistant/features/teach/routes.py",
+       "fn": "labels_retrain()",
+       "at": "return jsonify({\"ok\": True, \"result\": out})",
+       "n": 1,
+       "out": "promoted, or the old one stays",
+       "say": "Only a better one gets in",
+       "line": 189,
+       "code": [
+        "return jsonify({\"ok\": True, \"result\": out})"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "id": "make",
+   "name": "Make",
+   "icon": "pen",
+   "say": "Write a card, or import a set",
+   "in": "A question",
+   "out": "A card",
+   "does": [
+    "Seven kinds of card"
+   ],
+   "fail": "Badly written file: says which line",
+   "files": [
+    [
+     "assistant/features/flashcards/cardformat.py",
+     "what a card is"
+    ],
+    [
+     "assistant/features/flashcards/FORMAT.md",
+     "the file"
+    ]
+   ],
+   "limits": [
+    "One check for every way in"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "store",
+   "name": "Keep",
+   "icon": "data",
+   "say": "Kept once, for every device",
+   "in": "A card",
+   "out": "A set, in a subject",
+   "does": [
+    "Never sent anywhere"
+   ],
+   "fail": "Main computer off: iPhone uses its copy",
+   "files": [
+    [
+     "assistant/features/flashcards/store.py",
+     "the cards"
+    ],
+    [
+     "assistant/features/flashcards/remote.py",
+     "the Mac’s way in"
+    ]
+   ],
+   "limits": [
+    "One history, not two"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "due",
+   "name": "Pick",
+   "icon": "find",
+   "say": "The ones you are about to forget",
+   "in": "All your cards",
+   "out": "Today’s",
+   "does": [
+    "Due first, then new",
+    "One set, some, or all mixed"
+   ],
+   "fail": "Nothing due: you are done",
+   "files": [
+    [
+     "assistant/features/flashcards/routes.py",
+     "what is due"
+    ]
+   ],
+   "limits": [
+    "Or every card, or an exam"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "answer",
+   "name": "Answer",
+   "icon": "chat",
+   "say": "How well did you know it?",
+   "in": "A card",
+   "out": "Again, hard, good or easy",
+   "does": [
+    "Only you grade"
+   ],
+   "fail": "Forgotten: back in 10 minutes",
+   "files": [
+    [
+     "assistant/features/flashcards/store.py",
+     "writes it down"
+    ]
+   ],
+   "limits": [
+    "Four grades"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "plan",
+   "name": "Work it out",
+   "icon": "form",
+   "say": "Known well: a longer wait",
+   "in": "Your grade",
+   "out": "The next day to see it",
+   "does": [
+    "How long it lasts",
+    "How hard it is for you"
+   ],
+   "fail": "Forgotten: the wait shrinks",
+   "files": [
+    [
+     "assistant/features/flashcards/fsrs.py",
+     "the formula"
+    ],
+    [
+     "MACalendar-iOS/MACalendar-iOS/Features/Flashcards/FSRS.swift",
+     "on the iPhone"
+    ]
+   ],
+   "limits": [
+    "Due when recall falls to 90%"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "again",
+   "name": "Come back",
+   "icon": "star",
+   "say": "Days become months",
+   "in": "The day comes",
+   "out": "The card again",
+   "does": [
+    "Hard cards more often"
+   ],
+   "fail": "Late: it counts the extra days",
+   "files": [
+    [
+     "assistant/features/flashcards/fsrs.py",
+     "next_state"
+    ]
+   ],
+   "limits": [
+    "Every review is kept"
+   ],
+   "model": false,
+   "planned": []
+  }
+ ],
+ "kit": [
+  {
+   "name": "Runs on",
+   "icon": "phone",
+   "short": "iPhone, Mac, PC",
+   "more": [
+    "The main computer keeps the cards",
+    "The iPhone studies offline too"
+   ],
+   "tech": [
+    "The same formula on both, held equal by a test"
+   ]
+  },
+  {
+   "name": "Models",
+   "icon": "chip",
+   "short": "None",
+   "more": [
+    "A memory formula: FSRS 4.5"
+   ],
+   "tech": [
+    "17 published weights",
+    "Aims for 9 in 10 remembered"
+   ]
+  },
+  {
+   "name": "Files",
+   "icon": "file",
+   "short": "YAML, JSON, ZIP",
+   "more": [
+    "Pictures come in the ZIP"
+   ],
+   "tech": [
+    "Or a file dropped in the inbox folder",
+    "Importing again keeps your progress"
+   ]
+  },
+  {
+   "name": "Languages",
+   "icon": "globe",
+   "short": "Any",
+   "more": [
+    "Hebrew and Arabic sets turn right to left"
+   ],
+   "tech": [
+    "Nothing reads the words but you"
+   ]
+  }
+ ],
+ "commit": "df716208",
+ "date": "25 December 2026"
+};
+</script>
+<script src="levels.js"></script>
+<script src="system.js"></script>
+</body>
+</html>

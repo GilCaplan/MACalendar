@@ -13,14 +13,18 @@ whether the day named is kept, is read here.
   than the series does: "every monday before december 1" ends, while "every
   friday before shabbat", "every month before the 5th" and "every year before
   pesach" each say when in the cycle, not where the series stops.
+- "for a month", "for the next 6 weeks" is how long a series runs, counted from
+  its first day or from today; longer than one turn of it, or it is something else.
 """
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import re
 from typing import NamedTuple
 
 from assistant.common.wordlists import MONTH_ABBR_INDEX, WEEKDAYS
+from assistant.intent.amounts import _WORDS as _AMOUNTS
 
 _WORDS = re.compile(
     r"\b(?:(?P<stops>up\s+until|up\s+to|until|till|til|before)"
@@ -58,6 +62,37 @@ class End(NamedTuple):
     start: int          # where the boundary word begins
     after: int          # where the day it names begins
     keeps_day: bool     # the series still lands on the day named
+    last: dt.date | None = None         # counted here: "for a month" (then `after` is where the words end)
+
+
+_RUNS = re.compile(rf"\bfor\s+(?:the\s+)?(?:next\s+)?(\d{{1,3}}|{'|'.join(sorted(_AMOUNTS, key=len, reverse=True))})\s+(day|week|month|year)s?\b", re.IGNORECASE)
+_STARTS = re.compile(r"\b(?:starting|beginning)\s+(?:on\s+|from\s+)?(.+?)(?=\s+for\b|$)", re.IGNORECASE)
+
+
+def _runs_for(text: str, today: dt.date) -> End | None:
+    m = _RUNS.search(text)
+    cadence = m and _cadence(text)
+    if not cadence:
+        return None
+    n = int(m[1]) if m[1].isdigit() else int(_AMOUNTS[m[1].lower()])
+    if n * {"day": 1, "week": 7, "month": 31, "year": 366}[m[2].lower()] <= _CYCLE.get(cadence, ONCE):
+        return None
+    first = today
+    if said := _STARTS.search(text):
+        from assistant.engine.decompose_validate.resolve import resolve_date
+        first = dt.date.fromisoformat(resolve_date(said[1].lower(), today) or today.isoformat())
+    if m[2].lower() in ("day", "week"):
+        after = first + dt.timedelta(days=n * (7 if m[2].lower() == "week" else 1))
+    else:
+        months = first.month - 1 + n * (12 if m[2].lower() == "year" else 1)
+        year, month = first.year + months // 12, months % 12 + 1
+        after = dt.date(year, month, min(first.day, calendar.monthrange(year, month)[1]))
+    return End(m.start(), m.end(), True, after - dt.timedelta(days=1))
+
+
+def _cadence(text: str) -> str:
+    from assistant.intent import recurrence
+    return recurrence.detect(re.sub(r"\beach\b", "every", text, flags=re.I)).cadence or ""
 
 
 def _comes_round(phrase: str, today: dt.date) -> int:
@@ -80,8 +115,7 @@ def find(text: str, today: dt.date) -> End | None:
         word = m.group("stops") or m.group("keeps")
         if _NEEDS_SERIES.match(word):
             if cadence is None:
-                from assistant.intent import recurrence
-                cadence = recurrence.detect(re.sub(r"\beach\b", "every", text, flags=re.I)).cadence or ""
+                cadence = _cadence(text)
             if not cadence:
                 continue
             if word.lower() == "before" and (
@@ -89,4 +123,4 @@ def find(text: str, today: dt.date) -> End | None:
                     or _comes_round(text[m.end():], today) <= _CYCLE.get(cadence, ONCE)):
                 continue
         return End(m.start(), m.end(), bool(m.group("keeps")))
-    return None
+    return _runs_for(text or "", today)

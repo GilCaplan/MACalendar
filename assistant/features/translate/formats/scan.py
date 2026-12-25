@@ -26,7 +26,7 @@ MOST = 5000          # pixels on the long side: a poster is not read at 300 dpi
 SURE = 60            # a line read with less confidence than this is left as it is
 WORD_SURE = 35
 KEEP_DAYS = 30       # a page read is kept on disk this long, then read again if asked
-READING = 3          # raise when how a page is read changes: pages kept on disk are read again
+READING = 6          # raise when how a page is read changes: pages kept on disk are read again
 
 # Where pages already read are kept, so a job that stopped (a restart, a crash)
 # does not read its scan again. Set by the job worker to a folder beside its
@@ -178,7 +178,7 @@ def _read(im, langs, scale) -> tuple[list, list[tuple]]:
     two columns into one sentence, and a box to tick came out as "L]"."""
     import numpy as np
     from PIL import Image
-    grey = np.array(Image.fromarray(im).convert("L"))
+    grey = _light(im)
     lines, ticks, bars = _rules(grey, scale)
     clean = _lit(grey, bars)
     paper = int(np.percentile(grey[::8, ::8], 70))
@@ -203,7 +203,17 @@ def _read(im, langs, scale) -> tuple[list, list[tuple]]:
     _weak_words(pil, words, langs, dpi)
     words = _one_each(words)
     words += _missed(pil, clean, words, langs, dpi)
+    _dollars(clean, words)
     return words, lines + ticks + bars
+
+
+def _light(im):
+    """The page in greys, a dark screen turned light: the dark between its light
+    letters was taken for drawn lines, which were kept, and underlined the words."""
+    import numpy as np
+    from PIL import Image
+    grey = np.array(Image.fromarray(im).convert("L"))
+    return 255 - grey if np.median(grey) < 110 else grey
 
 
 def ink_map(grey):
@@ -245,6 +255,29 @@ def _one_each(words: list) -> list:
     return sorted(out, key=lambda w: at[id(w)])
 
 
+def _alone(pil, box: tuple, langs, dpi: int, line: int) -> list:
+    """The words of one line read by itself, in the page's place. A few pixels of
+    margin or a smaller size turn a button's two words from 60% to 92%, so a line
+    read with doubt is tried with both, and in its first language alone."""
+    best: list = []
+    for room in (8, 20):
+        x0, y0 = max(0, int(box[0]) - room - 2), max(0, int(box[1]) - room)
+        crop = pil.crop((x0, y0, int(box[2]) + room + 2, int(box[3]) + room))
+        for zoom in (1.0, 0.6):
+            small = crop if zoom == 1 else crop.resize((int(crop.width * zoom), int(crop.height * zoom)))
+            for codes in dict.fromkeys((langs, langs[:1])):
+                got = ocr.read(small, codes, dpi, one_line=True)
+                if _trust(got) > _trust(best):
+                    for w in got if zoom != 1 else ():
+                        w.box, w.base = tuple(v / zoom for v in w.box), w.base / zoom
+                        w.letters = [(c, tuple(v / zoom for v in b)) for c, b in w.letters]
+                    _move(got, x0, y0, line)
+                    best = got
+                if _trust(best) > 85:
+                    return best
+    return best
+
+
 def _weak_lines(pil, words: list, langs, dpi: int) -> None:
     """A line read with doubt is read again on its own: with the whole page
     before it, the reader sometimes cuts a line wrongly."""
@@ -255,16 +288,12 @@ def _weak_lines(pil, words: list, langs, dpi: int) -> None:
         was = _trust(ws)
         if was > 78 or not any(_letters(w.text) > 1 for w in ws):
             continue
-        x0, y0 = int(min(w.box[0] for w in ws)) - 10, int(min(w.box[1] for w in ws)) - 8
-        x1, y1 = int(max(w.box[2] for w in ws)) + 10, int(max(w.box[3] for w in ws)) + 8
-        x0, y0 = max(0, x0), max(0, y0)
-        if y1 - y0 > 200:
+        box = [f(w.box[i] for w in ws) for f, i in ((min, 0), (min, 1), (max, 2), (max, 3))]
+        if box[3] - box[1] > 184:
             continue
-        crop = pil.crop((x0, y0, x1, y1))
-        got = max((ocr.read(crop, c, dpi, one_line=True) for c in dict.fromkeys((langs, langs[:1]))), key=_trust)
+        got = _alone(pil, box, langs, dpi, k)
         if _trust(got) > max(75, was + 8) and sum(_letters(w.text) for w in got) >= 0.6 * sum(
                 _letters(w.text) for w in ws):
-            _move(got, x0, y0, k)
             gone = {id(w) for w in ws}
             words[:] = [w for w in words if id(w) not in gone] + got
 
@@ -340,12 +369,9 @@ def _missed(pil, grey, words: list, langs, dpi: int) -> list:
     for x0, y0, x1, y1 in leftover(grey, words, (int(tall * 0.9), 3))[:400]:
         if not 0.6 * tall < y1 - y0 < 2 * tall or x1 - x0 < 1.5 * tall:
             continue
-        crop = pil.crop((max(0, x0 - 10), max(0, y0 - 8), x1 + 10, y1 + 8))
-        got = ocr.read(crop, langs, dpi, one_line=True)
+        got = _alone(pil, (x0, y0, x1, y1), langs, dpi, line)
         if _trust(got) < 80 or sum(_letters(w.text) for w in got) < 3:
             continue
-        dx, dy = max(0, x0 - 10), max(0, y0 - 8)
-        _move(got, dx, dy, line)
         out += got
         line += 1
     return out
@@ -451,6 +477,28 @@ def _numbers(pil, grey, words: list, langs, dpi: int) -> None:
     for (_, word, _, _, box), best in zip(found, _in_order([(f[2], f[3]) for f in found])):
         if best:
             word.text, word.box, word.sure = ".".join(map(str, best)) + ".", box, max(word.sure, 80)
+
+
+def _dollars(grey, words: list) -> None:
+    """"$60,000" read as "560,000": a dollar sign's bar stands out above and
+    below the digits beside it, a 5 never does. Cut at 0.08 of a digit's height
+    it put right 203 of 298 amounts misread on a tax form's table and spoiled
+    1 true 5 of 8,171; past 0.25 it is a table's line, not the sign's own."""
+    import numpy as np
+    for w in words:
+        digits = [b for s, b in w.letters[1:] if s.isdigit()]
+        if not re.match(r"5\d", w.text) or not digits or w.letters[0][0] != "5":
+            continue
+        top, foot = (int(statistics.median(b[k] for b in digits)) for k in (1, 3))
+        tall, pad = foot - top, int(0.35 * (foot - top))
+        x0, x1 = int(w.letters[0][1][0]), int(min(w.letters[0][1][2], digits[0][0]))
+        part = grey[max(0, top - pad):foot + pad, x0:x1]
+        if tall < 5 or not part.size:
+            continue
+        rows = np.flatnonzero((part < np.percentile(part, 90) - 60).any(axis=1)) + max(0, top - pad)
+        if len(rows) and 0.08 < min(top - rows[0], rows[-1] + 1 - foot) / tall < 0.25:
+            w.text = "$" + w.text[1:]
+            w.letters[0] = ("$", w.letters[0][1])
 
 
 def _number(text: str) -> tuple[int, ...]:
@@ -657,8 +705,11 @@ def _bars(grey) -> list[tuple]:
 
 
 def _edged(dark) -> bool:
-    """Dark all along its four sides: a bar, and not a logo's heavy letters."""
-    return min(dark[2:5].mean(), dark[-5:-2].mean(), dark[:, 2:5].mean(), dark[:, -5:-2].mean()) > 0.75
+    """Dark along the middle of its four sides (a button's corners are round): a
+    bar, and not a logo's heavy letters."""
+    h, w = dark.shape
+    mid, wide = dark[int(0.35 * h):int(0.65 * h) + 1], dark[:, min(h // 2, w // 3):w - min(h // 2, w // 3)]
+    return min(wide[2:5].mean(), wide[-5:-2].mean(), mid[:, 2:5].mean(), mid[:, -5:-2].mean()) > 0.75
 
 
 def _lit(grey, bars: list[tuple]):
@@ -805,7 +856,7 @@ def _typed(ws: list) -> bool:
 
 
 def chars(scan: Scan, make) -> list:
-    """The page's letters as `formats/pdf.py` reads them from any page: `make`
+    """The page's letters as `formats/pdf_read.py` reads them from any page: `make`
     is its Char."""
     out = []
     lines: dict[int, list] = {}
@@ -813,7 +864,8 @@ def chars(scan: Scan, make) -> list:
         lines.setdefault(w.line, []).append(w)
     im = picture(scan) if lines else None
     sizes = _even({k: _size(ws, scan.scale) for k, ws in lines.items()},
-                  {k for k, ws in lines.items() if sum(_letters(w.text) for w in ws) < 12})
+                  {k for k, ws in lines.items() if sum(_letters(w.text) for w in ws) < 12},
+                  {k: tuple(f(w.box[i] for w in ws) / scan.scale for f, i in ((min, 0), (max, 2))) for k, ws in lines.items()})
     inks = {k: ink(scan, scan.to_page(max(ws, key=lambda w: w.box[2] - w.box[0]).box), im)
             for k, ws in lines.items()}
     # A scan spreads every stroke by the same amount, so small type looks heavy:
@@ -868,15 +920,25 @@ def _as_seen(text: str, rtl: bool = False) -> str:
     return "".join(reversed(parts))
 
 
-def _even(sizes: dict, short: set = frozenset()) -> dict:
+def _even(sizes: dict, short: set = frozenset(), ends: dict | None = None) -> dict:
     """Lines set in one size are measured a few percent apart; each takes the
     commonest size near its own, so a paragraph is one paragraph. A line of a
-    word or two (`short`) is measured worse: it may be the body text from further off."""
+    word or two (`short`) is measured worse: it may be the body text from further off,
+    and three or more of them that start or end together (`ends`: a form's labels, a
+    list's rows) are one size, their middle one."""
     from collections import Counter
     tops = [s for s, _ in Counter(round(v * 2) / 2 for v in sizes.values()).most_common()]
     out = {}
     for k, v in sizes.items():
         out[k] = next((s for n, s in enumerate(tops) if abs(s - v) <= (0.25 if k in short and not n else 0.1) * v), v)
+    for k in short if ends else ():
+        for i in (0, 1):
+            like = [sizes[j] for j in short if abs(ends[j][i] - ends[k][i]) < 0.4 * sizes[k]
+                    and abs(sizes[j] - sizes[k]) < 0.2 * min(sizes[j], sizes[k])]
+            if len(like) > 2:
+                mid = statistics.median(like)
+                out[k] = next((s for s in tops if abs(s - mid) <= 0.05 * mid), mid)
+                break
     return out
 
 
@@ -958,6 +1020,14 @@ def erase(scan: Scan, boxes: list[tuple], keep: list[tuple] = (), over: bytes | 
         grey = part.mean(axis=2)
         tone = np.bincount((grey / 12).astype(int).ravel()).argmax() * 12 + 6
         paper = np.median(part[np.abs(grey - tone) <= 14], axis=0)
+        # a letter the box cuts through goes whole: its other half stayed as a speck
+        far = int(0.7 * (y1 - y0))
+        a, z = max(0, x0 - far), min(W, x1 + far)
+        inked = ((np.abs(im[y0:y1, a:z].astype(int) - paper).max(axis=2) > 60) & ~standing[y0:y1, a:z]).any(axis=0)
+        left, right = inked[:x0 - a + 1][::-1], inked[x1 - a - 1:]
+        x0 -= int(np.argmin(left)) if not left.all() else 0
+        x1 += max(0, int(np.argmin(right)) - 1) if not right.all() else 0
+        part = im[y0:y1, x0:x1].astype(int)
         mask = cv2.dilate((np.abs(part - paper).max(axis=2) > 24).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         mask &= ~standing[y0:y1, x0:x1]
         im[y0:y1, x0:x1][mask] = paper
@@ -982,9 +1052,7 @@ def ink(scan: Scan, box: tuple, picture) -> tuple:
 def pictures(scan: Scan, least: tuple[float, float] = (18, 8)) -> list[tuple]:
     """What is drawn on the page beside its words and lines: logos, stamps,
     signatures. In points, those at least `least` (points across, down)."""
-    import numpy as np
-    from PIL import Image
-    grey = np.array(Image.fromarray(picture(scan)).convert("L"))
+    grey = _light(picture(scan))
     for r in scan.rules:                            # gone from the picture, not hidden behind a word's box
         x0, y0, x1, y1 = (int(v) for v in to_pixels(scan, r))
         if min(x1 - x0, y1 - y0) < 6 * scan.scale:

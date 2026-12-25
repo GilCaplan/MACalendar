@@ -38,6 +38,7 @@ the engine of December 2026; bring the file back to `main` to measure today's.
 | `retired/jude-bridge-v1/` | the first Jude integration |
 | `retired/rumps-menu-bar/` | the first menu bar app |
 | `assistant/confirmation/` | the dialog that asked before a command ran; not called since the API parses and runs every command (removed 2026-12-24) |
+| `NMT` and `Hybrid` in `assistant/features/translate/translators.py`, and its many-at-once call (`_ask`) | a separate translation model for unmarked passages, and twelve passages in one question; never switched on, and the second put answers on the wrong passage (removed 2026-12-25; the bake-off keeps its own engines) |
 
 ### One-off experiments
 

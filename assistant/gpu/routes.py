@@ -119,7 +119,7 @@ def register(app) -> None:
         # A load may have been placed and measured meanwhile: keep that.
         data.update({k: placement.load()[k] for k in ("measured", "placed")})
         placement.save(data)
-        # The app's own parts (Whisper, photos, NMT) load themselves where the
+        # The app's own parts (Whisper, photos) load themselves where the
         # page says on their next use; there is no ollama copy to free.
         moved = [m for m, c in data["models"].items()
                  if before.get(m, "auto") != c and m not in placement.APP_JOBS]
@@ -147,8 +147,6 @@ def _app_jobs_here() -> list[str]:
             here.append("app:photos")
     except Exception:
         pass
-    if cfg.translate.nmt_dir:
-        here.append("app:nmt")
     return here
 
 
@@ -158,8 +156,7 @@ def _app_rows(data: dict, cards: list[dict]) -> list[dict]:
     from assistant.config import load_config
     cfg = load_config()
     own = {"app:whisper": (cfg.whisper.device, 0),
-           "app:photos": (cfg.photos.face_device, int(cfg.photos.gpu_index)),
-           "app:nmt": (cfg.translate.nmt_device, int(cfg.translate.nmt_gpu))}
+           "app:photos": (cfg.photos.face_device, int(cfg.photos.gpu_index))}
     by_index = {_cards.number(c): c["id"] for c in cards if c.get("kind") == "nvidia"}
     rows = []
     for key in _app_jobs_here():

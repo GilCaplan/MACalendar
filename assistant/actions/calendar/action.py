@@ -86,6 +86,8 @@ class CreateEventAction(BaseAction):
 
         context_memory.update_event(event_id, intent.title, intent.date)
 
+        if intent.several_days:
+            return f"Created event '{intent.title}', all day from {_fmt_date(intent.date)} to {_fmt_date(intent.recur_until)}."
         if intent.recurrence:
             reply = (f"Created recurring {intent.recurrence} event '{intent.title}' "
                      f"starting on {_fmt_date(intent.date)}")
@@ -175,6 +177,13 @@ class UpdateEventAction(BaseAction):
         if intent.new_end_time:   updates["end_time"] = intent.new_end_time
         if intent.new_location:   updates["location"] = intent.new_location
         if intent.new_description: updates["description"] = intent.new_description
+        by = (intent.shift_minutes or 0, intent.stretch_minutes or 0, intent.length_minutes or 0)
+        if any(by):
+            from assistant.intent.amounts import changed
+            got = changed(event["start_time"], event["end_time"], event["date"], *by)
+            if isinstance(got, str):
+                return f"I left '{event['title']}' as it is: {got}."
+            updates.update({k: v for k, v in got.items() if v != event[k]})
 
         # An end time that isn't after the start is not an end time. The model
         # answers "move my 8am appointment to 9am" with new_start_time AND
@@ -211,7 +220,7 @@ class UpdateEventAction(BaseAction):
         context_memory.update_event(event["id"], updates.get("title", event["title"]), updates.get("date", event["date"]))
 
         display = updates.get("title", event["title"])
-        return f"Updated '{display}' successfully."
+        return f"Updated '{display}' successfully." + _another_one(db, event, intent)
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +266,7 @@ class DeleteEventAction(BaseAction):
         context_memory.note_touched("event", event)
         db.delete_event(event["id"])
         context_memory.clear_event()
-        return f"Deleted '{event['title']}' from your calendar."
+        return f"Deleted '{event['title']}' from your calendar." + _another_one(db, event, intent)
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +281,11 @@ def _week_start(today: _dt_module.date, config) -> _dt_module.date:
     starts = str(getattr(getattr(config, "ui", None), "week_starts", "sunday") or "sunday")
     first = 0 if starts.lower() == "monday" else 6          # date.weekday(): Mon 0 .. Sun 6
     return today - _dt_module.timedelta(days=(today.weekday() - first) % 7)
+
+
+#: the hours a question about a part of the day covers
+_PARTS = {"morning": ("05:00", "12:00"), "afternoon": ("12:00", "18:00"), "evening": ("17:00", "23:59"),
+          "night": ("18:00", "23:59")}
 
 
 @register
@@ -336,18 +350,36 @@ class QueryScheduleAction(BaseAction):
         elif intent.scope == "tomorrow":
             target_date = today + dt.timedelta(days=1)
             day_label = "tomorrow"
-        elif intent.scope == "week":
-            day_label = "this week"
         else:
             target_date = today
             day_label = "today"
 
-        if intent.scope == "week" and named is None:
-            events = db.get_events_for_week(_week_start(today, _config))
-        else:
-            events = db.get_events_for_day(target_date)
+        last = None                                      # the last of several days
+        if named and intent.last:
+            last = dt.date.fromisoformat(intent.last)
+            day_label = f"from {named:%A, %-d %B} to {last:%A, %-d %B}"
+        elif named is None and intent.scope in ("week", "next week"):
+            target_date = _week_start(today, _config) + dt.timedelta(days=7 * (intent.scope == "next week"))
+            last, day_label = target_date + dt.timedelta(days=6), "next week" if intent.scope == "next week" else "this week"
+        elif named is None and intent.scope in ("this month", "next month"):
+            target_date, day_label = today.replace(day=1), intent.scope
+            if intent.scope == "next month":
+                target_date = (target_date + dt.timedelta(days=32)).replace(day=1)
+            last = (target_date + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+        elif named is None and intent.query_type == "next":
+            last, day_label = today + dt.timedelta(days=60), "in the next two months"
+        events = db.get_events_between(target_date, last or target_date)
 
-        events = sorted(events, key=lambda e: e.get("start_time", ""))
+        def when(ev: dict) -> str:
+            hours = "all day" if (ev["start_time"], ev["end_time"]) == ("00:00", "23:59") else f"at {_fmt_time(ev['start_time'])}"
+            return f"on {dt.date.fromisoformat(ev['date']):{'%A' if (last - target_date).days < 7 else '%A, %-d %B'}} {hours}" if last and ev["date"] != today.isoformat() else hours
+
+        events = sorted(events, key=lambda e: (e["date"], e.get("start_time", "")))
+        if intent.part in _PARTS and not last:
+            lo, hi = _PARTS[intent.part]
+            events = [e for e in events if e["start_time"] < hi and (e.get("end_time") or e["start_time"]) > lo]
+            day_label = {"today": f"this {intent.part}", "tomorrow": f"tomorrow {intent.part}"}.get(
+                day_label, f"{day_label}, in the {intent.part}").replace("this night", "tonight").replace("in the night", "at night")
         n = len(events)
 
         if intent.query_type == "count":
@@ -360,26 +392,26 @@ class QueryScheduleAction(BaseAction):
 
         if intent.query_type == "first":
             ev = events[0]
-            return f"Your first event {day_label} is {ev['title']} at {_fmt_time(ev.get('start_time', ''))}."
+            return f"Your first event {day_label} is {ev['title']} {when(ev)}."
 
         if intent.query_type == "next":
-            now_time = _clock.now().strftime("%H:%M")
-            upcoming = [e for e in events if e.get("start_time", "") >= now_time]
+            now = _clock.now().strftime("%Y-%m-%d %H:%M")
+            upcoming = [e for e in events if f"{e['date']} {e['start_time']}" >= now]
             if not upcoming:
-                return f"No more events for {day_label}."
+                return f"No more events {day_label}."
             ev = upcoming[0]
-            return f"Your next event is {ev['title']} at {_fmt_time(ev.get('start_time', ''))}."
+            return f"Your next event is {ev['title']} {when(ev)}."
 
         # "full" — read the whole schedule
         if n == 1:
             ev = events[0]
             return (
                 f"You have one event {day_label}: "
-                f"{ev['title']} at {_fmt_time(ev.get('start_time', ''))}."
+                f"{ev['title']} {when(ev)}."
             )
 
         parts = [
-            f"{ev['title']} at {_fmt_time(ev.get('start_time', ''))}"
+            f"{ev['title']} {when(ev)}"
             for ev in events
         ]
         # Oxford-style list
@@ -427,6 +459,21 @@ _GENERIC_TITLE_WORDS = frozenset({
 })
 
 
+def _another_one(db, event: dict, intent) -> str:
+    """Said when a second event has the same name and no day or hour was said to
+    tell them apart: the nearest one was taken (Gil, 2026-12-25). A series is one."""
+    if intent.match_date or intent.match_start_time or (intent.match_title or "").lower() in _ANAPHORS:
+        return ""
+    today = _clock.today().isoformat()
+    other = [e for e in db.events_nearest(today)
+             if e["title"].strip().lower() == event["title"].strip().lower() and e["id"] != event["id"]
+             and e["date"] >= today and not (event.get("series_id") and e.get("series_id") == event["series_id"])]
+    if not other:
+        return ""
+    return (f" It was the one on {_fmt_date(event['date'])}; there is another on {_fmt_date(other[0]['date'])}"
+            f" at {_fmt_time(other[0]['start_time'])}, left as it is.")
+
+
 def _find_event(db, match_title: str, match_date: str | None, match_start_time: str | None = None) -> dict | None:
     """
     Find the best-matching event by title and optional date.
@@ -435,19 +482,30 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     """
     import re
 
-    # Empty title: use date/time context directly (no title-based scoring)
-    if not match_title:
+    # Empty title: only the day and the clock say which. With no day it is
+    # today's or the next one coming, never an old one, and two different
+    # events at that hour are not an answer (2026-12-25: "delete the parent
+    # evening", read as 16:00, deleted the piano lesson).
+    def _by_when() -> dict | None:
         rows = db.find_events_at(match_date or "", match_start_time or "")
-        return rows[0] if rows else None
+        if match_date:
+            return rows[0] if rows else None
+        rows = sorted((r for r in rows if r["date"] >= _clock.today().isoformat()),
+                      key=lambda r: r["date"])
+        on_the_day = [r for r in rows if r["date"] == rows[0]["date"]]
+        return rows[0] if len({r["title"] for r in on_the_day}) == 1 else None
+
+    if not match_title:
+        return _by_when()
 
     # Anaphor resolution
     if match_title.lower() in _ANAPHORS:
         # If a date/time is given alongside an anaphor ("the event on Thursday at 6"),
         # prefer searching by explicit filters over memory.
         if match_date or match_start_time:
-            rows = db.find_events_at(match_date or "", match_start_time or "")
-            if rows:
-                return rows[0]
+            found = _by_when()
+            if found:
+                return found
             # Filter given but nothing matches — fall through to global search below
         elif context_memory.last_event_id is not None:
             return db.get_event(context_memory.last_event_id)
@@ -498,8 +556,7 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
         if not re.fullmatch(r"\d{1,4}(?::\d{2})?(?:am|pm)?", w)
     }
     if not meaningful_words and (match_date or match_start_time):
-        rows = db.find_events_at(match_date or "", match_start_time or "")
-        return rows[0] if rows else None
+        return _by_when()
 
     # Score on the *distinctive* words only: "meeting" alone must not pick some
     # random meeting — that is how "fix the event I just made" ended up editing
@@ -509,6 +566,10 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     def _score(row_dict: dict) -> int:
         title_words = set(re.findall(r'\w+', row_dict["title"].lower()))
         overlap = len(score_words.intersection(title_words))
+        # Generic words name something only together: "the evening class" is not
+        # 'Parent evening' (2026-12-25).
+        if not meaningful_words and overlap < len(score_words):
+            return 0
 
         # Substring boost: normalise dashes/underscores before comparing
         clean_needle = re.sub(r'[-_]', '', match_title.lower())
@@ -516,8 +577,9 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
         if clean_title in clean_needle or clean_needle in clean_title:
             overlap += 10
 
-        # Start time match boost
-        if match_start_time and row_dict.get("start_time") == match_start_time:
+        # Start time match boost: it settles WHICH of the named ones, and never
+        # stands in for the name.
+        if overlap and match_start_time and row_dict.get("start_time") == match_start_time:
             overlap += 30
 
         return overlap

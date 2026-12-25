@@ -7,6 +7,9 @@ struct EggSeasonBadge: View {
     @ObservedObject private var store = EggStore.shared
     @ObservedObject private var fold = SettingsFold.shared
     @State private var from = Date()
+    /// It moves for a while when the calendar comes up, then stands still: at 30
+    /// pictures a second behind every tab it took 8% of the processor all day.
+    @State private var moving = false
 
     private var festival: EggFestivals.Festival? {
         let s = store.settings
@@ -17,7 +20,7 @@ struct EggSeasonBadge: View {
     var body: some View {
         if let f = festival, let fig = EggFigure(rawValue: f.objects[0]) {
             Button { store.greet(f) } label: {
-                TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { tl in
                     Canvas { ctx, size in
                         var c = ctx
                         let k = min(size.width, size.height) / 200
@@ -30,6 +33,11 @@ struct EggSeasonBadge: View {
                 .frame(width: 30, height: 30)
             }
             .buttonStyle(.plain)
+            .task {
+                moving = true
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                moving = false
+            }
             .accessibilityLabel("\(f.greeting) Play the festival's animation")
         }
     }

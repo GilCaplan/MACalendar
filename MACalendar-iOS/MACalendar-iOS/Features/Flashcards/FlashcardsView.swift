@@ -58,7 +58,7 @@ struct FlashcardsView: View {
                 .toolbar { toolbar }
         }
         .task { await store.refresh(api: api) }
-        .onReceive(api.$refreshTick) { _ in Task { await store.refresh(api: api) } }
+        .onChange(of: api.refreshTick) { _ in Task { await store.refresh(api: api) } }
         .fileImporter(isPresented: $importing, allowedContentTypes: Self.importTypes,
                       allowsMultipleSelection: false) { result in
             Task { await importFile(result) }

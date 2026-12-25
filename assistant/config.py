@@ -740,18 +740,13 @@ class PhotosConfig(BaseModel):
 
 
 class TranslateConfig(BaseModel):
-    """The Translate tab (assistant/features/translate/). Engines are local:
-    the LLM is the ollama model below; `nmt_dir`, when set, is a CTranslate2
-    model that takes the segments with no inline formatting (fast)."""
+    """The Translate tab (assistant/features/translate/)."""
     model: str = "gemma4:12b"
-    nmt_dir: str | None = None
-    nmt_device: str = "cuda"
-    nmt_gpu: int = 1                 # the second card (power-capped) does NMT
-    batch: int = 12                  # segments per model call
+    batch: int = 12                  # passages between two reports of how far it is
     max_upload_mb: int = 50
     soffice: str = "soffice"         # LibreOffice, for legacy formats and to-PDF
     # How a translated file looks unless the tab says otherwise (translate/style.py)
-    # The languages offered, by code, in order: files in translate/languages/.
+    # The languages it starts with, by code, in order: files in translate/languages/.
     # With more than two, the tab asks which one to translate INTO.
     languages: list[str] = ["en", "he"]
     fonts: dict[str, str] = {}       # code -> font id; a language left out gets its own default

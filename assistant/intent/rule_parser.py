@@ -30,6 +30,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from assistant.intent import amounts as _amounts
+from assistant.intent import day_range as _day_range
 from assistant.intent.list_split import lead_verb, split_items
 
 logger = logging.getLogger(__name__)
@@ -604,45 +606,6 @@ _SCOPE_PHRASES: list[tuple[str, str]] = [
     ("tonight", "today"),
     ("this evening", "today"),
 ]
-
-#: "to be 15 minutes", "to 45 mins", "for an hour and a half". The leading
-#: "to be"/"to" marks the ABSOLUTE form — the event's new whole length — which
-#: is the one this file can answer without reading the event.
-_DURATION_RE = re.compile(
-    r"\b(?:to\s+be|to\s+last|to|for)\s+"
-    r"(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|half|quarter)"
-    r"(?:\s+and\s+(?:a\s+)?(half|quarter))?\s*"
-    # "half AN hour", "quarter OF AN hour" — the article sits between the
-    # amount and the unit in exactly the phrasings people actually say.
-    r"(?:(?:of\s+)?an?\s+)?"
-    r"(hours?|hrs?|h|minutes?|mins?|m)\b", re.IGNORECASE)
-
-_DURATION_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4,
-                   "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
-                   "ten": 10, "half": 0, "quarter": 0}
-
-
-def _duration_minutes(m) -> int | None:
-    """A matched duration phrase as whole minutes, or None."""
-    raw = (m.group(1) or "").lower()
-    n = float(_DURATION_WORDS[raw]) if raw in _DURATION_WORDS else (
-        float(raw) if raw.isdigit() else None)
-    if n is None:
-        return None
-    if raw == "half":
-        n = 0.5
-    elif raw == "quarter":
-        n = 0.25
-    extra = (m.group(2) or "").lower()
-    if extra == "half":
-        n += 0.5
-    elif extra == "quarter":
-        n += 0.25
-    unit = (m.group(3) or "").lower()
-    minutes = n * 60 if unit.startswith(("hour", "hr", "h")) else n
-    minutes = int(round(minutes))
-    return minutes or None
-
 
 # Verbs that extend/shorten the duration of an event (not move it)
 # For these, "at X" = match_start_time (finder) and "to Y" = new_end_time (change)
@@ -1318,8 +1281,8 @@ def _series_bound(span_text: str, today: datetime.date) -> tuple[str, int, int] 
     """
     from assistant.intent import series_end
     end = series_end.find(span_text, today)
-    if not end:
-        return None
+    if not end or end.last:
+        return (end.last.isoformat(), end.start, end.after) if end else None
     phrase = span_text[end.after:]
     # "until the END OF <period>" names the final day, not a boundary past it.
     got = _bound_date(phrase, today, end.keeps_day or bool(_BOUND_END_OF.search(phrase)))
@@ -1833,6 +1796,7 @@ def _extract_temporal(span_text: str, today: datetime.date,
         span, start_v, end_v = daypart_candidates[0]
         if start_v:
             result["start_time"] = _normalize_time(start_v)
+            result["_from_daypart"] = True
             if end_v and not result["end_time"]:
                 result["end_time"] = _normalize_time(end_v)
             result["spans"].append(span)
@@ -1881,7 +1845,27 @@ def _extract_temporal(span_text: str, today: datetime.date,
 
     if not _bound_pass:
         _values_from_the_resolver(result, span_text, today)
+        _amounts_of_time(result, span_text)
     return result
+
+
+def _amounts_of_time(result: dict, span_text: str) -> None:
+    """How long it lasts, and how far from now it is (`intent.amounts`), over
+    what the recogniser made of the same words."""
+    long = _amounts.length(span_text)
+    if long:
+        result["length"] = long[0]
+        result["spans"].append(long[1:])
+    ahead = _amounts.from_now(span_text)
+    if not ahead or (long and long[1] <= ahead[1] < long[2]):
+        return
+    rest = span_text[:ahead[1]] + " " * (ahead[2] - ahead[1]) + span_text[ahead[2]:]
+    other = _extract_temporal(rest, _clock.today())
+    if other.get("start_time") or other.get("date"):
+        return                                        # a day or a clock is said too: that is the when
+    at = _clock.now() + datetime.timedelta(minutes=ahead[0])
+    result.update(date=at.date().isoformat(), start_time=f"{at:%H:%M}", end_time=None, _from_now=True)
+    result["spans"].append(ahead[1:])
 
 
 #: Words a chunk reader can take as a target that never name a record.
@@ -1929,6 +1913,11 @@ _DAYS_FROM_NOW = re.compile(
     r"\b(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\s+"
     r"(?:days?|weeks?|months?|years?)\s+from\s+(?:now|today)\b", re.I)
 _END_OF_MONTH = re.compile(r"\bend\s+of\s+(?:the|this|next)\s+month\b", re.I)
+
+
+#: a named day with a part of it: "tuesday afternoon", "january 6 in the morning"; never "tonight" alone
+_DAY_AND_PART = re.compile(r"(.*\w)\s+(?:in\s+the\s+|at\s+)?(?:morning|afternoon|evening|night)\b", re.I)
+_THIS_PART = re.compile(r"(?:on\s+|for\s+|by\s+|from\s+)?(?:this|the|in|in the|at|last|every)", re.I)
 
 
 def _values_from_the_resolver(result: dict, span_text: str, today) -> None:
@@ -1982,6 +1971,15 @@ def _values_from_the_resolver(result: dict, span_text: str, today) -> None:
     if (result.get("start_time") and not any(r.kind in ("clock", "range") for r in every)
             and _DAYS_FROM_NOW.search(span_text) and not _PART_OF_DAY_WORD.search(span_text)):
         result["start_time"] = result["end_time"] = None
+    # "TUESDAY AFTERNOON" is one span to the recogniser, and this reader kept
+    # neither: "am I free on tuesday afternoon" was answered for today (2026-12-25).
+    if (not result.get("date") or "day after tomorrow" in span_text.lower()) and not result.get("_date_from_range"):
+        days = [m[1] for r in every if r.kind == "date" and not _THIS_PART.fullmatch(r.text)
+                and (m := _DAY_AND_PART.fullmatch(r.text) or re.match(
+                    rf"({re.escape(r.text)}){_DAY_AND_PART.pattern[6:]}", span_text[r.start:], re.I))
+                and not _THIS_PART.fullmatch(m[1])]
+        if len(days) == 1:
+            result["date"] = _R.resolve_date(days[0], today)
     ranges = [r for r in every if r.kind == "range"]
     if len(ranges) == 1 and not any(r.kind == "clock" for r in every):
         try:
@@ -2196,7 +2194,7 @@ _ROUTE_OVERRIDES = [
     # a second parse — `db.sync_calendar_to_todos` already makes it.
     (re.compile(r"^\s*(?:please\s+)?remind me\s+.*"
                 r"(?:\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bat\s+\d{1,2}\b"
-                r"|\b(?:noon|midnight)\b)"), "create_event"),
+                r"|\b(?:noon|midnight)\b|\bin\s+(?:\S+\s+){1,4}?(?:minutes?|mins?|hours?)\b)"), "create_event"),
     # The product convention the tagger already applies (`fastseg/kind.py`):
     # "remind me ABOUT / OF / WHEN / THAT <something>" is a calendar entry,
     # "remind me TO <verb>" is an errand unless clock-timed (the row above).
@@ -2349,6 +2347,8 @@ def _route_intent(span, current_view: str) -> tuple[str | None, str, bool, bool]
     # --- Phrase-level overrides (checked before verb heuristics) ---
     if _marks_a_day(span_text):
         return "create_event", "calendar", False, False
+    if _amounts.change(span_text, _extend_verbs()):
+        return "update_event", "calendar", False, False
     for pat, action in _ROUTE_OVERRIDES:
         if pat.search(span_text):
             return action, ("todo" if "todo" in action else "calendar"), False, False
@@ -3053,6 +3053,9 @@ def _bare_noun_event(span, temporal: dict) -> bool:
     `analyze` routes to create_event when no verb mapped. A question, a
     pronoun or a leading verb never qualifies; the words left once the time is
     taken must name something (Q38's gate)."""
+    days = _day_range.ahead(span.text, _clock.today())
+    if days:
+        temporal = {"date": days.first.isoformat(), "spans": [(days.start, days.end)]}
     if not (temporal.get("date") or temporal.get("start_time")):
         return False
     text = span.text.strip()
@@ -3060,14 +3063,15 @@ def _bare_noun_event(span, temporal: dict) -> bool:
         return False
     toks = [t for t in span if not t.is_punct and t.lower_ not in
             ("um", "uh", "so", "ok", "okay", "hey", "please", "just", "the", "a", "an", "my", "our")]
-    if not toks or toks[0].pos_ not in ("NOUN", "PROPN", "ADJ"):
+    outing = bool(days and toks and toks[0].tag_ == "VBG")     # "camping from january 24 to january 28"
+    if not toks or not (toks[0].pos_ in ("NOUN", "PROPN", "ADJ") or outing):
         return False
     # NO VERB ANYWHERE. A verb the router could not map ("vet appointment
     # TAKES all day", "take the medicine at 9" when spaCy tags the imperative
     # as a noun) is a sentence this rule cannot title honestly — it kept
     # "takes" in the title — so the model keeps it.
     if any(t.pos_ in ("VERB", "AUX") or t.tag_ in ("VB", "VBP", "VBZ", "VBD")
-           for t in span if not t.is_punct):
+           for t in span if not t.is_punct and not (outing and t.i == toks[0].i)):
         return False
     if toks[0].lemma_.lower() in _BARE_LEAD_VERBS:
         return False
@@ -3094,8 +3098,8 @@ def _bare_noun_event(span, temporal: dict) -> bool:
     # "open house between 5 and 6:30 at the end of the month" left "open house
     # between 5" and a wrong clock. Then the reading is not trusted and the
     # model keeps the sentence.
-    if re.search(r"\d|\b(?:between|from|until|till|at|on|in|by|before|after|around|to)\b",
-                 title or "", re.I):
+    left = r"\d|\b(?:between|from|until|till|at|on|in|by|before|after|around|to)\b"
+    if re.search(left.replace("|to)", ")") if days else left, title or "", re.I):    # "trip TO EILAT from … to …"
         return False
     return bool(title) and names_something(title)
 
@@ -3318,8 +3322,68 @@ def _clean_title(text: str) -> str:
 _ROUTING_VERBS = frozenset(v for v, _d in INTENT_MAP)
 
 
+_DAYPART_WORDS = frozenset("morning afternoon evening night noon midday".split())
+#: Where a name stops, either side of its daypart.
+_NAME_EDGE = frozenset(
+    "the a an my our your his her their this that next last every each on at in to from for "
+    "until till by of off with as and or before after around about is was be today tomorrow "
+    "tonight yesterday monday tuesday wednesday thursday friday saturday sunday please".split())
+
+
+#: Beside a daypart these still name no one event: "the evening event",
+#: "everything this evening". "evening CLASS" and "night SHIFT" do.
+_NAMES_NO_EVENT = (_DAYPART_WORDS | _NOT_A_NAME_FUNCTION | _NOT_A_NAME_TIME | _NOT_A_NAME_PROGRAM
+                   | {"meeting", "meetings", "everything", "anything", "stuff", "plans", "one", "ones"})
+
+
+def _name_with_a_time_word(text: str) -> tuple[str, int, int] | None:
+    """The TARGET whose own name holds a part of the day or a clock, and where:
+    "delete the PARENT EVENING", "cancel my tuesday EVENING CLASS", "delete the
+    4pm LESSON". None when the time word only says when ("in the evening",
+    "tomorrow morning"), or when nothing beside it names a thing ("the evening
+    event").
+
+    Without it the word was read as the time and the name was dropped, so
+    "delete the parent evening" deleted whatever started at 16:00 (2026-12-25).
+    """
+    toks = [(m.group(0).lower(), m.start(), m.end())
+            for m in re.finditer(r"\d{1,2}(?::\d{2})?\s?[ap]m\b|[\w'’-]+", text, re.I)]
+
+    def edge(w: str) -> bool:
+        return w in _NAME_EDGE or w[0].isdigit() or w.endswith(("'s", "’s"))
+
+    for i, (word, _a, _b) in enumerate(toks):
+        clock = bool(re.fullmatch(r"\d.*[ap]m", word))
+        if not i or not (clock or word in _DAYPART_WORDS):
+            continue
+        before = toks[i - 1][0]
+        if before == "this" or (i > 1 and before == "the" and toks[i - 2][0] in ("in", "during")):
+            continue
+        lo = hi = i
+        while not clock and lo > 1 and not edge(toks[lo - 1][0]):   # toks[0] is the verb
+            lo -= 1
+        while hi + 1 < len(toks) and not edge(toks[hi + 1][0]):
+            hi += 1
+        lo += clock                                     # a clock is when, never the name
+        if any(t[0] not in _NAMES_NO_EVENT for t in toks[lo:hi + 1]):
+            return text[toks[lo][1]:toks[hi][2]], toks[lo][1], toks[hi][2]
+    return None
+
+
 def _fill_slots(span, action_name: str, temporal: dict) -> dict:
     """Fill action-specific slots from the span and temporal extraction."""
+    named = (_name_with_a_time_word(span.text)
+             if action_name in ("delete_event", "update_event") else None)
+    if named:
+        # What is left once the name is out is what says WHEN.
+        _, a, b = named
+        when = _extract_temporal(span.text[:a] + " " * (b - a) + span.text[b:], _clock.today())
+        temporal = {**temporal, "_from_daypart": False, **when}
+    days = _day_range.ahead(span.text, _clock.today()) if action_name == "create_event" else None
+    if days:                                             # what is left once the days are out: a clock, a cadence
+        rest = span.text[:days.start] + " " * (days.end - days.start) + span.text[days.end:]
+        temporal = {**temporal, "_from_daypart": False, **_extract_temporal(rest, _clock.today())}
+        temporal["spans"] = [*temporal["spans"], (days.start, days.end)]
     temporal_spans = temporal.get("spans", [])
     slots: dict = {}
 
@@ -3375,6 +3439,18 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             slots["start_time"] = temporal["start_time"]
         # end_time defaults to "" so the CalendarIntent model_validator can auto-fill it
         slots["end_time"] = temporal.get("end_time") or ""
+        if days:
+            # "camping from january 24 to january 28" is every one of those days;
+            # it was one hour on the first (2026-12-25)
+            slots.update(date=days.first.isoformat(), recur_until=days.last.isoformat())
+            if not slots.get("recurrence"):
+                slots["recurrence"] = "daily"
+                if not slots.get("start_time"):
+                    slots.update(start_time="00:00", end_time="23:59", several_days=True)
+        if temporal.get("length") and slots.get("start_time") and (
+                not slots["end_time"] or temporal.get("_from_daypart")):
+            from assistant.common.timeutil import clamp_day, to_hhmm, to_minutes
+            slots["end_time"] = to_hhmm(clamp_day(to_minutes(slots["start_time"]) + temporal["length"]))
         # Attendees: "with <PROPN>" pattern
         attendees = []
         for tok in span:
@@ -3387,6 +3463,25 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             # "set a meeting with Ravid" → title "meeting with Ravid" instead of a bare placeholder
             if slots.get("title", "").lower() in {"meeting", "set meeting", "event", "appointment", "call", "lunch", "dinner", "coffee", "zoom"}:
                 slots["title"] = f"{slots['title'].replace('set ', '')} with {' and '.join(attendees)}"
+
+    elif action_name == "update_event" and (by := _amounts.change(span.text, _extend_verbs())):
+        # "push the dentist back an hour": what is named, and by how much. The
+        # event's own times are needed to say to when, so the action works it out.
+        target, field, amount, (a, b) = by
+        from assistant.engine.segmentation.fastseg.fastseg import find_time_refs
+        held = _name_with_a_time_word("change " + target)       # its name holds a time word
+        name = held[0] if held else target
+        for r in sorted(find_time_refs(target) if not held else [], key=lambda r: -r.start):
+            name = name[:r.start] + re.sub(r"^['\u2019]s\b", "", name[r.end:])
+        name = _clean_title(re.sub(r"\s+(?:at|on|from)\s*$", "", " ".join(name.split())))
+        if name:
+            slots["match_title"] = name
+        when = _extract_temporal((target.replace(name, " ") if held else target) + " " + span.text[b:], _clock.today())
+        if when.get("date"):
+            slots["match_date"] = when["date"]
+        if when.get("start_time") and not when.get("_from_daypart"):
+            slots["match_start_time"] = when["start_time"]
+        slots[field] = amount
 
     elif action_name == "update_event" and _IS_NOW_AT.search(span.text):
         # "X … IS NOW AT <when>" (TASKS 26, TRAIN family s_tr_ue_is_now_at): the
@@ -3419,7 +3514,9 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # veto still judges whatever is captured.
         m10 = re.search(r"\b(?:reschedule|move|push|shift|postpone)\s+(.+?)\s+"
                         r"(?:to|until|for)\b", span.text, re.IGNORECASE)
-        phrase_target = None
+        phrase_target = named[0] if named else None
+        if named:
+            slots["match_title"] = title = named[0]
         if m10:
             cand = _clean_title(m10.group(1))
             if cand and cand.lower() not in _CALENDAR_SIGNALS:
@@ -3461,32 +3558,11 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
                     elif not ampm and 1 <= h <= 7:
                         h += 12
                     slots["new_end_time"] = f"{h:02d}:{mins}"
-            # "...TO BE 15 MINUTES" — a DURATION, not a clock time. Gil, from
-            # his phone 2026-09-18: "Can you shorten the event at 2pm walk Jada
-            # to be 15 minutes" reached `update_event` and then answered "No
-            # changes specified", because every reader here was looking for a
-            # new END TIME and he had given a LENGTH.
-            #
-            # Only the ABSOLUTE form is computed here ("to be 15 minutes" = the
-            # event now lasts 15 minutes), and only when the start is known,
-            # because that is the whole answer: new_end = start + length. The
-            # RELATIVE form ("by 30 minutes") needs the event's current end,
-            # which this stage cannot read — filed in TASKS.md rather than
-            # guessed at.
-            if not slots.get("new_end_time") and slots.get("match_start_time"):
-                dur = _DURATION_RE.search(span.text)
-                if dur:
-                    minutes = _duration_minutes(dur)
-                    if minutes:
-                        try:
-                            sh, sm = (int(x) for x in
-                                      str(slots["match_start_time"]).split(":")[:2])
-                            total = sh * 60 + sm + minutes
-                            if 0 < total < 24 * 60:
-                                from assistant.common.timeutil import to_hhmm
-                                slots["new_end_time"] = to_hhmm(total)
-                        except (ValueError, TypeError):
-                            logger.debug("could not parse the hour", exc_info=True)
+            # "extend the yoga class to 5pm": the one clock said is the new end,
+            # not which event ("extend the 1pm event to 3pm" says both).
+            if (slots.get("new_end_time") and slots["new_end_time"] == slots.get("match_start_time")
+                    and slots.get("match_title")):
+                del slots["match_start_time"]
         else:
             # Standard move/reschedule/rename semantics:
             #   title    → match_title
@@ -3508,13 +3584,15 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             # yields nothing, and "with Tal" or a two-word name derails it
             # ("… to robotics sync" came back as just "robotics"). When the
             # sentence says "rename X to/as Y" outright, read it literally.
-            if not new_title_from_rename:
-                m = _RENAME_RE.search(span.text)
+            m = _RENAME_RE.search(span.text)
+            # "to SCHOOL NIGHT": the chunk route loses the night.
+            renamed_to = _name_with_a_time_word("to " + m.group(2)) if m else None
+            if renamed_to or not new_title_from_rename:
                 if m:
                     old_name, new_name = m.group(1).strip(), m.group(2).strip()
                     # "rename the meeting to 3pm" is a reschedule, not a rename.
                     _probe = _extract_temporal(new_name, _clock.today())
-                    if new_name and not _probe.get("start_time"):
+                    if new_name and (renamed_to or not _probe.get("start_time")):
                         new_title_from_rename = _clean_title(new_name)
                         if old_name:
                             slots["match_title"] = _extend_title_with_whom(span.text, _clean_title(old_name))
@@ -3538,10 +3616,12 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
                 if title and not phrase_target:
                     slots["match_title"] = _extend_title_with_whom(span.text, title)
 
-            if temporal.get("start_time"):
-                slots["new_start_time"] = temporal["start_time"]
-            if temporal.get("end_time"):
-                slots["new_end_time"] = temporal["end_time"]
+            # "rename it to school NIGHT" changes the name, not the hour.
+            if not (new_title_from_rename and temporal.get("_from_daypart")):
+                if temporal.get("start_time"):
+                    slots["new_start_time"] = temporal["start_time"]
+                if temporal.get("end_time"):
+                    slots["new_end_time"] = temporal["end_time"]
             if temporal.get("date"):
                 slots["new_date"] = temporal["date"]
 
@@ -3555,7 +3635,7 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # Keep such a title once the name is recovered, and only then: with no
         # name to pin it down, empty slots (answered with "I couldn't find …")
         # beat deleting somebody else's meeting.
-        titled, names_a_person = _title_with_person(span.text, title)
+        titled, names_a_person = _title_with_person(span.text, named[0] if named else title)
         if titled and (names_a_person or titled.lower() not in _CALENDAR_SIGNALS):
             slots["match_title"] = titled
         # F10: "delete WEDDING REHEARSAL from my calendar" — the phrase
@@ -3570,7 +3650,9 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
                     slots["match_title"] = cand
         if temporal.get("date"):
             slots["match_date"] = temporal["date"]
-        if temporal.get("start_time"):
+        # "the class in the evening" gives a WINDOW, whose first minute is no
+        # event's name: on its own it would delete whatever starts then.
+        if temporal.get("start_time") and (slots.get("match_title") or not temporal.get("_from_daypart")):
             slots["match_start_time"] = temporal["start_time"]
 
     elif action_name == "query_schedule":
@@ -3581,6 +3663,8 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             if phrase in span_lower:
                 scope = scope_val
                 break
+        if scope == "week" and temporal.get("date") and _day_range.A_DAY.search(span_lower):
+            scope = "today"                 # "on tuesday next week" is that day, not the week
         slots["scope"] = scope
         # _SCOPE_PHRASES knows "today", "tomorrow" and "week" and nothing else,
         # so a named day — "what do I have on friday" — matched no phrase and
@@ -3588,11 +3672,16 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # resolves it, so the two agree about what Friday means.
         if scope != "week" and temporal.get("date"):
             slots["date"] = temporal["date"]
+        slots.update(_day_range.asked(span_lower, _clock.today()))
+        # "am I free tuesday AFTERNOON" asks about those hours, not the day
+        part = re.findall(r"\b(?:morning|afternoon|evening|night)\b", span_lower.replace("tonight", "night"))
+        if len(part) == 1 and scope != "week" and not re.search(r"\bat\s+\d|\d\s*(?::|[ap]\.?m\b)", span_lower):
+            slots["part"] = part[0]
         # Query type
         if any(w in span_lower for w in ("first", "earliest")):
             slots["query_type"] = "first"
-        elif any(w in span_lower for w in ("next", "upcoming")):
-            slots["query_type"] = "next"
+        elif re.search(r"\bupcoming\b|\bnext\b(?!\s+(?:week|month|\w*day)\b)", span_lower):
+            slots["query_type"] = "next"        # "next tuesday" is a day, not what comes next
         elif any(w in span_lower for w in ("how many", "count", "number")):
             slots["query_type"] = "count"
         else:
@@ -3878,6 +3967,12 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         # verdict the deep track may resolve but never overturn), and
         # anaphora ("move it to friday") resolves it. Dropping one turned both
         # into a plain deferral (2026-09-26, caught by their tests).
+
+    day, start = ("new_date", "new_start_time") if action_name == "update_event" else ("date", "start_time")
+    if action_name in ("create_event", "update_event") and not slots.get("recurrence"):
+        from assistant.engine.decompose_validate.resolve import week_on_if_gone
+        if gone := week_on_if_gone(span.text, slots.get(day), slots.get(start), _clock.now()):
+            slots[day] = gone
 
     return slots
 

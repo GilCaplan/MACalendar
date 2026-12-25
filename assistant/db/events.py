@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 import sqlite3
 
 from assistant.actions.calendar.intent import CalendarIntent
@@ -41,6 +42,9 @@ def _store_recur_days(conn, first_id: int, recurrence: str, days) -> None:
 #: test_sql_is_parameterised reads it as a constant.
 _EVENTS_WITH_TODO = ("SELECT e.*, t.completed AS linked_todo_done FROM events e "
                      "LEFT JOIN todos t ON t.linked_event_id = e.id ")
+
+_A_DATE_TO_KEEP = re.compile(r"\b(?:birthday|b-?day|anniversary|yahrzeit|yahrtzeit)\b|\u05d9\u05d5\u05dd \u05d4\u05d5\u05dc\u05d3\u05ea", re.I)
+
 
 class EventsMixin:
     """Events: create (single and repeating), read, update, delete, reminders."""
@@ -161,6 +165,11 @@ class EventsMixin:
         anchored_on_holy = _skip_for_observance(
             current, intent.start_time, intent.title, intent.description or "",
             user_days=False)
+        # A phone keeps a trip as a daily series with no hour, and it does not stop for Shabbat.
+        # A birthday is on its date whatever day that is: it skipped the years it
+        # fell on Shabbat (Gil, 2026-12-25).
+        anchored_on_holy = anchored_on_holy or getattr(intent, "several_days", False) or (
+            recurrence == "daily" and not intent.start_time) or (recurrence == "yearly" and bool(_A_DATE_TO_KEEP.search(intent.title)))
         count = 0
         max_instances = 500  # hard safety cap
 

@@ -336,6 +336,30 @@ def _chart_words(data: bytes, part: str) -> set[str]:
     return set(re.findall(r"<(?:a:t|c:v)>([^<]*)</", xml))
 
 
+def test_a_box_in_a_group_off_the_side_and_a_box_past_the_bottom_stay_on_the_slide():
+    """A box in a group was not known to run off the slide, and text shrunk to a box that
+    hangs below the slide still ran off the bottom."""
+    from pptx.enum.text import PP_ALIGN
+
+    from assistant.features.translate.formats.pptx import PptxDoc
+    prs = pptx.Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    group = slide.shapes.add_group_shape()
+    group.shapes.add_textbox(Inches(1), Inches(1), Inches(2), Inches(1)).text_frame.text = "The code of the second class"
+    group.shapes.add_textbox(Inches(3), Inches(1), Inches(2), Inches(1)).text_frame.text = "The code of the third class"
+    group.left, group.width = prs.slide_width - Inches(5), Inches(8)      # drawn twice as wide: the second runs off
+    for top in (Inches(5), Inches(1)):
+        slide.shapes.add_textbox(Inches(1), top, Inches(4), Inches(4)).text_frame.text = "Yes"
+    buf = io.BytesIO()
+    prs.save(buf)
+    doc = PptxDoc(buf.getvalue())
+    out = pptx.Presentation(io.BytesIO(doc.rebuild([t if t != "Yes" else "כן, בהחלט, תמיד" for t in doc.segments], "he")))
+    shapes = out.slides[0].shapes
+    inside, outside = (s.text_frame.paragraphs[0].alignment for s in shapes[0].shapes)
+    assert inside == PP_ALIGN.RIGHT and outside != PP_ALIGN.RIGHT
+    assert shapes[1].top + shapes[1].height == prs.slide_height and shapes[2].height == Inches(4)
+
+
 def test_a_charts_category_labels_and_series_names_are_translated():
     """The title was translated and "Spring", "Summer", "Morning visits" stayed
     English under it: they are cached values, not paragraphs."""
@@ -384,3 +408,116 @@ def test_an_excel_charts_title_is_translated():
     out = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data
     words = _chart_words(out, "xl/charts/chart1.xml")
     assert words and not any(re.search("[A-Za-z]", w) for w in words), words
+
+
+def test_what_a_sheet_shows_outside_its_cells_is_translated():
+    from openpyxl.comments import Comment
+    from openpyxl.worksheet.datavalidation import DataValidation
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["A2"] = "Status", "open"
+    ws["A1"].comment = Comment("Ask the manager", "x")
+    ws.oddHeader.center.text, ws.oddFooter.right.text = "Monthly report", "Page &P of &N"
+    dv = DataValidation(type="list", formula1='"open,closed"', promptTitle="Choose", prompt="Pick one of these")
+    dv.add("A2")
+    ws.add_data_validation(dv)
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he")
+    out = openpyxl.load_workbook(io.BytesIO(res.data)).active
+    dv = out.data_validations.dataValidation[0]
+    for text in (out["A1"].comment.text, out.oddHeader.center.text, dv.prompt, dv.promptTitle, dv.formula1):
+        assert identify(text) == "he" and not re.search("[a-z]", text), text
+    assert out["A2"].value in dv.formula1.strip('"').split(",")           # still one of its choices
+    assert re.search("&P.+&N", out.oddFooter.right.text)
+
+
+def test_a_longer_text_in_a_cell_is_not_cut_off():
+    from openpyxl.styles import Alignment
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["B1"] = "Total cost", 5                    # the next cell is filled: the column widens
+    ws["A3"] = "A title that runs on over the empty cells"  # nothing beside it: it goes on running on
+    ws["C5"], ws["C5"].alignment = "Some words that take two lines", Alignment(wrap_text=True)
+    ws.row_dimensions[5].height = 30
+    ws.column_dimensions["A"].width, ws.column_dimensions["C"].width = 10, 18
+    buf = io.BytesIO()
+    wb.save(buf)
+    out = openpyxl.load_workbook(io.BytesIO(translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data)).active
+    assert 10 < out.column_dimensions["A"].width <= 20
+    assert out["A3"].alignment.horizontal == "left" and out["A1"].alignment.horizontal is None
+    assert out["B1"].value == 5 and out.row_dimensions[5].height >= 30
+
+
+def test_a_cell_that_just_fitted_is_given_room_and_a_wrapped_one_its_lines():
+    """The original was measured in the translation's font, so a heading that filled its cell counted
+    as cut off already; and lines were counted by length, as if words could be broken."""
+    from openpyxl.styles import Alignment, Font
+
+    from assistant.features.translate.formats import xlsx
+    from assistant.features.translate.style import Style
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    said, font = "Illicit bill files", Font(name="Times New Roman", sz=11)
+    ws["A1"], ws["A1"].font, ws["B1"] = said, font, 5
+    ws["C5"], ws["C5"].font, ws["C5"].alignment = "Short", font, Alignment(wrap_text=True)
+    ws.row_dimensions[5].height = 15
+    ws.column_dimensions["A"].width = xlsx._long(said, "times", 11, False) - 1.2
+    ws.column_dimensions["C"].width = 19
+    buf = io.BytesIO()
+    wb.save(buf)
+    doc = xlsx.XlsxDoc(buf.getvalue())
+    new = {said: "תנאים והגבלות של השירות הזה", "Short": " ".join(["המקצועית"] * 4)}
+    out = openpyxl.load_workbook(io.BytesIO(doc.rebuild([new[t] for t in doc.segments], "he", Style.chosen(), "en"))).active
+    assert out.column_dimensions["A"].width > ws.column_dimensions["A"].width + 1
+    assert out.row_dimensions[5].height > 50                 # four words, none of which fits beside another
+
+
+def test_word_reads_a_contents_list_a_tab_and_a_link_field():
+    """Each was passed over whole: a run with a tab in it, and a field's result."""
+    from tests.unit.test_translate_core import make_docx, r
+    code = lambda kind: f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>'
+    body = ("<w:p>" + code("begin") + '<w:r><w:instrText>TOC \\o "1-3"</w:instrText></w:r>' + code("separate")
+            + "<w:r><w:t>First chapter</w:t><w:tab/><w:t>4</w:t></w:r>" + code("end") + "</w:p>"
+            "<w:p>" + r("See ") + code("begin") + '<w:r><w:instrText>HYPERLINK "http://a.example"</w:instrText></w:r>'
+            + code("separate") + r("the plan") + code("end") + r(" today") + "</w:p>")
+    out = _office(translate_document(make_docx(body), Pseudo(), src="en", tgt="he").data, "word/document.xml")
+    said = "".join(re.findall(r"<w:t[ >][^<]*", out))
+    assert not re.search("chapter|plan|today|See", said) and "4" in said
+    assert out.count("<w:tab/>") == 1 and out.count("fldCharType") == 6 and "HYPERLINK" in out and "TOC" in out
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("fc-match"), reason="LibreOffice not installed")
+def test_a_preview_is_drawn_in_the_fonts_that_ship_here():
+    """David and Frank Ruehl are on few computers: the preview fell back to another font."""
+    from assistant.features.translate.convert import convert
+    from tests.unit.test_translate_core import make_docx, r
+    body = "".join("<w:p>" + r("שלום לכולם", f'<w:rFonts w:cs="{f}"/><w:rtl/>') + "</w:p>"
+                   for f in ("David", "FrankRuehl", "Heebo"))
+    names = set(re.findall(rb"/FontName/[A-Z]{6}\+([A-Za-z]+)", convert(make_docx(body), "docx", "pdf")))
+    for want, real in ((b"David", b"David"), (b"FrankRuehl", b"Frank"), (b"Heebo", b"Heebo")):
+        assert any(n.startswith(real) for n in names), (want, names)
+
+
+def test_words_left_in_the_source_language_are_said(monkeypatch):
+    """The finished file is read again from the outside: what a reader never
+    opened is named to the person. A name the translation kept is not."""
+    from openpyxl.comments import Comment
+
+    from assistant.features.translate import leftovers
+    from assistant.features.translate.formats import xlsx
+    wb = openpyxl.Workbook()
+    wb.active["A1"] = "Total cost"
+    wb.active["A1"].comment = Comment("ask the manager", "x")
+    buf = io.BytesIO()
+    wb.save(buf)
+    assert not [n for n in translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").notes if "still in" in n]
+    monkeypatch.setattr(xlsx, "TEXT_PARTS", re.compile(r"xl/(sharedStrings|worksheets/sheet\d+)\.xml$"))
+    notes = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").notes
+    assert notes == ["some words are still in English (a note): “ask”, “the”, “manager”"]
+    assert leftovers.find(buf.getvalue(), "xlsx", "en", "he", ["שאל the manager ask cost"]) == []
+
+    def broken(*_):
+        raise ValueError("a part that is not XML")
+    monkeypatch.setattr(leftovers, "find", broken)                    # and the finished file is not lost to it
+    assert translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data

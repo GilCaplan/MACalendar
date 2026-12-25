@@ -55,9 +55,21 @@ class APIClient: ObservableObject {
         didSet { UserDefaults.standard.set(assistantEnabled, forKey: "macalendar.assistant_enabled") }
     }
     /// Bumped whenever every view should re-fetch from the Mac (foreground, 30 s poll,
-    /// reconnect, voice command). Views subscribe with `.onReceive(api.$refreshTick)`.
-    @Published var refreshTick = 0
-    func requestRefresh() { refreshTick &+= 1 }
+    /// reconnect, voice command). Views watch it with `.onChange(of: api.refreshTick)`:
+    /// `.onReceive` of a published value also fires when a view appears and on every
+    /// redraw, which read each tab up to six times at launch.
+    @Published private(set) var refreshTick = 0
+    private var refreshAsked = false
+    /// Asks made within a moment of each other (sign-in, first load, place) are one.
+    func requestRefresh() {
+        guard !refreshAsked else { return }
+        refreshAsked = true
+        Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            refreshAsked = false
+            refreshTick &+= 1
+        }
+    }
 
     /// The API key, and WHO is asking: the signed-in person's session token
     /// (DEVQA Q65). Every request to the Mac goes through here.
@@ -2409,6 +2421,8 @@ enum APIError: LocalizedError {
         case .badURL:
             return "Server URL is not configured. Go to Settings and enter your "
                 + "the server's Tailscale address (\(AppSettings.defaultServerURL))."
+        case .offline(APIClient.cancelledReason):
+            return "Stopped before \(Hub.the) answered."          // the screen went away; the server did not
         case .offline(let why):
             return "\(Hub.the) is unreachable" + (why.isEmpty ? "" : " (\(why))") + " — changes saved locally and will sync when connected."
         case .serverError(let msg):

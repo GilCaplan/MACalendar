@@ -65,6 +65,7 @@ enum LocalEngine {
         var quantity = 1                   // "buy three protein bars" → 3
         var priority: String? = nil        // "set X as high priority"
         var rangeEnd: String? = nil        // a query over several days
+        var nextOnly = false               // "what's my next event": the first still to come
         var notes: [String] = []           // rounding said aloud ("every other … → weekly")
     }
 
@@ -330,6 +331,13 @@ enum LocalEngine {
         let span = DateParse.find(ask, now: now, cal: cal)
         a.date = span.date ?? DateParse.iso(now, cal)
         a.rangeEnd = span.rangeEnd
+        if let days = DateParse.asked(ask, now: now, cal: cal) {
+            a.date = days.first; a.rangeEnd = days.last > days.first ? days.last : nil
+        } else if span.date == nil, span.rangeEnd == nil,
+                  low.range(of: #"\bupcoming\b|\bnext\b(?!\s+(?:week|month|few|\w*day)\b)"#, options: .regularExpression) != nil {
+            a.nextOnly = true                                     // looks two months ahead, as on the Mac
+            a.rangeEnd = DateParse.iso(cal.date(byAdding: .day, value: 60, to: now)!, cal)
+        }
         return a
     }
 
@@ -525,7 +533,10 @@ enum LocalEngine {
         // The series and the date come out FIRST, so an opener said after them
         // is found: "friday, i need to water the garden", "every week i have yoga".
         let rec = Recurrence.find(ask, now: now, cal: cal)
-        let rest = blank(ask, rec.ranges)
+        var rest = blank(ask, rec.ranges)
+        // "camping from january 21 to january 25" is every one of those days
+        let days = DateParse.several(rest, now: now, cal: cal)
+        if let days { rest = blank(rest, [days.range]) }
         let span = DateParse.find(rest, now: now, cal: cal)
         var body = blank(rest, span.ranges).trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:-?!"))
         body = body.replacingOccurrences(of: #"^(?:so yeah|so|yeah|ok|okay|and|also|then|alright)[,]?\s+"#, with: "",
@@ -586,7 +597,7 @@ enum LocalEngine {
             || low0.range(of: #"\b(?:an event|a meeting|an appointment|a calendar (?:event|entry))\b"#, options: .regularExpression) != nil
         let invite = low0.range(of: #"\binvite\b|\band invite\b|\bwith (?:the )?(?:team|everyone|family)\b"#, options: .regularExpression) != nil
         // THE KIND (Q25/Q26/Q47/Q50/Q61)
-        if rec.cadence != nil {
+        if rec.cadence != nil || days != nil {
             a.kind = .event                                       // Q61: a repeating to-do is an event series
         } else if listCue && span.start == nil {
             a.kind = .todo
@@ -629,8 +640,13 @@ enum LocalEngine {
         }
 
         if a.kind == .event {
-            a.date = span.date ?? rec.firstDate ?? DateParse.iso(now, cal)
+            a.date = days?.first ?? span.date ?? rec.firstDate ?? DateParse.iso(now, cal)
             if a.start == nil { a.start = span.start }
+            if let days {
+                a.recurrence = a.recurrence ?? "daily"
+                a.recurrenceEnd = days.last
+                a.allDay = a.start == nil && rec.cadence == nil
+            }
             a.end = span.end
             a.allDay = a.allDay || (span.allDay && span.start == nil)
             if a.start == nil && !a.allDay {
@@ -1093,6 +1109,14 @@ enum DateParse {
                 if let s = dayOf(month: mo, day: d, year: y, today: today, cal: cal) { setDate(s, m) }
             }
         }
+        // "tuesday next week", "next week on tuesday": that week's own
+        for m in all(#"\b(?:on\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+(?:of\s+)?next week\b|\bnext week\s+(?:on\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b"#) {
+            let w = LocalEngine.group(m, 1, in: low) ?? LocalEngine.group(m, 2, in: low) ?? ""
+            guard let idx = weekdays.firstIndex(of: w) else { continue }
+            // the week after this one, counted from Monday as the Mac counts it
+            let todayW = (cal.component(.weekday, from: today) + 5) % 7
+            setDate(day(7 - todayW + (idx + 6) % 7), m)
+        }
         // weekday: "friday", "on friday", "this friday", "next friday", "this coming friday", "fri"
         let wdP = #"\b(?:on\s+)?(this coming|this|next|coming|the coming|last)?\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues?|wed|thur?s?|fri|sat)\b(?:\s+(?:morning|afternoon|evening|night))?"#
         for m in all(wdP) {
@@ -1184,12 +1208,73 @@ enum DateParse {
         // "all day"
         for m in all(#"\b(?:all[- ]day|the whole day|full day)\b"#) { span.allDay = true; take(m) }
         // multi-day questions ("the next few days", "this week")
-        if low.range(of: #"\b(?:next few days|coming days|this week|next week|the week)\b"#, options: .regularExpression) != nil {
+        if low.range(of: #"\b(?:next few days|coming days|the week)\b"#, options: .regularExpression) != nil {
             span.rangeEnd = iso(cal.date(byAdding: .day, value: 6, to: today)!, cal)
         }
         span.date = date
         // "at 3 tomorrow" with the clock already past today and no day said: today, as said
         return span
+    }
+
+    // MARK: Several days
+
+    /// The Mac's `intent/day_range.py`, the same shapes: "from january 24 to
+    /// january 28", "the 5th to the 9th of march", "monday to wednesday" after
+    /// "from". "until" leaves its day out. "between monday and wednesday" counts
+    /// only in a question: to book, it is a choice of one. nil for one day.
+    static func several(_ text: String, now: Date, cal: Calendar, asked: Bool = false)
+        -> (first: String, last: String, range: Range<String.Index>)? {
+        let mo = months.joined(separator: "|"), wd = weekdays.joined(separator: "|")
+        let end = #"(?:(?:"# + wd + #"),?\s+)?(?:("# + mo + #")\s+)?(?:the\s+)?(?<![\d:/])(\d{1,2})(st|nd|rd|th)?(?!\s*[ap]\.?m\b)(?!\d|[:/]\d)(?:\s+(?:of\s+)?("# + mo + #")(?!\s+\d{1,2}(?!\d)))?"#
+        let to = #"\s*(\bto\b|\buntil\b|\btill\b|\bthrough\b|\band\b|-|–)\s*"#
+        let day = #"((?:(?:this|next)\s+)?(?:"# + wd + "))"
+        let lead = #"(?:\b(from|on|for|between)\s+(?:the\s+)?)?"#
+        let low = text.lowercased()
+        var found: [(String, String, String, NSTextCheckingResult)] = []
+        for (p, dated) in [(lead + #"\b"# + end + to + end + #"\b"#, true),
+                           (#"\b(from|between)\s+"# + day + to + day + #"\b"#, false)] {
+            guard let re = try? NSRegularExpression(pattern: p) else { return nil }
+            for m in re.matches(in: low, range: NSRange(low.startIndex..., in: low)) {
+                func g(_ i: Int) -> String? { LocalEngine.group(m, i, in: low) }
+                var a = g(2) ?? "", b = g(4) ?? "", word = g(3) ?? ""
+                if dated {
+                    word = g(6) ?? ""
+                    let first = g(2) ?? g(5), second = g(7) ?? g(10)
+                    guard first != nil || second != nil || g(4) != nil else { continue }     // "5 to 9" alone is hours
+                    a = "\((first ?? second).map { $0 + " " } ?? "the ")\(g(3) ?? "")th"
+                    b = "\((second ?? first).map { $0 + " " } ?? "the ")\(g(8) ?? "")th"
+                }
+                if word == "and" && !(asked && g(1) == "between") { continue }
+                found.append((a, b, word, m))
+            }
+        }
+        guard found.count == 1, let (a, b, word, m) = found.first, let range = Range(m.range, in: text),
+              let first = find(a, now: now, cal: cal).date, let from = Recurrence.isoDate(first, cal),
+              let second = find(b, now: from, cal: cal).date, var last = Recurrence.isoDate(second, cal) else { return nil }
+        if word == "until" || word == "till" { last = cal.date(byAdding: .day, value: -1, to: last)! }
+        let n = cal.dateComponents([.day], from: from, to: last).day ?? 0
+        return n > 0 && n < 92 ? (first, iso(last, cal), range) : nil
+    }
+
+    /// The days a QUESTION covers when they are more than one; nil for a single day.
+    static func asked(_ text: String, now: Date, cal: Calendar) -> (first: String, last: String)? {
+        if let d = several(text, now: now, cal: cal, asked: true) { return (d.first, d.last) }
+        let low = text.lowercased()
+        func says(_ p: String) -> Bool { low.range(of: p, options: .regularExpression) != nil }
+        if says(#"\b(?:"# + weekdays.joined(separator: "|") + #"|today|tonight|tomorrow|\d{1,2}(?:st|nd|rd|th))\b"#) { return nil }
+        let today = cal.startOfDay(for: now)
+        let todayW = cal.component(.weekday, from: today) - 1
+        func day(_ n: Int) -> String { iso(cal.date(byAdding: .day, value: n, to: today)!, cal) }
+        if says(#"\b(?:this|the)\s+weekend\b"#) {              // Friday and Saturday; what is left of it on a Saturday
+            return (day(todayW == 6 ? 0 : 5 - todayW), day(6 - todayW))
+        }
+        if says(#"\bthis\s+week\b"#) { return (day(-todayW), day(6 - todayW)) }
+        if says(#"\bnext\s+week\b"#) { return (day(7 - todayW), day(13 - todayW)) }
+        guard says(#"\b(?:this|next)\s+month\b"#) else { return nil }
+        var c = cal.dateComponents([.year, .month], from: today)
+        if says(#"\bnext\s+month\b"#) { c.month! += 1 }
+        let first = cal.date(from: c)!
+        return (iso(first, cal), iso(cal.date(byAdding: DateComponents(month: 1, day: -1), to: first)!, cal))
     }
 
     static func dayOf(month: String, day: Int, year: Int? = nil, today: Date, cal: Calendar) -> String? {
@@ -1296,6 +1381,20 @@ enum Recurrence {
         if let m = first(#"\bstarting\s+(.+?)(?=\s+(?:until|till|through|at)\b|$)"#), let rest = LocalEngine.group(m, 1, in: text) {
             let s = DateParse.find(rest, now: now, cal: cal)
             if let d = s.date { f.firstDate = d; take(m) }
+        }
+        // "for a month", "for the next 6 weeks": how long it runs, from its first
+        // day; more than one turn of it, or it is something else
+        if f.until == nil, let m = first(#"\bfor\s+(?:the\s+)?(?:next\s+)?(\d{1,3}|a couple of|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(day|week|month|year)s?\b"#) {
+            let n = DateParse.number(LocalEngine.group(m, 1, in: low) ?? "1")
+            let unit = LocalEngine.group(m, 2, in: low) ?? "week"
+            let turn = ["daily": 1, "weekly": 7, "monthly": 31, "yearly": 366][f.cadence!] ?? 1
+            let from = f.firstDate.flatMap { isoDate($0, cal) } ?? cal.startOfDay(for: now)
+            let step: Calendar.Component = unit == "day" ? .day : unit == "week" ? .weekOfYear : unit == "month" ? .month : .year
+            if n * (["day": 1, "week": 7, "month": 31, "year": 366][unit] ?? 1) > turn,
+               let after = cal.date(byAdding: step, value: n, to: from) {
+                f.until = DateParse.iso(cal.date(byAdding: .day, value: -1, to: after)!, cal)
+                take(m)
+            }
         }
         // a weekly series starts on the soonest weekday it names (CLAUDE.md)
         if f.cadence == "weekly", !f.days.isEmpty, f.firstDate == nil {

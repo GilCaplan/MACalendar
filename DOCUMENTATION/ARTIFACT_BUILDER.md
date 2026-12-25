@@ -21,6 +21,47 @@ panels are also governed by CLAUDE.md's "a stage's panel is part of the stage"
 rule, and its widgets replay recordings made by `scripts/gen_explorer_demos.py`
 and `scripts/gen_ingest_demo.py` — regenerate them, never edit the data by hand.
 
+## Where they are published
+
+**https://gilcaplan.github.io/macalendar/** (repo `GilCaplan/GilCaplan.github.io`,
+folder `public/macalendar/`; a push to its `main` deploys it). The page there is a
+copy of `explorer.html` with the site's own wrapper and palette. **Edit here, then
+copy there**: a fix made only on the site is lost at the next copy.
+
+Beside it, one animated page for each system that uses a language model: `engine.html`
+(with the devices and the graphics card), `mactranslate.html`, `machat.html` and
+`macphotos.html`; and `tabs.html`, for the other tabs with an idea worth showing
+(Flashcards, Ranker, MACTeach; MACJude has its own repository, and Timer, Coursework and Workout are lists and
+counts, so they have none). A page holds only its content (`window.SYSTEM`); `system.js`,
+`levels.js` and `system.css` draw them all. **The explorer is the deepest look at the engine's architecture**, the last choice, “Full map”, in
+that tab's dropdown (Gil, 2026-12-25: a tab of its own beside the engine was redundant); the website opens on `engine.html`.
+
+**“Build your own setup”** (Gil, 2026-12-25, `engine.html#simple-setup`) took the place of two topics, the devices and
+the graphics card: the reader adds devices and cards, and one table is the switch, the result and the ▶ of each
+feature. In `levels.js`, `place()` is `assistant/gpu/protocol.py` `plan()` again and `settle()` is who does what with
+the main computer on or off; a test gives `place()` and `plan()` the same 3,000 made-up computers, so a change to one
+changes both. The ready-made setups are invented: never a real one. The older addresses still open it (`aka`).
+
+Rules for these pages: a reader should understand by watching, so **a picture before a
+sentence and few words** (a step's line is one short sentence, the rest is a tooltip); **two tabs, Workflow and
+Architecture, each at three levels at most** (simple, closer, the code), remembered between pages; **what opens is one scene that plays and
+the level beside the tab's name, “Workflow (Simple ▾)”** (a button below was hard to find) (Gil, 2026-12-25: too many switches at once), and anything more to press comes with a deeper level; every
+page says what it runs on, its models, its files and its languages, **read from the code**;
+something to touch on each; every word in English (another language is drawn, `~~~~`, and written only as an output the reader picks);
+**Simple looks alike on every page; Closer does not**: each system has its own scene (`live`, in `levels.js`), shown in place of the film, never the film with more text under it; **In the code is the code**: the real functions in the order they run, their lines copied by `system_pages.py --code` and never typed, with the values they return; motion shows what changed and stops by itself. What is approved
+but not built is marked "Planned".
+
+**Every page names the commit it was checked against.** To keep them true:
+
+1. `python scripts/system_pages.py` lists, per page and step, what has changed in the
+   files it describes since that commit.
+2. Read that code, run `python scripts/system_pages.py --code`, correct the page (and the README drawing, `DOCUMENTATION/img/llm-*.svg`),
+   remove a "Planned" that is built, and set `commit` and `date` (`checked-at` in the explorer).
+3. `python scripts/system_pages.py --site <site checkout>/public/macalendar`, then push the site.
+
+Do this when a system's fixes are finished. `test_system_pages.py` fails when a page
+names a file that is gone or a number the code no longer has.
+
 ## Who is reading
 
 **Someone who has never seen this project and has no idea what it is.** Not the

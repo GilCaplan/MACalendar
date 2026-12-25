@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 
 import numpy as np
 
@@ -20,6 +21,13 @@ from assistant.exceptions import WhisperError
 from assistant.stt.base import STTProvider, vocab_prompt
 
 logger = logging.getLogger(__name__)
+
+
+#: Seconds after the last use before the model's memory is given back. It held
+#: 1.3 GB for ever (0.5 the model, 0.8 MLX's kept buffers), once in the server
+#: and once more in the calendar's window, and loading it again costs 0.15 s
+#: (small model, M-series MacBook Air, 2026-12-25).
+IDLE_S = 60.0
 
 
 class MlxWhisperSTT(STTProvider):
@@ -32,11 +40,22 @@ class MlxWhisperSTT(STTProvider):
             ) from e
         self._model = self._resolve_local(config.model)
         self._language = config.language
+        self._busy, self._rest = threading.Lock(), None
         # Load weights now so the first command doesn't pay the download/compile cost.
         try:
             self.transcribe(np.zeros(16000, dtype=np.float32))
         except Exception as e:  # pragma: no cover — surfaced on first real call instead
             logger.warning("MLX whisper warm-up failed: %s", e)
+
+    def _release(self) -> None:
+        """Give the model's memory back; the next `transcribe` loads it again."""
+        import mlx.core as mx
+        from mlx_whisper.transcribe import ModelHolder
+        with self._busy:
+            if self._rest is not threading.current_thread():
+                return                              # used again since: the newer timer does it
+            ModelHolder.model = ModelHolder.model_path = None
+            mx.clear_cache()
 
     @staticmethod
     def _resolve_local(model: str) -> str:
@@ -70,6 +89,7 @@ class MlxWhisperSTT(STTProvider):
         import mlx_whisper
 
         initial_prompt = vocab_prompt()
+        self._busy.acquire()
         try:
             result = mlx_whisper.transcribe(
                 audio.astype(np.float32),
@@ -83,3 +103,10 @@ class MlxWhisperSTT(STTProvider):
             return (result.get("text") or "").strip()
         except Exception as e:
             raise WhisperError(f"MLX Whisper transcription failed: {e}") from e
+        finally:
+            if self._rest:
+                self._rest.cancel()
+            self._rest = threading.Timer(IDLE_S, self._release)
+            self._rest.daemon = True
+            self._rest.start()
+            self._busy.release()

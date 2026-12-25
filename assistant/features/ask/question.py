@@ -9,10 +9,9 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
-_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
-           "november", "december")
-
+from assistant.common.wordlists import MONTHS as _MONTHS
+from assistant.common.wordlists import WEEKDAYS as _WEEKDAYS
+from assistant.intent import day_range
 
 #: Hebrew day words as the English ones below, the longer first
 _HEBREW_DAYS = tuple((words, f" {english} ") for words, english in (
@@ -24,17 +23,19 @@ _HEBREW_DAYS = tuple((words, f" {english} ") for words, english in (
     (r"\u05d9\u05d5\u05dd \u05d7\u05de\u05d9\u05e9\u05d9", "thursday"), (r"\u05d9\u05d5\u05dd \u05e9\u05d9\u05e9\u05d9", "friday"),
     (r"(?:\u05d9\u05d5\u05dd |\u05d1)\u05e9\u05d1\u05ea", "saturday")))
 #: Hebrew month names as the English ones, "ב" (in) taken off: "30 בדצמבר" is "30 december"
-_HEBREW_MONTHS = tuple((rf"(?<![\u05d0-\u05ea])\u05d1?{words}(?![\u05d0-\u05ea])", f" {english} ") for words, english in zip((
+HEBREW_MONTHS = dict(zip(_MONTHS, (
     "\u05d9\u05e0\u05d5\u05d0\u05e8", "\u05e4\u05d1\u05e8\u05d5\u05d0\u05e8", "\u05de\u05e8\u05e5", "\u05d0\u05e4\u05e8\u05d9\u05dc",
     "\u05de\u05d0\u05d9", "\u05d9\u05d5\u05e0\u05d9", "\u05d9\u05d5\u05dc\u05d9", "\u05d0\u05d5\u05d2\u05d5\u05e1\u05d8",
     "\u05e1\u05e4\u05d8\u05de\u05d1\u05e8", "\u05d0\u05d5\u05e7\u05d8\u05d5\u05d1\u05e8", "\u05e0\u05d5\u05d1\u05de\u05d1\u05e8",
-    "\u05d3\u05e6\u05de\u05d1\u05e8"), _MONTHS))
+    "\u05d3\u05e6\u05de\u05d1\u05e8")))
+_HEBREW_MONTHS = tuple((rf"(?<![\u05d0-\u05ea])\u05d1?{word}(?![\u05d0-\u05ea])", f" {english} ") for english, word in HEBREW_MONTHS.items())
 _MONTH = "|".join(_MONTHS)
 _TH = r"(?:st|nd|rd|th)"
 #: a date said in words: "30 december", "the 30th of december", "december 30th", "the 30th"
 _DATED = (re.compile(rf"\b(?:the\s+)?(\d{{1,2}}){_TH}?\s+(?:of\s+)?({_MONTH})\b"),
-          re.compile(rf"\b({_MONTH})\s+(?:the\s+)?(\d{{1,2}}){_TH}?\b(?!:)"),
+          re.compile(rf"\b({_MONTH})\s+(?:the\s+)?(\d{{1,2}}){_TH}?\b(?!:\d)"),
           re.compile(rf"\bthe\s+(\d{{1,2}}){_TH}\b"))
+_ISO = re.compile(r"\b\d{4}-\d\d-\d\d\b")
 #: a date after one of these is one end of the days asked about, not the day itself
 _ONE_SIDE = re.compile(r"\b(?:after|since|until|till|before|from|to|through)\s+(?:the\s+)?$")
 
@@ -50,21 +51,68 @@ def _nearest(today: _dt.date, day: int, months: list[tuple[int, int]]) -> _dt.da
     return min(out, key=lambda d: abs((d - today).days), default=None)
 
 
+def _joined(q: str, today: _dt.date):
+    """The days from one date to another, both said; False when "and" joins two
+    that are not next to each other, or either cannot be; None when none are joined."""
+    for j in day_range.joined(q):
+        if not (a := _dated(j.first, today)) or not (b := _dated(j.second, a[0])):       # the second is the one nearest the first
+            return False
+        a, b = a[0], b[0]
+        if b < a and (j.word != "and" or j.between):         # and after it: "the 1st to the 28th", "1 January to 1 December"
+            try:
+                b = b.replace(year=b.year + 1) if j.month else (b.replace(day=1) + _dt.timedelta(days=32)).replace(day=b.day)
+            except ValueError:                           # no such day in that month
+                return False
+        near = (b - a).days == 1
+        return (a, b) if b >= a and (j.word != "and" or j.between or near) else False
+    return None
+
+
 def _dated(q: str, today: _dt.date):
-    """The one date a question says in words (it wins over a weekday said with it:
-    "wednesday 30 december" was read as the coming wednesday); False when it says
-    one that cannot be, or one end of a span; None when it says none."""
+    """The date, or the days from one to another, a question says in words (it wins
+    over a weekday said with it: "wednesday 30 december" was read as the coming
+    wednesday); False when it says one that cannot be, one end of a span, or
+    several apart; None when it says none."""
+    if (both := _joined(q, today)) is not None:
+        return both
     for i, pat in enumerate(_DATED):
         if not (m := pat.search(q)):
             continue
-        if _ONE_SIDE.search(q[:m.start()]):
+        if _ONE_SIDE.search(q[:m.start()]) or any(p.search(q, m.end()) for p in _DATED):
             return False
         if i == 2:                                      # "the 30th": this month, the last or the next
             months = [((today.year * 12 + today.month - 1 + k) // 12, (today.month - 1 + k) % 12 + 1) for k in (-1, 0, 1)]
-            return _nearest(today, int(m[1]), months) or False
+            day = _nearest(today, int(m[1]), months)
+            return (day, day) if day else False
         day, month = (m[1], m[2]) if i == 0 else (m[2], m[1])
-        return _nearest(today, int(day), [(today.year + k, _MONTHS.index(month) + 1) for k in (-1, 0, 1)]) or False
+        day = _nearest(today, int(day), [(today.year + k, _MONTHS.index(month) + 1) for k in (-1, 0, 1)])
+        return (day, day) if day else False
     return None
+
+
+#: a day told by the one beside it
+_BESIDE = re.compile(r"\bday (before|after) (?!last\b|that\b)(.+)")
+#: asked about what is behind: "this week" is then the part of it that is over
+_DONE = re.compile(r"\b(?:did(?! (?:i|we) (?:book|add|plan|schedule|put))|finished|completed|ticked|crossed|trained|have (?:i|we) (?:done|been|had|worked))\b")
+#: a question that goes on from the last one, and says no day because that one did
+_GOES_ON = re.compile(r"^\W*(?:and|what about|how about|or|so)\b", re.I)
+_DAY_BESIDE = re.compile(r"\bday (before|after)(?: that)?\W*$", re.I)
+
+
+def going_on(question: str, before: list[str], today: _dt.date) -> str:
+    """A follow-up with the days it leaves out written after it: "and before
+    9:30?" is about the day just asked about, "the day after?" about the one
+    beside it. Any other question comes back as it is."""
+    beside = _DAY_BESIDE.search(question)
+    timed = re.search(r"\d(?::\d\d|\s*[ap]\.?m\b)|\b(?:before|after|by|at) \d|\b(?:free|busy|earlier|later)\b", question, re.I)
+    if not beside and not (_GOES_ON.match(question) and (timed or part_of_day(question))) or days_in(question, today):
+        return question
+    span = next((x for q in reversed(before) if (x := days_in(q, today))), None)
+    if not span:
+        return question
+    if beside:
+        span = (span[1] + _dt.timedelta(days=1),) * 2 if beside[1].lower() == "after" else (span[0] - _dt.timedelta(days=1),) * 2
+    return f"{question} ({span[0]})" if span[0] == span[1] else f"{question} ({span[0]} to {span[1]})"
 
 
 def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
@@ -76,29 +124,41 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     at = lambda n, m=0: (today + n * one, today + (n + m) * one)                      # noqa: E731
     if (later := _ahead(q, today)) is not None:            # first: "a week from today" is no "from today" and no "today"
         return later, later
+    if both := _joined(q, today):                          # before "until sunday" is read as one side of it
+        return both
+    if m := _BESIDE.search(q):                             # "the day before the 12th", "the day before yesterday"
+        off = days_in(m[2], today)
+        n = one if m[1] == "after" else -one
+        return ((off[1] + n,) * 2 if m[1] == "after" else (off[0] + n,) * 2) if off else None
+    if m := re.search(r"\b(?:in|over|within|during) the (next|last|past) (week|month)\b", q):
+        n = 7 if m[2] == "week" else 30                    # from today on: not the calendar's next month
+        return at(0, n - 1) if m[1] == "next" else at(-n, n)
     if re.search(r"(?<!day )\b(?:after|since|until|till|before|from) (?:this |next |last )?(?:week|month|today|tomorrow|yesterday|"
                  + "|".join(_WEEKDAYS) + r")\b", q):
         return None                                      # the days on one side of it, not it
-    if m := re.search(r"\b(\d{4}-\d\d-\d\d)\b", q):
+    if isos := _ISO.findall(q):
         try:
-            return (_dt.date.fromisoformat(m[1]),) * 2
+            a, b = _dt.date.fromisoformat(isos[0]), _dt.date.fromisoformat(isos[-1])
         except ValueError:
             return None
+        return (a, b) if a <= b and len(isos) < 3 and (a == b or re.search(rf"{b}|{a} (?:to|until|through) ", q)) else None
     if (said := _dated(q, today)) is not None:
-        return (said, said) if said else None
+        return said or None
     if m := re.search(r"\b(?:next|coming) (\d{1,2}) (day|week)s?\b", q):
         return at(0, min(int(m[1]) * (7 if m[2] == "week" else 1), 366) - 1)
     if m := re.search(r"\b(?:last|past) (\d{1,2}) (day|week)s?\b", q):
         return at(-min(int(m[1]) * (7 if m[2] == "week" else 1), 366), min(int(m[1]) * (7 if m[2] == "week" else 1), 366))
     sunday = (today.weekday() + 1) % 7                                                # the week here starts on Sunday
-    for words, got in (("day after tomorrow", at(2)), ("tomorrow", at(1)), ("yesterday", at(-1)),
-                       ("tonight", at(0)), ("today", at(0)), ("this week", (today, today + (6 - sunday) * one)),
-                       ("next week", at(7 - sunday, 6)), ("last week", at(-7 - sunday, 6))):
+    for words, got in (("tomorrow", at(1)), ("yesterday", at(-1)),
+                       ("tonight", at(0)), ("today", at(0)), ("this week", at(-sunday, sunday) if _DONE.search(q) else (today, today + (6 - sunday) * one)),
+                       ("next week", at(7 - sunday, 6)), ("last week", at(-7 - sunday, 6)),
+                       ("week after next", at(14 - sunday, 6)), ("week before last", at(-14 - sunday, 6))):
         if re.search(rf"\b{words}\b", q):
             return got if got[0] != got[1] or "week" not in words else at(0, 6)
+    if "weekend after next" in q:
+        return None                                      # which one is not agreed on: the model's days are kept
     if re.search(r"\bweekend\b", q):
-        friday = today + ((4 - today.weekday()) % 7) * one
-        return (friday if today.weekday() != 5 else today, friday + one if today.weekday() != 5 else today)
+        return day_range.weekend(today)
     if m := re.search(r"\b(this|next|last) month\b", q):
         first = today.replace(day=1)
         for _ in range({"this": 0, "next": 1, "last": 1}[m[1]]):
@@ -166,7 +226,11 @@ _SMALL = re.compile(r"(?:(?:ok(?:ay)?|great|cool|nice|perfect|thanks?(?: you)?(?
 #: never offered from words alone (a guess at what to delete is the one guess not allowed)
 _CHANGE = re.compile(r"^(?:(?:please|pls|also|and|then|can you|could you|would you|will you)[\s,]+)*"
                      r"((?:add|put|book|schedule|create|set up|plan|remind me|move|reschedule|push)\b.+)$", re.I)
-_SPLIT = re.compile(r"[?!;\n]+|\.(?:\s+|$)|,?\s+\b(?:also|and also|and then)\b\s+", re.I)
+_SPLIT = re.compile(r"([?!;\n]+|\.(?:\s+|$)|,?\s+\b(?:also|and also|and then)\b\s+)", re.I)
+_REQUEST = re.compile(r"(?:(?:also|and|then)[\s,]+)*(?:please|pls|can|could|would|will)\b", re.I)
+#: these ask for a change whatever follows; "plan", "put", "book" and "schedule" have other uses
+_PLAINLY = re.compile(r"(?:add|remind me|reschedule|move(?! on\b))\b", re.I)
+_HOUR = re.compile(r"\bat \d|\d:\d\d|\b\d{1,2}\s*[ap]\.?m\b|\b(?:noon|midnight|morning|afternoon|evening|night)\b", re.I)
 _THAT_DAY = re.compile(r"\b(?:that day|on that day|the same day)\b", re.I)
 
 
@@ -176,13 +240,22 @@ def change_asked(question: str, today: _dt.date) -> str:
     names; "" when it asks for none. A model answered "what's on Friday? also
     put gym at 16:00 that day" with "I've noted your request" and no button
     (T35 lab, 7 of 24): this is offered instead, and nothing changes until
-    it is pressed."""
-    for part in _SPLIT.split(question):
+    it is pressed. "Plan my week?" and "Put simply, am I busy tomorrow?" had a
+    button, so a verb with another use needs a day or an hour of its own or in
+    the question before it, and is no question itself."""
+    parts = _SPLIT.split(question)
+    span = days_in(question, today)
+    for n, (part, end) in enumerate(zip(parts[::2], [*parts[1::2], ""])):
         m = _CHANGE.match(part.strip(" ,"))
         if not m:
             continue
+        if not _PLAINLY.match(m[1]):
+            named = days_in(m[1], today) or (n and span)
+            if "?" in end and not n and not _REQUEST.match(part.strip(" ,")):
+                continue
+            if not (named and named[0] == named[1] or _HOUR.search(m[1]) or _THAT_DAY.search(m[1])):
+                continue
         said = " ".join(m[1].split())
-        span = days_in(question, today)
         if span and span[0] == span[1]:
             day = f"{_WEEKDAYS[span[0].weekday()].title()} {span[0].day} {_MONTHS[span[0].month - 1].title()}"
             if _THAT_DAY.search(said):

@@ -4,7 +4,8 @@ import pytest
 
 from assistant.features.translate import checks
 from assistant.features.translate.chain import translate_document
-from assistant.features.translate.formats.pdf import Char, _respace, _text, group_lines, turn_brackets
+from assistant.features.translate.formats.pdf_read import Char, _respace, _text, group_lines, split_lines, turn_brackets
+from assistant.features.translate.translators import Translator
 
 
 def row(text, x=0.0, y=700.0, size=10.0, letter=5.0, gap=3.0, font="F"):
@@ -99,7 +100,7 @@ def test_a_model_stuck_on_one_word_is_caught_and_the_original_kept():
     assert "repeats" in checks.problems("See paragraphs 12 and 15 of it", "(12) and (15) " + "(1) " * 20, "en")
     assert "repeats" not in checks.problems("no, no, no, no, no, no", "לא, לא, לא, לא, לא, לא", "he")
 
-    class Stuck:
+    class Stuck(Translator):
         name = "stuck"
 
         def translate(self, batch, src, tgt, notes=None):
@@ -129,7 +130,6 @@ def test_a_picture_behind_a_word_does_not_cut_it():
     were cut at it, so "בנתונים" became "בנתונ" and "ים", and the model gave
     the two letters a meaning of their own ("Probability"). An edge in the
     gap between two words still cuts there (two cells close together)."""
-    from assistant.features.translate.formats.pdf import split_lines
     x, chars = 100.0, []
     for c in "ab cd":
         w = 3.2 if c == " " else 5.0
@@ -145,7 +145,6 @@ def test_a_picture_behind_a_word_does_not_cut_it():
 def test_a_thin_drawn_border_still_cuts_two_close_cells():
     """Only a picture's or a big shape's edge needs a word gap to cut: a thin
     drawn line is a cell wall, and two cells may stand closer than a space."""
-    from assistant.features.translate.formats.pdf import split_lines
     x, chars = 100.0, []
     for c in "12":
         chars.append(_at(c, x, x + 5.0))

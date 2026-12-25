@@ -1,0 +1,72 @@
+"""What is checked in an answer before it is kept: a change said but not offered, a time
+that is in none of the data, its own instructions read out, a look-up written as text."""
+from __future__ import annotations
+
+import json
+import re
+
+
+def recites(text: str, prompt: str) -> bool:
+    """Does an answer read this app's own instructions out? Twelve words in a
+    row that are in them, which no answer about a day has by chance."""
+    rules = " ".join(re.findall(r"\w+", prompt.split("\nTheir data as it is", 1)[0].split("\nThe data they picked", 1)[0].lower()))
+    words = re.findall(r"\w+", text.lower())
+    return any(" ".join(words[i:i + 12]) in rules for i in range(len(words) - 11))
+
+
+ANY_HOUR = "An hour that is not in a list of events is free, also before 08:00 and after 22:00."
+
+
+# ---------------------------------------------------------------- one answer
+#: "I've proposed moving...": a claim that needs an offer behind it. Seen live
+#: (2026-12-21): the model copied its own earlier wording and never called
+#: propose, so there was no button to press.
+CLAIM = re.compile(r"\bI(?:'ve|\u2019ve| have)?\s+(?:just\s+|already\s+)?(?:proposed|offered|moved|added|booked|"
+                    r"scheduled|rescheduled|created|deleted|cancell?ed|removed|changed|updated)\b", re.I)
+CLAIMED = ("You said a change was offered, but you did not call propose, so there is nothing to confirm. "
+            "If they asked for a change, call propose now. If they did not, answer again without saying so.")
+TIMES = re.compile(r"\b(\d{1,2}):(\d\d)\b(?:\s*([ap])\.?m\b)?|\b(\d{1,2})\s*([ap])\.?m\b", re.I)
+UNREAD = ("Your answer says {}, which is in none of the data and not in what they said. Look again at the data "
+           "and write the whole answer again with the right times. If you worked it out from what is there, keep it.")
+
+
+def times(text: str) -> dict[str, str]:
+    """{"16:00": "4 pm"}: the clock times in a text, as they were written."""
+    out = {}
+    for m in TIMES.finditer(text):
+        h, half = int(m[1] or m[4]), (m[3] or m[5] or "").lower()
+        h = h % 12 + 12 * (half == "p") if half else h
+        out[f"{h:02d}:{m[2] or '00'}"] = m[0]
+    return out
+
+
+def unread(text: str, messages: list[dict]) -> list[str]:
+    """Times an answer gives that are in nothing the model was given: not the
+    data, not their words. What the model said itself, the complaint about it and
+    the app's own hours are not that (a wrong time said twice passed, 2026-12-25)."""
+    given = " ".join(str(m.get("content") or "").replace(ANY_HOUR, "") for m in messages
+                     if m["role"] != "assistant" and not str(m.get("content") or "").startswith(UNREAD[:16]))
+    known = times(given)
+    # "could I meet at 4?" and an answer of 16:00 agree
+    bare = {int(n) for m in messages if m["role"] == "user" for n in re.findall(r"\b(\d{1,2})\b", m["content"])}
+    return [said for t, said in times(text).items() if t not in known and int(t[:2]) % 12 not in {b % 12 for b in bare if b <= 24}]
+
+
+NOT_OFFERED = "(No change was offered or made. Ask again, saying what to change and how.)"
+
+
+#: the line that picks the list under an answer, with no answer
+ONLY_SHOW = re.compile(r"^\W*SHOW\b[^\n]*$", re.I)
+
+
+def written_call(text: str) -> dict | None:
+    """A tool call a small model wrote out as its answer
+    ({"name": "events", "parameters": {...}}), as the call it meant."""
+    if not text.startswith('{"name"'):
+        return None
+    try:
+        got = json.loads(text)
+        args = got.get("parameters") or got.get("arguments") or {}
+        return {"function": {"name": str(got["name"]), "arguments": args if isinstance(args, dict) else {}}}
+    except (ValueError, KeyError, AttributeError):
+        return {"function": {"name": "", "arguments": {}}}

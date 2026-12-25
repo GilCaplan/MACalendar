@@ -19,6 +19,8 @@ all of them.
 
 from __future__ import annotations
 
+import time
+
 from flask import Blueprint, jsonify, request
 
 blueprint = Blueprint("teach", __name__)
@@ -50,6 +52,26 @@ def labels_next():
     return jsonify(label_queue(kind, max(1, min(int(request.args.get("n") or 20), 100))))
 
 
+_said: dict = {"by": None, "of": {}}       # what the rules and the model said of a title, while both are the same
+
+
+def _say(title: str, model, categories: list) -> tuple:
+    """(the rules' category, the model's guess) for a title. The game reads its
+    queue after every answer, and working out 400 titles again each time took
+    1.5 s: twenty quick answers held the server for 40, and the phone said the
+    PC was unreachable. The stand-in's guess, given while the vectors are away,
+    is kept a minute."""
+    from assistant.actions.calendar import categories as _cat
+    if _said["by"] is None or _said["by"][0] is not model or _said["by"][1] != categories:
+        _said.update(by=(model, categories), of={})
+    of = _said["of"]
+    if title not in of or of[title][1] < time.monotonic():
+        rule, got = _cat.classify(title), model.predict(title) if model else None
+        sure = not model or model.last_source == "embed" or model.embed_head is None
+        of[title] = (rule, got), float("inf") if sure else time.monotonic() + 60
+    return of[title][0]
+
+
 def label_queue(kind: str, want: int) -> dict:
     """Items worth labelling, hardest-first; what /labels/next answers and the
     Teach tab's described `pick_queue` reads.
@@ -68,15 +90,15 @@ def label_queue(kind: str, want: int) -> dict:
     """
     from assistant.actions.calendar import categories as _cat
     from assistant.engine.label import feedback as _fb
-    from assistant.engine.label.model import LabelModel
+    from assistant.engine.label import model as _model
 
     done = {t.lower() for t, _l in _fb.gold(kind)}
 
     db = get_db()
     rows = []
     if kind == "event":
-        model = LabelModel.load("event")
-        seen = set()
+        model = _model._cached("event")
+        categories, seen = _cat.all_categories(), set()
         events = db.search_events("", limit=400) or []
         if hasattr(model, "warm"):
             # one batched embedding call for the whole queue, not one per title
@@ -87,8 +109,7 @@ def label_queue(kind: str, want: int) -> dict:
             if not title or key in seen or key in done:
                 continue
             seen.add(key)
-            rule = _cat.classify(title)
-            got = model.predict(title) if model else None
+            rule, got = _say(title, model, categories)
             if rule == "Personal" and got is None:
                 rank = 0
             elif got and got[0] != rule:
@@ -100,7 +121,7 @@ def label_queue(kind: str, want: int) -> dict:
             rows.append({"id": ev.get("id"), "text": title, "rank": rank,
                          "current": rule,
                          "suggestion": got[0] if got else None})
-        options = [c["name"] for c in _cat.all_categories()]
+        options = [c["name"] for c in categories]
     else:
         from assistant.actions.todo import tagging as _tag
         options = sorted(_tag.KEYWORDS)

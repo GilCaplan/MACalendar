@@ -30,7 +30,8 @@ card, a context size or how long a model stays loaded.
    model last; an integrated GPU or Apple chip, on a computer
    with no graphics card. It is decided again when a call's turn comes, if it had
    to wait, and after anything is let go.
-5. **What stays loaded:** the command model always. Any other loads at its first
+5. **What stays loaded:** the command model always, except on a device whose
+   commands go to a hub: there it loads only when a command needs it. Any other loads at its first
    call and leaves `gpu.keep_loaded` (10 minutes) after its last.
 6. **A game** makes a split model leave when the reserve on that card is gone,
    within a few seconds (`keeper.py`). A model on a card with no game stays. The
@@ -84,7 +85,7 @@ drops that without a word, so each caller keeps inside the context itself:
 - **Ask's settings:** the model, or automatic (the largest with room).
 - **config.yaml ▸ gpu:** `contexts`, `keep_loaded`, `server`.
 
-The app's own small parts (Whisper, photos, NMT) are not language models: they go
+The app's own small parts (Whisper, photos) are not language models: they go
 to the screen's card, else the processor, unless you choose (`APP_JOBS`).
 
 ## One model server per computer

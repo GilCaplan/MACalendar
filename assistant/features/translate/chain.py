@@ -9,20 +9,43 @@ nothing wrong goes back into the document silently.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from assistant.features.translate import checks, languages, markup, signatures
+from assistant.features.translate import checks, languages, leftovers, markup, signatures
 from assistant.features.translate.detect import detect_format
 from assistant.features.translate.errors import TranslateError  # noqa: F401 — re-exported
-from assistant.features.translate.formats import open_document
+from assistant.features.translate.formats import Document, open_document
 from assistant.features.translate.languages import dates
 from assistant.features.translate.lists import split_leader, split_letter
 from assistant.features.translate.style import ORIGINAL, Style
 from assistant.features.translate.terms.lists import Lists
 from assistant.features.translate.terms.settle import Terms, settle
 from assistant.features.translate.trail import Steps, plural
+from assistant.features.translate.translators import Translator
+
+
+def translate_document(data: bytes, translator: Translator, src: str | None = None, tgt: str | None = None,
+                       **options) -> Result:
+    """The whole translation, a step a line. What differs by language is asked of the
+    `Language` (its file in `languages/`), what differs by file type of the `Document`
+    (`formats/`). `options` are `Translation`'s fields."""
+    job = Translation(data, translator, src, tgt, **options)
+    job.read()               # the file type: its passages
+    job.recognise()
+    job.keep()               # the user's own, and what is already translated
+    job.prepare()            # the source language: its years, list letters
+    job.explain()            # abbreviations
+    job.translate()          # the only step that is a model
+    job.check()
+    job.retry()              # once, told what was wrong
+    job.repair()             # made safe, and reported
+    job.rebuild()            # the file type: everything back in its place
+    job.verify()             # the finished file, read again
+    job.remember()
+    return job.result()
 
 
 @dataclass
@@ -42,7 +65,19 @@ class Result:
     trails: list[dict] = field(default_factory=list)   # per unique segment, beside `pairs`: how it got its translation
 
 
-FLOWING = ("docx",)               # text that flows onto the next page as it grows
+@dataclass
+class Passage:
+    """One distinct text of the document, on its way through the steps."""
+    source: str                                         # as the document has it, marks and all
+    text: str = ""                                      # its translation, so far
+    asked: str = ""                                     # the source, as its language prepared it
+    letter: str = ""                                    # its list letter, mapped by table
+    core: str = ""                                      # what the model is asked: `asked` without letter and leader
+    leader: str = ""                                    # a form line's dot leader, put back after
+    problems: list[str] = field(default_factory=list)   # what the checks say of `text`
+    trail: dict = field(default_factory=dict)           # how it got its translation, for the tab
+
+
 SMALLER = (0.95, 0.9, 0.85, 0.8)  # the steps tried, never below 80%
 
 
@@ -70,224 +105,233 @@ def _keep_pages(data: bytes, out: bytes, fmt: str, pages: Callable[[bytes, str],
         return out, ""
 
 
-def _fresh(doc, data: bytes, fmt: str):
-    """The document opened again: a rebuild writes into the one it was given."""
-    again = open_document(fmt, data)
-    again.eye = getattr(doc, "eye", None)
-    return again
+@dataclass
+class Translation:
+    """What was asked for, and what each step leaves for the next."""
+    data: bytes
+    translator: Translator
+    src: str | None = None
+    tgt: str | None = None
+    fmt: str | None = None
+    batch: int = 12                                                    # passages between two calls of `progress`
+    progress: Callable[[int, int], None] | None = None
+    overrides: dict[str, str] | None = None                            # passage -> what the USER wrote for it: used as is
+    style: Style = ORIGINAL                                            # the fonts and the text size of the result
+    among: tuple[str, ...] = languages.DEFAULT                         # what it may be in, when `src` does not say
+    reading: Callable[[int, int], None] | None = None                  # told which scanned page is being read
+    lists: Lists | None = None                                         # the word lists
+    meant: dict[str, str] | None = None                                # what the user said an abbreviation stands for
+    steps: Callable[[list[dict]], None] | None = None                  # told the steps each time one starts or ends
+    pages: Callable[[bytes, str], int] | None = None                   # counts a file's pages
+    places: dict[str, str] | None = None                               # passage -> "L", "C", "R": where the user put it
 
+    def read(self) -> None:
+        self.log = Steps(self.steps)
+        self.fmt = self.fmt or detect_format(self.data)
+        self.among = tuple(dict.fromkeys((*self.among, *(c for c in (self.src, self.tgt) if c))))
+        self.log.start("read", self.fmt.upper())
+        self.doc: Document = open_document(self.fmt, self.data, self.among, self.reading)
+        self.segs: list[str] = self.doc.segments
+        self.passages = {s: Passage(s) for s in self.segs}         # the same line twice is translated once
+        self.log.done("read", f"{self.fmt.upper()}, {plural(len(self.segs), 'passage')}")
 
-def translate_document(data: bytes, translator, src: str | None = None, tgt: str | None = None,
-                       batch: int = 12, progress: Callable[[int, int], None] | None = None,
-                       overrides: dict[str, str] | None = None, fmt: str | None = None,
-                       style: Style = ORIGINAL, among: tuple[str, ...] = languages.DEFAULT,
-                       reading: Callable[[int, int], None] | None = None,
-                       lists: Lists | None = None, meant: dict[str, str] | None = None,
-                       steps: Callable[[list[dict]], None] | None = None,
-                       pages: Callable[[bytes, str], int] | None = None,
-                       places: dict[str, str] | None = None) -> Result:
-    """`overrides` maps a source segment to the translation the USER wrote for
-    it: used as is, never sent to the model, never second-guessed by a check. `style`
-    is how the result looks: the fonts and the text size. `among` are the
-    languages the document may be in, when `src` does not say. `reading` is told which scanned page is being read. `lists` are the word
-    lists, and `meant` what the user said an abbreviation stands for here. `steps` is
-    told the chain's steps each time one starts or ends. `places`: where the user
-    put a sentence on the page ("L", "C", "R"), for a document drawn as pages."""
-    overrides = overrides or {}
-    log = Steps(steps)
-    fmt = fmt or detect_format(data)
-    among = tuple(dict.fromkeys((*among, *(c for c in (src, tgt) if c))))
-    log.start("read", fmt.upper())
-    doc = open_document(fmt, data, among, reading)
-    segs = doc.segments
-    log.done("read", f"{fmt.upper()}, {plural(len(segs), 'passage')}")
-    log.start("language")
-    text = " ".join(markup.plain(s) for s in segs)
-    seen = languages.identify(text, among)
-    if not src and tgt and seen == tgt:
-        # only the target was named and the text is already in it (QA C20)
-        raise TranslateError(f"This is already in {languages.name(tgt)}. Choose the other direction.")
-    guessed = not src
-    src = src or seen or (languages.partner(tgt, among) if tgt else among[0])
-    tgt = tgt or languages.partner(src, among)
-    log.done("language", f"{languages.name(src)} → {languages.name(tgt)}" + (" (recognised)" if guessed else ""))
+    def recognise(self) -> None:
+        self.log.start("language")
+        seen = languages.identify(" ".join(markup.plain(s) for s in self.segs), self.among)
+        if not self.src and self.tgt and seen == self.tgt:
+            # only the target was named and the text is already in it (QA C20)
+            raise TranslateError(f"This is already in {languages.name(self.tgt)}. Choose the other direction.")
+        self.guessed = not self.src
+        self.src = self.src or seen or (languages.partner(self.tgt, self.among) if self.tgt else self.among[0])
+        self.tgt = self.tgt or languages.partner(self.src, self.among)
+        self.log.done("language", f"{languages.name(self.src)} → {languages.name(self.tgt)}"
+                      + (" (recognised)" if self.guessed else ""))
 
-    log.start("keep")
-    unique = list(dict.fromkeys(segs))               # the same line twice is translated once
-    done: dict[str, str] = {s: overrides[s] for s in unique if s in overrides}
-    for s in unique:
-        # already in the target language (a bilingual form's other half): kept
-        # as it is, never sent to the model (QA S6)
-        if s not in done and len(re.findall(r"[^\W\d_]", markup.plain(s))) >= 3 \
-                and languages.surely(markup.plain(s), tgt, (src, tgt)):
-            done[s] = s
-    todo = [s for s in unique if s not in done]
-    trail: dict[str, dict] = {s: {"how": "yours"} if s in overrides else {"how": "already"} for s in done}
-    mine, kept = sum(s in overrides for s in done), sum(s not in overrides for s in done)
-    why = [w for w in (plural(mine, "your correction") if mine else "",
-                       f"{plural(kept, 'passage')} already in {languages.name(tgt)}" if kept else "") if w]
-    (log.done if why else log.skip)("keep", ", ".join(why) or "nothing")
-    here = sum(len(markup.plain(s)) for s in unique)
-    both = guessed and sum(len(s) for s in done if done[s] == s) > here * 0.3      # nobody said which way
-    if unique and not todo and not overrides and src != tgt:
-        # every line was already in the target language: handing the file back
-        # unchanged as "done" would say it had been translated
-        raise TranslateError(f"This is already in {languages.name(tgt)}. Choose the other direction.")
-    # What the language's own rules can settle is settled here (a Hebrew year in
-    # letters becomes digits), and the checks then hold the model to it. A list
-    # letter is mapped by table; the rest goes without it.
-    asked = {s: languages.get(src).prepare(s) for s in todo}
-    letter = {s: split_letter(asked[s], tgt) for s in todo}
-    leader = {}                                        # a form line's dot leader, put back after
-    for s in todo:
-        core, leader[s] = split_leader(letter[s][1])
-        letter[s] = (letter[s][0], core)
-    if hasattr(translator, "use_names"):          # before any answer is looked up: it is in the key
-        translator.use_names(style.names)
-    if hasattr(translator, "use_document"):
-        translator.use_document([letter[s][1] if s in letter else s for s in segs])
+    def keep(self) -> None:
+        self.log.start("keep")
+        mine, already, self.todo = [], [], []
+        for p in self.passages.values():
+            words = markup.plain(p.source)
+            if p.source in (self.overrides or {}):
+                mine.append(p)
+                p.text, p.trail = self.overrides[p.source], {"how": "yours"}
+            elif len(re.findall(r"[^\W\d_]", words)) >= 3 and languages.surely(words, self.tgt, (self.src, self.tgt)):
+                # already in the target language (a bilingual form's other half): kept
+                # as it is, never sent to the model (QA S6)
+                already.append(p)
+                p.text, p.trail = p.source, {"how": "already"}
+            else:
+                self.todo.append(p)
+        why = [w for w in (plural(len(mine), "your correction") if mine else "",
+                           f"{plural(len(already), 'passage')} already in {languages.name(self.tgt)}" if already else "") if w]
+        (self.log.done if why else self.log.skip)("keep", ", ".join(why) or "nothing")
+        here = sum(len(markup.plain(s)) for s in self.passages)
+        self.both = self.guessed and sum(len(p.source) for p in mine + already     # nobody said which way
+                                         if p.text == p.source) > here * 0.3
+        if self.passages and not self.todo and not self.overrides and self.src != self.tgt:
+            # every line was already in the target language: handing the file back
+            # unchanged as "done" would say it had been translated
+            raise TranslateError(f"This is already in {languages.name(self.tgt)}. Choose the other direction.")
 
-    terms = Terms(src, tgt)
-    plain = [markup.plain(asked.get(s, s)) for s in segs]     # what the questions about the whole read
-    if hasattr(translator, "use_terms") and getattr(translator, "ask", None) and src != tgt:
-        log.start("terms")
-        terms = settle(plain, src, tgt, lists or Lists(), translator.ask, meant)
-        found = terms.dump()
-        log.done("terms", (f"{plural(len(found), 'found')}, {sum(t['told'] for t in found):,} explained"
-                           if found else "none found"))
-    else:
-        log.skip("terms", "not needed")
-    def told(item: str) -> str:
-        """What a passage is told: the meanings of the abbreviations in it."""
-        return terms.told(markup.plain(item))
-    if hasattr(translator, "use_terms"):
-        translator.use_terms(told)
-    for s in todo:
-        trail[s] = {"how": "model"}
-        if markup.plain(asked[s]) != markup.plain(s):
-            trail[s]["prepared"] = markup.plain(asked[s])
-        if letter[s][0]:
-            trail[s]["letter"] = letter[s][0].strip()
-        meaning = told(letter[s][1]) if letter[s][1] else ""
-        if meaning:
-            trail[s]["told"] = meaning
+    def prepare(self) -> None:
+        """What the language's own rules can settle is settled here (a Hebrew year in letters
+        becomes digits), and the checks then hold the model to it. A list letter is mapped by
+        table, and a dot leader kept aside; the rest goes without them."""
+        for p in self.todo:
+            p.asked = languages.get(self.src).prepare(p.source)
+            p.letter, rest = split_letter(p.asked, self.tgt)
+            p.core, p.leader = split_leader(rest)
+            p.trail = {"how": "model"}
+            if markup.plain(p.asked) != markup.plain(p.source):
+                p.trail["prepared"] = markup.plain(p.asked)
+            if p.letter:
+                p.trail["letter"] = p.letter.strip()
+        waiting = {p.source: p for p in self.todo}
+        self.translator.use_names(self.style.names)             # before any answer is looked up: it is in the key
+        self.translator.use_document([waiting[s].core if s in waiting else s for s in self.segs])
 
-    def ask(chunk: list[str], notes: list[str] | None = None) -> list[str]:
-        send = [(s, letter[s][1]) for s in chunk if letter[s][1]]
-        by = {s: n for s, n in zip(chunk, notes)} if notes else {}
-        got = translator.translate([c for _, c in send], src, tgt,
-                                   [by[s] for s, _ in send] if notes else None) if send else []
-        ans = {}
-        for (s, c), t in zip(send, got):
-            raw = markup.tidy(c, t or "")
-            ans[s] = dates.settle(raw, languages.get(src), languages.get(tgt))
-            if ans[s] != raw:
-                said[s] = markup.plain(raw)
-        return [letter[s][0] + ans[s] + leader[s] if ans.get(s) else (letter[s][0] if not letter[s][1] else "")
-                for s in chunk]
+    def explain(self) -> None:
+        self.terms = Terms(self.src, self.tgt)
+        if self.translator.ask and self.src != self.tgt:
+            self.log.start("terms")
+            whole = [markup.plain(self.passages[s].asked or s) for s in self.segs]
+            self.terms = settle(whole, self.src, self.tgt, self.lists or Lists(), self.translator.ask, self.meant)
+            found = self.terms.dump()
+            self.log.done("terms", (f"{plural(len(found), 'found')}, {sum(t['told'] for t in found):,} explained"
+                                    if found else "none found"))
+        else:
+            self.log.skip("terms", "not needed")
+        def told(item: str) -> str:
+            return self.terms.told(markup.plain(item))
+        self.translator.use_terms(told)
+        for p in self.todo:
+            if meaning := told(p.core):
+                p.trail["told"] = meaning
 
-    said: dict[str, str] = {}                        # what the model wrote, where code then fixed a date or sum
-    log.start("translate", plural(len(todo), "passage"))
-    for b in range(0, len(todo), batch):
-        chunk = todo[b:b + batch]
-        for s, t in zip(chunk, ask(chunk)):
-            done[s] = t
-        if progress:
-            progress(min(b + batch, len(todo)), len(todo))
-    remembered = getattr(translator, "remembered", set())
-    saved = sum(bool(letter[s][1]) and letter[s][1] in remembered for s in todo)
-    if todo:
-        log.done("translate", plural(len(todo), "passage") + (
-            f", {saved:,} already done before (saved)" if saved else "") + (
-            f", {len(said):,} with a date or sum set right by code" if said else ""))
-    else:
-        log.skip("translate", "nothing to translate")
-    for s in todo:
-        trail[s]["first"] = markup.plain(done[s])
-        if s in said:
-            trail[s]["model_wrote"] = said.pop(s)
-        if letter[s][1] and letter[s][1] in remembered:
-            trail[s]["remembered"] = True
+    def translate(self) -> None:
+        self.log.start("translate", plural(len(self.todo), "passage"))
+        for b in range(0, len(self.todo), self.batch):
+            chunk = self.todo[b:b + self.batch]
+            for p, text in zip(chunk, self._ask(chunk)):
+                p.text = text
+            if self.progress:
+                self.progress(min(b + self.batch, len(self.todo)), len(self.todo))
+        saved = [p for p in self.todo if p.core and p.core in self.translator.remembered]
+        fixed = sum("model_wrote" in p.trail for p in self.todo)
+        if self.todo:
+            self.log.done("translate", plural(len(self.todo), "passage")
+                          + (f", {len(saved):,} already done before (saved)" if saved else "")
+                          + (f", {fixed:,} with a date or sum set right by code" if fixed else ""))
+        else:
+            self.log.skip("translate", "nothing to translate")
+        for p in self.todo:
+            p.trail["first"] = markup.plain(p.text)
+        for p in saved:
+            p.trail["remembered"] = True
 
-    # check, retry once with the complaint, then repair or keep-and-report
-    log.start("check")
-    left = {s: checks.problems(asked[s], done[s], tgt, src) for s in todo}     # what each still has
-    bad = {s: p for s, p in left.items() if p}
-    for s, p in bad.items():
-        trail[s]["problems"] = p
-    log.done("check", f"{len(todo) - len(bad):,} of {len(todo):,} passed" if todo else "nothing to check")
-    if bad:
-        log.start("retry", plural(len(bad), "passage"))
-        retry = list(bad)
+    def _ask(self, chunk: list[Passage], notes: list[str] | None = None) -> list[str]:
+        """The model's answer to each, whole again: with its letter and its leader."""
+        send = [(p, n) for p, n in zip(chunk, notes or [None] * len(chunk)) if p.core]
+        got = self.translator.translate([p.core for p, _ in send], self.src, self.tgt,
+                                        [n for _, n in send] if notes else None) if send else []
+        text = {p.source: p.letter for p in chunk if not p.core}
+        for (p, _), t in zip(send, got):
+            raw = markup.tidy(p.core, t or "", self.src)
+            answer = dates.settle(raw, languages.get(self.src), languages.get(self.tgt))
+            if answer != raw:
+                p.trail["retry_model_wrote" if notes else "model_wrote"] = markup.plain(raw)
+            if answer:
+                text[p.source] = p.letter + answer + p.leader
+        return [text.get(p.source, "") for p in chunk]
+
+    def check(self) -> None:
+        self.log.start("check")
+        for p in self.todo:
+            p.problems = checks.problems(p.asked, p.text, self.tgt, self.src)
+        self.failed = [p for p in self.todo if p.problems]
+        for p in self.failed:
+            p.trail["problems"] = p.problems
+        self.log.done("check", f"{len(self.todo) - len(self.failed):,} of {len(self.todo):,} passed" if self.todo
+                      else "nothing to check")
+
+    def retry(self) -> None:
+        if not self.failed:
+            self.log.skip("retry", "nothing failed")
+            return
+        self.log.start("retry", plural(len(self.failed), "passage"))
         better = 0
-        for b in range(0, len(retry), batch):
-            chunk = retry[b:b + batch]
-            again = ask(chunk, [",".join(bad[s]) for s in chunk])
-            for s, t in zip(chunk, again):
-                still = checks.problems(asked[s], t, tgt, src) if t else ["empty"]
-                trail[s].update(retry=markup.plain(t), retry_problems=still)
-                if t and len(still) < len(bad[s]):
-                    done[s], left[s] = t, still
-                    trail[s]["used"] = "retry"
+        for b in range(0, len(self.failed), self.batch):
+            chunk = self.failed[b:b + self.batch]
+            for p, text in zip(chunk, self._ask(chunk, [",".join(p.problems) for p in chunk])):
+                still = checks.problems(p.asked, text, self.tgt, self.src) if text else ["empty"]
+                p.trail.update(retry=markup.plain(text), retry_problems=still)
+                if text and len(still) < len(p.problems):
+                    p.text, p.problems = text, still
+                    p.trail["used"] = "retry"
                     better += 1
-                if s in said:
-                    trail[s]["retry_model_wrote"] = said.pop(s)
-        log.done("retry", f"{better:,} of {len(bad):,} better the second time")
-    else:
-        log.skip("retry", "nothing failed")
-    flagged = []
-    for s in todo:
-        # a soft problem bought a second try and is not reported: what the model
-        # still keeps after being told is most likely a name or a title
-        probs = [p for p in left[s] if p not in checks.SOFT]
-        if not probs:
-            continue
-        fix = "kept"
-        if probs == ["marks"] or ("marks" in probs and not {"empty", "repeats"} & set(probs)):
-            done[s] = markup.strip_to_atoms(done[s])      # words kept in base look; atoms re-added at rebuild
-            fix = "formatting dropped"
-        if "empty" in probs or "repeats" in probs:     # nonsense is worse than the original
-            done[s] = s
-            fix = "source kept"
-        flagged.append({"i": segs.index(s), "source": markup.plain(s),
-                        "target": markup.plain(done[s]), "problems": probs, "fix": fix})
-        trail[s].update(fix=fix, left=probs)
+        self.log.done("retry", f"{better:,} of {len(self.failed):,} better the second time")
 
-    doc.eye = getattr(translator, "eye", None)
-    if places and hasattr(doc, "places"):
-        doc.places = {i: places[s] for i, s in enumerate(segs) if s in places}
-    log.start("rebuild", fmt.upper())
-    out = doc.rebuild([done[s] for s in segs], tgt, style, src)
-    smaller = ""
-    if pages and fmt in FLOWING and style.size == 1:
-        out, smaller = _keep_pages(data, out, fmt, pages,
-                                   lambda k: _fresh(doc, data, fmt).rebuild(
-                                       [done[s] for s in segs], tgt, dataclasses.replace(style, size=k), src))
-    log.done("rebuild", fmt.upper() + (f", {smaller}" if smaller else ""))
-    if hasattr(doc, "verify"):
-        log.start("verify")
-        notes = doc.verify(out, tgt)
-        log.done("verify", plural(len(notes), "note") if notes else "all good")
-    else:
-        notes = []
-        log.skip("verify", f"no check for {fmt.upper()}")
-    if smaller:
-        notes.append(smaller)
-    if both:
-        notes.insert(0, f"much of this was already in {languages.name(tgt)} and was left as it is; "
-                        f"to translate it into {languages.name(src)}, choose that direction")
-    if style.signatures == "remove" and fmt in ("docx", "pptx", "xlsx"):
-        out, gone = signatures.clean_office(out, doc.eye)
-        notes.append(signatures.removed(gone))
-    # What ends up in the file is what a rerun must give back: store it, so the
-    # cache never answers with a retry the checks had rejected (QA C16).
-    if hasattr(translator, "put"):
-        for s in todo:
-            lead, core = letter[s]
-            if core:                                   # cached as it was asked: without its letter or leader
-                kept = done[s][len(lead):] if done[s].startswith(lead) else done[s]
-                tail = leader[s]
-                translator.put(core, src, tgt, kept[:-len(tail)] if tail and kept.endswith(tail) else kept)
-    return Result(out, fmt, src, tgt, len(segs), len(unique), flagged, notes,
-                  pairs=[(s, done[s]) for s in unique], ordered=[done[s] for s in segs],
-                  terms=terms.dump(), steps=log.dump(), trails=[trail.get(s, {}) for s in unique])
+    def repair(self) -> None:
+        self.flagged = []
+        for p in self.todo:
+            # a soft problem bought a second try and is not reported: what the model
+            # still keeps after being told is most likely a name or a title
+            left = [x for x in p.problems if x not in checks.SOFT]
+            if not left:
+                continue
+            fix = "kept"
+            if "empty" in left or "repeats" in left:       # nonsense is worse than the original
+                p.text, fix = p.source, "source kept"
+            elif "marks" in left:                          # words kept in base look; atoms re-added at rebuild
+                p.text, fix = markup.strip_to_atoms(p.text), "formatting dropped"
+            self.flagged.append({"i": self.segs.index(p.source), "source": markup.plain(p.source),
+                                 "target": markup.plain(p.text), "problems": left, "fix": fix})
+            p.trail.update(fix=fix, left=left)
+
+    def rebuild(self) -> None:
+        self.doc.places = {i: self.places[s] for i, s in enumerate(self.segs) if s in (self.places or {})}
+        self.log.start("rebuild", self.fmt.upper())
+        self.out, self.smaller = self._built(self.doc, self.style), ""
+        if self.pages and self.doc.flows and self.style.size == 1:      # a size the user chose is theirs
+            self.out, self.smaller = _keep_pages(self.data, self.out, self.fmt, self.pages, self._again)
+        self.log.done("rebuild", self.fmt.upper() + (f", {self.smaller}" if self.smaller else ""))
+
+    def _built(self, doc: Document, style: Style) -> bytes:
+        doc.eye = self.translator.eye
+        return doc.rebuild([self.passages[s].text for s in self.segs], self.tgt, style, self.src)
+
+    def _again(self, size: float) -> bytes:
+        """Smaller, in a document opened again: a rebuild writes into the one it was given."""
+        return self._built(open_document(self.fmt, self.data), dataclasses.replace(self.style, size=size))
+
+    def verify(self) -> None:
+        self.log.start("verify")
+        self.notes = self.doc.verify(self.out, self.tgt)
+        try:
+            found = leftovers.find(self.out, self.fmt, self.src, self.tgt, [p.text for p in self.passages.values()])
+            over = leftovers.note(found, self.src)
+        except Exception as e:  # noqa: BLE001 - the file is finished: a look at it that fails must not lose it
+            logging.getLogger(__name__).warning("could not look for words left over: %s", type(e).__name__)
+            over = ""
+        self.notes += [over] if over else []
+        self.log.done("verify", plural(len(self.notes), "note") if self.notes else "all good")
+        self.notes += [self.smaller] if self.smaller else []
+        if self.both:
+            self.notes.insert(0, f"much of this was already in {languages.name(self.tgt)} and was left as it is; "
+                                 f"to translate it into {languages.name(self.src)}, choose that direction")
+        if self.style.signatures == "remove" and self.fmt in ("docx", "pptx", "xlsx"):
+            self.out, gone = signatures.clean_office(self.out, self.doc.eye)
+            self.notes.append(signatures.removed(gone))
+
+    def remember(self) -> None:
+        """What ends up in the file is what a rerun must give back: store it, so the
+        cache never answers with a retry the checks had rejected (QA C16)."""
+        for p in self.todo:
+            if p.core:                          # as it was asked: without its letter or leader
+                self.translator.put(p.core, self.src, self.tgt, p.text.removeprefix(p.letter).removesuffix(p.leader))
+
+    def result(self) -> Result:
+        every = list(self.passages.values())
+        return Result(self.out, self.fmt, self.src, self.tgt, len(self.segs), len(every), self.flagged, self.notes,
+                      pairs=[(p.source, p.text) for p in every], ordered=[self.passages[s].text for s in self.segs],
+                      terms=self.terms.dump(), steps=self.log.dump(), trails=[p.trail for p in every])

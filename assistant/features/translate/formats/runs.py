@@ -91,9 +91,9 @@ def flatten(items: list[tuple]) -> Flat | None:
             flat.atoms[an] = it[1]
             out.append(f"<x{an}/>")
     marked = "".join(out)
-    flat.marked = marked.strip()
-    flat.lead = marked[: len(marked) - len(marked.lstrip())]
-    flat.trail = marked[len(marked.rstrip()):]
+    # what stands before the first word or after the last stays there: never the model's to place
+    m = re.fullmatch(r"((?:\s|<x\d+/>)*)(.*?)((?:\s|<x\d+/>)*)", marked, re.S)
+    flat.lead, flat.marked, flat.trail = m.groups()
     return flat
 
 

@@ -4,6 +4,7 @@ handler's round trip, right-to-left, and the repair path.
 Every document here is built in the test from invented text; no real file."""
 from __future__ import annotations
 
+import copy
 import io
 import shutil
 import subprocess
@@ -15,11 +16,43 @@ from lxml import etree
 from assistant.features.translate import checks, markup
 from assistant.features.translate.chain import translate_document
 from assistant.features.translate.detect import detect_format
-from assistant.features.translate.formats.docx import W, char_looks
+from assistant.features.translate.formats.docx import TEXT_PARTS, W, w
+from assistant.features.translate.formats.runs import look_key
 from assistant.features.translate.languages import identify
-from assistant.features.translate.translators import Cached, Hybrid, Identity, Pseudo, parse_numbered
+from assistant.features.translate.translators import Cached, Identity, Pseudo, Translator
 
 NS = f'xmlns:w="{W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+
+
+def char_looks(data: bytes) -> list[list[tuple[str, bytes]]]:
+    """Per paragraph with text: each character with its look (rPr, minus the
+    direction marks this module adds). The identity test's invariant: a
+    round trip must give every character back the look it had."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    out = []
+    for name in sorted(n for n in z.namelist() if TEXT_PARTS.match(n)):
+        root = etree.fromstring(z.read(name))
+        for p in root.iter(w("p")):
+            row = []
+            for r in p.iter(w("r")):
+                rpr = r.find(w("rPr"))
+                rpr = copy.deepcopy(rpr) if rpr is not None else None
+                if rpr is not None:
+                    for n in ("rtl", "bCs", "iCs", "szCs", "lang"):
+                        el = rpr.find(w(n))
+                        if el is not None:
+                            rpr.remove(el)
+                    f = rpr.find(w("rFonts"))
+                    if f is not None:
+                        f.attrib.pop(w("cs"), None)
+                    if not len(rpr) and not rpr.attrib:
+                        rpr = None
+                k = look_key(rpr)
+                for t in r.findall(w("t")):
+                    row.extend((c, k) for c in (t.text or ""))
+            if row:
+                out.append(row)
+    return out
 
 
 def make_docx(body: str, header: str | None = None) -> bytes:
@@ -116,12 +149,6 @@ def test_checks_name_the_problem():
     assert checks.problems("1,000 people", "1000 אנשים", "he") == []
 
 
-def test_numbered_lines_survive_hebrew_quotes():
-    reply = '1\tד"ר כהן, יו"ר הוועד\n2. שורה שנייה\n'
-    assert parse_numbered(reply, 3) == ['ד"ר כהן, יו"ר הוועד', "שורה שנייה", ""]
-    assert parse_numbered("רק תשובה", 1) == ["רק תשובה"]
-
-
 # ------------------------------------------------------------------ docx
 
 def test_docx_segments_carry_spans_and_atoms():
@@ -180,7 +207,7 @@ def test_docx_back_to_english_removes_direction():
     assert '<w:bidi w:val="0"/>' in body
 
 
-class DropsMarks:
+class DropsMarks(Translator):
     """Translates, but loses every span and the first atom."""
     name = "drops-marks"
 
@@ -212,21 +239,6 @@ def test_cache_makes_a_rerun_free_and_identical(tmp_path):
     n = len(calls)
     second = translate_document(doc, t, src="en", tgt="he").data
     assert len(calls) == n and first == second
-
-
-def test_hybrid_sends_marked_segments_to_the_marked_engine():
-    seen = {"plain": [], "marked": []}
-
-    class Rec(Identity):
-        def __init__(self, k):
-            self.k, self.name = k, k
-
-        def translate(self, batch, src, tgt, notes=None):
-            seen[self.k] += batch
-            return list(batch)
-
-    Hybrid(Rec("plain"), Rec("marked")).translate(["a b", "a <1>b</1>", "c <x1/>"], "en", "he")
-    assert seen == {"plain": ["a b"], "marked": ["a <1>b</1>", "c <x1/>"]}
 
 
 def test_text_file_keeps_lines_and_blank_lines():
@@ -277,7 +289,7 @@ def test_numbers_keep_their_points_and_colons():
 
 def test_the_cache_never_keeps_an_answer_the_checks_rejected(tmp_path):
     """QA C16: the retry the chain threw away was cached, so a rerun gave it."""
-    class Flaky:
+    class Flaky(Translator):
         name = "flaky"
 
         def translate(self, batch, src, tgt, notes=None):

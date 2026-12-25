@@ -2,7 +2,7 @@
 pages back as a picture.
 
 A picture is translated as a PDF of one page holding it, so it goes through the
-same steps as a scanned PDF (`scan.py` reads it, `pdf.py` draws the
+same steps as a scanned PDF (`scan.py` reads it, `pdf_draw.py` draws the
 translation over it). Coming back, the translated page is drawn as a picture
 again: the same size as the one sent, in its own format unless another was
 chosen. Any other document can come back as a picture too: its pages, one
@@ -11,6 +11,8 @@ under the other.
 from __future__ import annotations
 
 import io
+
+from assistant.features.translate.errors import JobError
 
 # What each picture format is called here, and what Pillow calls it.
 IMAGES = {"png": "PNG", "jpg": "JPEG", "webp": "WEBP", "tiff": "TIFF", "bmp": "BMP",
@@ -59,7 +61,6 @@ def _open(data: bytes):
         im = Image.open(io.BytesIO(data))
         im.load()
     except Exception as e:  # noqa: BLE001 — Pillow raises many kinds for a broken file
-        from assistant.features.translate.jobs import JobError
         raise JobError("This picture cannot be opened (is the file whole?).") from e
     return im
 
@@ -120,7 +121,7 @@ def from_pdf(pdf: bytes, fmt: str, like: bytes | None = None) -> bytes:
     import pypdfium2 as pdfium
     from PIL import Image
 
-    from assistant.features.translate.formats.pdf import PDFIUM_LOCK
+    from assistant.features.translate.formats.pdf_read import PDFIUM_LOCK
     sizes = [f.size for f in frames(like)] if like else []
     with PDFIUM_LOCK:
         doc = pdfium.PdfDocument(pdf)
