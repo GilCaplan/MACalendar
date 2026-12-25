@@ -384,3 +384,56 @@ def test_an_excel_charts_title_is_translated():
     out = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data
     words = _chart_words(out, "xl/charts/chart1.xml")
     assert words and not any(re.search("[A-Za-z]", w) for w in words), words
+
+
+def test_what_a_sheet_shows_outside_its_cells_is_translated():
+    from openpyxl.comments import Comment
+    from openpyxl.worksheet.datavalidation import DataValidation
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["A2"] = "Status", "open"
+    ws["A1"].comment = Comment("Ask the manager", "x")
+    ws.oddHeader.center.text, ws.oddFooter.right.text = "Monthly report", "Page &P of &N"
+    dv = DataValidation(type="list", formula1='"open,closed"', promptTitle="Choose", prompt="Pick one of these")
+    dv.add("A2")
+    ws.add_data_validation(dv)
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he")
+    out = openpyxl.load_workbook(io.BytesIO(res.data)).active
+    dv = out.data_validations.dataValidation[0]
+    for text in (out["A1"].comment.text, out.oddHeader.center.text, dv.prompt, dv.promptTitle, dv.formula1):
+        assert identify(text) == "he" and not re.search("[a-z]", text), text
+    assert out["A2"].value in dv.formula1.strip('"').split(",")           # still one of its choices
+    assert re.search("&P.+&N", out.oddFooter.right.text)
+
+
+def test_a_longer_text_in_a_cell_is_not_cut_off():
+    from openpyxl.styles import Alignment
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["B1"] = "Total cost", 5                    # the next cell is filled: the column widens
+    ws["A3"] = "A title that runs on over the empty cells"  # nothing beside it: it goes on running on
+    ws["C5"], ws["C5"].alignment = "Some words that take two lines", Alignment(wrap_text=True)
+    ws.row_dimensions[5].height = 30
+    ws.column_dimensions["A"].width, ws.column_dimensions["C"].width = 10, 18
+    buf = io.BytesIO()
+    wb.save(buf)
+    out = openpyxl.load_workbook(io.BytesIO(translate_document(buf.getvalue(), Pseudo(), src="en", tgt="he").data)).active
+    assert 10 < out.column_dimensions["A"].width <= 20
+    assert out["A3"].alignment.horizontal == "left" and out["A1"].alignment.horizontal is None
+    assert out["B1"].value == 5 and out.row_dimensions[5].height >= 30
+
+
+def test_word_reads_a_contents_list_a_tab_and_a_link_field():
+    """Each was passed over whole: a run with a tab in it, and a field's result."""
+    from tests.unit.test_translate_core import make_docx, r
+    code = lambda kind: f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>'
+    body = ("<w:p>" + code("begin") + '<w:r><w:instrText>TOC \\o "1-3"</w:instrText></w:r>' + code("separate")
+            + "<w:r><w:t>First chapter</w:t><w:tab/><w:t>4</w:t></w:r>" + code("end") + "</w:p>"
+            "<w:p>" + r("See ") + code("begin") + '<w:r><w:instrText>HYPERLINK "http://a.example"</w:instrText></w:r>'
+            + code("separate") + r("the plan") + code("end") + r(" today") + "</w:p>")
+    out = _office(translate_document(make_docx(body), Pseudo(), src="en", tgt="he").data, "word/document.xml")
+    said = "".join(re.findall(r"<w:t[ >][^<]*", out))
+    assert not re.search("chapter|plan|today|See", said) and "4" in said
+    assert out.count("<w:tab/>") == 1 and out.count("fldCharType") == 6 and "HYPERLINK" in out and "TOC" in out

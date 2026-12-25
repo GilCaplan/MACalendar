@@ -165,11 +165,12 @@ class DocxDoc:
                 shown, end = _field(els[i - 1:])
                 shown, end = i - 1 + (shown or 1), i - 1 + end
                 inner = els[shown:end]
-                if end < i:                                    # it ends in a later paragraph: only its code is passed over
-                    items.append(("atom", els[i - 1:shown]))
-                    i = shown
+                worded = WORDY.search("".join("".join(e.itertext(w("t"))) for e in inner))
+                if end < i or worded and not all(map(_is_text_run, inner)):
+                    items.append(("atom", els[i - 1:shown]))   # it ends in a later paragraph, or holds a tab too:
+                    i = shown                                  # only its code is passed over
                     continue
-                if WORDY.search("".join(_run_text(e) for e in inner)) and all(map(_is_text_run, inner)):
+                if worded:
                     items.append(("link", "".join(map(_run_text, inner)), (els[i - 1:shown], els[end:end + 1]),
                                   inner[0].find(w("rPr"))))
                 else:
@@ -201,7 +202,7 @@ class DocxDoc:
                 src: str | None = None) -> bytes:
         assert len(translations) == len(self.paras) + len(self.charts.bits)
         src = src or languages.source_of(self.segments, tgt)
-        self.charts.put(translations[len(self.paras):], languages.get(tgt).tag)
+        self.charts.put(translations[len(self.paras):], languages.get(tgt))
         translations = translations[:len(self.paras)]
         for (p, flat), marked in zip(self.paras, translations):
             for child in list(p):

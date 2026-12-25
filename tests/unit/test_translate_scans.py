@@ -539,3 +539,10 @@ def test_a_photo_that_cannot_be_saved_as_itself_comes_back_as_png(reader, tmp_pa
     jobs.run_job(store, jid, Pseudo(), _Cfg)
     j = store.get(jid)
     assert j["status"] == "done" and j["result_ext"] == "png", j["error"]
+
+
+def test_a_dark_screen_is_read_as_a_light_one():
+    im = np.full((40, 40, 3), 20, np.uint8)
+    im[10:14, 10:30] = 240
+    assert scan._light(im)[0, 0] > 200 and scan._light(im)[12, 20] < 40
+    assert (scan._light(255 - im) == scan._light(im)).all()
