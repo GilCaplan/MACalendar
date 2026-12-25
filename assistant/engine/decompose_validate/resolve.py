@@ -77,6 +77,17 @@ def _coming(anchor: dt.date, name: str) -> dt.date:
     return anchor + dt.timedelta(days=(_WD[name] - anchor.weekday()) % 7)
 
 
+def week_on_if_gone(said: str, date, start, now: dt.datetime) -> str | None:
+    """"friday at 3pm", said on a Friday evening, is next Friday: a weekday that
+    names today, with an hour already gone. "this friday" and "today" stay."""
+    name = WEEKDAYS[now.weekday()]
+    if (str(date or "") != now.date().isoformat() or not start or str(start)[:5] >= f"{now:%H:%M}"
+            or not re.search(rf"(?<!this )\b{name}\b", said.lower())
+            or re.search(r"\b(?:today|tonight|now)\b", said.lower())):
+        return None
+    return (now.date() + dt.timedelta(days=7)).isoformat()
+
+
 def _next_calendar_week(anchor: dt.date, name: str) -> dt.date:
     """"next tuesday" = that weekday in the NEXT calendar week, which on some
     anchors is the same day "this tuesday" would give. Both readings agreeing
