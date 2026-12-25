@@ -31,7 +31,7 @@ def settle(text: str, src: Language, tgt: Language) -> str:
         text = re.sub(rf"(\d) ?{theirs}(?!\w)", rf"\1 {ours}", text)
     for theirs, ours in tgt.units:
         text = re.sub(rf"(?<![A-Za-z\d.,+=/])(\d[\d.,]*)\s?(?:{theirs})(?![\w/])", rf"\1 {ours}", text)
-    if tgt.thousands != ",":                # "17,500" is seventeen and a half to its reader
-        text = re.sub(r"(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d+))?(?![\d,]*\d)",
+    if tgt.thousands != ",":                # "17,500" is seventeen and a half to its reader; "1 101,740" is a decimal already
+        text = re.sub(r"(?<![\d.,])(?<!\d\s)([1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d+))?(?![\d,]*\d)",
                       lambda m: m[1].replace(",", tgt.thousands) + (f",{m[2]}" if m[2] else ""), text)
     return text

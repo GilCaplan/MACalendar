@@ -302,6 +302,7 @@ def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, ri
 @pytest.mark.parametrize("tgt, left, right", [
     ("fr", "Signé le 1 June 2024", "Signé le 1er juin 2024"),
     ("fr", "entre 2,500 et 130,000.75 euros", "entre 2\u00a0500 et 130\u00a0000,75 euros"),
+    ("fr", "soit 1 101,740 milliers", "soit 1 101,740 milliers"),
     ("fr", "« Declaration dated 4th July 1776 »", "« Declaration dated 4th July 1776 »"),      # a title kept whole
     ("he", "המילים Declaration dated 4th July 1776", "המילים Declaration dated 4th July 1776"),
     ("ru", "Дата: June 3, 2024", "Дата: 3 июня 2024"),
