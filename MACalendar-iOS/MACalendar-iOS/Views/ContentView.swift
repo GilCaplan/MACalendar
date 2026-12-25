@@ -708,8 +708,9 @@ struct ContentView: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 continue
             }
-            // Coming back reads everything itself, and says what it read.
-            guard !catchingUp else { continue }
+            // Coming back reads everything itself, and says what it read: an
+            // answer that came while away is left for that.
+            guard !catchingUp, !wasAway else { continue }
             let previous = heard
             heard = token
             if let previous, previous != token {
