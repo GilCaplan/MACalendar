@@ -328,3 +328,50 @@ def test_each_part_keeps_its_own_hours(registry_with_real_actions, monkeypatch):
     build.run(stage.run(segmentation.run(state, None), None), None)
     assert [(i.intent.title, i.intent.date, i.intent.start_time, i.intent.end_time) for i in state.items] == [
         ("gym", "2026-12-28", "09:00", "10:30"), ("lunch with dana", "2026-12-27", "13:00", "14:00")]
+
+
+@pytest.fixture
+def tasks(say, fresh_calendar):
+    ids = {t: fresh_calendar.create_todo(title=t, list_name="today") for t in ("Water the plants", "Buy groceries", "Do the laundry")}
+
+    def after(words):
+        said = say(words)
+        rows = {t["id"]: t for t in fresh_calendar.get_todos(include_completed=True)}
+        return said, {name: rows.get(i) for name, i in ids.items()}, len(rows) - len(ids)
+    return after
+
+
+@pytest.mark.parametrize("words, which", [
+    ("water the plants is done", "Water the plants"), ("I watered the plants", "Water the plants"),
+    ("I already bought groceries", "Buy groceries"), ("I did the laundry", "Do the laundry"),
+    ("mark do the laundry as done", "Do the laundry"), ("I've finished watering the plants", "Water the plants")])
+def test_told_it_is_done(tasks, words, which):
+    _, rows, new = tasks(words)                                 # each added a to-do called that
+    assert new == 0 and [n for n, t in rows.items() if t["completed"]] == [which]
+
+
+def test_a_priority_a_name_and_an_untick(tasks):
+    _, rows, new = tasks("make buy groceries high priority")
+    assert (rows["Buy groceries"]["priority"], new) == ("high", 0)
+    said, rows, _ = tasks("rename buy groceries to weekly shop")
+    assert rows["Buy groceries"]["title"] == "weekly shop" and said.startswith("'Buy groceries'")
+    tasks("water the plants is done")
+    assert not tasks("mark water the plants as not done")[1]["Water the plants"]["completed"]
+
+
+@pytest.mark.parametrize("words", [
+    "I booked a flight to rome", "I watered the plants yesterday and need more soil", "dinner is done", "I need groceries",
+    "I moved to haifa", "it is done"])
+def test_not_everything_told_is_a_tick(words):
+    from assistant.engine.ingest.repair import _told_done
+    assert _told_done(words) == words
+
+
+def test_overdue_and_a_list_by_its_tag(tasks, fresh_calendar):
+    fresh_calendar.create_todo(title="Call the landlord", list_name="today", due_date="2026-12-24", tags=["Errands"])
+    fresh_calendar.create_todo(title="Milk", list_name="general", tags=["Groceries"])
+    assert "Call the landlord" in tasks("what are my overdue tasks")[0] and "Milk" not in tasks("what are my overdue tasks")[0]
+    assert tasks("what's on my shopping list")[0] == "Groceries: Milk, Buy groceries."
+    assert "no list or tag" in tasks("what's on my unicorn list")[0]
+
+

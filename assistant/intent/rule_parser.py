@@ -1030,6 +1030,25 @@ _RENAME_RE = re.compile(
     re.IGNORECASE,
 )
 
+_WHOLE_RENAME = re.compile(r"^(?:please\s+)?re-?name\s+(?:the\s+|my\s+)?(?P<old>(?!(?:it|that|this|them)\b).+?)\s+(?:to|as)\s+(?P<new>.+?)[\s.!]*$", re.I)
+
+_UNTICK = re.compile(r"^(?:please\s+)?(?:(?:uncheck|untick|unmark)\s+(?P<a>.+?)|mark\s+(?P<b>.+?)\s+as\s+(?:not\s+(?:done|finished|completed?)|undone|unfinished|incomplete))[\s.!]*$", re.I)
+
+_LEVEL = r"(?P<level>high|medium|low|top|urgent)"
+#: "make buy groceries high priority" added a to-do called that (2026-12-26)
+_PRIORITY_OF = tuple(re.compile(r"^\s*(?:please\s+)?" + p + r"[\s.!]*$", re.I) for p in (
+    rf"(?:make|set|mark)\s+(?P<what>(?!(?:it|that|this|an?|the\s+priority)\b).+?)\s+(?:as\s+|to\s+)?(?:an?\s+)?{_LEVEL}[\s-]+priority",
+    rf"(?:set|change|make)\s+(?:the\s+)?priority\s+(?:of|for|on)\s+(?P<what>.+?)\s+(?:to\s+|as\s+)?{_LEVEL}(?:\s+priority)?"))
+
+
+def _priority_of(text: str) -> tuple[str, str] | None:
+    """(the to-do, its new priority) when the words give one a priority."""
+    m = next(filter(None, (p.match(text or "") for p in _PRIORITY_OF)), None)
+    if not m or not names_something(m["what"]):
+        return None
+    return m["what"].strip(), {"top": "high", "urgent": "high"}.get(m["level"].lower(), m["level"].lower())
+
+
 _SAID_MERIDIEM = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\.?\b", re.I)
 
 
@@ -2183,6 +2202,11 @@ _ROUTE_OVERRIDES = [
                 r"(?:the\s+)?(?:\d{1,2}(?:st|nd|rd|th)?|today|tonight|tomorrow|"
                 r"(?:next|this|coming)\s+\w+|\w+day|\w+\s+eve)\b.*\bas\b"
                 r"(?!\s+(?:done|complete|completed|finished)\b)"), "create_event"),
+    *((p, "update_todo") for p in _PRIORITY_OF),
+    (_UNTICK, "complete_todo"),
+    # "what do I need to do today" is the to-do list, which reads the day's events too
+    (re.compile(r"^\s*what\s+(?:else\s+)?(?:(?:do|should)\s+i\s+(?:still\s+)?(?:need|have|got)\s+to|should\s+i)\s+do(?:\s+today)?\s*[?.!]*$"), "query_todos"),
+    (re.compile(r"^\s*(?:what|which)\b.*\boverdue\b"), "query_todos"),
     # F15: "call it X instead of Y" / "rename X to Y" is renaming, never a
     # create (14 rows committed create_todo at high confidence).
     (re.compile(r"^\s*(?:please\s+)?call\s+it\s+.+\s+instead\s+of\b"), "update_todo"),
@@ -3927,6 +3951,12 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             slots["list_name"] = "all"
         else:
             slots["list_name"] = "today"
+        if not asked and (m := re.search(r"\b(?:my|the|our)\s+(?!to-?do\b)([a-z]+)\s+list\b", span_lower)) \
+                and m[1] not in ("general", "whole", "full", "entire", "task", "today", "todo"):
+            # not a list of theirs: what is TAGGED so, as "add bread to the shopping list" is
+            slots["tag"], slots["list_name"] = {"shopping": "groceries"}.get(m[1], m[1]), "all"
+        if re.search(r"\b(?:overdue|late|past\s+due)\b", span_lower):
+            slots["overdue"], slots["list_name"] = True, "all"
         slots["include_completed"] = "complete" in span_lower or "done" in span_lower
 
     # ONE GATE, EVERY PATH (2026-09-20, DEVQA Q26). A create's title is
@@ -3960,6 +3990,22 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             rest = mt[len(first):].strip()
             if names_something(rest):
                 slots["match_title"] = rest
+
+    # WHAT THE SENTENCE DELIMITS ITSELF, both names whole: "rename buy groceries to
+    # weekly shop" came back as "weekly", and "rename piano to piano with ruth" the
+    # wrong way round (2026-12-26).
+    if action_name in ("update_event", "update_todo") and (m := _WHOLE_RENAME.match(span.text.strip())):
+        old, new = m.group("old").strip(), re.sub(r"\s+(?:on|in|from)\s+(?:my|the)\s+(?:[\w-]+\s+)?(?:list|calendar|tasks|to-?dos)$", "", m.group("new").strip(), flags=re.I)
+        if not any(_extract_temporal(t, _clock.today()).get(k) for t, k in ((old, "date"), (old, "start_time"), (new, "start_time"))) \
+                and names_something(old) and names_something(new):
+            slots.update(match_title=old, new_title=new)
+            for k in ("new_date", "new_start_time", "new_end_time", "new_due_date", "match_date"):
+                slots.pop(k, None)
+    if action_name == "complete_todo" and (m := _UNTICK.match(span.text.strip())):
+        slots.update(match_title=(m["a"] or m["b"]).strip(), complete=False)
+    if action_name == "update_todo" and (m := _priority_of(span.text)):
+        slots.update(match_title=m[0], new_priority=m[1])
+        slots.pop("new_title", None)
 
     # A NEEDLE THAT IS NOT A NAME (2026-09-25): the chunk reader took the
     # verb itself when spaCy read it as a noun ("TICK feed the cat off my

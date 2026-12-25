@@ -619,7 +619,8 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
             continue
         if _rule_only_when_told(state, item, action, len(pairs) == 1):
             continue
-        text = (item.text or "").strip()
+        # the front door's item is its title alone: "mark DO the laundry as done" is no question
+        text = ((state.text if len(pairs) == 1 else item.text) or "").strip()
         asks = bool(text.endswith("?")) or bool(_QUESTION_START.match(text))
         if not asks or _mutates(text) or _CREATE_VERB.search(text):
             continue
