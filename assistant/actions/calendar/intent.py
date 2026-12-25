@@ -248,6 +248,10 @@ class UpdateEventIntent(BaseIntent):
     new_end_time: str | None = None
     new_location: str | None = None
     new_description: str | None = None
+    # by an amount, worked out from the event's own times (`intent.amounts`)
+    shift_minutes: int | None = None      # an hour later: 60, earlier: -60
+    stretch_minutes: int | None = None    # 30 minutes longer, or -30 shorter
+    length_minutes: int | None = None     # an hour long
 
     @model_validator(mode="after")
     def require_title_or_time(self) -> "UpdateEventIntent":
@@ -278,3 +282,4 @@ class QueryScheduleIntent(BaseIntent):
     # fell back to the default — answering confidently about the wrong day.
     # When this is set it wins over scope.
     date: str | None = None  # YYYY-MM-DD
+    part: str | None = None  # "morning", "afternoon", "evening" or "night" of that day

@@ -70,6 +70,32 @@ FastRule defer rather than commit a default day. `pretag` re-tags Jewish
 calendar words as NOUN and the user's own vocabulary as PROPN after spaCy's
 tagger. Measured with `python -m scripts.named_days_bench`.
 
+## Amounts of time in a command
+
+**What:** "in 20 minutes" and "an hour from now" are counted from the moment it was said;
+"for half an hour", ", 75 minutes" and "block two hours for" set how long it lasts; "an hour
+later", "back by 15 minutes", "30 minutes longer" and "make it two hours long" change an event
+from its own times; "extend the class to 5pm" moves its end. A change that would leave no length,
+run past midnight or touch an all-day event leaves it as it is and says why. "Move it forward an
+hour" is not read: it means later to some and earlier to others.
+**Where:** `assistant/intent/amounts.py` (the one reader), used by the rule parser, segmentation's
+time finder and `resolve.resolve_duration`; `UpdateEventAction` does the arithmetic.
+Tests: `tests/unit/test_amounts_of_time.py`.
+
+## Days as people say them
+
+**What:** "am I free on tuesday afternoon" is answered about those hours of that day; "january 6 in
+the evening" is the 6th, not six o'clock; "friday night at 10" is 22:00; a day misspelled by one
+letter ("tommorow", "teusday") is that day, unless the word is one of its own; "the first of every
+month" is the 1st. When two coming events share a name and nothing tells them apart, the nearest is
+taken and the reply names the other. A yearly birthday, anniversary or yahrzeit stays on its date
+even on Shabbat. A command with no English in it is answered "I only understand commands in English
+for now."; an English command with a Hebrew name in it works as before.
+**Where:** `ingest/repair.py` (`repair_day_words`, `another_language`), the rule parser's
+`_values_from_the_resolver`, `resolve._bare_hour`, `fastseg.find_time_refs`, `QueryScheduleAction`,
+`_another_one` in `actions/calendar/action.py`, `db/events.py`.
+Tests: `tests/unit/test_days_said.py`.
+
 ## The installer: one file per OS
 
 **What.** One command on macOS or Linux (`install-macalendar.sh` detects

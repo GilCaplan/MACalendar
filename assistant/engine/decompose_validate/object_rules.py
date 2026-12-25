@@ -354,7 +354,11 @@ def _rule_question_creates_nothing(state, cfg, pairs) -> None:
         if _rule_bare_hour_asks_first(state, cfg, item, pairs):
             continue
         text = (item.text or "").strip()
-        imperative_query = bool(_QUERY_OPENER.match(text)) and not _CREATE_VERB.search(text)
+        # "remind me at 5 to CHECK the oven" asks for a reminder, not to see one:
+        # the frame is gone from the item's own words by here (2026-12-25)
+        reminder = re.search(rf"\bremind me\b[^.?!;]*\bto {re.escape(text)}", state.text or "", re.I)
+        imperative_query = (bool(_QUERY_OPENER.match(text)) and not _CREATE_VERB.search(text)
+                            and not reminder)
         if not text.endswith("?") and not _QUESTION_START.match(text) \
                 and not imperative_query:
             continue

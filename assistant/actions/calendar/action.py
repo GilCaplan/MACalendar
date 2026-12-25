@@ -175,6 +175,13 @@ class UpdateEventAction(BaseAction):
         if intent.new_end_time:   updates["end_time"] = intent.new_end_time
         if intent.new_location:   updates["location"] = intent.new_location
         if intent.new_description: updates["description"] = intent.new_description
+        by = (intent.shift_minutes or 0, intent.stretch_minutes or 0, intent.length_minutes or 0)
+        if any(by):
+            from assistant.intent.amounts import changed
+            got = changed(event["start_time"], event["end_time"], event["date"], *by)
+            if isinstance(got, str):
+                return f"I left '{event['title']}' as it is: {got}."
+            updates.update({k: v for k, v in got.items() if v != event[k]})
 
         # An end time that isn't after the start is not an end time. The model
         # answers "move my 8am appointment to 9am" with new_start_time AND
@@ -211,7 +218,7 @@ class UpdateEventAction(BaseAction):
         context_memory.update_event(event["id"], updates.get("title", event["title"]), updates.get("date", event["date"]))
 
         display = updates.get("title", event["title"])
-        return f"Updated '{display}' successfully."
+        return f"Updated '{display}' successfully." + _another_one(db, event, intent)
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +264,7 @@ class DeleteEventAction(BaseAction):
         context_memory.note_touched("event", event)
         db.delete_event(event["id"])
         context_memory.clear_event()
-        return f"Deleted '{event['title']}' from your calendar."
+        return f"Deleted '{event['title']}' from your calendar." + _another_one(db, event, intent)
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +279,11 @@ def _week_start(today: _dt_module.date, config) -> _dt_module.date:
     starts = str(getattr(getattr(config, "ui", None), "week_starts", "sunday") or "sunday")
     first = 0 if starts.lower() == "monday" else 6          # date.weekday(): Mon 0 .. Sun 6
     return today - _dt_module.timedelta(days=(today.weekday() - first) % 7)
+
+
+#: the hours a question about a part of the day covers
+_PARTS = {"morning": ("05:00", "12:00"), "afternoon": ("12:00", "18:00"), "evening": ("17:00", "23:59"),
+          "night": ("18:00", "23:59")}
 
 
 @register
@@ -348,6 +360,11 @@ class QueryScheduleAction(BaseAction):
             events = db.get_events_for_day(target_date)
 
         events = sorted(events, key=lambda e: e.get("start_time", ""))
+        if intent.part in _PARTS and not (intent.scope == "week" and named is None):
+            lo, hi = _PARTS[intent.part]
+            events = [e for e in events if e["start_time"] < hi and (e.get("end_time") or e["start_time"]) > lo]
+            day_label = {"today": f"this {intent.part}", "tomorrow": f"tomorrow {intent.part}"}.get(
+                day_label, f"{day_label}, in the {intent.part}").replace("this night", "tonight").replace("in the night", "at night")
         n = len(events)
 
         if intent.query_type == "count":
@@ -425,6 +442,21 @@ _GENERIC_TITLE_WORDS = frozenset({
     "july", "august", "september", "october", "november", "december",
     "week", "weekend", "noon", "midnight",
 })
+
+
+def _another_one(db, event: dict, intent) -> str:
+    """Said when a second event has the same name and no day or hour was said to
+    tell them apart: the nearest one was taken (Gil, 2026-12-25). A series is one."""
+    if intent.match_date or intent.match_start_time or (intent.match_title or "").lower() in _ANAPHORS:
+        return ""
+    today = _clock.today().isoformat()
+    other = [e for e in db.events_nearest(today)
+             if e["title"].strip().lower() == event["title"].strip().lower() and e["id"] != event["id"]
+             and e["date"] >= today and not (event.get("series_id") and e.get("series_id") == event["series_id"])]
+    if not other:
+        return ""
+    return (f" It was the one on {_fmt_date(event['date'])}; there is another on {_fmt_date(other[0]['date'])}"
+            f" at {_fmt_time(other[0]['start_time'])}, left as it is.")
 
 
 def _find_event(db, match_title: str, match_date: str | None, match_start_time: str | None = None) -> dict | None:

@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 import re
 
+from assistant.intent.amounts import AMOUNT as _AMOUNT
 from assistant.intent.now_word import NOW_RE as _NOW_WORD_RE
 
 _NOW_PATTERN = _NOW_WORD_RE.pattern
@@ -229,7 +230,9 @@ _TIME_PATTERNS: list[tuple[str, str]] = [
 
     # --- OFFSET IN HOURS. The offset pattern covers day/week/month and not hour,
     #     so "in two hours" produced no reference whatsoever (corpus 25x).
-    (rf"\bin\s+(?:{_COUNTWORD})\s+hours?\b", "clock"),
+    #     Minutes and "an hour and a half" with it, and "20 minutes from now"
+    #     (`intent.amounts`, 2026-12-25).
+    (rf"\bin\s+(?:about\s+)?{_AMOUNT}(?:\s+from\s+now)?|\b{_AMOUNT}\s+from\s+now\b", "clock"),
 
     # --- END OF A MONTH / YEAR (corpus 74x), outside a deadline marker too.
     (rf"\b(?:the\s+)?end\s+of\s+(?:the\s+)?(?:month|year|week|{_MONTH})\b", "date"),
@@ -294,6 +297,9 @@ class TimeRef:
         return f"TimeRef({self.text!r}@{self.start}:{self.end},{self.kind})"
 
 
+_ENDS_IN_A_MONTH = re.compile(rf"\b(?:{_MONTH})\s+$", re.I)
+
+
 def find_time_refs(text: str) -> list[TimeRef]:
     """Every time expression in the command, left to right, non-overlapping.
 
@@ -314,6 +320,8 @@ def find_time_refs(text: str) -> list[TimeRef]:
         for m in rx.finditer(text):
             if rx.pattern == _NOW_PATTERN and _now_word.vetoed(text, m.start()):
                 continue            # "X is due friday now": "as of now" (now_word)
+            if kind == "clock" and m[0][0].isdigit() and _ENDS_IN_A_MONTH.search(text[:m.start()]):
+                continue            # "january 6 in the evening" is the 6th, not six o'clock
             candidates.append((m.start(), m.end(), kind))
     # A DAY NAMED INSTEAD OF DATED is a date too — "on 12 Adar", "erev
     # Pesach", "on Dana's birthday" (assistant/named_days.py). None of the
@@ -1021,7 +1029,8 @@ _STATED_CLOCK = re.compile(
     r"|\bfrom\s+\S+\s+to\s+\S+|\bbetween\s+\S+\s+and\s+\S+"
     # "now" as a time is the present minute (2026-09-30) — with its vetoes, so
     # a date phrase like "two weeks from now" does not state a clock.
-    rf"|{_NOW_PATTERN}", re.I)
+    # "in 45 minutes" is a clock counted from now (`intent.amounts`).
+    rf"|{_NOW_PATTERN}|\bin\s+(?:about\s+)?{_AMOUNT}|\b{_AMOUNT}\s+from\s+now\b", re.I)
 
 #: A hedge that says nothing was actually committed to a slot — "schedule a
 #: haircut AT SOME POINT" names an intention, not an appointment, whatever
