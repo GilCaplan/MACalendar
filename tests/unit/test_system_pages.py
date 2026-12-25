@@ -208,7 +208,7 @@ def test_the_scenes_use_the_code_s_numbers():
     from assistant.features.ask import tools
     from assistant.gpu import guard
     limits = guard.Limits()
-    assert f"keep = {limits.margin_mib / 1024:g} + (s ? {limits.desktop_mib / 1024:g} : 0) + (g ? {limits.game_mib_free / 1024:g} : 0)" in VIEWER
+    assert f"plays = c => c.used * 1024 >= {limits.game_mib}, reserve = (c, i) => {limits.margin_mib} + (i ? 0 : {limits.desktop_mib}) + (plays(c) ? {limits.game_mib_free} : 0)" in VIEWER
     assert f"judged = a >= {train.MIN_PERSONAL_TO_JUDGE}" in VIEWER and f"o < -{train.GENERIC_TOLERANCE * 100:g}" in VIEWER
     windows = re.search(r"windows: \(\) => \{\s*const W = (\[\[.*?\]\]);", VIEWER, re.S).group(1)
     assert len(re.findall(r"\['", windows)) == len(tools.TOOLS)
@@ -238,10 +238,10 @@ def test_the_setup_scene_places_models_as_the_protocol_does():
     rnd, need, worlds = random.Random(7), {"cmd": 5837, "tr": 9011, "mid": 11366, "big": 20173}, []
     for _ in range(3000):
         mac = rnd.random() < 0.1
-        cards = [{"id": f"c{i}", "name": f"Card {i}", "kind": "apple" if mac else "nvidia", "base": mac, "display": i == 0,
-                  "total": rnd.choice([6, 8, 10, 12, 16, 20, 24, 32, 48]) * 1024} for i in range(1 if mac else rnd.randint(0, 3))]
+        cards = [{"id": f"c{i}", "name": f"Card {i}", "kind": "apple" if mac else rnd.choice(["nvidia", "nvidia", "nvidia", "amd"]), "base": mac, "display": i == 0,
+                  "total": rnd.choice([rnd.randint(4, 48) * 1024, rnd.randint(4000, 50000)])} for i in range(1 if mac else rnd.randint(0, 3))]
         for c in cards:
-            c["free"] = c["total"]
+            c["free"] = c["total"] - rnd.choice([0, 0, rnd.randint(0, c["total"] // 2)])      # already in use
         games = {"c0": "a game"} if cards and not mac and rnd.random() < 0.3 else {}
         floor = {} if mac else {c["id"]: 1024 + (1536 if c["display"] else 0) + (2048 if c["id"] in games else 0) for c in cards}
         held = []
@@ -268,3 +268,21 @@ def test_the_setup_scene_places_models_as_the_protocol_does():
             assert [tuple(p) for p in got["parts"]] == list(plan.shares), w
         seen.add((plan.where if plan.where in ("all", "none") else "one", bool(plan.evict)))
     assert seen >= {("one", False), ("one", True), ("all", False), ("all", True), ("none", False)}
+
+
+def test_the_setup_scene_says_what_a_setup_gives():
+    """settle() and better(): with no computer only commands run, each phone by itself (DEVQA Q85), and a
+    suggestion always helps and never stops something that ran."""
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    js = "globalThis.window={};" + VIEWER + """
+      const L = window.LEVELS, all = { cmd: true, tr: true, chat: true, jude: true, photo: true }, card = (gb, used = 0) => ({ name: 'Custom', gb, kind: 'nvidia', used });
+      const pc = (id, ...cards) => ({ id, kind: 'pc', name: '', mem: 16, cards }), phone = (id, kind) => ({ id, kind, name: '', mem: 16, cards: [] }), states = s => Object.fromEntries(Object.entries(L.settle(s).out).map(([k, r]) => [k, r.state]));
+      const alone = states({ devs: [phone(1, 'iphone'), phone(2, 'ipad')], on: all }), one = { devs: [pc(1, card(13.5, 3))], main: 1, on: { cmd: true, tr: true } }, off = states({ devs: [pc(1, card(24)), pc(2, card(12)), phone(3, 'iphone')], main: 1, on: all, off: true });
+      const bad = []; let n = 0; for (let i = 0; i < 400; i++) { const gb = () => 4 + (i * 7919 + 13 * n++) % 400 / 10, s = { devs: [pc(1, ...Array.from({ length: i % 4 }, () => card(gb(), i % 3)))], main: 1, on: all }; if (i % 2) s.devs.push(pc(2, card(gb()))); const b = L.better(s); if (b) { const was = states(s), then = states(b.next); if (Object.keys(was).some(k => was[k] !== 'no' && then[k] === 'no') || JSON.stringify(was) === JSON.stringify(then) && L.settle(b.next).out.chat.m === L.settle(s).out.chat.m && L.settle(b.next).out.cmd.at === L.settle(s).out.cmd.at && L.settle(b.next).out.tr.at === L.settle(s).out.tr.at) bad.push([was, then, b.what]); } }
+      console.log(JSON.stringify({ alone, off, tr: states(one).tr, more: L.better(one).what.gb, bad }))"""
+    got = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, timeout=60).stdout)
+    assert got["alone"] == {"cmd": "ok", "tr": "no", "chat": "no", "jude": "no", "photo": "no"}
+    assert got["off"]["cmd"] == "ok" and got["off"]["chat"] != "no" and {got["off"][k] for k in ("tr", "jude", "photo")} == {"no"}
+    assert (got["tr"], got["more"]) == ("no", 3)          # 8.8 to run, 4.5 kept free, 3 in use: 16.3 GB
+    assert not got["bad"], got["bad"][:3]

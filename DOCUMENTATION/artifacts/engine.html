@@ -110,38 +110,12 @@ window.SYSTEM = {
      ]
     }
    ],
-   "scene": "prompts"
+   "scene": "prompts",
+   "note": "Every phone and computer runs this by itself."
   },
   {
-   "title": "Your devices",
+   "title": "Build your own setup",
    "steps": [
-    {
-     "id": "speak",
-     "name": "Speak",
-     "icon": "chat",
-     "say": "To whichever is nearest",
-     "in": "Your voice",
-     "out": "Words",
-     "does": [
-      "Any phone or computer you paired"
-     ],
-     "fail": "Nothing heard: nothing done",
-     "files": [
-      [
-       "MACalendar-iOS/MACalendar-iOS/Views/VoiceButton.swift",
-       "phone"
-      ],
-      [
-       "assistant/client_route.py",
-       "which engine"
-      ]
-     ],
-     "limits": [
-      "Each device has a signed identity"
-     ],
-     "model": false,
-     "planned": []
-    },
     {
      "id": "first",
      "name": "First answer",
@@ -166,11 +140,20 @@ window.SYSTEM = {
       [
        "assistant/offline/spec.py",
        "what Apple’s model is told"
+      ],
+      [
+       "MACalendar-iOS/MACalendar-iOS/Views/VoiceButton.swift",
+       "phone"
+      ],
+      [
+       "assistant/client_route.py",
+       "which engine"
       ]
      ],
      "limits": [
       "Apple’s model needs iOS 26",
-      "Can be switched off"
+      "Can be switched off",
+      "Each device has a signed identity"
      ],
      "model": false,
      "planned": []
@@ -195,26 +178,7 @@ window.SYSTEM = {
       [
        "assistant/engine/__init__.py",
        "the engine"
-      ]
-     ],
-     "limits": [
-      "Never done twice"
-     ],
-     "model": true,
-     "planned": []
-    },
-    {
-     "id": "same",
-     "name": "All the same",
-     "icon": "stack",
-     "say": "Every device shows one result",
-     "in": "The final reading",
-     "out": "The same everywhere",
-     "does": [
-      "The phone says so if it changed"
-     ],
-     "fail": "Offline: catches up later",
-     "files": [
+      ],
       [
        "assistant/sync/hub.py",
        "sends changes"
@@ -225,9 +189,10 @@ window.SYSTEM = {
       ]
      ],
      "limits": [
+      "Never done twice",
       "The main computer wins"
      ],
-     "model": false,
+     "model": true,
      "planned": []
     },
     {
@@ -250,6 +215,87 @@ window.SYSTEM = {
      ],
      "limits": [
       "A phone can also run with no computer at all"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "place",
+     "name": "Find a place",
+     "icon": "find",
+     "say": "Does it fit beside the rest?",
+     "in": "Gigabytes",
+     "out": "A card",
+     "does": [
+      "Already there: stays",
+      "One card, or shared if you have more"
+     ],
+     "fail": "No room: make some",
+     "files": [
+      [
+       "assistant/gpu/protocol.py",
+       "plan"
+      ],
+      [
+       "assistant/gpu/cards.py",
+       "what is free"
+      ],
+      [
+       "assistant/gpu/placement.py",
+       "reads the computer"
+      ],
+      [
+       "assistant/gpu/routes.py",
+       "Settings"
+      ]
+     ],
+     "limits": [
+      "1 GB kept free",
+      "1.5 GB more for the screen, 2 more in a game",
+      "Never the processor",
+      "Context fixed per model: 8192 unless set"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "make",
+     "name": "Make room",
+     "icon": "cut",
+     "say": "The longest unused leaves",
+     "in": "A full card",
+     "out": "Room",
+     "does": [
+      "The command model leaves last",
+      "Helpers are tried before waiting"
+     ],
+     "fail": "Still no room: it waits its turn",
+     "files": [
+      [
+       "assistant/gpu/protocol.py",
+       "who leaves"
+      ],
+      [
+       "assistant/model_hosts/router.py",
+       "helpers"
+      ],
+      [
+       "assistant/gpu/keeper.py",
+       "looks every 5 seconds"
+      ],
+      [
+       "assistant/gpu/placement.py",
+       "in turn"
+      ],
+      [
+       "assistant/model_protocol.py",
+       "who goes first"
+      ]
+     ],
+     "limits": [
+      "Clear commands never wait: rules need no model",
+      "10 minutes, yours to change",
+      "One model server per computer"
      ],
      "model": false,
      "planned": []
@@ -290,102 +336,10 @@ window.SYSTEM = {
        "Dentist *Monday at 3*"
       ]
      ]
-    },
-    {
-     "s": 1,
-     "v": "devices",
-     "now": {
-      "phone": [
-       "go",
-       "Answers at once"
-      ],
-      "main": [
-       "",
-       "Gets the words"
-      ],
-      "mac": [
-       "",
-       ""
-      ]
-     }
-    },
-    {
-     "s": 2,
-     "v": "devices",
-     "now": {
-      "phone": [
-       "",
-       "Shows it already"
-      ],
-      "main": [
-       "go",
-       "Reads it again"
-      ],
-      "mac": [
-       "",
-       ""
-      ]
-     }
-    },
-    {
-     "s": 3,
-     "v": "devices",
-     "now": {
-      "phone": [
-       "go",
-       "Same result"
-      ],
-      "main": [
-       "go",
-       "Its reading stays"
-      ],
-      "mac": [
-       "go",
-       "Same result"
-      ]
-     }
-    },
-    {
-     "s": 5,
-     "v": "devices",
-     "now": {
-      "phone": [
-       "",
-       ""
-      ],
-      "main": [
-       "go",
-       "Busy: asks for help"
-      ],
-      "mac": [
-       "go",
-       "Lends its model"
-      ]
-     }
-    },
-    {
-     "s": 4,
-     "v": "devices",
-     "yours": 1,
-     "say": "Your turn: switch it off",
-     "now": {
-      "phone": [
-       "go",
-       "Answers at once"
-      ],
-      "main": [
-       "go",
-       "Reads it again. Its reading stays"
-      ],
-      "mac": [
-       "",
-       "Gets the result"
-      ]
-     }
     }
    ],
    "live": [
-    "lanes",
+    "ladder",
     "verdicts"
    ],
    "walks": [
@@ -465,249 +419,7 @@ window.SYSTEM = {
        ]
       }
      ]
-    }
-   ]
-  },
-  {
-   "title": "The graphics card",
-   "steps": [
-    {
-     "id": "call",
-     "name": "Someone asks",
-     "icon": "tap",
-     "say": "A command, a question, a file",
-     "in": "Any app",
-     "out": "A model, by name",
-     "does": [
-      "One place decides for all of them"
-     ],
-     "fail": "No app picks a card itself",
-     "files": [
-      [
-       "assistant/gpu/placement.py",
-       "reads the computer"
-      ],
-      [
-       "assistant/gpu/routes.py",
-       "Settings"
-      ]
-     ],
-     "limits": [
-      "Never the processor"
-     ],
-     "model": false,
-     "planned": []
     },
-    {
-     "id": "count",
-     "name": "Count",
-     "icon": "form",
-     "say": "How much room, before loading",
-     "in": "The model",
-     "out": "Gigabytes",
-     "does": [
-      "The model",
-      "Its memory for the talk",
-      "A little to work in"
-     ],
-     "fail": "Size unknown: not loaded",
-     "files": [
-      [
-       "assistant/gpu/protocol.py",
-       "need_mib"
-      ]
-     ],
-     "limits": [
-      "Context fixed per model: 8192 unless set"
-     ],
-     "model": false,
-     "planned": []
-    },
-    {
-     "id": "place",
-     "name": "Find a place",
-     "icon": "find",
-     "say": "Does it fit beside the rest?",
-     "in": "Gigabytes",
-     "out": "A card",
-     "does": [
-      "Already there: stays",
-      "One card, or shared if you have more"
-     ],
-     "fail": "No room: make some",
-     "files": [
-      [
-       "assistant/gpu/protocol.py",
-       "plan"
-      ],
-      [
-       "assistant/gpu/cards.py",
-       "what is free"
-      ]
-     ],
-     "limits": [
-      "1 GB kept free",
-      "1.5 GB more for the screen, 2 more in a game"
-     ],
-     "model": false,
-     "planned": []
-    },
-    {
-     "id": "make",
-     "name": "Make room",
-     "icon": "cut",
-     "say": "The longest unused leaves",
-     "in": "A full card",
-     "out": "Room",
-     "does": [
-      "The command model leaves last",
-      "Helpers are tried before waiting"
-     ],
-     "fail": "Still no room: it waits its turn",
-     "files": [
-      [
-       "assistant/gpu/protocol.py",
-       "who leaves"
-      ],
-      [
-       "assistant/model_hosts/router.py",
-       "helpers"
-      ]
-     ],
-     "limits": [
-      "Clear commands never wait: rules need no model"
-     ],
-     "model": false,
-     "planned": []
-    },
-    {
-     "id": "run",
-     "name": "Run",
-     "icon": "chip",
-     "say": "Your commands go first",
-     "in": "Its turn",
-     "out": "An answer",
-     "does": [
-      "Background work steps aside"
-     ],
-     "fail": "Card stops answering: it says so",
-     "files": [
-      [
-       "assistant/gpu/placement.py",
-       "in turn"
-      ],
-      [
-       "assistant/model_protocol.py",
-       "who goes first"
-      ]
-     ],
-     "limits": [
-      "One model server per computer"
-     ],
-     "model": true,
-     "planned": []
-    },
-    {
-     "id": "tidy",
-     "name": "Tidy up",
-     "icon": "check",
-     "say": "Unused models leave",
-     "in": "10 quiet minutes",
-     "out": "A free card",
-     "does": [
-      "The command model stays",
-      "Your other programs come first"
-     ],
-     "fail": "Nothing to tidy: nothing moves",
-     "files": [
-      [
-       "assistant/gpu/keeper.py",
-       "looks every 5 seconds"
-      ]
-     ],
-     "limits": [
-      "10 minutes, yours to change"
-     ],
-     "model": false,
-     "planned": []
-    }
-   ],
-   "frames": [
-    {
-     "s": 0,
-     "v": "chat",
-     "items": [
-      [
-       1,
-       "Translate this file"
-      ]
-     ]
-    },
-    {
-     "s": 1,
-     "v": "form",
-     "fields": {
-      "model": "Gemma 4 12B",
-      "needs": "9 GB"
-     }
-    },
-    {
-     "s": 2,
-     "v": "card",
-     "card": {
-      "held": [
-       "Commands",
-       "Chat"
-      ],
-      "game": false,
-      "waits": []
-     },
-     "say": "17 of 20 GB in use. 9 more will not fit."
-    },
-    {
-     "s": 3,
-     "v": "card",
-     "card": {
-      "held": [
-       "Commands",
-       "Translate"
-      ],
-      "game": false,
-      "waits": []
-     },
-     "say": "Chat was unused the longest, so it left"
-    },
-    {
-     "s": 4,
-     "v": "card",
-     "card": {
-      "held": [
-       "Commands",
-       "Translate"
-      ],
-      "game": false,
-      "waits": []
-     }
-    },
-    {
-     "s": 5,
-     "v": "card",
-     "yours": 1,
-     "card": {
-      "held": [
-       "Commands"
-      ],
-      "game": false,
-      "waits": []
-     },
-     "say": "Your turn: fill the card"
-    }
-   ],
-   "live": [
-    "ladder",
-    "sum"
-   ],
-   "walks": [
     {
      "n": "Finding a card",
      "steps": [
@@ -804,7 +516,22 @@ window.SYSTEM = {
      ]
     }
    ],
-   "scene": "setup"
+   "id": "setup",
+   "scene": "setup",
+   "aka": [
+    "speak",
+    "first",
+    "recheck",
+    "same",
+    "away",
+    "help",
+    "call",
+    "count",
+    "place",
+    "make",
+    "run",
+    "tidy"
+   ]
   }
  ],
  "steps": [
@@ -1626,7 +1353,7 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "5e979194",
+ "commit": "df716208",
  "date": "25 December 2026"
 };
 </script>
