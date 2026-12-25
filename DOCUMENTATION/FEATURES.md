@@ -3616,8 +3616,8 @@ guard `tests/unit/test_artifact_claims.py`;
 brief `DOCUMENTATION/ARTIFACT_BUILDER.md`.
 **How:** Any drifting number (endpoint counts, thresholds) turns the build
 red naming the page. Beside them, one animated page per system that uses a language
-model (`engine`, `mactranslate`, `machat`, `macphotos`) and one for four other tabs (`tabs`: how much detail is the reader's
-choice); each names the commit it was checked at, and `scripts/system_pages.py` lists
+model (`engine`, `mactranslate`, `machat`, `macphotos`) and one for four other tabs (`tabs`), each showing the flow and the
+architecture at three levels, down to the functions that run; each names the commit it was checked at, and `scripts/system_pages.py` lists
 what has changed since.
 
 ### Weekly review

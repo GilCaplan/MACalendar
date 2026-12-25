@@ -6,6 +6,7 @@ files since, step by step.
 
     python scripts/system_pages.py            # every page
     python scripts/system_pages.py machat     # one
+    python scripts/system_pages.py --code     # copy the lines of code the pages show again
     python scripts/system_pages.py --site <checkout>/public/macalendar    # copy them to the website
 
 When a page has been compared and corrected, set its `commit` and `date`,
@@ -38,6 +39,29 @@ def page(path: pathlib.Path) -> dict | None:
     return {"commit": m.group(1), "steps": {"The engine": ENGINE}} if m else None
 
 
+def copy_code(s: dict) -> None:
+    """Fill in the lines of every code walk from the source: a step names the
+    file, its first line and how many. Raises when that line is gone."""
+    for walk in [w for x in [s, *s["examples"]] for w in x.get("walks", [])]:
+        for step in walk["steps"]:
+            lines = (ROOT / step["f"]).read_text(encoding="utf-8").splitlines()
+            first = next((i for i, x in enumerate(lines) if x.strip().startswith(step["at"])), None)
+            if first is None:
+                raise SystemExit(f"{step['f']}: no line starts with {step['at']!r}. Point the walk at the new one.")
+            block = lines[first:first + step["n"]]
+            pad = min(len(x) - len(x.lstrip()) for x in block if x.strip())
+            step.update(line=first + 1, code=[x[pad:].rstrip() for x in block])
+
+
+def refresh(path: pathlib.Path) -> str:
+    """The page with its code copied again."""
+    text = path.read_text(encoding="utf-8")
+    m = re.search(r"window\.SYSTEM = (\{.*?\n\});", text, re.S)
+    s = json.loads(m.group(1))
+    copy_code(s)
+    return text[:m.start(1)] + json.dumps(s, ensure_ascii=False, indent=1).replace("</", "<\\/") + text[m.end(1):]
+
+
 def changed(commit: str, files: list[str]) -> list[str]:
     out = subprocess.run(["git", "log", "--format=%h %s", f"{commit}..HEAD", "--", *files],
                          cwd=ROOT, capture_output=True, text=True, check=True)
@@ -66,12 +90,17 @@ def to_site(folder: pathlib.Path) -> None:
         + "\n</head>\n<body>" + re.sub(r"^\s*<body>", "", s[head:])
     s = s.replace("<title>The Engine — Explorer</title>", "<title>MACalendar Software System — Explorer</title>")
     (folder / "index.html").write_text(s, encoding="utf-8")
-    for name in ("system.css", "system.js", *(p.name for p in sorted(PAGES.glob("*.html")) if "window.SYSTEM" in p.read_text(encoding="utf-8"))):
+    for name in ("system.css", "system.js", "levels.js", *(p.name for p in sorted(PAGES.glob("*.html")) if "window.SYSTEM" in p.read_text(encoding="utf-8"))):
         (folder / name).write_bytes((PAGES / name).read_bytes())
     print(f"copied to {folder}")
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["--code"]:
+        for path in sorted(PAGES.glob("*.html")):
+            if "window.SYSTEM" in path.read_text(encoding="utf-8"):
+                path.write_text(refresh(path), encoding="utf-8")
+        return
     if sys.argv[1:2] == ["--site"]:
         return to_site(pathlib.Path(sys.argv[2]).expanduser())
     for path in sorted(PAGES.glob("*.html")):
