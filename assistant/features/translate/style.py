@@ -12,8 +12,9 @@
 "original" for a font keeps whatever the document used. A Word, PowerPoint or
 Excel file names the font and the reader's computer supplies it; a PDF has to
 carry it, so each choice also lists the files to embed, best first. David,
-Frank Ruehl and Heebo ship here in their open versions (SIL OFL 1.1, licences
-beside them).
+Frank Ruehl and Heebo ship here in their open versions, and Noto Sans SC stands in
+for Microsoft YaHei (SIL OFL 1.1, licences beside them; its regular file holds the
+signs of GB2312, Big5 and HKSCS, its bold those of GB2312 and everyday Big5).
 
 Matching the size is done by EYE, not by number: at 12 pt Arial's letters are
 14% taller than David's or Times's, so copying the number across makes a page
@@ -61,7 +62,7 @@ CALIBRI = {"": ["Carlito-Regular.ttf", "calibri.ttf", *ARIAL[""]], "B": ["Carlit
 
 
 def _ours(regular: str, bold: str) -> dict[str, list[str]]:
-    return {"": [regular], "B": [bold], "I": [regular], "BI": [bold]}        # Hebrew has no italic
+    return {"": [regular], "B": [bold], "I": [regular], "BI": [bold]}        # Hebrew and Chinese have no italic
 
 
 # id -> (label, name in an Office file, files to embed in a PDF)
@@ -69,6 +70,7 @@ FONTS = {
     "david": ("David", "David", _ours("DavidLibre-Regular.ttf", "DavidLibre-Bold.ttf")),
     "frank": ("Frank Ruehl", "FrankRuehl", _ours("FrankRuhlLibre-wght.ttf", "FrankRuhlLibre-wght.ttf")),
     "heebo": ("Heebo", "Heebo", _ours("Heebo-wght.ttf", "Heebo-wght.ttf")),
+    "yahei": ("Microsoft YaHei", "Microsoft YaHei", _ours("NotoSansSC-Regular.ttf", "NotoSansSC-Bold.ttf")),
     "times": ("Times New Roman", "Times New Roman", TIMES),
     "arial": ("Arial", "Arial", ARIAL),
     "calibri": ("Calibri", "Calibri", CALIBRI),

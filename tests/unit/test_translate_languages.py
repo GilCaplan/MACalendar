@@ -317,3 +317,87 @@ def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, ri
 def test_what_is_left_in_english_beside_a_number_is_written_by_code(tgt, left, right):
     from assistant.features.translate.languages.dates import settle
     assert settle(left, languages.get("en"), languages.get(tgt)) == right
+
+
+# ------------------------------------------------------------ a script without spaces
+
+@pytest.fixture
+def mandarin(monkeypatch):
+    """A made-up Mandarin, registered for one test: the shared code must need nothing else."""
+    from assistant.features.translate.languages.scripts import HAN
+    zh = Language(code="zh", name="Mandarin", script=HAN, tag="zh-CN", fonts=("yahei",), length=0.4,
+                  common=frozenset("的 了 是 在".split()), months=tuple(f"{n}月" for n in range(1, 13)),
+                  dates=("(?:{y}年)?{m}{d}日", "{y}年{m}"), money=(("NIS", "新谢克尔"),),
+                  date=lambda d, m, y: (f"{y}年" if y else "") + m + (f"{d}日" if d else ""))
+    known = {**languages.registry(), "zh": zh}
+    monkeypatch.setattr(languages, "registry", lambda: known)
+    return zh
+
+
+def test_words_are_told_apart_without_spaces(mandarin):
+    assert languages.apart("请填写form表格，然后（签名）。") == "请 填 写 form 表 格， 然 后 （签 名）。"
+    assert languages.together("所有成员 必须， 填写 form") == "所有成员必须，填写 form"
+    for text in ("An “ordinary” (x) line.", "שורה רגילה (x)."):
+        assert languages.apart(text) == languages.together(text) == text
+    long = "The annual report covers the budget, the spending and the plan."
+    assert "repeats" in checks.problems(long, "报告" * 20, "zh", "en")
+    assert "foreign" in checks.problems("Please fill in the form today.", "请今天填写form表格。", "zh", "en")
+    assert checks.problems("See the Grants.gov site for the Pell Grant.", "请访问Grants.gov网站了解Pell Grant。", "zh", "en") == []
+    assert languages.identify("请访问 www.Grants.gov 网站", ("en", "zh")) == "zh"
+
+
+def test_a_date_is_read_and_written_the_languages_own_way(mandarin):
+    from dataclasses import replace
+
+    from assistant.features.translate.languages.dates import settle
+    en, he = languages.get("en"), languages.get("he")
+    assert settle("会议于3 June 2024举行，费用500 NIS。", en, mandarin) == "会议于2024年6月3日举行，费用500 新谢克尔。"
+    assert settle("on 2024年12月3日, and in 2024年6月", mandarin, en) == "on 3 December 2024, and in June 2024"
+    es = replace(en, code="es", dates=("{d} de {m}(?: de {y})?",), months=tuple(
+        "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()))
+    assert settle("ביום 3 de junio de 2024", es, he) == "ביום 3 ביוני 2024"
+
+
+def test_chinese_is_drawn_in_a_pdf_at_the_size_of_the_original(mandarin):
+    """No font but the one shipped here holds it, and a paragraph with no spaces was one long
+    word: 14 pt came out at 10. The file must also be searchable: no break signs left in it."""
+    fpdf, pdfium = pytest.importorskip("fpdf"), pytest.importorskip("pypdfium2")
+    from assistant.features.translate.formats.pdf import PdfDoc, _font_path
+    from assistant.features.translate.translators import Translator
+
+    class Says(Translator):
+        name = "says"
+
+        def __init__(self, text):
+            self.text = text
+
+        def translate(self, batch, src, tgt, notes=None):
+            return [self.text] * len(batch)
+
+    def page(font, letter, *lines):
+        pdf = fpdf.FPDF(unit="pt", format=(420, 300))
+        pdf.add_page()
+        pdf.add_font("S", "", _font_path(font, "", letter))
+        pdf.set_font("S", "", 14)
+        for n, line in enumerate(lines):
+            pdf.text(30, 60 + 19 * n, line)
+        return bytes(pdf.output())
+    said = "委员会将在星期日举行会议，这是计划的第一项（见附件），所有成员必须在会议之前填写申请表格。"
+    english = page("times", "x", "The committee meets on Sunday and this is the first", "item of the plan, and all members fill in the form.")
+    out = translate_document(english, Says(said), src="en", tgt="zh", style=Style.chosen(), among=("en", "zh")).data
+    text = pdfium.PdfDocument(out)[0].get_textpage().get_text_range()
+    assert text.replace("\r\n", "") == said and all(ln[0] not in "，。）" for ln in text.split("\r\n"))
+    assert PdfDoc(out).blocks[0].size > 13
+    # read: lines joined with no space; and a name kept as it was is drawn in the English
+    chinese = page("yahei", "中", said[:20], said[20:])
+    assert PdfDoc(chinese).segments == [said]
+    out = translate_document(chinese, Says("Send the form to 王小明 before the meeting."), src="zh", tgt="en",
+                             style=Style.chosen(), among=("en", "zh")).data
+    assert "王小明" in pdfium.PdfDocument(out)[0].get_textpage().get_text_range()
+
+
+def test_a_wrapped_text_file_is_wrapped_in_chinese_too(mandarin):
+    from assistant.features.translate.formats.text import TextDoc
+    wrapped = "\n".join(["The committee meets on Sunday, and this is the first item"] * 4) + "\n"
+    out = TextDoc(wrapped.encode()).rebuild(["委员会将在星期日举行会议" * 12], "zh", src="en").decode()
+    assert max(map(len, out.splitlines())) <= 60
