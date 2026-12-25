@@ -130,7 +130,9 @@ with it. When no time was said, the reply says which it used.
 
 **Nothing is changed or deleted unless told.** "Don't cancel yoga", "I might cancel yoga" and "why was yoga deleted" leave it
 alone and say so; "did I cancel yoga" says when it is; "remind me to cancel yoga" is a to-do. News counts as telling: "yoga is
-cancelled", "yoga moved to 7", "the meeting is at 11, not 10".
+cancelled", "yoga moved to 7", "the meeting is at 11, not 10". What one change cannot do is said, not tried on the nearest
+event: swapping two events, "undo that", "clear my schedule for tomorrow". "Start piano half an hour earlier" and "finish piano
+15 minutes early" move that edge; "finish the slides before monday" is a new to-do.
 
 ## Changing and asking about what is booked, as people say it
 

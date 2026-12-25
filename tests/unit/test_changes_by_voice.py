@@ -224,6 +224,42 @@ def test_a_told_delete_is_still_done(say, fresh_calendar, words):
     assert _at(fresh_calendar, "piano") == []
 
 
+@pytest.mark.parametrize("words", [
+    "swap piano and the eye test", "undo that", "delete everything on tuesday", "cancel all my meetings on tuesday",
+    "clear my schedule for tuesday"])
+def test_what_one_change_cannot_do_is_said(words, monkeypatch):
+    """"swap piano and yoga" renamed the piano lesson."""
+    from assistant.actions.calendar.intent import UpdateEventIntent
+    from assistant.engine.decompose_validate import object_rules as O
+    from assistant.engine.state import EngineState, Item
+    item = Item(text=words, id="1", kind="event", action="update_event", intent=UpdateEventIntent(match_title="piano"))
+    state = EngineState(raw_text=words)
+    state.text, state.items = words, [item]
+    O._rule_question_mutates_nothing(state, None, [(item, item.action, item.intent)])
+    assert item.intent is None and item.blocked
+
+
+def test_a_series_is_still_deleted_by_name():
+    from assistant.engine.decompose_validate.object_rules import _CANNOT
+    for words in ("cancel all my gym classes", "delete all meetings with sam", "switch piano to 5pm", "clear my to-do list",
+                  "take the bins out", "remove my calendar event at 1pm", "delete all my done tasks"):
+        assert not any(p.search(words) for p, _ in _CANNOT), words
+
+
+@pytest.mark.parametrize("words, start, end", [
+    ("start piano half an hour earlier", "17:30", "18:30"), ("start piano an hour later", "19:00", "20:00"),
+    ("finish piano 15 minutes early", "18:00", "18:45")])
+def test_one_edge_moves_by_an_amount(say, fresh_calendar, words, start, end):
+    say(words)
+    assert _at(fresh_calendar, "piano") == [("2026-12-29", start, end)]
+
+
+def test_finish_by_a_day_is_work_to_do(say, fresh_calendar):
+    say("add a task email dana the slides")
+    say("finish the slides before monday")                      # it ticked off the one above
+    assert {t["title"]: t["completed"] for t in fresh_calendar.search_todos("slides")} == {"email dana the slides": 0, "finish the slides": 0}
+
+
 @pytest.mark.parametrize("words, start, day", [
     ("piano moved to 7", "19:00", "2026-12-29"), ("piano has been moved to thursday", "18:00", "2026-12-31"),
     ("the piano is at 5 not 6", "17:00", "2026-12-29")])

@@ -2170,6 +2170,8 @@ _ROUTE_OVERRIDES = [
     # done" → create_todo). Rewrites funnel done-with/already-did/check-off
     # into this shape; the override then routes them all.
     (re.compile(r"^\s*(?:please\s+)?mark\s+.+\s+as\s+done\b"), "complete_todo"),
+    # "finish the slides before monday" is work still to do: it ticked off another to-do (2026-12-26)
+    (re.compile(r"^\s*(?:please\s+)?(?:finish|complete)\s+\S.*\s(?:by|before)\s+\S"), "create_todo"),
     # F16b: "mark/label/note/put ‹something› on my calendar as ‹occasion›"
     # and "label ‹when› as ‹occasion›" — marking a DAY, i.e. creating a
     # calendar entry. Routed complete_todo/update_event/query_schedule

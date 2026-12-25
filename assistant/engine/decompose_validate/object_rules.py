@@ -569,6 +569,26 @@ def _rule_only_when_told(state, item, action: str, only: bool) -> bool:
     return True
 
 
+_PLEASE = r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*"
+#: Asked for plainly, and more than one change to one record can do. Each was tried
+#: on whatever fitted best: "swap piano and yoga" renamed the piano lesson (2026-12-26).
+_CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
+    (r"(?:swap|switch)\s+(?:around\s+)?\S.*?\s(?:and|with)\s+\S", "I can't swap two events. Say when each one should be"),
+    (r"(?:undo|revert|take)\s+(?:that|it|this|the\s+last\b.*)(?:\s+back)?\s*[.!?]*$", "I can't undo by voice. Use Revert on that command"),
+    (r"(?:delete|cancel|clear|remove|erase|wipe)\s+(?:everything\b|all\s+(?:(?:of|the|my)\s+)*(?:events?|meetings?|appointments?|plans)\b(?!\s+(?:with|about|for|called)\b)|my\s+(?:(?:whole|entire)\s+)?(?:schedule|calendar|day|week|morning|afternoon|evening)\b(?!\s+(?:event|entry|item|meeting|appointment|call|class)\b))"
+     r"(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)", "I delete one event at a time. Say which one")))
+
+
+def _rule_more_than_one_change(state, item, action: str, only: bool) -> bool:
+    text = (state.text if only else item.text) or ""
+    why = next((w for p, w in _CANNOT if p.search(text)), None)
+    if why is None:
+        return False
+    state.add_fix("validate", "more_than_one_change", action, "", note=why)
+    item.intent, item.blocked = None, why
+    return True
+
+
 def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
     """A question must never MOVE or DELETE anything.
 
@@ -592,6 +612,8 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
     """
     for item, action, intent in pairs:
         if item.intent is None or not action:
+            continue
+        if not action.startswith("create_") and _rule_more_than_one_change(state, item, action, len(pairs) == 1):
             continue
         if not action.startswith(("update_", "delete_", "complete_")):
             continue
