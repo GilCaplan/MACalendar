@@ -205,3 +205,39 @@ def test_a_name_that_opens_with_a_part_of_the_day_is_kept_whole():
     assert _guard_inventions([("create_event", made)], item, state)[0][1].title == "afternoon tea"
     made = CalendarIntent(title="New Event", date="2027-01-01", start_time="15:00", end_time="16:00")
     assert _guard_inventions([("create_event", made)], item, state) == []
+
+
+@pytest.mark.parametrize("words", [
+    "don't cancel piano", "do not delete the piano", "i don't want to cancel piano", "did i cancel piano", "is piano cancelled",
+    "should i cancel piano", "i might cancel piano", "who cancelled piano", "why was piano deleted", "remind me to cancel piano",
+    "is piano moved to 4"])
+def test_nothing_goes_unless_told(say, fresh_calendar, words):
+    before = _at(fresh_calendar, "piano")                       # each of these deleted it
+    say(words)
+    assert _at(fresh_calendar, "piano") == before
+
+
+@pytest.mark.parametrize("words", [
+    "cancel piano", "can you cancel piano", "why don't you cancel piano", "piano is cancelled"])
+def test_a_told_delete_is_still_done(say, fresh_calendar, words):
+    say(words)
+    assert _at(fresh_calendar, "piano") == []
+
+
+@pytest.mark.parametrize("words, start, day", [
+    ("piano moved to 7", "19:00", "2026-12-29"), ("piano has been moved to thursday", "18:00", "2026-12-31"),
+    ("the piano is at 5 not 6", "17:00", "2026-12-29")])
+def test_news_of_a_change_is_the_change(say, fresh_calendar, words, start, day):
+    say(words)
+    assert [x[:2] for x in _at(fresh_calendar, "piano")] == [(day, start)]
+
+
+@pytest.mark.parametrize("words, title, first, last, start", [
+    ("pick up the kids at 4 every day this week", "kids", "2026-12-25", "2026-12-25", "16:00"),    # saturday is kept off
+    ("gym every monday this month at 7am", "gym", "2026-12-28", "2026-12-28", "07:00"),
+    ("wake me up at 6:30 on sunday", "wake", "2026-12-27", "2026-12-27", "06:30"),
+    ("appointment with noa 5 january 15:20", "appointment", "2027-01-05", "2027-01-05", "15:20")])         # it was the 15th
+def test_days_and_hours_as_said(say, fresh_calendar, words, title, first, last, start):
+    say(words)
+    got = _at(fresh_calendar, title)
+    assert (got[0][0], got[-1][0], got[0][1]) == (first, last, start)

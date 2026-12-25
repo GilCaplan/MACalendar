@@ -118,6 +118,11 @@ morning, when both halves of the day are said; the calendar draws it to the end 
 A part of the day with no hour is its hours: "call mom tonight" is 19:00 to 22:00, or starts at 19:00 for the length said.
 "Movie night" and "game night" are names. "The first monday of the month" is the next one still to come; a monthly
 repeat keeps its date in the month, not its weekday.
+"Every day this week" ends on Saturday. "Wake me up at 6:30" is the morning. "5 january 15:20" is the 5th.
+
+**Nothing is changed or deleted unless told.** "Don't cancel yoga", "I might cancel yoga" and "why was yoga deleted" leave it
+alone and say so; "did I cancel yoga" says when it is; "remind me to cancel yoga" is a to-do. News counts as telling: "yoga is
+cancelled", "yoga moved to 7", "the meeting is at 11, not 10".
 
 ## Changing and asking about what is booked, as people say it
 

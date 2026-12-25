@@ -56,7 +56,7 @@ _EVENING = re.compile(r"\b(tonight|this evening|evening|dinner|supper|drinks|maa
 #: "at 8 a.m." full stop. Found on the real-usage board, 2026-09-22 ("for 5
 #: p.m." lost its clock); the same `\b` sat on every meridiem pattern here.
 #: Shacharit is the morning prayer; mincha and maariv are afternoon and evening.
-_MORNING = re.compile(r"\b(morning|breakfast|sunrise|dawn|shacharit|shachris|am|a\.m\.)(?!\w)", re.I)
+_MORNING = re.compile(r"\b(morning|breakfast|sunrise|dawn|shacharit|shachris|wak(?:e|ing)|am|a\.m\.)(?!\w)", re.I)
 #: "8 o'clock" reads AM on both tracks and the corpus gold agrees, so the
 #: PM default deliberately does not reach it.
 _OCLOCK = re.compile(r"\bo'?clock\b", re.I)
@@ -181,9 +181,12 @@ def resolve_date(said: str, anchor: dt.date) -> str | None:
     # 2027" matched nothing, and a month-day pattern that hit a non-month word
     # used to end the search). A YEAR said right after the day is honoured:
     # "January 13, 2028" was rolled to the soonest January 13 instead.
+    # A number between a day and a clock is neither's month-day: "5 january
+    # 15:20" is the 5th, and was booked on the 15th (2026-12-26).
     for pat in (r"\bthe\s+(\d{1,2})(?:st|nd|rd|th)?\s+of\s+([a-z]+)",
+                r"(?<!at )(?<!to )\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)(?=\s+\d)",
                 r"\b([a-z]+)\s+the\s+(\d{1,2})(?:st|nd|rd|th)?\b",
-                r"\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b",
+                r"\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!:\d|\s?[ap]m\b)",
                 r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]+)\b"):
         for m in re.finditer(pat, t):
             a, b = m.group(1), m.group(2)
@@ -412,11 +415,11 @@ def _bare_hour(h: int, minute: int, said: str) -> str | None:
     # MEAL word ("dinner reservation … at 6:45 in the morning" is 06:45).
     words = {w.group(1).lower() for w in re.finditer(
         r"\b(this evening|tonight|evening|night|pm|maariv|arvit|morning|sunrise|dawn|shacharit|shachris|am|a\.m\."
-        r"|breakfast|dinner|supper|drinks)(?!\w)", said or "", re.I)}
+        r"|breakfast|wake|waking|dinner|supper|drinks)(?!\w)", said or "", re.I)}
     strong_m = bool(words & {"morning", "sunrise", "dawn", "shacharit", "shachris", "am", "a.m."})
     # "friday night at 10" is 22:00 (it was 10:00, 2026-12-25); at 1 or 2 it is left as said
     strong_e = bool(words & {"this evening", "tonight", "evening", "pm", "maariv", "arvit"} or ("night" in words and h >= 5))
-    weak_m, weak_e = "breakfast" in words, bool(words & {"dinner", "supper", "drinks"})
+    weak_m, weak_e = bool(words & {"breakfast", "wake", "waking"}), bool(words & {"dinner", "supper", "drinks"})
     if strong_m and not strong_e and 5 <= h <= 11:
         return f"{h:02d}:{minute:02d}"
     if strong_e and not strong_m and h < 12:

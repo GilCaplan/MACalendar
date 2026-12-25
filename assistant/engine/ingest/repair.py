@@ -86,6 +86,10 @@ _STOP_RE = build_stop_re()
 #:
 #: That second exclusion is why the look-ahead exists: without it the repair
 #: eats a real sentence, which is the failure this file is most careful about.
+_A_DAY = r"(?:(?:next|this)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)"
+#: how a question or a command opens: these are not somebody telling us news
+_ASKS = (r"(?:is|was|has|are|if|why|when|what|who|which|did|does|do|can|could|will|i|we|it|he|she|they|you|"
+         r"add|remind|note|tell|say|write|book|schedule|create|make|set|put|change|update|mark|show|check|move|cancel|delete)\b")
 _FRAME_REPAIRS = [
     (re.compile(r"\b(?:rewind|remine|rewined|reminde)\s+(?:me|mee|mi|mitt|meet)\s+to\b"
                 r"(?!\s+(?:the|a|an|my|that|this|it|here|there)\b)", re.I),
@@ -111,6 +115,20 @@ _FRAME_REPAIRS = [
     (re.compile(r"(?<!from )\b((?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)\s+"
                 r"(\d{1,2}(?::\d\d)?)\s*(?:to|till|until|-|\u2013)\s*(\d{1,2}(?::\d\d)?)(\s*[ap]\.?m\b\.?)?"
                 r"(?=\s*(?:$|[,.;?!]|(?:at|in|with|for|and|on|every)\b))", re.I), r"\1 from \2 to \3\4"),
+    # A change told as news. "yoga moved to 7" looked for an event called "moved
+    # to 7", "yoga is cancelled" said nothing back, and "the meeting is at 11 not
+    # 10" booked an event called "not 10" (2026-12-26). A question keeps its words.
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:is|was|has\s+been|got)\s+cancell?ed"
+                rf"(\s+(?:on\s+)?{_A_DAY})?\s*[.!]?\s*$", re.I), r"cancel \1\2"),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:(?:is|was|has\s+been|got)\s+)?moved\s+to\s+"
+                rf"(?=(?:{_A_DAY}|noon|\d))([^?]+)$", re.I), r"move \1 to \2"),
+    # ...and asking about one is not asking for it: "is yoga cancelled" deleted yoga.
+    (re.compile(r"^\s*(?:is|was|has|did|are)\s+(?!i\b|you\b|it\b|there\b)(\S+(?:\s+\S+){0,4}?)\s+"
+                r"(?:(?:been|get|still|not)\s+)*cancell?ed\s*\??\s*$", re.I), r"when is \1"),
+    (re.compile(r"^\s*(?:did|have)\s+(?:i|you|we)\s+(?:already\s+)?(?:cancel|delet|remov)[a-z]*\s+(?!it\b|that\b)"
+                r"(\S+(?:\s+\S+){0,4}?)\s*\??\s*$", re.I), r"when is \1"),
+    (re.compile(r"\bis\s+(?:now\s+)?at\s+(\d[\d:]*(?:\s?[ap]m)?),?\s+(?:and\s+)?(?:not|instead\s+of|rather\s+than)\s+(?:at\s+)?"
+                r"\d[\d:]*(?:\s?[ap]m)?\s*[.!]?\s*$", re.I), r"is now at \1"),
     # Two ways of saying "through". The "and" was read as a second ask, and
     # "yoga every sunday up to and including february 1" booked a series called
     # "including" that STARTED on february 1 (2026-12-24).

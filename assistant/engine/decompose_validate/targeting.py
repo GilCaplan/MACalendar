@@ -236,7 +236,11 @@ def _rule_create_from_remove_guard(state, item, intent) -> None:
     # subscription"` — a wrong DELETE, the harm class weighted 4 — while the
     # front door had read every one as the to-do it is. The echo this guard
     # exists for ("remove 'table' from furniture") has no frame in front.
-    if _CREATE_FRAME.match(getattr(item, "text", "") or ""):
+    # The front door's item is its title alone, so the frame is looked for in the
+    # sentence too: "remind me to cancel yoga" deleted yoga (2026-12-26).
+    if _CREATE_FRAME.match(getattr(item, "text", "") or "") or re.search(
+            rf"\b(?:remind\s+me|reminder|note\s+to\s+self|remember)\b[^.;?!]*?\b(?:to|about)\s+{re.escape(title.strip())}",
+            state.text or "", re.I):
         return
     from assistant.actions.todo.intent import DeleteTodoIntent
     target = m.group(2).strip()
