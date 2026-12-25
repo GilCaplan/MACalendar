@@ -150,12 +150,20 @@ def _kind(kept: str) -> str:
 
 
 #: the languages a question in Latin letters is told apart by, each by its everyday words
-_LATIN = {"German": "ich habe hab ist und wann wie wo mein meine meinen der die das den dem ein eine morgen heute gestern nicht noch bin hast termin woche",
-          "French": "je j'ai qu'est qu est ce que quoi quand quel quelle le la les mon ma mes demain aujourd'hui hier semaine rien suis",
-          "Spanish": "tengo tienes hoy ayer cuando cual donde mi mis el los las semana nada esta estoy qué",
-          "Italian": "cosa che ho hai domani oggi ieri settimana sono mio mia",
-          "Portuguese": "tenho hoje ontem meu minha amanhã",
-          "Dutch": "wat heb heeft vandaag gisteren mijn ik morgen"}
+_LATIN = {k: set(v.split()) for k, v in {
+    "German": "ich habe hab ist und wann wie wo wer was mein meine meinen der die das den dem ein eine morgen heute gestern nicht noch bin "
+              "hast termin woche gibt es im am nächste nächsten zu",
+    "French": "je j'ai qu'est qu est ce que quoi quand quel quelle quels le la les mon ma mes demain aujourd'hui hier semaine rien suis "
+              "y a t il un une du des dans et prochaine prochain ai en tâches taches",
+    "Spanish": "tengo tienes hoy ayer cuando cuándo cual cuál donde dónde mi mis el los las semana nada esta estoy qué que hay un una en "
+               "del y mañana próximo próxima mes debería alguna algún",
+    "Italian": "cosa che ho hai domani oggi ieri settimana sono mio mia il la quando c'è un una prossima prossimo mese di e",
+    "Portuguese": "tenho hoje ontem meu minha amanhã semana o a os as que quando um uma em no na próxima próximo mês há e do da",
+    "Dutch": "wat heb heeft vandaag gisteren mijn ik morgen de het een wanneer is er volgende week en op"}.items()}
+#: letters and marks only one of them writes: they settle it, whatever the words are
+_ONLY = (("Spanish", "¿¡ñ"), ("Portuguese", "ãõ"), ("German", "ßäö"), ("Turkish", "ğış"), ("French", "œêîû"))
+# what `is_english` goes by knows them too, but the short ones and the English one ("hay")
+_OTHER_WORDS |= {w for said in _LATIN.values() for w in said if len(w) > 2} - {"hay"}
 
 
 def language_of(text: str) -> str:
@@ -167,7 +175,11 @@ def language_of(text: str) -> str:
     if script != "latin":
         return {"hebrew": "Hebrew", "arabic": "Arabic", "cyrillic": "Russian"}.get(script, "")
     words = re.findall(r"[a-zà-ÿ']+", text.lower())
-    score = {lang: sum(w in set(said.split()) for w in words) for lang, said in _LATIN.items()}
+    # "¿Hay alguna fiesta judía en el próximo mes?" was answered in French: "mes" is a word of both (2026-12-25)
+    for lang, letters in _ONLY:
+        if any(c in letters for c in text.lower()):
+            return lang
+    score = {lang: sum(w in said for w in words) for lang, said in _LATIN.items()}
     best = max(score, key=score.get)
     return best if score[best] else ""
 

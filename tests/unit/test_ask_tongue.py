@@ -192,6 +192,10 @@ def test_things_of_different_kinds_may_change_places_as_the_language_orders_them
     ("Was habe ich am Dienstag?", "German"), ("¿Qué tengo el martes?", "Spanish"),
     ("Qu'est-ce que j'ai mardi ?", "French"), ("Что у меня во вторник?", "Russian"),
     ("ماذا لدي يوم الثلاثاء؟", "Arabic"), ("Cosa ho domani?", "Italian"), ("O que tenho hoje?", "Portuguese"),
+    ("¿Hay alguna fiesta judía en el próximo mes?", "Spanish"), ("que deberia hacer primero hoy", "Spanish"),
+    ("Y a-t-il une fete le mois prochain", "French"), ("c'è una festa il mese prossimo", "Italian"),
+    ("Quando estou livre na próxima semana?", "Portuguese"), ("Is er volgende week een feestdag", "Dutch"),
+    ("Welche Aufgaben sind überfällig?", "German"), ("Yarın ne var?", "Turkish"),
 ])
 def test_the_language_is_named_not_shown_the_question(asked, named):
     """Given the question to say which language, the translator translated the
