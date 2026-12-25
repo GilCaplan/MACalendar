@@ -109,7 +109,7 @@ struct TranslateSegment: Decodable, Identifiable, Equatable {
     let i: Int
     let source: String
     let target: String
-    let problems: [String]
+    let check: String?              // what a check found, in the computer's words; "" when it passed
     let edited: Bool
     let place: String?              // "L", "C", "R" where you put it on the page; "" or nil: where it was
     var id: Int { i }

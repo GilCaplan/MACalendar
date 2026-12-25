@@ -10,29 +10,13 @@ import re
 import time
 
 from assistant.features.translate import languages
-
-# checks.problems() codes, in words
-PROBLEMS = {
-    "empty": "came back empty",
-    "marks": "bold, links or pictures out of place",
-    "script": "not in the target language",
-    "repeats": "repeated itself",
-    "spelling": "broken spelling",
-    "foreign": "left a word untranslated",
-    "untranslated": "left ordinary words in the original language",
-    "numbers": "a number changed or went missing",
-    "length": "far shorter or longer than the original",
-}
+from assistant.features.translate.checks import in_words as problems
 
 FIXES = {
     "kept": "kept, and marked for you to read",
     "formatting dropped": "kept without its bold and links",
     "source kept": "the original was kept: the translation was worse than none",
 }
-
-
-def problems(codes: list[str]) -> str:
-    return ", ".join(PROBLEMS.get(c, c) for c in codes)
 
 
 def _mins(secs: float) -> str:
