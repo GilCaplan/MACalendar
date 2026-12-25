@@ -69,6 +69,32 @@ def test_what_a_create_means(engine, said, kind, title, date, start):
     assert a.get("date") == date and a.get("start") == start
 
 
+@pytest.mark.parametrize("said, want", [                    # NOW is friday 2026-10-02
+    ("gym on monday and wednesday at 6pm", [("gym", "2026-10-05", "18:00"), ("gym", "2026-10-07", "18:00")]),
+    ("gym on monday at 7 and yoga on wednesday at 8", [("gym", "2026-10-05", "19:00"), ("yoga", "2026-10-07", "20:00")]),
+    ("dentist on the 5th and the 7th at 9", [("dentist", "2026-10-05", "09:00"), ("dentist", "2026-10-07", "09:00")]),
+])
+def test_every_day_in_a_list_is_booked(engine, said, want):
+    assert [(a["title"], a["date"], a["start"]) for a in engine(said)] == want     # one, called "gym and wednesday"
+
+
+def test_every_day_but_one(engine):
+    a = one(engine("yoga every day at 7am except friday"))
+    assert a["title"] == "yoga" and a["recur_days"] == ["sunday", "monday", "tuesday", "wednesday", "thursday"]
+
+
+@pytest.mark.parametrize("said", ["don't cancel yoga", "swap piano and yoga", "undo that", "cancel all yoga classes",
+                                  "delete the yoga series", "from now on yoga is at 8pm"])
+def test_what_it_cannot_do_is_left_unread(engine, said):
+    assert engine(said) == []                               # each was a to-do of those words, or one of the series
+
+
+def test_to_be_finished_by_a_day_is_still_to_do(engine):
+    assert one(engine("finish the report by friday"))["op"] == "create"
+    assert one(engine("finish the laundry"))["op"] == "complete"
+    assert one(engine("don't forget to buy milk"))["title"] == "buy milk"
+
+
 def test_a_series_gets_its_cadence_and_the_default_end(engine):
     a = one(engine("standup every weekday at 9:30"))
     assert a["recurrence"] == "weekly" and a["recur_days"] == ["monday", "tuesday", "wednesday", "thursday", "friday"]

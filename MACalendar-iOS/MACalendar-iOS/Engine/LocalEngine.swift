@@ -87,9 +87,9 @@ enum LocalEngine {
             .replacingOccurrences(of: #"\b(Dr|Mr|Mrs|Ms|Mx|Prof|St|Jr|Sr|Mt|Ave|vs|approx|e\.g|i\.e)\.(?=\s)"#, with: "$1",
                                   options: [.regularExpression, .caseInsensitive])
         let text = normalise(raw)
-        guard !text.isEmpty else { return Reading(actions: [], understood: false) }
+        guard !text.isEmpty, !notDoneHere(text) else { return Reading(actions: [], understood: false) }
         var actions: [Action] = []
-        for ask in splitAsks(text) {
+        for ask in splitAsks(everyDayBut(text)).flatMap(eachDay) {
             if let a = readOne(ask, now: now, cal: cal) { actions.append(a) }
         }
         let understood = !actions.isEmpty && actions.allSatisfy { $0.op != .other }
@@ -206,6 +206,51 @@ enum LocalEngine {
             .map { normalise($0) }
             .filter { !$0.isEmpty }
         return parts.isEmpty ? [text] : parts
+    }
+
+    // MARK: - Days
+
+    static let dayName = "(?:(?:this|next)\\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)|today|tomorrow|the\\s+\\d{1,2}(?:st|nd|rd|th)"
+    static let ownDay = try! NSRegularExpression(
+        pattern: "\\b(?:\(dayName))(?:\\s+(?:at\\s+)?\\d{1,2}(?::\\d\\d)?\\s*(?:[ap]\\.?m\\b\\.?)?)?(\\s*,?\\s+and\\s+)(?!on\\b|at\\b|\(dayName))(?:[a-z'-]+\\s+){1,4}?(?:\(dayName))\\b",
+        options: [.caseInsensitive])
+
+    /// "gym on monday and wednesday at 6" is two of them, and "gym on monday and
+    /// yoga on wednesday" one of each; both were one event with the rest in its
+    /// name. The Mac's `day_range.listed` and `each_its_own_day`.
+    static func eachDay(_ ask: String) -> [String] {
+        let whole = NSRange(ask.startIndex..., in: ask)
+        if let m = ownDay.firstMatch(in: ask, range: whole), let r = Range(m.range(at: 1), in: ask) {
+            return [String(ask[..<r.lowerBound]), String(ask[r.upperBound...])].map { normalise($0) }.flatMap(eachDay)
+        }
+        let list = "(?<!\\bbetween )(?<!\\bnot )\\b(?:\(dayName))(?:\\s*,\\s*(?:on\\s+)?(?:\(dayName)))*\\s*,?\\s+and\\s+(?:on\\s+)?(?:\(dayName))\\b(?!\\s+(?:to|until|through)\\b)"
+        guard match("\\b(?:every|each|weekly|or|from|cancel|delete|remove|move)\\b", ask) == nil, let m = match(list, ask),
+              let r = Range(m.range, in: ask), let day = try? NSRegularExpression(pattern: dayName, options: [.caseInsensitive]) else { return [ask] }
+        let days = day.matches(in: ask, range: m.range).compactMap { Range($0.range, in: ask).map { String(ask[$0]) } }
+        return days.map { ask.replacingCharacters(in: r, with: $0) }
+    }
+
+    /// "every day except friday" repeats on the other days. The Mac's `_days_but`:
+    /// Saturday is not named, so a day kept free stays free.
+    static func everyDayBut(_ text: String) -> String {
+        let but = #"\s*,?\s*\b(?:except|but not|apart from|other than|excluding|besides)\s+(?:for\s+)?(?:on\s+)?((?:(?:sun|mon|tues|wednes|thurs|fri|satur)days?(?:\s*,?\s*(?:and|or)\s+|\s*,\s*)?)+)"#
+        let every = #"\b(?:every\s*day|each\s+day|daily)\b"#
+        guard let m = match(but, text), match(every, text) != nil, let out = group(m, 1, in: text)?.lowercased(),
+              let r = Range(m.range, in: text) else { return text }
+        let kept = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday"].filter { !out.contains($0) }
+        guard kept.count > 1 else { return text }
+        let named = "every " + kept.dropLast().joined(separator: ", ") + " and " + kept.last!
+        return text.replacingCharacters(in: r, with: " ")
+            .replacingOccurrences(of: every, with: named, options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// Not a to-do called "undo that" or "don't cancel yoga": what the Mac answers
+    /// instead of doing (`_CANNOT`, `_NOT_TOLD`) is left unread here.
+    static func notDoneHere(_ text: String) -> Bool {
+        match(#"^(?:swap|switch)\s+\S.*\s(?:and|with)\s+\S|^(?:undo|revert)\s+(?:that|it|this|the last\b.*)$|^take\s+(?:that|it)\s+back$|^stop\s+repeating\s"#
+              + #"|^(?:do not|don't)\s+(?:cancel|delete|remove|move|change|clear|reschedule)\b"#
+              // a whole series: one of it is not what was asked
+              + #"|^(?:cancel|delete|remove|move|change|shift|push|rename)\s+(?:(?:all|every)\s+(?:(?:of|the|my)\s+)*(?!day\b|hands\b|(?:to-?dos?|tasks?|reminders?)\b)\S|(?:(?:the|my)\s+)?\S.*\sseries$)|\bfrom\s+now\s+on\b"#, text) != nil
     }
 
     // MARK: - One ask
@@ -381,6 +426,8 @@ enum LocalEngine {
             #"^(?:yeah\s+|yes\s+)?(.+?)\s+(?:is|are|was|were|got|has been|have been)\s+(?:done|finished|complete|completed|taken care of|sorted|handled)$"#,
             #"^(.+?)\s+(?:is|are)\s+(?:done|finished|complete|completed)$"#,
         ]
+        // "finish the report by friday" is still to be done
+        if match(#"^(?:finish|complete)\s+\S.*\s(?:by|before)\s+\S"#, low) != nil { return nil }
         for p in pats {
             guard let m = match(p, low), let body = group(m, 1, in: ask) else { continue }
             let (target, date, _) = targetOf(body, now: now, cal: cal)
