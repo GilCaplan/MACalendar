@@ -241,3 +241,54 @@ def test_days_and_hours_as_said(say, fresh_calendar, words, title, first, last, 
     say(words)
     got = _at(fresh_calendar, title)
     assert (got[0][0], got[-1][0], got[0][1]) == (first, last, start)
+
+
+@pytest.mark.parametrize("words, title, days", [
+    ("gym on monday and wednesday at 7am", "gym", ["2026-12-28", "2026-12-30"]),            # only the last was booked
+    ("gym on mon wed fri at 7am", "gym", ["2026-12-28", "2026-12-30", "2027-01-01"]),
+    ("dentist on january 3 and january 5 at 9am", "dentist", ["2027-01-03", "2027-01-05"])])
+def test_each_day_in_a_list_gets_its_own(say, fresh_calendar, words, title, days):
+    say(words)
+    assert [x[0] for x in _at(fresh_calendar, title)] == days
+
+
+@pytest.mark.parametrize("words, title, start, end", [
+    ("meeting with sam 9 to 10:30 on tuesday", "sam", "09:00", "10:30"),                    # it was 10:30 to 22:30
+    ("block 9am to 10:30am on monday for writing", "writing", "09:00", "10:30"),
+    ("gym on monday at 3pm to 5pm", "gym", "15:00", "17:00")])
+def test_two_hours_are_a_start_and_an_end(say, fresh_calendar, words, title, start, end):
+    say(words)
+    assert [x[1:] for x in _at(fresh_calendar, title)] == [(start, end)]
+
+
+@pytest.mark.parametrize("words, same", [
+    ("move my 3pm to 5pm", True), ("call dana at 10 to 5pm", True), ("read pages 9 to 30", True),
+    ("bus 5 to 6", True), ("what is on for 9 to 11am tomorrow", False)])
+def test_from_is_added_only_to_hours(words, same):
+    from assistant.engine.ingest.repair import _say_from
+    assert (_say_from(words) == words) is same
+
+
+def test_two_things_with_a_day_each_are_two():
+    from assistant.intent.day_range import each_its_own_day, listed
+    assert each_its_own_day("add gym on monday and yoga on wednesday")
+    assert not each_its_own_day("gym on monday and wednesday at 7")
+    assert listed("gym on monday, wednesday and friday") == ["monday", "wednesday", "friday"]
+    assert listed("gym every monday and wednesday") == listed("gym on monday or wednesday") == []
+
+
+def test_each_part_keeps_its_own_hours(registry_with_real_actions, monkeypatch):
+    """The first part's range was put on the second one too."""
+    from assistant import clock
+    from assistant.engine import segmentation
+    from assistant.engine.decompose_validate import stage
+    from assistant.engine.fastrule import stage as build
+    from assistant.engine.state import EngineState
+    monkeypatch.setattr(clock, "now", lambda: NOW)
+    monkeypatch.setattr(clock, "today", lambda: NOW.date())
+    words = "gym on monday from 9am to 10:30am and lunch with dana on sunday at 1"
+    state = EngineState(raw_text=words)
+    state.text = words
+    build.run(stage.run(segmentation.run(state, None), None), None)
+    assert [(i.intent.title, i.intent.date, i.intent.start_time, i.intent.end_time) for i in state.items] == [
+        ("gym", "2026-12-28", "09:00", "10:30"), ("lunch with dana", "2026-12-27", "13:00", "14:00")]

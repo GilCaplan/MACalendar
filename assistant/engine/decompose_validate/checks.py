@@ -359,11 +359,14 @@ def _says_clock(text: str, hhmm) -> bool:
     return any(re.search(rf"(?<![\d:]){re.escape(f)}(?![\d])", low) for f in forms)
 
 
-def run(items: list, transcript: str, anchor: dt.date):
+def run(items: list, transcript: str, anchor: dt.date, *, lone: bool | None = None):
     """The stage's validate half. Returns (items, fixes, flags).
 
     Items are COPIED, so a caller can compare before against after — which is
     what board G does, and the only way to see a repair that broke something.
+
+    `lone` is False when the item handed in is one of several in the sentence:
+    "gym from 9 to 10:30 and lunch on sunday at 1" put lunch at 9 too (2026-12-26).
     """
     out, fixes, flags = [], [], []
     for item in items:
@@ -375,7 +378,7 @@ def run(items: list, transcript: str, anchor: dt.date):
         mine, theirs = [], []
         for rule in RULES:
             rule(fresh, said, transcript, anchor, mine, theirs)
-            if rule is agree_with_words and len(items) == 1:
+            if rule is agree_with_words and (len(items) == 1 if lone is None else lone):
                 # before the floor and the cross-field checks, so they see the sentence's values
                 lone_item_words(fresh, transcript, anchor, mine)
         fixes.extend(mine)

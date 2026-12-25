@@ -201,6 +201,9 @@ class Atomicity:
         if len(intents) <= 1 and has_sequence_seam(text):
             return "strong-compound"
         if len(intents) <= 1 and " and " in text.lower():
+            from assistant.intent.day_range import each_its_own_day
+            if each_its_own_day(text):
+                return "strong-compound"
             from assistant.intent.coordination import has_clause_coordination
             if has_clause_coordination(text):
                 return "clause-coordination"

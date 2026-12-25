@@ -321,14 +321,26 @@ def _read_action_words(item: Item, parser) -> tuple:
     """
     if parser is None:
         return None, "", [], [], None
-    try:
+    def read(words: str):
         try:
-            rr = parser.analyze(item.text or "", current_view="month", whole=False)
-        except TypeError:           # a parser that predates the `whole` flag
-            rr = parser.analyze(item.text or "", current_view="month")
-    except Exception:
-        return None, "", [], [], None
-    raw = getattr(rr, "raw_slots", None) or {}
+            try:
+                rr = parser.analyze(words, current_view="month", whole=False)
+            except TypeError:           # a parser that predates the `whole` flag
+                rr = parser.analyze(words, current_view="month")
+        except Exception:
+            return None, {}
+        return rr, getattr(rr, "raw_slots", None) or {}
+
+    rr, raw = read(item.text or "")
+    if (not raw and item.kind == "event" and item.spoken() != (item.text or "")
+            and not re.search(r",|\b(?:is|are|was|now|before|after|half|week|\w*teen|twenty|thirty|forty|fifty)\b", item.text, re.I)):
+        # "yoga class", its day held apart: a bare noun is an event by its WHEN
+        # (`_bare_noun_event`), so it is read with it. The name is all that is taken.
+        rr, raw = read(item.spoken())
+        # a word not in the item's own is what was left of its time: "oil change thirty"
+        own = set(re.findall(r"[\w']+", item.text.lower()))
+        raw = {k: v for k, v in raw.items() if k == "create_event"
+               and set(re.findall(r"[\w']+", str(v.get("title") or "").lower())) <= own}
     if not raw:
         return None, "", [], [], None
     route = next(iter(raw))

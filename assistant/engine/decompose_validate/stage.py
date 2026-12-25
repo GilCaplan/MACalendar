@@ -155,7 +155,7 @@ def _resolve_onto_intent(state: EngineState, item, intent, today,
     if not spoke_a_day and carried_day:
         d["date"] = carried_day
 
-    out, fixes, flags = _checks.run([d], state.text, today)
+    out, fixes, flags = _checks.run([d], state.text, today, lone=only_item)
     got = out[0]
 
     for field in ("date", "start_time", "end_time", "recurrence", "recur_days",
@@ -298,6 +298,9 @@ def run_objects(state: EngineState, cfg) -> EngineState:
 
     _obj._rule_question_creates_nothing(state, cfg, pairs)
     _obj._rule_question_mutates_nothing(state, cfg, pairs)
+    for item, action, intent in pairs:
+        if item.intent is not None and item.action in ("create_event", "create_todo"):
+            _obj._rule_each_day_listed(state, item, item.intent, today, _clock.now())
     _obj._rule_cadence_round_and_announce(state, tl)
 
     applied = state.fixes[fixes_before:]

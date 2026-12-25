@@ -98,6 +98,39 @@ def ahead(text: str, today: dt.date, asked: bool = False) -> Days | None:
     return Days(first, last, lead.start() if lead else j.start, j.end) if 0 < (last - first).days < MOST else None
 
 
+def _a_list(of: str) -> str:
+    return rf"{of}(?:\s*,\s*(?:on\s+)?{of})*\s*,?\s+and\s+(?:on\s+)?{of}\b"
+
+
+_NAMED = rf"(?:(?:(?:this|next)\s+)?(?:{_DAY})|today|tomorrow)"
+#: "monday, wednesday and friday": days in a list, not a stretch of them and not a
+#: repeat. All names or all dates: "friday, april 21st" is one day said twice.
+_LISTED = re.compile(rf"(?<!\bbetween )(?<!\bnot )\b(?:{_a_list(_NAMED)}|{_a_list(f'(?:{_DATE})')})(?!\s+(?:to|until|through)\b)")
+
+
+def listed(text: str) -> list[str]:
+    """Each day of the one list of days in a command, as said; [] when there is none."""
+    found = _LISTED.findall(low := text.lower())
+    if len(found) != 1 or re.search(r"\b(?:every|each|weekly|or)\b", low):
+        return []
+    days = re.findall(rf"{_NAMED}|{_DATE}", found[0])
+    return days if len({d.split()[-1] if d.startswith(("this ", "next ")) else d for d in days}) == len(days) else []
+
+
+def without_last_day(title: str) -> str:
+    """A title less the end of the list of days left on it: "pay rent and the 15th"."""
+    return re.sub(rf"(?:\s*,)?\s+and\s+(?:on\s+)?(?:{_NAMED}|{_DATE})\s*$", "", title, flags=re.I)
+
+
+_CLOCK = r"(?:\s+(?:at\s+)?\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b\.?)?)?(?:\s+(?:morning|afternoon|evening|night))?"
+_OWN_DAY = re.compile(rf"\b(?:{_NAMED}|{_DATE}){_CLOCK}\s*,?\s+and\s+(?!on\b|at\b|{_NAMED}|{_DATE})(?:[a-z'-]+\s+){{1,4}}?(?:{_NAMED}|{_DATE})\b")
+
+
+def each_its_own_day(text: str) -> bool:
+    """"gym on monday and yoga on wednesday": two things, a day each."""
+    return bool(_OWN_DAY.search(text.lower()))
+
+
 def weekend(today: dt.date) -> tuple[dt.date, dt.date]:
     """The one going on or the next to come: Friday and Saturday, and on a Saturday what is left of it."""
     if today.weekday() == 5:

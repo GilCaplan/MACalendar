@@ -143,7 +143,7 @@ _NOT_A_THING = re.compile(
     r"\b(?:i|i'm|i've|it|it's|you|we|they|that|this|is|was|are|be|been|done|got|"
     r"won't|already|finally|anymore|now|including|something|before|after|every|each|all\s+day|today|tonight|tomorrow|"
     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|week|month|"
-    r"morning|afternoon|evening|lunchtime|o'?clock|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", re.I)
+    r"morning|afternoon|evening|lunchtime|o'?clock|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}(?:st|nd|rd|th)$)\b", re.I)
 
 
 def is_errand(part: str) -> bool:
