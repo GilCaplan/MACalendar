@@ -90,6 +90,68 @@ window.LEVELS = (() => {
     return mac ? { where: mac.id, parts: [[mac.id, need]], evict: leaving.map(h => h.model) } : { where: 'none', parts: [], evict: [] };
   }
 
+  // ------------------------------------------------ a whole setup by those rules: {devs, main, on, off}. No drawing here.
+  const MODEL = { cmd: ['Llama 3.1 8B', 5.7], tr: ['Gemma 4 12B', 8.8], big: ['Qwen 3.6 27B', 19.7], mid: ['Qwen 3 14B', 11.1] };                 // GB to run, rounded
+  const NEED = Object.fromEntries(Object.entries(MODEL).map(([k, m]) => [k, Math.round(m[1] * 1024)])), isHost = d => d.kind === 'pc' || d.kind === 'mac';
+  // MiB a card keeps free (guard.floor_mib): more under the screen (the first card), more beside a big program
+  const plays = c => c.used * 1024 >= 768, reserve = (c, i) => 1024 + (i ? 0 : 1536) + (plays(c) ? 2048 : 0);
+  function world(d, held = []) {
+    if (d.kind === 'mac') return { cards: [{ id: '0', kind: 'apple', base: true, free: 0 }], held, need: NEED, command: 'cmd', games: {}, floor: {} };
+    const on = i => held.flatMap(h => h.parts).filter(p => p[0] === String(i)).reduce((n, p) => n + p[1], 0), by = f => Object.fromEntries(d.cards.map((c, i) => [String(i), f(c, i)]).filter(x => x[1]));
+    return { cards: d.cards.map((c, i) => ({ id: String(i), kind: c.kind, display: !i, free: Math.max(0, Math.round((c.gb - c.used) * 1024) - on(i)) })), held, need: NEED, command: 'cmd', games: by(plays), floor: by(reserve) };
+  }
+  const use = (S, held, d, m) => {
+    const got = place(world(d, held[d.id]), m); if (got.where === 'none') return held;
+    const last = 1 + Math.max(0, ...Object.values(held).flat().map(h => h.last));
+    return { ...held, [d.id]: [...(held[d.id] || []).filter(h => h.model !== m && !got.evict.includes(h.model)), { model: m, where: got.where, parts: got.parts, last }] };
+  };
+  function settle(S) {
+    const hosts = S.devs.filter(isHost), main = S.off ? null : hosts.find(d => d.id === S.main), rest = hosts.filter(d => d.id !== S.main), phones = S.devs.filter(d => d.kind === 'iphone' || d.kind === 'ipad').length, out = {}, by = {};
+    const missing = { state: 'no', why: hosts.length ? 'off' : S.devs.length && S.devs.every(d => d.kind === 'android') ? 'app' : 'none' };
+    let held = {};
+    const fits = (d, m) => place(world(d, held[d.id]), m).where !== 'none', load = d => (held[d.id] || []).reduce((n, h) => n + NEED[h.model], 0);
+    const run = (k, m, where) => {
+      const d = where.find(x => fits(x, m)); if (!d) { out[k] = { state: 'no', why: 'room', m }; return false; }
+      const before = held[d.id] || []; held = use(S, held, d, m); const mine = held[d.id].find(h => h.model === m), gone = before.filter(h => !held[d.id].some(x => x.model === h.model)).map(h => by[`${d.id} ${h.model}`]).filter(x => x && x !== k);
+      out[k] = { state: 'ok', at: d.id, where: mine.where, m, ...(main && d !== main ? { why: 'helps' } : {}) }; by[`${d.id} ${m}`] = by[`${d.id} ${m}`] || k;
+      gone.forEach(g => [[k, g], [g, k]].forEach(([a, b]) => { if ('ok turns small'.includes(out[a].state)) out[a] = { ...out[a], state: 'turns', why: 'turns', with: [...new Set([...(out[a].with || []), b])] }; }));
+      return true;
+    };
+    const pick = d => d.kind === 'mac' ? ['big', 'mid'].find(m => NEED[m] <= d.mem * 768) || 'cmd' : ['big', 'mid'].find(m => fits(d, m)) || 'cmd';      // ask/chat.py choose_model; on a Mac, one that leaves a quarter of its memory
+    if (S.on.cmd) {
+      if (main) { if (!run('cmd', 'cmd', [main, ...rest])) out.cmd = { state: 'rules', at: main.id, where: 'rules', why: 'rules' }; }
+      else if (phones) out.cmd = { state: 'ok', phones, why: 'phone' };
+      else if (rest.length) { if (!run('cmd', 'cmd', rest)) out.cmd = { state: 'rules', at: rest[0].id, where: 'rules', why: 'rules' }; }
+      else out.cmd = missing;
+    }
+    if (S.on.tr) { if (main) run('tr', 'tr', [main, ...rest]); else out.tr = missing; }
+    if (S.on.chat) {
+      const d = main || rest[0];
+      if (!d) out.chat = missing; else { const m = pick(d); if (run('chat', m, main ? [main, ...rest] : rest) && m === 'cmd' && out.chat.state === 'ok') out.chat = { ...out.chat, state: 'small', why: 'borrow' }; }
+    }
+    if (S.on.jude) { if (main) run('jude', 'cmd', [main]); else out.jude = missing; }
+    if (S.on.photo) out.photo = main ? { state: 'ok', at: main.id, where: 'cpu' } : missing;
+    Object.values(out).forEach(r => { const d = r.at && r.m && S.devs.find(x => x.id === r.at); if (d && d.kind === 'mac' && load(d) > d.mem * 1024) Object.assign(r, { state: 'tight', why: 'tight' }); });
+    return { held, out };
+  }
+  // the least change that helps: another main computer, more on a card, one card more, a PC
+  const rank = r => ({ ok: 0, small: 3, turns: 10, tight: 20, rules: 60, no: 100 })[r.state] + (r.m === 'mid' ? 1 : 0) + (r.why === 'helps' ? 2 : 0);
+  function better(S) {
+    const score = s => Object.values(settle(s).out).reduce((n, r) => n + rank(r), 0), now = score(S), copy = () => ({ ...S, devs: S.devs.map(d => ({ ...d, cards: d.cards.map(c => ({ ...c })) })) }), hosts = S.devs.filter(isHost), m = hosts.find(d => d.id === S.main), tries = [];
+    const add = (what, f) => { const next = copy(); f(next, next.devs.find(d => d.id === S.main)); tries.push({ what, next }); };
+    if (!now) return null;
+    if (!m) { if (S.devs.length) [6, 8, 12, 16, 24].forEach(gb => add({ kind: 'pc', gb }, s => { const id = 1 + Math.max(...s.devs.map(d => d.id)); s.devs.unshift({ id, kind: 'pc', name: '', mem: 16, cards: [{ name: 'Custom', gb, kind: 'nvidia', used: 0 }] }); s.main = id; })); return tries.find(t => Object.values(settle(t.next).out).every(r => r.state !== 'no')) || null; }
+    hosts.filter(d => d !== m).forEach(d => add({ kind: 'main', dev: d.id }, s => { s.main = d.id; }));
+    if (m.kind === 'mac') [16, 24, 32, 48, 64, 96, 128].filter(gb => gb > m.mem).forEach(gb => add({ kind: 'mem', gb, dev: m.id }, (s, d) => { d.mem = gb; }));
+    else {
+      for (let gb = 1; gb <= 32; gb++) m.cards.forEach((c, i) => add({ kind: 'more', gb, card: i, dev: m.id }, (s, d) => { Object.assign(d.cards[i], { name: 'Custom', gb: c.gb + gb }); }));
+      if (m.cards.length < 4) [6, 8, 12, 16, 24, 32].forEach(gb => add({ kind: 'card', gb, card: m.cards.length, dev: m.id }, (s, d) => { d.cards.push({ name: 'Custom', gb, kind: 'nvidia', used: 0 }); }));
+    }
+    const was = settle(S).out;
+    return tries.find(t => { const then = settle(t.next).out; const wins = Object.keys(was).some(k => rank(was[k]) >= 60 && rank(then[k]) < 60);      // taking turns is a fair price for something that did not run, a smaller model is not
+      return score(t.next) < now && Object.keys(was).every(k => (rank(then[k]) <= rank(was[k]) || (wins && rank(then[k]) < 20)) && NEED[then[k].m || 'cmd'] >= NEED[was[k].m || 'cmd']); }) || null;
+  }
+
   // ------------------------------------------------ the parts of a system, and the wires between them
   function parts(P, depth) {
     const seen = x => x.lo <= depth && depth <= x.hi, all = P.rows.flatMap(r => r.boxes).filter(seen), has = k => all.some(b => b.id === k);
@@ -232,13 +294,6 @@ window.LEVELS = (() => {
         }
       });
     },
-    lanes: () => road({ title: 'Many engines, one calendar. Who is on?', cols: 5, rows: 2,
-      boxes: { phone: [0, 0, 'Phone', 'phone', '', 'Its own engine. Apple’s small model helps'], queue: [2, 1, 'Waiting list', 'stack', '', 'Kept on the phone until the main computer is back'], main: [2, 0, 'Main computer', 'pc', 'm', 'The whole engine, with Llama 3.1 8B. Its reading stays'], mac: [4, 0, 'Another computer', 'laptop', '', 'Its own engine too, for when the main computer is away'] },
-      lines: ['phone>main', 'phone>queue', 'queue>main', 'main>mac'], via: { 'phone>queue': [[0, 1]] },
-      runs: [
-        { name: 'Say it to the phone', path: [['phone', 'lunch, 13:00', 'The phone answers at once'], ['main', 'your words', 'The main computer reads them again'], ['phone', 'lunch, 13:00 ✓', 'Its result replaces the phone’s. Different? You are told', 'ok']] },
-        { name: 'Main computer off', path: [['phone', 'lunch, 13:00', 'The phone still answers, alone'], ['queue', 'your words', 'They wait'], ['main', 'back on', 'Read again, as if just said'], ['mac', 'lunch, 13:00 ✓', 'And every device agrees', 'ok']] },
-        { name: 'Say it to another computer', path: [['mac', 'lunch at 1', 'It passes your words on: one brain'], ['main', 'reads and books', 'Done once, in one place'], ['phone', 'lunch, 13:00 ✓', 'The phone gets it too', 'ok']] }] }),
     verdicts: () => {
       const V = [['same', 'Lunch with Ada · 13:00', 'Lunch with Ada · 13:00', 'The phone swaps its copy for the real one'], ['changed', 'Lunch · 13:00', 'Lunch with Ada · 13:00', 'You are told it was read differently'], ['pending', 'Lunch with Ada · 13:00', '', 'Its model is busy. The phone keeps its own and asks later'], ['deferred', '', 'Lunch with Ada · 13:00', 'The phone could not read it. It waited']];
       frame('The main computer’s verdict. Send each one.', `<div class="two"><div class="state" id="ph"><b>Phone</b><div></div></div><div class="state" id="mn"><b>Main computer</b><div></div></div></div>`, buttons(V.map(v => v[0]), 0));
@@ -256,91 +311,108 @@ window.LEVELS = (() => {
       lines: ['there>one', 'one>split', 'split>room', 'room>lend', 'lend>wait'],
       runs: [['Just used', 1], ['Plenty of room', 2], ['A big model', 3], ['Full of old models', 4], ['Full, but lent one', 5], ['Another program is on', 6]].map(([name, n]) => ({ name, path: ['there', 'one', 'split', 'room', 'lend', 'wait'].slice(0, n).map((k, i) => i === n - 1 ? [k, n === 6 ? 'waiting…' : 'here ✓', ['It answers right away', 'It fits on one card', 'Shared, if you have more than one card', 'An old one left, this one moved in', 'It runs over there', 'Clear commands still work: rules need no model'][i], n === 6 ? 'bad' : 'ok'] : [k, 'no', ['Not loaded', 'No card holds it alone', 'Not even together', 'Nothing may leave', 'Nobody lends one'][i]]) })) }),
     setup: () => {
-      const G = 1024, SIZES = [6, 8, 10, 12, 16, 20, 24, 32, 48], MEM = [8, 16, 24, 32, 48, 64, 96, 128], GAME = 6 * G;
-      const M = { cmd: ['Commands', 'Llama 3.1 8B', 5.7], tr: ['Translate', 'Gemma 4 12B', 8.8], big: ['Chat', 'Qwen 3.6 27B', 19.7], mid: ['Chat', 'Qwen 3 14B', 11.1] }, need = Object.fromEntries(Object.entries(M).map(([k, m]) => [k, Math.round(m[2] * G)]));
-      const USES = [['tr', 'Translate'], ['chat', 'Chat'], ['jude', 'Jude'], ['game', 'A game']], NAME = { pc: 'PC', mac: 'Mac', phone: 'Phone', android: 'Android' };
-      let ids = 0, on = []; const dev = (kind, cards) => ({ id: ++ids, kind, cards }), list = [dev('pc', [24]), dev('phone')]; let main = list[0].id;
-      frame('Build your setup. See where each model goes.', '<div class="rigs"></div>', `<div class="pick uses"><span class="use cmd"${T.tip('Always on: ' + M.cmd[1])}><i></i>Commands</span>${USES.map(([k, t]) => `<button type="button" class="use ${k}" data-u="${k}" aria-pressed="false"${T.tip({ tr: M.tr[1], chat: `${M.big[1]}, or ${M.mid[1]} where that is too big`, jude: 'Shares the model for commands', game: 'Or any other big program' }[k])}><i></i>${t}</button>`).join('')}</div>`);
-      const add = document.createElement('div'); add.className = 'pick adds'; add.innerHTML = Object.entries(NAME).map(([k, t]) => `<button type="button" data-add="${k}">+ ${t}</button>`).join(''); $('.cap').after(add);
-      const hosts = () => list.filter(d => d.kind === 'pc' || d.kind === 'mac'), first = () => hosts().find(d => d.id === main);
-      const options = (all, v) => all.map(n => `<option${n === v ? ' selected' : ''}>${n}</option>`).join('');
-      const bar = (d, i) => `<div class="slot"><label>${d.kind === 'mac' ? 'Shared memory' : `Card ${d.cards.length > 1 ? i + 1 : ''}`} <select data-size="${d.id}.${i}">${options(d.kind === 'mac' ? MEM : SIZES, d.cards[i])}</select> GB</label><div class="fill" data-fill="${d.id}.${i}">${['cmd', 'tr', 'big', 'mid', 'game'].map(k => `<div class="${k}" style="width:0"></div>`).join('')}</div></div>`;
-      const inside = d => d.kind === 'phone' ? `<p${T.tip('Its own copy of the rules, and Apple’s small model on iOS 26')}>Rules, and a small model of its own</p>` : d.kind === 'android' ? '<p>No app for it yet</p>'
-        : d.kind === 'mac' ? bar(d, 0) : `${d.cards.map((c, i) => bar(d, i)).join('') || '<p>No graphics card</p>'}<div class="pick">${d.cards.length < 3 ? `<button type="button" data-more="${d.id}">+ card</button>` : ''}${d.cards.length ? `<button type="button" data-less="${d.id}">− card</button>` : ''}</div><p class="cpu"${T.tip('A language model never runs on it, so any will do')}>Any processor will do</p>`;
-      // what is in memory on each computer, one use after another, as the code would do it
-      function work() {
-        const held = {}, hurt = {}, out = {}; let clock = 0;
-        const world = d => {
-          const game = d.id === main && on.includes('game'), cards = d.cards.map((g, i) => ({ id: `${d.id}.${i}`, kind: d.kind === 'mac' ? 'apple' : 'nvidia', base: d.kind === 'mac', display: i === 0 }));
-          cards.forEach((c, i) => { c.free = Math.max(0, d.cards[i] * G - (game && hurt.game && !i ? GAME : 0) - held[d.id].flatMap(h => h.parts).filter(p => p[0] === c.id).reduce((n, p) => n + p[1], 0)); });
-          return { cards, held: held[d.id], need, command: 'cmd', games: game && hurt.game && d.kind === 'pc' && cards.length ? { [cards[0].id]: true } : {}, floor: d.kind === 'mac' ? {} : Object.fromEntries(cards.map((c, i) => [c.id, G + (i ? 0 : 1.5 * G + (game && hurt.game ? 2 * G : 0))])) };
-        };
-        hosts().forEach(d => { held[d.id] = []; });
-        const tryAt = (d, m) => place(world(d), m), use = (who, m) => {
-          const order = [first(), ...hosts().filter(d => d.id !== main)].filter(Boolean);
-          for (const d of order) {
-            const got = tryAt(d, m); if (got.where === 'none') { if (d.id === main) held[d.id] = held[d.id].filter(h => h.model !== m); continue; }
-            held[d.id] = held[d.id].filter(h => h.model !== m && !got.evict.includes(h.model)); held[d.id].push({ model: m, where: got.where, parts: got.parts, last: ++clock });
-            out[who] = { m, at: d, split: got.where === 'all', left: got.evict.filter(x => x !== m) }; return;
-          }
-          out[who] = { m, at: null, left: [] };
-        };
-        use('cmd', 'cmd');
-        for (const u of on) {
-          if (u === 'tr') use('tr', 'tr');
-          if (u === 'jude') use('jude', 'cmd');
-          if (u === 'chat') use('chat', first() && first().kind === 'mac' ? (first().cards[0] >= 32 ? 'big' : first().cards[0] >= 24 ? 'mid' : 'cmd') : first() ? ['big', 'mid'].find(m => tryAt(first(), m).where !== 'none') || 'cmd' : 'cmd');
-          if (u === 'game') { hurt.game = true; const d = first(); if (d) [...held[d.id]].forEach(h => { if (tryAt(d, h.model).stays) return; const who = Object.keys(out).find(k => out[k].m === h.model); use(who, h.model); }); }
-        }
-        return { held, out, game: hurt.game };
+      const KIND = { pc: ['PC', 'pc'], mac: ['Mac', 'laptop'], iphone: ['iPhone', 'phone'], ipad: ['iPad', 'phone'], android: ['Android', 'phone'] };
+      const CARDS = [['RTX 4060', 8], ['RTX 3060', 12], ['RTX 4070', 12], ['RTX 4080', 16], ['RTX 3090', 24], ['RTX 4090', 24], ['RTX 5090', 32], ['Radeon 7900 XTX', 24, 'amd']], MEM = [8, 16, 24, 32, 48, 64, 96, 128];
+      const ROWS = [['cmd', 'Commands', 'chat'], ['tr', 'Translate', 'globe'], ['chat', 'Chat', 'stack'], ['jude', 'Jude', 'file'], ['photo', 'Photo search', 'find']];
+      const card = n => { const c = CARDS.find(x => x[0] === n); return { name: n, gb: c[1], kind: c[2] || 'nvidia', used: 0 }; };
+      const START = [['PC + iPhone', () => [dev('pc', [card('RTX 4070')]), dev('iphone')]], ['iPhone + iPad only', () => [dev('iphone'), dev('ipad')]], ['2 PCs + Mac + iPhone', () => [dev('pc', [card('RTX 3090')]), dev('pc', [card('RTX 4060')]), dev('mac'), dev('iphone')]]];
+      let ids = 0, S, held, fresh = 0, todo = [1, 2, 3], began = 0;
+      const dev = (kind, cards = []) => ({ id: ++ids, kind, cards, mem: 16, name: '' });
+      const name = d => T.esc(d.name || (S.devs.filter(x => x.kind === d.kind).length > 1 ? `${KIND[d.kind][0]} ${S.devs.filter(x => x.kind === d.kind).indexOf(d) + 1}` : KIND[d.kind][0]));
+      const pcs = () => S.devs.filter(isHost), main = () => S.devs.find(d => d.id === S.main), phones = () => S.devs.filter(d => d.kind === 'iphone' || d.kind === 'ipad');
+      const load = i => { S = { devs: START[i][1](), on: S ? S.on : { cmd: true, tr: true, chat: true, jude: false, photo: false }, off: false }; S.main = (pcs()[0] || {}).id; };
+      load(0);
+      frame('Build your own setup', '<div class="rigs"></div>', `<ol class="guide"></ol><div class="pick starts"><span class="dim">Start from</span>${START.map((s, i) => `<button type="button" data-start="${i}">${s[0]}</button>`).join('')}</div><div class="pick steps"></div>`);
+      $('.cap').insertAdjacentHTML('afterend', '<div class="gets"></div><p class="better"></p><p class="dim small">Model sizes are rounded. Another computer lends its model only if you allow it.</p>');
+      const done = n => { todo = todo.filter(x => x !== n); guide(); };
+      const guide = () => {
+        if (!pcs().length) todo = todo.filter(x => x !== 2);
+        const say = { 1: 'Pick a start, or add devices', 2: 'Set your card, or its memory', 3: 'Press ▶ and watch it run' };
+        $('.guide').innerHTML = todo.map((n, i) => `<li class="${i ? '' : 'now'}"><b>${n}</b> ${say[n]}</li>`).join(''); box.dataset.step = todo[0] || 0;
+      };
+
+      const spot = (d, w) => d.kind === 'mac' ? 'shared memory' : w === 'all' ? `shared over ${d.cards.length} cards` : d.cards.length > 1 ? `card ${+w + 1}` : 'graphics card';
+      const LOOK = { ok: '✓', turns: '⇄', small: '✓', rules: '◐', tight: '!', no: '✕' };
+      // one result in words: where, and why it is not simply fine
+      function words(k, r) {
+        const at = r.at && S.devs.find(d => d.id === r.at), where = r.phones ? phones().map(name).join(', ') + (r.phones > 1 ? ', each by itself' : '') : at ? `${name(at)}, ${r.where === 'cpu' ? 'its processor' : r.where === 'rules' ? 'by rules' : spot(at, r.where)}` : '';
+        const why = { none: 'Add a computer: it needs a bigger model than a phone has', off: 'Waits for the main computer', room: `No card has ${r.m ? MODEL[r.m][1] : 0} GB to spare, and a processor is never used`, turns: `Takes turns with ${(r.with || []).map(x => ROWS.find(y => y[0] === x)[1]).join(', ').replace(/, ([^,]*)$/, ' and $1')}`, borrow: 'No room for a larger model: uses the one for commands', tight: 'More than this Mac holds at once', rules: 'Clear ones only: no room for the model', phone: r.phones > 1 ? 'Not kept in step: that takes a computer' : '', app: 'There is no Android app yet', helps: 'No room on the main computer, so this one helps' }[r.why] || '';
+        return { where, why };
       }
-      function tell({ held, out, game }, u) {
-        if (!first()) return 'No computer: the phone still reads your commands by itself';
-        const o = out[u === 'game' || !out[u] ? 'cmd' : u], who = o === out.cmd ? 'Commands' : USES.find(x => x[0] === u)[1], where = d => d.id === main ? NAME[d.kind] : `the other ${NAME[d.kind]}`;
-        const waits = Object.keys(out).filter(k => !out[k].at).map(k => k === 'cmd' ? 'Commands' : USES.find(x => x[0] === k)[1]);
-        const over = hosts().find(d => d.kind === 'mac' && held[d.id].reduce((n, h) => n + need[h.model], 0) + (game && d.id === main ? GAME : 0) > d.cards[0] * G);
-        if (over) return 'More than this Mac’s memory: pick smaller models';
-        if (u === 'game' && !waits.length) return game ? 'The game comes first. Models move or leave, and the card keeps room for it' : 'Room again';
-        if (waits.length) return `${waits.join(', ')}: no room, so it waits. Clear commands still work: rules need no model. Never the processor`;
-        if (u === 'jude' && !o.left.length) return 'Jude borrows the model your commands use: no extra memory. It waits behind them';
-        if (o.at.id !== main) return `No room on the main computer. ${who} runs on ${where(o.at)}, if you let it help`;
-        if (o.left.length) return `${who} needed the room, so ${[...new Set(o.left.map(m => M[m][0]))].join(' and ')} left. They take turns`;
-        if (o.split) return `Too big for one card: ${M[o.m][1]} is shared over them`;
-        if (u === 'chat' && o.m === 'cmd') return 'No room for a larger model, so Chat uses the one for commands';
-        return u ? `${who}: ${M[o.m][1]}, ${M[o.m][2]} GB` : 'Turn something on, or change a device';
-      }
-      function paint(u) {
-        const now = work(), jude = now.out.jude;
-        hosts().forEach(d => d.cards.forEach((g, i) => {
-          const el = $(`[data-fill="${d.id}.${i}"]`), put = (k, m) => { const e = el.querySelector(`.${k}`); e.style.width = `${Math.min(100, m / G / g * 100)}%`; e.textContent = m ? `${+(m / G).toFixed(1)}` : ''; return m; };
-          let used = put('game', now.game && d.id === main && !i ? GAME : 0);
-          Object.keys(M).forEach(k => { used += put(k, now.held[d.id].flatMap(h => h.model === k ? h.parts : []).filter(p => p[0] === `${d.id}.${i}`).reduce((n, p) => n + p[1], 0)); });
-          el.querySelector('.cmd').classList.toggle('beat', !!jude && jude.at === d); el.classList.toggle('full', used > g * G); el.setAttribute('role', 'img'); el.setAttribute('aria-label', `${Math.round(used / G)} of ${g} GB in use`);
+      const model = (k, r) => k === 'photo' ? 'small models' : k === 'cmd' && r.phones ? 'rules, and Apple’s own model' : r.m ? `${MODEL[r.m][0]} · ${MODEL[r.m][1]} GB` : k === 'chat' ? 'up to 19.7 GB' : `${MODEL[k === 'tr' ? 'tr' : 'cmd'][1]} GB`;
+      const cell = (k, r) => { const { where, why } = words(k, r); return `<i class="st s-${r.state}">${LOOK[r.state]}</i><span>${where || (r.state === 'no' ? 'Does not run' : '')}${why ? `<small>${why}</small>` : ''}</span>`; };
+
+      function paint() {
+        S.devs.filter(isHost).forEach(d => (d.kind === 'mac' ? [{ gb: d.mem, used: 0 }] : d.cards).forEach((c, i) => {
+          const el = $(`[data-fill="${d.id}.${i}"]`), keep = d.kind === 'mac' ? 0 : reserve(c, i) / 1024, put = (q, m, t) => { const e = el.querySelector(q); e.style.width = `${Math.min(100, m / c.gb * 100)}%`; e.textContent = m >= 1 ? t || +m.toFixed(1) : ''; return m; };
+          let used = put('.game', c.used); Object.keys(MODEL).forEach(m => { used += put(`.${m}`, (held[d.id] || []).filter(h => h.model === m).flatMap(h => h.parts).filter(p => p[0] === String(i)).reduce((n, p) => n + p[1] / 1024, 0)); });
+          put('.keep', Math.min(keep, Math.max(0, c.gb - used)), ' '); el.classList.toggle('full', used > c.gb); el.setAttribute('aria-label', `${Math.round(used)} of ${c.gb} GB in use`);
         }));
-        cap(tell(now, u));
+        $$('.rig').forEach(r => r.classList.toggle('out', S.off && +r.dataset.rig === S.main));
       }
-      function build(u) {
-        if (!first() && hosts()[0]) main = hosts()[0].id;
-        $('.rigs').innerHTML = list.map(d => `<div class="rig ${d.kind}${d.id === main ? ' main' : ''}"><header>${T.icon(d.kind === 'pc' ? 'pc' : d.kind === 'mac' ? 'laptop' : 'phone')}<b>${NAME[d.kind]}</b>${d.id === main ? '<small>main</small>' : hosts().includes(d) ? `<button type="button" data-main="${d.id}">make main</button>` : ''}<button type="button" class="bye" data-bye="${d.id}" aria-label="Take ${NAME[d.kind]} away">✕</button></header>${inside(d)}</div>`).join('');
-        $('.rigs').getBoundingClientRect(); paint(u);
-        const tap = (k, f) => $$(`[data-${k}]`).forEach(b => { b.onclick = () => { const d = list.find(x => x.id === +b.dataset[k]); f(d); build(); }; });
-        tap('more', d => d.cards.push(d.cards[d.cards.length - 1] || 12)); tap('less', d => d.cards.pop()); tap('main', d => { main = d.id; }); tap('bye', d => { list.splice(list.indexOf(d), 1); });
-        $$('[data-size]').forEach(x => { x.onchange = () => { const [i, n] = x.dataset.size.split('.'); list.find(d => d.id === +i).cards[+n] = +x.value; paint(); }; });
-        $$('[data-add]').forEach(b => { b.disabled = list.length > 5; });
+      function result() {
+        const now = settle(S), off = pcs().length ? settle({ ...S, off: true }) : null; held = now.held;
+        $('.gets').innerHTML = `<div class="get head"><span>What you get</span><span>${S.off ? 'Main computer off' : 'Now'}</span>${off ? `<span>${S.off ? '' : `If ${name(main())} is off `}<button type="button" data-off aria-pressed="${S.off}">${S.off ? 'Switch on' : 'Switch off'}</button></span>` : '<span></span>'}<span></span></div>${ROWS.map(([k, t, i]) => {
+          const r = now.out[k];
+          return `<div class="get ${r ? '' : 'idle'}"><label><input type="checkbox" data-on="${k}"${r ? ' checked' : ''}>${T.icon(i)}<span><b class="c-${k}">${t}</b><small>${r ? model(k, r) : 'off'}</small></span></label><div class="where">${r ? cell(k, r) : ''}</div><div class="where offs">${r && off && !S.off ? cell(k, off.out[k]) : ''}</div><button type="button" data-go="${k}"${r ? '' : ' disabled'} aria-label="Watch ${t}">▶</button></div>`; }).join('')}`;
+        const b = S.off ? null : better(S); $('.better').innerHTML = b ? `${advice(b, now)} <button type="button" data-try>Try it</button>` : S.off ? '' : Object.values(now.out).some(r => 'no tight rules turns'.includes(r.state)) ? '' : 'Nothing waits: this setup runs all you turned on.';
+        $$('[data-on]').forEach(x => { x.onchange = () => { S.on[x.dataset.on] = x.checked; change(); $(`[data-on="${x.dataset.on}"]`).focus(); }; });
+        $$('[data-go]').forEach(x => { x.onclick = () => { done(3); go(() => watch(x.dataset.go)); }; });
+        if ($('[data-off]')) $('[data-off]').onclick = () => { S.off = !S.off; change(); cap(S.off ? `${name(main())} is off. Press ▶ to see what still works` : 'Back on. What waited is read now, and every device agrees'); $('[data-off]').focus(); };
+        if (b) $('[data-try]').onclick = () => { S = b.next; build(); };
       }
-      $$('[data-add]').forEach(b => { b.onclick = () => { const k = b.dataset.add; list.push(dev(k, k === 'pc' ? [12] : k === 'mac' ? [16] : undefined)); build(); if (k === 'android') cap('There is no Android app yet'); if (k === 'phone') cap('A phone does it first by itself; the main computer checks after'); }; });
-      $$('[data-u]').forEach(b => { b.onclick = () => { const k = b.dataset.u, off = on.includes(k); on = off ? on.filter(x => x !== k) : [...on, k]; b.setAttribute('aria-pressed', String(!off)); paint(off ? '' : k); }; });
-      build();
-    },
-    sum: () => {
-      const M = [['Llama 3.1 8B', 5.7], ['Gemma 4 12B', 8.8], ['Qwen 3 14B', 11.1], ['Qwen 3.6 27B', 19.7]];
-      frame('Will it fit? The sum the code does.', `<div class="gb"></div><p class="eq"></p>${slider('m', 'Model', 0, 3, 1)}${slider('c', 'Card', 8, 48, 12, 4)}<div class="pick"><label class="tog"><input type="checkbox" data-k="s">screen on it</label><label class="tog"><input type="checkbox" data-k="g">another program on it</label></div>`);
-      $('.gb').innerHTML = '<div class="k"></div><div class="f"></div><div class="g"></div><div class="r"></div>';
-      live(({ m, c, s, g }) => {
-        const [name, need] = M[m], keep = 1 + (s ? 1.5 : 0) + (g ? 2 : 0), used = g ? 6 : 0, free = c - used, ok = free - need >= keep, w = (q, n, t) => { const e = $(q); e.style.width = `${Math.max(0, n) / c * 100}%`; e.innerHTML = t; };
-        said('m', name); said('c', `${c} GB`); w('.k', Math.min(need, free), `${name.split(' ')[0]}<br>${need} GB`); w('.g', used, used ? 'Other' : ''); w('.r', Math.min(keep, Math.max(0, free - need)), ''); $('.gb').classList.toggle('over', !ok);
-        $('.eq').innerHTML = `${free} free − ${need} needed ${ok ? '≥' : '<'} ${keep} kept <b class="${ok ? 'yes' : 'nope'}">${ok ? 'fits ✓' : 'does not fit ✕'}</b>`; cap(ok ? 'needs = file × 1.1 + memory for the text + 0.5 GB' : 'So the next one is tried: another card, or make room');
-      });
+      function advice({ next, what }, now) {
+        const then = settle(next).out, k = Object.keys(now.out).sort((a, c) => (rank(then[a]) - rank(now.out[a])) - (rank(then[c]) - rank(now.out[c])))[0], t = ROWS.find(x => x[0] === k)[1], d = S.devs.find(x => x.id === what.dev);
+        const how = { more: `${what.gb} GB more on ${d && name(main())}${d && d.cards.length > 1 ? `, card ${what.card + 1}` : ''}`, card: `A ${what.gb} GB card${what.card ? ' more' : ''} in ${main() ? name(main()) : 'it'}`, mem: `${what.gb} GB of memory in ${main() ? name(main()) : 'it'}`, main: `Make ${d && name(d)} the main computer`, pc: `Add a PC with a ${what.gb} GB card` }[what.kind];
+        return `<b>What would help:</b> ${how}, and ${t} ${then[k].state === 'ok' && now.out[k].state === 'turns' ? 'no longer takes turns' : now.out[k].state === 'small' || (k === 'chat' && now.out[k].m === 'mid') ? 'gets a larger model' : 'runs'}.`;
+      }
+      const change = () => { turn++; $$('.pill').forEach(p => p.remove()); cap(''); result(); paint(); };
+
+      const cards = d => d.kind === 'mac' ? `<div class="slot"><label>Memory <select data-mem="${d.id}">${MEM.map(n => `<option value="${n}"${n === d.mem ? ' selected' : ''}>${n} GB</option>`).join('')}</select></label>${fill(d.id, 0)}</div>`
+        : `${d.cards.map((c, i) => `<div class="slot"><div class="set"><label><span class="vh">Graphics card ${i + 1}</span><select data-card="${d.id}.${i}">${CARDS.map(x => `<option${x[0] === c.name ? ' selected' : ''} value="${x[0]}">${x[0]} · ${x[1]} GB</option>`).join('')}<option value="Custom"${c.name === 'Custom' ? ' selected' : ''}>Custom…</option></select></label>${c.name === 'Custom' ? `<label><input type="number" inputmode="decimal" min="1" max="200" step="any" value="${c.gb}" data-gb="${d.id}.${i}" aria-label="Memory in GB"> GB</label>` : ''}<button type="button" class="bye" data-less="${d.id}.${i}" aria-label="Take this card out">✕</button></div>${fill(d.id, i)}<label${T.tip('A game, a video editor. A big one makes the card keep 2 GB more free')}>Other programs use <input type="number" inputmode="decimal" min="0" max="200" step="any" value="${c.used}" data-used="${d.id}.${i}"> GB</label></div>`).join('')}${d.cards.length < 4 ? `<button type="button" class="more" data-more="${d.id}">+ Add a graphics card</button>` : ''}`;
+      const fill = (d, i) => `<div class="fill" role="img" data-fill="${d}.${i}">${['game', ...Object.keys(MODEL)].map(k => `<div class="${k}" style="width:0"></div>`).join('')}<div class="keep" style="width:0"${T.tip(i ? 'Kept free: 1 GB' : 'Kept free: 1 GB, and 1.5 more for your screen')}></div></div>`;
+      function build() {
+        ids = Math.max(ids, ...S.devs.map(d => d.id));
+        if (!main()) { S.main = (pcs()[0] || {}).id; S.off = false; }
+        $('.steps').innerHTML = Object.entries(KIND).map(([k, [t]]) => { const n = S.devs.filter(d => d.kind === k).length; return `<span class="step"><button type="button" data-minus="${k}" aria-label="One ${t} fewer"${n ? '' : ' disabled'}>−</button><span>${t} <b>${n}</b></span><button type="button" data-plus="${k}" aria-label="One ${t} more"${S.devs.length > 7 ? ' disabled' : ''}>+</button></span>`; }).join('');
+        $('.rigs').innerHTML = S.devs.map(d => `<div class="rig ${d.kind}${d.id === S.main ? ' main' : ''}${d.id > fresh ? ' new' : ''}" data-rig="${d.id}"><header>${T.icon(KIND[d.kind][1])}<input class="nm" data-name="${d.id}" value="${name(d)}" maxlength="14" aria-label="Name"><button type="button" class="bye" data-bye="${d.id}" aria-label="Take ${name(d)} away">✕</button></header>${isHost(d) ? `${d.id === S.main ? '<small class="tag">Main computer</small>' : `<button type="button" class="more" data-main="${d.id}">Make it the main one</button>`}${cards(d)}` : d.kind === 'android' ? '<p>No app for it yet</p>' : '<p>Reads and does commands itself</p>'}</div>`).join('') || '<p class="dim">Add a device to begin.</p>';
+        fresh = ids;
+        const on = (k, ev, f) => $$(`[data-${k}]`).forEach(x => { x[ev] = () => { const [a, i] = x.dataset[k].split('.'); f(x, S.devs.find(d => d.id === +a), +i, a); }; }), num = (x, lo) => Math.min(200, Math.max(lo, +x.value || lo));
+        const redo = (n, f) => (...a) => { const at = document.activeElement, key = at && [...at.attributes].find(t => t.name.startsWith('data-')); f(...a); if (n) done(n); build(); const e = key && $(`[${key.name}="${key.value}"]`); if (e) e.focus(); };
+        on('plus', 'onclick', redo(1, (x, d, i, k) => S.devs.push(dev(k, k === 'pc' ? [card('RTX 4060')] : [])))); on('minus', 'onclick', redo(1, (x, d, i, k) => S.devs.splice(S.devs.findLastIndex(q => q.kind === k), 1)));
+        on('bye', 'onclick', redo(1, (x, d) => S.devs.splice(S.devs.indexOf(d), 1))); on('main', 'onclick', redo(0, (x, d) => { S.main = d.id; S.off = false; }));
+        on('more', 'onclick', redo(2, (x, d) => d.cards.push(card('RTX 4060')))); on('less', 'onclick', redo(2, (x, d, i) => d.cards.splice(i, 1)));
+        on('card', 'onchange', redo(2, (x, d, i) => { const was = d.cards[i]; d.cards[i] = x.value === 'Custom' ? { ...was, name: 'Custom', kind: 'nvidia' } : { ...card(x.value), used: was.used }; }));
+        on('mem', 'onchange', redo(2, (x, d) => { d.mem = +x.value; }));
+        on('gb', 'oninput', (x, d, i) => { d.cards[i].gb = num(x, 1); done(2); change(); }); on('used', 'oninput', (x, d, i) => { d.cards[i].used = num(x, 0); done(2); change(); });
+        on('name', 'oninput', (x, d) => { d.name = x.value.trim(); change(); });
+        change(); guide();
+      }
+
+      // one thing, through this setup
+      async function watch(k) {
+        const now = settle(S), r = now.out[k], ph = phones()[0], live = S.off ? pcs().filter(d => d.id !== S.main) : pcs(), from = ph || live.find(d => d.id !== S.main) || live[0], rig = d => $(`[data-rig="${d.id}"]`), hub = !S.off && main();
+        const what = { cmd: '“lunch at 1”', tr: 'a document', chat: '“Free on Friday?”', jude: 'a question', photo: '“beach”' }[k], pulse = async d => { rig(d).classList.add('busy'); try { await sleep(1300); } finally { rig(d).classList.remove('busy'); } };
+        $$('.busy').forEach(x => x.classList.remove('busy')); held = now.held; paint();
+        if (!from) { cap(S.devs.length ? 'There is no Android app yet' : 'Add a device first'); return; }
+        const at = r.at && S.devs.find(d => d.id === r.at), end = words(k, r);
+        if (k === 'cmd' && ph) {
+          cap(`${name(ph)} reads it and does it at once`); await fly(what, $(`[data-go="cmd"]`), rig(ph)); await pulse(ph);
+          if (!hub) { cap(S.off ? 'Done there. Your words wait, and are read again when the main computer is back' : phones().length > 1 ? `Done, on ${name(ph)} only. A computer would pass it to the others` : 'Done. No computer needed'); return; }
+          cap(`${name(hub)} reads it again: its reading stays`); await fly(what, rig(ph), rig(hub)); if (at && r.m) { held = use(S, now.held, at, 'cmd'); paint(); } await pulse(at || hub);
+          await fly('lunch, 13:00 ✓', rig(hub), rig(ph), 'ok'); cap(r.state === 'rules' ? 'Rules read it. A harder one waits: no room for the model' : 'The same on every device'); return;
+        }
+        if (r.state === 'no') { await fly(what, $(`[data-go="${k}"]`), rig(from)); await fly('waits', rig(from), rig(from), 'bad'); cap(end.why); return; }
+        const via = hub || at;
+        if (from !== via) { cap(`${name(from)} sends it on`); await fly(what, rig(from), rig(via)); } else await fly(what, $(`[data-go="${k}"]`), rig(via));
+        if (at !== via) { cap(`No room there, so ${name(at)} helps`); await fly(what, rig(via), rig(at)); }
+        const was = (held[at.id] || []).map(h => h.model); if (r.m) { held = use(S, held, at, r.m); paint(); }
+        const left = was.filter(m => !(held[at.id] || []).some(h => h.model === m)).map(m => ({ cmd: 'the model for commands', tr: 'the one for Translate' }[m] || 'the one for Chat'));
+        cap(left.length ? `To make room, ${left.join(' and ')} leaves. It comes back when asked` : k === 'jude' ? 'It borrows the model for commands, and waits behind them' : r.where === 'rules' ? 'Rules read it, without a model' : `It runs on ${end.where}`); await pulse(at);
+        await fly('done ✓', rig(at), rig(from), 'ok'); if (r.state === 'tight') cap('It would be slow: more than this Mac’s memory');
+      }
+      $$('[data-start]').forEach(b => { b.onclick = () => { load(+b.dataset.start); $$('[data-start]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); done(1); build(); }; });
+      $('[data-start]').setAttribute('aria-pressed', 'true'); fresh = ids; build();
     },
     // ================================================================ MACTranslate
     page: () => {
@@ -490,5 +562,5 @@ window.LEVELS = (() => {
       });
     },
   };
-  return { names: Object.keys(SCENES), place, show: (el, name, tools) => { box = el; T = tools; turn++; box.dataset.scene = name; SCENES[name](); }, stop: () => { turn++; }, walk: (el, W, lab, commit, tools) => { box = el; T = tools; turn++; box.dataset.scene = 'walk'; walk(W, lab, commit); }, parts: (el, P, depth, tools) => { box = el; T = tools; turn++; box.dataset.scene = 'parts'; parts(P, depth); } };
+  return { names: Object.keys(SCENES), place, settle, better, show: (el, name, tools) => { box = el; T = tools; turn++; box.dataset.scene = name; SCENES[name](); }, stop: () => { turn++; }, walk: (el, W, lab, commit, tools) => { box = el; T = tools; turn++; box.dataset.scene = 'walk'; walk(W, lab, commit); }, parts: (el, P, depth, tools) => { box = el; T = tools; turn++; box.dataset.scene = 'parts'; parts(P, depth); } };
 })();

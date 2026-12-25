@@ -36,10 +36,11 @@ counts, so they have none). A page holds only its content (`window.SYSTEM`); `sy
 `levels.js` and `system.css` draw them all. **The explorer is the deepest look at the engine's architecture**, the last choice, “Full map”, in
 that tab's dropdown (Gil, 2026-12-25: a tab of its own beside the engine was redundant); the website opens on `engine.html`.
 
-**The graphics card opens as “Build your setup”** (Gil, 2026-12-25): the reader adds computers and phones, turns
-Translate, Chat, Jude or a game on, and `place()` in `levels.js` puts each model where `assistant/gpu/protocol.py`
-would. A test gives both the same 3,000 made-up computers, so a change to `plan()` changes `place()` too. The
-example it starts from is invented: never a real setup.
+**“Build your own setup”** (Gil, 2026-12-25, `engine.html#simple-setup`) took the place of two topics, the devices and
+the graphics card: the reader adds devices and cards, and one table is the switch, the result and the ▶ of each
+feature. In `levels.js`, `place()` is `assistant/gpu/protocol.py` `plan()` again and `settle()` is who does what with
+the main computer on or off; a test gives `place()` and `plan()` the same 3,000 made-up computers, so a change to one
+changes both. The ready-made setups are invented: never a real one. The older addresses still open it (`aka`).
 
 Rules for these pages: a reader should understand by watching, so **a picture before a
 sentence and few words** (a step's line is one short sentence, the rest is a tooltip); **two tabs, Workflow and
