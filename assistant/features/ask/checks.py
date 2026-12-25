@@ -30,7 +30,7 @@ UNREAD = ("Your answer says {}, which is in none of the data and not in what the
            "and write the whole answer again with the right times. If you worked it out from what is there, keep it.")
 
 
-def _times(text: str) -> dict[str, str]:
+def times(text: str) -> dict[str, str]:
     """{"16:00": "4 pm"}: the clock times in a text, as they were written."""
     out = {}
     for m in TIMES.finditer(text):
@@ -46,10 +46,10 @@ def unread(text: str, messages: list[dict]) -> list[str]:
     the app's own hours are not that (a wrong time said twice passed, 2026-12-25)."""
     given = " ".join(str(m.get("content") or "").replace(ANY_HOUR, "") for m in messages
                      if m["role"] != "assistant" and not str(m.get("content") or "").startswith(UNREAD[:16]))
-    known = _times(given)
+    known = times(given)
     # "could I meet at 4?" and an answer of 16:00 agree
     bare = {int(n) for m in messages if m["role"] == "user" for n in re.findall(r"\b(\d{1,2})\b", m["content"])}
-    return [said for t, said in _times(text).items() if t not in known and int(t[:2]) % 12 not in {b % 12 for b in bare if b <= 24}]
+    return [said for t, said in times(text).items() if t not in known and int(t[:2]) % 12 not in {b % 12 for b in bare if b <= 24}]
 
 
 NOT_OFFERED = "(No change was offered or made. Ask again, saying what to change and how.)"

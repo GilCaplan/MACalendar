@@ -243,17 +243,11 @@ def answer(store, db, cid: str, tid: int, cfg, s: dict, *, now=None, call=None, 
 
 #: a tool as the steps name it
 _HEBREW_WORDS = re.compile("[\u0590-\u05ff][\u0590-\u05ff\\s'\"\\-]*[\u0590-\u05ff]|[\u0590-\u05ff]")
-_LOOKS = {"event_totals": "Adding up hours", "find": "Looking a year back and ahead", "clashes": "Looking for clashes",
-          "day_info": "Checking holidays and Shabbat times", "series": "Looking at what repeats",
-          "workouts": "Looking up workouts", "events": "Looking up events", "free_time": "Looking for free time", "todos": "Looking up to-dos",
-          "timer_totals": "Adding up time tracked", "assignments": "Looking up assignments"}
-
-
 def _looked(name: str, args: dict, result: dict) -> tuple[str, list[str]]:
     """(one lookup as a step, what it found)."""
     a, b = str(args.get("from") or ""), str(args.get("to") or args.get("from") or "")
     span = f", {_cards.day_name(a)}" + (f" to {_cards.day_name(b)}" if b != a else "") if a else ""
-    said = _LOOKS.get(name, "Looking something up") + span
+    said = (_tools.TOOLS[name].step if name in _tools.TOOLS else "Looking something up") + span
     if args.get("query"):
         said += f", about \"{str(args['query'])[:40]}\""
     if "error" in result:
@@ -445,7 +439,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
                 steps.append({"tool": "propose", "args": {"command": command}})
             else:
                 if name in _tools.TOOLS and isinstance(args, dict):
-                    name, args = _words.as_asked(name, args, _tools.TOOLS[name][3], asked, now.date())
+                    name, args = _words.as_asked(name, args, _tools.TOOLS[name].takes, asked, now.date())
                 result = _tools.run(db, name, args, s["tabs"], now.date())
                 said, more = _looked(name, args if isinstance(args, dict) else {}, result)
                 doing.step(said, "look", *more)

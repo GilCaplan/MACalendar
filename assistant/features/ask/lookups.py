@@ -17,10 +17,6 @@ import re
 
 from assistant.features.ask import tools as _tools
 
-#: what each is called on a screen; one missing here is named from its key
-LABELS = {"events": "Events", "free_time": "Free time", "todos": "To-dos", "event_totals": "Event totals", "find": "Find",
-          "clashes": "Clashes", "day_info": "Holidays and Shabbat", "series": "What repeats", "workouts": "Workouts",
-          "timer_totals": "Timer totals", "assignments": "Assignments"}
 FIELD_LABELS = {"from": "From", "to": "To", "query": "Words", "min_minutes": "Shortest gap, in minutes",
                 "day_start": "Day starts", "day_end": "Day ends", "list": "List", "due": "Due", "include_done": "Finished ones too"}
 #: how much of what one found the model is given, in characters
@@ -40,16 +36,16 @@ def _kind(p: dict) -> str:
 
 
 def label(name: str) -> str:
-    return LABELS.get(name) or name.replace("_", " ").capitalize()
+    return _tools.TOOLS[name].label if name in _tools.TOOLS else name.replace("_", " ").capitalize()
 
 
 def forms(tabs: dict) -> list[dict]:
     """Every look-up as a screen draws it; one whose tab is off says so."""
-    return [{"name": name, "label": label(name), "about": about, "tab": tab,
-             "on": bool(tabs.get(tab, _tools.DEFAULT_TABS.get(tab))),
+    return [{"name": name, "label": t.label, "about": t.about, "tab": t.tab,
+             "on": bool(tabs.get(t.tab, _tools.DEFAULT_TABS.get(t.tab))),
              "fields": [{"name": k, "kind": _kind(p), "label": FIELD_LABELS.get(k) or k.replace("_", " ").capitalize(),
-                         "hint": p.get("description", ""), "options": list(p.get("enum") or [])} for k, p in params.items()]}
-            for name, (tab, _fn, about, params) in _tools.TOOLS.items()]
+                         "hint": p.get("description", ""), "options": list(p.get("enum") or [])} for k, p in t.takes.items()]}
+            for name, t in _tools.TOOLS.items()]
 
 
 def checked(name: str, raw) -> dict:
@@ -59,7 +55,7 @@ def checked(name: str, raw) -> dict:
         raise ValueError("there is no such look-up. Type /mcp to see them")
     if not isinstance(raw, dict):
         raise ValueError("the form's values come as {field: value}")
-    params, args = _tools.TOOLS[name][3], {}
+    params, args = _tools.TOOLS[name].takes, {}
     for key, value in raw.items():
         if key not in params:
             raise ValueError(f"{label(name)} has no field called {str(key)[:30]}")
@@ -92,7 +88,7 @@ def checked(name: str, raw) -> dict:
 
 def typed(name: str, rest: str) -> dict:
     """`/mcp find dentist`: words after the name go to its Words field."""
-    return {"query": rest} if rest and "query" in _tools.TOOLS.get(name, ("", "", "", {}))[3] else {}
+    return {"query": rest} if rest and name in _tools.TOOLS and "query" in _tools.TOOLS[name].takes else {}
 
 
 def said(name: str, args: dict, got: dict) -> str:

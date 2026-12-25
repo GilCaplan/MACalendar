@@ -80,7 +80,6 @@ def _stray_words(source: str, target: str, lang: str) -> bool:
 
 
 SOFT = ("untranslated",)     # retried once, never reported
-_DICT = ("/usr/share/dict/words", "/usr/dict/words")
 _words: frozenset[str] | None = None
 LATIN_RUN = re.compile(r"(?<![\w.@/:+-])[A-Za-z][\w'’.&/-]*(?:\s+[A-Za-z][\w'’.&/-]*)*")
 
@@ -91,15 +90,8 @@ def _ordinary() -> frozenset[str]:
     and only a retry is lost by that; CI installs `wamerican`."""
     global _words
     if _words is None:
-        found: set[str] = set()
-        for path in _DICT:
-            try:
-                with open(path, encoding="utf-8", errors="ignore") as f:
-                    found = {w.strip() for w in f if w.strip().islower()}
-                break
-            except OSError:
-                continue
-        _words = frozenset(found)
+        from assistant.stt.vocab import word_list
+        _words = frozenset(w for w in word_list() if w.islower())
     return _words
 
 

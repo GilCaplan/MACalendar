@@ -1233,7 +1233,7 @@ def test_how_it_repeats_is_said_in_words():
     assert cards._repeats({"recurrence": "weekly", "recur_days": "tuesday,thursday", "recurrence_end": "2031-06-30"}) \
         == "Every week on Tuesday and Thursday, until Mon 30 Jun"
     assert cards._repeats({"recurrence": ""}) == ""
-    assert cards._note("x " * 400).endswith("\u2026") and len(cards._note("x " * 400)) <= cards.NOTE + 1
+    assert tools.note("x " * 400, cards.NOTE, "\n").endswith("\u2026") and len(tools.note("x " * 400, cards.NOTE, "\n")) <= cards.NOTE + 1
 
 
 def test_a_look_is_changed_one_part_at_a_time_and_kept(st, db):
@@ -1267,11 +1267,11 @@ def test_each_part_starts_out_unlike_the_others():
 
 def test_the_guide_has_every_command_and_every_look_up_and_its_drawings(st, db):
     from assistant.calendar_ui import icons
-    from assistant.features.ask import commands, guide
+    from assistant.features.ask import commands
     parts = _do(st, db, "guide")["guide"]
     names = {i["name"] for p in parts for i in p.get("items", [])}
     assert {f"/{n}" for n in commands.COMMANDS} <= names
-    assert set(guide.LOOKS_UP) == set(tools.TOOLS)
+    assert {t.label for t in tools.TOOLS.values()} <= names
     assert all(icons.exists(p["icon"]) for p in parts) and all(p["symbol"] and p["title"] and p["text"] for p in parts)
     off = {i["name"] for p in parts for i in p.get("items", []) if i.get("off")}
     assert "Workouts" in off and "Events" not in off
@@ -1548,7 +1548,7 @@ def test_due_soon_is_late_or_the_next_seven_days_and_undated_ones_are_said_so(db
     db.update_todo(week, due_date="2031-03-07")
     db.update_todo(far, due_date="2031-04-20")
     try:
-        name, args = question.as_asked("todos", {"due": "today"}, tools.TOOLS["todos"][3], "what's due soon?", TODAY)
+        name, args = question.as_asked("todos", {"due": "today"}, tools.TOOLS["todos"].takes, "what's due soon?", TODAY)
         assert args["due"] == "soon"
         got = [r["title"] for r in tools.run(db, "todos", args, ALL, TODAY)["rows"]]
         assert got == ["Late one", "This week"]

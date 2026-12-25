@@ -20,6 +20,7 @@ block's query (`POST /tabs/ask/blocks/<id>/query {do, ...}`):
     rename    {chat, title}
     lookup    {chat?, name, args}  one of the model's look-ups run by hand (`/mcp`), no model
     count     {chat, id, on}       whether the model is given what that look-up found
+    flag      {chat, id, on}       "This answer is wrong", kept for the review, or not after all
     ran       {chat, id, text}     what the engine said to a command (`run` in the
                                    answer to `send`: the screen gives it to the
                                    engine; `runs: true` says it can)
@@ -558,5 +559,5 @@ def _act(db, spec, b, body: dict, *, st: Store, do: str, call, background: bool,
         st.set_settings(changed)
         return view(db, spec, b, st=st, chat_id=cid, have=have)
     raise ValueError("do is one of: open, look, guide, send, new, delete, edit, fork, retry, rename, back, lookup, count, "
-                     "ran, settings, remove, list, search, pin, move, restore, purge, folder_new, folder_rename, "
+                     "ran, flag, settings, remove, list, search, pin, move, restore, purge, folder_new, folder_rename, "
                      "folder_move, folder_delete")

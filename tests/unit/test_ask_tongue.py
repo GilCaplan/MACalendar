@@ -108,14 +108,14 @@ def test_a_question_that_asks_for_hebrew_takes_the_same_way(st, db):  # noqa: F8
     _cid, a = _ask_at(st, db, "what's on today? answer in Hebrew", call)
     assert a["text"].startswith("\u200f") and a["english"] == "Pottery on Monday."
     st.set_settings({"tongue": "english"})                                            # English set wins
-    assert not tongue.wants_hebrew(ask_settings.settings(st), "what's on today? answer in Hebrew")
+    assert tongue.target(ask_settings.settings(st), "what's on today? answer in Hebrew") is None
 
 
 def test_numbers_are_kept_whole_and_a_plain_sentence_is_not_told_about_marks():
     marked, kept = tongue.lock("You had a 3-hour session and 2 to-dos.", [])
     assert marked == "You had a [#1]-hour session and [#2] to-dos." and kept == ["\u20683\u2069", "\u20682\u2069"]
     call, sent = _model({"content": "\u05e0\u05e4\u05d2\u05e9\u05ea\u05dd."})
-    assert tongue.hebrew(Cfg, "small", call, "See you soon.", []) == "\u200f\u05e0\u05e4\u05d2\u05e9\u05ea\u05dd."
+    assert tongue.translated(Cfg, "small", call, "See you soon.", [], "Hebrew", "hebrew") == "\u200f\u05e0\u05e4\u05d2\u05e9\u05ea\u05dd."
     assert sent[0]["messages"][0]["content"] == tongue.ASK_HEBREW_PLAIN
 
 

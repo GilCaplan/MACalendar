@@ -1,29 +1,24 @@
-"""Ask in Hebrew: the question is given in English too, and the answer is put
-into Hebrew around what must not change.
+"""An answer in another language: written in English, then put into Hebrew, or
+any other language, around what must not change.
 
 Left to write Hebrew itself, or to translate a whole answer, a local model
 moved Friday to Thursday, mixed in other alphabets and missed a clash it finds
 when asked in English (2026-12-21). So names, days and times are taken out by
 code, each leaves a mark, only the words between them are translated, and the
 marks must come back whole and in the same order. Anything else is not shown:
-the English answer is. Other languages are answered well directly."""
+the English answer is."""
 from __future__ import annotations
 
 import re
 
 from assistant.features.ask import model as _model
 from assistant.features.ask import settings as _settings
+from assistant.features.ask.question import HEBREW_MONTHS as _MONTHS
 
 HEBREW = re.compile(r"[\u0590-\u05ff]")
 _DAYS = {"monday": "\u05e9\u05e0\u05d9", "tuesday": "\u05e9\u05dc\u05d9\u05e9\u05d9", "wednesday": "\u05e8\u05d1\u05d9\u05e2\u05d9",
          "thursday": "\u05d7\u05de\u05d9\u05e9\u05d9", "friday": "\u05e9\u05d9\u05e9\u05d9", "saturday": "\u05e9\u05d1\u05ea",
          "sunday": "\u05e8\u05d0\u05e9\u05d5\u05df"}
-_MONTHS = dict(zip(("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
-                    "december"),
-                   "\u05d9\u05e0\u05d5\u05d0\u05e8 \u05e4\u05d1\u05e8\u05d5\u05d0\u05e8 \u05de\u05e8\u05e5 \u05d0\u05e4\u05e8\u05d9\u05dc "
-                   "\u05de\u05d0\u05d9 \u05d9\u05d5\u05e0\u05d9 \u05d9\u05d5\u05dc\u05d9 \u05d0\u05d5\u05d2\u05d5\u05e1\u05d8 "
-                   "\u05e1\u05e4\u05d8\u05de\u05d1\u05e8 \u05d0\u05d5\u05e7\u05d8\u05d5\u05d1\u05e8 \u05e0\u05d5\u05d1\u05de\u05d1\u05e8 "
-                   "\u05d3\u05e6\u05de\u05d1\u05e8".split()))
 _D, _M = "|".join(_DAYS), "|".join(_MONTHS)
 _DAY = re.compile(rf"\b(?:(?P<d>{_D}),?\s+)?(?:(?P<n>\d{{1,2}})\s+(?P<m>{_M})|(?P<m2>{_M})\s+(?P<n2>\d{{1,2}}))(?:,?\s+(?P<y>20\d\d))?\b"
                   rf"|\b(?P<only>{_D})\b", re.I)
@@ -38,8 +33,6 @@ RTL = {"hebrew", "arabic"}
 _FOREIGN = {k: re.compile(rf"[^\W\d_{v}]") for k, v in SCRIPTS.items()}
 _OWN = {k: re.compile(rf"[{v}]") for k, v in SCRIPTS.items()}
 
-ASK_ENGLISH = ("Translate this question about a person's own calendar and to-dos from Hebrew to English. Keep it a question, "
-               "add nothing, answer nothing. Write only the English question.")
 ASK_HEBREW = ("Translate to everyday Hebrew, as a friend would write it to one person. Marks like [#1] stand for a name, a day or "
               "a time: copy every mark exactly, once each, in the same order, and never explain them. Every other word must be in "
               "Hebrew letters. Write only the translation.")
@@ -237,10 +230,6 @@ def target(s: dict, asked: str) -> tuple[str, str] | None:
         script_of(asked)
 
 
-def wants_hebrew(s: dict, asked: str) -> bool:
-    return (target(s, asked) or ("", ""))[1] == "hebrew"
-
-
 #: Who puts the English answer into each language: the best on the T27 bench
 #: first (300 answers per language, every name, time and number kept), then the
 #: next. The answering model writes the English whatever it is; the language's
@@ -277,10 +266,6 @@ def into(cfg, s: dict, asked: str, model: str, call, have=None, blocked=None):
         return None
     by = into_model(cfg, goal[0], model, have, blocked) if s.get("model", "auto") == "auto" else model
     return lambda text, names: translated(cfg, by, call, text, names, *goal)
-
-
-def hebrew(cfg, model: str, call, text: str, names) -> str:
-    return translated(cfg, model, call, text, names, "Hebrew", "hebrew")
 
 
 def translated(cfg, model: str, call, text: str, names, language: str, script: str) -> str:
