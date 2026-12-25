@@ -357,6 +357,7 @@ def test_only_what_a_file_can_come_back_as_is_offered(qapp, tmp_path):
     """Word was offered for a PDF, and Translate then did nothing."""
     fake = FakeClient()
     v = _open(fake)
+    _settle(qapp, lambda: v.job_list.count() == 1)       # the first list is in: late, it redrew the new project
     v.output.setCurrentIndex(v.output.findData("docx"))
     v.drop.dropped.emit([str(tmp_path / "a.pdf")])
     _settle(qapp, lambda: len(v.draft.cards) == 1)
