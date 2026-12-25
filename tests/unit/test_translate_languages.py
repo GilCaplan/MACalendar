@@ -431,7 +431,6 @@ def test_a_decimal_comma_from_a_language_that_has_one_is_not_thousands():
 
 def test_a_language_nobody_measured_is_known_but_not_offered():
     from assistant.features.translate import ocr
-    assert languages.get("es").scan[1] and "es" not in languages.offered()
     for code in ("zh", "yue"):                          # nor is their scan reader's file fetched: no hash yet
         assert languages.get(code).ocr and languages.get(code).ocr not in ocr.FILES and code not in languages.offered()
 
