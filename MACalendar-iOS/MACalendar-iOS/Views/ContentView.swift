@@ -18,6 +18,9 @@ struct ContentView: View {
     /// Tabs made from a description (T9), drawn after the built-in ones.
     @ObservedObject private var playground = PlaygroundStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// Been behind another app since it opened: coming back reads again. A cold
+    /// start becomes active too, and read everything twice over (2026-12-25).
+    @State private var wasAway = false
 
     /// A mined new-tag proposal to confirm (server rate-limits to ~one/week).
     @State private var tagSuggestion: TagSuggestion? = nil
@@ -333,6 +336,7 @@ struct ContentView: View {
             // nothing until the Mac answers — the exact lag the debounce was
             // added to remove.
             if phase != .active { LocalStore.shared.flushCachesNow() }
+            if phase == .background { wasAway = true }
             if phase == .active {
                 // Fire-and-forget presence ping, separate from the sync path
                 // so an unreachable Mac can't delay the local refresh below.
@@ -344,6 +348,8 @@ struct ContentView: View {
                 if settings.followMyLocation {
                     DeviceLocation.shared.refresh(using: api)
                 }
+                guard wasAway else { return }          // the start's own reads are in `.task` below
+                wasAway = false
                 Task {
                     _ = await api.syncPending()
                     await api.syncPendingVoice()
@@ -489,10 +495,14 @@ struct ContentView: View {
             // spent tens of seconds on timeouts before anything fell back to
             // caches it already had. Now: one timeout at worst, none at all
             // once the client's offline circuit breaker has tripped.
+            // What was saved with no connection goes up first, or the answer
+            // would draw the old rows over it.
+            _ = await api.syncPending()
+            // `refresh: false`: each tab reads itself as it appears.
             let lastToken: String? = await api.bootstrap(
                 year: Calendar.current.component(.year, from: CalendarNavigator.shared.viewedDate),
                 month: Calendar.current.component(.month, from: CalendarNavigator.shared.viewedDate),
-                israel: settings.israelHolidays)
+                israel: settings.israelHolidays, refresh: false)
             CalendarNavigator.shared.reload()
 
             // The startup chores, off the critical path: none of them decides
@@ -501,11 +511,14 @@ struct ContentView: View {
             // is already drawn from the cache before this asks.
             Task {
                 await visibility.refresh(api: api)
+                await api.syncPendingVoice()
 
                 // The week's day panels. Off the critical path on purpose —
                 // nothing on screen depends on them; they are notifications
                 // being lodged for mornings this app may not be open for.
                 await api.refreshDigests()
+                ReminderScheduler.shared.reconcile()
+                LiveActivityManager.shared.sync()
 
                 // First run: once the Mac is reachable and the vocabulary hasn't
                 // been set up, ask the user to teach the assistant their words.

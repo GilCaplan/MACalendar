@@ -1048,7 +1048,7 @@ class APIClient: ObservableObject {
     /// skip the refresh it would otherwise do straight afterwards. Nil when
     /// the Mac is unreachable — which is not an error, it is Tuesday.
     @discardableResult
-    func bootstrap(year: Int, month: Int, israel: Bool = true) async -> String? {
+    func bootstrap(year: Int, month: Int, israel: Bool = true, refresh: Bool = true) async -> String? {
         guard let data = try? await request(
                 "/sync/bootstrap?year=\(year)&month=\(month)&israel=\(israel ? 1 : 0)"),
               let snap = try? JSONDecoder().decode(BootstrapSnapshot.self, from: data)
@@ -1068,7 +1068,7 @@ class APIClient: ObservableObject {
         if let rules = snap.categoryRules { Labeller.shared.update(categoryRules: rules) }
         // The learned labellers, when a retrain changed them (hourly check).
         Task { await Labeller.shared.refreshModels(api: self) }
-        requestRefresh()
+        if refresh { requestRefresh() }
         return snap.token
     }
 
