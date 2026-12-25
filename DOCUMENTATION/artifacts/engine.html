@@ -39,7 +39,7 @@ window.SYSTEM = {
   ]
  ],
  "planned": [
-  "nine kinds of misread commands"
+  "more kinds of misread commands"
  ],
  "kit": [
   {
@@ -91,13 +91,13 @@ window.SYSTEM = {
    ],
    "tech": [
     "Whisper is set to English",
-    "Planned: say so when asked in another language"
+    "Asked in another language, it says so"
    ]
   }
  ],
  "examples": [
   {
-   "title": "Easy",
+   "title": "A command",
    "frames": [
     {
      "s": 0,
@@ -108,133 +108,9 @@ window.SYSTEM = {
        "lunch with *Ada* tomorrow at 1"
       ]
      ]
-    },
-    {
-     "s": 1,
-     "v": "form",
-     "say": "Clear enough. No model needed.",
-     "fields": {
-      "what": "Lunch with Ada",
-      "day": "tomorrow",
-      "at": "13:00"
-     }
-    },
-    {
-     "s": 5,
-     "v": "week",
-     "events": [
-      [
-       "Lunch with Ada",
-       1,
-       13,
-       1,
-       ""
-      ]
-     ]
-    },
-    {
-     "s": 4,
-     "v": "checks",
-     "say": "Saved first, checked right behind",
-     "items": [
-      [
-       "*Lunch*: you said it",
-       1
-      ],
-      [
-       "*tomorrow at 1*: you said it",
-       1
-      ]
-     ]
     }
    ],
-   "deep": "A command"
-  },
-  {
-   "title": "Hard",
-   "frames": [
-    {
-     "s": 0,
-     "v": "cards",
-     "items": [
-      "dentist *Monday at 3* and something for Ada’s birthday"
-     ]
-    },
-    {
-     "s": 1,
-     "v": "big",
-     "icon": "cut",
-     "text": "Two things in one",
-     "say": "Not one clear ask: take the longer road"
-    },
-    {
-     "s": 2,
-     "v": "cards",
-     "items": [
-      "*Monday at 3* dentist",
-      "something for Ada’s birthday"
-     ]
-    },
-    {
-     "s": 3,
-     "v": "checks",
-     "say": "The rules build one. The model reads the other.",
-     "items": [
-      [
-       "Dentist: *rules*",
-       1
-      ],
-      [
-       "Something for Ada: *model*",
-       1
-      ]
-     ]
-    },
-    {
-     "s": 4,
-     "v": "checks",
-     "bad": true,
-     "say": "“Party”? You never said that. Reworded, tried again.",
-     "items": [
-      [
-       "Dentist, Monday 15:00",
-       1
-      ],
-      [
-       "*Party* for Ada",
-       0
-      ]
-     ]
-    },
-    {
-     "s": 4,
-     "v": "checks",
-     "items": [
-      [
-       "Dentist, Monday 15:00",
-       1
-      ],
-      [
-       "Gift for Ada’s birthday",
-       1
-      ]
-     ]
-    },
-    {
-     "s": 5,
-     "v": "week",
-     "events": [
-      [
-       "Dentist",
-       0,
-       15,
-       1,
-       ""
-      ]
-     ],
-     "say": "One event, one to-do"
-    }
-   ]
+   "scene": "prompts"
   },
   {
    "title": "Your devices",
@@ -940,7 +816,8 @@ window.SYSTEM = {
    "out": "The same, cleaned",
    "does": [
     "Fillers and stutters go",
-    "Your names spelled right"
+    "Your names spelled right",
+    "“Thrsday” is Thursday"
    ],
    "fail": "Unsure of a word: it asks you",
    "files": [
@@ -989,9 +866,7 @@ window.SYSTEM = {
     "Same words, same answer"
    ],
    "model": false,
-   "planned": [
-    "“delete the parent evening” finds the right one"
-   ]
+   "planned": []
   },
   {
    "id": "split",
@@ -1002,6 +877,7 @@ window.SYSTEM = {
    "out": "Single asks",
    "does": [
     "Dates and repeats worked out",
+    "“In 20 minutes”, “for half an hour”",
     "Order kept: “then”"
    ],
    "fail": "Doubt is noted, not hidden",
@@ -1015,6 +891,10 @@ window.SYSTEM = {
      "dates"
     ],
     [
+     "assistant/intent/amounts.py",
+     "amounts of time"
+    ],
+    [
      "assistant/engine/decompose_validate/chain.py",
      "order"
     ]
@@ -1024,7 +904,7 @@ window.SYSTEM = {
    ],
    "model": false,
    "planned": [
-    "lengths, “in 20 minutes”, several days"
+    "events over several days"
    ]
   },
   {
@@ -1594,7 +1474,7 @@ window.SYSTEM = {
      "n": 3,
      "out": "fast = True",
      "say": "Rules get the first try",
-     "line": 421,
+     "line": 428,
      "code": [
       "    fast = cfg.engine.fast_track and _fast_track.fast_propose(state, cfg)",
       "if fast:",
@@ -1625,7 +1505,7 @@ window.SYSTEM = {
      "n": 1,
      "out": "\"Created event dentist, 4 PM to 5 PM\"",
      "say": "The one place that writes",
-     "line": 794,
+     "line": 801,
      "code": [
       "result = action_cls().execute(item.intent, cfg)"
      ]
@@ -1638,7 +1518,7 @@ window.SYSTEM = {
      "n": 1,
      "out": "you have your answer; checking goes on",
      "say": "Checked behind your back",
-     "line": 454,
+     "line": 461,
      "code": [
       "_start_background_verify(state, cfg)"
      ]
@@ -1736,7 +1616,7 @@ window.SYSTEM = {
      "n": 2,
      "out": "gym, 6 PM to 7 PM; buy milk",
      "say": "Checked, then written",
-     "line": 487,
+     "line": 494,
      "code": [
       "self.judge(state, cfg)",
       "_commit(state, cfg)      # labels inside"
@@ -1745,7 +1625,7 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "5356e190",
+ "commit": "a56e257f",
  "date": "25 December 2026"
 };
 </script>

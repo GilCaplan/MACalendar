@@ -139,6 +139,43 @@ window.LEVELS = (() => {
 
   const SCENES = {
     // ================================================================ the engine
+    // One sentence, followed to the calendar. Both prompts are real runs, held by a test. A step: [station, what happens to which card, caption]
+    prompts: () => {
+      const LINE = [['repair', 'Repair', 'pen', 'Fillers out, names put right'], ['clear', 'One ask?', 'tap', 'Can the rules answer it alone?'], ['split', 'Split', 'cut', 'One card for each thing, and its dates'], ['read', 'Read', 'find', 'Rules first. The model only for what they leave'], ['check', 'Check', 'check', 'Did you really say that?'], ['save', 'Save', 'data', 'The one place that writes']];
+      const RUNS = [
+        { name: 'A simple prompt', say: [['x', 'um, '], ['', 'book '], ['a', 'lunch with Ada on Tuesday at 1pm']], old: '',
+          cards: [{ k: 'a', kind: 'Event', icon: 'data', title: 'Lunch with Ada', when: 'Tuesday, 13:00–14:00', by: 'rules', label: 'Social', day: 1, put: '13:00 Lunch with Ada' }],
+          steps: [['', 'say', 'You say it, or type it'], ['repair', 'clean', '“um” goes. Names you taught it are put right'], ['clear', 'build a', 'One clear ask. The rules are sure: <b>1.00</b>, and 0.80 is enough. No model'], ['save', 'put a', 'In your calendar at once'], ['check', 'ok a', 'Checked right behind: every word was yours']] },
+        { name: 'A complex prompt', say: [['x', 'um, '], ['a', 'book piano every Tuesday at 5pm until the end of January'], ['', ', '], ['b', 'remind me to buy milk on Monday'], ['', ', and '], ['c', 'cancel the gym on Thursday']], old: '18:00 Gym',
+          cards: [{ k: 'a', kind: 'Repeating event', icon: 'data', title: 'Piano', when: 'Tuesdays, 17:00–18:00, to 31 January', by: 'rules', label: 'Personal', day: 1, put: '17:00 Piano ↻' }, { k: 'b', kind: 'To-do', icon: 'check', title: 'Buy milk', when: 'Monday', by: 'rules', label: 'Groceries', day: 0, put: '☐ Buy milk' }, { k: 'c', kind: 'Cancel', icon: 'cut', title: 'Gym', when: 'Thursday', by: 'model', label: '', day: 3, put: '' }],
+          steps: [['', 'say', 'Three things in one breath'], ['repair', 'clean', '“um” goes. The rest is yours'], ['clear', 'count', 'More than one ask: the longer road'], ['split', 'split', 'One card for each'], ['split', 'dates', 'Days, hours and repeats: worked out by code'], ['read', 'build a b', 'The rules build two'], ['save', 'put a b', 'Those two are saved now. Nobody waits for the model'], ['read', 'build c', 'The model reads the one the rules left'], ['check', 'ok a b c', 'Every field is held against your words'], ['save', 'put c', 'Three changes, one sentence']] }];
+      frame('One sentence, all the way to your calendar', `<div class="told"></div><div class="rail">${LINE.map(([k, n, i, t]) => `<button type="button" data-st="${k}" class="${k === 'read' ? 'm' : ''}"${T.tip(t, T.file(k))}><i>${T.icon(i)}</i>${n}</button>`).join('')}</div><div class="asks"></div><div class="days">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div><b>${d}</b></div>`).join('')}</div>`, buttons(RUNS.map(r => r.name), 0));
+      let run = RUNS[0], now = 0; const card = k => $(`.ask[data-k="${k}"]`), seg = k => $(`.told [data-k="${k}"]`), one = k => run.cards.find(c => c.k === k);
+      const lay = () => {
+        $('.told').className = 'told'; $('.told').innerHTML = run.say.map(([k, t]) => k === 'x' ? `<s>${t}</s>` : k ? `<span data-k="${k}">${t}</span>` : `<em>${t}</em>`).join('');
+        $('.asks').innerHTML = run.cards.map(c => `<div class="ask ${c.by === 'model' ? 'm' : ''}" data-k="${c.k}"><small>${T.icon(c.icon)}${c.kind}</small><b>${c.title}</b><span class="when">${c.when}</span><span class="by"${T.tip(c.by === 'model' ? 'Its answer must fit a form, and your words' : 'No model needed')}>${c.by}</span><span class="tick">✓ you said it</span>${c.label ? `<span class="tag">${c.label}</span>` : ''}</div>`).join('');
+        $$('.days>div').forEach((d, i) => { d.querySelectorAll('span').forEach(x => x.remove()); if (run.old && i === 3) d.insertAdjacentHTML('beforeend', `<span class="was">${run.old}</span>`); });
+      };
+      // what a step leaves behind; with `move`, how it gets there
+      const step = async (n, move) => {
+        const [at, what, words] = run.steps[n], [verb, ...ks] = what.split(' '), t = $('.told'), seen = run.steps.slice(0, n + 1).map(x => x[0]);
+        $$('.rail button').forEach(b => { b.classList.toggle('on', b.dataset.st === at); b.classList.toggle('past', seen.includes(b.dataset.st)); }); cap(words);
+        if (verb === 'clean') t.classList.add('clean');
+        if (verb === 'count' || verb === 'build') t.classList.add('split');
+        if (verb === 'dates') $$('.ask').forEach(c => c.classList.add('dated'));
+        for (const k of verb === 'split' ? run.cards.map(c => c.k) : ks) {
+          const c = card(k), it = one(k), d = $$('.days>div')[it.day];
+          if (verb === 'split' || verb === 'build') { if (move && !c.classList.contains('in')) await fly(it.title, seg(k), c); c.classList.add('in'); }
+          if (verb === 'build') { if (move && it.by === 'model') { c.classList.add('think'); await sleep(1400); c.classList.remove('think'); } c.classList.add('dated', 'built'); if (move) await sleep(300); }
+          if (verb === 'ok') { c.classList.add('sure'); if (move) await sleep(350); }
+          if (verb === 'put') { if (move) await fly(it.put || 'cancel', c, d, it.put ? 'ok' : 'bad'); c.classList.add('filed'); if (it.put) d.insertAdjacentHTML('beforeend', `<span class="new ${k}">${it.put}</span>`); else d.querySelector('.was').classList.add('gone'); }
+        }
+      };
+      const show = n => { now = n; lay(); for (let k = 0; k <= n; k++) step(k); };
+      const play = async () => { show(0); await sleep(1900); while (now < run.steps.length - 1) { now++; await step(now, true); await sleep(1700); } };
+      $$('[data-st]').forEach(b => { b.onclick = () => { const hit = x => x[0] === b.dataset.st, on = run.steps.findIndex((x, i) => i > now && hit(x)), n = on < 0 ? run.steps.findIndex(hit) : on; turn++; if (n < 0) cap('Not needed: the rules were sure'); else show(n); }; });
+      choose(async i => { run = RUNS[i]; if (T.still) show(run.steps.length - 1); else await play(); });
+    },
     roads: () => road({ title: 'Two roads to your calendar. Pick a command.', cols: 6, rows: 3,
       boxes: { repair: [0, 0, 'Repair', 'pen', '', 'Fixes misheard words, and names you taught it'], clear: [1, 0, 'Rules', 'tap', '', 'One clear ask? Then no model is needed'], split: [2, 1, 'Split', 'cut', '', 'One piece for each thing you asked'],
         read: [3, 1, 'Read', 'find', 'm', 'Rules first. The model only for what is left'], check: [4, 1, 'Check', 'check', '', 'Every field is held against your words'], save: [5, 0, 'Save', 'data', '', 'One place writes to the calendar'] },

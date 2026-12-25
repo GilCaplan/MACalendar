@@ -122,7 +122,7 @@ FLOWS = _flows()
 
 
 def test_every_flow_has_a_scene_of_its_own_and_one_to_try():
-    named = [x for f in FLOWS for x in f["live"]]
+    named = [x for f in FLOWS for x in f["live"]] + [x["scene"] for n in NAMES for x in _content(n)["examples"] if "scene" in x]
     assert all(len(f["live"]) == 2 for f in FLOWS) and len(named) == len(set(named))
     assert set(named) == set(re.findall(r"^    (\w+): \(\) =>", VIEWER, re.M))
 
@@ -176,6 +176,30 @@ def test_the_values_shown_between_the_steps_are_what_the_code_returns(registry_w
     assert f"{best['Phone']}: {best['_score']}" in walks
 
 
+def test_the_two_prompts_are_read_as_the_engine_page_shows(registry_with_real_actions, fresh_calendar, monkeypatch):
+    """The complex one: three asks, the rules build two and leave the third to the model."""
+    import assistant.engine as engine
+    import assistant.engine.llm as llm
+    monkeypatch.setattr(llm, "is_reachable", lambda cfg=None: True)      # the tests' settings refuse the call itself
+    seen, commit = [], engine._commit
+
+    def keep(state, *a, **k):
+        seen.append((state.rule_confidence, [(i.text, i.slots.get("recur_until"), i.intent) for i in state.items]))
+        return commit(state, *a, **k)
+
+    monkeypatch.setattr(engine, "_commit", keep)
+    scene = VIEWER[VIEWER.index("prompts: () =>"):VIEWER.index("trace: () =>")]
+    said = ["".join(t for _, t in re.findall(r"\['(\w?)', '(.*?)'\]", x)) for x in re.findall(r"say: (\[\[.*?\]\])", scene)]
+    simple = engine.Engine().run(said[0], source="test")
+    assert simple["parse"] == "fast" and f"<b>{seen[0][0]:.2f}</b>, and 0.80 is enough" in scene
+    seen.clear()
+    hard = engine.Engine().run(said[1], source="test")
+    assert hard["parse"] == "deep" and hard["actions"] == ["create_event", "create_todo"]
+    piano, milk, gym = seen[-1][1]
+    assert piano[2].title == "piano" and (piano[2].start_time, piano[2].end_time) == ("17:00", "18:00") and piano[2].recur_days == ["tuesday"]
+    assert piano[1].endswith("-01-31") and milk[2].titles == ["buy milk"] and gym[0] == "cancel the gym" and gym[2] is None
+
+
 def test_the_scenes_use_the_code_s_numbers():
     from assistant.engine.label import train
     from assistant.features.ask import tools
@@ -198,5 +222,5 @@ def test_the_copy_for_the_website_is_a_whole_page_in_its_colours(tmp_path):
     s = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert s.startswith("<!DOCTYPE html>") and s.count("<body>") == 1 and "--bg:#0B1220" in s
     assert "prefers-color-scheme: dark" not in s[:s.index("<body>")]
-    assert all((tmp_path / f"{n}.html").exists() for n in NAMES) and 'href="machat.html"' in s
+    assert all((tmp_path / f"{n}.html").exists() for n in NAMES) and 'href="machat.html#simple-parts"' in s
     assert (tmp_path / "levels.js").exists()

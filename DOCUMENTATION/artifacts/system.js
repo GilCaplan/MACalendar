@@ -144,17 +144,17 @@
   const here = location.pathname.split('/').pop(), local = location.protocol === 'file:';
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const DEPTHS = ['simple', 'more', 'technical'], LEVELS = window.LEVELS;
-  const kept = { get: () => { try { return localStorage.getItem('system.detail'); } catch { return null; } }, set: v => { try { localStorage.setItem('system.detail', v); } catch { /* a private window */ } } };
-  let depth = 1 + Math.max(0, DEPTHS.indexOf(kept.get())), play = 0, at = 0, timer = null, shown = null, view = 'flow';
-  const film = () => view === 'flow' && depth === 1;
+  const kept = { get: k => { try { return localStorage.getItem(`system.${k}`); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(`system.${k}`, v); } catch { /* a private window */ } } };
+  let depth = 1 + Math.max(0, DEPTHS.indexOf(kept.get('detail'))), play = 0, at = 0, timer = null, shown = null, view = kept.get('view') === 'parts' ? 'parts' : 'flow', left = 0;      // left: the example the workflow was on
+  const film = () => view === 'flow' && depth === 1 && !S.examples[play].scene;      // or a scene of its own from the start
   document.body.innerHTML = `<main><nav aria-label="Systems">${PAGES.map(([p, n]) => `<a href="${p}"${p === here ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
     <h1>${esc(S.name)}</h1><p class="dim">${esc(S.lede)}</p>
-    <div class="switches"><div id="view" class="seg" role="group" aria-label="What to look at">${[['flow', 'The flow'], ['parts', 'The architecture']].map(([k, t]) => `<button type="button" data-view="${k}">${t}</button>`).join('')}</div><div id="level" class="seg" role="group" aria-label="How much detail">${['Simple', 'Closer', 'In the code'].map((l, i) => `<button type="button" data-l="${i + 1}">${l}</button>`).join('')}</div></div>
-    ${S.examples.length > 1 ? `<div class="row" id="which">${S.examples.map((x, i) => `<button type="button" data-e="${i}">${esc(x.title)}</button>`).join('')}</div>` : ''}
+    <div id="view" role="group" aria-label="What to look at">${[['flow', 'Workflow', 'tap', 'what happens, step by step'], ['parts', 'Architecture', 'stack', 'what it is made of']].map(([k, t, i, w]) => `<button type="button" data-view="${k}">${icon(i)}<b>${t}</b><small>${w}</small></button>`).join('')}</div>
+    <section id="panel"><div class="row" id="which">${S.examples.map((x, i) => `<button type="button" data-e="${i}">${esc(x.title)}</button>`).join('')}</div>
     <div style="position:relative" id="line"><ol id="track"></ol><span id="fill"></span><span id="dot"></span></div>
     <p id="say" aria-live="polite"></p><div id="inside"></div><div id="scene"></div><div id="outs" class="pick"></div>
     <div class="row" id="film"><button type="button" data-go="-1" aria-label="Back">◀</button><button type="button" id="play"></button><button type="button" data-go="1" aria-label="Next">▶</button></div>
-    <div id="deep"></div><ul id="kit"></ul>
+    <div id="deeper"></div><div id="deep"></div></section><ul id="kit"></ul>
     <footer><span style="color:var(--model)">●</span> ${esc(S.model)} &nbsp; ● plain code<br>True at commit <a href="${REPO}/commit/${esc(S.commit)}">${esc(S.commit)}</a>, ${esc(S.date)} · <a href="${REPO}/compare/${esc(S.commit)}...dev">changed since</a>${S.more ? `<br><a href="${local ? S.more[1] : S.more[2]}">${esc(S.more[0])}</a>` : ''}</footer></main>`;
 
   // An example may travel through steps of its own (the devices, the graphics card).
@@ -169,6 +169,7 @@
     const names = S.examples[play].live || S.live;
     const tools = { repo: REPO, icon, esc, rich, tip, still, after, days, span, beat, ROWS, COLS, file: id => { const s = steps().find(x => x.id === id); return depth > 1 && s && s.files[0] ? s.files[0][0] : ''; } };
     if (view === 'parts') LEVELS.parts($('inside'), S.examples[play].parts || S.parts, depth, tools);
+    else if (depth === 1 && S.examples[play].scene) LEVELS.show($('inside'), S.examples[play].scene, tools);
     else if (depth === 1) { LEVELS.stop(); $('inside').innerHTML = ''; } else if (depth === 3) LEVELS.walk($('inside'), S.examples[play].walks || S.walks, names[1], S.commit, tools);
     else LEVELS.show($('inside'), names[0], tools);
     // what can go wrong, or where the code is: there when asked for
@@ -186,8 +187,8 @@
     document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
     // deeper down, two films of one system are one scene
     document.querySelectorAll('[data-e]').forEach((b, i) => { const x = S.examples[i]; b.hidden = i > 0 && (view === 'parts' ? !x.parts : depth > 1 && !x.live); b.textContent = !film() && x.deep || x.title; });
-    const w = $('which'); if (w) w.hidden = w.querySelectorAll('button:not([hidden])').length < 2;
-    document.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.l === depth))); };
+    $('which').classList.toggle('one', document.querySelectorAll('[data-e]:not([hidden])').length < 2);
+    $('deeper').innerHTML = (depth > 1 ? `<button type="button" class="back" data-l="${depth - 1}">← Simpler</button>` : '') + (depth < 3 ? `<button type="button" class="go" data-l="${depth + 1}">${depth === 1 ? 'Look closer' : 'See the code'} →</button>` : ''); };
   // a film without a scene or parts of its own shares the first one's
   const alone = () => { const x = S.examples[play]; if (!film() && !(view === 'parts' ? x.parts : x.live)) { play = 0; at = 0; } };
   const mark = () => history.replaceState(null, '', `#${DEPTHS[depth - 1]}-${view === 'parts' ? 'parts' : steps()[frames()[at].s].id}`);
@@ -245,8 +246,10 @@
       document.querySelector(`[data-g="${d.g}"]`).focus(); return;
     }
     if (d.l || d.view) {
-      if (d.l) { depth = +d.l; kept.set(DEPTHS[depth - 1]); } else view = d.view;
-      run(false); alone(); shown = null; kit(); inside(); levels(); draw(); return;
+      if (d.view === view) return;
+      if (d.l) { depth = +d.l; kept.set('detail', DEPTHS[depth - 1]); }
+      else { if (view === 'flow') left = play; else if (!S.examples[left].parts) play = left; view = d.view; kept.set('view', view); $('panel').dataset.from = view; }
+      at = 0; alone(); shown = null; kit(); inside(); levels(); run(!still); draw(); return;
     }
     if (d.do) {                                                  // the engine moves it, because you pressed
       paused(); const ev = document.querySelector(`[data-ev="${d.do}"]`); ev.style.left = 'calc(33.3% + 7px)'; b.textContent = 'Done ✓'; b.disabled = true;
@@ -254,7 +257,7 @@
     }
     run(false); want = null;
     if (b.id === 'play') run(was);
-    else if (d.e) { play = +d.e; at = 0; run(!still); }
+    else if (d.e) { play = +d.e; at = 0; shown = null; draw(); levels(); run(!still); }
     else if (d.s) at = frames().findIndex(f => f.s === +d.s);
     else if (d.go) at = (at + +d.go + frames().length) % frames().length;
     draw();
@@ -264,7 +267,7 @@
   const [l, id] = location.hash.slice(1).split('-'), of = S.examples.findIndex(x => (x.steps || S.steps).some(s => s.id === id));
   if (DEPTHS.includes(l)) depth = 1 + DEPTHS.indexOf(l);
   if (of >= 0) { play = of; at = Math.max(0, frames().findIndex(f => steps()[f.s].id === id)); }
-  if (location.hash.endsWith('-parts')) view = 'parts';
+  if (location.hash) view = location.hash.endsWith('parts') ? 'parts' : 'flow';
   alone();
   tips(); kit(); inside(); speak(); levels(); run(!still && of < 0); draw();
 })();
