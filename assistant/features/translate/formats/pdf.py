@@ -1935,6 +1935,21 @@ class PdfDoc(Document):
             if not ok:                                    # no room at any decent size: each on its own
                 for p in ps:
                     self._squeeze(over, p)
+        self._alike(plans)
+
+    @staticmethod
+    def _alike(plans: list[dict]) -> None:
+        """A form's labels or a table's cells that start or end together, each made
+        to fit alone, came out in sizes a third apart. The larger come down to a
+        tenth over the smallest; never by more than a fifth, or below 7 points."""
+        ones = [p for p in plans if len(p["bk"].lines) == 1]
+        was = {id(p): p["size"] for p in ones}
+        for p in ones:
+            a = p["bk"]
+            like = [was[id(q)] for q in ones if (b := q["bk"]) and b.style == a.style and abs(b.size - a.size) < 0.3
+                    and min(abs(a.box[0] - b.box[0]), abs(a.box[2] - b.box[2])) < 3]
+            if len(like) > 2:
+                p["size"] = min(p["size"], max(1.1 * min(like), 0.8 * p["want"], 7.0))
 
     def _lay(self, over, ps: list[dict], scale: float, tight: float, final: bool = False) -> bool:
         """Place a column at one scale; True when everything clears what is
