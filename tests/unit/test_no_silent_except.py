@@ -22,7 +22,7 @@ MODULES = {
     "assistant/intent/rule_parser.py": {"Exception": 10, "ValueError": 7,
                                         "(ImportError, OSError)": 1, "(TypeError, ValueError)": 2,
                                         "(ValueError, AttributeError)": 3},
-    "assistant/calendar_ui/window.py": {"ValueError": 6, "OSError": 3, "queue.Empty": 2,
+    "assistant/calendar_ui/window.py": {"ValueError": 4, "OSError": 3, "queue.Empty": 2,
                                         "Exception": 8},
     "assistant/db/base.py": {"sqlite3.IntegrityError": 1, "sqlite3.OperationalError": 9},
     "assistant/llm_bus.py": {"Exception": 4, "OSError": 4},
@@ -34,7 +34,7 @@ MODULES = {
 SITES = {
     "assistant/host/supervisor.py": 3,     # + the console log's roll-over (2026-12-01)
     "assistant/intent/rule_parser.py": 8,
-    "assistant/calendar_ui/window.py": 7,     # 9 sites, 2 of them queue.Empty (exempt)
+    "assistant/calendar_ui/window.py": 6,     # 9 sites, 2 of them queue.Empty (exempt); one went with the date parser
     "assistant/db/base.py": 3,
     "assistant/llm_bus.py": 5,
     "assistant/checkpoint.py": 5,
