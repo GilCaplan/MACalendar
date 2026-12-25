@@ -2179,10 +2179,10 @@ tab, the window or the app closed, and a restart picks it up by itself
 (`Feature.start_background`). Pasted texts have a lane of their own.
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
-words, old encodings) or read `GET /translate/options`. Adding one is one file
-there plus its code in `translate.languages`. Which ones a person translates
+words, old encodings, the scan reader's file) or read `GET /translate/options`. Adding one is one file
+there, offered once it says the day it was measured. Which ones a person translates
 between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
-the phone), two or more of `languages.OFFERED`, the ones measured on FLORES-200 with
+the phone), two or more of `languages.offered()`, the ones measured on FLORES-200 with
 the tab's own model (`experiments/bakeoff.py`); kept on the main computer, so every
 screen follows. config.yaml's list is the default until something is picked.
 One step is a model; the rest are deterministic. `translate_document` is the list of them, a line each;

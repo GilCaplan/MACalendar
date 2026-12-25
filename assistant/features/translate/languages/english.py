@@ -5,7 +5,8 @@ from assistant.features.translate.languages.numbers import plain
 from assistant.features.translate.languages.scripts import LATIN
 
 LANGUAGE = Language(
-    code="en", name="English", ocr="eng", script=LATIN, tag="en-US",
+    code="en", name="English", script=LATIN, tag="en-US",
+    offered="2026-12-10", ocr="eng", scan=("fast", "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"),
     fonts=("times", "arial", "calibri", "georgia", "courier"),
     common=frozenset("the of and to in is that for it with as was on be at by this are from or an have not "
                      "which you your we they has can will if their more".split()),

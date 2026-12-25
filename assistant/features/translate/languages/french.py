@@ -5,7 +5,8 @@ from assistant.features.translate.languages.numbers import plain, roman
 from assistant.features.translate.languages.scripts import LATIN
 
 LANGUAGE = Language(
-    code="fr", name="French", ocr="fra", script=LATIN, tag="fr-FR",
+    code="fr", name="French", script=LATIN, tag="fr-FR",
+    offered="2026-12-22", ocr="fra", scan=("fast", "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca"),
     fonts=("times", "arial", "calibri", "georgia", "courier"),
     common=frozenset("le la les de des du et en est un une que qui dans pour par sur au aux avec ce cette il elle "
                      "nous vous ne pas plus sont ou son sa ses être été leur".split()),
