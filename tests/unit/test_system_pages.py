@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import random
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -224,3 +227,44 @@ def test_the_copy_for_the_website_is_a_whole_page_in_its_colours(tmp_path):
     assert "prefers-color-scheme: dark" not in s[:s.index("<body>")]
     assert all((tmp_path / f"{n}.html").exists() for n in NAMES) and 'href="machat.html"' in s
     assert (tmp_path / "levels.js").exists()
+
+
+def test_the_setup_scene_places_models_as_the_protocol_does():
+    """Build your own setup (engine page): its place() is protocol.plan() again, so both are given the
+    same 3,000 made-up computers and must say the same."""
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    from assistant.gpu import protocol
+    rnd, need, worlds = random.Random(7), {"cmd": 5837, "tr": 9011, "mid": 11366, "big": 20173}, []
+    for _ in range(3000):
+        mac = rnd.random() < 0.1
+        cards = [{"id": f"c{i}", "name": f"Card {i}", "kind": "apple" if mac else "nvidia", "base": mac, "display": i == 0,
+                  "total": rnd.choice([6, 8, 10, 12, 16, 20, 24, 32, 48]) * 1024} for i in range(1 if mac else rnd.randint(0, 3))]
+        for c in cards:
+            c["free"] = c["total"]
+        games = {"c0": "a game"} if cards and not mac and rnd.random() < 0.3 else {}
+        floor = {} if mac else {c["id"]: 1024 + (1536 if c["display"] else 0) + (2048 if c["id"] in games else 0) for c in cards}
+        held = []
+        for n, m in enumerate(rnd.sample(list(need), rnd.randint(0, 3)) if cards else []):
+            on = [rnd.choice(cards)] if rnd.random() < 0.75 or len(cards) < 2 else cards
+            parts = [[c["id"], need[m] // len(on)] for c in on]
+            if all(c["free"] >= p[1] for c, p in zip(on, parts)):
+                held.append({"model": m, "where": on[0]["id"] if len(on) == 1 else "all", "parts": parts, "last": n})
+                for c, p in zip(on, parts):
+                    c["free"] -= p[1]
+        if games:
+            cards[0]["free"] = max(0, cards[0]["free"] - 6144)
+        worlds.append({"cards": cards, "floor": floor, "games": games, "held": held, "need": need, "command": "cmd", "ask": rnd.choice(list(need))})
+    js = "globalThis.window={};" + VIEWER + ";const W=JSON.parse(require('fs').readFileSync(0));console.log(JSON.stringify(W.map(w=>window.LEVELS.place(w,w.ask))))"
+    theirs = json.loads(subprocess.run(["node", "-e", js], input=json.dumps(worlds), capture_output=True, text=True, check=True, timeout=60).stdout)
+    seen = set()
+    for w, got in zip(worlds, theirs):
+        plan = protocol.plan(protocol.World(
+            cards=[dict(c, free_mib=c["free"], total_mib=c["total"]) for c in w["cards"]], floor=w["floor"], games=w["games"],
+            held=[protocol.Held(h["model"], h["where"], str(h["last"]), tuple(map(tuple, h["parts"]))) for h in w["held"]],
+            need=need.get, command="cmd"), w["ask"])
+        assert (got["where"], got["evict"]) == (plan.where, [h.model for h in plan.evict]), w
+        if plan.where == "all" and plan.shares:
+            assert [tuple(p) for p in got["parts"]] == list(plan.shares), w
+        seen.add((plan.where if plan.where in ("all", "none") else "one", bool(plan.evict)))
+    assert seen >= {("one", False), ("one", True), ("all", False), ("all", True), ("none", False)}

@@ -55,6 +55,41 @@ window.LEVELS = (() => {
     });
   }
 
+  // ------------------------------------------------ where a model goes: assistant/gpu/protocol.py plan(), in MiB.
+  // tests/unit/test_system_pages.py runs both on the same setups. w: {cards, floor, games, held, need, command}
+  function place(w, model) {
+    const need = w.need[model], sum = l => l.reduce((n, x) => n + x, 0), nv = w.cards.filter(c => c.kind === 'nvidia');
+    const free = Object.fromEntries(w.cards.map(c => [c.id, c.free])), floor = i => w.floor[i] || 0, let_go = (f, h) => { const o = { ...f }; h.parts.forEach(([i, m]) => { if (i in o) o[i] += m; }); return o; };
+    const risky = h => h.parts.some(([i]) => w.games[i] && w.cards.find(c => c.id === i).free < floor(i));
+    const fit = (f, held) => {
+      const home = model === w.command ? [] : held.filter(h => h.model === w.command).map(h => h.where);
+      const key = c => [!!w.games[c.id], home.includes(c.id), !!c.display, floor(c.id) - f[c.id]].map(Number);
+      const less = (a, b) => { const i = a.findIndex((x, n) => x !== b[n]); return i >= 0 && a[i] < b[i]; };
+      const one = w.cards.filter(c => !c.base && f[c.id] - need >= floor(c.id)).reduce((a, c) => (!a || less(key(c), key(a)) ? c : a), null);
+      if (one) return { where: one.id, parts: [[one.id, need]] };
+      const total = sum(nv.map(c => Math.max(0, f[c.id])));
+      if (nv.length < 2 || !total) return null;
+      const parts = nv.map(c => [c.id, Math.floor(need * Math.max(0, f[c.id]) / total)]);
+      return parts.every(([i, m]) => f[i] - m >= floor(i)) ? { where: 'all', parts } : null;
+    };
+    let now = free, held = [...w.held]; const leaving = [], mine = held.find(h => h.model === model);
+    if (mine) {
+      if (!risky(mine)) return { where: mine.where, parts: mine.parts, evict: [], stays: true };
+      leaving.push(mine); held = held.filter(h => h !== mine); now = let_go(now, mine);
+    }
+    const others = [...held].sort((a, b) => (a.model === w.command) - (b.model === w.command) || a.last - b.last);
+    for (let n = 0; n <= others.length; n++) {
+      if (n) { now = let_go(now, others[n - 1]); held = held.filter(h => h !== others[n - 1]); }
+      const got = fit(now, held);
+      if (!got) continue;
+      let gone = others.slice(0, n);                         // only those that had to leave
+      others.slice(0, n).forEach(h => { const rest = gone.filter(x => x !== h); if (fit([...leaving, ...rest].reduce(let_go, free), held)) gone = rest; });
+      return { ...got, evict: [...leaving, ...gone].map(h => h.model) };
+    }
+    const mac = w.cards.find(c => c.base);
+    return mac ? { where: mac.id, parts: [[mac.id, need]], evict: leaving.map(h => h.model) } : { where: 'none', parts: [], evict: [] };
+  }
+
   // ------------------------------------------------ the parts of a system, and the wires between them
   function parts(P, depth) {
     const seen = x => x.lo <= depth && depth <= x.hi, all = P.rows.flatMap(r => r.boxes).filter(seen), has = k => all.some(b => b.id === k);
@@ -220,6 +255,83 @@ window.LEVELS = (() => {
       boxes: { there: [0, 0, 'Already there?', 'check', '', 'Nothing to load: it answers'], one: [1, 0, 'One card?', 'chip', '', 'The one with the most room'], split: [2, 0, 'Shared?', 'cut', '', 'With more than one card, and only when no single one holds it'], room: [3, 0, 'Make room', 'tap', '', 'The longest unused leaves. The command model last'], lend: [4, 0, 'Another computer?', 'laptop', '', 'Any you allow to lend its model'], wait: [5, 0, 'Wait', 'flag', '', 'And it says why. Never the processor'] },
       lines: ['there>one', 'one>split', 'split>room', 'room>lend', 'lend>wait'],
       runs: [['Just used', 1], ['Plenty of room', 2], ['A big model', 3], ['Full of old models', 4], ['Full, but lent one', 5], ['Another program is on', 6]].map(([name, n]) => ({ name, path: ['there', 'one', 'split', 'room', 'lend', 'wait'].slice(0, n).map((k, i) => i === n - 1 ? [k, n === 6 ? 'waiting…' : 'here ✓', ['It answers right away', 'It fits on one card', 'Shared, if you have more than one card', 'An old one left, this one moved in', 'It runs over there', 'Clear commands still work: rules need no model'][i], n === 6 ? 'bad' : 'ok'] : [k, 'no', ['Not loaded', 'No card holds it alone', 'Not even together', 'Nothing may leave', 'Nobody lends one'][i]]) })) }),
+    setup: () => {
+      const G = 1024, SIZES = [6, 8, 10, 12, 16, 20, 24, 32, 48], MEM = [8, 16, 24, 32, 48, 64, 96, 128], GAME = 6 * G;
+      const M = { cmd: ['Commands', 'Llama 3.1 8B', 5.7], tr: ['Translate', 'Gemma 4 12B', 8.8], big: ['Chat', 'Qwen 3.6 27B', 19.7], mid: ['Chat', 'Qwen 3 14B', 11.1] }, need = Object.fromEntries(Object.entries(M).map(([k, m]) => [k, Math.round(m[2] * G)]));
+      const USES = [['tr', 'Translate'], ['chat', 'Chat'], ['jude', 'Jude'], ['game', 'A game']], NAME = { pc: 'PC', mac: 'Mac', phone: 'Phone', android: 'Android' };
+      let ids = 0, on = []; const dev = (kind, cards) => ({ id: ++ids, kind, cards }), list = [dev('pc', [24]), dev('phone')]; let main = list[0].id;
+      frame('Build your setup. See where each model goes.', '<div class="rigs"></div>', `<div class="pick uses"><span class="use cmd"${T.tip('Always on: ' + M.cmd[1])}><i></i>Commands</span>${USES.map(([k, t]) => `<button type="button" class="use ${k}" data-u="${k}" aria-pressed="false"${T.tip({ tr: M.tr[1], chat: `${M.big[1]}, or ${M.mid[1]} where that is too big`, jude: 'Shares the model for commands', game: 'Or any other big program' }[k])}><i></i>${t}</button>`).join('')}</div>`);
+      const add = document.createElement('div'); add.className = 'pick adds'; add.innerHTML = Object.entries(NAME).map(([k, t]) => `<button type="button" data-add="${k}">+ ${t}</button>`).join(''); $('.cap').after(add);
+      const hosts = () => list.filter(d => d.kind === 'pc' || d.kind === 'mac'), first = () => hosts().find(d => d.id === main);
+      const options = (all, v) => all.map(n => `<option${n === v ? ' selected' : ''}>${n}</option>`).join('');
+      const bar = (d, i) => `<div class="slot"><label>${d.kind === 'mac' ? 'Shared memory' : `Card ${d.cards.length > 1 ? i + 1 : ''}`} <select data-size="${d.id}.${i}">${options(d.kind === 'mac' ? MEM : SIZES, d.cards[i])}</select> GB</label><div class="fill" data-fill="${d.id}.${i}">${['cmd', 'tr', 'big', 'mid', 'game'].map(k => `<div class="${k}" style="width:0"></div>`).join('')}</div></div>`;
+      const inside = d => d.kind === 'phone' ? `<p${T.tip('Its own copy of the rules, and Apple’s small model on iOS 26')}>Rules, and a small model of its own</p>` : d.kind === 'android' ? '<p>No app for it yet</p>'
+        : d.kind === 'mac' ? bar(d, 0) : `${d.cards.map((c, i) => bar(d, i)).join('') || '<p>No graphics card</p>'}<div class="pick">${d.cards.length < 3 ? `<button type="button" data-more="${d.id}">+ card</button>` : ''}${d.cards.length ? `<button type="button" data-less="${d.id}">− card</button>` : ''}</div><p class="cpu"${T.tip('A language model never runs on it, so any will do')}>Any processor will do</p>`;
+      // what is in memory on each computer, one use after another, as the code would do it
+      function work() {
+        const held = {}, hurt = {}, out = {}; let clock = 0;
+        const world = d => {
+          const game = d.id === main && on.includes('game'), cards = d.cards.map((g, i) => ({ id: `${d.id}.${i}`, kind: d.kind === 'mac' ? 'apple' : 'nvidia', base: d.kind === 'mac', display: i === 0 }));
+          cards.forEach((c, i) => { c.free = Math.max(0, d.cards[i] * G - (game && hurt.game && !i ? GAME : 0) - held[d.id].flatMap(h => h.parts).filter(p => p[0] === c.id).reduce((n, p) => n + p[1], 0)); });
+          return { cards, held: held[d.id], need, command: 'cmd', games: game && hurt.game && d.kind === 'pc' && cards.length ? { [cards[0].id]: true } : {}, floor: d.kind === 'mac' ? {} : Object.fromEntries(cards.map((c, i) => [c.id, G + (i ? 0 : 1.5 * G + (game && hurt.game ? 2 * G : 0))])) };
+        };
+        hosts().forEach(d => { held[d.id] = []; });
+        const tryAt = (d, m) => place(world(d), m), use = (who, m) => {
+          const order = [first(), ...hosts().filter(d => d.id !== main)].filter(Boolean);
+          for (const d of order) {
+            const got = tryAt(d, m); if (got.where === 'none') { if (d.id === main) held[d.id] = held[d.id].filter(h => h.model !== m); continue; }
+            held[d.id] = held[d.id].filter(h => h.model !== m && !got.evict.includes(h.model)); held[d.id].push({ model: m, where: got.where, parts: got.parts, last: ++clock });
+            out[who] = { m, at: d, split: got.where === 'all', left: got.evict.filter(x => x !== m) }; return;
+          }
+          out[who] = { m, at: null, left: [] };
+        };
+        use('cmd', 'cmd');
+        for (const u of on) {
+          if (u === 'tr') use('tr', 'tr');
+          if (u === 'jude') use('jude', 'cmd');
+          if (u === 'chat') use('chat', first() && first().kind === 'mac' ? (first().cards[0] >= 32 ? 'big' : first().cards[0] >= 24 ? 'mid' : 'cmd') : first() ? ['big', 'mid'].find(m => tryAt(first(), m).where !== 'none') || 'cmd' : 'cmd');
+          if (u === 'game') { hurt.game = true; const d = first(); if (d) [...held[d.id]].forEach(h => { if (tryAt(d, h.model).stays) return; const who = Object.keys(out).find(k => out[k].m === h.model); use(who, h.model); }); }
+        }
+        return { held, out, game: hurt.game };
+      }
+      function tell({ held, out, game }, u) {
+        if (!first()) return 'No computer: the phone still reads your commands by itself';
+        const o = out[u === 'game' || !out[u] ? 'cmd' : u], who = o === out.cmd ? 'Commands' : USES.find(x => x[0] === u)[1], where = d => d.id === main ? NAME[d.kind] : `the other ${NAME[d.kind]}`;
+        const waits = Object.keys(out).filter(k => !out[k].at).map(k => k === 'cmd' ? 'Commands' : USES.find(x => x[0] === k)[1]);
+        const over = hosts().find(d => d.kind === 'mac' && held[d.id].reduce((n, h) => n + need[h.model], 0) + (game && d.id === main ? GAME : 0) > d.cards[0] * G);
+        if (over) return 'More than this Mac’s memory: pick smaller models';
+        if (u === 'game' && !waits.length) return game ? 'The game comes first. Models move or leave, and the card keeps room for it' : 'Room again';
+        if (waits.length) return `${waits.join(', ')}: no room, so it waits. Clear commands still work: rules need no model. Never the processor`;
+        if (u === 'jude' && !o.left.length) return 'Jude borrows the model your commands use: no extra memory. It waits behind them';
+        if (o.at.id !== main) return `No room on the main computer. ${who} runs on ${where(o.at)}, if you let it help`;
+        if (o.left.length) return `${who} needed the room, so ${[...new Set(o.left.map(m => M[m][0]))].join(' and ')} left. They take turns`;
+        if (o.split) return `Too big for one card: ${M[o.m][1]} is shared over them`;
+        if (u === 'chat' && o.m === 'cmd') return 'No room for a larger model, so Chat uses the one for commands';
+        return u ? `${who}: ${M[o.m][1]}, ${M[o.m][2]} GB` : 'Turn something on, or change a device';
+      }
+      function paint(u) {
+        const now = work(), jude = now.out.jude;
+        hosts().forEach(d => d.cards.forEach((g, i) => {
+          const el = $(`[data-fill="${d.id}.${i}"]`), put = (k, m) => { const e = el.querySelector(`.${k}`); e.style.width = `${Math.min(100, m / G / g * 100)}%`; e.textContent = m ? `${+(m / G).toFixed(1)}` : ''; return m; };
+          let used = put('game', now.game && d.id === main && !i ? GAME : 0);
+          Object.keys(M).forEach(k => { used += put(k, now.held[d.id].flatMap(h => h.model === k ? h.parts : []).filter(p => p[0] === `${d.id}.${i}`).reduce((n, p) => n + p[1], 0)); });
+          el.querySelector('.cmd').classList.toggle('beat', !!jude && jude.at === d); el.classList.toggle('full', used > g * G); el.setAttribute('role', 'img'); el.setAttribute('aria-label', `${Math.round(used / G)} of ${g} GB in use`);
+        }));
+        cap(tell(now, u));
+      }
+      function build(u) {
+        if (!first() && hosts()[0]) main = hosts()[0].id;
+        $('.rigs').innerHTML = list.map(d => `<div class="rig ${d.kind}${d.id === main ? ' main' : ''}"><header>${T.icon(d.kind === 'pc' ? 'pc' : d.kind === 'mac' ? 'laptop' : 'phone')}<b>${NAME[d.kind]}</b>${d.id === main ? '<small>main</small>' : hosts().includes(d) ? `<button type="button" data-main="${d.id}">make main</button>` : ''}<button type="button" class="bye" data-bye="${d.id}" aria-label="Take ${NAME[d.kind]} away">✕</button></header>${inside(d)}</div>`).join('');
+        $('.rigs').getBoundingClientRect(); paint(u);
+        const tap = (k, f) => $$(`[data-${k}]`).forEach(b => { b.onclick = () => { const d = list.find(x => x.id === +b.dataset[k]); f(d); build(); }; });
+        tap('more', d => d.cards.push(d.cards[d.cards.length - 1] || 12)); tap('less', d => d.cards.pop()); tap('main', d => { main = d.id; }); tap('bye', d => { list.splice(list.indexOf(d), 1); });
+        $$('[data-size]').forEach(x => { x.onchange = () => { const [i, n] = x.dataset.size.split('.'); list.find(d => d.id === +i).cards[+n] = +x.value; paint(); }; });
+        $$('[data-add]').forEach(b => { b.disabled = list.length > 5; });
+      }
+      $$('[data-add]').forEach(b => { b.onclick = () => { const k = b.dataset.add; list.push(dev(k, k === 'pc' ? [12] : k === 'mac' ? [16] : undefined)); build(); if (k === 'android') cap('There is no Android app yet'); if (k === 'phone') cap('A phone does it first by itself; the main computer checks after'); }; });
+      $$('[data-u]').forEach(b => { b.onclick = () => { const k = b.dataset.u, off = on.includes(k); on = off ? on.filter(x => x !== k) : [...on, k]; b.setAttribute('aria-pressed', String(!off)); paint(off ? '' : k); }; });
+      build();
+    },
     sum: () => {
       const M = [['Llama 3.1 8B', 5.7], ['Gemma 4 12B', 8.8], ['Qwen 3 14B', 11.1], ['Qwen 3.6 27B', 19.7]];
       frame('Will it fit? The sum the code does.', `<div class="gb"></div><p class="eq"></p>${slider('m', 'Model', 0, 3, 1)}${slider('c', 'Card', 8, 48, 12, 4)}<div class="pick"><label class="tog"><input type="checkbox" data-k="s">screen on it</label><label class="tog"><input type="checkbox" data-k="g">another program on it</label></div>`);
@@ -378,5 +490,5 @@ window.LEVELS = (() => {
       });
     },
   };
-  return { names: Object.keys(SCENES), show: (el, name, tools) => { box = el; T = tools; turn++; box.dataset.scene = name; SCENES[name](); }, stop: () => { turn++; }, walk: (el, W, lab, commit, tools) => { box = el; T = tools; turn++; box.dataset.scene = 'walk'; walk(W, lab, commit); }, parts: (el, P, depth, tools) => { box = el; T = tools; turn++; box.dataset.scene = 'parts'; parts(P, depth); } };
+  return { names: Object.keys(SCENES), place, show: (el, name, tools) => { box = el; T = tools; turn++; box.dataset.scene = name; SCENES[name](); }, stop: () => { turn++; }, walk: (el, W, lab, commit, tools) => { box = el; T = tools; turn++; box.dataset.scene = 'walk'; walk(W, lab, commit); }, parts: (el, P, depth, tools) => { box = el; T = tools; turn++; box.dataset.scene = 'parts'; parts(P, depth); } };
 })();

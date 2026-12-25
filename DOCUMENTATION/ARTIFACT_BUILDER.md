@@ -36,10 +36,15 @@ counts, so they have none). A page holds only its content (`window.SYSTEM`); `sy
 `levels.js` and `system.css` draw them all. **The explorer is the deepest look at the engine's architecture**, opened from
 that tab (Gil, 2026-12-25: a tab of its own beside the engine was redundant); the website opens on `engine.html`.
 
+**The graphics card opens as “Build your setup”** (Gil, 2026-12-25): the reader adds computers and phones, turns
+Translate, Chat, Jude or a game on, and `place()` in `levels.js` puts each model where `assistant/gpu/protocol.py`
+would. A test gives both the same 3,000 made-up computers, so a change to `plan()` changes `place()` too. The
+example it starts from is invented: never a real setup.
+
 Rules for these pages: a reader should understand by watching, so **a picture before a
 sentence and few words** (a step's line is one short sentence, the rest is a tooltip); **two tabs, Workflow and
 Architecture, each at three levels at most** (simple, closer, the code), remembered between pages; **what opens is one scene that plays and
-one button, “Look closer”** (Gil, 2026-12-25: too many switches at once), and anything more to press comes with a deeper level; every
+the level beside the tab's name, “Workflow (Simple ▾)”** (a button below was hard to find) (Gil, 2026-12-25: too many switches at once), and anything more to press comes with a deeper level; every
 page says what it runs on, its models, its files and its languages, **read from the code**;
 something to touch on each; every word in English (another language is drawn, `~~~~`, and written only as an output the reader picks);
 **Simple looks alike on every page; Closer does not**: each system has its own scene (`live`, in `levels.js`), shown in place of the film, never the film with more text under it; **In the code is the code**: the real functions in the order they run, their lines copied by `system_pages.py --code` and never typed, with the values they return; motion shows what changed and stops by itself. What is approved
