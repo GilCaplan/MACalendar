@@ -553,3 +553,16 @@ def test_a_forms_labels_are_one_size():
     ends = {k: (70, 100 + 9 * k) for k in sizes}
     got = scan._even(sizes, {1, 2, 3, 4, 5}, ends)
     assert len({got[k] for k in (1, 2, 3, 4)}) == 1 and got[5] == 18.0
+
+
+def test_a_line_read_with_doubt_is_tried_smaller_and_lands_in_its_place(monkeypatch):
+    """A button's two words read at 60% as they stand and at 92% a little smaller."""
+    def read(image, codes, dpi=300, one_line=False, only=""):
+        small = image.width < 100
+        k = image.width / 120
+        return [ocr.Word("משרד", (10 * k, 8 * k, 110 * k, 28 * k), 92 if small else 60, 0, 28 * k,
+                         [(c, (10 * k, 8 * k, 110 * k, 28 * k)) for c in "משרד"])]
+    monkeypatch.setattr(ocr, "read", read)
+    got = scan._alone(Image.new("L", (400, 300), 255), (200, 100, 300, 120), ("heb", "eng"), 300, 7)
+    assert [w.sure for w in got] == [92] and got[0].line == 7
+    assert [round(v) for v in got[0].box] == [200, 100, 300, 120] and round(got[0].base) == 120
