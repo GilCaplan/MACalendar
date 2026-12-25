@@ -124,8 +124,8 @@ def test_a_trip_made_on_the_phone_is_on_every_day_too(fresh_calendar):
     """The phone sends a trip as a daily series with no hour; a daily thing with one still rests on Shabbat."""
     from assistant.api.server import create_app
     client = create_app().test_client()
-    for title, start in (("hiking", ""), ("run", "19:00")):
-        client.post("/events", json={"title": title, "date": "2027-01-21", "start_time": start, "end_time": start and "20:00",
+    for title, start in (("hiking", ""), ("run", "10:00")):
+        client.post("/events", json={"title": title, "date": "2027-01-21", "start_time": start, "end_time": start and "11:00",
                                      "recurrence": "daily", "recurrence_end": "2027-01-24"})
     assert [d for d, _, _ in _days(fresh_calendar, "hiking")] == ["01-21", "01-22", "01-23", "01-24"]
     assert "01-23" not in [d for d, _, _ in _days(fresh_calendar, "run")]
