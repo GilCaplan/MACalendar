@@ -1703,7 +1703,7 @@ class PdfDoc:
     def _ticked(self, bk: Block) -> bool:
         """Does a drawn box to tick stand right before the block's first word?"""
         x0, y0, x1, y1 = bk.box
-        return any(0.5 < (r[2] - r[0]) / bk.size < 1.7 and abs((r[2] - r[0]) - (r[3] - r[1])) < 2 and r[1] < y1 and r[3] > y0
+        return any(0.5 < (r[2] - r[0]) / bk.size < 1.4 and abs((r[2] - r[0]) - (r[3] - r[1])) < 2 and r[1] < y1 and r[3] > y0
                    and -1 < (r[0] - x1 if bk.align == "R" else x0 - r[2]) < 1.2 * bk.size
                    for r in self.rules.get(bk.page, []))
 
@@ -1940,9 +1940,11 @@ class PdfDoc:
             h = self._tall(over, p, size, tight)
             lead = size * max(1.05, p["lead"] * tight)
             tops[id(p)] = top
-            at[id(p)] = top - (h - lead) - 0.92 * size       # where its last line's ink ends
-            if at[id(p)] < min(p["stop"], bk.box[1]) - 0.2 * size:
+            if top - (h - lead) - 0.92 * size < min(p["stop"], bk.box[1]) - 0.2 * size:      # where its last line's ink ends
                 good = False
+            # one that takes no more lines than the original pushes nothing down: measured
+            # by its type alone, each row of a list pushed the next, out of its card at the end
+            at[id(p)] = top - (h - lead) - min(0.92 * size, statistics.median(ln.box[3] - ln.box[1] for ln in bk.lines))
         if final:
             for p in ps:
                 p.update(top=tops[id(p)], size=p["want"] * scale, tight=tight)
