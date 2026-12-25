@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calendar engine: how it works</title>
+<meta name="description" content="Say it. It is in your calendar.">
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+<noscript>Say it. It is in your calendar. This page needs JavaScript.</noscript>
+<!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
+<script>
+window.SYSTEM = {
+ "name": "Calendar engine",
+ "model": "Llama 3.1 8B",
+ "lede": "Say it. It is in your calendar.",
+ "more": [
+  "Every part of the engine, in full",
+  "explorer.html",
+  "index.html"
+ ],
+ "around": [
+  [
+   "assistant/api/server.py",
+   "the front door"
+  ],
+  [
+   "assistant/trace.py",
+   "what it did, step by step"
+  ],
+  [
+   "assistant/sync/hub.py",
+   "keeps the devices equal"
+  ],
+  [
+   "assistant/model_protocol.py",
+   "your commands before background work"
+  ]
+ ],
+ "planned": [
+  "events named after a time: “parent evening”",
+  "nine kinds of misread commands"
+ ],
+ "kit": [
+  {
+   "name": "Runs on",
+   "icon": "phone",
+   "short": "iPhone, Mac, PC",
+   "more": [
+    "Every device has its own engine",
+    "The main computer checks the others"
+   ],
+   "tech": [
+    "Phone: a second engine, in Swift",
+    "Linux, Windows or a Mac can be the main one"
+   ]
+  },
+  {
+   "name": "Models",
+   "icon": "chip",
+   "short": "Llama 3.1 8B",
+   "more": [
+    "iPhone: Apple’s small model",
+    "Speech: Whisper"
+   ],
+   "tech": [
+    "Ollama; the Mac has its own copy",
+    "spaCy finds names and places",
+    "Small classifiers pick the label"
+   ]
+  },
+  {
+   "name": "In and out",
+   "icon": "file",
+   "short": "Speech or typing",
+   "more": [
+    "Out: events and to-dos",
+    "Change, delete and ask too"
+   ],
+   "tech": [
+    "Also takes many at once, from a JSON file",
+    "Calendars in and out: iCal (.ics)"
+   ]
+  },
+  {
+   "name": "Languages",
+   "icon": "globe",
+   "short": "English",
+   "more": [
+    "Your own words and names, in Hebrew too"
+   ],
+   "tech": [
+    "Whisper is set to English",
+    "Planned: say so when asked in another language"
+   ]
+  }
+ ],
+ "examples": [
+  {
+   "title": "Easy",
+   "frames": [
+    {
+     "s": 0,
+     "v": "flip",
+     "items": [
+      [
+       "um, lunch with *Aida* tomorrow at 1",
+       "lunch with *Ada* tomorrow at 1"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "say": "Clear enough. No model needed.",
+     "fields": {
+      "what": "Lunch with Ada",
+      "day": "tomorrow",
+      "at": "13:00"
+     }
+    },
+    {
+     "s": 5,
+     "v": "week",
+     "events": [
+      [
+       "Lunch with Ada",
+       1,
+       13,
+       1,
+       ""
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "say": "Saved first, checked right behind",
+     "items": [
+      [
+       "*Lunch*: you said it",
+       1
+      ],
+      [
+       "*tomorrow at 1*: you said it",
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Hard",
+   "frames": [
+    {
+     "s": 0,
+     "v": "cards",
+     "items": [
+      "dentist *Monday at 3* and something for Ada’s birthday"
+     ]
+    },
+    {
+     "s": 1,
+     "v": "big",
+     "icon": "cut",
+     "text": "Two things in one",
+     "say": "Not one clear ask: take the longer road"
+    },
+    {
+     "s": 2,
+     "v": "cards",
+     "items": [
+      "*Monday at 3* dentist",
+      "something for Ada’s birthday"
+     ]
+    },
+    {
+     "s": 3,
+     "v": "checks",
+     "say": "The rules build one. The model reads the other.",
+     "items": [
+      [
+       "Dentist: *rules*",
+       1
+      ],
+      [
+       "Something for Ada: *model*",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "bad": true,
+     "say": "“Party”? You never said that. Reworded, tried again.",
+     "items": [
+      [
+       "Dentist, Monday 15:00",
+       1
+      ],
+      [
+       "*Party* for Ada",
+       0
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "items": [
+      [
+       "Dentist, Monday 15:00",
+       1
+      ],
+      [
+       "Gift for Ada’s birthday",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 5,
+     "v": "week",
+     "events": [
+      [
+       "Dentist",
+       0,
+       15,
+       1,
+       ""
+      ]
+     ],
+     "say": "One event, one to-do"
+    }
+   ]
+  },
+  {
+   "title": "Your devices",
+   "steps": [
+    {
+     "id": "speak",
+     "name": "Speak",
+     "icon": "chat",
+     "say": "To whichever is nearest",
+     "in": "Your voice",
+     "out": "Words",
+     "does": [
+      "iPhone, Mac or PC"
+     ],
+     "fail": "Nothing heard: nothing done",
+     "files": [
+      [
+       "MACalendar-iOS/MACalendar-iOS/Views/VoiceButton.swift",
+       "phone"
+      ],
+      [
+       "assistant/client_route.py",
+       "Mac: which engine"
+      ]
+     ],
+     "limits": [
+      "Each device has a signed identity"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "first",
+     "name": "First answer",
+     "icon": "phone",
+     "say": "The iPhone reads it itself, at once",
+     "in": "Words",
+     "out": "Its own copy, changed",
+     "does": [
+      "Rules first",
+      "Then Apple’s small model"
+     ],
+     "fail": "Cannot read it: the main computer does",
+     "files": [
+      [
+       "MACalendar-iOS/MACalendar-iOS/Engine/LocalEngine.swift",
+       "the rules"
+      ],
+      [
+       "MACalendar-iOS/MACalendar-iOS/Engine/LocalCommand.swift",
+       "does it"
+      ],
+      [
+       "assistant/offline/spec.py",
+       "what Apple’s model is told"
+      ]
+     ],
+     "limits": [
+      "Apple’s model needs iOS 26",
+      "Can be switched off"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "recheck",
+     "name": "Re-check",
+     "icon": "pc",
+     "say": "The main computer reads it again",
+     "in": "The same words",
+     "out": "The final reading",
+     "does": [
+      "Whole engine, bigger model",
+      "Its reading stays"
+     ],
+     "fail": "Not reachable: it waits in a queue",
+     "files": [
+      [
+       "assistant/offline/reconcile.py",
+       "compares the two"
+      ],
+      [
+       "assistant/engine/__init__.py",
+       "the engine"
+      ]
+     ],
+     "limits": [
+      "Never done twice"
+     ],
+     "model": true,
+     "planned": []
+    },
+    {
+     "id": "same",
+     "name": "All the same",
+     "icon": "stack",
+     "say": "Every device shows one result",
+     "in": "The final reading",
+     "out": "The same everywhere",
+     "does": [
+      "The phone says so if it changed"
+     ],
+     "fail": "Offline: catches up later",
+     "files": [
+      [
+       "assistant/sync/hub.py",
+       "sends changes"
+      ],
+      [
+       "assistant/sync/replica.py",
+       "the Mac’s copy"
+      ]
+     ],
+     "limits": [
+      "The main computer wins"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "away",
+     "name": "Main one off?",
+     "icon": "laptop",
+     "say": "Then each device manages alone",
+     "in": "No main computer",
+     "out": "Your own engine",
+     "does": [
+      "The Mac: its own engine and model",
+      "The phone: new things only"
+     ],
+     "fail": "Changes made by phone wait",
+     "files": [
+      [
+       "assistant/client_route.py",
+       "only when it cannot connect"
+      ]
+     ],
+     "limits": [
+      "A phone can also run with no computer at all"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "help",
+     "name": "Helpers",
+     "icon": "chip",
+     "say": "Another computer can lend its model",
+     "in": "A busy main computer",
+     "out": "The same model, elsewhere",
+     "does": [
+      "Only the model is lent",
+      "The calendar stays home"
+     ],
+     "fail": "Different model version: not used",
+     "files": [
+      [
+       "assistant/model_hosts/router.py",
+       "who is asked, in your order"
+      ]
+     ],
+     "limits": [
+      "Exactly the same model file",
+      "Only with a token it gave"
+     ],
+     "model": true,
+     "planned": []
+    }
+   ],
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Dentist *Monday at 3*"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "devices",
+     "now": {
+      "phone": [
+       "go",
+       "Answers at once"
+      ],
+      "main": [
+       "",
+       "Gets the words"
+      ],
+      "mac": [
+       "",
+       ""
+      ]
+     }
+    },
+    {
+     "s": 2,
+     "v": "devices",
+     "now": {
+      "phone": [
+       "",
+       "Shows it already"
+      ],
+      "main": [
+       "go",
+       "Reads it again"
+      ],
+      "mac": [
+       "",
+       ""
+      ]
+     }
+    },
+    {
+     "s": 3,
+     "v": "devices",
+     "now": {
+      "phone": [
+       "go",
+       "Same result"
+      ],
+      "main": [
+       "go",
+       "Its reading stays"
+      ],
+      "mac": [
+       "go",
+       "Same result"
+      ]
+     }
+    },
+    {
+     "s": 5,
+     "v": "devices",
+     "now": {
+      "phone": [
+       "",
+       ""
+      ],
+      "main": [
+       "go",
+       "Busy: asks for help"
+      ],
+      "mac": [
+       "go",
+       "Lends its model"
+      ]
+     }
+    },
+    {
+     "s": 4,
+     "v": "devices",
+     "yours": 1,
+     "say": "Your turn: switch it off",
+     "now": {
+      "phone": [
+       "go",
+       "Answers at once"
+      ],
+      "main": [
+       "go",
+       "Reads it again. Its reading stays"
+      ],
+      "mac": [
+       "",
+       "Gets the result"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "title": "The graphics card",
+   "steps": [
+    {
+     "id": "call",
+     "name": "Someone asks",
+     "icon": "tap",
+     "say": "A command, a question, a file",
+     "in": "Any app",
+     "out": "A model, by name",
+     "does": [
+      "One place decides for all of them"
+     ],
+     "fail": "No app picks a card itself",
+     "files": [
+      [
+       "assistant/gpu/placement.py",
+       "reads the computer"
+      ],
+      [
+       "assistant/gpu/routes.py",
+       "Settings"
+      ]
+     ],
+     "limits": [
+      "Never the processor"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "count",
+     "name": "Count",
+     "icon": "form",
+     "say": "How much room, before loading",
+     "in": "The model",
+     "out": "Gigabytes",
+     "does": [
+      "The model",
+      "Its memory for the talk",
+      "A little to work in"
+     ],
+     "fail": "Size unknown: not loaded",
+     "files": [
+      [
+       "assistant/gpu/protocol.py",
+       "need_mib"
+      ]
+     ],
+     "limits": [
+      "Context fixed per model: 8192 unless set"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "place",
+     "name": "Find a place",
+     "icon": "find",
+     "say": "Does it fit beside the rest?",
+     "in": "Gigabytes",
+     "out": "A card",
+     "does": [
+      "Already there: stays",
+      "One card, else split over all"
+     ],
+     "fail": "No room: make some",
+     "files": [
+      [
+       "assistant/gpu/protocol.py",
+       "plan"
+      ],
+      [
+       "assistant/gpu/cards.py",
+       "what is free"
+      ]
+     ],
+     "limits": [
+      "1 GB kept free on every card",
+      "1.5 GB more for the screen, 2 more in a game"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "make",
+     "name": "Make room",
+     "icon": "cut",
+     "say": "The longest unused leaves",
+     "in": "A full card",
+     "out": "Room",
+     "does": [
+      "The command model leaves last",
+      "Helpers are tried before waiting"
+     ],
+     "fail": "Still no room: it waits its turn",
+     "files": [
+      [
+       "assistant/gpu/protocol.py",
+       "who leaves"
+      ],
+      [
+       "assistant/model_hosts/router.py",
+       "helpers"
+      ]
+     ],
+     "limits": [
+      "Clear commands never wait: rules need no model"
+     ],
+     "model": false,
+     "planned": []
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "icon": "chip",
+     "say": "Your commands go first",
+     "in": "Its turn",
+     "out": "An answer",
+     "does": [
+      "Background work steps aside"
+     ],
+     "fail": "Card stops answering: it says so",
+     "files": [
+      [
+       "assistant/gpu/placement.py",
+       "in turn"
+      ],
+      [
+       "assistant/model_protocol.py",
+       "who goes first"
+      ]
+     ],
+     "limits": [
+      "One model server per computer"
+     ],
+     "model": true,
+     "planned": []
+    },
+    {
+     "id": "tidy",
+     "name": "Tidy up",
+     "icon": "check",
+     "say": "Unused models leave",
+     "in": "10 quiet minutes",
+     "out": "A free card",
+     "does": [
+      "The command model stays",
+      "A game comes first"
+     ],
+     "fail": "Nothing to tidy: nothing moves",
+     "files": [
+      [
+       "assistant/gpu/keeper.py",
+       "looks every 5 seconds"
+      ]
+     ],
+     "limits": [
+      "10 minutes, yours to change"
+     ],
+     "model": false,
+     "planned": []
+    }
+   ],
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Translate this file"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "model": "Gemma 4 12B",
+      "needs": "9 GB"
+     }
+    },
+    {
+     "s": 2,
+     "v": "card",
+     "card": {
+      "held": [
+       "Commands",
+       "Chat"
+      ],
+      "game": false,
+      "waits": []
+     },
+     "say": "17 of 24 GB in use. 9 more will not fit."
+    },
+    {
+     "s": 3,
+     "v": "card",
+     "card": {
+      "held": [
+       "Commands",
+       "Translate"
+      ],
+      "game": false,
+      "waits": []
+     },
+     "say": "Chat was unused the longest, so it left"
+    },
+    {
+     "s": 4,
+     "v": "card",
+     "card": {
+      "held": [
+       "Commands",
+       "Translate"
+      ],
+      "game": false,
+      "waits": []
+     }
+    },
+    {
+     "s": 5,
+     "v": "card",
+     "yours": 1,
+     "card": {
+      "held": [
+       "Commands"
+      ],
+      "game": false,
+      "waits": []
+     },
+     "say": "Your turn: fill the card"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "id": "repair",
+   "name": "Repair",
+   "icon": "pen",
+   "say": "Fix what was misheard",
+   "in": "Your words",
+   "out": "The same, cleaned",
+   "does": [
+    "Fillers and stutters go",
+    "Your names spelled right"
+   ],
+   "fail": "Unsure of a word: it asks you",
+   "files": [
+    [
+     "assistant/engine/ingest/repair.py",
+     "repairs"
+    ],
+    [
+     "assistant/engine/ingest/coalesce.py",
+     "joins what waited"
+    ],
+    [
+     "assistant/stt/vocab.py",
+     "your words"
+    ]
+   ],
+   "limits": [
+    "Never rewrites a real English word"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "clear",
+   "name": "One clear ask?",
+   "icon": "tap",
+   "say": "Rules answer it at once",
+   "in": "One command",
+   "out": "Done, or the longer road",
+   "does": [
+    "No model",
+    "Most of the speed is here"
+   ],
+   "fail": "Not sure: goes on to Split",
+   "files": [
+    [
+     "assistant/engine/fastrule/fast_track.py",
+     "the fast road"
+    ],
+    [
+     "assistant/intent/rule_parser.py",
+     "the rules"
+    ]
+   ],
+   "limits": [
+    "Same words, same answer"
+   ],
+   "model": false,
+   "planned": [
+    "“delete the parent evening” finds the right one"
+   ]
+  },
+  {
+   "id": "split",
+   "name": "Split",
+   "icon": "cut",
+   "say": "One card per thing you asked",
+   "in": "A long command",
+   "out": "Single asks",
+   "does": [
+    "Dates and repeats worked out",
+    "Order kept: “then”"
+   ],
+   "fail": "Doubt is noted, not hidden",
+   "files": [
+    [
+     "assistant/engine/segmentation/fastseg/",
+     "splits"
+    ],
+    [
+     "assistant/engine/decompose_validate/resolve.py",
+     "dates"
+    ],
+    [
+     "assistant/engine/decompose_validate/chain.py",
+     "order"
+    ]
+   ],
+   "limits": [
+    "No model unless this finds nothing"
+   ],
+   "model": false,
+   "planned": [
+    "lengths, “in 20 minutes”, several days"
+   ]
+  },
+  {
+   "id": "read",
+   "name": "Read the hard ones",
+   "icon": "find",
+   "say": "The model, only where rules stop",
+   "in": "What the rules left",
+   "out": "An event or a to-do",
+   "does": [
+    "Starts from what the rules knew"
+   ],
+   "fail": "Model busy: the command is saved",
+   "files": [
+    [
+     "assistant/engine/llmjudge/rescue.py",
+     "asks the model"
+    ],
+    [
+     "assistant/engine/llm.py",
+     "fixed form"
+    ]
+   ],
+   "limits": [
+    "Fills a fixed form",
+    "Your words are the proof"
+   ],
+   "model": true,
+   "planned": []
+  },
+  {
+   "id": "check",
+   "name": "Check",
+   "icon": "check",
+   "say": "Did you really say that?",
+   "in": "What was built",
+   "out": "Pass, or try again",
+   "does": [
+    "Every field against your words",
+    "Fast ones checked just after"
+   ],
+   "fail": "Reworded and sent back to Split",
+   "files": [
+    [
+     "assistant/engine/llmjudge/llmjudge.py",
+     "the checks"
+    ],
+    [
+     "assistant/engine/llmjudge/rewrite.py",
+     "rewords"
+    ],
+    [
+     "assistant/engine/decompose_validate/observance_gate.py",
+     "Shabbat and holidays"
+    ]
+   ],
+   "limits": [
+    "3 retries at most",
+    "The check itself is code"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "save",
+   "name": "Save",
+   "icon": "data",
+   "say": "One place writes",
+   "in": "What passed",
+   "out": "Your calendar",
+   "does": [
+    "Colour and tags added",
+    "Undo with one tap"
+   ],
+   "fail": "Cannot find it: says so, never guesses",
+   "files": [
+    [
+     "assistant/engine/__init__.py",
+     "the only write"
+    ],
+    [
+     "assistant/engine/label/label.py",
+     "colour and tags"
+    ],
+    [
+     "assistant/actions/",
+     "what it can do"
+    ]
+   ],
+   "limits": [
+    "A series skips Shabbat and holidays"
+   ],
+   "model": false,
+   "planned": []
+  }
+ ],
+ "commit": "e24cb2c7",
+ "date": "25 December 2026"
+};
+</script>
+<script src="system.js"></script>
+</body>
+</html>

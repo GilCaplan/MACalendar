@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAChat: how it works</title>
+<meta name="description" content="Ask your week. It looks, it answers, it never touches.">
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+<noscript>Ask your week. It looks, it answers, it never touches. This page needs JavaScript.</noscript>
+<!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
+<script>
+window.SYSTEM = {
+ "name": "MAChat",
+ "model": "Qwen 3, 27B or 14B",
+ "lede": "Ask your week. It looks, it answers, it never touches.",
+ "around": [
+  [
+   "assistant/features/ask/view.py",
+   "one door for the screens"
+  ],
+  [
+   "assistant/features/ask/store.py",
+   "your chats"
+  ],
+  [
+   "assistant/features/ask/progress.py",
+   "what it is doing"
+  ],
+  [
+   "assistant/features/ask/lookups.py",
+   "look-ups by hand"
+  ],
+  [
+   "assistant/features/ask/commands.py",
+   "slash commands"
+  ]
+ ],
+ "planned": [
+  "one file per job",
+  "better on finished to-dos, holidays, workouts, follow-ups",
+  "does a voice cost facts? test it"
+ ],
+ "examples": [
+  {
+   "title": "A question",
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Free on *Monday* *afternoon*?"
+      ]
+     ]
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "look-up": "free time",
+      "day": "Monday",
+      "part": "afternoon"
+     }
+    },
+    {
+     "s": 2,
+     "v": "week",
+     "events": [
+      [
+       "Lunch",
+       0,
+       12,
+       1,
+       "dimmed"
+      ],
+      [
+       "Dentist",
+       0,
+       14,
+       1,
+       ""
+      ],
+      [
+       "Gym",
+       2,
+       16,
+       2,
+       "dimmed"
+      ],
+      [
+       "free",
+       0,
+       13,
+       1,
+       "gap"
+      ],
+      [
+       "free",
+       0,
+       15,
+       3,
+       "gap"
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Free on Monday afternoon?"
+      ],
+      [
+       0,
+       "…"
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "items": [
+      [
+       "*1 to 2* is free",
+       1
+      ],
+      [
+       "*from 3* is free",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 5,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Free on Monday afternoon?"
+      ],
+      [
+       0,
+       "From 1 to 2, and again from 3."
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "A change",
+   "frames": [
+    {
+     "s": 0,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "*Move* the dentist to *Tuesday*"
+      ]
+     ],
+     "say": "A change, not a question"
+    },
+    {
+     "s": 1,
+     "v": "form",
+     "fields": {
+      "look-up": "find",
+      "words": "dentist"
+     }
+    },
+    {
+     "s": 2,
+     "v": "week",
+     "events": [
+      [
+       "Lunch",
+       0,
+       12,
+       1,
+       "dimmed"
+      ],
+      [
+       "Dentist",
+       0,
+       14,
+       1,
+       ""
+      ],
+      [
+       "Gym",
+       2,
+       16,
+       2,
+       "dimmed"
+      ]
+     ]
+    },
+    {
+     "s": 3,
+     "v": "chat",
+     "items": [
+      [
+       1,
+       "Move the dentist to Tuesday"
+      ],
+      [
+       0,
+       "…"
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "bad": true,
+     "say": "It said “moved”. Nothing moved. Ask again.",
+     "items": [
+      [
+       "“I *moved* it”",
+       0
+      ]
+     ]
+    },
+    {
+     "s": 4,
+     "v": "checks",
+     "items": [
+      [
+       "“I *can* move it”",
+       1
+      ]
+     ]
+    },
+    {
+     "s": 5,
+     "v": "week",
+     "say": "Your turn: press it",
+     "events": [
+      [
+       "Lunch",
+       0,
+       12,
+       1,
+       "dimmed"
+      ],
+      [
+       "Dentist",
+       0,
+       14,
+       1,
+       ""
+      ],
+      [
+       "Gym",
+       2,
+       16,
+       2,
+       "dimmed"
+      ]
+     ],
+     "offer": "Dentist"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "id": "read",
+   "name": "Read",
+   "icon": "chat",
+   "say": "Which days? What about?",
+   "in": "Your question",
+   "out": "The days it names",
+   "does": [
+    "Days read by code",
+    "A question or a change?",
+    "A glance at your week"
+   ],
+   "fail": "Unclear day: the model picks",
+   "files": [
+    [
+     "assistant/features/ask/question.py",
+     "days"
+    ],
+    [
+     "assistant/features/ask/tools.py",
+     "the glance"
+    ],
+    [
+     "assistant/features/ask/tongue.py",
+     "other languages"
+    ]
+   ],
+   "limits": [
+    "Commands are the engine's to read"
+   ],
+   "model": false,
+   "planned": [
+    "several days at once: March 5 to 9",
+    "questions put into English once"
+   ]
+  },
+  {
+   "id": "choose",
+   "name": "Choose",
+   "icon": "find",
+   "say": "The model picks a window to look through",
+   "in": "Question and list",
+   "out": "One look-up",
+   "does": [
+    "Fixed list, read only",
+    "May look again"
+   ],
+   "fail": "Unknown look-up: refused",
+   "files": [
+    [
+     "assistant/features/ask/chat.py",
+     "the loop"
+    ],
+    [
+     "assistant/features/ask/tools.py",
+     "the list"
+    ]
+   ],
+   "limits": [
+    "4 rounds at most",
+    "Only tabs you allow"
+   ],
+   "model": true,
+   "planned": []
+  },
+  {
+   "id": "fetch",
+   "name": "Fetch",
+   "icon": "data",
+   "say": "Code looks, and does the sums",
+   "in": "A look-up",
+   "out": "A few rows",
+   "does": [
+    "One fixed query",
+    "Totals, clashes, free time"
+   ],
+   "fail": "Nothing there: it says so",
+   "files": [
+    [
+     "assistant/features/ask/tools.py",
+     "look-ups"
+    ]
+   ],
+   "limits": [
+    "Rows are capped",
+    "Used once, then dropped"
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "write",
+   "name": "Write",
+   "icon": "pen",
+   "say": "The model finds the words",
+   "in": "The rows",
+   "out": "A draft",
+   "does": [
+    "In the voice you picked",
+    "Remembers what you told it"
+   ],
+   "fail": "Empty: asked again",
+   "files": [
+    [
+     "assistant/features/ask/chat.py",
+     "asks"
+    ],
+    [
+     "assistant/features/ask/personas.py",
+     "voices"
+    ],
+    [
+     "assistant/features/ask/facts.py",
+     "what you told it"
+    ]
+   ],
+   "limits": [
+    "Long chats fold at 60%"
+   ],
+   "model": true,
+   "planned": []
+  },
+  {
+   "id": "check",
+   "name": "Check",
+   "icon": "check",
+   "say": "Is any of it made up?",
+   "in": "The draft",
+   "out": "The answer",
+   "does": [
+    "Times it was never told",
+    "“Moved it”, when it did not",
+    "A change it forgot to offer"
+   ],
+   "fail": "Sent back with the reason",
+   "files": [
+    [
+     "assistant/features/ask/chat.py",
+     "checks"
+    ],
+    [
+     "assistant/features/ask/tongue.py",
+     "locks names and times"
+    ]
+   ],
+   "limits": [
+    "Names are never translated"
+   ],
+   "model": false,
+   "planned": [
+    "its own mistake no longer counts as told"
+   ]
+  },
+  {
+   "id": "show",
+   "name": "Show",
+   "icon": "tap",
+   "say": "A change waits for you",
+   "in": "The answer",
+   "out": "Answer, list, button",
+   "does": [
+    "List read fresh",
+    "“Do it” goes to the engine"
+   ],
+   "fail": "Phone dropped off: it waits",
+   "files": [
+    [
+     "assistant/features/ask/cards.py",
+     "the list"
+    ],
+    [
+     "assistant/features/ask/view.py",
+     "buttons"
+    ],
+    [
+     "assistant/engine/",
+     "makes the change"
+    ]
+   ],
+   "limits": [
+    "Chat never writes"
+   ],
+   "model": false,
+   "planned": [
+    "“Do it” only when you asked for a change"
+   ]
+  }
+ ],
+ "kit": [
+  {
+   "name": "Runs on",
+   "icon": "pc",
+   "short": "The main computer",
+   "more": [
+    "Used from the iPhone, Mac or PC",
+    "Changes go to the engine"
+   ],
+   "tech": [
+    "Read only: it has no way to write"
+   ]
+  },
+  {
+   "name": "Models",
+   "icon": "chip",
+   "short": "Qwen 3",
+   "more": [
+    "27B if it fits, else 14B",
+    "Hebrew answers: Gemma 4 12B"
+   ],
+   "tech": [
+    "Neither installed: Llama 3.1 8B",
+    "Loads when asked, leaves after 10 minutes"
+   ]
+  },
+  {
+   "name": "Looks at",
+   "icon": "data",
+   "short": "Calendar and to-dos",
+   "more": [
+    "Workouts, timer, coursework",
+    "Only tabs you allow"
+   ],
+   "tech": [
+    "11 look-ups, all read only",
+    "Titles, times and notes, a few rows"
+   ]
+  },
+  {
+   "name": "Languages",
+   "icon": "globe",
+   "short": "Asks and answers in 7",
+   "more": [
+    "English, Hebrew, Spanish, German",
+    "French, Russian, Arabic"
+   ],
+   "tech": [
+    "Answered in English, then translated",
+    "Names, days and times locked first"
+   ]
+  }
+ ],
+ "commit": "e24cb2c7",
+ "date": "25 December 2026"
+};
+</script>
+<script src="system.js"></script>
+</body>
+</html>

@@ -28,12 +28,28 @@ folder `public/macalendar/`; a push to its `main` deploys it). The page there is
 copy of `explorer.html` with the site's own wrapper and palette. **Edit here, then
 copy there**: a fix made only on the site is lost at the next copy.
 
-Each system that uses a language model (the calendar and to-do engine,
-MACTranslate, MAChat, Photo Finder) gets its page in that same section, in three
-levels: the simple picture, each step opened up, then modules, data and limits. A
-part that is designed but not built is marked "planned". The first level is the
-drawing the README shows, `DOCUMENTATION/img/llm-*.svg`. When a system's fixes are
-finished, re-read its code and correct its drawing and page in the same change.
+Beside it, one animated page for each system that uses a language model: `engine.html`
+(with the devices and the graphics card), `mactranslate.html`, `machat.html` and
+`macphotos.html`. A page holds only its content (`window.SYSTEM`); `system.js` and
+`system.css` draw them all.
+
+Rules for these pages: a reader should understand by watching, so **a picture before a
+sentence and few words** (a step's line is one short sentence); **one switch, three levels
+at most** (Simple, More, Technical) for the whole page, remembered between pages; every
+page says what it runs on, its models, its files and its languages, **read from the code**;
+something to touch on each; motion shows what changed and stops by itself. What is approved
+but not built is marked "Planned".
+
+**Every page names the commit it was checked against.** To keep them true:
+
+1. `python scripts/system_pages.py` lists, per page and step, what has changed in the
+   files it describes since that commit.
+2. Read that code, correct the page (and the README drawing, `DOCUMENTATION/img/llm-*.svg`),
+   remove a "Planned" that is built, and set `commit` and `date` (`checked-at` in the explorer).
+3. `python scripts/system_pages.py --site <site checkout>/public/macalendar`, then push the site.
+
+Do this when a system's fixes are finished. `test_system_pages.py` fails when a page
+names a file that is gone or a number the code no longer has.
 
 ## Who is reading
 
