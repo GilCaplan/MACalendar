@@ -26,7 +26,7 @@ DAYS_AHEAD = 30  # the window of upcoming days the agenda lists
 
 def _row_css(fs: int) -> str:
     """How every event row looks. On the list, once: 150 rows each reading a
-    sheet of their own was most of a 0.4 s freeze when Agenda opened."""
+    sheet of their own was a third of the time Agenda took to open."""
     dark = _styles._dark
     text_main = _styles.D_GRAY_DARK if dark else GRAY_DARK
     text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT

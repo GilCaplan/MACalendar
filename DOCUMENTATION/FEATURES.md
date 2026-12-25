@@ -200,7 +200,7 @@ the same specs as me"; 2026-12-21: "shouldnt use any llm model on cpu".)
 `/sys/class/drm` files for AMD and Intel, Apple, the processor; `server` —
 the one model server, `ollama` its first kind; `protocol` — the rules;
 `placement` — the store, carrying a decision out; `keeper` — the rules between
-calls; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
+calls, which holds no command model ready on a device whose commands go to a hub; `routes` — `GET/PUT /gpu`), `model_hosts/router.py`
 (`_here`: the door every call on this machine goes through asks
 `placement.route`), `intent/parser.py` (warm-up loads where calls will go),
 `calendar_ui/gpu_panel.py`, `settings_dialog.py`, `config.py` `GpuConfig`.
@@ -938,7 +938,8 @@ drag-reschedule PATCHes and records implicit feedback on voice-created rows.
 Agenda anchors on a `set_start_date` date (Today resets it, nav arrows step a
 week), clicking a row opens the same edit dialog as the other views, and day
 headers append the Hebrew date when `hebrew_calendar.display_mode` isn't
-`english` — same rule as the Week header cells.
+`english` — same rule as the Week header cells. Month builds each day's chips
+once per step and Agenda reads its 30 days in one query (2026-12-25).
 
 ### Linked to-dos and events
 **What:** A to-do and an event can be linked, and then they are the same
