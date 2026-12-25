@@ -6,7 +6,10 @@
   const REPO = 'https://github.com/GilCaplan/MACalendar';
   const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   // *marked*, and ~~~~ is a word in another language: drawn, since these pages are in English
-  const rich = s => esc(s).replace(/\*(.+?)\*/g, '<mark>$1</mark>').replace(/~+/g, w => `<i class="word" style="width:${w.length * 0.75}em"></i>`);
+  // $0 is a line in the language you chose to get, #0 the same line before it was translated.
+  let out = 0;
+  const put = s => S.outs ? String(s).replace(/([$#])(\w)/g, (_, k, i) => { const o = S.outs[out]; return k === '$' ? o.to[i] : (out ? S.outs[0].to : o.from)[i]; }) : s;
+  const rich = s => esc(put(s)).replace(/\*(.+?)\*/g, '<mark>$1</mark>').replace(/~+/g, w => `<i class="word" style="width:${w.length * 0.75}em"></i>`);
   const each = (a, f) => (a || []).map((x, i) => f(x, `style="--i:${i}"`, i)).join('');
   const ICON = { file: 'M6 2h8l4 4v16H6zM14 2v4h4', cut: 'M6 6l12 12M18 6L6 18M4 4h3v3H4zM17 4h3v3h-3z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18',
     check: 'M4 12l5 6L20 6', stack: 'M3 8l9-5 9 5-9 5zM3 13l9 5 9-5', flag: 'M5 22V3h13l-3 5 3 5H5', chat: 'M4 4h16v12H10l-5 5v-5H4z', find: 'M10 3a7 7 0 100 14 7 7 0 000-14M15 15l6 6',
@@ -21,7 +24,7 @@
   const SUMMER = ['Jun', 'Jul', 'Aug'];
   let want = null;                                          // the photo filter, yours once you touch it
   const DRAW = {
-    doc: f => `<div class="doc in" ${f.rtl ? 'dir="rtl"' : ''}>${each(f.lines, l => l === '-' ? '<div class="bar"></div>' : `<p class="${l[0] === '!' ? 'flag' : ''}">${rich(l.replace(/^!/, ''))}</p>`)}</div>`,
+    doc: f => `<div class="doc in" ${(f.page === 'to' ? out && S.outs[out].rtl : f.page === 'from' && !out) ? 'dir="rtl"' : ''}>${each(f.lines, l => l === '-' ? '<div class="bar"></div>' : `<p class="${l[0] === '!' ? 'flag' : ''}">${rich(l.replace(/^!/, ''))}</p>`)}</div>`,
     cards: f => `<div class="stack">${each(f.items, (x, s) => `<div class="card" dir="auto" ${s}>${rich(x)}</div>`)}</div>`,
     flip: f => `<div class="stack">${each(f.items, ([a, b], s) => `<div class="card flip" ${s}><span dir="auto">${rich(a)}</span><span dir="auto">${rich(b)}</span></div>`)}</div>`,
     checks: f => `<div class="stack">${each(f.items, ([t, ok], s) => `<div class="card ${ok ? 'ok' : 'bad no'}" ${s}>${rich(t)}</div>`)}</div>`,
@@ -131,9 +134,9 @@
   let depth = 1 + Math.max(0, LEVELS.indexOf(kept.get())), play = 0, at = 0, timer = null, shown = null;
   document.body.innerHTML = `<main><nav aria-label="Systems">${PAGES.map(([p, n]) => `<a href="${p}"${p === here ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
     <h1>${esc(S.name)}</h1><p class="dim">${esc(S.lede)}</p>
-    <div id="level" role="group" aria-label="How much detail">${['Simple', 'More', 'Technical'].map((l, i) => `<button type="button" data-l="${i + 1}">${l}</button>`).join('')}</div>
+    <div id="level" role="group" aria-label="How much detail">${['What it does', 'How it works', 'In the code'].map((l, i) => `<button type="button" data-l="${i + 1}">${l}</button>`).join('')}</div>
     <div style="position:relative"><ol id="track"></ol><span id="fill"></span><span id="dot"></span></div>
-    <p id="say" aria-live="polite"></p><div id="scene"></div>
+    <p id="say" aria-live="polite"></p><div id="inside"></div><div id="scene"></div><div id="outs" class="pick"></div>
     <div class="row"><button type="button" data-go="-1" aria-label="Back">◀</button><button type="button" id="play"></button><button type="button" data-go="1" aria-label="Next">▶</button>${S.examples.length > 1 ? S.examples.map((x, i) => `<button type="button" data-e="${i}">${esc(x.title)}</button>`).join('') : ''}</div>
     <div id="deep"></div><ul id="kit"></ul><div id="around"></div>
     <footer><span style="color:var(--model)">●</span> ${esc(S.model)} &nbsp; ● plain code<br>True at commit <a href="${REPO}/commit/${esc(S.commit)}">${esc(S.commit)}</a>, ${esc(S.date)} · <a href="${REPO}/compare/${esc(S.commit)}...dev">changed since</a>${S.more ? `<br><a href="${local ? S.more[1] : S.more[2]}">${esc(S.more[0])}</a>` : ''}</footer></main>`;
@@ -144,21 +147,30 @@
   const file = ([f, w], st) => chip(`<code>${esc(f.replace('MACalendar-iOS/MACalendar-iOS/', 'iPhone: '))}</code> ${esc(w)}`, st), plan = (t, st) => chip('Planned: ' + esc(t), st, 'p');
   function track() {
     $('track').innerHTML = steps().map((s, i) => `<li><button type="button" class="node ${s.model ? 'model' : ''}" data-s="${i}"><i>${icon(s.icon)}</i>${esc(s.name)}</button></li>`).join('');
-    $('track').dataset.of = play; kit();
+    $('track').dataset.of = play; tab = 0; kit(); inside();
   }
   function detail(s) {
     if (depth === 1) return '';
-    return `<div class="io"><span>${esc(s.in)}</span><b>→ ${esc(s.name)} →</b><span>${esc(s.out)}</span></div>
-      <div class="chips">${each(s.does, (t, st) => chip(esc(t), st))}${chip('✕ ' + esc(s.fail), 'style="--i:3"', 'f')}</div>${chips(s.planned, plan)}
-      ${depth === 3 ? chips(s.files, file) + chips(s.limits, (t, st) => chip(esc(t), st)) : ''}`;
+    if (depth === 2) return `<div class="chips">${each(s.does, (t, st) => chip(esc(t), st))}${chip('✕ ' + esc(s.fail), 'style="--i:3"', 'f')}</div>${chips(s.planned, plan)}`;
+    return `<p class="dim" style="text-align:center">${esc(s.name)}, in the code</p>${chips(s.files, file)}${chips(s.limits, (t, st) => chip(esc(t), st))}`;
   }
+  // Each system's own picture of itself, one for How it works and one for In the code, in place of the film. It is the page's own HTML.
+  let tab = 0;
+  function inside() {
+    const all = S.examples[play].inside || S.inside, p = depth > 1 && all && all[depth - 2];
+    $('inside').innerHTML = p ? `<h2>${esc(p.title)}</h2>${p.pick ? `<div class="pick">${p.pick.map(([n], i) => `<button type="button" data-t="${i}" aria-pressed="${i === tab}">${esc(n)}</button>`).join('')}</div>` : ''}<div class="scroll">${p.pick ? p.pick[tab][1] : p.html}</div>` : '';
+    light();
+  }
+  // the part of it that the step is about
+  const light = () => { const id = steps()[frames()[at].s].id; document.querySelectorAll('[data-on]').forEach(x => x.classList.toggle('lit', x.dataset.on.split(' ').includes(id))); };
+  const speak = () => { $('outs').innerHTML = S.outs ? `<span class="dim">${esc(S.into)}</span>${S.outs.map((o, i) => `<button type="button" data-o="${i}" aria-pressed="${i === out}">${esc(o.name)}</button>`).join('')}` : ''; };
   // What it runs on, its models, its files, its languages.
   function kit() {
     const list = a => a && a.length ? `<ul>${a.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
     $('kit').innerHTML = (S.examples[play].kit || S.kit).map(k => `<li>${icon(k.icon)}<b>${esc(k.name)}</b><p>${esc(k.short)}</p>${depth > 1 ? list(k.more) : ''}${depth > 2 ? list(k.tech) : ''}</li>`).join('');
     $('around').innerHTML = depth > 1 ? chips(S.planned, plan) + (depth > 2 ? chips(S.around, file) : '') : '';
   }
-  const levels = () => document.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.l === depth)));
+  const levels = () => { document.body.dataset.depth = depth; document.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.l === depth))); };
   const mark = () => history.replaceState(null, '', `#${LEVELS[depth - 1]}-${steps()[frames()[at].s].id}`);
   function draw() {
     if ($('track').dataset.of !== String(play)) track();
@@ -166,14 +178,14 @@
     document.querySelectorAll('[data-s]').forEach((b, i) => { b.setAttribute('aria-pressed', String(i === f.s)); b.classList.toggle('past', i < f.s); b.classList.toggle('oops', i === f.s && !!f.bad); });
     document.querySelectorAll('[data-e]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.e === play)));
     $('fill').style.width = `${f.s * 16.67}%`; $('dot').style.left = `${8.33 + f.s * 16.67}%`; $('dot').style.opacity = 1;
-    $('say').textContent = f.say || s.say;
+    $('say').textContent = put(depth > 1 && !f.bad ? s.say : f.say || s.say);      // "your turn" belongs to the film
     if (!(photos && shown === 'photos') && !(f.v === 'table' && shown === 'table' && !f.yours === !document.querySelector('[data-c]') && (by = [...f.by]))) $('scene').innerHTML = DRAW[f.v](f);      // the wall stays, so its photos can travel
     shown = f.v;
     if (f.v === 'table') requestAnimationFrame(sortRows);
     if (photos) requestAnimationFrame(() => sortPhotos(f));
     $('deep').innerHTML = detail(s);
     $('play').textContent = timer ? 'Pause' : 'Play'; $('play').setAttribute('aria-pressed', String(!!timer));
-    mark();
+    mark(); light();
   }
   function run(on) {
     clearInterval(timer); if (on && at === frames().length - 1) at = 0;
@@ -196,6 +208,8 @@
       $('scene').innerHTML = DRAW.devices({ now, yours: 1 }); $('say').textContent = now.say;
       document.querySelector(`[data-y="${d.y}"][data-v="${d.v}"]`).focus(); return;
     }
+    if (d.t) { tab = +d.t; inside(); document.querySelector(`[data-t="${tab}"]`).focus(); return; }
+    if (d.o) { paused(); out = +d.o; at = frames().findIndex(f => f.out); shown = null; speak(); draw(); document.querySelector(`[data-o="${out}"]`).focus(); return; }
     if (d.r) {                                                   // your own grade
       paused(); const g = +d.r, w = wait(g), n = w === '10 min' ? 0 : days(after(study, g)[0]), [s, dd] = after(study, g);
       study = { s, d: dd, past: [...study.past, [w, n]] };
@@ -212,7 +226,7 @@
       set(old); parts[0].getBoundingClientRect(); set(now);
       document.querySelector(`[data-g="${d.g}"]`).focus(); return;
     }
-    if (d.l) { depth = +d.l; kept.set(LEVELS[depth - 1]); kit(); levels(); $('deep').innerHTML = detail(steps()[frames()[at].s]); mark(); return; }     // the scene plays on
+    if (d.l) { depth = +d.l; kept.set(LEVELS[depth - 1]); tab = 0; kit(); inside(); levels(); draw(); return; }
     if (d.do) {                                                  // the engine moves it, because you pressed
       paused(); const ev = document.querySelector(`[data-ev="${d.do}"]`); ev.style.left = 'calc(33.3% + 7px)'; b.textContent = 'Done ✓'; b.disabled = true;
       $('say').textContent = 'You pressed. The calendar engine moved it.'; return;
@@ -229,5 +243,5 @@
   const [l, id] = location.hash.slice(1).split('-'), of = S.examples.findIndex(x => (x.steps || S.steps).some(s => s.id === id));
   if (LEVELS.includes(l)) depth = 1 + LEVELS.indexOf(l);
   if (of >= 0) { play = of; at = Math.max(0, frames().findIndex(f => steps()[f.s].id === id)); }
-  kit(); levels(); run(!still && of < 0); draw();
+  kit(); inside(); speak(); levels(); run(!still && of < 0); draw();
 })();

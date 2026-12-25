@@ -52,7 +52,9 @@ class Language:
     short: frozenset[str] | None = None      # its real two-letter words; None: any two letters may be one
     encodings: tuple[str, ...] = ()    # code pages its older text files come in
     prepare: Callable[[str], str] = field(default=lambda s: s)    # run on its text BEFORE the model sees it
+    offered: str = ""                  # the day it was measured with the tab's own model; "" = not yet, so nobody can pick it
     ocr: str = ""                      # Tesseract's name for it: how a scanned page in it is read
+    scan: tuple[str, str] = ("", "")   # the file that reads it: which edition ("fast" or "best"), its sha256
     signing: tuple[str, ...] = ()      # what stands beside a signature in it (word starts)
     misread: tuple[tuple[str, str], ...] = ()      # what a scan's reader gets wrong in it: (regex, what it says)
     months: tuple[str, ...] = ()       # January to December, as a date in it names them
@@ -60,6 +62,8 @@ class Language:
     ordinal: str = ""                  # what a day's number may wear in a date in it, a regex ("st|nd|rd|th")
     money: tuple[tuple[str, str], ...] = ()      # (its currency's foreign name, its own name for it)
     length: float = 1.0                # how long its text runs, English being 1
+    units: tuple[tuple[str, str], ...] = ()      # (what follows a number in another language, a regex; its own word)
+    thousands: str = ","               # what stands between them; anything else goes with a decimal comma
     numbers: Callable[[str], str] = plain      # its text with every number in plain digits: "22 h 08" -> "22:08"
     abbreviation: str = ""             # what an abbreviation looks like in it (a regex); "" = leave them to the translator
     everyday: frozenset[str] = frozenset()      # abbreviations any translator knows: explaining them only upsets the sentence

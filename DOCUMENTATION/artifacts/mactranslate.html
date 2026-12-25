@@ -45,12 +45,12 @@ window.SYSTEM = {
     {
      "s": 0,
      "v": "doc",
-     "rtl": 1,
-     "say": "A page in Hebrew, say",
+     "page": "from",
+     "say": "#s",
      "lines": [
-      "~~~~~ ~~~~",
+      "#0",
       "-",
-      "~~~~ 10:30 ~~~~~ 4",
+      "#1",
       "-",
       "-"
      ]
@@ -59,8 +59,8 @@ window.SYSTEM = {
      "s": 1,
      "v": "cards",
      "items": [
-      "~~~~~ ~~~~",
-      "~~~~ *10:30* ~~~~~ *4*"
+      "#0",
+      "#1"
      ]
     },
     {
@@ -68,12 +68,12 @@ window.SYSTEM = {
      "v": "flip",
      "items": [
       [
-       "~~~~~ ~~~~",
-       "Weekly plan"
+       "#0",
+       "$0"
       ],
       [
-       "~~~~ *10:30* ~~~~~ *4*",
-       "Meet at *10:30* in room *4*"
+       "#1",
+       "$1"
       ]
      ]
     },
@@ -102,10 +102,12 @@ window.SYSTEM = {
     {
      "s": 4,
      "v": "doc",
+     "page": "to",
+     "out": 1,
      "lines": [
-      "Weekly plan",
+      "$0",
       "-",
-      "Meet at 10:30 in room 4",
+      "$1",
       "-",
       "-"
      ]
@@ -124,12 +126,12 @@ window.SYSTEM = {
     {
      "s": 0,
      "v": "doc",
-     "rtl": 1,
-     "say": "A page in Hebrew, say",
+     "page": "from",
+     "say": "#s",
      "lines": [
-      "~~~~~ ~~~~",
+      "#0",
       "-",
-      "~~~~ 10:30 ~~~~~ 4",
+      "#1",
       "-",
       "-"
      ]
@@ -138,8 +140,8 @@ window.SYSTEM = {
      "s": 1,
      "v": "cards",
      "items": [
-      "~~~~~ ~~~~",
-      "~~~~ *10:30* ~~~~~ *4*"
+      "#0",
+      "#1"
      ]
     },
     {
@@ -147,12 +149,12 @@ window.SYSTEM = {
      "v": "flip",
      "items": [
       [
-       "~~~~~ ~~~~",
-       "Weekly plan"
+       "#0",
+       "$0"
       ],
       [
-       "~~~~ *10:30* ~~~~~ *4*",
-       "Meet at *10* in room *4*"
+       "#1",
+       "$b"
       ]
      ]
     },
@@ -178,8 +180,8 @@ window.SYSTEM = {
      "say": "Told what was wrong, it tries once more",
      "items": [
       [
-       "Meet at *10* in room *4*",
-       "Meet at *10:30* in room *4*"
+       "$b",
+       "$1"
       ]
      ]
     },
@@ -208,10 +210,12 @@ window.SYSTEM = {
     {
      "s": 4,
      "v": "doc",
+     "page": "to",
+     "out": 1,
      "lines": [
-      "Weekly plan",
+      "$0",
       "-",
-      "Meet at 10:30 in room 4",
+      "$1",
       "-",
       "-"
      ]
@@ -219,11 +223,12 @@ window.SYSTEM = {
     {
      "s": 5,
      "v": "doc",
+     "page": "to",
      "say": "This line needed a second try",
      "lines": [
-      "Weekly plan",
+      "$0",
       "-",
-      "!Meet at 10:30 in room 4",
+      "!$1",
       "-",
       "-"
      ]
@@ -502,7 +507,109 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "f73b2510",
+ "into": "Into",
+ "outs": [
+  {
+   "name": "English",
+   "rtl": 0,
+   "to": {
+    "0": "Weekly plan",
+    "1": "Meet at *10:30* in room *4*",
+    "b": "Meet at *10* in room *4*",
+    "s": "A page in English"
+   },
+   "from": {
+    "0": "~~~~~ ~~~~",
+    "1": "~~~~ *10:30* ~~~~~ *4*",
+    "s": "A page in Hebrew, say"
+   }
+  },
+  {
+   "name": "Hebrew",
+   "rtl": 1,
+   "to": {
+    "0": "תוכנית שבועית",
+    "1": "נפגשים ב-*10:30* בחדר *4*",
+    "b": "נפגשים ב-*10* בחדר *4*",
+    "s": "A page in English"
+   }
+  },
+  {
+   "name": "French",
+   "rtl": 0,
+   "to": {
+    "0": "Programme de la semaine",
+    "1": "Rendez-vous à *10:30* en salle *4*",
+    "b": "Rendez-vous à *10* en salle *4*",
+    "s": "A page in English"
+   }
+  },
+  {
+   "name": "Russian",
+   "rtl": 0,
+   "to": {
+    "0": "План на неделю",
+    "1": "Встреча в *10:30* в кабинете *4*",
+    "b": "Встреча в *10* в кабинете *4*",
+    "s": "A page in English"
+   }
+  },
+  {
+   "name": "Arabic",
+   "rtl": 1,
+   "to": {
+    "0": "الخطة الأسبوعية",
+    "1": "اللقاء في *10:30* في الغرفة *4*",
+    "b": "اللقاء في *10* في الغرفة *4*",
+    "s": "A page in English"
+   }
+  }
+ ],
+ "inside": [
+  {
+   "title": "What it touches in each kind of file",
+   "pick": [
+    [
+     "PDF",
+     "<div class=\"kinds\"><div><b>Translated<\/b><p>Every block of words, in its own box<\/p><p>Shrunk until it fits, never below 60%<\/p><\/div><div><b>Left exactly as it was<\/b><p>Pictures, lines, colours, backgrounds<\/p><\/div><\/div>"
+    ],
+    [
+     "Word",
+     "<div class=\"kinds\"><div><b>Translated<\/b><p>Every paragraph, bold and links included<\/p><\/div><div><b>Left exactly as it was<\/b><p>Pictures, page numbers, footnote marks<\/p><p>Everything else in the file<\/p><\/div><\/div>"
+    ],
+    [
+     "Excel",
+     "<div class=\"kinds\"><div><b>Translated<\/b><p>Cells with words<\/p><\/div><div><b>Left exactly as it was<\/b><p>Numbers, dates and formulas<\/p><p>Sheet names, since formulas use them<\/p><\/div><\/div>"
+    ],
+    [
+     "PowerPoint",
+     "<div class=\"kinds\"><div><b>Translated<\/b><p>Slides, speaker notes, charts<\/p><\/div><div><b>Left exactly as it was<\/b><p>Where each box sits<\/p><p>Slide templates<\/p><\/div><\/div>"
+    ],
+    [
+     "Photo or scan",
+     "<div class=\"kinds\"><div><b>Translated<\/b><p>Lines it reads with confidence<\/p><\/div><div><b>Left exactly as it was<\/b><p>Stamps, logos, signatures, handwriting<\/p><p>Lines it is not sure of<\/p><\/div><\/div>"
+    ]
+   ]
+  },
+  {
+   "title": "Under the hood",
+   "pick": [
+    [
+     "Marks",
+     "<pre><span data-on=\"extract\"><u>a line, as the model sees it<\/u>\nMeet at <b>&lt;1&gt;<\/b>10:30<b>&lt;/1&gt;<\/b> in room 4 <b>&lt;x2/&gt;<\/b><\/span><span data-on=\"translate\"><b>&lt;1&gt;…&lt;/1&gt;<\/b>  words with a look of their own: bold, a link<\/span><span data-on=\"translate\"><b>&lt;x2/&gt;<\/b>     not words: a picture, a footnote. Must come back once<\/span><span data-on=\"check\"><u>lost or doubled?<\/u>  the line is sent back<\/span><\/pre>"
+    ],
+    [
+     "Checks",
+     "<table><tr data-on=\"\"><th>It asks<\/th><th>Example it catches<\/th><\/tr><tr data-on=\"check\"><td>Every number there?<\/td><td>10:30 became 10<\/td><\/tr><tr data-on=\"check\"><td>Every mark back, once?<\/td><td>the bold is gone<\/td><\/tr><tr data-on=\"check\"><td>The right alphabet?<\/td><td>half the line is still the original<\/td><\/tr><tr data-on=\"check\"><td>A word left behind?<\/td><td>one word nobody translated<\/td><\/tr><tr data-on=\"check\"><td>Saying it over and over?<\/td><td>the same phrase ten times<\/td><\/tr><tr data-on=\"check\"><td>A sensible length?<\/td><td>three words for a paragraph<\/td><\/tr><\/table>"
+    ],
+    [
+     "Languages",
+     "<table><tr data-on=\"\"><th>Language<\/th><th>Reads<\/th><th>Letters<\/th><th>Length, English = 1<\/th><\/tr><tr data-on=\"translate\"><td>English<\/td><td>left to right<\/td><td>Latin<\/td><td>1<\/td><\/tr><tr data-on=\"translate\"><td>Hebrew<\/td><td>right to left<\/td><td>Hebrew<\/td><td>0.8<\/td><\/tr><tr data-on=\"translate\"><td>French<\/td><td>left to right<\/td><td>Latin<\/td><td>1.15<\/td><\/tr><tr data-on=\"translate\"><td>Russian<\/td><td>left to right<\/td><td>Cyrillic<\/td><td>1.1<\/td><\/tr><tr data-on=\"translate\"><td>Arabic<\/td><td>right to left<\/td><td>Arabic<\/td><td>0.9<\/td><\/tr><\/table>"
+    ]
+   ]
+  }
+ ],
+ "commit": "f54e94da",
  "date": "25 December 2026"
 };
 </script>

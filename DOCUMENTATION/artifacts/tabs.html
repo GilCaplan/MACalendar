@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Other tabs: how it works</title>
-<meta name="description" content="Four more tabs, and the idea behind each.">
+<meta name="description" content="Three more tabs, and the idea behind each.">
 <link rel="stylesheet" href="system.css">
 </head>
 <body>
-<noscript>Four more tabs, and the idea behind each. This page needs JavaScript.</noscript>
+<noscript>Three more tabs, and the idea behind each. This page needs JavaScript.</noscript>
 <!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
 <script>
 window.SYSTEM = {
  "name": "Other tabs",
- "model": "Llama 3.1 8B, in MACJude only",
- "lede": "Four more tabs, and the idea behind each.",
+ "model": "a language model: none here",
+ "lede": "Three more tabs, and the idea behind each.",
  "around": [
   [
    "assistant/features/registry.py",
@@ -23,10 +23,6 @@ window.SYSTEM = {
   [
    "assistant/playground/builtin/",
    "tabs drawn from a description"
-  ],
-  [
-   "assistant/integrations/CONVENTION.md",
-   "hosting another program"
   ]
  ],
  "planned": [],
@@ -310,6 +306,16 @@ window.SYSTEM = {
      },
      "say": "Your turn: grade it, again and again"
     }
+   ],
+   "inside": [
+    {
+     "title": "Each time you know it, you forget it slower",
+     "html": "<svg viewBox=\"0 0 860 165\" role=\"img\" aria-label=\"Three curves. Memory falls to 90 percent after 4 days, then after 15, then after 50.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><path class=\"l\" d=\"M30 92H850\" style=\"stroke-dasharray:3 5\"/><text class=\"q\" x=\"430\" y=\"150\" text-anchor=\"middle\">the line: a 9 in 10 chance you remember. Time to see it again<\/text><path d=\"M30.0 30.0 L41.8 47.4 L53.6 63.4 L65.4 78.3 L77.2 92.0\" fill=\"none\" stroke=\"#2DD4BF\" stroke-width=\"3\"/><path d=\"M77.2 30.0 L89.0 34.8 L100.8 39.5 L112.6 44.1 L124.4 48.5 L136.2 52.9 L148.0 57.2 L159.8 61.4 L171.6 65.5 L183.4 69.5 L195.2 73.4 L207.0 77.3 L218.8 81.1 L230.6 84.8 L242.4 88.4 L254.2 92.0\" fill=\"none\" stroke=\"#2DD4BF\" stroke-width=\"3\"/><path d=\"M254.2 30.0 L266.0 31.4 L277.8 32.9 L289.6 34.3 L301.4 35.7 L313.2 37.1 L325.0 38.5 L336.8 39.9 L348.6 41.3 L360.4 42.7 L372.2 44.1 L384.0 45.4 L395.8 46.7 L407.6 48.1 L419.4 49.4 L431.2 50.7 L443.0 52.0 L454.8 53.3 L466.6 54.6 L478.4 55.9 L490.2 57.2 L502.0 58.5 L513.8 59.7 L525.6 61.0 L537.4 62.2 L549.2 63.4 L561.0 64.7 L572.8 65.9 L584.6 67.1 L596.4 68.3 L608.2 69.5 L620.0 70.7 L631.8 71.9 L643.6 73.1 L655.4 74.2 L667.2 75.4 L679.0 76.5 L690.8 77.7 L702.6 78.8 L714.4 80.0 L726.2 81.1 L738.0 82.2 L749.8 83.3 L761.6 84.4 L773.4 85.5 L785.2 86.6 L797.0 87.7 L808.8 88.8 L820.6 89.9 L832.4 90.9 L844.2 92.0\" fill=\"none\" stroke=\"#2DD4BF\" stroke-width=\"3\"/><text class=\"q\" x=\"53\" y=\"20\" text-anchor=\"middle\">4 days<\/text><text class=\"q\" x=\"166\" y=\"20\" text-anchor=\"middle\">15 days<\/text><text class=\"q\" x=\"549\" y=\"20\" text-anchor=\"middle\">50 days<\/text><g data-on=\"answer again plan\"><circle class=\"b\" cx=\"77\" cy=\"92\" r=\"7\"/><circle class=\"b\" cx=\"254\" cy=\"92\" r=\"7\"/><circle class=\"b\" cx=\"844\" cy=\"92\" r=\"7\"/><\/g><text class=\"q\" x=\"77\" y=\"124\" text-anchor=\"middle\">“Good”<\/text><text class=\"q\" x=\"254\" y=\"124\" text-anchor=\"middle\">“Good”<\/text><text class=\"q\" x=\"830\" y=\"124\" text-anchor=\"middle\">“Good”<\/text><\/svg>"
+    },
+    {
+     "title": "The formula",
+     "html": "<pre><span data-on=\"due\"><u>chance you remember<\/u>  = (1 + 19/81 × days / stability) ^ −0.5<\/span><span data-on=\"plan\"><u>stability<\/u>   days until that chance is 90%\n<u>difficulty<\/u>  1 to 10, from your own grades<\/span><span data-on=\"answer\"><u>first time<\/u>   Again 0.5 · Hard 1.4 · Good 3.7 · Easy 13.8 days<\/span><span data-on=\"again\"><u>known again<\/u>  stability grows; more if you nearly forgot\n<u>forgotten<\/u>    it shrinks, and the card is back in 10 minutes<\/span><\/pre>"
+    }
    ]
   },
   {
@@ -559,266 +565,15 @@ window.SYSTEM = {
      ],
      "say": "Your turn: what matters to you?"
     }
-   ]
-  },
-  {
-   "title": "MACJude",
-   "kit": [
-    {
-     "name": "Runs on",
-     "icon": "pc",
-     "short": "The main computer",
-     "more": [
-      "Asked from the iPhone or the Mac"
-     ],
-     "tech": [
-      "A program of its own, only hosted here"
-     ]
-    },
-    {
-     "name": "Models",
-     "icon": "chip",
-     "short": "Llama 3.1 8B",
-     "more": [
-      "Or Apple’s, on the iPhone itself"
-     ],
-     "tech": [
-      "Another model finds the passages",
-      "The same copy your commands use",
-      "Cloud models are switched off"
-     ]
-    },
-    {
-     "name": "Looks in",
-     "icon": "data",
-     "short": "Sefaria’s library",
-     "more": [
-      "About 289,000 passages"
-     ],
-     "tech": [
-      "Kept on the computer"
-     ]
-    },
-    {
-     "name": "Languages",
-     "icon": "globe",
-     "short": "English answers",
-     "more": [
-      "Sources in Hebrew or Aramaic too"
-     ],
-     "tech": [
-      "Each source links to Sefaria"
-     ]
-    }
    ],
-   "steps": [
+   "inside": [
     {
-     "id": "ask",
-     "name": "Ask",
-     "icon": "chat",
-     "say": "A question about Jewish texts",
-     "in": "A question",
-     "out": "The same, passed on",
-     "does": [
-      "Handed to Jude as it is"
-     ],
-     "fail": "Not running: says why",
-     "files": [
-      [
-       "assistant/jude/routes.py",
-       "passes it on"
-      ],
-      [
-       "assistant/jude/integration.py",
-       "starts it"
-      ]
-     ],
-     "limits": [
-      "Its code is never edited here"
-     ],
-     "model": false,
-     "planned": []
+     "title": "How many of the others does it beat?",
+     "html": "<table><tr data-on=\"\"><th><\/th><th>Cheaper<\/th><th>Longer battery<\/th><th>Lighter<\/th><\/tr><tr data-on=\"beat score sort\"><td>Phone A<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:52.5px;margin-right:8px\"><\/span>75<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:52.5px;margin-right:8px\"><\/span>75<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:52.5px;margin-right:8px\"><\/span>75<\/td><\/tr><tr data-on=\"beat score sort\"><td>Phone B<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:35px;margin-right:8px\"><\/span>50<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:35px;margin-right:8px\"><\/span>50<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:17.5px;margin-right:8px\"><\/span>25<\/td><\/tr><tr data-on=\"beat score sort\"><td>Phone C<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:1.4px;margin-right:8px\"><\/span>0<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:70px;margin-right:8px\"><\/span>100<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:1.4px;margin-right:8px\"><\/span>0<\/td><\/tr><tr data-on=\"beat score sort\"><td>Phone D<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:70px;margin-right:8px\"><\/span>100<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:1.4px;margin-right:8px\"><\/span>0<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:35px;margin-right:8px\"><\/span>50<\/td><\/tr><tr data-on=\"beat score sort\"><td>Phone E<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:17.5px;margin-right:8px\"><\/span>25<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:17.5px;margin-right:8px\"><\/span>25<\/td><td><span style=\"display:inline-block;height:10px;border-radius:5px;background:var(--teal);width:70px;margin-right:8px\"><\/span>100<\/td><\/tr><\/table>"
     },
     {
-     "id": "turn",
-     "name": "Wait",
-     "icon": "tap",
-     "say": "Your commands go first",
-     "in": "Its model calls",
-     "out": "One at a time",
-     "does": [
-      "The same rules for the graphics card"
-     ],
-     "fail": "Card is full: refused, with the reason",
-     "files": [
-      [
-       "assistant/integrations/ollama_gate.py",
-       "the gate"
-      ]
-     ],
-     "limits": [
-      "Background priority"
-     ],
-     "model": false,
-     "planned": []
-    },
-    {
-     "id": "route",
-     "name": "Understand",
-     "icon": "form",
-     "say": "What kind of question?",
-     "in": "The question",
-     "out": "Where to look",
-     "does": [
-      "Picks books and topics"
-     ],
-     "fail": "Unsure: looks wider",
-     "files": [
-      [
-       "assistant/jude/ARCHITECTURE.md",
-       "how it is hosted"
-      ]
-     ],
-     "limits": [
-      "Done inside Jude"
-     ],
-     "model": true,
-     "planned": []
-    },
-    {
-     "id": "look",
-     "name": "Look up",
-     "icon": "find",
-     "say": "Passages that speak of it",
-     "in": "Where to look",
-     "out": "Up to 30 passages",
-     "does": [
-      "By meaning, not only words"
-     ],
-     "fail": "Nothing found: it says so",
-     "files": [
-      [
-       "assistant/integrations/shim/",
-       "keeps its search behind the gate"
-      ]
-     ],
-     "limits": [
-      "Done inside Jude"
-     ],
-     "model": false,
-     "planned": []
-    },
-    {
-     "id": "write",
-     "name": "Write",
-     "icon": "pen",
-     "say": "An answer from those passages",
-     "in": "Passages",
-     "out": "A cited answer",
-     "does": [
-      "Every source numbered"
-     ],
-     "fail": "Not in the sources: it should say so",
-     "files": [
-      [
-       "assistant/jude/followup.py",
-       "follow-up questions"
-      ]
-     ],
-     "limits": [
-      "A follow-up reuses 12 of them"
-     ],
-     "model": true,
-     "planned": []
-    },
-    {
-     "id": "cite",
-     "name": "Sources",
-     "icon": "flag",
-     "say": "Open each one and read it",
-     "in": "The answer",
-     "out": "Links to Sefaria",
-     "does": [
-      "English, with the original"
-     ],
-     "fail": "Away from home: earlier chats stay readable",
-     "files": [
-      [
-       "MACalendar-iOS/MACalendar-iOS/Features/Jude/JudeSourceCard.swift",
-       "a source"
-      ],
-      [
-       "assistant/jude/history.py",
-       "your chats"
-      ]
-     ],
-     "limits": [
-      "Check it yourself"
-     ],
-     "model": false,
-     "planned": []
-    }
-   ],
-   "frames": [
-    {
-     "s": 0,
-     "v": "chat",
-     "items": [
-      [
-       1,
-       "Why do we light *candles* on Friday?"
-      ]
-     ]
-    },
-    {
-     "s": 1,
-     "v": "card",
-     "card": {
-      "held": [
-       "Commands"
-      ],
-      "game": false,
-      "waits": []
-     },
-     "say": "It shares the command model, and waits its turn"
-    },
-    {
-     "s": 2,
-     "v": "form",
-     "fields": {
-      "about": "Shabbat candles",
-      "look in": "Talmud, halacha"
-     }
-    },
-    {
-     "s": 3,
-     "v": "cards",
-     "items": [
-      "*[1]* Shabbat 23b",
-      "*[2]* Shabbat 25b"
-     ]
-    },
-    {
-     "s": 4,
-     "v": "chat",
-     "items": [
-      [
-       1,
-       "Why do we light candles on Friday?"
-      ],
-      [
-       0,
-       "For peace in the home *[1]*. It is a duty *[2]*."
-      ]
-     ]
-    },
-    {
-     "s": 5,
-     "v": "cards",
-     "items": [
-      "*[1]* Shabbat 23b ↗",
-      "*[2]* Shabbat 25b ↗"
-     ]
+     "title": "A recipe, and what is done with it",
+     "html": "<pre><span data-on=\"keep\">{ <b>\"filters\"<\/b>:  [ price &lt;= 800 ],<\/span><span data-on=\"beat\">  <b>\"criteria\"<\/b>: [ price    better: lower   weight: 1\n                battery  better: higher  weight: 1 ] }<\/span><span data-on=\"beat\"><u>each column<\/u>  100 × rows it beats / (rows − 1), a tie counts half<\/span><span data-on=\"score\"><u>score<\/u>        the average of those, by weight<\/span><\/pre>"
     }
    ]
   },
@@ -1096,6 +851,16 @@ window.SYSTEM = {
      ],
      "say": "It never saw this title, and got it right"
     }
+   ],
+   "inside": [
+    {
+     "title": "The new one must win on your words, and not get worse on others",
+     "html": "<svg viewBox=\"0 0 860 170\" role=\"img\" aria-label=\"On your words the new classifier must do as well or better. On general words it may lose at most 2 points.\"><defs><marker id=\"a\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"#8FA3C0\"/><\/marker><\/defs><text class=\"q\" x=\"20\" y=\"42\" text-anchor=\"start\">Your words<\/text><rect x=\"220\" y=\"20\" width=\"330\" height=\"14\" rx=\"7\" fill=\"#4B5F7E\"/><rect x=\"220\" y=\"38\" width=\"430\" height=\"14\" rx=\"7\" fill=\"#2DD4BF\"/><text class=\"q\" x=\"660\" y=\"42\" text-anchor=\"start\">better: passes<\/text><text class=\"q\" x=\"20\" y=\"112\" text-anchor=\"start\">General words<\/text><rect x=\"220\" y=\"90\" width=\"450\" height=\"14\" rx=\"7\" fill=\"#4B5F7E\"/><rect x=\"220\" y=\"108\" width=\"444\" height=\"14\" rx=\"7\" fill=\"#2DD4BF\"/><text class=\"q\" x=\"680\" y=\"112\" text-anchor=\"start\">2 points less: passes<\/text><text class=\"q\" x=\"220\" y=\"152\" text-anchor=\"start\">grey: the old one, green: the new one. Example bars<\/text><\/svg>"
+    },
+    {
+     "title": "The rules of the exam",
+     "html": "<table><tr data-on=\"\"><th>Rule<\/th><th>Number<\/th><\/tr><tr data-on=\"learn\"><td>One of your answers counts as<\/td><td>25 examples<\/td><\/tr><tr data-on=\"exam\"><td>Fewer answers than this cannot judge<\/td><td>10<\/td><\/tr><tr data-on=\"exam\"><td>From this many, your newest are kept aside for the exam<\/td><td>60<\/td><\/tr><tr data-on=\"exam\"><td>It may lose, on general words<\/td><td>2 points at most<\/td><\/tr><tr data-on=\"use\"><td>Who answers first<\/td><td>the keyword rules; the classifier fills the blanks<\/td><\/tr><\/table>"
+    }
    ]
   }
  ],
@@ -1302,7 +1067,7 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "f73b2510",
+ "commit": "f54e94da",
  "date": "25 December 2026"
 };
 </script>
