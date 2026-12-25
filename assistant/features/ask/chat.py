@@ -363,9 +363,11 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         _write_picked(store, db, cid, tid, cfg, s, model, doing, now, call, question, ctx)
         return
     seen: list[str] = []
-    data = _tools.glance(db, s["tabs"], now.date(), seen, str(question.get("text") or ""))
     asked = str(question.get("text") or "")
-    near = _tools.asked_days(db, s["tabs"], asked, now.date(), seen)
+    whole = _words.going_on(asked, [t["text"] for t in store.turns(cid) if t["role"] == "user" and t["id"] < question["id"]], now.date())
+    data = _tools.glance(db, s["tabs"], now.date(), seen, whole)
+    near = "\n".join(x for x in (_tools.asked_days(db, s["tabs"], whole, now.date(), seen),
+                                 *_tools.asked_also(db, s["tabs"], whole, now.date(), seen)) if x)
     doing.step("Reading your days", "read", *(x + "." for x in seen))
     messages = [{"role": "system", "content": system_prompt(s, now, data)}, *_facts.history(store, cid)]
     told = _facts.told(store, cid, asked)
@@ -439,7 +441,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
                 steps.append({"tool": "propose", "args": {"command": command}})
             else:
                 if name in _tools.TOOLS and isinstance(args, dict):
-                    name, args = _words.as_asked(name, args, _tools.TOOLS[name].takes, asked, now.date())
+                    name, args = _words.as_asked(name, args, _tools.TOOLS[name].takes, whole, now.date())
                 result = _tools.run(db, name, args, s["tabs"], now.date())
                 said, more = _looked(name, args if isinstance(args, dict) else {}, result)
                 doing.step(said, "look", *more)

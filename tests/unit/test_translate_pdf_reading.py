@@ -4,7 +4,7 @@ import pytest
 
 from assistant.features.translate import checks
 from assistant.features.translate.chain import translate_document
-from assistant.features.translate.formats.pdf import Char, _respace, _text, group_lines, turn_brackets
+from assistant.features.translate.formats.pdf_read import Char, _respace, _text, group_lines, split_lines, turn_brackets
 from assistant.features.translate.translators import Translator
 
 
@@ -130,7 +130,6 @@ def test_a_picture_behind_a_word_does_not_cut_it():
     were cut at it, so "בנתונים" became "בנתונ" and "ים", and the model gave
     the two letters a meaning of their own ("Probability"). An edge in the
     gap between two words still cuts there (two cells close together)."""
-    from assistant.features.translate.formats.pdf import split_lines
     x, chars = 100.0, []
     for c in "ab cd":
         w = 3.2 if c == " " else 5.0
@@ -146,7 +145,6 @@ def test_a_picture_behind_a_word_does_not_cut_it():
 def test_a_thin_drawn_border_still_cuts_two_close_cells():
     """Only a picture's or a big shape's edge needs a word gap to cut: a thin
     drawn line is a cell wall, and two cells may stand closer than a space."""
-    from assistant.features.translate.formats.pdf import split_lines
     x, chars = 100.0, []
     for c in "12":
         chars.append(_at(c, x, x + 5.0))

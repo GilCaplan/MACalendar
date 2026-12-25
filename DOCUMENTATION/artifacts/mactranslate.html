@@ -284,7 +284,7 @@ window.SYSTEM = {
    "fail": "Unsure of a word: left as it was",
    "files": [
     [
-     "assistant/features/translate/formats/pdf.py",
+     "assistant/features/translate/formats/pdf_read.py",
      "PDF"
     ],
     [
@@ -409,7 +409,7 @@ window.SYSTEM = {
    "fail": "Too long: made smaller, then reported",
    "files": [
     [
-     "assistant/features/translate/formats/pdf.py",
+     "assistant/features/translate/formats/pdf_draw.py",
      "draws the page"
     ],
     [
@@ -1039,7 +1039,11 @@ window.SYSTEM = {
      "n": 6,
      "out": "[]  so far",
      "say": "Marks, alphabet, stuck in a loop",
+<<<<<<< HEAD
      "line": 155,
+=======
+     "line": 140,
+>>>>>>> origin/dev
      "code": [
       "if not markup.marks_intact(source, target):",
       "    out.append(\"marks\")",
@@ -1057,7 +1061,11 @@ window.SYSTEM = {
      "n": 3,
      "out": "[\"numbers\"]",
      "say": "10:30 became 10",
+<<<<<<< HEAD
      "line": 168,
+=======
+     "line": 153,
+>>>>>>> origin/dev
      "code": [
       "if _lost(_numbers(src_plain), _numbers(tgt_plain)) and _lost(      # as they stand, then each language's own way",
       "        _numbers(languages.get(src_lang).numbers(src_words)), _numbers(languages.get(tgt_lang).numbers(tgt_words))):",

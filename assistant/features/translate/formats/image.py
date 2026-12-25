@@ -2,7 +2,7 @@
 pages back as a picture.
 
 A picture is translated as a PDF of one page holding it, so it goes through the
-same steps as a scanned PDF (`scan.py` reads it, `pdf.py` draws the
+same steps as a scanned PDF (`scan.py` reads it, `pdf_draw.py` draws the
 translation over it). Coming back, the translated page is drawn as a picture
 again: the same size as the one sent, in its own format unless another was
 chosen. Any other document can come back as a picture too: its pages, one
@@ -121,7 +121,7 @@ def from_pdf(pdf: bytes, fmt: str, like: bytes | None = None) -> bytes:
     import pypdfium2 as pdfium
     from PIL import Image
 
-    from assistant.features.translate.formats.pdf import PDFIUM_LOCK
+    from assistant.features.translate.formats.pdf_read import PDFIUM_LOCK
     sizes = [f.size for f in frames(like)] if like else []
     with PDFIUM_LOCK:
         doc = pdfium.PdfDocument(pdf)

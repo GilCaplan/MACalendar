@@ -26,6 +26,7 @@ set at the same size.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -81,6 +82,39 @@ FONTS = {
     "courier": ("Courier New", "Courier New", COURIER),
 }
 ORIGINAL_FONT = "original"
+FONT_DIRS = [os.environ.get("TRANSLATE_FONT_DIR", ""), HERE,
+             "/usr/share/fonts/truetype/crosextra",
+             "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/liberation",
+             "/usr/share/fonts/truetype/liberation2", "/usr/share/fonts/truetype/dejavu",
+             "/usr/share/fonts/truetype/msttcorefonts",
+             "/System/Library/Fonts/Supplemental", "/Library/Fonts",
+             os.path.expanduser("~/Library/Fonts"), "C:/Windows/Fonts"]
+# An original's own kind of font, when the user asks to keep it.
+FAMILY_FONT = {"sans": "arial", "serif": "times", "mono": "courier"}
+
+
+@functools.lru_cache(maxsize=256)
+def _holds(path: str, letter: str) -> bool:
+    from fontTools.ttLib import TTFont
+    return ord(letter) in TTFont(path, lazy=True).getBestCmap()
+
+
+def _font_path(font: str, style: str, letter: str = "") -> str | None:
+    """The file for a font id (or an original's family) in one style: the first
+    one here that holds `letter`, so a script a font lacks is not drawn empty."""
+    files = FONTS[FAMILY_FONT.get(font, font)][2]
+    for name in files.get(style) or files[""]:
+        for d in FONT_DIRS:
+            path = os.path.join(d, name) if d else ""
+            if d and os.path.exists(path) and (not letter or _holds(path, letter)):
+                return path
+    if style:
+        return _font_path(font, "", letter)    # no bold file: regular beats nothing
+    last = next((s.fallback for s in languages.alphabets() if letter and s.has(letter)), "arial")
+    if font not in ("sans", last):
+        return _font_path(last, "", letter)
+    return None
+
 
 # letter height in ems, for an Office file, where there are no glyphs to measure
 OPTICAL = {

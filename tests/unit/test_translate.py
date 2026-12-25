@@ -397,7 +397,7 @@ def test_a_pasted_text_does_not_wait_for_a_long_document(client, monkeypatch):
 def _numbered(n: int, word: str = "Page") -> bytes:
     """A PDF whose page i says "<word> number i of the plan"."""
     fpdf = pytest.importorskip("fpdf")
-    from assistant.features.translate.formats.pdf import _font_path
+    from assistant.features.translate.style import _font_path
     pdf = fpdf.FPDF(unit="pt", format=(300, 200))
     pdf.add_font("S", "", _font_path("sans", ""))
     for i in range(1, n + 1):
@@ -633,7 +633,7 @@ def test_a_hebrew_prefix_hyphen_does_not_follow_the_word_into_english():
 
 def _english_pdf() -> bytes:
     fpdf = pytest.importorskip("fpdf")
-    from assistant.features.translate.formats.pdf import _font_path
+    from assistant.features.translate.style import _font_path
     if not _font_path("sans", ""):
         pytest.skip("no Liberation fonts on this machine")
     d = fpdf.FPDF(unit="pt", format=(420, 300))

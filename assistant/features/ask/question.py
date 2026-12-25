@@ -90,6 +90,31 @@ def _dated(q: str, today: _dt.date):
     return None
 
 
+#: a day told by the one beside it
+_BESIDE = re.compile(r"\bday (before|after) (?!last\b|that\b)(.+)")
+#: asked about what is behind: "this week" is then the part of it that is over
+_DONE = re.compile(r"\b(?:did(?! (?:i|we) (?:book|add|plan|schedule|put))|finished|completed|ticked|crossed|trained|have (?:i|we) (?:done|been|had|worked))\b")
+#: a question that goes on from the last one, and says no day because that one did
+_GOES_ON = re.compile(r"^\W*(?:and|what about|how about|or|so)\b", re.I)
+_DAY_BESIDE = re.compile(r"\bday (before|after)(?: that)?\W*$", re.I)
+
+
+def going_on(question: str, before: list[str], today: _dt.date) -> str:
+    """A follow-up with the days it leaves out written after it: "and before
+    9:30?" is about the day just asked about, "the day after?" about the one
+    beside it. Any other question comes back as it is."""
+    beside = _DAY_BESIDE.search(question)
+    timed = re.search(r"\d(?::\d\d|\s*[ap]\.?m\b)|\b(?:before|after|by|at) \d|\b(?:free|busy|earlier|later)\b", question, re.I)
+    if not beside and not (_GOES_ON.match(question) and (timed or part_of_day(question))) or days_in(question, today):
+        return question
+    span = next((x for q in reversed(before) if (x := days_in(q, today))), None)
+    if not span:
+        return question
+    if beside:
+        span = (span[1] + _dt.timedelta(days=1),) * 2 if beside[1].lower() == "after" else (span[0] - _dt.timedelta(days=1),) * 2
+    return f"{question} ({span[0]})" if span[0] == span[1] else f"{question} ({span[0]} to {span[1]})"
+
+
 def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     """The days a question names, when it does so in plain words. Only to READ
     them early and to show the right ones: a command's dates are the engine's."""
@@ -101,6 +126,13 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
         return later, later
     if both := _joined(q, today):                          # before "until sunday" is read as one side of it
         return both
+    if m := _BESIDE.search(q):                             # "the day before the 12th", "the day before yesterday"
+        off = days_in(m[2], today)
+        n = one if m[1] == "after" else -one
+        return ((off[1] + n,) * 2 if m[1] == "after" else (off[0] + n,) * 2) if off else None
+    if m := re.search(r"\b(?:in|over|within|during) the (next|last|past) (week|month)\b", q):
+        n = 7 if m[2] == "week" else 30                    # from today on: not the calendar's next month
+        return at(0, n - 1) if m[1] == "next" else at(-n, n)
     if re.search(r"(?<!day )\b(?:after|since|until|till|before|from) (?:this |next |last )?(?:week|month|today|tomorrow|yesterday|"
                  + "|".join(_WEEKDAYS) + r")\b", q):
         return None                                      # the days on one side of it, not it
@@ -117,8 +149,8 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     if m := re.search(r"\b(?:last|past) (\d{1,2}) (day|week)s?\b", q):
         return at(-min(int(m[1]) * (7 if m[2] == "week" else 1), 366), min(int(m[1]) * (7 if m[2] == "week" else 1), 366))
     sunday = (today.weekday() + 1) % 7                                                # the week here starts on Sunday
-    for words, got in (("day after tomorrow", at(2)), ("tomorrow", at(1)), ("yesterday", at(-1)),
-                       ("tonight", at(0)), ("today", at(0)), ("this week", (today, today + (6 - sunday) * one)),
+    for words, got in (("tomorrow", at(1)), ("yesterday", at(-1)),
+                       ("tonight", at(0)), ("today", at(0)), ("this week", at(-sunday, sunday) if _DONE.search(q) else (today, today + (6 - sunday) * one)),
                        ("next week", at(7 - sunday, 6)), ("last week", at(-7 - sunday, 6)),
                        ("week after next", at(14 - sunday, 6)), ("week before last", at(-14 - sunday, 6))):
         if re.search(rf"\b{words}\b", q):

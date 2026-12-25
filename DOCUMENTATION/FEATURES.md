@@ -107,8 +107,12 @@ its day; "next tuesday" is that Tuesday; "what's next" looks two months ahead, n
 A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
 **Where:** `assistant/intent/day_range.py` (the one reader, used by the rule parser, FastRule's build,
 segmentation's time finder and the chat's `question.py`); `CalendarIntent.several_days`,
+<<<<<<< HEAD
 `QueryScheduleIntent.last`; `QueryScheduleAction`. The phone with no computer reads the same shapes itself
 (`DateParse.several` and `asked` in `LocalEngine.swift`). Tests: `tests/unit/test_day_range.py`, `test_phone_engine.py`.
+=======
+`QueryScheduleIntent.last`; `QueryScheduleAction`. Tests: `tests/unit/test_day_range.py`.
+>>>>>>> origin/dev
 
 ## The installer: one file per OS
 
@@ -2018,6 +2022,10 @@ to keep:
   Two dates joined ("5 to 9 March", "the 14th and 15th") are all the days between; several dates
   apart leave the choice to the model. A change is offered from the words alone only when they
   hold a day or an hour, never for a question ("Plan my week?").
+- **What a question is about is said again beside it** (`tools.ALSO`): candle lighting, holidays, finished to-dos,
+  workouts, assignments and tracked time, for the days it names; "what should I do first" gets the to-dos by due date.
+  A tab that is off is said to be off, not worked out from events. "And before 9:30?" and "the day after?" keep the
+  day of the question before (`question.going_on`).
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in
@@ -2215,7 +2223,7 @@ its size, so nothing else on the screen moves. Projects, pages and abbreviations
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
-are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `scan`, `text`, `charts`,
+are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf` with `pdf_read`, `pdf_remove` and `pdf_draw`, `scan`, `text`, `charts`,
 shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (the background worker), `store.py` (jobs and their sentences; its own
 per-user `translations.db`, override `MACALENDAR_TRANSLATE`), `convert.py` (file kinds, page pictures), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
