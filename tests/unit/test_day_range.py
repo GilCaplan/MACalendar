@@ -111,9 +111,10 @@ def test_the_weekend_is_friday_and_saturday():
     assert day_range.asked("what do i have this weekend", dt.date(2026, 12, 26)) == {"scope": "today", "date": "2026-12-26", "last": None}
 
 
-def test_a_booking_after_a_question_about_next_week_waits_for_the_model(registry_with_real_actions):
-    """"if so" is a condition: only a question on its own is answered at once."""
+def test_only_a_question_on_its_own_is_answered_without_asking_which_day(registry_with_real_actions):
+    """"next week" names no one day: a question is about all of it, anything beside it waits."""
     from assistant.engine.fastrule.fastrule import FastRule
     fast = FastRule(0.5)
     assert fast.run("what do I have next week").committed
-    assert not fast.run("am I free next week? if so, book yoga tomorrow at 6pm").committed
+    said = fast.run("check my calendar for next week and add budget review this weekend at 8 o'clock")
+    assert (said.committed, said.reason) == (False, "range-date-target")
