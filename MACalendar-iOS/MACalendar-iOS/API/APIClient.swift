@@ -55,9 +55,21 @@ class APIClient: ObservableObject {
         didSet { UserDefaults.standard.set(assistantEnabled, forKey: "macalendar.assistant_enabled") }
     }
     /// Bumped whenever every view should re-fetch from the Mac (foreground, 30 s poll,
-    /// reconnect, voice command). Views subscribe with `.onReceive(api.$refreshTick)`.
-    @Published var refreshTick = 0
-    func requestRefresh() { refreshTick &+= 1 }
+    /// reconnect, voice command). Views watch it with `.onChange(of: api.refreshTick)`:
+    /// `.onReceive` of a published value also fires when a view appears and on every
+    /// redraw, which read each tab up to six times at launch.
+    @Published private(set) var refreshTick = 0
+    private var refreshAsked = false
+    /// Asks made within a moment of each other (sign-in, first load, place) are one.
+    func requestRefresh() {
+        guard !refreshAsked else { return }
+        refreshAsked = true
+        Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            refreshAsked = false
+            refreshTick &+= 1
+        }
+    }
 
     /// The API key, and WHO is asking: the signed-in person's session token
     /// (DEVQA Q65). Every request to the Mac goes through here.

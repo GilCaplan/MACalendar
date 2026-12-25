@@ -96,7 +96,7 @@ struct ClashBar: View {
                 .buttonStyle(.plain)
             }
         }
-        .onReceive(api.$refreshTick) { _ in Task { if let got = try? await api.versionClashes() { clashes = got } } }
+        .task(id: api.refreshTick) { if let got = try? await api.versionClashes() { clashes = got } }
         .sheet(item: $open) { c in
             NavigationStack { VersionsView(table: c.tbl, id: c.rid) { open = nil } }
         }
