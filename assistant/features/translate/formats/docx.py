@@ -269,8 +269,8 @@ def _direct_run(rpr, tgt: str, src: str) -> None:
     for latin, cs in (("b", "bCs"), ("i", "iCs"), ("sz", "szCs")):
         have, want = (latin, cs) if slot == "cs" else (cs, latin)
         seen, twin = rpr.find(w(have)), rpr.find(w(want))
-        if twin is not None and (languages.get(src).script.slot == "cs") != (slot == "cs"):
-            rpr.remove(twin)                   # it was never seen: the source was drawn with the other one
+        if twin is not None and slot == "cs" and languages.get(src).script.slot != "cs":
+            rpr.remove(twin)                   # never seen: the source's letters were drawn with the other
             twin = None
         if seen is not None and twin is None:
             el = copy.deepcopy(seen)
