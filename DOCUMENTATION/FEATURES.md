@@ -1969,6 +1969,8 @@ to keep:
   from now", "a week from today") is counted by the engine's own date reader; the
   rest stays Ask's, since that reader makes a coming day of everything (a question
   about last Monday, the 11th just gone, or "3 days ago" would read as days ahead).
+  It reads "the week after next" and "the week before last" too, and a message that asks for
+  a change and something else gets both answered.
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in

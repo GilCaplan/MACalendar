@@ -708,6 +708,7 @@ def test_overlaps_overdue_and_a_named_time_are_worked_out_for_the_model(db):
 @pytest.mark.parametrize("q, a, b", [
     ("am I free tomorrow?", 1, 1), ("what's on this week", 0, 5), ("anything next week?", 6, 12), ("on thursday evening?", 3, 3),
     ("the next 14 days", 0, 13), ("this weekend", 4, 5), ("מה יש לי מחר?", 1, 1), ("מה יש לי ביום שישי?", 4, 4), ("מה בשבוע הבא?", 6, 12), ("last month", -30, -3), ("what should I do?", None, None),
+    ("the week after next?", 13, 19), ("the week before last?", -15, -9),
     ("monday or friday?", None, None)])
 def test_the_days_a_question_names(q, a, b):
     got = tools.days_in(q, TODAY)
