@@ -26,6 +26,8 @@ SAID = {
     "pt": "A comissão se reúne no domingo e este é o primeiro ponto do plano para as crianças.",
     "es": "La comisión se reúne el domingo y este es el primer punto del plan para los niños.",
     "tr": "Komite pazar günü toplanıyor ve bu, yıllık planın ilk maddesi olarak görüşülecek.",
+    "zh": "委员会将在星期日开会，这是今年计划的第一项。",
+    "yue": "委員會將在星期日開會，這是今年計劃的第一項。",
     "ar": "تجتمع اللجنة يوم الأحد وهذا هو البند الأول من الخطة على جدول الأعمال.",
 }
 ALL = tuple(languages.registry())
@@ -52,7 +54,8 @@ def test_a_definition_is_complete(code):
     assert isinstance(lang, Language) and lang.name and "-" in lang.tag
     assert lang.fonts and all(f in FONTS for f in lang.fonts)
     s = lang.script
-    assert s.has(s.probe) and all(s.has(c) for c in s.alphabet + s.items + s.plain)
+    assert s.has(s.probe) and all(s.has(c) for c in s.alphabet + s.plain)
+    assert all(s.has(c) or c.isascii() for c in s.items)            # Chinese keeps "(a)"
     assert s.slot in ("latin", "cs", "ea")
     assert all(b"".join([said(code).encode(e, "ignore")]) for e in lang.encodings)
 
@@ -301,6 +304,10 @@ def test_a_price_keeps_its_sign_and_a_page_its_number():
     ("en", "ar", "During the 1960s, 10,000 people", "خلال الستينيات، 10 آلاف شخص", "خلال السبعينيات، 10 آلاف شخص"),
     ("en", "pt", "It cost 17,500.75 at 2:30 p.m.", "Custou 17.500,75 às 14h30.", "Custou 17.600,75 às 14h30."),
     ("en", "es", "10 billion people in the 19th century", "10 mil millones de personas en el siglo XIX", "10 millones de personas en el siglo XIX"),
+    ("en", "zh", "17,500 people on June 3, 2024 at 4:30 p.m.", "2024年6月3日下午4点30分，1.75万人", "2024年6月3日下午4点30分，1.85万人"),
+    ("en", "zh", "35% of 1,008,175,288 people", "10亿零817万5288人的百分之三十五", "10亿零817万5288人的百分之五"),
+    ("zh", "en", "二〇二四年，120万人", "In 2024, 1,200,000 people", "In 2023, 1,200,000 people"),
+    ("en", "yue", "At 10:08 p.m. he paid 25,000,000 dollars", "他在晚上10時08分付了二千五百萬元", "他在上午10時08分付了二千五百萬元"),
     ("en", "tr", "9,000 people at 2:30 p.m.", "Saat 14.30'da 9.000 kişi", "Saat 14.30'da 9.500 kişi"),
 ])
 def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, right, wrong):
@@ -318,6 +325,9 @@ def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, ri
     ("pt", "cerca de 17,500.75 euros", "cerca de 17.500,75 euros"),
     ("es", "en June 2024, unos 17,500 a 20 feet", "en junio de 2024, unos 17\u00a0500 a 20 pies"),
     ("tr", "Tarih: 3 June 2024, 17,500 kişi, 65 mph", "Tarih: 3 Haziran 2024, 17.500 kişi, 65 mil/sa"),
+    ("zh", "签于June 3, 2024,费用500 NIS,距离20 miles.", "签于2024年6月3日，费用500新谢克尔，距离20英里."),
+    ("zh", "你好, 世界: 17,500人, 20 km", "你好，世界：17,500人，20 km"),
+    ("yue", "簽於3 June 2024，稱為“計劃”,全長20 feet", "簽於2024年6月3日，稱為「計劃」,全長20英尺"),
     ("ru", "Дата: June 3, 2024", "Дата: 3 июня 2024"),
     ("ru", "отчёт, June 2024", "отчёт, июнь 2024"),
     ("ru", "около 17,500 miles и 20 km (0.5 NIS)", "около 17\u00a0500 миль и 20 км (0.5 шек.)"),
@@ -332,20 +342,7 @@ def test_what_is_left_in_english_beside_a_number_is_written_by_code(tgt, left, r
 
 # ------------------------------------------------------------ a script without spaces
 
-@pytest.fixture
-def mandarin(monkeypatch):
-    """A made-up Mandarin, registered for one test: the shared code must need nothing else."""
-    from assistant.features.translate.languages.scripts import HAN
-    zh = Language(code="zh", name="Mandarin", script=HAN, tag="zh-CN", fonts=("yahei",), length=0.4,
-                  common=frozenset("的 了 是 在".split()), months=tuple(f"{n}月" for n in range(1, 13)),
-                  dates=("(?:{y}年)?{m}{d}日", "{y}年{m}"), money=(("NIS", "新谢克尔"),),
-                  date=lambda d, m, y: (f"{y}年" if y else "") + m + (f"{d}日" if d else ""))
-    known = {**languages.registry(), "zh": zh}
-    monkeypatch.setattr(languages, "registry", lambda: known)
-    return zh
-
-
-def test_words_are_told_apart_without_spaces(mandarin):
+def test_words_are_told_apart_without_spaces():
     assert languages.apart("请填写form表格，然后（签名）。") == "请 填 写 form 表 格， 然 后 （签 名）。"
     assert languages.together("所有成员 必须， 填写 form") == "所有成员必须，填写 form"
     for text in ("An “ordinary” (x) line.", "שורה רגילה (x)."):
@@ -357,16 +354,16 @@ def test_words_are_told_apart_without_spaces(mandarin):
     assert languages.identify("请访问 www.Grants.gov 网站", ("en", "zh")) == "zh"
 
 
-def test_a_date_is_read_and_written_the_languages_own_way(mandarin):
+def test_a_date_is_read_and_written_the_languages_own_way():
     from assistant.features.translate.languages.dates import settle
-    en, he = languages.get("en"), languages.get("he")
-    assert settle("会议于3 June 2024举行，费用500 NIS。", en, mandarin) == "会议于2024年6月3日举行，费用500 新谢克尔。"
-    assert settle("on 2024年12月3日, and in 2024年6月", mandarin, en) == "on 3 December 2024, and in June 2024"
+    en, he, zh = (languages.get(c) for c in ("en", "he", "zh"))
+    assert settle("会议于3 June 2024举行，费用500 NIS。", en, zh) == "会议于2024年6月3日举行，费用500新谢克尔。"
+    assert settle("on 2024年12月3日, and in 2024年6月", zh, en) == "on 3 December 2024, and in June 2024"
     assert settle("ביום 3 de junio de 2024", languages.get("es"), he) == "ביום 3 ביוני 2024"
     assert settle("on 1º de junho de 2024, or julho de 2025", languages.get("pt"), en) == "on 1 June 2024, or July 2025"
 
 
-def test_chinese_is_drawn_in_a_pdf_at_the_size_of_the_original(mandarin):
+def test_chinese_is_drawn_in_a_pdf_at_the_size_of_the_original():
     """No font but the one shipped here holds it, and a paragraph with no spaces was one long
     word: 14 pt came out at 10. The file must also be searchable: no break signs left in it."""
     fpdf, pdfium = pytest.importorskip("fpdf"), pytest.importorskip("pypdfium2")
@@ -404,7 +401,7 @@ def test_chinese_is_drawn_in_a_pdf_at_the_size_of_the_original(mandarin):
     assert "王小明" in pdfium.PdfDocument(out)[0].get_textpage().get_text_range()
 
 
-def test_a_wrapped_text_file_is_wrapped_in_chinese_too(mandarin):
+def test_a_wrapped_text_file_is_wrapped_in_chinese_too():
     from assistant.features.translate.formats.text import TextDoc
     wrapped = "\n".join(["The committee meets on Sunday, and this is the first item"] * 4) + "\n"
     out = TextDoc(wrapped.encode()).rebuild(["委员会将在星期日举行会议" * 12], "zh", src="en").decode()
@@ -428,5 +425,23 @@ def test_a_decimal_comma_from_a_language_that_has_one_is_not_thousands():
 
 
 def test_a_language_nobody_measured_is_known_but_not_offered():
+    from assistant.features.translate import ocr
     for code in ("pt", "es", "tr"):
         assert languages.get(code).scan[1] and code not in languages.offered()
+    for code in ("zh", "yue"):                          # nor is their scan reader's file fetched: no hash yet
+        assert languages.get(code).ocr and languages.get(code).ocr not in ocr.FILES and code not in languages.offered()
+
+
+def test_mandarin_and_cantonese_are_told_apart():
+    zh, yue = SAID["zh"], SAID["yue"]
+    assert languages.surely(zh, "zh", ("zh", "yue")) and languages.surely(yue, "yue", ("zh", "yue"))
+    assert "script" in checks.problems(SAID["en"], zh, "yue", "en") and "script" in checks.problems(SAID["en"], yue, "zh", "en")
+    assert not checks.problems(SAID["en"], zh, "zh", "en") and not checks.problems(SAID["en"], yue, "yue", "en")
+    assert "script" in checks.problems(zh, zh, "yue", "zh")            # left as it was
+
+
+def test_an_old_file_is_not_taken_for_chinese():
+    """A Hebrew, Russian or Turkish file of the 1990s is also valid Chinese bytes; the words decide."""
+    for code, enc in (("he", "cp1255"), ("ru", "cp1251"), ("tr", "cp1254"), ("zh", "gb18030"), ("yue", "big5hkscs")):
+        text = SAID[code] + "\n" + SAID[code]
+        assert decode_text(text.encode(enc)) == text

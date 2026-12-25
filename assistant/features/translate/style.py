@@ -72,6 +72,7 @@ FONTS = {
     "frank": ("Frank Ruehl", "FrankRuehl", _ours("FrankRuhlLibre-wght.ttf", "FrankRuhlLibre-wght.ttf")),
     "heebo": ("Heebo", "Heebo", _ours("Heebo-wght.ttf", "Heebo-wght.ttf")),
     "yahei": ("Microsoft YaHei", "Microsoft YaHei", _ours("NotoSansSC-Regular.ttf", "NotoSansSC-Bold.ttf")),
+    "jhenghei": ("Microsoft JhengHei", "Microsoft JhengHei", _ours("NotoSansSC-Regular.ttf", "NotoSansSC-Bold.ttf")),
     "times": ("Times New Roman", "Times New Roman", TIMES),
     "arial": ("Arial", "Arial", ARIAL),
     "calibri": ("Calibri", "Calibri", CALIBRI),

@@ -69,6 +69,7 @@ class Language:
     units: tuple[tuple[str, str], ...] = ()      # (what follows a number in another language, a regex; its own word)
     thousands: str = ","               # what stands between them; anything else goes with a decimal comma
     numbers: Callable[[str], str] = plain      # its text with every number in plain digits: "22 h 08" -> "22:08"
+    signs: tuple[tuple[str, str], ...] = ()      # punctuation the model gets wrong in it: (regex, what stands there)
     abbreviation: str = ""             # what an abbreviation looks like in it (a regex); "" = leave them to the translator
     everyday: frozenset[str] = frozenset()      # abbreviations any translator knows: explaining them only upsets the sentence
     glued: str = ""                    # letters that may be joined to the front of a word ("ה" = the)
