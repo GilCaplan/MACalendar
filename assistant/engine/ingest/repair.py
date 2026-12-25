@@ -248,6 +248,28 @@ def _spell_days_out(text: str) -> str:
     return _DAYS_IN_A_ROW.sub(fix, text)
 
 
+_WEEK = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
+_BUT_DAYS = re.compile(r"\s*,?\s*\b(?:except|but\s+not|apart\s+from|other\s+than|excluding|besides)\s+(?:for\s+)?(?:on\s+)?(?P<days>(?:(?:on\s+)?"
+                       r"(?:sun|mon|tues|wednes|thurs|fri|satur)days?(?:\s*,?\s*(?:and|or)\s+|\s*,\s*)?)+)", re.I)
+
+
+def _days_but(text: str) -> str:
+    """"yoga every day except friday" is weekly on the other six: it was a daily
+    series called "yoga except", friday included (2026-12-26)."""
+    m, every = _BUT_DAYS.search(text), re.search(r"\b(?:every\s*day|each\s+day|daily)\b", text, re.I)
+    if not (m and every):
+        return text
+    from assistant.observance import is_enabled
+    # "every day" skips shabbat where that is kept; named, saturday would not be skipped
+    kept = [d for d in _WEEK if d not in m["days"].lower() and not (d == "saturday" and is_enabled())]
+    if len(kept) < 2:
+        return text
+    named = "every " + ", ".join(kept[:-1]) + " and " + kept[-1]
+    rest = text[m.end():]
+    out = text[:m.start()] + (" " if rest[:1].isalnum() else "") + rest
+    return re.sub(r"\b(?:every\s*day|each\s+day|daily)\b", named, out, count=1, flags=re.I)
+
+
 def repair_day_words(text: str) -> str:
     """"dentist on THRSDAY" was booked today, with the word in its name
     (2026-12-25). Never a dictionary word, never a plural, and one that does not
@@ -276,7 +298,7 @@ def repair_command_frames(text: str) -> str:
     # "the FIRST of every month" as the number every date reader knows
     out = re.sub(r"\b(first|second|third|fourth|fifth|tenth|fifteenth|twentieth)(?=\s+(?:day\s+)?of\s+(?:every|each|the|next)\s+month\b)",
                  lambda m: _ORDINALS[m[1].lower()], out, flags=re.I)
-    return _told_done(_say_from(_spell_days_out(repair_day_words(out))))
+    return _told_done(_say_from(_spell_days_out(_days_but(repair_day_words(out)))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:

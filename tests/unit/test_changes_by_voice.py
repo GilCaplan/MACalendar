@@ -375,3 +375,11 @@ def test_overdue_and_a_list_by_its_tag(tasks, fresh_calendar):
     assert "no list or tag" in tasks("what's on my unicorn list")[0]
 
 
+
+
+def test_every_day_but_some(say, fresh_calendar):
+    say("yoga every day at 7am except friday")                  # it was called "yoga except", fridays included
+    assert {dt.date.fromisoformat(d).strftime("%a") for d, _, _ in _at(fresh_calendar, "yoga")} == {"Sun", "Mon", "Tue", "Wed", "Thu"}
+    from assistant.engine.ingest.repair import _days_but
+    for words in ("gym on monday except when it rains", "every day at 7", "cancel everything except friday"):
+        assert _days_but(words) == words
