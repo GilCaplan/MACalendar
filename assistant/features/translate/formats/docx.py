@@ -200,6 +200,7 @@ class DocxDoc:
     def rebuild(self, translations: list[str], tgt: str, style: Style = ORIGINAL,
                 src: str | None = None) -> bytes:
         assert len(translations) == len(self.paras) + len(self.charts.bits)
+        src = src or languages.source_of(self.segments, tgt)
         self.charts.put(translations[len(self.paras):], languages.get(tgt).tag)
         translations = translations[:len(self.paras)]
         for (p, flat), marked in zip(self.paras, translations):
@@ -211,7 +212,7 @@ class DocxDoc:
                     for el in it[1]:
                         p.append(el)
                 elif it[0] == "link" and isinstance(it[2], tuple):         # a field: its code, its text, its end
-                    p.extend([*it[2][0], self._run(it[1], it[3], tgt), *it[2][1]])
+                    p.extend([*it[2][0], self._run(it[1], it[3], tgt, src), *it[2][1]])
                 elif it[0] == "link":
                     holder = copy.deepcopy(it[2])
                     inner_name = WRAPPERS.get(etree.QName(holder).localname)
@@ -219,19 +220,19 @@ class DocxDoc:
                     for c in list(inner):
                         if etree.QName(c).localname not in ("sdtPr", "sdtEndPr", "smartTagPr"):
                             inner.remove(c)
-                    inner.append(self._run(it[1], it[3], tgt))
+                    inner.append(self._run(it[1], it[3], tgt, src))
                     p.append(holder)
                 else:
-                    p.append(self._run(it[1], it[2], tgt))
+                    p.append(self._run(it[1], it[2], tgt, src))
             self._direction(p if p.tag == w("p") else next(p.iterancestors(w("p"))), tgt)
-        looks.word(self.zin, self.parts, style, src or languages.source_of(self.segments, tgt), tgt, RPR_ORDER)
+        looks.word(self.zin, self.parts, style, src, tgt, RPR_ORDER)
         return write_zip(self.zin, {**self.parts, **self.charts.parts})
 
     @staticmethod
-    def _run(text: str, rpr, tgt: str):
+    def _run(text: str, rpr, tgt: str, src: str):
         r = etree.Element(w("r"))
         rpr = copy.deepcopy(rpr) if rpr is not None else etree.Element(w("rPr"))
-        _direct_run(rpr, tgt)
+        _direct_run(rpr, tgt, src)
         if len(rpr):
             r.append(rpr)
         t = etree.SubElement(r, w("t"))
@@ -261,15 +262,18 @@ SLOT = {"latin": ("ascii", "hAnsi"), "cs": ("cs",), "ea": ("eastAsia",)}       #
 LANG = {"latin": "val", "cs": "bidi", "ea": "eastAsia"}                        # and its w:lang
 
 
-def _direct_run(rpr, tgt: str) -> None:
+def _direct_run(rpr, tgt: str, src: str) -> None:
     """Give a run the look its new language is drawn with (see module doc)."""
     lang = languages.get(tgt)
     slot = lang.script.slot
     for latin, cs in (("b", "bCs"), ("i", "iCs"), ("sz", "szCs")):
         have, want = (latin, cs) if slot == "cs" else (cs, latin)
-        src = rpr.find(w(have))
-        if src is not None and rpr.find(w(want)) is None:
-            el = copy.deepcopy(src)
+        seen, twin = rpr.find(w(have)), rpr.find(w(want))
+        if twin is not None and (languages.get(src).script.slot == "cs") != (slot == "cs"):
+            rpr.remove(twin)                   # it was never seen: the source was drawn with the other one
+            twin = None
+        if seen is not None and twin is None:
+            el = copy.deepcopy(seen)
             el.tag = w(want)
             place(rpr, el, RPR_ORDER)
     fonts = rpr.find(w("rFonts"))

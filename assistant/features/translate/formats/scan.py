@@ -26,7 +26,7 @@ MOST = 5000          # pixels on the long side: a poster is not read at 300 dpi
 SURE = 60            # a line read with less confidence than this is left as it is
 WORD_SURE = 35
 KEEP_DAYS = 30       # a page read is kept on disk this long, then read again if asked
-READING = 3          # raise when how a page is read changes: pages kept on disk are read again
+READING = 4          # raise when how a page is read changes: pages kept on disk are read again
 
 # Where pages already read are kept, so a job that stopped (a restart, a crash)
 # does not read its scan again. Set by the job worker to a folder beside its
@@ -179,6 +179,8 @@ def _read(im, langs, scale) -> tuple[list, list[tuple]]:
     import numpy as np
     from PIL import Image
     grey = np.array(Image.fromarray(im).convert("L"))
+    if np.median(grey) < 110:                       # a dark screen, turned light: the dark between two light
+        grey = 255 - grey                           # letters was taken for drawn lines, kept, and underlined the words
     lines, ticks, bars = _rules(grey, scale)
     clean = _lit(grey, bars)
     paper = int(np.percentile(grey[::8, ::8], 70))
