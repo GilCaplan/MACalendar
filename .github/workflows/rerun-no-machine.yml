@@ -27,7 +27,11 @@ jobs:
           REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
+          newest=$(gh api "repos/$REPO/branches/$BRANCH" --jq .commit.sha || true)
+          if [[ "$newest" =~ ^[0-9a-f]{40}$ && "$newest" != "$SHA" ]]; then echo "$BRANCH has moved on: not rerun"; exit 0; fi
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100")
           unpicked=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length' <<< "$jobs")
           failed=$(jq '[.jobs[] | select(.conclusion == "failure" or (.conclusion == "cancelled" and (.steps | length) > 0))] | length' <<< "$jobs")

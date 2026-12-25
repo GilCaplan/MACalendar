@@ -97,6 +97,17 @@ def test_a_job_no_machine_picked_up_is_run_again_and_a_real_failure_is_not():
     assert script.rstrip().endswith('gh run rerun "$RUN" --failed -R "$REPO"')
 
 
+def test_only_the_newest_commit_of_a_branch_is_checked():
+    """2026-12-25: twenty runs of commits already passed by held the Mac machines,
+    and each one cancelled was run again."""
+    wf = _workflow()
+    assert wf["concurrency"]["cancel-in-progress"] is True
+    group = wf["concurrency"]["group"]
+    assert "github.event_name" in group, "a push to dev and the PR from dev do not cancel each other"
+    rerun = (ROOT / ".github/workflows/rerun-no-machine.yml").read_text(encoding="utf-8")
+    assert '"$newest" != "$SHA"' in rerun
+
+
 def test_the_simulator_launch_runs_only_when_the_phone_changed():
     job = _workflow()["jobs"]["phone-launch"]
     assert job["if"].startswith("(needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch') && ")
