@@ -250,7 +250,7 @@ def resolve_date(said: str, anchor: dt.date) -> str | None:
 
     for name in WEEKDAYS:
         if re.search(rf"\b{name}\b", t):
-            if re.search(rf"\bnext\s+{name}\b", t):
+            if re.search(rf"\bnext\s+{name}\b|\bnext\s+week\b", t):       # "tuesday next week" too
                 return _next_calendar_week(anchor, name).isoformat()
             return _coming(anchor, name).isoformat()
 
@@ -816,8 +816,8 @@ def resolve_until(said: str, anchor: dt.date) -> str | None:
     from assistant.intent import series_end
     low = (said or "").lower()
     end = series_end.find(low, anchor)
-    if not end:
-        return None
+    if not end or end.last:
+        return end.last.isoformat() if end else None
     phrase = low[end.after:].strip()
     bound = resolve_date(phrase, anchor)
     # A RANGE as the bound: "until next month / week / year" is the day before

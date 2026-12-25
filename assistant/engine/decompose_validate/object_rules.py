@@ -279,6 +279,8 @@ def _rule_quiet_hours_flag(state, item, intent, cfg) -> None:
     silent change. Runs after `_rule_max_duration_cap` so it flags the FINAL
     end_time, not one a clip is about to replace.
     """
+    if (getattr(intent, "start_time", None), getattr(intent, "end_time", None)) == ("00:00", "23:59"):
+        return                        # all day: neither is an hour anybody chose
     eng = getattr(cfg, "engine", None)
     win_start = getattr(eng, "quiet_hours_start", None) or "23:00"
     win_end = getattr(eng, "quiet_hours_end", None) or "06:00"

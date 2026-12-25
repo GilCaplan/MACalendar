@@ -91,12 +91,15 @@ def preview_pdf(store: JobStore, jid: str, side: str, soffice: str = "soffice") 
     return cached
 
 
-def page_count(pdf: bytes) -> int:
+def page_count(pdf: bytes | pathlib.Path) -> int:
     import pypdfium2 as pdfium
 
-    from assistant.features.translate.formats.pdf import PDFIUM_LOCK
+    from assistant.features.translate.formats.pdf_read import PDFIUM_LOCK
     with PDFIUM_LOCK:
-        doc = pdfium.PdfDocument(pdf)
+        try:
+            doc = pdfium.PdfDocument(pdf)
+        except pdfium.PdfiumError as e:
+            raise JobError("This PDF cannot be opened (is it password-protected?).") from e
         n = len(doc)
         doc.close()
     return n
@@ -108,7 +111,7 @@ def render_page(pdf_path: pathlib.Path, page: int, width: int = 900) -> tuple[by
 
     import pypdfium2 as pdfium
 
-    from assistant.features.translate.formats.pdf import PDFIUM_LOCK
+    from assistant.features.translate.formats.pdf_read import PDFIUM_LOCK
     with PDFIUM_LOCK:                       # pdfium is not thread-safe (QA C2)
         try:
             doc = pdfium.PdfDocument(str(pdf_path))

@@ -21,11 +21,15 @@ from PIL import Image, ImageDraw  # noqa: E402
 
 from assistant.features.translate import languages, ocr, signatures  # noqa: E402
 from assistant.features.translate.chain import translate_document  # noqa: E402
-from assistant.features.translate.formats import pdf, scan  # noqa: E402
-from assistant.features.translate.style import Style  # noqa: E402
+from assistant.features.translate.formats import pdf_read, scan  # noqa: E402
+from assistant.features.translate.formats.pdf import PdfDoc  # noqa: E402
+from assistant.features.translate.style import (
+    Style,  # noqa: E402
+    _font_path,  # noqa: E402
+)
 from assistant.features.translate.translators import Pseudo  # noqa: E402
 
-if not pdf._font_path("sans", ""):
+if not _font_path("sans", ""):
     pytest.skip("no Liberation fonts on this machine", allow_module_level=True)
 
 W, H = 400, 300
@@ -36,8 +40,8 @@ def _page(draw) -> bytes:
     d = fpdf.FPDF(unit="pt", format=(W, H))
     d.set_auto_page_break(False)
     d.add_page()
-    d.add_font("S", fname=pdf._font_path("sans", ""))
-    d.add_font("S", "B", fname=pdf._font_path("sans", "B"))
+    d.add_font("S", fname=_font_path("sans", ""))
+    d.add_font("S", "B", fname=_font_path("sans", "B"))
     d.set_font("S", size=12)
     draw(d)
     return bytes(d.output())
@@ -79,9 +83,9 @@ def reader(monkeypatch):
             return []
         doc = pdfium.PdfDocument(page["data"])
         k, out = image.width / W, []
-        chars = [c for c in pdf.read_chars(doc[0]) if c]
-        for n, ln in enumerate(pdf.group_lines(chars)):
-            for text, box in zip(pdf._text(ln).split(), pdf._word_boxes(ln)[::-1 if pdf._is_rtl(ln) else 1]):
+        chars = [c for c in pdf_read.read_chars(doc[0]) if c]
+        for n, ln in enumerate(pdf_read.group_lines(chars)):
+            for text, box in zip(pdf_read._text(ln).split(), pdf_read._word_boxes(ln)[::-1 if pdf_read._is_rtl(ln) else 1]):
                 px = (box[0] * k, (H - box[3]) * k, box[2] * k, (H - box[1]) * k)
                 step = (px[2] - px[0]) / len(text)
                 out.append(ocr.Word(text, px, page.get("sure", 95), n, (H - ln.chars[0].y) * k,
@@ -136,7 +140,7 @@ def test_a_scanners_hidden_text_does_not_count_as_text(reader):
 
 def test_what_is_read_with_doubt_is_left_as_it_is_and_said(reader):
     reader["data"], reader["sure"] = _page(_letter), 40
-    doc = pdf.PdfDoc(_as_picture(reader["data"]))
+    doc = PdfDoc(_as_picture(reader["data"]))
     assert doc.segments == [] and "too unclear to read" in doc.notes[0]
 
 
@@ -207,7 +211,7 @@ def test_text_already_in_the_target_language_is_not_touched():
     res = translate_document(data, Pseudo(), src="en", tgt="he")
 
     def spots(b):
-        return [(c.c, round(c.x), round(c.y), c.font) for c in pdf.read_chars(pdfium.PdfDocument(b)[0])
+        return [(c.c, round(c.x), round(c.y), c.font) for c in pdf_read.read_chars(pdfium.PdfDocument(b)[0])
                 if c and abs(c.y - (H - 160)) < 2 and c.c.strip()]
     assert spots(data) and spots(res.data) == spots(data)
 
@@ -275,7 +279,7 @@ def test_a_picture_behind_a_word_does_not_cut_it_in_two():
     def draw(d):
         d.image(_scribble(Image.new("RGB", (220, 80), "white")), 40, 190, w=74)
         d.text(40, 205, "Dana Example, Director")
-    assert pdf.PdfDoc(_page(draw)).segments == ["Dana Example, Director"]
+    assert PdfDoc(_page(draw)).segments == ["Dana Example, Director"]
 
 
 def test_a_reading_file_that_is_not_the_pinned_one_is_not_kept(tmp_path, monkeypatch):
@@ -306,12 +310,12 @@ def test_a_clear_number_is_not_overruled_by_the_order():
     assert scan._in_order([({n: 0.92}, _wide(t)) for n, t in read]) == [n for n, _ in read]
 
 
-def _line(text: str, x0: float, y: float, size: float = 10, width: float | None = None) -> pdf.Line:
+def _line(text: str, x0: float, y: float, size: float = 10, width: float | None = None) -> pdf_read.Line:
     """A line of type at (x0, y), Hebrew given as it is read."""
     rtl = languages.RTL.search(text)
     seen = scan._as_seen(text, bool(rtl)) if rtl else text
     step = (width or 0.5 * size * len(text)) / len(seen)
-    return pdf.Line([pdf.Char(c, (x0 + i * step, y - 0.2 * size, x0 + (i + 1) * step, y + 0.6 * size), x0 + i * step, y,
+    return pdf_read.Line([pdf_read.Char(c, (x0 + i * step, y - 0.2 * size, x0 + (i + 1) * step, y + 0.6 * size), x0 + i * step, y,
                               size, "f", False, False, (0, 0, 0)) for i, c in enumerate(seen)])
 
 
@@ -321,15 +325,15 @@ def test_a_numbered_item_over_a_shorter_line_is_not_a_centred_title():
     title = [_line("The papers that show the change of the details", 50, 200, width=300),
              _line("such as a birth certificate and a passport", 90, 186, width=220)]
     for lines, want in ((item, "L"), (title, "C")):
-        bk = pdf.Block(0, lines)
-        pdf._describe(bk)
+        bk = pdf_read.Block(0, lines)
+        pdf_read._describe(bk)
         assert bk.align == want
 
 
 def test_the_last_choice_of_a_row_does_not_run_into_the_sentence_under_it():
     row = [_line("Company", 50, 200), _line("Society", 150, 200), _line("Partnership", 250, 200, width=60)]
     under = _line("Enter the kind of company here in full words", 50, 188, width=230)
-    assert len(pdf.group_blocks([*row, under], 0)) == 4
+    assert len(pdf_read.group_blocks([*row, under], 0)) == 4
 
 
 def test_a_word_or_two_takes_the_size_of_the_page_and_a_heading_keeps_its_own():
@@ -406,10 +410,10 @@ def test_two_full_lines_of_a_scanned_paragraph_stay_one_paragraph():
     paragraph at an ordinary pitch looked a line apart and were split."""
     first = "the first full line of a paragraph that runs to the edge"
     second = "and the second one goes on with it to the same far edge"
-    assert len(pdf.group_blocks([_scan_line(first, 600), _scan_line(second, 576.5)], 0)) == 1
+    assert len(pdf_read.group_blocks([_scan_line(first, 600), _scan_line(second, 576.5)], 0)) == 1
     # the same gap in a typed file, or under a short heading, is a real gap
-    assert len(pdf.group_blocks([_scan_line(first, 600, font="f"), _scan_line(second, 576.5, font="f")], 0)) == 2
-    assert len(pdf.group_blocks([_scan_line("A heading", 600, width=80), _scan_line(second, 576.5)], 0)) == 2
+    assert len(pdf_read.group_blocks([_scan_line(first, 600, font="f"), _scan_line(second, 576.5, font="f")], 0)) == 2
+    assert len(pdf_read.group_blocks([_scan_line("A heading", 600, width=80), _scan_line(second, 576.5)], 0)) == 2
 
 
 # ---------------------------------------------------------------- a picture sent on its own

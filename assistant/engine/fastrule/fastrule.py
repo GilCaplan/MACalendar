@@ -90,8 +90,13 @@ def _no_op_mutation(intents) -> bool:
     return saw_update
 
 
-@dataclass
+def _asks_it_all(intents: list) -> bool:
+    """Only a schedule question, about all of "next week": no day was picked out
+    of it. With a booking after it ("am I free next week? if so, …") it waits."""
+    return len(intents) == 1 and intents[0][0] == "query_schedule" and bool(intents[0][1].last or not intents[0][1].date)
 
+
+@dataclass
 class FastRuleResult:
     """A FastRule verdict. `committed` True ⇒ take `intents` on the fast
     track; False ⇒ defer to the deep track, `reason` says why."""
@@ -374,7 +379,7 @@ class FastRule:
             # speaker said. For a create it is offered for confirmation by the
             # caller (which knows whether the client can ask); for anything
             # that touches an EXISTING record it must not execute at all.
-            if getattr(rr, "range_dates", None) and any(
+            if getattr(rr, "range_dates", None) and not _asks_it_all(rr.intents) and any(
                     name not in ("create_event", "create_todo")
                     for name, _ in rr.intents):
                 return FastRuleResult(False, rr.intents, float(rr.confidence),

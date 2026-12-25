@@ -80,10 +80,17 @@ def test_a_running_timer_is_tinted_and_the_totals_tick_with_its_card(qapp, api, 
     assert "background: rgba(" in card.styleSheet()                          # tinted while running
     totals = p.findChildren(blocks.SessionTotals)[0]
     assert totals._tick.isActive()
+    def shows():
+        return (card.findChild(QLabel, "pg_card_today_seconds").text(), totals.findChild(QLabel, "pg_totals_seconds").text())
+
     QTest.qWait(2200)
-    clock = card.findChild(QLabel, "pg_card_today_seconds").text()
-    tracked = totals.findChild(QLabel, "pg_totals_seconds").text()
-    assert clock == tracked and clock != "0:00:00"                           # the same second, both
+    # the same second, both; each is redrawn on its own tick, a few milliseconds apart
+    for _ in range(40):
+        if shows()[0] == shows()[1]:
+            break
+        QTest.qWait(50)
+    clock, tracked = shows()
+    assert clock == tracked and clock != "0:00:00"
     assert totals.findChild(QLabel, "pg_totals_today").text().startswith(f"Today: {clock}")
     QTest.mouseClick(p.findChild(QPushButton, "pg_card_timer.toggle"), Qt.MouseButton.LeftButton)
     assert not p.findChildren(blocks.SessionTotals)[0]._tick.isActive()     # stopped: nothing ticks

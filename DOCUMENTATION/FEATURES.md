@@ -97,6 +97,18 @@ for now."; an English command with a Hebrew name in it works as before.
 `_another_one` in `actions/calendar/action.py`, `db/events.py`, `resolve.week_on_if_gone`.
 Tests: `tests/unit/test_days_said.py`, `test_passed_clock_means_tomorrow.py`.
 
+## Something over several days, and questions about several days
+
+**What:** "camping from january 21 to january 25" is an all-day event on each of those days, Shabbat
+too; "until" leaves its day out. With an hour said, it is that hour each day. "between monday and
+wednesday" is a choice of one day when booking, and all of them in a question. "What do I have from
+monday to wednesday", "next week" and "next month" are answered for all those days, each event with
+its day; "next tuesday" is that Tuesday; "what's next" looks two months ahead, not only at today.
+A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
+**Where:** `assistant/intent/day_range.py` (the one reader, used by the rule parser, FastRule's build,
+segmentation's time finder and the chat's `question.py`); `CalendarIntent.several_days`,
+`QueryScheduleIntent.last`; `QueryScheduleAction`. Tests: `tests/unit/test_day_range.py`.
+
 ## The installer: one file per OS
 
 **What.** One command on macOS or Linux (`install-macalendar.sh` detects
@@ -2006,6 +2018,10 @@ to keep:
   Two dates joined ("5 to 9 March", "the 14th and 15th") are all the days between; several dates
   apart leave the choice to the model. A change is offered from the words alone only when they
   hold a day or an hour, never for a question ("Plan my week?").
+- **What a question is about is said again beside it** (`tools.ALSO`): candle lighting, holidays, finished to-dos,
+  workouts, assignments and tracked time, for the days it names; "what should I do first" gets the to-dos by due date.
+  A tab that is off is said to be off, not worked out from events. "And before 9:30?" and "the day after?" keep the
+  day of the question before (`question.going_on`).
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in
@@ -2203,7 +2219,7 @@ its size, so nothing else on the screen moves. Projects, pages and abbreviations
 **Where:** `assistant/features/translate/` — `chain.py` (the steps), `markup.py`
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
-are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `scan`, `text`, `charts`,
+are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf` with `pdf_read`, `pdf_remove` and `pdf_draw`, `scan`, `text`, `charts`,
 shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (the background worker), `store.py` (jobs and their sentences; its own
 per-user `translations.db`, override `MACALENDAR_TRANSLATE`), `convert.py` (file kinds, page pictures), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC

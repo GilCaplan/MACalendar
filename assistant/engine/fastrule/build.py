@@ -40,8 +40,10 @@ import datetime as _dt
 import re
 from dataclasses import dataclass, field
 
+from assistant import clock as _clock  # the moment the command was SAID
 from assistant.engine.fastrule.fastrule import reason_class
 from assistant.engine.state import Item
+from assistant.intent import day_range as _day_range
 
 #: The eight values `decompose_validate` resolved. Kept as a literal rather than
 #: imported so a change on that side turns a TEST red here instead of silently
@@ -626,6 +628,8 @@ def build(item: Item, *, today: _dt.date | None = None,
 
     # --- 3 · COPY the values, INTO the constructor --------------------------
     values, copied = _value_kwargs(action, slots)
+    if action == "query_schedule":                       # "from monday to wednesday", "next week"
+        values.update(_day_range.asked(item.spoken(), today or _clock.today()))
     try:
         intent = _new_intent(action, title, attendees, values, titles)
     except Exception as exc:

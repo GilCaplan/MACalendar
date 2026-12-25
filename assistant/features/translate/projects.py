@@ -15,7 +15,7 @@ from __future__ import annotations
 import pathlib
 import re
 
-from assistant.features.translate.convert import EXT, LEGACY, convert
+from assistant.features.translate.convert import EXT, LEGACY, convert, page_count
 from assistant.features.translate.errors import JobError
 from assistant.features.translate.formats.image import IMAGES
 from assistant.features.translate.store import JobStore, put
@@ -71,20 +71,6 @@ def source_pdf(store: JobStore, jid: str, soffice: str) -> pathlib.Path:
     if not joined.exists():                    # asked for before its turn came
         assemble(store, jid, soffice)
     return joined
-
-
-def page_count(path: pathlib.Path) -> int:
-    import pypdfium2 as pdfium
-
-    from assistant.features.translate.formats.pdf import PDFIUM_LOCK
-    with PDFIUM_LOCK:
-        try:
-            doc = pdfium.PdfDocument(str(path))
-        except pdfium.PdfiumError as e:
-            raise JobError("This PDF cannot be opened (is it password-protected?).") from e
-        n = len(doc)
-        doc.close()
-    return n
 
 
 def described(store: JobStore, jid: str, soffice: str) -> list[dict]:

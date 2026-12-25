@@ -44,7 +44,7 @@ def _office(data: bytes):
 def _pdf(data: bytes):
     import pypdfium2 as pdfium
 
-    from assistant.features.translate.formats.pdf import PDFIUM_LOCK
+    from assistant.features.translate.formats.pdf_read import PDFIUM_LOCK
     with PDFIUM_LOCK:
         doc = pdfium.PdfDocument(data)
         for i, page in enumerate(doc):

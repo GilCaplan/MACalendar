@@ -13,8 +13,8 @@ fpdf = pytest.importorskip("fpdf")
 
 from assistant.features.translate.chain import translate_document  # noqa: E402
 from assistant.features.translate.detect import detect_format  # noqa: E402
-from assistant.features.translate.formats.pdf import _font_path  # noqa: E402
 from assistant.features.translate.languages import RTL as HEBREW  # noqa: E402
+from assistant.features.translate.style import _font_path  # noqa: E402
 from assistant.features.translate.translators import Pseudo  # noqa: E402
 
 LATIN = re.compile("[A-Za-z]")
@@ -236,15 +236,15 @@ def test_a_mac_without_liberation_fonts_still_writes(monkeypatch, tmp_path):
     """QA C9: only Liberation was looked for, so every PDF job failed on a Mac."""
     import shutil
 
-    from assistant.features.translate.formats import pdf as pdfmod
+    from assistant.features.translate import style
     dejavu = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     if not __import__("os").path.exists(dejavu):
         pytest.skip("no DejaVu to stand in")
     only = tmp_path / "fonts"
     only.mkdir()
     shutil.copy(dejavu, only / "DejaVuSans.ttf")
-    monkeypatch.setattr(pdfmod, "FONT_DIRS", [str(only)])
-    assert pdfmod._font_path("serif", "B") == str(only / "DejaVuSans.ttf")
+    monkeypatch.setattr(style, "FONT_DIRS", [str(only)])
+    assert style._font_path("serif", "B") == str(only / "DejaVuSans.ttf")
     res = translate_document(make_pdf(), Pseudo(), src="en", tgt="he")
     assert len(HEBREW.findall("".join(c for c, _ in chars(res.data)))) > 30
 
@@ -337,7 +337,7 @@ def test_a_line_that_stays_one_line_pushes_nothing_down():
 
 def test_a_column_goes_on_below_a_break():
     """Four lines side by side, far under the rest, were read across as one paragraph."""
-    from assistant.features.translate.formats import pdf as reader
+    from assistant.features.translate.formats import pdf_read as reader
 
     def page(pdf):
         for i in list(range(6)) + list(range(15, 19)):
@@ -359,13 +359,13 @@ def test_a_columns_cells_come_out_in_like_sizes():
     """Each cell was made to fit alone: one at two thirds the size of the one above it."""
     from types import SimpleNamespace as Fake
 
-    from assistant.features.translate.formats.pdf import PdfDoc
+    from assistant.features.translate.formats.pdf_draw import Drawing
 
     def cell(x0, size, lines=1):
         return {"bk": Fake(box=(x0, 0, 90, 10), lines=[0] * lines, style="", size=11.0), "size": size, "want": 11.0}
     column, other, long = [cell(20, z) for z in (11.0, 8.2, 11.0, 9.5)], cell(300, 11.0), cell(20, 11.0, lines=3)
     other["bk"].box = (300, 0, 400, 10)
-    PdfDoc._alike([*column, other, long])
+    Drawing._alike([*column, other, long])
     got = [p["size"] for p in column]
     assert max(got) <= 1.11 * min(got) and min(got) == 8.2
     assert other["size"] == long["size"] == 11.0
