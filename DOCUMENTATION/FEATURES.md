@@ -1929,7 +1929,8 @@ stay the same (`_say`), since the game reads its queue after every answer.
 free, what is still open, or "what if I moved choir to tomorrow?". It can offer
 a change; a button does it. In its settings: which tabs it may see (calendar and
 to-dos on; timer, coursework and workout off to begin with), the answer's length,
-its tone (four manners or five invented characters, plus your own words)
+its tone (four manners or five invented characters, plus your own words; a character
+answers plainly first, then adds one line of its own that may hold no name, day or number)
 and the model. On the phone the settings button sits beside New, at the top of
 the chat (also in the title's menu).
 **On screen, the same on every device:** the answer in a sentence, and the days

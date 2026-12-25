@@ -7,6 +7,8 @@ left out: here one answers questions about your own week, truthfully.
 """
 from __future__ import annotations
 
+import re
+
 #: name -> (what the settings say about it, how it is told to talk)
 PERSONAS = {
     "plain": ("Plain", "Clear and friendly, no fuss."),
@@ -38,11 +40,34 @@ CHARACTERS = tuple(PERSONAS)[4:]
 
 
 def manner(name: str) -> str:
-    """The lines of the prompt that set the voice. A character changes how a
-    thing is said and never what: the facts come first, in the length asked for."""
+    """The lines of the prompt that set the voice."""
     said = "Your manner: " + PERSONAS[name][1]
     if name in CHARACTERS:
-        said += (" Give the answer itself in the first sentence, every day, time, name and count exactly as it is in the "
-                 "data and nothing on those days left out, then at most one short line in character that adds no facts. If they sound sad or worried, drop the act and be kind. "
+        said += (" If they sound sad or worried, drop the act and be kind. "
                  "If they sincerely ask, you are an assistant playing a character.")
     return said
+
+
+#: what a line in character may not hold: it is a reaction, and a number, a day
+#: or a month in it would be a fact nobody checked
+_A_FACT = re.compile(r"\d|\b(?:SHOW|(?i:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+                     r"today|tonight|tomorrow|yesterday|(?:sun|mon|tues|wednes|thurs|fri|satur)days?)|"
+                     r"January|February|March|April|May|June|July|August|September|October|November|December)\b")
+ASIDE_WORDS = 30
+
+
+def aside_prompt(name: str) -> str:
+    return (PERSONAS[name][1] + " The app has just answered the person's question about their days. Add ONE short line in "
+            "your own words to go after that answer, at most 20 words: how you feel about it, never information. No names, "
+            "days, dates, times or numbers, nothing the answer does not say, no question and no offer to do anything. If "
+            "they sound sad or worried, drop the act and be kind. Write only the line.")
+
+
+def aside(said: str, names) -> str:
+    """The sentences of a line in character that hold no fact; "" when none is left."""
+    line = next((x.strip() for x in said.splitlines() if x.strip()), "").strip('"\u201c\u201d ')
+    low = [n.casefold() for n in names if len(n) > 2]
+    kept = [x for x in re.split(r"(?<=[.!?])\s+", line)
+            if x and not _A_FACT.search(x) and not any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", x.casefold()) for n in low)]
+    line = " ".join(kept)
+    return line if len(line.split()) <= ASIDE_WORDS else ""

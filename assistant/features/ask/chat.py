@@ -54,7 +54,7 @@ from assistant.features.ask import question as _words
 from assistant.features.ask import settings as _settings
 from assistant.features.ask import tongue as _tongue
 from assistant.features.ask import tools as _tools
-from assistant.features.ask.personas import PERSONAS, manner
+from assistant.features.ask.personas import CHARACTERS, PERSONAS, aside, aside_prompt, manner
 from assistant.features.ask.progress import Progress
 
 log = logging.getLogger(__name__)
@@ -115,6 +115,27 @@ def voice_note(s: dict) -> str:
         said += (" " if said else "") + "In the manner they describe: " + s["traits"]
     return said + (" Names, days and times exactly as in the data, in their own letters and case. "
                    "The SHOW line stays last, as always.")
+
+
+def _in_character(s: dict, asked: str, cfg, model: str, call):
+    """(the settings the answer is written with, how a line in character is
+    put after it). A character answers plainly first: told to answer as Chad,
+    the same model dropped facts in 25 of 215 answers instead of 10, and made
+    workouts up when the Workout tab was off (T35 lab, 2026-12-25)."""
+    who = s.get("persona", "plain")
+    if who not in CHARACTERS:
+        return s, None
+
+    def line(text: str, names) -> str:
+        payload = _model.payload(model, [{"role": "system", "content": aside_prompt(who)},
+                                         {"role": "user", "content": f"They asked: {asked}\nThe answer: {text}"}],
+                                 80, None, _model.context(cfg, model))
+        try:
+            return aside(str(call(cfg, payload).get("content") or ""), names)
+        except Exception:  # noqa: BLE001 - the answer is whole without it
+            log.info("no line in character", exc_info=True)
+            return ""
+    return {**s, "persona": "plain"}, line
 
 
 def _with_voice(messages: list[dict], s: dict) -> list[dict]:
@@ -317,9 +338,10 @@ def _ask_model(store, tid: int, cfg, model: str, doing: Progress, call, payload:
 
 
 def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list, asked_in: str, now,
-          into=None, read=(), **kept) -> None:
+          into=None, read=(), voice=None, **kept) -> None:
     """The answer, its list, and the steps, on the turn. With `into` the
-    English answer is shown at once and put into Hebrew behind it."""
+    English answer is shown at once and put into Hebrew behind it; with
+    `voice` a line in character is put after it."""
     text, asked = _cards.split(text)
     if _words.small_talk(asked_in):                # nothing to show for "thanks", whatever it wrote
         text, asked = text or "Any time.", {"kind": "nothing", "from": "", "to": ""}
@@ -335,6 +357,11 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
     text = _cards.as_written(text, [*_tongue.names_in(found, card), *read])
     text = _cards.tidy(text, card) or "I couldn't put an answer together. Try asking another way."
     english = ""
+    if voice is not None and text != PRIVATE:
+        store.update_turn(tid, text=text, cards=card, **kept)      # still thinking: the answer is read meanwhile
+        doing.step(f"Adding a line as {s['persona'].capitalize()}", "write", "The answer above it stays as it is.")
+        if line := voice(text, list(dict.fromkeys([*_tongue.names_in(found, card), *read]))):
+            text += "\n\n" + line
     if into is not None and text != PRIVATE:
         store.update_turn(tid, text=text, cards=card, **kept)      # still thinking: the English is read meanwhile
         named = (_tongue.target(s, asked_in) or ("", ""))[0]
@@ -369,9 +396,11 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
     near = "\n".join(x for x in (_tools.asked_days(db, s["tabs"], whole, now.date(), seen),
                                  *_tools.asked_also(db, s["tabs"], whole, now.date(), seen)) if x)
     doing.step("Reading your days", "read", *(x + "." for x in seen))
-    messages = [{"role": "system", "content": system_prompt(s, now, data)}, *_facts.history(store, cid)]
     told = _facts.told(store, cid, asked)
     world = not told and _words.about_the_world(asked, now.date()) and not _tools.named_in(db, asked, now.date())
+    # with nothing of theirs in the answer a character does all the talking
+    plain, voice = (s, None) if world or _words.small_talk(asked) else _in_character(s, asked, cfg, model, call)
+    messages = [{"role": "system", "content": system_prompt(plain, now, data)}, *_facts.history(store, cid)]
     if world:
         near = "(This is not about their data: answer it from what you know, and end with SHOW nothing.)"
     short = "; ".join(f"{k} = {v}" for k, v in _tools.shorthand(f"{asked}\n{near}\n{data}").items())
@@ -383,7 +412,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
             "Answer in English (the app translates it for them), and keep every name exactly as it is written in the data."
     if near:                                       # right beside the question, where a small model still sees it
         messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n\n[Added by the app, for this question]\n" + near.strip()}
-    messages = _with_voice(messages, s)
+    messages = _with_voice(messages, plain)
     offered = [] if world or _words.small_talk(asked) else _tools.offered(s["tabs"])
     num_predict = _settings.LENGTHS[s["length"]][1]
     room = ctx - num_predict - _model.tokens(json.dumps(offered))
@@ -463,7 +492,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         doing.step("Offering a change", "look", f"For you to confirm: {asked_change}")
         text = text.replace("\n\n" + _checks.NOT_OFFERED, "")
     into = _tongue.into(cfg, s, asked, model, call)
-    _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals, into=into,
+    _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals, into=into, voice=voice,
           read=_tools.names_read(db, s["tabs"], now.date(), asked))
 
 
@@ -483,8 +512,10 @@ def _write_picked(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing
     data, cut = _model.shortened(got["text"], (ctx - num_predict) * 2 // 3)
     doing.step("Reading the data you picked", "read", *(f"{t.capitalize()}: {n}." for t, n in got["found"].items()),
                "Some of it did not fit, so the end was left out." if cut else "")
-    messages, _cut = _model.within(_with_voice([{"role": "system", "content": picked_prompt(s, now, data)},
-                                         *_facts.history(store, cid)], s), ctx - num_predict)
+    asked = str(question.get("text") or "")
+    plain, voice = _in_character(s, asked, cfg, model, call)
+    messages, _cut = _model.within(_with_voice([{"role": "system", "content": picked_prompt(plain, now, data)},
+                                                *_facts.history(store, cid)], plain), ctx - num_predict)
     msg = _ask_model(store, tid, cfg, model, doing, call, _model.payload(model, messages, num_predict, None, ctx),
                      "Thinking about your question")
     text = str(msg.get("content") or "").strip()
@@ -494,7 +525,7 @@ def _write_picked(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing
         text = PRIVATE
     # the tabs they ticked for this question may be shown, whatever Ask may read by itself
     _done(store, db, tid, {**s, "tabs": {**s["tabs"], **dict.fromkeys(pick["tabs"], True)}}, doing, text, [],
-          str(question.get("text") or ""), now, into=_tongue.into(cfg, s, str(question.get("text") or ""), model, call))
+          asked, now, into=_tongue.into(cfg, s, asked, model, call), voice=voice)
 
 
 def checked_question(text) -> str:

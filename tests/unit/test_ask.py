@@ -897,29 +897,52 @@ def test_thanks_is_not_looked_up(st, db):
 
 
 @pytest.mark.parametrize("who", personas.PERSONAS)
-def test_a_character_changes_how_it_talks_and_not_the_facts(who):
+def test_every_voice_is_in_the_prompt_that_writes_with_it(who):
     said = chat.system_prompt({**ask_settings.DEFAULTS, "persona": who}, dt.datetime(2031, 3, 3, 9))
     assert personas.PERSONAS[who][1] in said and "Never claim to be a real person." in said
-    assert ("exactly as it is in the data" in said) == (who in personas.CHARACTERS)
+    assert ("playing a character" in said) == (who in personas.CHARACTERS)
 
 
 def test_the_chosen_voice_is_said_again_beside_the_question_and_never_kept(st, db):
     """Gil, 2026-12-23: "the tone doesn't seem to apply in the chat". Said only
     in the system prompt, ahead of the data, the voice showed in 25 of 100
     answers (a probe, qwen3:14b); said again beside the question, in 91."""
-    call, sent = _model({"content": "Dentist, Fri. Thx, legend."})
-    st.set_settings(ask_settings.checked_settings({"persona": "brad"}))
+    call, sent = _model({"content": "Dentist on Friday."})
+    st.set_settings(ask_settings.checked_settings({"persona": "coach"}))
     cid, _a = _ask(st, db, "what's on friday?", call)
     last = sent[0]["messages"][-1]
     assert last["role"] == "user" and last["content"].startswith("what's on friday?")
-    assert personas.PERSONAS["brad"][1] in last["content"] and "their own letters and case" in last["content"]
+    assert personas.PERSONAS["coach"][1] in last["content"] and "their own letters and case" in last["content"]
     call2, sent2 = _model({"content": "Free."})
     _ask(st, db, "and saturday?", call2, cid=cid)
     earlier = [m["content"] for m in sent2[0]["messages"][1:-1] if m["role"] == "user"]
     assert earlier == ["what's on friday?"]                      # the note is not kept in the chat
-    call3, sent3 = _model({"content": "Two."})
-    chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call3, background=False)
-    assert personas.PERSONAS["brad"][1] in sent3[0]["messages"][-1]["content"]
+
+
+def test_a_character_answers_plainly_and_adds_its_line_after(st, db):
+    """Told to answer as Chad, the model lost facts in 25 of 215 answers
+    instead of 10 and made workouts up with the tab off (2026-12-25)."""
+    chad = personas.PERSONAS["chad"][1]
+    st.set_settings(ask_settings.checked_settings({"persona": "chad"}))
+    call, sent = _model({"content": "Dentist on Friday."}, {"content": "Love that hustle, king! See you at 10:00, bro."})
+    cid, a = _ask(st, db, "what's on friday?", call)
+    assert not any(chad in m["content"] for m in sent[0]["messages"]) and chad in sent[1]["messages"][0]["content"]
+    assert a["text"].endswith("Friday.\n\nLove that hustle, king!")          # the hour it made up went
+    call, sent = _model({"content": "Two."}, {"content": "Gains, bro!"})
+    chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call, background=False)
+    assert not any(chad in m["content"] for m in sent[0]["messages"]) and st.turns(cid)[-1]["text"] == "Two.\n\nGains, bro!"
+    call, sent = _model({"content": "Any time, king!"})                       # nothing of theirs in it: one voice
+    _ask(st, db, "thanks", call)
+    assert len(sent) == 1 and chad in sent[0]["messages"][-1]["content"]
+
+
+def test_a_line_in_character_holds_no_fact():
+    from assistant.features.ask.personas import aside
+    names = ["Dentist", "Gym"]
+    assert aside("Bro, pure gains!", names) == "Bro, pure gains!"
+    for said in ("The dentist is a win!", "Three sets, king!", "Crush Friday!", "Up at 7!", "SHOW nothing", "", " ".join(["go"] * 40)):
+        assert aside(said, names) == ""
+    assert aside("Gymnastics of the soul, darling. Tomorrow you rest.", names) == "Gymnastics of the soul, darling."
 
 
 def test_a_plain_voice_adds_nothing_and_their_own_words_are_said_too():
