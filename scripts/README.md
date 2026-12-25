@@ -83,6 +83,7 @@ Scripts that are no longer used are kept at the tag `engine-lab-2026-12`
 | `code_stats.py` | `DOCUMENTATION/CODE_SIZE.md` (daily, on main only) |
 | `gen_explorer_demos.py` | the explorer page's live examples |
 | `gen_ingest_demo.py` | the explorer page's ingest walkthrough |
+| `system_pages.py` | what changed since each published system page was checked; `--site` copies them to the website |
 | `gen_magic_words.py` | `assistant/magic/words.json`, from the phone's list |
 | `gen_phone_rules.py` | the phone's default rules (`DefaultRules.swift`) |
 | `gen_title_icons_swift.py` | the phone's copy of the title icons |

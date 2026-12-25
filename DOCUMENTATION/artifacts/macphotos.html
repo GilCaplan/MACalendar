@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MACPhotos: Photo Finder: how it works</title>
+<meta name="description" content="Find a photo by saying what is in it, who, when or where. It reads only the folders you choose, and nothing leaves your computer.">
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+<noscript>Find a photo by saying what is in it, who, when or where. It reads only the folders you choose, and nothing leaves your computer. This page needs JavaScript.</noscript>
+<!-- The content of this page. system.js draws it; keep it true to the code (ARTIFACT_BUILDER.md). -->
+<script>
+window.SYSTEM = {
+ "name": "MACPhotos: Photo Finder",
+ "model": "Llama 3.1 8B",
+ "lede": "Find a photo by saying what is in it, who, when or where. It reads only the folders you choose, and nothing leaves your computer.",
+ "checked": "",
+ "idea": [
+  "A request like “the beach last summer with Ada” is really four small filters: what, when, who. The model fills in that form, and code does the searching.",
+  "The model reads your sentence, never your photos. Small vision models on the same computer have already described each photo as numbers.",
+  "Every photo it shows says why it matched."
+ ],
+ "rules": [
+  "Nothing is read before you allow a folder, not even a file name.",
+  "The model fills in a fixed form. It never writes a query.",
+  "People are only the ones you named. An unknown name is asked about, never guessed.",
+  "A missing date or place stays unknown.",
+  "Originals are never copied and never sent anywhere."
+ ],
+ "around": [
+  [
+   "assistant/photos/consent.py",
+   "The only door to your files. It is asked before every photo."
+  ],
+  [
+   "assistant/photos/autorun.py",
+   "Reads new photos by itself, in the background."
+  ],
+  [
+   "assistant/photos/indexer.py",
+   "Date, place and a small picture of each photo. It can stop and go on."
+  ],
+  [
+   "assistant/photos/faces.py",
+   "Finds faces and describes each as numbers."
+  ],
+  [
+   "assistant/photos/people.py",
+   "Groups faces and asks “Who is this?”"
+  ],
+  [
+   "assistant/photos/face_search.py",
+   "Search with a picture of a person."
+  ],
+  [
+   "assistant/photos/objects.py",
+   "Search with a circled thing: a car, a poster."
+  ],
+  [
+   "assistant/photos/gazetteer.py",
+   "The nearest town, from a list on the computer."
+  ]
+ ],
+ "data": [
+  "The index, with small pictures, in your own folder and readable only by you.",
+  "You can delete the whole index, forget a person, remove a folder or pause it, at any time."
+ ],
+ "planned": [
+  "Google Drive as another place to look, after you sign in."
+ ],
+ "steps": [
+  {
+   "id": "ask",
+   "name": "You ask",
+   "short": "In words, or with a picture",
+   "idea": "Type what you remember. You can also use a picture of a face, or circle a thing in a photo.",
+   "in": "A sentence, or a picture.",
+   "does": [
+    "Starts the search and shows each step as it runs.",
+    "A picture of a face or a circled thing skips the language model and goes straight to comparing."
+   ],
+   "out": "A search that is running.",
+   "wrong": "The search picture is read once and never saved.",
+   "files": [
+    [
+     "assistant/photos/routes.py",
+     "The addresses the screens call."
+    ],
+    [
+     "assistant/photos/jobs.py",
+     "A search that tells you what it is doing."
+    ]
+   ],
+   "limits": [
+    "Your typed searches are kept in your own History."
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "fill",
+   "name": "Fill in a form",
+   "short": "Who, when, where, what",
+   "idea": "The model reads your sentence and fills in a form with fixed boxes.",
+   "in": "Your sentence, today's date and the names you gave.",
+   "does": [
+    "Turns “last summer” into two dates.",
+    "Puts known names in the people box.",
+    "Leaves the rest as words, like “beach”."
+   ],
+   "out": "The filled-in form.",
+   "wrong": "If the model is not available, simple rules fill in the form instead.",
+   "files": [
+    [
+     "assistant/photos/query.py",
+     "The form, the model's question and the rules."
+    ]
+   ],
+   "limits": [
+    "Your request is treated as data. It cannot give the model new instructions."
+   ],
+   "model": true,
+   "planned": []
+  },
+  {
+   "id": "validate",
+   "name": "Check the form",
+   "short": "Real dates, known people",
+   "idea": "Code checks every box before it is used.",
+   "in": "The filled-in form.",
+   "does": [
+    "The dates are real.",
+    "Each name is someone you named.",
+    "A first name works if only one person has it."
+   ],
+   "out": "A form that is safe to search with.",
+   "wrong": "A name it does not know is asked about.",
+   "files": [
+    [
+     "assistant/photos/query.py",
+     "The checks, and matching names to people."
+    ]
+   ],
+   "limits": [
+    "Nothing the model wrote is used without this check."
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "search",
+   "name": "Search",
+   "short": "A fixed query",
+   "idea": "Code looks through the index for photos that fit who, when and where.",
+   "in": "The checked form.",
+   "does": [
+    "Builds the query from fixed parts.",
+    "Keeps only folders you still allow."
+   ],
+   "out": "Every photo that fits.",
+   "wrong": "A photo without a date is left out of a search with dates, never guessed into it.",
+   "files": [
+    [
+     "assistant/photos/query.py",
+     "Builds the query."
+    ],
+    [
+     "assistant/photos/store.py",
+     "The index."
+    ]
+   ],
+   "limits": [
+    "Your words never become part of the query itself."
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "rank",
+   "name": "Put the best first",
+   "short": "By likeness to your words",
+   "idea": "The words left over, like “beach”, are compared with what each photo looks like.",
+   "in": "The photos that fit, and the words left over.",
+   "does": [
+    "CLIP turns your words into numbers and compares them with each photo's.",
+    "For a circled thing, the best candidates are checked again point by point, to tell this car from any car."
+   ],
+   "out": "The photos, best first.",
+   "wrong": "Without the picture model, the order uses dates and places only.",
+   "files": [
+    [
+     "assistant/photos/clip.py",
+     "Words against pictures."
+    ],
+    [
+     "assistant/photos/objects.py",
+     "Is it the very same thing?"
+    ],
+    [
+     "assistant/photos/vector_index.py",
+     "Finds close matches quickly."
+    ]
+   ],
+   "limits": [
+    "These are vision models, not language models.",
+    "For a circled thing, the top 60 are checked point by point."
+   ],
+   "model": false,
+   "planned": []
+  },
+  {
+   "id": "show",
+   "name": "Show the photos",
+   "short": "Each with its reason",
+   "idea": "You see the best matches, and why each one is there.",
+   "in": "The ordered photos.",
+   "does": [
+    "Shows a page of small pictures.",
+    "Opens the full photo from its own folder when you ask."
+   ],
+   "out": "A page of photos: who, when, where.",
+   "wrong": "If a photo has moved since, it says so.",
+   "files": [
+    [
+     "assistant/photos/routes.py",
+     "Sends the small pictures."
+    ],
+    [
+     "assistant/playground/routes.py",
+     "The tab itself."
+    ]
+   ],
+   "limits": [
+    "Shows 20 photos to start with, and you can change that."
+   ],
+   "model": false,
+   "planned": []
+  }
+ ],
+ "examples": [
+  {
+   "title": "“The beach last summer with Ada”",
+   "at": [
+    "the beach last summer with Ada",
+    "who: Ada\nfrom: 1 June   to: 31 August\nwords: beach",
+    "Dates ✓\nAda is someone you named ✓",
+    "Photos of Ada from June to August.",
+    "The ones that look most like “a photo of beach” come first.",
+    "A photo of Ada, 14 July.\nMatched: Ada, July, looks like beach."
+   ]
+  },
+  {
+   "title": "A name it does not know",
+   "at": [
+    "Sam's birthday cake",
+    "who: Sam\nwords: birthday cake",
+    "Nobody is called Sam ✗\nIt asks you who Sam is instead of guessing.",
+    "Goes on once you have answered, or without a person.",
+    "By likeness to “birthday cake”.",
+    "Cakes, each with its date if it has one."
+   ]
+  }
+ ],
+ "commit": "cc5bfcd5",
+ "date": "25 December 2026"
+};
+</script>
+<script src="system.js"></script>
+</body>
+</html>

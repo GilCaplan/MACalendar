@@ -108,8 +108,13 @@ cannot, and code checks the result.**
 <tr><td width="50%" valign="top"><b>The model</b><br>Turns your request into a filter.</td><td width="50%" valign="top"><b>The code</b><br>Validates it, searches and ranks. Without the model, rules fill the filter.<br><a href="assistant/photos/DECISION.md">The design and its limits</a></td></tr>
 </table>
 
-Go deeper on the website:
-[gilcaplan.github.io/macalendar](https://gilcaplan.github.io/macalendar/).
+**Go deeper, one step at a time** (the idea, each step, then the code):
+[the calendar engine](https://gilcaplan.github.io/macalendar/) ·
+[MACTranslate](https://gilcaplan.github.io/macalendar/mactranslate.html) ·
+[MAChat](https://gilcaplan.github.io/macalendar/machat.html) ·
+[MACPhotos](https://gilcaplan.github.io/macalendar/macphotos.html).
+Each page names the commit it was checked against.
+
 Which model runs where, and on which graphics card:
 [MODELS.md](DOCUMENTATION/MODELS.md), [GPU.md](DOCUMENTATION/GPU.md).
 

@@ -28,12 +28,21 @@ folder `public/macalendar/`; a push to its `main` deploys it). The page there is
 copy of `explorer.html` with the site's own wrapper and palette. **Edit here, then
 copy there**: a fix made only on the site is lost at the next copy.
 
-Each system that uses a language model (the calendar and to-do engine,
-MACTranslate, MAChat, Photo Finder) gets its page in that same section, in three
-levels: the simple picture, each step opened up, then modules, data and limits. A
-part that is designed but not built is marked "planned". The first level is the
-drawing the README shows, `DOCUMENTATION/img/llm-*.svg`. When a system's fixes are
-finished, re-read its code and correct its drawing and page in the same change.
+Beside it, one page for each other system that uses a language model:
+`mactranslate.html`, `machat.html` and `macphotos.html`, in three levels (the idea,
+each step, in the code). A page holds only its content; `system.js` and `system.css`
+draw all three. What is approved but not built is marked "Planned".
+
+**Every page names the commit it was checked against.** To keep them true:
+
+1. `python scripts/system_pages.py` lists, per page and step, what has changed in the
+   files it describes since that commit.
+2. Read that code, correct the page (and the README drawing, `DOCUMENTATION/img/llm-*.svg`),
+   remove a "Planned" that is built, and set `commit` and `date` (`checked-at` in the explorer).
+3. `python scripts/system_pages.py --site <site checkout>/public/macalendar`, then push the site.
+
+Do this when a system's fixes are finished. `test_system_pages.py` fails when a page
+names a file that is gone or a number the code no longer has.
 
 ## Who is reading
 
