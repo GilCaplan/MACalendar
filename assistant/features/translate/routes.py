@@ -37,8 +37,11 @@ import re
 from flask import Blueprint, Response, jsonify, request, send_file
 
 from assistant.features.translate import languages, projects
+from assistant.features.translate.convert import OUT_FORMATS, allowed_outputs
+from assistant.features.translate.errors import JobError
 from assistant.features.translate.formats import image
-from assistant.features.translate.jobs import OUT_FORMATS, JobError, JobStore, Worker, allowed_outputs
+from assistant.features.translate.jobs import Worker
+from assistant.features.translate.store import JobStore
 from assistant.features.translate.style import Style
 
 blueprint = Blueprint("translate", __name__)
@@ -297,7 +300,7 @@ def add_part(jid):
 
 @blueprint.get("/translate/jobs/<jid>/parts/<int:part>/page/<int:n>")
 def part_page(jid, part, n):
-    from assistant.features.translate.jobs import render_page
+    from assistant.features.translate.convert import render_page
     store = _store()
     j = store.get(jid)
     p = next((p for p in projects.parts(j) if p["id"] == part), None) if j else None
@@ -437,7 +440,7 @@ def _width(usual: int) -> int:
 
 @blueprint.get("/translate/jobs/<jid>/page/<int:n>")
 def page(jid, n):
-    from assistant.features.translate.jobs import preview_pdf, render_page
+    from assistant.features.translate.convert import preview_pdf, render_page
     store = _store()
     if store.get(jid) is None:
         return _bad("No such translation.", 404)

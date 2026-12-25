@@ -15,8 +15,10 @@ from __future__ import annotations
 import pathlib
 import re
 
+from assistant.features.translate.convert import EXT, LEGACY, convert
+from assistant.features.translate.errors import JobError
 from assistant.features.translate.formats.image import IMAGES
-from assistant.features.translate.jobs import EXT, LEGACY, JobError, JobStore, convert, put
+from assistant.features.translate.store import JobStore, put
 
 MAX_PARTS = 40
 

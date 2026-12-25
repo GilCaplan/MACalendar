@@ -213,7 +213,7 @@ def test_two_pages_rendering_at_once_do_not_crash(tmp_path):
     corrupted the heap and killed the API."""
     import threading
 
-    from assistant.features.translate.jobs import render_page
+    from assistant.features.translate.convert import render_page
     p = tmp_path / "x.pdf"
     p.write_bytes(make_pdf())
     errors = []

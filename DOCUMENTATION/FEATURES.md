@@ -2199,8 +2199,8 @@ its size, so nothing else on the screen moves. Projects, pages and abbreviations
 (inline formatting as `<n>…</n>` spans and `<xN/>` atoms), `detect.py`,
 `languages/` (one file per language), `checks.py`, `lists.py`, `style.py` (fonts and size; the open fonts a PDF embeds
 are in `fonts/`), `translators.py`, `ocr.py`, `signatures.py`, `formats/` (`docx`, `pptx`, `xlsx`, `pdf`, `scan`, `text`, `charts`,
-shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (job store + background worker; its own per-user
-`translations.db`, override `MACALENDAR_TRANSLATE`), `routes.py`
+shared `runs.py`), `projects.py` (a project's documents and the pages that go in), `jobs.py` (the background worker), `store.py` (jobs and their sentences; its own
+per-user `translations.db`, override `MACALENDAR_TRANSLATE`), `convert.py` (file kinds, page pictures), `routes.py`
 (`/translate*`), `experiments/bakeoff.py` (the engine board); Mac/PC
 `calendar_ui/translate_view.py`, `translate_pages.py` (zoom, page picker) and `translate_trail.py`
 (the steps strip, time left, a sentence's trail; the chain keeps them in `trail.py`); iOS `Features/Translate/`. Settings:

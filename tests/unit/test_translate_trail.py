@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from assistant.calendar_ui.translate_trail import bar_text, strip_html, time_left, trail_html
 from assistant.features.translate.chain import translate_document
-from assistant.features.translate.jobs import JobStore
+from assistant.features.translate.store import JobStore
 from assistant.features.translate.trail import STEPS, Steps
 from assistant.features.translate.translators import Pseudo
 

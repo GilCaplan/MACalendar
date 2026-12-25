@@ -442,7 +442,7 @@ def test_word_reads_a_contents_list_a_tab_and_a_link_field():
 @pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("fc-match"), reason="LibreOffice not installed")
 def test_a_preview_is_drawn_in_the_fonts_that_ship_here():
     """David and Frank Ruehl are on few computers: the preview fell back to another font."""
-    from assistant.features.translate.jobs import convert
+    from assistant.features.translate.convert import convert
     from tests.unit.test_translate_core import make_docx, r
     body = "".join("<w:p>" + r("שלום לכולם", f'<w:rFonts w:cs="{f}"/><w:rtl/>') + "</w:p>"
                    for f in ("David", "FrankRuehl", "Heebo"))

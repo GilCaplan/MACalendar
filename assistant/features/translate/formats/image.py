@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import io
 
+from assistant.features.translate.errors import JobError
+
 # What each picture format is called here, and what Pillow calls it.
 IMAGES = {"png": "PNG", "jpg": "JPEG", "webp": "WEBP", "tiff": "TIFF", "bmp": "BMP",
           "gif": "GIF", "heic": "HEIF"}
@@ -59,7 +61,6 @@ def _open(data: bytes):
         im = Image.open(io.BytesIO(data))
         im.load()
     except Exception as e:  # noqa: BLE001 — Pillow raises many kinds for a broken file
-        from assistant.features.translate.jobs import JobError
         raise JobError("This picture cannot be opened (is the file whole?).") from e
     return im
 
