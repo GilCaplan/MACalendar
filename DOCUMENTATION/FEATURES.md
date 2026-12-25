@@ -2212,8 +2212,10 @@ tab, the window or the app closed, and a restart picks it up by itself
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
 words, old encodings, the scan reader's file) or read `GET /translate/options`. Adding one is one file
-there, offered once it says the day it was measured. Portuguese, Spanish and Turkish
-have their files and wait for that measurement. Which ones a person translates
+there, offered once it says the day it was measured. Portuguese, Spanish, Turkish,
+Mandarin (simplified signs) and Cantonese (traditional signs, as Hong Kong writes) have their files and wait for
+that measurement; the last two also for their scan reader's files. An answer in simplified signs where
+traditional ones were asked, or the other way round, fails the script check. Which ones a person translates
 between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
 the phone), two or more of `languages.offered()`, the ones measured on FLORES-200 with
 the tab's own model (`experiments/bakeoff.py`); kept on the main computer, so every
@@ -2245,7 +2247,8 @@ language is left as it is, and dates or sums the model left in the other one
 are rewritten by code (`languages/dates.py`). A script written without spaces
 (`Script.spaced`) is split into words and broken into lines by `languages.apart`, each language says how a
 date is read and written in it (`Language.dates`, `date`), and a PDF falls back to the font its script names
-(`Script.fallback`): Noto Sans SC ships here for Chinese, which has no language file yet.
+(`Script.fallback`): Noto Sans SC ships here for both kinds of Chinese (`languages/chinese.py` holds
+what they share: 二〇二四年, 1.75万 and 下午4点 read as plain numbers, and the full-width signs put back by code).
 **Scans and signatures (2026-12-11):** a page that is a picture is read on this
 computer by Tesseract (`ocr.py`; its language files are downloaded once, checked
 against a pinned hash, into `~/.assistant_tools/ocr`, override

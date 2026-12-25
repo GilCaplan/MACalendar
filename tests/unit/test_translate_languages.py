@@ -414,7 +414,7 @@ def test_the_chinese_font_holds_the_signs_of_names():
 
     from assistant.features.translate.style import HERE
     signs = TTFont(f"{HERE}/NotoSansSC-Regular.ttf", lazy=True).getBestCmap()
-    lost = [c for c in "鄺鄔闞峯瑋煒燁瀅頴韡暐嫺媺" + "玥珺堃喆" + "镕赟祎" + "嘅咗啲嚟喺冇咁嗰哋佢" if ord(c) not in signs]
+    lost = [c for c in "鄺鄔闞峯瑋煒燁瀅頴韡暐嫺媺" + "玥珺堃喆" + "镕赟祎" + "嘅咗啲嚟喺冇咁嗰哋佢" + "裏説綫敍爲鈎羣牀" if ord(c) not in signs]
     assert not lost
 
 
