@@ -5,7 +5,8 @@
   const S = window.SYSTEM, $ = id => document.getElementById(id);
   const REPO = 'https://github.com/GilCaplan/MACalendar';
   const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-  const rich = s => esc(s).replace(/\*(.+?)\*/g, '<mark>$1</mark>');
+  // *marked*, and ~~~~ is a word in another language: drawn, since these pages are in English
+  const rich = s => esc(s).replace(/\*(.+?)\*/g, '<mark>$1</mark>').replace(/~+/g, w => `<i class="word" style="width:${w.length * 0.75}em"></i>`);
   const each = (a, f) => (a || []).map((x, i) => f(x, `style="--i:${i}"`, i)).join('');
   const ICON = { file: 'M6 2h8l4 4v16H6zM14 2v4h4', cut: 'M6 6l12 12M18 6L6 18M4 4h3v3H4zM17 4h3v3h-3z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18',
     check: 'M4 12l5 6L20 6', stack: 'M3 8l9-5 9 5-9 5zM3 13l9 5 9-5', flag: 'M5 22V3h13l-3 5 3 5H5', chat: 'M4 4h16v12H10l-5 5v-5H4z', find: 'M10 3a7 7 0 100 14 7 7 0 000-14M15 15l6 6',

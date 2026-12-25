@@ -87,6 +87,12 @@ def test_the_other_tabs_count_as_the_code_does():
     assert f"reuses {followup.MAX_SOURCES} of them" in text
 
 
+@pytest.mark.parametrize("name", NAMES)
+def test_every_word_is_in_english(name):
+    """Gil, 2026-12-25: all information in English. Another language is drawn (~~~~), never written."""
+    assert not re.search(r"[\u0370-\u06ff]", json.dumps(_content(name), ensure_ascii=False))
+
+
 def test_no_page_says_only_one_computer_has_an_engine():
     s = (PAGES / "explorer.html").read_text(encoding="utf-8")
     assert not re.search(r"no parser|contains a parser|thin client", s, re.I)

@@ -45,10 +45,12 @@ window.SYSTEM = {
     {
      "s": 0,
      "v": "doc",
+     "rtl": 1,
+     "say": "A page in Hebrew, say",
      "lines": [
-      "Weekly plan",
+      "~~~~~ ~~~~",
       "-",
-      "Meet at 10:30 in room 4",
+      "~~~~ 10:30 ~~~~~ 4",
       "-",
       "-"
      ]
@@ -57,8 +59,8 @@ window.SYSTEM = {
      "s": 1,
      "v": "cards",
      "items": [
-      "Weekly plan",
-      "Meet at *10:30* in room *4*"
+      "~~~~~ ~~~~",
+      "~~~~ *10:30* ~~~~~ *4*"
      ]
     },
     {
@@ -66,12 +68,12 @@ window.SYSTEM = {
      "v": "flip",
      "items": [
       [
-       "Weekly plan",
-       "תוכנית שבועית"
+       "~~~~~ ~~~~",
+       "Weekly plan"
       ],
       [
-       "Meet at *10:30* in room *4*",
-       "נפגשים ב-*10:30* בחדר *4*"
+       "~~~~ *10:30* ~~~~~ *4*",
+       "Meet at *10:30* in room *4*"
       ]
      ]
     },
@@ -100,11 +102,10 @@ window.SYSTEM = {
     {
      "s": 4,
      "v": "doc",
-     "rtl": 1,
      "lines": [
-      "תוכנית שבועית",
+      "Weekly plan",
       "-",
-      "נפגשים ב-10:30 בחדר 4",
+      "Meet at 10:30 in room 4",
       "-",
       "-"
      ]
@@ -123,10 +124,12 @@ window.SYSTEM = {
     {
      "s": 0,
      "v": "doc",
+     "rtl": 1,
+     "say": "A page in Hebrew, say",
      "lines": [
-      "Weekly plan",
+      "~~~~~ ~~~~",
       "-",
-      "Meet at 10:30 in room 4",
+      "~~~~ 10:30 ~~~~~ 4",
       "-",
       "-"
      ]
@@ -135,8 +138,8 @@ window.SYSTEM = {
      "s": 1,
      "v": "cards",
      "items": [
-      "Weekly plan",
-      "Meet at *10:30* in room *4*"
+      "~~~~~ ~~~~",
+      "~~~~ *10:30* ~~~~~ *4*"
      ]
     },
     {
@@ -144,12 +147,12 @@ window.SYSTEM = {
      "v": "flip",
      "items": [
       [
-       "Weekly plan",
-       "תוכנית שבועית"
+       "~~~~~ ~~~~",
+       "Weekly plan"
       ],
       [
-       "Meet at *10:30* in room *4*",
-       "נפגשים ב-*10* בחדר *4*"
+       "~~~~ *10:30* ~~~~~ *4*",
+       "Meet at *10* in room *4*"
       ]
      ]
     },
@@ -175,8 +178,8 @@ window.SYSTEM = {
      "say": "Told what was wrong, it tries once more",
      "items": [
       [
-       "נפגשים ב-*10* בחדר *4*",
-       "נפגשים ב-*10:30* בחדר *4*"
+       "Meet at *10* in room *4*",
+       "Meet at *10:30* in room *4*"
       ]
      ]
     },
@@ -205,11 +208,10 @@ window.SYSTEM = {
     {
      "s": 4,
      "v": "doc",
-     "rtl": 1,
      "lines": [
-      "תוכנית שבועית",
+      "Weekly plan",
       "-",
-      "נפגשים ב-10:30 בחדר 4",
+      "Meet at 10:30 in room 4",
       "-",
       "-"
      ]
@@ -217,12 +219,11 @@ window.SYSTEM = {
     {
      "s": 5,
      "v": "doc",
-     "rtl": 1,
      "say": "This line needed a second try",
      "lines": [
-      "תוכנית שבועית",
+      "Weekly plan",
       "-",
-      "!נפגשים ב-10:30 בחדר 4",
+      "!Meet at 10:30 in room 4",
       "-",
       "-"
      ]
@@ -389,12 +390,12 @@ window.SYSTEM = {
    "id": "rebuild",
    "name": "Rebuild",
    "icon": "stack",
-   "say": "Back in place, turned right to left",
+   "say": "Back in place, reading the right way",
    "in": "Passages and file",
    "out": "The new document",
    "does": [
     "Same boxes, fitting font",
-    "Hebrew and Arabic turn around"
+    "Hebrew and Arabic run right to left"
    ],
    "fail": "Too long: made smaller, then reported",
    "files": [
@@ -501,7 +502,7 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "83f7591f",
+ "commit": "f73b2510",
  "date": "25 December 2026"
 };
 </script>
