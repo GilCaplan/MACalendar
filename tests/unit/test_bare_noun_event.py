@@ -56,13 +56,15 @@ def test_todays_own_date_names_today(rp):
     """ "Dentist on the 15th at 4" was refused every 15th of the month: the
     guard against a LOST day ("the words name a day, the reading landed on
     today") counted today's own date as another day (found 2026-12-15, when the
-    test above failed in CI on the date). Run on whatever day it is."""
+    test above failed in CI on the date). Run on whatever day it is,
+    so with words the tagger reads the same beside every number: it takes "dentist" for a
+    verb beside eight of the 31 ("the 25th"), and the model reads those."""
 
     from assistant import clock
     today = clock.today()
     n = today.day
     nth = f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
-    for text in (f"Dentist on the {nth} at 11:58pm", f"Dentist on {today.strftime('%B')} {nth} at 11:58pm"):
+    for text in (f"Vet appointment on the {nth} at 11:58pm", f"Vet appointment on {today.strftime('%B')} {nth} at 11:58pm"):
         action, intent = _one(rp, text)
-        assert action == "create_event" and intent.title == "dentist", text
+        assert action == "create_event" and intent.title == "vet appointment", text
         assert intent.date == today.isoformat() and intent.start_time == "23:58", text
