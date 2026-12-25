@@ -14,7 +14,11 @@ final class CalendarNavigator: ObservableObject {
     static let shared = CalendarNavigator()
 
     /// The day the week/day views are showing, and what a new event defaults to.
-    @Published var selectedDate = Date()
+    @Published var selectedDate = Date() {
+        didSet {                    // any later pick wins over the mark made in Month
+            if let m = markedDate, !Calendar.current.isDate(m, inSameDayAs: selectedDate) { markedDate = nil }
+        }
+    }
     /// The month the grid is showing. Usually follows `selectedDate`; they part
     /// company while you page through months without picking a day.
     @Published var viewedDate = Date()
@@ -410,7 +414,7 @@ struct CalendarTabView: View {
         guard let saturday = cal.date(byAdding: .day, value: 6, to: sunday) else { return "" }
         let f = DateFormatter()
         f.dateFormat = "MMM d"
-        let year = Calendar.current.component(.year, from: sunday)
+        let year = Calendar.current.component(.year, from: saturday)
         return "\(f.string(from: sunday)) – \(f.string(from: saturday)), \(year)"
     }
 
