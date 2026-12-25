@@ -382,10 +382,15 @@ window.SYSTEM = {
     [
      "assistant/features/translate/languages/numbers.py",
      "1,250.00 = 1 250,00"
+    ],
+    [
+     "assistant/features/translate/languages/dates.py",
+     "dates, units, sums left over"
     ]
    ],
    "limits": [
-    "No model marks itself"
+    "No model marks itself",
+    "“3 June” left in English? Code writes it"
    ],
    "model": false,
    "planned": []
@@ -1015,6 +1020,19 @@ window.SYSTEM = {
     },
     {
      "d": 1,
+     "f": "assistant/features/translate/chain.py",
+     "fn": "Translation._ask()",
+     "at": "answer = dates.settle(raw",
+     "n": 1,
+     "out": "nothing left to rewrite here",
+     "say": "A date or unit left as it was? Code writes it",
+     "line": 240,
+     "code": [
+      "answer = dates.settle(raw, languages.get(self.src), languages.get(self.tgt))"
+     ]
+    },
+    {
+     "d": 1,
      "f": "assistant/features/translate/checks.py",
      "fn": "problems()",
      "at": "if not markup.marks_intact(source, target):",
@@ -1067,7 +1085,7 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "2721ee19",
+ "commit": "5356e190",
  "date": "25 December 2026"
 };
 </script>
