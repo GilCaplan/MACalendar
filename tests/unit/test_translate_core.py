@@ -17,7 +17,7 @@ from assistant.features.translate.chain import translate_document
 from assistant.features.translate.detect import detect_format
 from assistant.features.translate.formats.docx import W, char_looks
 from assistant.features.translate.languages import identify
-from assistant.features.translate.translators import Cached, Identity, Pseudo
+from assistant.features.translate.translators import Cached, Identity, Pseudo, Translator
 
 NS = f'xmlns:w="{W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 
@@ -174,7 +174,7 @@ def test_docx_back_to_english_removes_direction():
     assert '<w:bidi w:val="0"/>' in body
 
 
-class DropsMarks:
+class DropsMarks(Translator):
     """Translates, but loses every span and the first atom."""
     name = "drops-marks"
 
@@ -256,7 +256,7 @@ def test_numbers_keep_their_points_and_colons():
 
 def test_the_cache_never_keeps_an_answer_the_checks_rejected(tmp_path):
     """QA C16: the retry the chain threw away was cached, so a rerun gave it."""
-    class Flaky:
+    class Flaky(Translator):
         name = "flaky"
 
         def translate(self, batch, src, tgt, notes=None):

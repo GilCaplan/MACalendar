@@ -11,8 +11,9 @@ from __future__ import annotations
 import re
 import textwrap
 
-from assistant.features.translate import markup
+from assistant.features.translate import languages, markup
 from assistant.features.translate.detect import decode_text
+from assistant.features.translate.formats import Document
 from assistant.features.translate.style import ORIGINAL, Style
 
 #: a list item's mark: a bullet, "12." "a)" "iv." — not any short word before a
@@ -31,7 +32,7 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-class TextDoc:
+class TextDoc(Document):
     def __init__(self, data: bytes):
         self.bom = data.startswith(b"\xef\xbb\xbf")
         text = decode_text(data)
@@ -50,7 +51,7 @@ class TextDoc:
             while self.width and last + 2 < len(self.lines) and self._goes_on(last):
                 last += 2
             parts = [self.lines[k].strip() for k in range(i, last + 1, 2)]
-            core = " ".join(parts)
+            core = languages.together(" ".join(parts))
             if re.search(r"[^\W\d_]", core):
                 end = self.lines[last]
                 self.index.append((i, last, line[: len(line) - len(line.lstrip())],
@@ -91,7 +92,7 @@ class TextDoc:
         a, b = self.lines[i].rstrip(), self.lines[i + 2]
         if not a.strip() or not b.strip() or ITEM.match(b):
             return False
-        if len(a) + 1 + len(b.split()[0]) > self.column.get(i, self.width) - 4:
+        if len(a) + 1 + len(languages.apart(b).split()[0]) > self.column.get(i, self.width) - 4:
             return True
         # a line at the same indent opening on a lower-case word (not an
         # address: "http://", "name@") goes on the sentence above it
@@ -108,7 +109,7 @@ class TextDoc:
                 br = self.lines[i + 1]
                 wide = max(len(self.lines[k].rstrip()) for k in range(i, last + 1, 2))
                 new = (br + lead).join(textwrap.wrap(new, max(20, wide - len(lead)),
-                                                     break_long_words=False, break_on_hyphens=False))
+                                                     break_long_words=not languages.get(tgt).script.spaced, break_on_hyphens=False))
             lines[i] = lead + new + trail
             for k in range(i + 1, last + 1):
                 lines[k] = ""

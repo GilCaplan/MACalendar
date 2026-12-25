@@ -99,7 +99,7 @@ cannot, and code checks the result.**
 
 <table>
 <tr><td colspan="2"><img src="DOCUMENTATION/img/llm-engine.svg" alt="The engine's six steps, one of them a language model" width="100%"></td></tr>
-<tr><td width="50%" valign="top"><b>The model</b><br>Reads an ask only when the rules could not.</td><td width="50%" valign="top"><b>The code</b><br>Splits, dates, checks and saves. A clear command never waits for a model.<br><a href="assistant/engine/ARCHITECTURE.md">The engine's map</a></td></tr>
+<tr><td width="50%" valign="top"><b>The model</b><br>Reads an ask only when the rules could not.</td><td width="50%" valign="top"><b>The code</b><br>Splits, dates, checks and saves. A clear command never waits for a model.<br>Every device has its own copy: the iPhone answers first, the main computer checks it.<br><a href="assistant/engine/ARCHITECTURE.md">The engine's map</a></td></tr>
 <tr><td colspan="2"><img src="DOCUMENTATION/img/llm-translate.svg" alt="MACTranslate's six steps, one of them a language model" width="100%"></td></tr>
 <tr><td width="50%" valign="top"><b>The model</b><br>Translates one passage at a time. It also says whether a small drawing is a signature.</td><td width="50%" valign="top"><b>The code</b><br>Takes the text out, checks it, and puts it back where it was.<br><a href="assistant/features/translate/">The code</a></td></tr>
 <tr><td colspan="2"><img src="DOCUMENTATION/img/llm-chat.svg" alt="MAChat's six steps, two of them a language model" width="100%"></td></tr>
@@ -108,8 +108,16 @@ cannot, and code checks the result.**
 <tr><td width="50%" valign="top"><b>The model</b><br>Turns your request into a filter.</td><td width="50%" valign="top"><b>The code</b><br>Validates it, searches and ranks. Without the model, rules fill the filter.<br><a href="assistant/photos/DECISION.md">The design and its limits</a></td></tr>
 </table>
 
-Go deeper on the website:
-[gilcaplan.github.io/macalendar](https://gilcaplan.github.io/macalendar/).
+**See them move**, with as much detail as you want (simple, more, technical):
+[the calendar engine](https://gilcaplan.github.io/macalendar/engine.html), with your
+devices and the graphics card ·
+[MACTranslate](https://gilcaplan.github.io/macalendar/mactranslate.html) ·
+[MAChat](https://gilcaplan.github.io/macalendar/machat.html) ·
+[MACPhotos](https://gilcaplan.github.io/macalendar/macphotos.html) ·
+[flashcards, Ranker and MACTeach](https://gilcaplan.github.io/macalendar/tabs.html).
+Each page names the commit it was checked against. The engine's every
+part: [the explorer](https://gilcaplan.github.io/macalendar/).
+
 Which model runs where, and on which graphics card:
 [MODELS.md](DOCUMENTATION/MODELS.md), [GPU.md](DOCUMENTATION/GPU.md).
 

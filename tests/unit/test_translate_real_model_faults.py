@@ -10,7 +10,7 @@ import pytest
 from assistant.features.translate import checks, markup
 from assistant.features.translate.chain import translate_document
 from assistant.features.translate.lists import split_leader, split_letter
-from assistant.features.translate.translators import Cached, Ollama, Pseudo
+from assistant.features.translate.translators import Cached, Ollama, Pseudo, Translator
 
 fpdf = pytest.importorskip("fpdf")
 pdfium = pytest.importorskip("pypdfium2")
@@ -160,7 +160,7 @@ def test_each_checkbox_keeps_its_own_label():
 def test_a_hebrew_line_opening_with_a_latin_letter_still_runs_right_to_left():
     """"A: …" took the line's direction from its first letter, so the A stood at
     the wrong end."""
-    class He:
+    class He(Translator):
         name = "he"
 
         def translate(self, batch, src, tgt, notes=None):
@@ -194,7 +194,7 @@ def test_a_flipped_paragraph_keeps_the_margin_it_kept_on_the_other_side():
 
     from assistant.features.translate.formats.pdf import read_chars
 
-    class English:
+    class English(Translator):
         name = "english"
 
         def translate(self, batch, src, tgt, notes=None):
@@ -220,7 +220,7 @@ def test_a_word_longer_than_its_label_is_set_smaller_not_cut_in_two():
 
     from assistant.features.translate.formats.pdf import read_chars
 
-    class Title:
+    class Title(Translator):
         name = "title"
 
         def translate(self, batch, src, tgt, notes=None):
@@ -262,7 +262,7 @@ def test_an_underline_follows_its_word():
         p.line(x, 52, x + p.get_string_width("not"), 52)
         p.line(30, 120, 390, 120)                       # a rule of the page: stays
 
-    class He:
+    class He(Translator):
         name = "he"
 
         def translate(self, batch, src, tgt, notes=None):
@@ -370,7 +370,7 @@ def test_a_justified_paragraph_beside_an_answer_column_is_one_passage():
 
 # ---------------------------------------------------------------- how it looks
 
-class _Long:
+class _Long(Translator):
     """Every paragraph comes back half as long again."""
     name = "long"
 
@@ -529,7 +529,7 @@ def test_a_soft_problem_earns_one_retry_and_is_never_reported():
     if not checks._ordinary():
         pytest.skip("no system word list (CI installs wamerican)")
 
-    class Stubborn:
+    class Stubborn(Translator):
         name = "stubborn"
 
         def __init__(self, fixes):
@@ -561,7 +561,7 @@ def test_the_model_is_told_what_stays_and_the_names_choice_keys_the_cache(tmp_pa
     assert c.key("The Credit Act", "en", "he") == k                 # the default adds nothing to the key
 
 
-class _Letter:
+class _Letter(Translator):
     """English for the letter below: the title, short lines, one long paragraph."""
     name = "letter"
 

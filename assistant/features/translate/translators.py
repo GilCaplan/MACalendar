@@ -21,26 +21,30 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from typing import Protocol
 
 from assistant.features.translate import languages, markup, signatures
 
 
-class Translator(Protocol):
-    name: str
+class Translator:
+    """What the chain asks of a translator, beside its `name` and `translate`."""
+    ask: Callable[[str], str] | None = None         # one short question about the document
+    eye = None                                      # tells a signature from a logo
+    remembered: set[str] | frozenset[str] = frozenset()      # passages answered from an earlier run
 
-    def translate(self, batch: list[str], src: str, tgt: str,
-                  notes: list[str] | None = None) -> list[str]: ...
+    def use_names(self, names: str) -> None: ...
+    def use_document(self, segments: list[str]) -> None: ...
+    def use_terms(self, told: Callable[[str], str]) -> None: ...
+    def put(self, s: str, src: str, tgt: str, value: str) -> None: ...
 
 
-class Identity:
+class Identity(Translator):
     name = "identity"
 
     def translate(self, batch, src, tgt, notes=None):
         return list(batch)
 
 
-class Pseudo:
+class Pseudo(Translator):
     """Deterministic stand-in translation: every letter becomes one of the
     target's alphabet, and every third is doubled so the text grows ~30%, as a
     real translation does in a fixed box. Marks pass through."""
@@ -159,7 +163,7 @@ def name_rule(names: str, t: str) -> str:
             "products and publications as written. " + every)
 
 
-class Ollama:
+class Ollama(Translator):
     """A local LLM through ollama. Seeded and at temperature 0 so the same batch
     gives the same answer; background priority so a voice command never waits
     behind a document.
@@ -260,7 +264,7 @@ class Ollama:
         return out
 
 
-class Cached:
+class Cached(Translator):
     """Every answer is kept, keyed by (engine, pair, segment). A rerun of the same
     document is byte-identical and makes no model call; an edit the user makes
     to a translated segment is stored the same way, so the re-render keeps it.
@@ -269,12 +273,13 @@ class Cached:
 
     def __init__(self, inner: Translator, path: str | os.PathLike):
         self.inner = inner
-        self.use_document = getattr(inner, "use_document", lambda segs: None)
+        self.use_document = inner.use_document
         self.name = inner.name
-        self.eye = getattr(inner, "eye", None)
+        self.eye = inner.eye
         self._told: Callable[[str], str] = lambda item: ""
-        self.remembered: set[str] = set()      # sentences answered from an earlier run, not asked again
-        if hasattr(inner, "ask"):
+        self.names = "keep"                 # not part of a key: the default keeps the keys a run already has
+        self.remembered = set()
+        if inner.ask:
             self.ask = self._asked
         self._lock = threading.Lock()
         self.db = sqlite3.connect(str(path), check_same_thread=False)
@@ -282,13 +287,11 @@ class Cached:
 
     def use_terms(self, told: Callable[[str], str]) -> None:
         self._told = told
-        if hasattr(self.inner, "use_terms"):
-            self.inner.use_terms(told)
+        self.inner.use_terms(told)
 
     def use_names(self, names: str) -> None:
         self.names = names
-        if hasattr(self.inner, "use_names"):
-            self.inner.use_names(names)
+        self.inner.use_names(names)
 
     def _get(self, k: str) -> str | None:
         with self._lock:
@@ -311,9 +314,8 @@ class Cached:
         """What a sentence was told is part of the question: another meaning
         for one abbreviation asks again for the sentences it is in, and no others."""
         told = self._told(s)
-        names = getattr(self, "names", "keep")          # the default keeps the keys a run already has
         return hashlib.sha256(json.dumps([self.name, src, tgt, s] + ([told] if told else [])
-                                         + ([f"names:{names}"] if names != "keep" else [])).encode()).hexdigest()
+                                         + ([f"names:{self.names}"] if self.names != "keep" else [])).encode()).hexdigest()
 
     def put(self, s: str, src: str, tgt: str, value: str) -> None:
         with self._lock:

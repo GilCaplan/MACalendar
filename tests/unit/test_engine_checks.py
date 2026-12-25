@@ -426,7 +426,7 @@ def test_the_remaining_drift_is_deliberate_and_listed():
                          "note", "rid", "scrap", "set"], uncovered
 
 
-def test_shorten_to_a_LENGTH_sets_the_new_end_time():
+def test_shorten_to_a_LENGTH_sets_how_long_it_lasts():
     """The second defect, which the veto was hiding: "to be 15 minutes" is a
     DURATION and every reader was looking for a new end TIME, so the command
     reached execution and answered "No changes specified"."""
@@ -434,14 +434,13 @@ def test_shorten_to_a_LENGTH_sets_the_new_end_time():
     # intent object is built — and the slot filling is what changed anyway.
     slots = _update_slots("shorten the event at 2pm walk Jada to be 15 minutes")
     assert slots.get("match_start_time") == "14:00"
-    assert slots.get("new_end_time") == "14:15", \
-        f"15 minutes from 2pm is 14:15, got {slots.get('new_end_time')}"
+    assert slots.get("length_minutes") == 15 and not slots.get("new_end_time")
 
 
 def test_a_duration_in_hours_and_halves_is_read():
-    for said, want in (("extend the gym at 9am to be two hours", "11:00"),
-                       ("shorten standup at 10am to be half an hour", "10:30")):
-        got = _update_slots(said).get("new_end_time")
+    for said, want in (("extend the gym at 9am to be two hours", 120),
+                       ("shorten standup at 10am to be half an hour", 30)):
+        got = _update_slots(said).get("length_minutes")
         assert got == want, f"{said!r} -> {got}, want {want}"
 
 

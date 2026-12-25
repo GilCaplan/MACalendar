@@ -181,7 +181,7 @@ def test_what_is_offered_follows_the_settings():
 def test_a_language_is_added_by_its_definition_alone(monkeypatch):
     """Spanish, from nothing but a Language: no other code is told."""
     from assistant.features.translate.languages.scripts import LATIN
-    es = Language(code="es", name="Spanish", script=LATIN, tag="es-ES", fonts=("times",),
+    es = Language(code="es", name="Spanish", script=LATIN, tag="es-ES", fonts=("times",), offered="2027-01-01",
                   common=frozenset("el la los las de que y en un una es por con para".split()), marks="ñ¿¡")
     known = {**languages.registry(), "es": es}
     monkeypatch.setattr(languages, "registry", lambda: known)
@@ -189,7 +189,8 @@ def test_a_language_is_added_by_its_definition_alone(monkeypatch):
     assert languages.identify(text, ("en", "fr", "es")) == "es"
     res = translate_document(text.encode(), Pseudo(), tgt="he", among=("en", "he", "es"))
     assert (res.src, res.tgt) == ("es", "he") and re.search("[א-ת]", res.data.decode())
-    assert languages.options(settings("en", "es"))["directions"][1]["label"] == "English → Spanish"
+    got = languages.options(settings("en", "he"), chosen=("en", "es"))
+    assert got["directions"][1]["label"] == "English → Spanish" and got["offered"][-1] == {"code": "es", "name": "Spanish"}
 
 
 def test_a_scan_is_read_with_the_languages_whose_file_is_here(tmp_path, monkeypatch):
@@ -204,7 +205,8 @@ def test_a_scan_is_read_with_the_languages_whose_file_is_here(tmp_path, monkeypa
     for c in ("heb", "eng"):
         (tmp_path / f"{c}.traineddata").write_bytes(b"x")
     assert scan.codes(("he", "en", "fr")) == ("heb", "eng")
-    assert {languages.get(c).ocr for c in languages.OFFERED} <= set(ocr.FILES)
+    assert {languages.get(c).ocr for c in languages.offered()} <= set(ocr.FILES)
+    assert all(edition in ("fast", "best") and len(sha) == 64 for edition, sha in (languages.get(c).scan for c in languages.offered()))
 
 
 def test_a_picture_keeps_its_own_look_not_the_usual_document_fonts():
@@ -297,3 +299,115 @@ def test_a_price_keeps_its_sign_and_a_page_its_number():
 def test_a_number_written_the_other_languages_way_is_not_lost(src, tgt, said, right, wrong):
     assert "numbers" not in checks.problems(said, right, tgt, src)
     assert "numbers" in checks.problems(said, wrong, tgt, src)
+
+
+@pytest.mark.parametrize("tgt, left, right", [
+    ("fr", "Signé le 1 June 2024", "Signé le 1er juin 2024"),
+    ("fr", "entre 2,500 et 130,000.75 euros", "entre 2\u00a0500 et 130\u00a0000,75 euros"),
+    ("fr", "soit 1 101,740 milliers", "soit 1 101,740 milliers"),
+    ("fr", "« Declaration dated 4th July 1776 »", "« Declaration dated 4th July 1776 »"),      # a title kept whole
+    ("he", "המילים Declaration dated 4th July 1776", "המילים Declaration dated 4th July 1776"),
+    ("ru", "Дата: June 3, 2024", "Дата: 3 июня 2024"),
+    ("ru", "отчёт, June 2024", "отчёт, июнь 2024"),
+    ("ru", "около 17,500 miles и 20 km (0.5 NIS)", "около 17\u00a0500 миль и 20 км (0.5 шек.)"),
+    ("ar", "على ارتفاع 20 feet في 3 June 2024", "على ارتفاع 20 قدم في 3 يونيو 2024"),
+    ("he", "כ-65 km דרומית, 100 km/h", 'כ-65 ק"מ דרומית, 100 קמ"ש'),
+    ("he", "דגם 20mAh, 5 m/s, m1+0m", "דגם 20mAh, 5 m/s, m1+0m"),
+])
+def test_what_is_left_in_english_beside_a_number_is_written_by_code(tgt, left, right):
+    from assistant.features.translate.languages.dates import settle
+    assert settle(left, languages.get("en"), languages.get(tgt)) == right
+
+
+# ------------------------------------------------------------ a script without spaces
+
+@pytest.fixture
+def mandarin(monkeypatch):
+    """A made-up Mandarin, registered for one test: the shared code must need nothing else."""
+    from assistant.features.translate.languages.scripts import HAN
+    zh = Language(code="zh", name="Mandarin", script=HAN, tag="zh-CN", fonts=("yahei",), length=0.4,
+                  common=frozenset("的 了 是 在".split()), months=tuple(f"{n}月" for n in range(1, 13)),
+                  dates=("(?:{y}年)?{m}{d}日", "{y}年{m}"), money=(("NIS", "新谢克尔"),),
+                  date=lambda d, m, y: (f"{y}年" if y else "") + m + (f"{d}日" if d else ""))
+    known = {**languages.registry(), "zh": zh}
+    monkeypatch.setattr(languages, "registry", lambda: known)
+    return zh
+
+
+def test_words_are_told_apart_without_spaces(mandarin):
+    assert languages.apart("请填写form表格，然后（签名）。") == "请 填 写 form 表 格， 然 后 （签 名）。"
+    assert languages.together("所有成员 必须， 填写 form") == "所有成员必须，填写 form"
+    for text in ("An “ordinary” (x) line.", "שורה רגילה (x)."):
+        assert languages.apart(text) == languages.together(text) == text
+    long = "The annual report covers the budget, the spending and the plan."
+    assert "repeats" in checks.problems(long, "报告" * 20, "zh", "en")
+    assert "foreign" in checks.problems("Please fill in the form today.", "请今天填写form表格。", "zh", "en")
+    assert checks.problems("See the Grants.gov site for the Pell Grant.", "请访问Grants.gov网站了解Pell Grant。", "zh", "en") == []
+    assert languages.identify("请访问 www.Grants.gov 网站", ("en", "zh")) == "zh"
+
+
+def test_a_date_is_read_and_written_the_languages_own_way(mandarin):
+    from dataclasses import replace
+
+    from assistant.features.translate.languages.dates import settle
+    en, he = languages.get("en"), languages.get("he")
+    assert settle("会议于3 June 2024举行，费用500 NIS。", en, mandarin) == "会议于2024年6月3日举行，费用500 新谢克尔。"
+    assert settle("on 2024年12月3日, and in 2024年6月", mandarin, en) == "on 3 December 2024, and in June 2024"
+    es = replace(en, code="es", dates=("{d} de {m}(?: de {y})?",), months=tuple(
+        "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()))
+    assert settle("ביום 3 de junio de 2024", es, he) == "ביום 3 ביוני 2024"
+
+
+def test_chinese_is_drawn_in_a_pdf_at_the_size_of_the_original(mandarin):
+    """No font but the one shipped here holds it, and a paragraph with no spaces was one long
+    word: 14 pt came out at 10. The file must also be searchable: no break signs left in it."""
+    fpdf, pdfium = pytest.importorskip("fpdf"), pytest.importorskip("pypdfium2")
+    from assistant.features.translate.formats.pdf import PdfDoc, _font_path
+    from assistant.features.translate.translators import Translator
+
+    class Says(Translator):
+        name = "says"
+
+        def __init__(self, text):
+            self.text = text
+
+        def translate(self, batch, src, tgt, notes=None):
+            return [self.text] * len(batch)
+
+    def page(font, letter, *lines):
+        pdf = fpdf.FPDF(unit="pt", format=(420, 300))
+        pdf.add_page()
+        pdf.add_font("S", "", _font_path(font, "", letter))
+        pdf.set_font("S", "", 14)
+        for n, line in enumerate(lines):
+            pdf.text(30, 60 + 19 * n, line)
+        return bytes(pdf.output())
+    said = "委员会将在星期日举行会议，这是计划的第一项（见附件），所有成员必须在会议之前填写申请表格。"
+    english = page("times", "x", "The committee meets on Sunday and this is the first", "item of the plan, and all members fill in the form.")
+    out = translate_document(english, Says(said), src="en", tgt="zh", style=Style.chosen(), among=("en", "zh")).data
+    text = pdfium.PdfDocument(out)[0].get_textpage().get_text_range()
+    assert text.replace("\r\n", "") == said and all(ln[0] not in "，。）" for ln in text.split("\r\n"))
+    assert PdfDoc(out).blocks[0].size > 13
+    # read: lines joined with no space; and a name kept as it was is drawn in the English
+    chinese = page("yahei", "中", said[:20], said[20:])
+    assert PdfDoc(chinese).segments == [said]
+    out = translate_document(chinese, Says("Send the form to 王小明 before the meeting."), src="zh", tgt="en",
+                             style=Style.chosen(), among=("en", "zh")).data
+    assert "王小明" in pdfium.PdfDocument(out)[0].get_textpage().get_text_range()
+
+
+def test_a_wrapped_text_file_is_wrapped_in_chinese_too(mandarin):
+    from assistant.features.translate.formats.text import TextDoc
+    wrapped = "\n".join(["The committee meets on Sunday, and this is the first item"] * 4) + "\n"
+    out = TextDoc(wrapped.encode()).rebuild(["委员会将在星期日举行会议" * 12], "zh", src="en").decode()
+    assert max(map(len, out.splitlines())) <= 60
+
+
+def test_the_chinese_font_holds_the_signs_of_names():
+    """It is cut down to the common signs; the first cut lost these, which people are called by."""
+    from fontTools.ttLib import TTFont
+
+    from assistant.features.translate.style import HERE
+    signs = TTFont(f"{HERE}/NotoSansSC-Regular.ttf", lazy=True).getBestCmap()
+    lost = [c for c in "鄺鄔闞峯瑋煒燁瀅頴韡暐嫺媺" + "玥珺堃喆" + "镕赟祎" + "嘅咗啲嚟喺冇咁嗰哋佢" if ord(c) not in signs]
+    assert not lost
