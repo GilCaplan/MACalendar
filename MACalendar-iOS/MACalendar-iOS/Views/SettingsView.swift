@@ -656,7 +656,7 @@ struct SettingsView: View {
                                 }
                             Text(settings.followMyLocation
                                  ? "Yellow lines on Day and Week at the exact minute of candle lighting and of nightfall, for where this phone is."
-                                 : "Yellow lines on Day and Week at the exact minute of candle lighting and of nightfall — computed for the place set on your host. Turn on \"Sundown follows this device\" below so the minutes follow you when you travel.")
+                                 : "Yellow lines on Day and Week at the exact minute of candle lighting and of nightfall — computed for the place set on \(Hub.the). Turn on \"Sundown follows this device\" below so the minutes follow you when you travel.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
 
@@ -682,7 +682,7 @@ struct SettingsView: View {
 
                             Text(settings.followMyLocation
                                  ? "Candle lighting and nightfall are computed for wherever you are. Your position is sent to your own host and nowhere else — checked when the app opens or comes back to the front, and sent only when it has moved a few kilometres or changed time zone."
-                                 : "Sundown uses the place configured on your host. Turn this on when you travel — the same clock time falls on different sides of Shabbat in different places.")
+                                 : "Sundown uses the place set on \(Hub.the). Turn this on when you travel — the same clock time falls on different sides of Shabbat in different places.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
 
@@ -700,7 +700,7 @@ struct SettingsView: View {
 
                             Toggle(isOn: $settings.observanceEnabled) {
                                 HStack(spacing: 6) {
-                                    Text("Keep engine-made events off Shabbat & yom tov")
+                                    Text("Keep the assistant's events off Shabbat & yom tov")
                                     InfoTip("For what the assistant books by voice (never your own edits): on a day kept off, a repeating series skips it and a one-off is still added, with a note. Shabbat and yom tov are kept off by default; chol hamoed and ordinary days are not. Switch off to turn all of it off.")
                                 }
                             }

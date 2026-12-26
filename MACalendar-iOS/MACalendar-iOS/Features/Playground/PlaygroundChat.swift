@@ -338,6 +338,7 @@ struct PlayChat: View {
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundColor(.secondary)
             }
             .foregroundColor(.primary)
+            .frame(maxWidth: 170)            // clear of the buttons on both sides
         }
             .accessibilityLabel("\(title): this conversation, and MAChatbot's settings")
             .accessibilityIdentifier("pg-chat-more")

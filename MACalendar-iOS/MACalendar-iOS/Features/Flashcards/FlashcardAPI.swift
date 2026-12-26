@@ -173,7 +173,7 @@ extension APIClient {
         guard settings.serverEnabled else {
             throw APIError.offline("working offline — the server is switched off in Settings")
         }
-        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline() }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         authorize(&req)

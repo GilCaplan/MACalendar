@@ -121,6 +121,8 @@ struct DayView: View {
                             HStack(alignment: .top, spacing: 8) {
                                 Text(hourLabel(hour))
                                     .font(.caption2)
+                                    .dynamicTypeSize(...DynamicTypeSize.xLarge)      // past this the column shows "…"
+                                    .lineLimit(1).minimumScaleFactor(0.6)
                                     .foregroundColor(.secondary)
                                     .frame(width: 36, alignment: .trailing)
                                 Rectangle()

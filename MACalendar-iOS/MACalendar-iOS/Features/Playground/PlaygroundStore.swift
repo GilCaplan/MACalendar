@@ -45,6 +45,12 @@ final class PlaygroundStore: ObservableObject {
     }
     /// The server's own sentence when it refused something, shown on the tab.
     @Published var refusal: String?
+    /// The refusal only says the server is away: gone when it answers (2026-12-26).
+    private var refusedAway = false
+    private func refuse(_ error: Error) {
+        if case APIError.offline = error { refusedAway = true } else { refusedAway = false }
+        refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+    }
 
     /// Built-in tabs drawn from their shipped descriptions instead of their
     /// hand-built screens. Off until a description matches its screen.
@@ -194,6 +200,7 @@ final class PlaygroundStore: ObservableObject {
         guard asked == taps[name, default: 0], unanswered[name, default: 0] == 0 else { return false }
         put(name, v)
         save(v, to: viewURL(name))
+        if refusedAway { refusal = nil; refusedAway = false }
         await PlayFiles.keepCopies(view: v, api: api)       // a task's files, when every device keeps them
         return true
     }
@@ -242,7 +249,7 @@ final class PlaygroundStore: ObservableObject {
                 refusal = said["message"].string.isEmpty ? nil : said["message"].string
             }
         } catch {
-            refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+            refuse(error)
             // refused (or cancelled): nothing will make it, so it is not left looking made
             if !local.isEmpty { settle(tab: tab, local: local, id: nil, queued: false) }
         }
@@ -294,7 +301,7 @@ final class PlaygroundStore: ObservableObject {
                 // refused or cancelled: not counted, so it comes off the card again
                 l.pending -= d
                 if !APIClient.isCancellation(error) {
-                    refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                    refuse(error)
                 }
             }
             unanswered[tab, default: 0] -= 1
@@ -396,7 +403,7 @@ final class PlaygroundStore: ObservableObject {
                     return .obj(["open_path": .str(url.path)])
                 }
             } catch {
-                refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                refuse(error)
             }
             return nil
         }
@@ -410,7 +417,7 @@ final class PlaygroundStore: ObservableObject {
                 if reload { await refreshView(tab, api: api) }
                 return got
             } catch {
-                refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                refuse(error)
                 return nil
             }
         }
@@ -431,7 +438,7 @@ final class PlaygroundStore: ObservableObject {
             if reload { await refreshView(tab, api: api) }
             return try? JSONDecoder().decode(PlayValue.self, from: data)
         } catch {
-            refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+            refuse(error)
             return nil
         }
     }

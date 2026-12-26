@@ -278,7 +278,13 @@ def _linked(db, todo: dict) -> str:
     if not eid:
         return ""
     e = None if todo.get("shared") else db.get_event(int(eid))
-    return f"{e.get('title') or ''}, {e.get('date') or ''}".strip(", ") if e else "On the calendar"
+    if not e:
+        return "On the calendar"
+    day = datetime.date.fromisoformat(e["date"]) if e.get("date") else None
+    day = f"{day:%a} {day.day} {day:%b}" if day else ""
+    # its own name again says nothing: "Night fair" on the card, "Night fair, 2026-12-25" on its chip
+    same = (e.get("title") or "").strip().lower() == (todo.get("title") or "").strip().lower()
+    return (f"On the calendar, {day}" if same else f"{e.get('title') or ''}, {day}").strip(", ")
 
 
 def _coursework(db, source: str, limit: int) -> list[dict]:

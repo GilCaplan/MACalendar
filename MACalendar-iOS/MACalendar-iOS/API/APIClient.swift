@@ -457,7 +457,7 @@ class APIClient: ObservableObject {
         // Everything before the "?" — a probe stays a probe with query args on it.
         let isProbe = Self.probePaths.contains(path.prefix(while: { $0 != "?" }).description)
         if isBackingOff && !isProbe {
-            throw APIError.offline("not retrying yet — \(Hub.the) was unreachable a moment ago")
+            throw APIError.offline()
         }
         // A believed-offline probe gets a short leash: its whole job is to
         // find out quickly, and eight seconds of that per poll is the lag.
@@ -1786,7 +1786,7 @@ class APIClient: ObservableObject {
         guard !base.isEmpty, let url = URL(string: base + "/voice") else {
             throw APIError.badURL
         }
-        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline() }
         // Same pipeline as /voice/stream, run synchronously instead of
         // reported step by step — same 120 s budget, or a deep-track command
         // (p50 ~40 s, p95 ~84 s per dataset/RESULTS.md) times out client-side
@@ -1873,7 +1873,7 @@ class APIClient: ObservableObject {
         // A 120 s timeout is right for a Mac that is thinking and wrong for one
         // that is not there: without this the phone sat on a finished recording
         // for two minutes before queueing it.
-        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline() }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         authorize(&req)
@@ -1920,7 +1920,7 @@ class APIClient: ObservableObject {
         guard !base.isEmpty, let url = URL(string: base + "/voice/stream") else {
             throw APIError.badURL
         }
-        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline() }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         authorize(&req)
@@ -2427,7 +2427,7 @@ enum APIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .badURL:
-            return "Server URL is not configured. Go to Settings and enter your "
+            return "Server URL is not configured. Go to Settings and enter "
                 + "the server's Tailscale address (\(AppSettings.defaultServerURL))."
         case .offline(APIClient.cancelledReason):
             return "Stopped before \(Hub.the) answered."          // the screen went away; the server did not

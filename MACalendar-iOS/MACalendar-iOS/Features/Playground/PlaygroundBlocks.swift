@@ -385,10 +385,14 @@ struct PlayFieldInput: View {
                     }
                 } label: { Text(verbatim: label) }
                 .pickerStyle(.menu)
+                .labelsHidden()                  // in a Form it wrote the name a second time
                 .accessibilityLabel(Text(verbatim: label))
             }
         case "number":
-            TextField(label, text: $value).keyboardType(.decimalPad)
+            HStack {
+                Text(verbatim: label).foregroundColor(.secondary)
+                TextField(label, text: $value).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+            }
         case "date", "time", "datetime":
             PlayWhenInput(label: label, kind: field["type"].string, value: $value)
         case "list":
@@ -1847,7 +1851,9 @@ struct PlayCards: View {
         var line = Text(verbatim: "")
         for (n, k) in facts.enumerated() {
             let raw = item[k["key"].string]
-            let label = Text(verbatim: (n == 0 ? "" : "   ") + k["label"].string + " ").foregroundColor(.secondary)
+            // money that says who pays needs no name: "Earned owed to you 140"
+            let said = k["kind"].string == "money" && !item["direction"].string.isEmpty && (raw.number ?? 0) != 0
+            let label = Text(verbatim: (n == 0 ? "" : "   ") + (said ? "" : k["label"].string + " ")).foregroundColor(.secondary)
             let value = Text(verbatim: PlayFormat.value(k["kind"].string, raw, item: item, now: now))
                 .fontWeight(.semibold)
                 .foregroundColor(k["kind"].string == "due" ? PlayFormat.due(raw.string) : nil)

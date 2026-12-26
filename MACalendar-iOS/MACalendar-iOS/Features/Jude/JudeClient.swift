@@ -87,7 +87,7 @@ extension APIClient {
         guard !base.isEmpty, let url = URL(string: base + "/jude/chat") else {
             throw APIError.badURL
         }
-        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline() }
         // Jude's chats are one machine's: a question asked of the backup would
         // be answered into a history the main server never sees (DEVQA Q96).
         if onBackup { throw APIError.offline(Self.backupHoldsReason) }
