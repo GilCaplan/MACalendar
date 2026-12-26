@@ -622,21 +622,35 @@ def test_which_kinds_of_emoji_is_chosen_in_a_dialog_and_saved(app, real_config, 
     assert cfg.title_emoji.food is False
 
 
-# -- the Jewish calendar: off for a new install, one switch to turn it on ------
+# -- Jewish features: off for a new install, one switch to turn it on ------
 
-def test_a_new_install_ships_with_the_jewish_calendar_off():
+def test_a_new_install_ships_with_jewish_features_off():
     """Gil, 2026-10-02: "the whole Jewish thing off by default and then user
-    can put it on". config.example.yaml is what a new Mac copies."""
+    can put it on". config.example.yaml is what a new Mac copies: every part
+    reads as off, and is on in the file for when the switch is turned on."""
     import pathlib
 
     import yaml
-    ex = yaml.safe_load((pathlib.Path(__file__).resolve().parents[2] / "config.example.yaml").read_text())
-    assert ex["hebrew_calendar"]["display_mode"] == "english"
-    assert ex["hebrew_calendar"]["show_holidays"] is False
-    assert ex["hebrew_calendar"]["show_shabbat_times"] is False
-    assert ex["observance"]["enabled"] is False
-    assert not any(ex["occasions"][k] for k in ("parasha", "omer", "rosh_chodesh"))
-    assert ex["title_emoji"]["jewish"] is False
+
+    from assistant.config import AppConfig, load_config
+    path = pathlib.Path(__file__).resolve().parents[2] / "config.example.yaml"
+
+    def parts(c):
+        return [c.hebrew_calendar.display_mode != "english", c.hebrew_calendar.show_holidays,
+                c.hebrew_calendar.show_shabbat_times, c.observance.enabled, c.occasions.parasha,
+                c.occasions.by_name["jewish"], c.title_emoji.jewish, c.notifications.respect_observance]
+    assert not any(parts(load_config(str(path))))
+    ex = yaml.safe_load(path.read_text())
+    ex["hebrew_calendar"]["enabled"] = True
+    assert all(parts(AppConfig(**ex)))
+
+
+def test_a_file_older_than_the_switch_keeps_what_it_had():
+    from assistant.config import jewish_in
+    off = {"hebrew_calendar": {"display_mode": "english", "show_holidays": False, "show_shabbat_times": False},
+           "observance": {"enabled": False}}
+    assert jewish_in({}) and not jewish_in(off)
+    assert jewish_in({**off, "observance": {"enabled": True}})
 
 
 def test_the_jewish_calendar_switch_sets_every_part(app, real_config, odd_categories, monkeypatch):
@@ -668,8 +682,9 @@ def test_the_jewish_calendar_switch_sets_every_part(app, real_config, odd_catego
         raise failures[0]
     import yaml
     data = yaml.safe_load(cfg_file.read_text())
-    assert data["hebrew_calendar"]["show_holidays"] is False and data["hebrew_calendar"]["display_mode"] == "english"
-    assert data["observance"]["enabled"] is False
+    assert data["hebrew_calendar"]["enabled"] is False
+    assert data["hebrew_calendar"]["show_holidays"] is True         # its own line, for when it comes back
+    assert load_config(str(cfg_file)).hebrew_calendar.show_holidays is False
 
 
 def test_test_audio_on_a_computer_with_no_voice_says_so(app, real_config, monkeypatch):
@@ -717,3 +732,41 @@ def test_the_speaker_never_raises_where_say_is_missing(monkeypatch):
     s.speak_sync("hello")
     monkeypatch.setattr(speaker.shutil, "which", lambda name: None)
     assert speaker.available() is False
+
+
+def test_with_jewish_features_off_nothing_jewish_is_left(tmp_path, monkeypatch, fresh_calendar):
+    """Gil, 2026-12-26: "anything including animations, shabbat times, macjude etc"."""
+    import datetime
+
+    from assistant import observance
+    from assistant.actions.calendar.questions import clock_and_feasts
+    from assistant.features import registry
+    from assistant.features.ask import tools
+    from assistant.magic import words
+    from assistant.stt import vocab_onboarding
+    path = tmp_path / "config.yaml"
+    monkeypatch.setenv("MACALENDAR_CONFIG", str(path))
+    raw = yaml.safe_load(REAL_SHAPED_CONFIG)
+    raw["features"], raw["jude"] = {"jude": True}, {"enabled": True}
+
+    def seen(on):
+        raw.setdefault("hebrew_calendar", {})["enabled"] = on
+        path.write_text(yaml.safe_dump(raw) + f"# {on}\n")
+        cfg = load_config()
+        day = datetime.date(2026, 12, 21)
+        packs = vocab_onboarding.payload(type("V", (), {"entries": []})())
+        offered = [t["function"]["name"] for t in tools.offered({"calendar": True})]
+        return {
+            "MACJude": next(f for f in registry.all_features() if f.name == "jude").visible() and cfg.jude.enabled,
+            "Shabbat kept off": observance.is_enabled(),
+            "day colours": cfg.hebrew_calendar.tint_days,
+            "days by name": cfg.occasions.by_name["jewish"],
+            "animations": words.summoned("menorah")[0] == ["menorah"],
+            "word packs": any(p["id"] == "chagim" for p in packs["presets"]),
+            "categories": categories_mod.get("Prayer") is not None,
+            "voice": clock_and_feasts("shabbat", day).startswith("Shabbat starts"),
+            "chat": "day_info" in offered,
+        }
+    assert all(seen(True).values()), seen(True)
+    assert not any(seen(False).values()), seen(False)
+    assert words.summoned("dog")[0] and categories_mod.get("Work")      # everything else stays

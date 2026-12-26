@@ -915,7 +915,9 @@ struct PlayTextPair: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            Button { asking = item } label: { Label("Ask Jude about this", systemImage: "books.vertical") }
+            if FeatureVisibility.shared.isVisible("jude") {
+                Button { asking = item } label: { Label("Ask Jude about this", systemImage: "books.vertical") }
+            }
         }
     }
 }

@@ -1866,6 +1866,11 @@ def create_app() -> Flask:
                                     f"{unit} from {low} to {high}",
                                     "code": 400}), 400
 
+        # A phone from before "Jewish features" turns the rule on by itself: that
+        # is the switch turned on, or the rule would stay off under it.
+        if (data.get("observance") or {}) == {"enabled": True} and "enabled" not in (data.get("hebrew_calendar") or {}):
+            data["hebrew_calendar"] = {**(data.get("hebrew_calendar") or {}), "enabled": True}
+
         # The observance switch is a BOOL the engine gates on, and nothing else
         # in that section is this route's to write (see `_ALLOWED_PATCH_KEYS`).
         observance = data.get("observance")

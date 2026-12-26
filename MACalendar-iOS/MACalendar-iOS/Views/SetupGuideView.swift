@@ -143,10 +143,10 @@ struct WelcomeView: View {
     }
 
     private func finish() {
-        // A new install starts with the Jewish calendar off (Gil, 2026-10-02);
-        // Settings ▸ Hebrew calendar turns it on. Local only: a Mac paired
+        // A new install starts with Jewish features off (Gil, 2026-10-02);
+        // Settings ▸ Hebrew & Shabbat turns it on. Local only: a Mac paired
         // later brings its own settings, and the phone takes them.
-        settings.setJewishCalendar(false)
+        settings.setJewishFeatures(false)
         UserDefaults.standard.set(true, forKey: "welcomeDone")
         done()
     }

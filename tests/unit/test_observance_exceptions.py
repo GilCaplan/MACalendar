@@ -74,7 +74,7 @@ def test_patch_config_writes_the_observance_switch_and_get_serves_it(scratch_con
     from assistant.api.server import create_app
     from assistant.config import load_config
     c = create_app().test_client()
-    # a new install ships with the Jewish calendar off (DEVQA Q86) …
+    # a new install ships with Jewish features off (DEVQA Q86) …
     assert c.get("/config").get_json()["observance"] == {"enabled": False}
 
     # … and switching the rule on is one PATCH

@@ -109,9 +109,9 @@ api:
 # these switches decide which computed calendars show beside them.
 occasions:
   holiday_types: [major, minor, fast, modern]   # which Jewish holidays show as banners
-  parasha: false         # the weekly Torah portion on each Shabbat
-  omer: false            # the Omer count between Pesach and Shavuot
-  rosh_chodesh: false    # Rosh Chodesh banners
+  parasha: true          # the weekly Torah portion on each Shabbat
+  omer: true             # the Omer count between Pesach and Shavuot
+  rosh_chodesh: true     # Rosh Chodesh banners
   daf_yomi: false        # today's daf
   country: ""            # national holidays: US, GB, IL, … ("" = off)
   christian: false       # Christian holidays (Easter-based and fixed)
@@ -195,7 +195,7 @@ device:
 # Workout scheduling around Shabbat and the chagim (assistant/observance.py).
 # Sundown is computed locally with `astral` — no network calls.
 observance:
-  enabled: false                 # Shabbat/yom tov/fast gating (engine gate +
+  enabled: true                  # Shabbat/yom tov/fast gating (engine gate +
                                  # recurring-series skip). false switches all
                                  # of it off; MACALENDAR_OBSERVANCE=0 overrides
                                  # (the dataset replay harness sets that).
@@ -230,13 +230,15 @@ notifications:
   speak: false                 # Mac only: also read it aloud
 
 hebrew_calendar:
-  # THE JEWISH CALENDAR IS OFF FOR A NEW INSTALL (Gil, 2026-10-02): Settings ▸
-  # Hebrew Calendar ▸ "Jewish calendar" turns all of it on at once — these four,
-  # observance.enabled, the occasions extras and title_emoji.jewish.
-  display_mode: "english"   # "english" | "hebrew" | "both" — Hebrew dates use gematria letters, never numerals
-  show_holidays: false       # overlay Jewish/Israeli holidays on Month/Week/Day views
+  # Settings ▸ Hebrew & Shabbat ▸ "Jewish features": OFF FOR A NEW INSTALL (Gil,
+  # 2026-10-02). Off, everything Jewish in the app is off, whatever its own line
+  # says: these, observance, the occasions extras, MACJude, the Jewish icons,
+  # animations, word packs and categories.
+  enabled: false
+  display_mode: "both"      # "english" | "hebrew" | "both" — Hebrew dates use gematria letters, never numerals
+  show_holidays: true        # overlay Jewish/Israeli holidays on Month/Week/Day views
   israel_holidays: true      # true = Israel schedule (1-day Yom Tov), false = Diaspora (2-day)
-  show_shabbat_times: false  # yellow lines on Day/Week at candle lighting and nightfall
+  show_shabbat_times: true   # yellow lines on Day/Week at candle lighting and nightfall
   tint_days: true            # tint the whole day by its kind (shabbat, chag, chol hamoed, fasts, festive, national)
   day_colors: {}             # e.g. {chag: "#c2410c", festive: "#0e9f8c"}: overrides of the built-in colours
 
@@ -346,7 +348,7 @@ title_emoji:
   count: 0
   # each kind on or off: animals, sport, health, food, occasions, travel,
   # home, work, jewish (all on unless set false)
-  jewish: false            # with the Jewish calendar, off for a new install
+  jewish: true             # with "Jewish features", off for a new install
 
 # Jude — the Judaic study assistant (assistant/jude/ARCHITECTURE.md)
 #

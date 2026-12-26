@@ -1,3 +1,11 @@
+- **2026-12-26 — Q105 (JEWISH FEATURES: ONE SWITCH FOR ALL OF IT)**, Gil: *"well not
+  mostly anything including animations, shabbat times, macjude etc"* and *"fix it to
+  Jewish features instead of jewish calendar"*. Extends Q86. Off means nothing Jewish
+  anywhere in the app, whatever a part's own line says; on, each part keeps its own
+  control. The switch is the whole system's, shared by the hub and the phone; how the
+  calendar is drawn on the phone stays the phone's own while it is on. Hebrew as a
+  language (Translate, a Hebrew title) is not part of it.
+
 - **2026-12-24 — Q104 (RANKER, WORKOUT AND FLASHCARDS AS PLAYGROUND TABS)**, Gil:
   *"For 3 you decide"*. Decided: the phone keeps its own Ranker and Workout screens
   (they work with no Mac); Ranker ranks when you press Save, not at every edit; the

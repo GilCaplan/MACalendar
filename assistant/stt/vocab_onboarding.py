@@ -67,13 +67,22 @@ PRESETS: list[dict[str, Any]] = [
 ]
 
 
+#: gone with Settings ▸ "Jewish features"
+JEWISH = ("religious", "tefillah", "chagim", "hebrew_months", "simcha")
+
+
+def _offered(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from assistant.features.settings import jewish_on
+    return rows if jewish_on() else [r for r in rows if r["id"] not in JEWISH]
+
+
 def payload(store) -> dict[str, Any]:
     """What the client renders: questions, presets, and current status."""
     existing = {e.word.lower() for e in store.entries}
     return {
         "done": bool(getattr(store, "onboarded", False)),
-        "questions": QUESTIONS,
-        "presets": [{**p, "already": sum(w.lower() in existing for w in p["words"])} for p in PRESETS],
+        "questions": _offered(QUESTIONS),
+        "presets": [{**p, "already": sum(w.lower() in existing for w in p["words"])} for p in _offered(PRESETS)],
         "word_count": len(existing),
     }
 

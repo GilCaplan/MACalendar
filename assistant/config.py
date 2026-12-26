@@ -6,7 +6,7 @@ import time
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from assistant.exceptions import ConfigError
 
@@ -280,6 +280,10 @@ class OccasionsConfig(BaseModel):
 
 
 class HebrewCalendarConfig(BaseModel):
+    # Settings ▸ "Jewish features": the one switch over everything Jewish (Gil,
+    # 2026-12-26). Off, `_without_jewish` reads every part as off, whatever its own
+    # line says. Not written: on when any part of the calendar is.
+    enabled: bool = True
     # "english" = Gregorian only, "hebrew" = Hebrew (gematria) only, "both" = show both
     display_mode: Literal["english", "hebrew", "both"] = "both"
     show_holidays: bool = True
@@ -759,6 +763,28 @@ class TranslateConfig(BaseModel):
     names: Literal["keep", "target"] = "keep"   # names as written, or in the translation's letters
 
 
+#: what "Jewish features" off means in config.yaml, block by block
+JEWISH_OFF = {
+    "hebrew_calendar": {"enabled": False, "display_mode": "english", "show_holidays": False,
+                        "show_shabbat_times": False, "tint_days": False},
+    "observance": {"enabled": False},
+    "occasions": {"parasha": False, "omer": False, "rosh_chodesh": False, "daf_yomi": False},
+    "title_emoji": {"jewish": False},
+    "notifications": {"respect_observance": False},
+    "jude": {"enabled": False},
+}
+
+
+def jewish_in(data: dict) -> bool:
+    """Is "Jewish features" on, in config.yaml as it was read? An older file has no
+    line for it: on when any part of the calendar is, and every part's default is on."""
+    hc, ob = data.get("hebrew_calendar") or {}, data.get("observance") or {}
+    if isinstance(hc.get("enabled"), bool):
+        return hc["enabled"]
+    return (hc.get("display_mode", "both") != "english" or bool(ob.get("enabled", True))
+            or any(hc.get(k, True) for k in ("show_holidays", "show_shabbat_times")))
+
+
 class AppConfig(BaseModel):
     hotkey: HotkeyConfig
     stt_engine: Literal["whisper", "mlx"] = "whisper"
@@ -802,6 +828,16 @@ class AppConfig(BaseModel):
     playground: PlaygroundConfig = PlaygroundConfig()
     photos: PhotosConfig = PhotosConfig()
     translate: TranslateConfig = TranslateConfig()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_jewish(cls, data):
+        if not isinstance(data, dict) or not all(isinstance(data.get(k) or {}, dict) for k in JEWISH_OFF) or jewish_in(data):
+            return data
+        data = {**data, **{k: {**(data.get(k) or {}), **off} for k, off in JEWISH_OFF.items()}}
+        by_name = data["occasions"].get("by_name") or OccasionsConfig().by_name
+        data["occasions"]["by_name"] = {**by_name, "jewish": False}
+        return data
 
     @field_validator("confirmation_level")
     @classmethod

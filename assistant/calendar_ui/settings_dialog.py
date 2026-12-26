@@ -734,20 +734,22 @@ def open_settings(self) -> None:
 
     # ── Hebrew calendar ───────────────────────────────────────────
     hebrew = section("Hebrew Calendar")
-    # ONE switch for the whole Jewish calendar (Gil, 2026-10-02: "you can have
-    # the whole Jewish thing off by default and then user can put it on").
-    # It sets the controls below — and the parasha / omer / Rosh Chodesh
-    # extras and the Jewish title icons further down — together; each stays
-    # its own control after that. Wired once they all exist (`_jewish_all`).
-    jewish_cb = QCheckBox("Jewish calendar")
+    # ONE switch for everything Jewish in the app (Gil, 2026-10-02 and
+    # 2026-12-26: "anything including animations, shabbat times, macjude").
+    # On, each part below stays its own control; off, `config.jewish_in` reads
+    # every part as off and its controls leave the window (`_jewish_all`).
+    jewish_cb = QCheckBox("Jewish features")
     jewish_cb.setObjectName("jewish_calendar_cb")
-    jewish_cb.setToolTip("Hebrew dates, Jewish holidays, Shabbat times, the Shabbat / yom tov\n"
-                         "rules for what the assistant books, the weekly extras and the\n"
-                         "Jewish icons beside titles — on or off together.")
-    _hc = self._config.hebrew_calendar
-    jewish_cb.setChecked(bool(_hc.show_holidays or _hc.display_mode != "english"
-                              or getattr(getattr(self._config, "observance", None), "enabled", True)))
+    jewish_cb.setToolTip("Hebrew dates, Jewish holidays, Shabbat times and what is kept off\n"
+                         "them, the weekly extras, MACJude, the Jewish icons, animations,\n"
+                         "word packs and categories — in the whole app, or in none of it.")
+    jewish_cb.setChecked(_feature_settings.jewish_on())
     hebrew.addWidget(jewish_cb)
+    jewish_parts = QWidget()
+    hebrew.addWidget(jewish_parts)
+    hebrew = QVBoxLayout(jewish_parts)
+    hebrew.setContentsMargins(0, 0, 0, 0)
+    hebrew.setSpacing(10)
     hebrew_form = QFormLayout()
     hebrew_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     hebrew_mode_combo = QComboBox()
@@ -1143,6 +1145,7 @@ def open_settings(self) -> None:
     _colors = dict(getattr(_ocfg, "colors", None) or {})
     _reminds = dict(getattr(_ocfg, "remind_days", None) or {})
     colour_buttons: dict = {}
+    colour_labels: dict = {}
     remind_combos: dict = {}
     style_grid = QGridLayout()
     style_grid.setHorizontalSpacing(12)
@@ -1151,7 +1154,8 @@ def open_settings(self) -> None:
                                         ("custom", "Other dates"), ("jewish", "Jewish extras"),
                                         ("national", "National"), ("christian", "Christian"),
                                         ("islamic", "Islamic"))):
-        style_grid.addWidget(QLabel(_label), _i, 0)
+        colour_labels[_k] = QLabel(_label)
+        style_grid.addWidget(colour_labels[_k], _i, 0)
         _btn = QPushButton()
         _btn.setObjectName(f"occasion_colour_{_k}")
         _btn.setFixedSize(40, 20)
@@ -1924,16 +1928,29 @@ def open_settings(self) -> None:
     dialog.save_button = save_btn
     dialog.hours_from_combo, dialog.hours_to_combo = hours_from_combo, hours_to_combo
 
+    def _jewish_shown(on: bool) -> None:
+        jewish_parts.setVisible(on)
+        for w in (by_name_boxes["jewish"], notif_observance_cb, teach_btn, teach_note,
+                  colour_buttons["jewish"], colour_labels["jewish"]):
+            w.setVisible(on)
+        for key in ("jewish_holidays_shown", "jewish_weekly_extras"):
+            head = dialog.findChild(QToolButton, f"subfold_{key}")
+            head.setVisible(on)
+            dialog.findChild(QWidget, f"subfold_body_{key}").setVisible(on and head.isChecked())
+
     def _jewish_all(on: bool) -> None:
-        """The Jewish calendar switch: every part of it at once."""
+        """The Jewish features switch: every part of it at once."""
+        _jewish_shown(on)
         hebrew_mode_combo.setCurrentIndex(hebrew_mode_combo.findData("both" if on else "english"))
-        for cb in (hebrew_holidays_cb, shabbat_lines_cb, observance_cb):
+        for cb in (hebrew_holidays_cb, shabbat_lines_cb, tint_days_cb, observance_cb,
+                   by_name_boxes["jewish"], notif_observance_cb):
             cb.setChecked(on)
         for k in ("parasha", "omer", "rosh_chodesh"):
             if k in extras_boxes:
                 extras_boxes[k].setChecked(on)
         emoji_groups["jewish"] = on
     jewish_cb.toggled.connect(_jewish_all)
+    _jewish_shown(jewish_cb.isChecked())
 
     def _checked_days() -> list:
         """The ticked days, Sunday first; none ticked means all seven — an
@@ -1979,8 +1996,9 @@ def open_settings(self) -> None:
                      for name, combo in cat_lead_combos.items()
                      if combo.currentData() is not None}
         try:
+            from assistant.config import JEWISH_OFF
             from assistant.config_store import set_values
-            ok = set_values({
+            values = {
                 "": {"confirmation_level": 0 if auto_cb.isChecked() else 1,
                      "theme": theme_combo.currentText().lower()},
                 "tts": {"mute": mute_cb.isChecked(),
@@ -2050,7 +2068,13 @@ def open_settings(self) -> None:
                     # No widget for sound yet — round-trip the config value.
                     "sound": bool(getattr(notif_cfg, "sound", True)),
                 },
-            })
+            }
+            if not jewish_cb.isChecked():        # the parts keep their own lines, for when it comes back
+                for sec, off in JEWISH_OFF.items():
+                    values[sec] = {k: v for k, v in values.get(sec, {}).items() if k not in off}
+                values["occasions"].pop("by_name")
+            values["hebrew_calendar"]["enabled"] = jewish_cb.isChecked()
+            ok = set_values({sec: v for sec, v in values.items() if v})
             if ok:
                 # Only when the days were edited here, so opening and saving
                 # never writes back over days the phone changed meanwhile.

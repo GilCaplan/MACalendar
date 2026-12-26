@@ -1923,7 +1923,7 @@ from Apple's animal body-pose detector. **The Jewish festivals set** (DEVQA
 Q76): sukkah, lulav (shaken), etrog; shofar, apple and honey; menorah,
 dreidel (spinning נ ג ה ש); Purim mask, grogger, hamantasch; matzah; Shabbat
 candles, challah; a Torah (danced) — one switch, words only in season if
-wished, a once-a-day festival greeting with its caption (none while Settings ▸ "Jewish calendar" is off), **"Shavua Tov!" over
+wished, a once-a-day festival greeting with its caption (none while Settings ▸ "Jewish features" is off), **"Shavua Tov!" over
 fireworks on Saturday night** from the minute Shabbat is out where you are (phone,
 Mac and PC; once, when the app is in front; not when a yom tov begins), a small festive
 figure by the calendar's title, and a festival app icon (`EggFestivals`,
@@ -3852,20 +3852,26 @@ reading" …) became vetoes, then a seeded random 150 of the rest read 1 mild
 miss ("eye exam", also vetoed). Moving from emoji to icons changed no reading:
 the stress set fires on the same 949 of 2,999 titles.
 
-### The Jewish calendar, one switch
-**What:** Hebrew dates, Jewish / Israeli holidays, the Shabbat and yom tov
-lines, the rule that keeps engine-made events off Shabbat and yom tov, the
-weekly extras (parasha, omer, Rosh Chodesh) and the Jewish icons beside titles
-are ONE switch — Settings ▸ Hebrew Calendar ▸ "Jewish calendar" on the Mac,
-Settings ▸ Hebrew calendar & Shabbat on the phone — and each part stays its
-own control after it. A new install starts with it OFF (Gil, 2026-10-02,
-DEVQA Q86); existing installs keep what they had.
-**Where:** `settings_dialog.py` (`jewish_calendar_cb`, `_jewish_all`),
-`config.example.yaml` (what a new Mac copies), `AppSettings.setJewishCalendar`
-and `WelcomeView` on the phone; the test suite runs with it on
-(`tests/conftest.py`). Tests: `test_settings_real_shapes.py`
-(`test_a_new_install_ships_with_the_jewish_calendar_off`,
-`test_the_jewish_calendar_switch_sets_every_part`).
+### Jewish features, one switch
+**What:** Everything Jewish in the app follows ONE switch, Settings ▸ Hebrew &
+Shabbat ▸ "Jewish features", on the PC, the Mac and the phone (Gil, 2026-12-26:
+*"anything including animations, shabbat times, macjude etc"*). Off, it is all
+gone: Hebrew dates, holidays, day colours, Shabbat times and what is kept off
+them, the quiet on Shabbat, the weekly extras, days said by their Jewish name,
+MACJude and "Ask Jude", the Jewish icons, animations and greetings, the word
+packs, the Prayer and Shabbat Meal categories, the voice and chat answers about
+holidays and Shabbat, and the settings of all these. On, each part keeps its own
+control. The parts keep their own lines in config.yaml while it is off. The
+switch is shared by the phone and the hub; how the calendar is drawn on the phone
+stays the phone's own while it is on. A new install starts with it OFF (DEVQA
+Q86); a file older than the switch is on when any part of the calendar was.
+Hebrew as a LANGUAGE (Translate, a Hebrew title) is not part of it.
+**Where:** `config.jewish_in` and `JEWISH_OFF` (what off means, block by block),
+`features/settings.jewish_on` (the cheap read everything else asks),
+`settings_dialog.py` (`jewish_calendar_cb`, `_jewish_all`, `_jewish_shown`),
+`AppSettings.setJewishFeatures` on the phone, `hebrew_calendar.enabled` in
+`/config`. Tests: `test_settings_real_shapes.py`
+(`test_with_jewish_features_off_nothing_jewish_is_left` and the three before it).
 
 ### The phone on its own
 **What:** The iPhone app works with NO Mac (Gil, 2026-10-02: *"improve so the

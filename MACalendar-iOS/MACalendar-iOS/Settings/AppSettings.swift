@@ -203,15 +203,17 @@ class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(observanceEnabled, forKey: "observanceEnabled") }
     }
 
-    /// The Jewish calendar as ONE switch (Gil, 2026-10-02: "the whole Jewish
-    /// thing off by default and then user can put it on"): Hebrew dates,
-    /// holidays, Shabbat lines, the Shabbat / yom tov rule and the Jewish
-    /// icons beside titles. On when any part is.
-    var jewishCalendarOn: Bool {
-        showHolidays || showShabbatTimes || observanceEnabled || hebrewDisplayMode != "english"
+    /// "Jewish features", the one switch over everything Jewish (Gil, 2026-10-02 and
+    /// 2026-12-26: "anything including animations, shabbat times, macjude"): the parts
+    /// below, MACJude, the word packs, the festivals. Shared with the hub as
+    /// `hebrew_calendar.enabled`; each part stays its own control while it is on.
+    @Published private(set) var jewishFeatures: Bool {
+        didSet { UserDefaults.standard.set(jewishFeatures, forKey: Self.jewishKey) }
     }
+    static let jewishKey = "jewishFeatures"
 
-    @MainActor func setJewishCalendar(_ on: Bool) {
+    @MainActor func setJewishFeatures(_ on: Bool) {
+        jewishFeatures = on
         hebrewDisplayMode = on ? "both" : "english"
         showHolidays = on
         showShabbatTimes = on
@@ -219,6 +221,7 @@ class AppSettings: ObservableObject {
         titleEmojiOff.removeAll { $0 == "jewish" }
         if !on { titleEmojiOff.append("jewish") }
         EggStore.shared.settings.jewish = on
+        FeatureVisibility.shared.objectWillChange.send()
     }
 
     /// Emoji in titles (TASKS 51): 0 none, 1, 2 — what the assistant adds gets
@@ -473,6 +476,13 @@ class AppSettings: ObservableObject {
             ? true : UserDefaults.standard.bool(forKey: "showShabbatTimes")
         self.observanceEnabled = UserDefaults.standard.object(forKey: "observanceEnabled") == nil
             ? true : UserDefaults.standard.bool(forKey: "observanceEnabled")
+        // Never set: on when any part of it is, as before there was a switch.
+        let kept = UserDefaults.standard
+        let jewish = kept.object(forKey: Self.jewishKey) as? Bool
+            ?? (["showHolidays", "showShabbatTimes", "observanceEnabled"].contains { kept.object(forKey: $0) as? Bool ?? true }
+                || kept.string(forKey: "hebrewDisplayMode") ?? "both" != "english")
+        self.jewishFeatures = jewish
+        UserDefaults.standard.set(jewish, forKey: Self.jewishKey)
         self.titleEmojiCount = UserDefaults.standard.integer(forKey: "titleEmojiCount")
         self.titleEmojiOff = UserDefaults.standard.stringArray(forKey: "titleEmojiOff") ?? []
 

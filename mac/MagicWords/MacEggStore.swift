@@ -49,10 +49,19 @@ final class MacEggStore: ObservableObject {
         try? JSONEncoder().encode(settings).write(to: file, options: .atomic)
     }
 
+    /// The calendar's "Jewish features" switch, sent with every message.
+    var jewishFeatures = true
+    /// The settings as they play: the Jewish set only while that switch is on.
+    private var live: EggSettings {
+        var s = settings
+        s.jewish = s.jewish && jewishFeatures
+        return s
+    }
+
     /// `bare`: true when the words were only magic words (don't send them).
     /// `played`: whether anything played.
     func heard(_ text: String, bare: Bool) -> (bare: Bool, played: Bool) {
-        let d = EggRules.decide(text, bare: bare, settings: settings, lastPlayed: lastPlayed)
+        let d = EggRules.decide(text, bare: bare, settings: live, lastPlayed: lastPlayed)
         if !d.ids.isEmpty { play(d.ids, together: d.together) }
         return (d.bareHandled, !d.ids.isEmpty)
     }
@@ -62,7 +71,7 @@ final class MacEggStore: ObservableObject {
     /// didnt show the graphic"). On its own it plays as a bare word would;
     /// otherwise as one inside a command.
     func heardLate(_ text: String) -> Bool {
-        let d = EggRules.decideLate(text, settings: settings, lastPlayed: lastPlayed)
+        let d = EggRules.decideLate(text, settings: live, lastPlayed: lastPlayed)
         if !d.ids.isEmpty { play(d.ids, together: d.together) }
         return !d.ids.isEmpty
     }
@@ -71,7 +80,7 @@ final class MacEggStore: ObservableObject {
     /// categories and tags of what a command just wrote — read by the calendar
     /// app, which has the database — pick what plays through `madeMap`.
     func made(_ labels: [String]) {
-        let s = settings
+        let s = live
         guard s.enabled, s.forWhatsMade, !labels.isEmpty else { return }
         let byLower = Dictionary(s.madeMap.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { a, _ in a })
         var ids: [String] = []
@@ -86,7 +95,7 @@ final class MacEggStore: ObservableObject {
     }
 
     func demo() {
-        let pool = EggRules.liveObjects(settings).filter(\.enabled).map(\.id).shuffled()
+        let pool = EggRules.liveObjects(live).filter(\.enabled).map(\.id).shuffled()
         play(Array(pool.prefix(settings.group == .oneAfterAnother ? 2 : 3)), together: settings.group != .oneAfterAnother)
     }
 
@@ -201,7 +210,7 @@ final class MacEggStore: ObservableObject {
     private var greeted: Set<String> = []
 
     func festivalTick(out: Date?) {
-        guard let (f, key) = EggRules.festivalToGreet(settings, out: out, greeted: { UserDefaults.standard.bool(forKey: $0) })
+        guard let (f, key) = EggRules.festivalToGreet(live, out: out, greeted: { UserDefaults.standard.bool(forKey: $0) })
         else { return }
         UserDefaults.standard.set(true, forKey: key)
         play(f.objects, together: true, caption: f.greeting)
