@@ -90,10 +90,20 @@ final class EggStore: ObservableObject {
     /// show with its greeting — once a day.
     func festivalTick(now: Date = Date()) {
         syncIcon(now: now)
-        guard let (f, key) = EggRules.festivalToGreet(settings, now: now,
+        guard let (f, key) = EggRules.festivalToGreet(settings, now: now, out: Self.shabbatEnds(now),
                                                       greeted: { UserDefaults.standard.bool(forKey: $0) }) else { return }
         UserDefaults.standard.set(true, forKey: key)
         greet(f)
+    }
+
+    /// Nightfall tonight when Shabbat ends with it; nil on other days, and when a yom tov begins instead.
+    static func shabbatEnds(_ now: Date) -> Date? {
+        let c = Calendar.current.dateComponents([.year, .month, .day, .weekday], from: now)
+        guard c.weekday == 7 else { return nil }
+        let day = String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+        let israel = UserDefaults.standard.object(forKey: "israelHolidays") as? Bool ?? true
+        return HebrewCalendar.holyWindows(from: day, to: day, israel: israel, place: .current)
+            .first { $0.days.last == day }.flatMap { ISO8601DateFormatter().date(from: $0.end) }
     }
 
     func greet(_ f: EggFestivals.Festival) {

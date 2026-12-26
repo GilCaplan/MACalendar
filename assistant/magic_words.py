@@ -20,6 +20,7 @@ dropped because of an Easter egg.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import os
@@ -30,6 +31,8 @@ import shutil
 import subprocess
 import sys
 import threading
+
+from assistant import clock
 
 logger = logging.getLogger(__name__)
 
@@ -71,9 +74,13 @@ def on_here() -> bool:
 
 
 def switch_here(on: bool) -> None:
+    _keep({"enabled": bool(on)})
+
+
+def _keep(settings: dict) -> None:
     os.makedirs(_store_dir(), exist_ok=True)
     with open(_settings_file(), "w", encoding="utf-8") as f:
-        json.dump({"enabled": bool(on)}, f)
+        json.dump(settings, f)
 
 
 def _heard_here(text: str, bare: bool) -> bool:
@@ -212,7 +219,36 @@ def demo() -> None:
 
 
 def festival_tick() -> None:
-    _ask("festival", wait=True)
+    """Once a minute while the calendar is in front (`main`); each greeting plays once a day."""
+    from PyQt6.QtWidgets import QApplication
+    if QApplication.activeWindow() is None:          # nobody would see it: it waits for them
+        return
+    out = shabbat_ends()
+    if _stage is None:
+        _ask("festival", wait=True, **({"out": out.timestamp()} if out else {}))
+        return
+    if out is None or clock.now().astimezone() < out or not on_here():
+        return
+    from assistant.magic import words
+    today = clock.today().isoformat()
+    try:
+        with open(_settings_file(), encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        kept = {}
+    if kept.get("greeted") != today and _stage.greet(["fireworks"], words.NEW_WEEK):
+        _keep({**kept, "greeted": today})
+
+
+def shabbat_ends() -> datetime.datetime | None:
+    """Nightfall tonight when Shabbat ends with it; None on other days, and when a yom tov begins instead."""
+    from assistant import observance
+    from assistant.config import load_config
+    today = clock.today()
+    if not observance.is_shabbat(today) or not observance.is_enabled():
+        return None
+    israel = load_config().hebrew_calendar.israel_holidays
+    return next((w.end for w in observance.holy_windows(today, today, israel=israel) if w.days[-1] == today), None)
 
 
 def stop() -> None:

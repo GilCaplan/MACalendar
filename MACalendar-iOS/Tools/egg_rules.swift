@@ -22,6 +22,10 @@ struct EggRulesHarness {
             }
             let now = f.date(from: c["date"] as? String ?? "2026-07-15 12:00")!
             let last = now.addingTimeInterval(-(c["lastPlayedAgo"] as? Double ?? 1e9))
+            if let out = c["out"] as? String {               // which greeting, with Shabbat ending at `out`
+                print("{\"greets\":\"\(EggRules.festivalToGreet(s, now: now, out: f.date(from: out), greeted: { _ in false })?.0.id ?? "")\"}")
+                continue
+            }
             let d = EggRules.decide(c["text"] as! String, bare: c["bare"] as? Bool ?? false, settings: s,
                                     now: now, lastPlayed: last, roll: c["roll"] as? Int)
             let out: [String: Any] = ["ids": d.ids, "together": d.together, "bare": d.bareHandled]

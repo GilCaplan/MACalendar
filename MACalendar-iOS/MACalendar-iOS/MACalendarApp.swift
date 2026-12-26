@@ -62,6 +62,10 @@ struct MACalendarApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     EggStore.shared.festivalTick()
                 }
+                // Left open past nightfall on Saturday, it still says "Shavua Tov".
+                .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
+                    if UIApplication.shared.applicationState == .active { EggStore.shared.festivalTick() }
+                }
                 .onOpenURL { url in
                     // A tap on the lock-screen card: macalendar://open/tasks
                     // or macalendar://open/calendar?event=<id>.

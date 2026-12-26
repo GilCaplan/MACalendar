@@ -200,8 +200,8 @@ final class MacEggStore: ObservableObject {
 
     private var greeted: Set<String> = []
 
-    func festivalTick() {
-        guard let (f, key) = EggRules.festivalToGreet(settings, greeted: { UserDefaults.standard.bool(forKey: $0) })
+    func festivalTick(out: Date?) {
+        guard let (f, key) = EggRules.festivalToGreet(settings, out: out, greeted: { UserDefaults.standard.bool(forKey: $0) })
         else { return }
         UserDefaults.standard.set(true, forKey: key)
         play(f.objects, together: true, caption: f.greeting)
