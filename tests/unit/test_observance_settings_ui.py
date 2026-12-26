@@ -57,7 +57,10 @@ def _stored() -> dict:
             "keep_off": sorted(d.isoformat() for d, v in got.items() if v == _ob.KEEP_OFF)}
 
 @pytest.fixture
-def store(tmp_path, monkeypatch, fresh_calendar):
+def store(tmp_path, monkeypatch, fresh_calendar, scratch):  # noqa: F811
+    # a new install has "Jewish features" off, and these controls are under it
+    scratch.write_text(scratch.read_text().replace("hebrew_calendar:", "hebrew_calendar:\n  enabled: true", 1).replace(
+        "\n  enabled: false\n  display_mode", "\n  display_mode", 1))
     path = tmp_path / "observance_exceptions.json"
     monkeypatch.setattr(observance, "EXCEPTIONS_PATH", str(path))
     # The box shows the current week; pin it to Sukkot 2026 so the test does
