@@ -477,8 +477,10 @@ class AppSettings: ObservableObject {
         self.observanceEnabled = UserDefaults.standard.object(forKey: "observanceEnabled") == nil
             ? true : UserDefaults.standard.bool(forKey: "observanceEnabled")
         // Never set: on when any part of it is, as before there was a switch.
-        let jewish = UserDefaults.standard.object(forKey: Self.jewishKey) as? Bool
-            ?? (showHolidays || showShabbatTimes || observanceEnabled || hebrewDisplayMode != "english")
+        let kept = UserDefaults.standard
+        let jewish = kept.object(forKey: Self.jewishKey) as? Bool
+            ?? (["showHolidays", "showShabbatTimes", "observanceEnabled"].contains { kept.object(forKey: $0) as? Bool ?? true }
+                || kept.string(forKey: "hebrewDisplayMode") ?? "both" != "english")
         self.jewishFeatures = jewish
         UserDefaults.standard.set(jewish, forKey: Self.jewishKey)
         self.titleEmojiCount = UserDefaults.standard.integer(forKey: "titleEmojiCount")
