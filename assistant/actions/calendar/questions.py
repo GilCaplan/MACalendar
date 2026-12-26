@@ -51,10 +51,10 @@ def about_one(db, intent, first: dt.date, last: dt.date, label: str) -> str:
     one = _find_event(db, name, intent.date if not intent.last else None)
     if one is None and said_days:
         one = _find_event(db, name, None)
-    if one is None and about == "when" and (told := _a_to_do(db, name)):
+    if one is None and about in ("when", "any") and (told := _a_to_do(db, name)):
         return told
     if one is None:
-        return f"No, there's no {name} on your calendar." if about == "any" else f"I couldn't find an event called '{name}'."
+        return f"No, there's no {name} on your calendar or your lists." if about == "any" else f"I couldn't find an event called '{name}'."
     now = _clock.now().strftime("%Y-%m-%d %H:%M")
     all_of_them = sorted((e for e in db.events_nearest(_clock.today().isoformat())
                           if e["title"].lower() == one["title"].lower()), key=lambda e: (e["date"], e["start_time"]))
@@ -72,6 +72,14 @@ def about_one(db, intent, first: dt.date, last: dt.date, label: str) -> str:
     ev = (there or all_of_them[-1:])[0]
     title, day = ev["title"], _day(ev["date"])
     is_ = "was" if f"{ev['date']} {_until(ev)}" < now else "is"
+    if about in ("after", "before"):
+        that_day = dt.date.fromisoformat(ev["date"])
+        side = [e for e in db.get_events_between(that_day, that_day) if not _all_day(e)
+                and (e["start_time"] > ev["start_time"] if about == "after" else e["start_time"] < ev["start_time"])]
+        if not side:
+            return f"Nothing {about} {title}, {day}."
+        beside = (min if about == "after" else max)(side, key=lambda e: e["start_time"])
+        return f"{beside['title']} is {about} {title}, {day} {_at(beside)}."
     if about == "where":
         return f"{title} {is_} at {ev['location']}, {day} {_at(ev)}." if ev.get("location") else f"{title} has no place written. It {is_} {day}, {_at(ev)}."
     if about == "who" and (ev.get("attendees") or " with " not in title.lower()):
@@ -157,7 +165,7 @@ def edge_of_day(events: list[dict], about: str, label: str) -> str:
     from assistant.actions.calendar.action import _fmt_time
     timed = [e for e in events if not _all_day(e)]
     if not timed:
-        return f"Your schedule is clear {label}. Nothing planned."
+        return f"Only {events[0]['title']} {label}, all day." if events else f"Your schedule is clear {label}. Nothing planned."
     one = min(timed, key=lambda e: e["start_time"]) if about == "starts" else max(timed, key=_until)
     return (f"Your first event {label} is {one['title']} at {_fmt_time(one['start_time'])}." if about == "starts"
             else f"Your last event {label} is {one['title']}, until {_fmt_time(one['end_time'])}.")

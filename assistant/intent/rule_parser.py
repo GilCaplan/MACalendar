@@ -173,6 +173,9 @@ class RuleParserSkip(Exception):
 
 _STT_EXPANSIONS: list[tuple[str, str]] = [
     (r"\btmrw\b", "tomorrow"),
+    # "when does MY DAY start on monday" was read as today; "the first thing I HAVE" as a clause
+    (r"^(when|what\s+time)\s+(?:does|will)\s+(?:my|the)\s+day\s+(start|begin|end|finish)\b", r"\1 do i \2"),
+    (r"^((?:what|when)\b.{0,12}\b(?:first|last|next)\s+(?:thing|event|meeting|appointment))\s+(?:that\s+)?i\s+have\b", r"\1"),
     (r"\btomoro\b", "tomorrow"),
     (r"\bnxt\b", "next"),
     (r"\bmtg\b", "meeting"),
@@ -292,7 +295,7 @@ _SPOKEN_TIMES = [
     (rf"\b((?:a\s+)?quarter|{AT_THE_CLOCK}(?:{MINUTES_SAID}))(?:\s+minutes)?\s+(to)\s+({_HOUR_RE})\b(?!:)", _minutes_past),
     (rf"\b(half)()\s+({_HOUR_RE})\b(?!\s*(?:[:-]|of\b|hour|day|minute))", _minutes_past),
     # vague dayparts → one documented default each
-    (r"\bfirst thing(?:\s+in the morning)?\b", "at 8am"),
+    (r"\bfirst thing\s+in the morning\b|(?<!\bmy )(?<!\bthe )\bfirst thing\b", "at 8am"),
     (r"\b(?:early|first thing in the)\s+morning\b", "at 8am"),
     (r"\blate\s+morning\b", "at 11am"),
     (r"\bmidday\b|\bmid-?day\b", "at 12pm"),
@@ -2289,12 +2292,13 @@ _ROUTE_OVERRIDES = [
     # frame is what routes these now, and the slot filling below titles the
     # to-do with what the list is OF.
     (_NEW_LIST_RE, "create_todo"),
-    (re.compile(r"^\s*(?:what|which|show|list|read|do\s+i\s+have)\b.*\b(?:tasks?|todos?|to-dos?)\b"), "query_todos"),
+    (re.compile(r"^\s*(?:what|which|show|list|read|do\s+i\s+have|give\s+me\s+(?:my|the|all))\b.*\b(?:tasks?|todos?|to-dos?)\b"), "query_todos"),
     # F19: two very common spoken query shapes the router had no rule for
     (re.compile(r"^\s*do\s+i\s+have\b"), "query_schedule"),
     (re.compile(r"^\s*am\s+i\s+(?:free|busy|available)\b"), "query_schedule"),
     (_one_thing._TIME_FOR, "query_schedule"),
     (_one_thing._DAY_EDGE, "query_schedule"),
+    (_one_thing.WHO_OR_WHETHER, "query_schedule"),
     (re.compile(r"^\s*who\s+am\s+i\s+(?:meeting|seeing)\b"), "query_schedule"),
     (re.compile(r"^\s*(?:where(?:\s+is|\s*['\u2019]s)|how\s+long\s+(?:is|does|will)\s+(?!it\b)|who(?:\s+is|\s*['\u2019]s)\s+(?:coming|going|invited|at|in|joining|attending)\b)"), "query_schedule"),
 ]
@@ -3816,7 +3820,7 @@ def _slots_read(span, action_name: str, temporal: dict) -> dict:
         if len(part) == 1 and scope != "week" and not re.search(r"\bat\s+\d|\d\s*(?::|[ap]\.?m\b)", span_lower):
             slots["part"] = part[0]
         # Query type
-        if any(w in span_lower for w in ("first", "earliest")):
+        if re.search(r"first(?!\s+(?:week|half|day)\b)|earliest", span_lower):
             slots["query_type"] = "first"
         elif re.search(r"\bupcoming\b|\bnext\b(?!\s+(?:week|weekend|month|\w*day)\b)", span_lower):
             slots["query_type"] = "next"        # "next tuesday" is a day, not what comes next

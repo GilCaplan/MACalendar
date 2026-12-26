@@ -34,7 +34,7 @@ def ask(fresh_calendar, registry_with_real_actions, monkeypatch):
     ("when was my last piano lesson", "Piano lesson was on Sunday, Dec 20, 2026, at 4 PM."),
     ("do I have piano on sunday", "Yes, Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
     ("do I have piano tomorrow", "No piano tomorrow. The next Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
-    ("do I have a dentist appointment", "No, there's no dentist appointment on your calendar."),
+    ("do I have a dentist appointment", "No, there's no dentist appointment on your calendar or your lists."),
     ("how many times do I have piano this month", "Piano lesson: 2 times this month."),
     ("am I free tomorrow at 3", "Yes, you're free tomorrow at 3 PM."),
     ("am I free tomorrow at 7pm", "Yes, you're free tomorrow at 7 PM, until Packing at 8:30 PM."),
@@ -56,7 +56,18 @@ def ask(fresh_calendar, registry_with_real_actions, monkeypatch):
     ("what day of the week is march 3rd", "Wednesday, 3 March 2027."),
     ("how long until piano", "Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
     ("when am I seeing piano", "Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
-    ("do I have anything with priya", "No, there's no priya on your calendar.")])
+    ("do I have anything with priya", "No, there's no priya on your calendar or your lists."),
+    ("what's my first thing on sunday", "Your first event Sunday, 27 December is Piano lesson at 4 PM."),
+    ("what's the last thing i have tomorrow", "Your last event tomorrow is Packing, until 9:30 PM."),
+    ("when does my day start on sunday", "Your first event Sunday, 27 December is Piano lesson at 4 PM."),
+    ("what do I have after piano", "Nothing after Piano lesson, on Sunday, Dec 27, 2026."),
+    ("what's my first event tomorrow afternoon", "Your schedule is clear tomorrow afternoon. Nothing planned."),
+    ("what's before the packing", "Nothing before Packing, tomorrow."),
+    ("what do I have after lunch tomorrow", "Tomorrow after 1 PM you have Packing, 8:30 PM to 9:30 PM."),
+    ("did I already add piano", "Yes, Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
+    ("what do I have in the last week of january", "Your schedule is clear from Monday, 25 January to Sunday, 31 January. Nothing planned."),
+    ("what do I have in the first week of january", "You have one event from Friday, 1 January to Thursday, 7 January: Piano lesson on Sunday at 4 PM."),
+    ("what's on in january", "You have one event from Friday, 1 January to Sunday, 31 January: Piano lesson on Sunday, 3 January at 4 PM.")])
 def test_what_was_asked_is_answered(ask, words, answer):
     assert ask(words) == answer
 
@@ -67,3 +78,17 @@ def test_what_was_asked_is_answered(ask, words, answer):
 def test_no_thing_is_named(words):
     from assistant.intent.one_thing import asked
     assert "title" not in asked(words, {"event", "events", "meeting"})
+
+
+@pytest.mark.parametrize("words, first, last", [
+    ("what do i have the week of january 10", "2027-01-10", "2027-01-16"), ("what's on in march", "2027-03-01", "2027-03-31"),
+    ("what did i do in november", "2026-11-01", "2026-11-30"), ("what do i have the third week of next month", "2027-01-15", "2027-01-21")])
+def test_a_week_or_a_month_by_its_name(words, first, last):
+    from assistant.intent.day_range import asked
+    got = asked(words, NOW.date())
+    assert (got["date"], got["last"]) == (first, last)
+
+
+def test_a_day_in_a_month_is_not_the_month():
+    from assistant.intent.day_range import asked
+    assert "last" not in asked("what do i have on january 10", NOW.date())

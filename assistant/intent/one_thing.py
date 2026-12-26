@@ -29,6 +29,10 @@ _SHAPES = tuple((re.compile(p, re.I), about) for p, about in (
     (rf"^when\s+(?:am|are|will|do)\s+(?:i|we)\s+(?:seeing|meeting|see|meet)(?:\s+with)?\s+(?:next\s+)?{_NAME}(?:\s+next)?{_END}", "when"),
     (rf"^when\s+did\s+(?:i|we)\s+last\s+(?:see|meet)(?:\s+with)?\s+{_NAME}{_END}", "last"),
     (rf"^(?:do\s+(?:i|we)\s+have|have\s+i\s+got|is\s+there|are\s+there)\s+(?:anything|something|any\s+plans|plans|any\s+meetings?|any\s+events?)\s+with\s+{_NAME}{_END}", "any"),
+    (rf"^what(?:{_IS}|\s+(?:do\s+(?:i|we)\s+have|am\s+i\s+doing)\s+)(?:right\s+|straight\s+)?after\s+{_NAME}{_END}", "after"),
+    (rf"^what(?:{_IS}|\s+(?:do\s+(?:i|we)\s+have|am\s+i\s+doing)\s+)(?:right\s+|just\s+)?before\s+{_NAME}{_END}", "before"),
+    (rf"^who\s+(?:am|are)\s+(?:i|we)\s+(?:having\s+|doing\s+)?{_NAME}\s+with{_END}", "who"),
+    (rf"^did\s+(?:i|we)\s+(?:already\s+)?(?:add|book|schedule|put\s+in|save)\s+{_NAME}(?:\s+(?:already|yet))?{_END}", "any"),
     (rf"^do\s+(?:i|we)\s+(?:still\s+)?have\s+(?!to\b){_NAME}{_END}", "any")))
 
 _FREE = re.compile(r"^\s*(?:am\s+i|are\s+we)\s+(free|available|busy|booked)\b", re.I)
@@ -41,7 +45,13 @@ _TIME_FOR = re.compile(
     rf"|(?:do\s+i\s+have|have\s+i\s+got|is\s+there|are\s+there|find(?:\s+me)?)\s+(?:{_A_GAP})(?:\s+(?:free|open|for|to|on|this|next|today|tomorrow|in|between)\b|\s*[?.!]*$)"
     rf"|(?:what(?:'s|\s+is)|when(?:'s|\s+is))\s+my\s+(?:first|next)\s+(?:free|open)\s)", re.I)
 _DATE_OF = re.compile(r"^what(?:'s|\s+is)?\s+(?:the\s+)?(?:date|day(?:\s+of\s+the\s+week)?)\s+(?:is\s+|will\s+it\s+be\s+|is\s+it\s+)?(?:on\s+)?(?:(?:this|next|the)\s+)?(?:today|tomorrow|\w+day|\d{1,2}(?:st|nd|rd|th)?(?:\s+(?:of\s+)?\w+)?|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?)\s*[?.!]*$", re.I)
-_DAY_EDGE = re.compile(r"^(?:when|what\s+time)\s+(?:do|will)\s+(?:i|we)\s+(start|begin|finish|end)(?=\s+(?:on|today|tomorrow|this|next)\b|[\s?.!]*$)", re.I)
+_ON_DAY = r"(?=\s+(?:on|today|tomorrow|this|next)\b|[\s?.!]*$)"
+_DAY_EDGE = re.compile(rf"^(?:when|what\s+time)\s+(?:(?:do|will|does)\s+(?:i|we|(?:my|the)\s+day)|am\s+i|are\s+we)\s+(start|begin|finish|end|done|finished|starting|finishing){_ON_DAY}", re.I)
+_A_THING = r"(?:thing|event|meeting|appointment|plan)"
+#: "what's my first thing on monday" was asked about 8 AM; "my last meeting" got the whole day
+_FIRST_LAST = re.compile(rf"^(?:what|when)(?:'s|\s+is|\s+time\s+is)?\s+(?:my\s+|the\s+)?(first|last)\s+{_A_THING}(?:\s+(?:i\s+have|on\s+my\s+calendar))?{_ON_DAY}", re.I)
+#: a question that opens like a sentence to be booked
+WHO_OR_WHETHER = re.compile(r"^\s*(?:who\s+(?:am|are)\s+(?:i|we)\s+[^?]+?\s+with\b|did\s+(?:i|we)\s+(?:already\s+)?(?:add|book|schedule|put\s+in|save)\s)", re.I)
 _SIDE = re.compile(r"\b(after|before)\s+(?:about\s+)?(\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b\.?)?|noon|midday|lunch(?:time)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I)
 _REST = re.compile(r"\b(?:left|remaining|the\s+rest\s+of|still\s+to\s+come)\b.*\b(?:today|tonight|day)\b", re.I)
 #: a word that names no one thing on a calendar
@@ -51,6 +61,8 @@ _ANY = frozenset("""anything something nothing everything plans plan stuff thing
  s set upcoming pending undone date dates saved ready scheduled new more due other current""".split())
 
 
+_ON_A_LIST = re.compile(r"\s+(?:to|on|in)\s+(?:my|the|our)\s+(?:\w+\s+)?list\b")
+_MEALS = frozenset({"breakfast", "brunch", "lunch", "dinner", "coffee", "drinks"})
 #: "anything booked", "time for a coffee", "it take to boil an egg", "a lunch and if not book gym"
 _NO_NAME = re.compile(r"^(?:any\w*|some\w*|every\w*|time|it|that|this|to)\b|\b(?:if|but|have|notifications?)\b")
 #: what follows the name in a question: "where is my meeting located", "when is the match going to start"
@@ -68,16 +80,18 @@ def asked(text: str, generic: frozenset | set = frozenset()) -> dict:
         return {"about": "gaps", "minutes": minutes(long[0].replace("-", " ")) if long else None}
     if re.search(r"^(?:what|which)(?:'s|\s+is|\s+day\s+is|\s+are)?\s+(?:my\s+|the\s+)?(?:busiest\s+day|(?:day\s+)?(?:my\s+)?busiest)\b", low):
         return {"about": "busiest"}
-    if m := _DAY_EDGE.search(low):
-        return {"about": "starts" if m[1].lower() in ("start", "begin") else "ends"}
+    if m := _DAY_EDGE.search(low) or _FIRST_LAST.search(low):
+        return {"about": "starts" if m[1].lower() in ("start", "begin", "starting", "first") else "ends", "at": None, "until": None}
     if _DATE_OF.search(low):
         return {"about": "date"}
     if _REST.search(low):
         return {"about": "rest"}
     for shape, about in _SHAPES:
         if m := shape.search(low):
-            name = _without_its_day(_SIDE.sub(" ", m["name"]))
-            if _NO_NAME.search(name) or set(re.findall(r"[a-z]+", name)) <= _ANY | set(generic):
+            name = _without_its_day(_SIDE.sub(" ", _ON_A_LIST.sub("", m["name"])))
+            if about in ("after", "before") and name in _MEALS:     # an hour of the day: `side`
+                return {}
+            if _NO_NAME.search(name) or set(re.findall(r"[a-z]+", name)) <= _ANY | (set(generic) - (_MEALS if about == "who" else set())):
                 return {}
             return {"about": about, "title": name}
     return {}
