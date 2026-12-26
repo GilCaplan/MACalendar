@@ -1703,6 +1703,11 @@ def test_before_and_after_an_hour_are_worked_out_here(db):
 
 def test_the_tracked_total_is_told_in_hours():
     assert (tools._tracked(420), tools._tracked(90), tools._tracked(1)) == ("7 hours", "1 hour and 30 minutes", "1 minute")
+@pytest.mark.parametrize("q, on", [
+    ("\u05de\u05d4 \u05d9\u05e9 \u05dc\u05d9 \u05d1\u05d9\u05d5\u05dd \u05e9\u05e0\u05d9?", True), ("What do I have on Monday?", True), ("what's on tomorrow", True),
+    ("what do I have to do on Monday?", False), ("what tasks do I have on Monday?", False), ("\u05de\u05d4 \u05d4\u05de\u05e9\u05d9\u05de\u05d5\u05ea \u05e9\u05dc\u05d9?", False)])
+def test_what_is_on_a_day_is_about_its_events(q, on):
+    assert question.whats_on(q) is on
 
 
 def test_moved_to_the_day_before_it_is_checked_against_that_day(db):

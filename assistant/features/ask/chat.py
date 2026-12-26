@@ -345,6 +345,9 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
     text, asked = _cards.split(text)
     if _words.small_talk(asked_in):                # nothing to show for "thanks", whatever it wrote
         text, asked = text or "Any time.", {"kind": "nothing", "from": "", "to": ""}
+    if asked and asked["kind"] == "todos" and _words.whats_on(asked_in) and (named := _words.days_in(asked_in, now.date())):
+        # asked in Hebrew what is on Monday, a small model answered "10 to-dos" (2026-12-26)
+        asked = {"kind": "events", "from": named[0].isoformat(), "to": named[1].isoformat()}
     if asked and asked["from"] and (named := _words.days_in(asked_in, now.date())):
         asked = {**asked, "from": named[0].isoformat(), "to": named[1].isoformat()}
     try:
