@@ -78,6 +78,16 @@ _HAS_LEADING_VERB = re.compile(
     r"rename|change|mark|complete|finish|check|what|when|show|list)\b", re.I)
 
 
+#: "remind me an hour before the eye test": counted from an event already there, with no
+#: day or hour of its own. Read as something new, it booked a second eye test (2026-12-26).
+COUNTS_BACK = re.compile(
+    r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*(?:remind\s+me|(?:set|add|create|make|give\s+me|put)\s+(?:me\s+)?(?:an?\s+)?(?:reminder|alert|heads[- ]?up))\s+"
+    r"(?:(?:the|an?|one|two|three|four|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+)?(?:minutes?|mins?|hours?|hrs?|days?|nights?|evening|morning|weeks?)\s+before\s+"
+    r"(?!(?:i|we|it|that|this|about|for|to|noon|midnight|sunset|bed(?:time)?)\b)"
+    r"(?!.*(?:\d|\b(?:today|tonight|tomorrow|noon|midnight|\w+day|week|month|every|and|then|january|february|march|april|may|june|july|august|september|october|november|december)\b))"
+    r"(?P<name>\S+(?:\s+\S+){0,8}?)\s*[.!]?\s*$", re.I)
+
+
 def split(text: str, restore_verb: bool = False,
           trailing: bool = False) -> tuple[str, int | None]:
     """(text without the lead-time clause, minutes) — or (text, None).

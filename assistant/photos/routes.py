@@ -263,6 +263,7 @@ def search():
         raw, how = {}, "options"               # More options alone, no words
     else:
         raw, how = query.parse(body.get("request"), list(named.values()))
+        raw["places"] = query.real_places(store, raw.get("places") or [], body["request"])
     f = query.validate(raw) if how == "given" else _lenient(raw)
     try:                                       # the options picked on screen, over what the words said
         f = query.apply_options(f, body.get("options"), {s["id"] for s in store.sources()})
@@ -402,6 +403,7 @@ def _words_narrow(store: PhotoStore, text, options=None):
         return None, None, [], ""
     named = query.people(store)
     raw, _how = query.parse(text, list(named.values())) if words else ({}, "")
+    raw["places"] = query.real_places(store, raw.get("places") or [], text or "")
     raw["people"] = [n for n in raw.get("people") or [] if str(n).strip().lower() not in query.SELF_WORDS]
     raw["text"] = ""
     f = query.apply_options(_lenient(raw), options, {s["id"] for s in store.sources()})

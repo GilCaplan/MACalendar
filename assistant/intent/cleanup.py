@@ -85,6 +85,17 @@ _TRAILING_INTERJECTION = re.compile(
 _WORD_SWAP_CORRECTION = re.compile(
     r"\b(\w+)\s+(?:sorry|no wait|scratch that),?\s*(?:i mean|i meant|rather)\s+(\w+)\b", re.I)
 
+#: A day or an hour SAID AGAIN: "wednesday no wait thursday at 4" kept "no wait" in the
+#: name, and with commas the clause rule below took the name away (2026-12-26).
+_AGAIN = r"(?:\s*,)?\s+(?:no\s+wait|wait\s+no|wait|actually|sorry|i\s+mean(?:t)?|or\s+rather|rather|make\s+that|scratch\s+that)(?:\s*,)?\s+"
+_ONE_DAY = r"(?:(?:next|this)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)"
+_ONE_HOUR = r"\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?"
+_SAID_AGAIN = (
+    (re.compile(rf"\b(?:(?:on|for)\s+)?{_ONE_DAY}{_AGAIN}(?:(?:on|for)\s+)?({_ONE_DAY})\b", re.I),
+     lambda m: m[1] if m[1].lower() in ("today", "tonight", "tomorrow") else f"on {m[1]}"),
+    (re.compile(rf"\bat\s+{_ONE_HOUR}{_AGAIN}(?:at\s+)?({_ONE_HOUR})(?=\s*(?:$|[,.;!]|(?:on|in|with|for)\b|{_ONE_DAY}\b))", re.I), r"at \1"),
+    (re.compile(r"\b[a-z]+,?\s+(?:no\s+wait|wait\s+no|scratch\s+that),?\s+([a-z]+)(?=[\s.!]*$)", re.I), r"\1"))
+
 #: A STUTTER: the same word twice in a row, which Whisper writes down
 #: faithfully. "remind me ME to prepare the presentation", "i need to go GO to
 #: kombucha order ON ON friday". It breaks the fixed command frames the
@@ -151,6 +162,8 @@ def strip_spoken_noise(text: str, drop_courtesy: bool = True) -> str:
     out = _THANKS_TAIL.sub("", out) or out
     out = _TRAILING_HEDGE.sub("", out)
     out = _TRAILING_INTERJECTION.sub("", out)
+    for shape, new in _SAID_AGAIN:
+        out = shape.sub(new, out)
     out = _WORD_SWAP_CORRECTION.sub(r"\2", out)
     # a self-correction replaces the clause before it
     m = _SELF_CORRECTION.search(out)

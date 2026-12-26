@@ -410,6 +410,8 @@ class QueryScheduleAction(BaseAction):
         from assistant.actions.calendar import questions
         if intent.title:
             return questions.about_one(db, intent, target_date, last or target_date, day_label)
+        if intent.about in questions.SAID:
+            return questions.SAID[intent.about]
         if intent.about == "date":
             return f"{target_date:%A, %-d %B %Y}."
         events = db.get_events_between(target_date, last or target_date)

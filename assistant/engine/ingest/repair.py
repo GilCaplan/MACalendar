@@ -95,6 +95,14 @@ _AN_HOUR = r"(?:(?:a\s+)?quarter|ten|five|twenty|one|two|three|four|five|six|sev
 from assistant.intent.amounts import AMOUNT as _AMOUNT
 
 _FRAME_REPAIRS = [
+    # the arrival is the end: "flight at 6:40am landing 11:05" ended after an hour (2026-12-26)
+    (re.compile(r"\b(?:at\s+|from\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives|getting\s+(?:in|there))\s+(?:at\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I), r"from \1 to \2"),
+    (re.compile(r"^\s*(train|bus|ferry)\s+to\s+(?=\S.*\bfrom\s+\d\S*\s+to\s+\d)", re.I), r"add \1 to "),
+    # "i'm away january 24 until the 28th"
+    (re.compile(rf"^\s*(?:i\s*['\u2019]?m|i\s+am|we\s*['\u2019]?re|we\s+are)\s+(?:going\s+to\s+be\s+)?(?:on\s+)?(away|abroad|vacation|holiday|out\s+of\s+(?:the\s+)?office)\s+(?=\S.*(?:\d|{_A_DAY}))", re.I), r"add \1 "),
+    # "reading" and "walk" begin a question or a command, and were no name for anything
+    (re.compile(rf"^\s*reading\s+(?=(?:on\s+|at\s+\d|for\s+{_AMOUNT}|{_A_DAY}))", re.I), "add reading "),
+    (re.compile(rf"^\s*(?!{_ASKS})([a-z]+)\s+in\s+({_AMOUNT})[\s.!]*$", re.I), r"add \1 in \2"),
     (re.compile(r"\b(?:rewind|remine|rewined|reminde)\s+(?:me|mee|mi|mitt|meet)\s+to\b"
                 r"(?!\s+(?:the|a|an|my|that|this|it|here|there)\b)", re.I),
      "remind me to"),

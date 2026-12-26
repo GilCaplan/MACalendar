@@ -30,6 +30,7 @@ from assistant.engine.decompose_validate.text_helpers import unsupported_cadence
 
 #: "now" said as a time — one definition with its vetoes ("for now", "two
 #: weeks from now", "now that" …), shared with the tagger and FastRule.
+from assistant.intent.lead_time import COUNTS_BACK  # noqa: E402
 from assistant.intent.now_word import says_now as _says_now  # noqa: E402
 
 _JUNK_TITLES = {"task", "tasks", "todo", "event", "events", "reminder",
@@ -654,7 +655,7 @@ _CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
 
 
 #: the same for something new: a to-do called "timer", or one due the day before today
-_CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
+_CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) for p, why in (
     (r"(?:i|we)\s+(?:can['\u2019]?t|cannot|won['\u2019]?t\s+be\s+able\s+to|can\s+not)\s+(?:make\s+it\s+to|make|come\s+to|go\s+to|attend)\s+\S(?!.*\b(?:take|cancel|delete|remove|move|reschedule|push)\b)",
      "it stays on your calendar. Say \"cancel\" and its name to take it off"),
     (r"(?:set|start)\s+(?:a|an|the)\s+(?:\S+\s+){0,3}?timer\b(?:\s+(?:for|of)\s+[^,.;]*)?[.!]?\s*$", "I can't start a timer by voice. Use MACTimer"),
@@ -662,6 +663,7 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
      "I can't count back from an event yet. Say the day to remind you"),
     (r"remind\s+me\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s+\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),
+    (None, "I can't count back from an event yet. Say the day and hour to remind you"),
     # what `ingest/follow_up` could not turn into a change: each was a to-do or an
     # event called "it blue", "make it 5", "invite noa to it" (2026-12-26)
     (r"(?:make|set|have)\s+(?:it|that)\s+(?:to\s+)?(?:repeat|recur|daily|weekly|monthly|yearly|every|each)\b", "I can't make it repeat by voice. Open it and set Repeat"),
