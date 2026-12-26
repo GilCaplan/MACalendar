@@ -539,10 +539,24 @@ _WHEN_ON = r"(?:to|on)\s+(?:(?:next|this|the)\s+)?[\w:.]+(?:\s+[\w:.]+){0,3}?"
 _ONE_VERB = re.compile(rf"^\s*(?:please\s+)?(?P<verb>move|push|shift|reschedule|rename|cancel|delete|remove)\s+(?P<a>(?:(?!\b(?:to|on|and)\b)[^,;?])+?\s+{_WHEN_ON}),?\s+and\s+(?P<b>(?!(?:then|also|move|push|shift|re\w+|cancel|delete|add|book|make|change|set|put|mark|it|that|call|buy|get|i|also)\b)(?:(?!\b(?:to|on|and)\b)[^,;?])+?\s+(?P<how>to|on)\s+\S[^,;?]*?)[\s.!]*$", re.I)
 
 
+_ASKED_ROUND = re.compile(r"^\s*(?:please\s+)?(?:(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:tell|remind)\s+me|do\s+you\s+(?:know|remember)|i\s+(?:forgot|don'?t\s+(?:know|remember))|any\s+idea)\s+"
+                          r"(?P<ask>when|what\s+time|where|how\s+long)\s+(?P<what>(?!(?:i|we|to|it'?s|there)\b)[^,;?]+?)\s+(?P<be>is|are|starts?|ends?)(?P<day>\s+(?:on\s+)?(?:today|tomorrow|\w+day))?[\s?.!]*$", re.I)
+
+
+def _asked_straight(text: str) -> str:
+    """"Can you tell me when piano is" is "when is piano"; it was told today's events."""
+    if not (m := _ASKED_ROUND.match(text)):
+        return text
+    be = m["be"].lower()
+    return (f"{m['ask']} {be} {m['what']}" if be in ("is", "are") else f"{m['ask']} does {m['what']} {be.rstrip('s')}") + (m["day"] or "")
+
+
 def _verb_again(text: str) -> str:
     """"Move physio to wednesday and yoga to thursday": the verb is said once. The
-    second was read as something to add (2026-12-26)."""
-    if not (m := _ONE_VERB.match(text)) or not re.search(rf"\s{m['how']}\s", m["a"], re.I):
+    second was read as something to add (2026-12-26). "... and ask noa to bring a
+    cake" has a verb of its own."""
+    from assistant.intent.list_split import ACTION_VERBS
+    if not (m := _ONE_VERB.match(text)) or not re.search(rf"\s{m['how']}\s", m["a"], re.I) or m["b"].split()[0].lower() in ACTION_VERBS:
         return text
     return f"{m['verb']} {m['a']} and {m['verb']} {m['b']}"
 
@@ -664,7 +678,7 @@ def repair_command_frames(text: str) -> str:
     # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
     out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
                  lambda m: f"{m[1] or ''}put ", out, flags=re.I)
-    return _said_without_commas(_told_done(_whose_day(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(_whole_days(repair_day_words(out)))))))))))))
+    return _said_without_commas(_told_done(_whose_day(_asked_straight(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(_whole_days(repair_day_words(out))))))))))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:

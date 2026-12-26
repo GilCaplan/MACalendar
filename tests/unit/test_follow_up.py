@@ -292,3 +292,21 @@ def test_a_can_with_more_after_it_stays():
     from assistant.engine.ingest.repair import repair_command_frames
     said = "buy a can of paint and return the ladder"
     assert repair_command_frames(said) == said
+
+
+@pytest.mark.parametrize("said", ["reply to noa by sunday", "hand in the essay by monday", "register for the course by sunday", "ask tal about the keys",
+                                  "replace the light bulb on sunday", "organize the closet on sunday"])
+def test_a_chore_is_a_to_do_under_its_own_words(say, fresh_calendar, said):
+    say(said)
+    todo, = fresh_calendar.get_todos()
+    assert said.startswith(todo["title"]) and len(todo["title"].split()) >= 3 and not fresh_calendar.search_events(todo["title"])
+
+
+@pytest.mark.parametrize("said, read", [
+    ("move the dentist to 5 and tell noa to bring a cake", "move the dentist to 5 and tell noa to bring a cake"),      # "and move tell noa"
+    ("move physio to wednesday and yoga to thursday", "move physio to wednesday and move yoga to thursday"),
+    ("can you tell me when piano is", "when is piano"), ("do you know what time physio starts?", "what time does physio start"),
+    ("tell me when I am free", "tell me when I am free")])
+def test_the_second_verb_and_the_question(said, read):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == read

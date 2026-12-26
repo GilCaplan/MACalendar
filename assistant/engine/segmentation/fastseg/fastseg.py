@@ -908,8 +908,9 @@ _TASK_VERBS = frozenset("""
     restock organize review back draft finalize prep
     confirm mail sign tick
     rinse stack scrub wipe mop sweep iron hoover proofread chase do
+    register apply enroll reply donate sell install replace tidy upload ask
 """.split())
-# The last line above: household chores the train board still read as events
+# "rinse …": household chores the train board still read as events
 # ("rinse and stack the dishes", "proofread the report, chase the signatures")
 # — verbs that only ever describe an errand, so the one-way veto is safe on
 # them. Measured 2026-09-20.
