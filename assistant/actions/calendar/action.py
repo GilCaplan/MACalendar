@@ -103,7 +103,9 @@ class CreateEventAction(BaseAction):
                 db.create_linked_todo(event_id)
                 reply += " The next one is on your to-do list, and moves on when you tick it."
             return reply
-        reply = f"Created event '{intent.title}' on {_fmt_date(intent.date)} from {_fmt_time(intent.start_time)} to {_fmt_time(intent.end_time)}."
+        hours = ("all day" if (intent.start_time, intent.end_time) == ("00:00", "23:59")
+                 else f"from {_fmt_time(intent.start_time)} to {_fmt_time(intent.end_time)}")
+        reply = f"Created event '{intent.title}' on {_fmt_date(intent.date)} {hours}."
         if _files_linked_todo(intent):
             db.create_linked_todo(event_id)
             reply += " Also on your to-do list, linked to it."

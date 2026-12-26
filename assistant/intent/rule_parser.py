@@ -1031,6 +1031,10 @@ _RENAME_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: "coffee with sam sometime", "gym at 6 or 7": when, not what
+_WHEN_ON_THE_END = re.compile(r"\s+(?:some\s?time|at\s+some\s+point|or\s+(?:at\s+)?\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\.?)?)(?:\s+(?:on|in|for|at))?\s*$", re.I)
+_LIST_ON_THE_END = re.compile(r"\s+(?:to|on|onto)\s+(?:my|the|our)\s+(?:[\w-]+\s+)?list\s*$", re.I)
+
 _WHOLE_RENAME = re.compile(r"^(?:please\s+)?re-?name\s+(?:the\s+|my\s+)?(?P<old>(?!(?:it|that|this|them)\b).+?)\s+(?:to|as)\s+(?P<new>.+?)[\s.!]*$", re.I)
 
 _UNTICK = re.compile(r"^(?:please\s+)?(?:(?:uncheck|untick|unmark)\s+(?P<a>.+?)|mark\s+(?P<b>.+?)\s+as\s+(?:not\s+(?:done|finished|completed?)|undone|unfinished|incomplete))[\s.!]*$", re.I)
@@ -3980,6 +3984,9 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
     # is all scaffolding is REMOVED so the caller's missing-slots refusal
     # answers instead of a to-do called 'at this time'.
     if action_name in ("create_event", "create_todo"):
+        if slots.get("title"):
+            slots["title"] = _WHEN_ON_THE_END.sub("", str(slots["title"])) or slots["title"]
+        slots["titles"] = [_LIST_ON_THE_END.sub("", _WHEN_ON_THE_END.sub("", str(t))) or t for t in slots.get("titles") or []]
         if slots.get("title") and not names_something(str(slots["title"])):
             slots.pop("title", None)
         kept = [t for t in (slots.get("titles") or []) if names_something(str(t))]

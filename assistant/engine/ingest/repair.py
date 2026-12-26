@@ -181,6 +181,11 @@ _I_DID = re.compile(r"^\s*(?:i|we)(?:\s*['\u2019]ve|\s+have)?\s+(?:(?:just|alrea
 _IS_DONE = re.compile(rf"^\s*(?!{_ASKS})(?!(?:that|this|there|everything|all|when|once|dinner|lunch)\b)(?P<what>\S+(?:\s+\S+){{0,6}}?)\s+(?:is|are)\s+(?:already\s+|all\s+|now\s+)?(?:done|finished|completed?)[\s.!]*$", re.I)
 
 
+#: "block off friday afternoon": hours held for nothing in particular
+_BLOCKED = re.compile(r"^\s*(?:please\s+)?(?:block|keep)\s+(?:(?:off|out)\s+)?(?:all\s+(?:of\s+)?)?(?P<day>(?:(?:this|next)\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)day|today|tomorrow)"
+                      r"(?:\s+(?P<part>morning|afternoon|evening))?(?:\s+(?:off|out|free|clear|for\s+me))?[\s.!]*$", re.I)
+
+
 def _told_done(text: str) -> str:
     """"I watered the plants", "the report is done": the to-do of that name is ticked.
     Each added one called that (2026-12-26)."""
@@ -300,6 +305,9 @@ def repair_command_frames(text: str) -> str:
                  lambda m: _ORDINALS[m[1].lower()], out, flags=re.I)
     out = re.sub(r"^\s*from\s+now\s+on,?\s+(\S.*?)\s+(?:is|starts|will\s+be)\s+at\s+(\S+(?:\s*[ap]\.?m\.?)?)[.!]?\s*$",
                  r"move \1 to \2 from now on", out, flags=re.I)
+    if m := _BLOCKED.match(out):
+        hours = {"morning": "from 9am to 12pm", "afternoon": "from 12pm to 6pm", "evening": "from 6pm to 10pm", "": "all day"}[(m["part"] or "").lower()]
+        out = f"add blocked time {m['day']} {hours}"
     return _told_done(_say_from(_spell_days_out(_days_but(repair_day_words(out)))))
 
 
